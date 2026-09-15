@@ -104,15 +104,16 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
         return;
       }
       unsupportedUsageSessions.delete(sessionKey);
+      // Projected from the entry the guard above has already point-read, so
+      // the sidebar can filter helper chats in SQL without this hook adding a
+      // read to a turn path.
+      const lineage = lineageFromEntry(sessionKey, meta);
       const titleCandidate = sessionIndexOnStart({
         sessionKey,
         sessionId,
         agentId: ctx.agentId,
         easySessionVersion: typeof _event.easySessionVersion === "number" ? _event.easySessionVersion : undefined,
-        // Projected from the entry the guard above has already point-read, so
-        // the sidebar can filter helper chats in SQL without this hook adding a
-        // read to a turn path.
-        lineage: lineageFromEntry(sessionKey, meta),
+        lineage,
       });
       const reconciled = await reconcileAuthoritativeSessionTitle(sessionKey, ctx.agentId);
       if (titleCandidate && !reconciled.current?.title) {
@@ -124,7 +125,15 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
         });
       }
       invalidateContextUsageCache(sessionKey);
-      emitSessionIndexUpdated(sessionKey, { action: "session_start", agentId: ctx.agentId });
+      // The lead and root travel on the event so an open chat's team view can
+      // tell its own new helper from every other chat's traffic without a
+      // request per event (ui/src/hooks/useSessionTeam.ts).
+      emitSessionIndexUpdated(sessionKey, {
+        action: "session_start",
+        agentId: ctx.agentId,
+        leadKey: lineage.leadKey,
+        rootKey: lineage.rootKey,
+      });
     } catch (err) {
       api.logger.warn(`session-index: session_start failed: ${textFromUnknown(err)}`);
     }
@@ -197,7 +206,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
       // in-memory point lookup; the decision is folded into the existing
       // session-index UPDATE, so this adds no database call to the turn path.
       const unread = role === "assistant" ? !hasDynamicSurface(sessionKey, "webchat") : undefined;
-      const titleCandidate = sessionIndexOnMessage({
+      const { titleCandidate, leadKey, rootKey } = sessionIndexOnMessage({
         sessionKey,
         text,
         role,
@@ -205,7 +214,10 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
         internal,
         unread,
       });
-      emitSessionIndexUpdated(sessionKey, { action: "message", agentId: ctx.agentId });
+      // Lineage on the event, as on session_start: it is what lets the team
+      // view ignore every unrelated chat's messages and still catch a helper
+      // spawned for the open chat before its first answer.
+      emitSessionIndexUpdated(sessionKey, { action: "message", agentId: ctx.agentId, leadKey, rootKey });
       if (titleCandidate) {
         // before_message_write is sync-only. The title store serialises writes
         // independently, so contain this best-effort async projection here.

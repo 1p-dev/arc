@@ -1,5 +1,7 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useContext } from "react";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useCallback, useContext, useMemo, useRef } from "react";
+import type { GatewayClient } from "@/gateway/client";
+import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
 import { GatewayContext } from "@/gateway/store";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import type { SessionGroupMemberRow } from "@/monitors/hooks";
@@ -17,8 +19,11 @@ import type { SessionGroupMemberRow } from "@/monitors/hooks";
  * three of those. Nothing is fetched per row on a list load.
  *
  * Cached per session key, so a second selection of the same chat is free until
- * something in that team changes; the sidebar's existing session-index change
- * events invalidate it.
+ * something in that team changes. The session-index events that say so are
+ * SCOPED to this team and COALESCED into one refetch per window (operator,
+ * 2026-09-15: no request and no repaint for every event on the bus), and the
+ * answer is plain JSON, so react-query's structural sharing hands back the
+ * same `team` object while nothing has changed and the strip's memos hold.
  */
 
 /**
@@ -48,6 +53,20 @@ export type SessionTeam = {
 /** How long a fetched team stays fresh without a change event. */
 const TEAM_STALE_MS = 30_000;
 
+/**
+ * Events inside this window collapse into ONE refetch per open chat, made
+ * when the window closes.
+ *
+ * The browser learns of session-index changes from a tail polled every 2.5 s,
+ * so a streaming turn's events (the lead's messages, each helper's messages,
+ * their titles) land as one synchronous batch. Any window shorter than the
+ * poll merges a whole batch into one request; this is the shortest of the
+ * range allowed (1 to 2 s), so a helper that has just been spawned still shows
+ * about a second after its event arrives. Whatever the event volume, a busy
+ * team costs at most one request a second.
+ */
+export const TEAM_REFRESH_WINDOW_MS = 1_000;
+
 export function sessionTeamQueryKey(sessionKey: string): string[] {
   return ["session-team", sessionKey];
 }
@@ -62,6 +81,68 @@ export function sessionTeamQueryKey(sessionKey: string): string[] {
 export function hasTeam(team: SessionTeam | null | undefined): boolean {
   if (!team) return false;
   return team.leads.length > 0 || team.totalHelpers > 0;
+}
+
+/**
+ * One timer per chat per gateway, mirroring scheduleSessionGroupRefresh in
+ * monitors/hooks.ts: the first event arms it, later events inside the window
+ * are absorbed, and the refetch happens once when it fires. `cancelRefetch:
+ * false` reuses a fetch already in flight rather than starting a second one.
+ */
+const teamRefreshTimers = new WeakMap<GatewayClient, Map<string, ReturnType<typeof setTimeout>>>();
+
+function scheduleSessionTeamRefresh(gw: GatewayClient, queryClient: QueryClient, sessionKey: string): void {
+  let timers = teamRefreshTimers.get(gw);
+  if (!timers) {
+    timers = new Map();
+    teamRefreshTimers.set(gw, timers);
+  }
+  if (timers.has(sessionKey)) return;
+  timers.set(
+    sessionKey,
+    setTimeout(() => {
+      timers.delete(sessionKey);
+      void queryClient.invalidateQueries(
+        { queryKey: sessionTeamQueryKey(sessionKey), exact: true, refetchType: "active" },
+        { cancelRefetch: false },
+      );
+    }, TEAM_REFRESH_WINDOW_MS),
+  );
+}
+
+/** Every chat the cached team names: the lead chain, the chat, its active helpers. */
+function teamMemberKeys(team: SessionTeam | null | undefined): ReadonlySet<string> {
+  const keys = new Set<string>();
+  if (!team) return keys;
+  for (const row of team.leads) keys.add(row.key);
+  if (team.current) keys.add(team.current.key);
+  for (const row of team.helpers.active) keys.add(row.key);
+  return keys;
+}
+
+/**
+ * Whether a session-index event can change this chat's team.
+ *
+ * Only `session_index.updated` can: a team carries no read state, so the read
+ * signals never count. Of those, one about the open chat or a member the
+ * cached team holds (a rename, a trash, a helper's message moving it on the
+ * strip); one whose payload names the open chat, or a member, as the lead or
+ * root of the chat it is about -- a helper that has just been spawned, which
+ * the cached team cannot know yet, so the runtime stamps the lineage onto the
+ * `message` and `session_start` events for exactly this; and a bulk key ("*",
+ * or none) from the operator actions that rewrite many rows. Everything else,
+ * every message of every unrelated chat, is not a request.
+ */
+function concernsTeam(event: OrchestrationEvent, sessionKey: string, memberKeys: ReadonlySet<string>): boolean {
+  if (event.type !== "session_index.updated") return false;
+  const id = event.entityId;
+  if (!id || id === "*" || id === sessionKey || memberKeys.has(id)) return true;
+  const payload = event.payload;
+  if (!payload) return false;
+  const leadKey = typeof payload.leadKey === "string" ? payload.leadKey : "";
+  const rootKey = typeof payload.rootKey === "string" ? payload.rootKey : "";
+  if (leadKey && (leadKey === sessionKey || memberKeys.has(leadKey))) return true;
+  return rootKey !== "" && rootKey === sessionKey;
 }
 
 export function useSessionTeam(selectedSessionKey: string | null | undefined): {
@@ -95,31 +176,33 @@ export function useSessionTeam(selectedSessionKey: string | null | undefined): {
     retry: false,
   });
 
+  // The keys the cached team names, read by the event handler through a ref
+  // so the handler's identity, and with it the stream subscription, does not
+  // change with every answer.
+  const memberKeys = useMemo(() => teamMemberKeys(data), [data]);
+  const memberKeysRef = useRef(memberKeys);
+  memberKeysRef.current = memberKeys;
+
   const invalidate = useCallback(() => {
     if (!sessionKey) return;
-    void queryClient.invalidateQueries({
-      queryKey: sessionTeamQueryKey(sessionKey),
-      exact: true,
-      refetchType: "active",
-    });
+    void queryClient.invalidateQueries(
+      { queryKey: sessionTeamQueryKey(sessionKey), exact: true, refetchType: "active" },
+      { cancelRefetch: false },
+    );
   }, [queryClient, sessionKey]);
 
   // A team changes when a chat in it is spawned, renamed, trashed or restored,
-  // and every one of those already reaches the browser as a session-index
-  // event. Invalidating on them is what makes the cache safe to keep: without
-  // it a second selection would show a team that no longer exists.
+  // and every one of those reaches the browser as a session-index event.
+  // Refetching on them is what makes the cache safe to keep: without it a
+  // second selection would show a team that no longer exists.
   useOrchestrationEvents(
     useCallback(
-      (event: unknown) => {
+      (event: OrchestrationEvent) => {
         if (!sessionKey) return;
-        const type = typeof (event as { type?: unknown } | null)?.type === "string" ? (event as { type: string }).type : "";
-        if (!type.startsWith("session_index")) return;
-        // Not scoped to this chat's keys on purpose: a helper that has just
-        // been spawned is not in the cached team yet, so the event that
-        // announces it names a key this hook has never seen.
-        invalidate();
+        if (!concernsTeam(event, sessionKey, memberKeysRef.current)) return;
+        scheduleSessionTeamRefresh(gw, queryClient, sessionKey);
       },
-      [invalidate, sessionKey],
+      [gw, queryClient, sessionKey],
     ),
   );
 
