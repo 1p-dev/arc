@@ -17,7 +17,7 @@ export function hasTeamLevels(team: SessionTeam | null | undefined): boolean {
 /**
  * The map icon on the avatar strip (operator rulings 2026-09-15): at the
  * strip's left end, past the "+N" fold, in its own container like the faces
- * (the same ring, shadow and hover lift, nothing painted behind the icon),
+ * (the same ring, shadow, opaque fill and hover lift),
  * with its own tooltip. Rendered inside the strip's TooltipProvider.
  *
  * Shown ONLY when the team has more than two levels. A plain parent and child
@@ -46,7 +46,7 @@ export function ShowHelpersButton({
           // The same layers as a face (see AVATAR_BUTTON_CLASS in AgentSlider).
           className={cn(AVATAR_STACK_BUTTON_CLASS, "z-40 hover:z-50 focus-visible:z-50", className)}
         >
-          <span className={cn(AVATAR_STACK_FACE_CLASS, "bg-transparent text-muted-foreground group-hover:text-foreground")}>
+          <span className={cn(AVATAR_STACK_FACE_CLASS, "text-muted-foreground group-hover:text-foreground")}>
             <Network className="h-4 w-4" aria-hidden="true" />
           </span>
         </button>
