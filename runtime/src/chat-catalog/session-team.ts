@@ -277,3 +277,107 @@ export function readSessionTeam(params: {
     totalHelpers,
   };
 }
+
+/** Rows the tree answers by default when the caller names no limit. */
+export const DEFAULT_TEAM_TREE_LIMIT = 300;
+/** The most rows one tree answer carries, whatever the caller asks for. */
+export const MAX_TEAM_TREE_LIMIT = 1000;
+
+export type SessionTeamTree = {
+  rootKey: string;
+  /** Every non-deleted row under the root, depth first then key. */
+  rows: SessionTeamRow[];
+  /** True when the limit stopped the read before the team ran out. */
+  truncated: boolean;
+};
+
+/**
+ * The whole team under a root, for the tree modal.
+ *
+ * `session_team.get` deliberately returns one chat's slice (its lead chain and
+ * its own helpers) because the strip and the sidebar open it on every
+ * selection. The modal opens on a click and wants every level, so it takes
+ * this instead: ONE range read on idx_session_index_root_depth_recency
+ * (`rootKey = ?`, ordered by depth), bounded by the limit, plus the same
+ * entry load the slice does for exactly the rows returned. Truncation is
+ * detected by reading one row past the limit, not by a COUNT.
+ *
+ * Given a session key rather than a root, the root comes from that row's own
+ * `rootKey` in one point read; a chat the catalogue has never indexed answers
+ * an empty tree, and the modal falls back to the slice it already holds.
+ */
+export function readSessionTeamTree(params: {
+  rootKey?: string;
+  sessionKey?: string;
+  limit?: number;
+}): SessionTeamTree {
+  const db = getDb();
+  const limit = Math.max(1, Math.min(Math.floor(params.limit ?? DEFAULT_TEAM_TREE_LIMIT), MAX_TEAM_TREE_LIMIT));
+  const pointRead = db.prepare(`SELECT ${TEAM_COLUMNS} FROM session_index WHERE sessionKey = ? AND deletedAt IS NULL`);
+
+  let rootKey = params.rootKey?.trim() ?? "";
+  if (!rootKey) {
+    const sessionKey = params.sessionKey?.trim() ?? "";
+    const selfRow = sessionKey
+      ? (pointRead.get(...sqlParams(sessionKey)) as Record<string, unknown> | undefined)
+      : undefined;
+    if (!selfRow) {
+      return { rootKey: sessionKey, rows: [], truncated: false };
+    }
+    const current = toCatalogueRow(selfRow);
+    // An unprojected row roots at itself, as in readSessionTeam.
+    rootKey = current.rootKey ?? current.key;
+  }
+
+  const page = (
+    db
+      .prepare(
+        `SELECT ${TEAM_COLUMNS} FROM session_index
+          WHERE rootKey = ? AND deletedAt IS NULL
+          ORDER BY depth, sessionKey
+          LIMIT ?`,
+      )
+      .all(...sqlParams(rootKey, limit + 1)) as Record<string, unknown>[]
+  ).map(toCatalogueRow);
+  let truncated = page.length > limit;
+  const rows = page.slice(0, limit);
+
+  // A root stamped before lineage existed carries `rootKey` NULL while its
+  // helpers already point at it, and `rootKey = ?` does not return it. One
+  // point read puts the root at the top rather than showing its helpers as
+  // orphans, and the answer stays within the limit.
+  if (!rows.some((row) => row.key === rootKey)) {
+    const rootRow = pointRead.get(...sqlParams(rootKey)) as Record<string, unknown> | undefined;
+    if (rootRow) {
+      rows.unshift(toCatalogueRow(rootRow));
+      if (rows.length > limit) {
+        rows.pop();
+        truncated = true;
+      }
+    }
+  }
+
+  const childKeys = new Map<string, string[]>();
+  for (const row of rows) {
+    if (!row.leadKey) {
+      continue;
+    }
+    const list = childKeys.get(row.leadKey);
+    if (list) {
+      list.push(row.key);
+    } else {
+      childKeys.set(row.leadKey, [row.key]);
+    }
+  }
+
+  const cfg = loadConfig();
+  const store = loadEntriesFor(
+    rows.map((row) => row.key),
+    cfg,
+  );
+  return {
+    rootKey,
+    rows: rows.map((row) => buildTeamRow(row, store, cfg, childKeys.get(row.key) ?? [])),
+    truncated,
+  };
+}

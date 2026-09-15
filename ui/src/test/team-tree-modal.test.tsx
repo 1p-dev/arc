@@ -1,0 +1,148 @@
+/** @vitest-environment jsdom */
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GatewayContext } from "@/gateway/store";
+import type { SessionTeam, SessionTeamRow } from "@/hooks/useSessionTeam";
+
+vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [{ id: "main", name: "Mia" }],
+}));
+import {
+  LEVEL_GAP_PX,
+  NODE_GAP_PX,
+  TREE_HEADER_PX,
+  TREE_PAD_PX,
+  TeamTreeModal,
+  layoutRows,
+} from "@/components/chat/TeamTreeModal";
+
+const ROOT = "agent:main:chat:root";
+const HELPER = "agent:main:subagent:helper";
+const OTHER = "agent:main:subagent:other";
+const DEEP = "agent:main:subagent:deep";
+const DEEPER = "agent:main:subagent:deeper";
+
+function row(key: string, depth: number, parentKey?: string): SessionTeamRow {
+  return {
+    key,
+    agentId: "main",
+    displayName: key,
+    depth,
+    parentKey,
+    childKeys: [],
+    role: depth === 0 ? "root" : "child",
+    rootKey: ROOT,
+    lastActiveAt: null,
+    messageCount: 1,
+  };
+}
+
+/** What session_team.get holds for HELPER: its lead, itself, its own helper. */
+const slice: SessionTeam = {
+  rootKey: ROOT,
+  depthMax: 3,
+  leads: [row(ROOT, 0)],
+  current: row(HELPER, 1, ROOT),
+  helpers: { active: [row(DEEP, 2, HELPER)], moreCount: 0 },
+  totalHelpers: 1,
+};
+
+/** What session_team.tree answers for the same team: every level. */
+const treeRows = [row(ROOT, 0), row(HELPER, 1, ROOT), row(OTHER, 1, ROOT), row(DEEP, 2, HELPER), row(DEEPER, 3, DEEP)];
+
+function mount(request: (method: string, params?: unknown) => Promise<unknown>, open = true) {
+  const gw = { status: "connected", request } as unknown as React.ContextType<typeof GatewayContext>;
+  const tree = (isOpen: boolean) => (
+    <MemoryRouter>
+      <GatewayContext.Provider value={gw}>
+        <TeamTreeModal team={slice} currentKey={HELPER} open={isOpen} onOpenChange={() => {}} />
+      </GatewayContext.Provider>
+    </MemoryRouter>
+  );
+  const view = render(tree(open));
+  return { ...view, reopen: (isOpen: boolean) => view.rerender(tree(isOpen)) };
+}
+
+const nodeKeys = () => screen.getAllByTestId("team-tree-node").map((node) => node.getAttribute("aria-label"));
+
+afterEach(() => cleanup());
+
+describe("the tree layout", () => {
+  it("puts each level at its depth and every child under its parent, subtrees side by side", () => {
+    // root -> { a -> { a1, a2 }, b, c }: a's span is two nodes wide, so b and
+    // c move right rather than landing on a's children.
+    const layout = layoutRows([
+      row("root", 0),
+      row("a", 1, "root"),
+      row("b", 1, "root"),
+      row("c", 1, "root"),
+      row("a1", 2, "a"),
+      row("a2", 2, "a"),
+    ]);
+    const at = (key: string) => layout.nodes.find((node) => node.key === key)!;
+    expect(at("root").y).toBe(LEVEL_GAP_PX / 2);
+    expect(at("a").y).toBe(LEVEL_GAP_PX * 1.5);
+    expect(at("a1").y).toBe(LEVEL_GAP_PX * 2.5);
+    expect([at("a1").x, at("a2").x]).toEqual([NODE_GAP_PX * 0.5, NODE_GAP_PX * 1.5]);
+    expect(at("a").x).toBe(NODE_GAP_PX); // centred over a1 and a2
+    expect([at("b").x, at("c").x]).toEqual([NODE_GAP_PX * 2.5, NODE_GAP_PX * 3.5]);
+    expect(at("root").x).toBe(layout.width / 2); // centred over a, b, c
+    expect(layout.width).toBe(NODE_GAP_PX * 4);
+    expect(layout.height).toBe(LEVEL_GAP_PX * 3);
+  });
+
+  it("keeps a row whose parent is not on the map, and draws a repeated row once", () => {
+    const layout = layoutRows([row("root", 0), row("stray", 2, "missing"), row("root", 0)]);
+    expect(layout.nodes.map((node) => node.key)).toEqual(["root", "stray"]);
+    expect(layout.nodes[1]!.x).toBe(NODE_GAP_PX * 1.5);
+    expect(layout.nodes[1]!.y).toBe(LEVEL_GAP_PX * 2.5);
+  });
+});
+
+describe("the modal", () => {
+  it("fetches the whole tree once on open, sizes the dialog to it and rings the open chat", async () => {
+    const request = vi.fn(async () => ({
+      ok: true,
+      payload: { tree: { rootKey: ROOT, rows: treeRows, truncated: false } },
+    }));
+    const view = mount(request);
+    await waitFor(() => expect(nodeKeys()).toHaveLength(5));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith("session_team.tree", { sessionKey: HELPER });
+    expect(nodeKeys()).toEqual([ROOT, HELPER, OTHER, DEEP, DEEPER]);
+
+    const layout = layoutRows(treeRows);
+    const dialog = screen.getByTestId("team-tree-dialog");
+    expect(dialog.style.width).toBe(`${layout.width + 2 * TREE_PAD_PX}px`);
+    expect(dialog.style.height).toBe(`${TREE_HEADER_PX + layout.height + 2 * TREE_PAD_PX}px`);
+
+    const current = screen.getAllByTestId("team-tree-node").filter((node) => node.getAttribute("aria-current") === "true");
+    expect(current.map((node) => node.getAttribute("aria-label"))).toEqual([HELPER]);
+    expect(current[0]!.querySelector("img")?.className).toContain("ring-primary");
+
+    // Opening is the refresh: nothing more while it stays open, one more on
+    // the next open.
+    view.reopen(true);
+    expect(request).toHaveBeenCalledTimes(1);
+    view.reopen(false);
+    view.reopen(true);
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  });
+
+  it("falls back to the three-level slice when the tree call is refused", async () => {
+    const request = vi.fn(async () => ({ ok: false, error: { code: "forbidden", message: "missing scope" } }));
+    mount(request);
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    expect(nodeKeys()).toEqual([ROOT, HELPER, DEEP]);
+    const layout = layoutRows([slice.leads[0]!, slice.current!, slice.helpers.active[0]!]);
+    expect(screen.getByTestId("team-tree-dialog").style.width).toBe(`${layout.width + 2 * TREE_PAD_PX}px`);
+  });
+
+  it("shows the slice with a loading note until the tree answers", () => {
+    mount(() => new Promise(() => {}));
+    expect(screen.getByRole("status").textContent).toContain("Loading");
+    expect(nodeKeys()).toEqual([ROOT, HELPER, DEEP]);
+  });
+});

@@ -74,6 +74,19 @@ vi.mock("../../runtime/src/gateway/session-utils.js", () => ({
     }
     return injectedGroupLoader({ sessionKey });
   },
+  // The team readers build every row through the hub's one builder, which
+  // reads the live-run registry. A stand-in that passes the catalogue facts
+  // through keeps these cases about the HANDLER (which key it resolves, the
+  // order, the limit, the envelope); the real builder is proven where the
+  // registry resolves, in runtime/src/chat-catalog/session-team.test.ts.
+  buildSessionGroupMember: (params: { key: string; depth: number; parentKey?: string; childKeys: string[] }) => ({
+    key: params.key,
+    agentId: params.key.split(":")[1] ?? "main",
+    parentKey: params.parentKey,
+    childKeys: params.childKeys,
+    role: params.depth === 0 ? "root" : "child",
+    depth: params.depth,
+  }),
 }));
 
 const sessionFiles = vi.hoisted(() => ({
@@ -306,6 +319,7 @@ describe("registration", () => {
         "session_index.unpin",
         "session_index.usage",
         "session_team.get",
+        "session_team.tree",
         "trash.cleanupAbsent",
         "trash.count",
         "trash.list",
@@ -315,6 +329,54 @@ describe("registration", () => {
         "trash.subtree",
       ].sort(),
     );
+  });
+});
+
+describe("session_team.tree", () => {
+  const ROOT = "agent:main:aa:tree-root";
+  const HELPER = "agent:main:subagent:tree-helper";
+  const GRANDCHILD = "agent:main:subagent:tree-grandchild";
+
+  function stampLineage(sessionKey: string, lineage: { leadKey: string | null; rootKey: string; depth: number }) {
+    getChatCatalogDb()
+      .prepare("UPDATE session_index SET leadKey = ?, rootKey = ?, depth = ? WHERE sessionKey = ?")
+      .run(lineage.leadKey, lineage.rootKey, lineage.depth, sessionKey);
+  }
+
+  it("answers every level under the root, depth first, from a session key or the root key", async () => {
+    const methods = install();
+    insertRow({ sessionKey: ROOT });
+    insertRow({ sessionKey: HELPER });
+    insertRow({ sessionKey: GRANDCHILD });
+    stampLineage(ROOT, { leadKey: null, rootKey: ROOT, depth: 0 });
+    stampLineage(HELPER, { leadKey: ROOT, rootKey: ROOT, depth: 1 });
+    stampLineage(GRANDCHILD, { leadKey: HELPER, rootKey: ROOT, depth: 2 });
+
+    const fromLeaf = await call(methods, "session_team.tree", { sessionKey: GRANDCHILD });
+    expect(fromLeaf).toMatchObject({ ok: true });
+    expect(fromLeaf.payload.tree.rootKey).toBe(ROOT);
+    expect(fromLeaf.payload.tree.truncated).toBe(false);
+    expect(fromLeaf.payload.tree.rows.map((row: { key: string; depth: number; parentKey?: string }) => [row.key, row.depth, row.parentKey])).toEqual([
+      [ROOT, 0, undefined],
+      [HELPER, 1, ROOT],
+      [GRANDCHILD, 2, HELPER],
+    ]);
+
+    const fromRoot = await call(methods, "session_team.tree", { rootKey: ROOT, limit: 2 });
+    expect(fromRoot).toMatchObject({ ok: true });
+    expect(fromRoot.payload.tree.rows.map((row: { key: string }) => row.key)).toEqual([ROOT, HELPER]);
+    expect(fromRoot.payload.tree.truncated).toBe(true);
+  });
+
+  it("refuses a call that names neither key, and a malformed root key", async () => {
+    const methods = install();
+    expect(await call(methods, "session_team.tree", {})).toEqual({
+      ok: false,
+      payload: { error: "missing rootKey or sessionKey", message: "sessionKey is required." },
+    });
+    const malformed = await call(methods, "session_team.tree", { rootKey: "agent::aa:x" });
+    expect(malformed.ok).toBe(false);
+    expect(malformed.payload.error).toBe("invalid_request");
   });
 });
 

@@ -32,7 +32,7 @@ import {
   type SessionIndexBulkEntry,
   type SessionIndexRow,
 } from "../../chat-catalog/session-index.js";
-import { readSessionTeam } from "../../chat-catalog/session-team.js";
+import { readSessionTeam, readSessionTeamTree } from "../../chat-catalog/session-team.js";
 import { loadConfig } from "../../config/config.js";
 import {
   emitSessionIndexRead,
@@ -729,6 +729,44 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to read session team" });
+    }
+  },
+
+  /**
+   * The whole team under a root, every level, for the tree modal.
+   *
+   * `{ rootKey }` or `{ sessionKey }` (the root is read off that row), plus an
+   * optional `limit` (default 300, at most 1000). Answers `{ tree: { rootKey,
+   * rows, truncated } }` with rows in the shape `session_team.get` uses, depth
+   * first then key. Fetched once when the modal opens, never on a list load.
+   */
+  "session_team.tree": async ({ params, respond }: any) => {
+    const rawRoot = typeof params?.rootKey === "string" ? normalizeSessionKey(params.rootKey) : "";
+    if (rawRoot && !isWellFormedSessionKey(rawRoot)) {
+      respond(false, {
+        error: "invalid_request",
+        message:
+          `rootKey ${JSON.stringify(params.rootKey)} is not a session key: every segment must be non-empty ` +
+          `(for example agent:<agentId>:<kind>:<id>).`,
+      });
+      return;
+    }
+    const sessionKey = rawRoot ? "" : readSessionKey(params);
+    if (!rawRoot && !sessionKey) {
+      refuseSessionKey(respond, params, "missing rootKey or sessionKey");
+      return;
+    }
+    const rawLimit = Number(params?.limit);
+    try {
+      respond(true, {
+        tree: readSessionTeamTree({
+          rootKey: rawRoot || undefined,
+          sessionKey: sessionKey || undefined,
+          limit: Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined,
+        }),
+      });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to read session team tree" });
     }
   },
 
