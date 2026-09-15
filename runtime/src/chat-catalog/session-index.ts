@@ -717,11 +717,18 @@ export function sessionIndexMarkRead(sessionKey: string): boolean {
 }
 
 /** Mark every unread session in one scope read. The scope mirrors the sidebar's
- * own: a project (omitted = every project), optionally narrowed to one agent.
- * Trashed and archived chats are left alone so the number the operator confirms
- * is the number they can actually see. `dryRun` answers "how many would this
- * clear" for that confirmation without writing. */
-export function sessionIndexMarkAllRead(opts?: { projectId?: string; agentId?: string; dryRun?: boolean }): {
+ * own: a project (omitted = every project), optionally narrowed to one agent,
+ * and to the chat kinds the sidebar's filter is showing (omitted = every kind,
+ * which is what the All option sends). Trashed and archived chats are left
+ * alone so the number the operator confirms is the number they can actually
+ * see. `dryRun` answers "how many would this clear" for that confirmation
+ * without writing. */
+export function sessionIndexMarkAllRead(opts?: {
+  projectId?: string;
+  agentId?: string;
+  kinds?: readonly ChatKind[];
+  dryRun?: boolean;
+}): {
   count: number;
   sessionKeys: string[];
 } {
@@ -734,6 +741,11 @@ export function sessionIndexMarkAllRead(opts?: { projectId?: string; agentId?: s
   if (opts?.agentId) {
     conditions.push("agentId = ?");
     bindings.push(opts.agentId);
+  }
+  const kinds = (opts?.kinds ?? []).filter((kind) => (CHAT_KINDS as readonly string[]).includes(kind));
+  if (kinds.length > 0) {
+    conditions.push(`chatKind IN (${kinds.map(() => "?").join(", ")})`);
+    bindings.push(...kinds);
   }
   const where = conditions.join(" AND ");
   const rows = getDb()

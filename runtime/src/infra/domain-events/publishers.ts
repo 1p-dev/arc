@@ -172,7 +172,13 @@ export function emitSessionIndexRead(sessionKey: string): void {
  * field ever stands in for a chat: an id that means "a chat" in one event and
  * "everything" in another is the kind of doubled meaning that reads correctly
  * until the next consumer arrives. */
-export function emitSessionIndexReadScope(scope: { projectId?: string; agentId?: string; count: number }): void {
+export function emitSessionIndexReadScope(scope: {
+  projectId?: string;
+  agentId?: string;
+  /** The chat kinds the scope was narrowed to; absent means every kind. */
+  kinds?: string[];
+  count: number;
+}): void {
   dispatch({
     type: "session_index.read_scope",
     scopeKey: "session_index",

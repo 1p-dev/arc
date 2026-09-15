@@ -749,15 +749,24 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   "session_index.mark_all_read": async ({ params, respond }: any) => {
     const p = (params ?? {}) as Record<string, unknown>;
     try {
+      // The kinds axis is the sidebar's Chats filter: Lead, Helpers, Scheduled
+      // runs and so on. Marking read what the person cannot see under the
+      // filter they chose is how a helper thread lost its unread mark from
+      // the Lead view.
+      const kinds = Array.isArray(p.kinds)
+        ? p.kinds.filter((v): v is ChatKind => typeof v === "string" && (CHAT_KINDS as readonly string[]).includes(v))
+        : undefined;
       const result = sessionIndexMarkAllRead({
         projectId: typeof p.projectId === "string" && p.projectId ? p.projectId : undefined,
         agentId: typeof p.agentId === "string" && p.agentId ? p.agentId : undefined,
+        kinds,
         dryRun: p.dryRun === true,
       });
       if (result.sessionKeys.length > 0) {
         emitSessionIndexReadScope({
           projectId: typeof p.projectId === "string" ? p.projectId : undefined,
           agentId: typeof p.agentId === "string" ? p.agentId : undefined,
+          ...(kinds && kinds.length > 0 ? { kinds } : {}),
           count: result.count,
         });
       }

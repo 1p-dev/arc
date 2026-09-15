@@ -88,18 +88,30 @@ export function SidebarFilterMenu({
   onChange,
   onMarkAllRead,
   markAllReadBusy,
+  unreadCount,
+  onOpenChange,
 }: {
   filter: SidebarFilter;
   onChange: (next: SidebarFilter) => void;
   onMarkAllRead: () => void;
   markAllReadBusy?: boolean;
+  /**
+   * How many unread chats "Mark all read" would clear under the current
+   * selection, or null while that is not known. The number sits on the
+   * button so the person sees what the click covers before they click, and
+   * a zero disables it: there is nothing to confirm.
+   */
+  unreadCount?: number | null;
+  /** The menu opening is when the count above is worth fetching. */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const statusDisabled = isStatusAxisDisabled(filter);
   const offDefault = !isDefaultSidebarFilter(filter);
   const summary = sidebarFilterSummary(filter);
+  const nothingUnread = unreadCount === 0;
 
   return (
-    <Popover>
+    <Popover onOpenChange={onOpenChange}>
       <TooltipProvider>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -156,10 +168,11 @@ export function SidebarFilterMenu({
             <button
               type="button"
               onClick={onMarkAllRead}
-              disabled={markAllReadBusy}
+              disabled={markAllReadBusy || nothingUnread}
+              title={nothingUnread ? `Nothing unread under ${summary}` : `Mark every unread chat under ${summary} read`}
               className="text-[12px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-60"
             >
-              Mark all read
+              {typeof unreadCount === "number" ? `Mark all read (${unreadCount})` : "Mark all read"}
             </button>
             {offDefault ? (
               <button

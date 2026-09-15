@@ -217,6 +217,50 @@ describe("the sidebar cog menu", () => {
     expect(screen.queryByText("Reset")).toBeNull();
     expect(screen.getByText("Mark all read")).toBeTruthy();
   });
+
+  it("puts the selection's unread count on Mark all read, and disables it at zero", async () => {
+    const onMarkAllRead = vi.fn();
+    const { rerender } = render(
+      <SidebarFilterMenu
+        filter={{ chats: "helpers", status: "any" }}
+        onChange={() => {}}
+        onMarkAllRead={onMarkAllRead}
+        unreadCount={7}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText(/^Filter chats/));
+    const button = await screen.findByText("Mark all read (7)");
+    expect(button.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(button);
+    expect(onMarkAllRead).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <SidebarFilterMenu
+        filter={{ chats: "helpers", status: "any" }}
+        onChange={() => {}}
+        onMarkAllRead={onMarkAllRead}
+        unreadCount={0}
+      />,
+    );
+    const zero = screen.getByText("Mark all read (0)");
+    expect(zero.hasAttribute("disabled")).toBe(true);
+    expect(zero.getAttribute("title")).toBe("Nothing unread under Helpers");
+  });
+
+  it("tells its owner when it opens, which is when the count is fetched", async () => {
+    const onOpenChange = vi.fn();
+    render(
+      <SidebarFilterMenu
+        filter={DEFAULT_SIDEBAR_FILTER}
+        onChange={() => {}}
+        onMarkAllRead={() => {}}
+        onOpenChange={onOpenChange}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText(/^Filter chats/));
+    await screen.findByText("Mark all read");
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+  });
 });
 
 describe("the strip and the modal read one payload", () => {

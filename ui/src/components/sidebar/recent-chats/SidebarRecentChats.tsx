@@ -46,7 +46,9 @@ import { SidebarFilterMenu } from "./SidebarFilterMenu";
 import {
   DEFAULT_SIDEBAR_FILTER,
   sidebarEmptyStateText,
+  sidebarFilterRequest,
   sidebarFilterScopeKey,
+  sidebarFilterSummary,
   type SidebarFilter,
 } from "@/lib/sidebarFilter";
 import {
@@ -151,6 +153,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // count the dry run reported for the current scope.
   const [markAllReadCount, setMarkAllReadCount] = useState<number | null>(null);
   const [markAllReadBusy, setMarkAllReadBusy] = useState(false);
+  // The number on the cog menu's "Mark all read" button: what the current
+  // selection would clear. Fetched while the menu is open, null otherwise.
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [filterUnreadCount, setFilterUnreadCount] = useState<number | null>(null);
   const sidebarAgents = useMemo(() => filterSessionBrowsableAgents(agents), [agents]);
 
   // Highlight the open chat's row from the URL so selection moves in the same
@@ -933,15 +939,45 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   ]);
 
   // "Mark all read" clears exactly the scope the sidebar is showing: the
-  // selected project (or every project), narrowed to the selected agent. The
-  // dry run gives the confirmation a real number rather than a guess, and the
-  // scope-level read event refreshes the list without a refetch per chat.
-  // These sit above the initial-loading return with every other hook: below it
-  // they would be skipped on the first render and change the hook order.
-  const markAllReadScope = useMemo(() => ({
-    projectId: sidebarAllProjects ? undefined : (lastProjectId ?? undefined),
-    agentId: projectSelectedAgentId ?? undefined,
-  }), [sidebarAllProjects, lastProjectId, projectSelectedAgentId]);
+  // selected project (or every project), narrowed to the selected agent, and
+  // to the chat kinds the cog menu's Chats option is showing (Lead, Helpers,
+  // Scheduled runs and so on; All sends no kinds). Marking read what the
+  // person cannot see under their filter is how a helper thread lost its
+  // unread mark from the Lead view. The dry run gives the confirmation a real
+  // number rather than a guess, and the scope-level read event refreshes the
+  // list without a refetch per chat. These sit above the initial-loading
+  // return with every other hook: below it they would be skipped on the first
+  // render and change the hook order.
+  const markAllReadScope = useMemo(() => {
+    const { kinds } = sidebarFilterRequest(chatFilter);
+    return {
+      projectId: sidebarAllProjects ? undefined : (lastProjectId ?? undefined),
+      agentId: projectSelectedAgentId ?? undefined,
+      ...(kinds ? { kinds } : {}),
+    };
+  }, [sidebarAllProjects, lastProjectId, projectSelectedAgentId, chatFilter]);
+  const markAllReadFilterLabel = sidebarFilterSummary({ ...chatFilter, status: "any" });
+
+  // While the cog menu is open its button carries the count for the current
+  // selection, refreshed whenever the selection (or the project or agent
+  // scope) changes underneath it. A stale answer that lands after a newer
+  // request is dropped.
+  useEffect(() => {
+    if (!filterMenuOpen) {
+      setFilterUnreadCount(null);
+      return;
+    }
+    let cancelled = false;
+    void gw.request("session_index.mark_all_read", { ...markAllReadScope, dryRun: true })
+      .then((response) => {
+        if (cancelled || !response.ok) return;
+        setFilterUnreadCount(Number((response.payload as { count?: number } | undefined)?.count ?? 0));
+      })
+      .catch(() => {
+        // The button falls back to its plain label; the click still counts.
+      });
+    return () => { cancelled = true; };
+  }, [gw, filterMenuOpen, markAllReadScope]);
 
   const requestMarkAllRead = useCallback(() => {
     setMarkAllReadBusy(true);
@@ -973,6 +1009,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         const count = Number((response.payload as { count?: number } | undefined)?.count ?? 0);
         toast.success(count === 1 ? "1 chat marked read" : `${count} chats marked read`);
         setMarkAllReadCount(null);
+        setFilterUnreadCount(0);
       })
       .catch((error: unknown) => {
         toast.error(errorMessage(error, "The chats could not be marked read."));
@@ -1021,6 +1058,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       onChange={setChatFilter}
       onMarkAllRead={requestMarkAllRead}
       markAllReadBusy={markAllReadBusy}
+      unreadCount={filterUnreadCount}
+      onOpenChange={setFilterMenuOpen}
     />
   );
 
@@ -1486,7 +1525,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
               {markAllReadCount === 1 ? "Mark 1 chat read?" : `Mark ${markAllReadCount ?? 0} chats read?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {`This clears the unread mark on every unread chat ${sidebarAllProjects ? "across all projects" : "in this project"}${projectSelectedAgentId ? ` with ${scopeLabel}` : ""}. The chats themselves are not changed.`}
+              {`This clears the unread mark on every unread chat under ${markAllReadFilterLabel} ${sidebarAllProjects ? "across all projects" : "in this project"}${projectSelectedAgentId ? ` with ${scopeLabel}` : ""}. Chats outside that selection keep their mark, and the chats themselves are not changed.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
