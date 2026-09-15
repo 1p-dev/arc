@@ -378,7 +378,7 @@ export function TeamTreeModal({
           onPointerUp={onTitlePointerUp}
           onPointerCancel={onTitlePointerUp}
         >
-          Helpers
+          Helpers participating in this session
           {tree.status === "loading" ? (
             <span role="status" className="text-xs font-normal text-muted-foreground">
               Loading the team…
