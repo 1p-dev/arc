@@ -57,6 +57,7 @@ export const ORCHESTRATION_TABLES = [
   "flow_runs",
   "flow_semantic_lint_results",
   "flow_trigger_state",
+  "job_tombstones",
   "job_worker_runs",
   "jobs",
   "memory_systems",
