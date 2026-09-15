@@ -16,6 +16,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveEasyAgentsDir, resolveEasyStateDir } from "../canon/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
+import { resolveSessionEntryAnyNamespace } from "../config/sessions/store.js";
 
 export type SessionMeta = {
   sessionId: string;
@@ -95,7 +96,9 @@ export async function loadSessionStore(): Promise<Record<string, SessionMeta>> {
     // (the migration renamed it to .premigration.bak), so a direct file read
     // would return nothing.
     try {
-      for (const { sessionKey, entry } of SessionStore.list(sessionStorePath(agentId))) {
+      for (const { sessionKey, entry } of SessionStore.list(
+        sessionStorePath(agentId),
+      )) {
         const meta = entry as unknown as SessionMeta;
         // Tag each entry with the agent directory it came from so
         // resolveSessionFile can locate the transcript without guessing.
@@ -114,7 +117,10 @@ export async function loadSessionStore(): Promise<Record<string, SessionMeta>> {
  * Point-query a single session's metadata by key (O(1)) from the runtime store.
  * Derives the owning agent from the key or uses the explicit fallback agent.
  */
-export function loadSessionMetaPoint(sessionKey: string, fallbackAgentId?: string): SessionMeta | undefined {
+export function loadSessionMetaPoint(
+  sessionKey: string,
+  fallbackAgentId?: string,
+): SessionMeta | undefined {
   const rawAgentId = parseAgentIdFromKey(sessionKey) ?? fallbackAgentId?.trim();
   if (!rawAgentId || !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(rawAgentId)) {
     return undefined;
@@ -127,14 +133,28 @@ export function loadSessionMetaPoint(sessionKey: string, fallbackAgentId?: strin
   return { ...(entry as unknown as SessionMeta), __agentDir: agentId };
 }
 
-/** Point-query when possible, then scan for legacy keys without an agent. */
-export async function loadSessionMeta(sessionKey: string): Promise<SessionMeta | undefined> {
+/** Point-query, then an indexed cross-namespace lookup for a key with no agent. */
+export async function loadSessionMeta(
+  sessionKey: string,
+): Promise<SessionMeta | undefined> {
   const pointEntry = loadSessionMetaPoint(sessionKey);
   if (pointEntry) {
     return pointEntry;
   }
-  // Fallback: scan every agent (covers keys that do not encode their agent).
-  return (await loadSessionStore())[sessionKey];
+  // Fallback for keys that do not encode their agent (#735). This used to read
+  // every agent directory and materialise every store to answer one lookup --
+  // the second, unmarked whole scan behind the issue, and it fired on every
+  // session event whose key missed the point query above
+  // (`session-index-hooks.ts`, `context-usage.ts`, `chat-append-session.ts`).
+  // `idx_sessions_session_key` answers the same question with one row.
+  const match = resolveSessionEntryAnyNamespace(sessionKey);
+  if (!match) {
+    return undefined;
+  }
+  return {
+    ...(match.entry as unknown as SessionMeta),
+    __agentDir: match.namespace,
+  };
 }
 
 /**
@@ -162,7 +182,10 @@ export function parseAgentIdFromKey(sessionKey: string): string | undefined {
  * Resolve the transcript file path for a session.
  * Uses __agentDir (set by loadSessionStore) then falls back to key parsing.
  */
-export async function resolveSessionFile(meta: SessionMeta, sessionKey: string): Promise<string | null> {
+export async function resolveSessionFile(
+  meta: SessionMeta,
+  sessionKey: string,
+): Promise<string | null> {
   // Explicit path from metadata
   if (meta.sessionFile) {
     const absPath = path.isAbsolute(meta.sessionFile)
@@ -180,12 +203,16 @@ export async function resolveSessionFile(meta: SessionMeta, sessionKey: string):
   const candidates: string[] = [];
   const agentDir = (meta as any).__agentDir as string | undefined;
   if (agentDir) {
-    candidates.push(path.join(agentsDir(), agentDir, "sessions", `${meta.sessionId}.jsonl`));
+    candidates.push(
+      path.join(agentsDir(), agentDir, "sessions", `${meta.sessionId}.jsonl`),
+    );
   }
 
   const agentId = parseAgentIdFromKey(sessionKey);
   if (agentId && agentId !== agentDir) {
-    candidates.push(path.join(agentsDir(), agentId, "sessions", `${meta.sessionId}.jsonl`));
+    candidates.push(
+      path.join(agentsDir(), agentId, "sessions", `${meta.sessionId}.jsonl`),
+    );
   }
 
   for (const candidate of candidates) {
@@ -215,7 +242,9 @@ export type DeletedSessionEntry = {
  * Index all deleted JSONL transcript files for an agent directory.
  * Reads the first line (header) of each to extract sessionId and start time.
  */
-export async function indexDeletedSessions(agentDir: string): Promise<DeletedSessionEntry[]> {
+export async function indexDeletedSessions(
+  agentDir: string,
+): Promise<DeletedSessionEntry[]> {
   const entries: DeletedSessionEntry[] = [];
   const sessionsDir = path.join(agentsDir(), agentDir, "sessions");
 
@@ -235,7 +264,11 @@ export async function indexDeletedSessions(agentDir: string): Promise<DeletedSes
       const buf = Buffer.alloc(1024);
       const { bytesRead } = await handle.read(buf, 0, 1024, 0);
       await handle.close();
-      const firstLine = buf.subarray(0, bytesRead).toString("utf-8").split("\n")[0].trim();
+      const firstLine = buf
+        .subarray(0, bytesRead)
+        .toString("utf-8")
+        .split("\n")[0]
+        .trim();
       if (!firstLine) {
         continue;
       }
@@ -259,11 +292,16 @@ export async function indexDeletedSessions(agentDir: string): Promise<DeletedSes
 /**
  * Find a deleted transcript file by sessionId.
  */
-export async function findDeletedTranscriptById(agentDir: string, sessionId: string): Promise<string | null> {
+export async function findDeletedTranscriptById(
+  agentDir: string,
+  sessionId: string,
+): Promise<string | null> {
   const sessionsDir = path.join(agentsDir(), agentDir, "sessions");
   try {
     const files = await fs.readdir(sessionsDir);
-    const match = files.find((f) => f.startsWith(sessionId) && f.includes(".deleted."));
+    const match = files.find(
+      (f) => f.startsWith(sessionId) && f.includes(".deleted."),
+    );
     if (match) {
       return path.join(sessionsDir, match);
     }

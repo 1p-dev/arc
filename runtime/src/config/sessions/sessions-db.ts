@@ -34,7 +34,7 @@ import type { SessionEntry, SessionTitleSource } from "./types.js";
 
 const log = createSubsystemLogger("sessions/db");
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 /**
  * A single whole-store read above this many milliseconds is logged with its
@@ -326,6 +326,46 @@ function migrate(db: DatabaseSync): void {
           `preserved in sessions_quarantine`,
       );
       createLookupIndexes();
+    }
+  }
+  // v6: one index, no column, no row rewrite, no backfill (#735).
+  //
+  // The primary key is `(agent_id, session_key)`, so a lookup that knows the KEY
+  // but not the namespace -- `loadSessionMeta`'s fallback for a legacy key that
+  // does not encode its agent -- could not be answered by an index at all. It
+  // read every agent's whole store and merged the maps instead: the second,
+  // unmarked whole scan in #735, firing on any session event whose key missed
+  // the point query.
+  //
+  // Gated on the INDEX being absent, not on `current < 6`, deliberately. Another
+  // lane is adding its own index-only step to this file in the same round, and
+  // two lanes bumping one counter means whichever merges second numbers its step
+  // below a store that has already migrated past it -- so its index would never
+  // be created on a tenant that had booted the first. An existence check is
+  // correct in either merge order and costs one catalogue lookup per boot.
+  // SCHEMA_VERSION still moves to 6 for the record.
+  //
+  // No quarantine-and-retry here, unlike v3 and v5, because there is nothing for
+  // it to catch: this indexes a plain NOT NULL column, so no `json_extract` runs
+  // over existing rows and a malformed blob cannot fail it. What it does keep is
+  // their degrade-don't-crash posture -- an index that cannot be built must not
+  // take the session store out on every boot, and the lookup that wants it
+  // simply stays a scan.
+  const hasSessionKeyIndex = db
+    .prepare(
+      `SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_session_key'`,
+    )
+    .get();
+  if (!hasSessionKeyIndex) {
+    try {
+      db.exec(
+        `CREATE INDEX IF NOT EXISTS idx_sessions_session_key ON sessions(session_key);`,
+      );
+    } catch (err) {
+      log.warn(
+        `idx_sessions_session_key not created: ${err instanceof Error ? err.message : String(err)}; ` +
+          `cross-namespace key lookups stay a scan`,
+      );
     }
   }
   if (current < SCHEMA_VERSION) {
@@ -896,6 +936,47 @@ export function inspectSessionsDbNamespace(
 // ── Reads ───────────────────────────────────────────────────────────────────
 
 /** Read every entry for an agent as the legacy `Record<key, entry>` map. */
+export type SessionNamespacedEntry = {
+  namespace: string;
+  sessionKey: string;
+  entry: SessionEntry;
+};
+
+/**
+ * Resolve one session key across EVERY namespace, by index (#735).
+ *
+ * The caller here knows a key but not the agent that owns it -- the legacy
+ * session keys that do not encode their agent. Before `idx_sessions_session_key`
+ * there was no way to ask the database that question, because the primary key
+ * leads with `agent_id`, so the only answer was to read every agent's whole
+ * store and merge the maps.
+ *
+ * Deterministic on a collision: two namespaces CAN hold the same session key,
+ * and `ORDER BY agent_id` picks the same one every time rather than whichever
+ * directory listing happened to come back first.
+ */
+export function dbReadEntryAnyNamespace(
+  sessionKey: string,
+): SessionNamespacedEntry | undefined {
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  const row = stmt(
+    s,
+    `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt
+       FROM sessions WHERE session_key = ? ORDER BY agent_id ASC LIMIT 1`,
+  ).get(sessionKey) as
+    (RawSessionDataRow & { agent_id: string; session_key: string }) | undefined;
+  if (!row) {
+    return undefined;
+  }
+  const entry = deserializeSessionRow(row);
+  return entry
+    ? { namespace: row.agent_id, sessionKey: row.session_key, entry }
+    : undefined;
+}
+
 export function dbReadAllEntries(
   storePath: string,
   caller: string,
@@ -2468,8 +2549,11 @@ export type SessionExpiredCronRunRow = {
  *    so `updated_at < ?` here is the identical comparison the JavaScript sweep
  *    made against the deserialised entry. It is not a second copy that can
  *    drift; there is one writer for it.
- *  - the `LIKE` is a cheap PRE-filter, never the authority. `isCronRunSessionKey`
- *    still decides, in the caller, exactly as before. The pattern is written so
+ *  - the `LIKE` is anchored on the full shape of a cron RUN key
+ *    (`agent:<id>:cron:<jobId>:run:<runId>`) and is still only a PRE-filter,
+ *    never the authority. SQLite's `LIKE` has no way to say "no colon here", so
+ *    the pattern cannot reject `agent:a:cron:x:y:run:z`; `isCronRunSessionKey`
+ *    still decides, in the caller, exactly as before, and the pattern is written so
  *    it can only ever OVER-select (every `agent:<id>:cron:<job>:run:<uuid>` key
  *    matches it), which means a rejected candidate is a candidate the old code
  *    also rejected, and a selected one passed the same predicate.
@@ -2506,7 +2590,7 @@ export function dbSelectExpiredCronRunRows(
        FROM sessions
       WHERE agent_id = ?
         AND updated_at < ?
-        AND session_key LIKE '%cron:%run:%'
+        AND session_key LIKE 'agent:%:cron:%:run:%'
       ORDER BY session_key ASC`,
   ).all(ns, cutoffMs) as Array<{
     session_key: string;

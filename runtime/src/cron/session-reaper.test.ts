@@ -106,6 +106,7 @@ describe("sweepCronRunSessions", () => {
     fs.writeFileSync(storePath, JSON.stringify(store));
 
     const result = await sweepCronRunSessions({
+      cronConfig: { sessionRetentionApply: true },
       sessionStorePath: storePath,
       nowMs: now,
       log,
@@ -136,6 +137,7 @@ describe("sweepCronRunSessions", () => {
     fs.writeFileSync(storePath, JSON.stringify(store));
 
     const result = await sweepCronRunSessions({
+      cronConfig: { sessionRetentionApply: true },
       sessionStorePath: storePath,
       nowMs: now,
       log,
@@ -171,6 +173,7 @@ describe("sweepCronRunSessions", () => {
 
     try {
       const result = await sweepCronRunSessions({
+        cronConfig: { sessionRetentionApply: true },
         sessionStorePath: storePath,
         nowMs: now,
         log,
@@ -195,7 +198,10 @@ describe("sweepCronRunSessions", () => {
     fs.writeFileSync(storePath, JSON.stringify(store));
 
     const result = await sweepCronRunSessions({
-      cronConfig: { sessionRetention: "1h" },
+      cronConfig: {
+        sessionRetentionApply: true,
+        sessionRetention: "1h",
+      },
       sessionStorePath: storePath,
       nowMs: now,
       log,
@@ -233,6 +239,7 @@ describe("sweepCronRunSessions", () => {
 
     // First sweep runs
     const r1 = await sweepCronRunSessions({
+      cronConfig: { sessionRetentionApply: true },
       sessionStorePath: storePath,
       nowMs: now,
       log,
@@ -241,6 +248,7 @@ describe("sweepCronRunSessions", () => {
 
     // Second sweep (1 second later) is throttled
     const r2 = await sweepCronRunSessions({
+      cronConfig: { sessionRetentionApply: true },
       sessionStorePath: storePath,
       nowMs: now + 1000,
       log,
@@ -255,6 +263,7 @@ describe("sweepCronRunSessions", () => {
     fs.writeFileSync(otherPath, JSON.stringify({}));
 
     const r1 = await sweepCronRunSessions({
+      cronConfig: { sessionRetentionApply: true },
       sessionStorePath: storePath,
       nowMs: now,
       log,
@@ -262,6 +271,7 @@ describe("sweepCronRunSessions", () => {
     expect(r1.swept).toBe(true);
 
     const r2 = await sweepCronRunSessions({
+      cronConfig: { sessionRetentionApply: true },
       sessionStorePath: otherPath,
       nowMs: now + 1000,
       log,
@@ -269,6 +279,7 @@ describe("sweepCronRunSessions", () => {
     expect(r2.swept).toBe(true);
 
     const r3 = await sweepCronRunSessions({
+      cronConfig: { sessionRetentionApply: true },
       sessionStorePath: storePath,
       nowMs: now + 1000,
       log,

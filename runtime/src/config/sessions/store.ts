@@ -43,6 +43,7 @@ import {
   dbListKeys,
   dbListTitlesAfterCursor,
   dbReadAllEntries,
+  dbReadEntryAnyNamespace,
   dbSelectExpiredCronRunRows,
   dbCountCombinedEntries,
   dbListCombinedEntriesChunk,
@@ -76,6 +77,7 @@ import {
   type SessionParentRelation,
   type SessionDbRow,
   type SessionExpiredCronRunRow,
+  type SessionNamespacedEntry,
   type SessionDbEntryReadResult,
   type SessionDbListPage,
   type SessionListOptions,
@@ -1425,6 +1427,31 @@ export function countSessionEntriesNewerThan(
  * `dbSelectExpiredCronRunRows` for why the SQL can only over-select and why the
  * ordering is pinned.
  */
+/**
+ * Resolve one session key across every agent namespace, by index (#735).
+ *
+ * For a legacy key that does not encode its owning agent. The only previous
+ * answer was to read every agent's whole store; `idx_sessions_session_key` makes
+ * it a point query. Deterministic when two namespaces hold the same key.
+ */
+export function resolveSessionEntryAnyNamespace(
+  sessionKey: string,
+): SessionNamespacedEntry | undefined {
+  const trimmed = sessionKey.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  try {
+    const normalized = normalizeStoreSessionKey(trimmed);
+    return (
+      dbReadEntryAnyNamespace(normalized) ??
+      (trimmed === normalized ? undefined : dbReadEntryAnyNamespace(trimmed))
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 export function listExpiredCronRunEntries(
   storePath: string,
   cutoffMs: number,

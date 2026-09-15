@@ -317,6 +317,25 @@ describe("sessions sqlite store", () => {
       expect(row.sql).toContain("json_extract");
     }
 
+    // v6 (#735): the cross-namespace key lookup. The primary key leads with
+    // `agent_id`, so `loadSessionMeta`'s fallback for a legacy key that does not
+    // name its agent had no index to use and read every namespace instead.
+    //
+    // A plain column index, so unlike v3 and v5 there is no `json_extract` in it
+    // and no malformed-blob hazard. It is created when ABSENT rather than when
+    // `current < 6`, because another lane adds its own index-only step to this
+    // file in the same round: two lanes bumping one counter means whichever
+    // merges second numbers its step below a store that has already migrated
+    // past it, and its index is then never created on a tenant.
+    const keyIndex = check
+      .prepare(
+        `SELECT name, sql FROM sqlite_master
+         WHERE type = 'index' AND name = 'idx_sessions_session_key'`,
+      )
+      .get() as { name: string; sql: string } | undefined;
+    expect(keyIndex?.name).toBe("idx_sessions_session_key");
+    expect(keyIndex?.sql).not.toContain("json_extract");
+
     const ver = check
       .prepare(
         `SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`,
@@ -324,7 +343,7 @@ describe("sessions sqlite store", () => {
       .get() as {
       value_json: string;
     };
-    expect(Number(JSON.parse(ver.value_json))).toBe(5);
+    expect(Number(JSON.parse(ver.value_json))).toBe(6);
     check.close();
   });
 

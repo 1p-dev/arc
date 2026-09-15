@@ -91,8 +91,8 @@ function selectTheNewWay(storePath: string, cutoff: number): Selection {
  */
 function sorted(selection: Selection): Selection {
   return {
-    keys: [...selection.keys].sort(),
-    prunedSessions: [...selection.prunedSessions].sort((a, b) =>
+    keys: selection.keys.toSorted(),
+    prunedSessions: selection.prunedSessions.toSorted((a, b) =>
       String(a[0]).localeCompare(String(b[0])),
     ),
   };
@@ -334,6 +334,7 @@ describe("the cron reaper selects the same sessions it always did", () => {
     try {
       result = await sweepCronRunSessions({
         sessionStorePath: storePath,
+        cronConfig: { sessionRetentionApply: true },
         nowMs: now,
         log,
         force: true,
@@ -348,6 +349,191 @@ describe("the cron reaper selects the same sessions it always did", () => {
     expect(after["agent:main:cron:job1:run:old"]).toBeUndefined();
     expect(after["agent:main:cron:job1:run:new"]).toBeDefined();
     expect(after["agent:main:webchat:dm:1"]).toBeDefined();
+  });
+
+  /**
+   * Dry run is the DEFAULT for this release, not an option the caller has to
+   * remember. `force: true` skips the throttle and nothing else: without
+   * `cron.sessionRetentionApply` the sweep reports what it would take and takes
+   * none of it.
+   */
+  it("deletes nothing at all without the apply knob, however it is called", async () => {
+    resetReaperThrottle();
+    const log = {
+      debug: () => {},
+      info: () => {},
+      warn: () => {},
+      error: () => {},
+    } as unknown as Logger;
+
+    await seed([
+      { key: "agent:main:cron:job1:run:old", sessionId: "s-old", updatedAt: 0 },
+      { key: "agent:main:webchat:dm:1", sessionId: "s-web", updatedAt: now },
+    ]);
+
+    const result = await sweepCronRunSessions({
+      sessionStorePath: storePath,
+      nowMs: now,
+      log,
+      force: true,
+    });
+
+    expect(result).toEqual({ swept: true, pruned: 0 });
+    expect(
+      loadSessionStore(storePath, "test")["agent:main:cron:job1:run:old"],
+    ).toBeDefined();
+  });
+
+  /**
+   * The fence the operator asked for by name. Every other key shape a tenant
+   * holds, against every retention value including zero, and none of them is
+   * ever a candidate.
+   *
+   * Retention 0 is the interesting one. It puts the cutoff at `now`, so EVERY
+   * row in the store is older than it and the only thing standing between the
+   * sweep and the whole namespace is the key predicate. If that predicate is
+   * ever loosened, this is the test that fails.
+   */
+  it("selects no other session shape, at any retention including zero", async () => {
+    const others = [
+      "agent:main:main",
+      "agent:main:webchat:dm:abc",
+      "agent:main:telegram:dm:123",
+      "agent:main:telegram:group:-100123",
+      "agent:main:discord:thread:99",
+      "agent:main:slack:channel:C123",
+      "agent:passthrough:passthrough:abc-123",
+      "agent:main:subagent:worker:child-one",
+      "agent:main:acp:session:abc",
+      "agent:main:teammate:bob",
+      "agent:main:flowdown:step:3",
+      "agent:main:job:worker:7",
+      "agent:main:cron:job1",
+      "agent:main:cron:job1:run",
+      "agent:main:cron:job1:run:aaa:extra",
+      "agent:main:slack:cron:job:run:uuid",
+      "global",
+      "unknown",
+    ];
+    await seed(
+      others.map((key, index) => ({
+        key,
+        sessionId: `s-${index}`,
+        updatedAt: 0,
+      })),
+    );
+
+    for (const retentionMs of [
+      0,
+      1,
+      3_600_000,
+      24 * 3_600_000,
+      365 * 86_400_000,
+    ]) {
+      const selection = selectTheNewWay(storePath, now - retentionMs);
+      expect(selection.keys).toEqual([]);
+      // And the old implementation agreed, on the same fixture, for each value.
+      expect(sorted(selectTheOldWay(storePath, now - retentionMs))).toEqual(
+        sorted(selection),
+      );
+    }
+
+    // A real cron run in the same store IS taken, so the test above is not
+    // passing because the selection is broken and finds nothing at all.
+    await seed([
+      {
+        key: "agent:main:cron:job1:run:real",
+        sessionId: "s-real",
+        updatedAt: 0,
+      },
+    ]);
+    expect(selectTheNewWay(storePath, now).keys).toEqual([
+      "agent:main:cron:job1:run:real",
+    ]);
+  });
+
+  it("refuses the pass outright when the selection is too large to be believable", async () => {
+    resetReaperThrottle();
+    const errors: unknown[] = [];
+    const log = {
+      debug: () => {},
+      info: () => {},
+      warn: () => {},
+      error: (...args: unknown[]) => errors.push(args),
+    } as unknown as Logger;
+
+    // 300 cron runs, all expired, in a namespace of 400: past the 25% ceiling
+    // AND past the 200-row floor that arms it.
+    const rows: Array<{ key: string; sessionId: string; updatedAt: number }> =
+      [];
+    for (let i = 0; i < 300; i++) {
+      rows.push({
+        key: `agent:main:cron:job1:run:${String(i).padStart(3, "0")}`,
+        sessionId: `s-run-${i}`,
+        updatedAt: 0,
+      });
+    }
+    for (let i = 0; i < 100; i++) {
+      rows.push({
+        key: `agent:main:webchat:dm:${i}`,
+        sessionId: `s-live-${i}`,
+        updatedAt: now,
+      });
+    }
+    await seed(rows);
+
+    const result = await sweepCronRunSessions({
+      sessionStorePath: storePath,
+      cronConfig: { sessionRetentionApply: true },
+      nowMs: now,
+      log,
+      force: true,
+    });
+
+    expect(result).toEqual({ swept: false, pruned: 0 });
+    expect(errors).toHaveLength(1);
+    // Nothing was touched.
+    const after = loadSessionStore(storePath, "test");
+    expect(Object.keys(after)).toHaveLength(400);
+  });
+
+  /**
+   * The floor under the fraction wire, pinned. A small store whose cron runs are
+   * legitimately a large share of it must still be swept; refusing forever is
+   * its own kind of failure.
+   */
+  it("still sweeps a small store where the expired runs are most of it", async () => {
+    resetReaperThrottle();
+    const errors: unknown[] = [];
+    const log = {
+      debug: () => {},
+      info: () => {},
+      warn: () => {},
+      error: (...args: unknown[]) => errors.push(args),
+    } as unknown as Logger;
+
+    await seed([
+      { key: "agent:main:cron:job1:run:a", sessionId: "s-a", updatedAt: 0 },
+      { key: "agent:main:cron:job1:run:b", sessionId: "s-b", updatedAt: 0 },
+      { key: "agent:main:main", sessionId: "s-main", updatedAt: now },
+      { key: "agent:main:webchat:dm:1", sessionId: "s-web", updatedAt: now },
+    ]);
+
+    const result = await sweepCronRunSessions({
+      sessionStorePath: storePath,
+      cronConfig: { sessionRetentionApply: true },
+      nowMs: now,
+      log,
+      force: true,
+    });
+
+    expect(errors).toEqual([]);
+    expect(result).toEqual({ swept: true, pruned: 2 });
+    const after = loadSessionStore(storePath, "test");
+    expect(Object.keys(after).toSorted()).toEqual([
+      "agent:main:main",
+      "agent:main:webchat:dm:1",
+    ]);
   });
 
   it("never reads the whole store, at a size where that is the whole point", async () => {

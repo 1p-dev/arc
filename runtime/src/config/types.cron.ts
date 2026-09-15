@@ -1,7 +1,8 @@
 import type { SecretInput } from "./types.secrets.js";
 
 /** Error types that can trigger retries for one-shot jobs. */
-export type CronRetryOn = "rate_limit" | "overloaded" | "network" | "timeout" | "server_error";
+export type CronRetryOn =
+  "rate_limit" | "overloaded" | "network" | "timeout" | "server_error";
 
 export type CronRetryConfig = {
   /** Max retries for transient errors before permanent disable (default: 3). */
@@ -46,6 +47,18 @@ export type CronConfig = {
    * Default: "24h".
    */
   sessionRetention?: string | false;
+  /**
+   * Whether the cron session reaper actually DELETES the expired run sessions it
+   * selects. Default `false`: it selects, logs what it would take, and removes
+   * nothing.
+   *
+   * Dry-run is the default for the release that moved the sweep off its
+   * whole-store scan (#735). The selection changed from a JavaScript filter over
+   * a materialised map to an indexed query, and this is a deletion path on a
+   * tenant's own session store, so the new selection is read off real instances
+   * before it is allowed to remove anything.
+   */
+  sessionRetentionApply?: boolean;
   /**
    * Run-log pruning controls for `cron/runs/<jobId>.jsonl`.
    * Defaults: `maxBytes=2_000_000`, `keepLines=2000`.

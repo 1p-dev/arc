@@ -85,7 +85,10 @@ import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 
-const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const repoRoot = path.resolve(
+  path.dirname(new URL(import.meta.url).pathname),
+  "..",
+);
 
 /**
  * The per-turn path, by entry module. Each of these either runs on every turn
@@ -93,29 +96,80 @@ const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "
  * later reader can argue with the list rather than guess at it.
  */
 export const TURN_PATH_ENTRIES = [
-  { file: "src/agents/pi-embedded-runner/run.ts", why: "the pi runner: one turn, end to end" },
-  { file: "src/agents/pi-embedded-runner/run/attempt.ts", why: "one attempt of a turn; incident 1 was here" },
-  { file: "src/agents/pi-embedded-runner/compact.ts", why: "compaction is a queued task on the same session lane" },
-  { file: "src/agents/session-input/service.ts", why: "the session-input service: what a turn is delivered through" },
-  { file: "src/agents/session-input/gateway.ts", why: "its gateway half, per delivery" },
-  { file: "src/auto-reply/reply/get-reply-run.ts", why: "a command-queue consumer: it enqueues the turn" },
+  {
+    file: "src/agents/pi-embedded-runner/run.ts",
+    why: "the pi runner: one turn, end to end",
+  },
+  {
+    file: "src/agents/pi-embedded-runner/run/attempt.ts",
+    why: "one attempt of a turn; incident 1 was here",
+  },
+  {
+    file: "src/agents/pi-embedded-runner/compact.ts",
+    why: "compaction is a queued task on the same session lane",
+  },
+  {
+    file: "src/agents/session-input/service.ts",
+    why: "the session-input service: what a turn is delivered through",
+  },
+  {
+    file: "src/agents/session-input/gateway.ts",
+    why: "its gateway half, per delivery",
+  },
+  {
+    file: "src/auto-reply/reply/get-reply-run.ts",
+    why: "a command-queue consumer: it enqueues the turn",
+  },
   {
     file: "src/agents/pi-embedded-runner/tool-result-truncation.ts",
     why: "runs inside a turn when a result overflows",
   },
-  { file: "src/sessions/system-entry.ts", why: "the system-entry writer; incident 2 was here" },
-  { file: "src/gateway/system-entry.ts", why: "the gateway-side system-entry writer" },
-  { file: "src/sessions/transcript-tail-append.ts", why: "the tail append; incident 2's fix" },
-  { file: "src/gateway/server-methods/chat-transcript-inject.ts", why: "chat.transcript.inject, a per-turn writer" },
-  { file: "src/agents/steering-armed.ts", why: "steering: read on every turn that can be steered" },
+  {
+    file: "src/sessions/system-entry.ts",
+    why: "the system-entry writer; incident 2 was here",
+  },
+  {
+    file: "src/gateway/system-entry.ts",
+    why: "the gateway-side system-entry writer",
+  },
+  {
+    file: "src/sessions/transcript-tail-append.ts",
+    why: "the tail append; incident 2's fix",
+  },
+  {
+    file: "src/gateway/server-methods/chat-transcript-inject.ts",
+    why: "chat.transcript.inject, a per-turn writer",
+  },
+  {
+    file: "src/agents/steering-armed.ts",
+    why: "steering: read on every turn that can be steered",
+  },
   { file: "src/agents/steering-pending.ts", why: "steering's pending queue" },
-  { file: "src/sessions/transcript-events.ts", why: "the emitter every transcript write fans out through" },
-  { file: "src/gateway/session-transcript-key.ts", why: "incident 3: the resolver a keyless listener falls back to" },
-  { file: "src/gateway/sessions-history-http.ts", why: "a transcript listener" },
+  {
+    file: "src/sessions/transcript-events.ts",
+    why: "the emitter every transcript write fans out through",
+  },
+  {
+    file: "src/gateway/session-transcript-key.ts",
+    why: "incident 3: the resolver a keyless listener falls back to",
+  },
+  {
+    file: "src/gateway/sessions-history-http.ts",
+    why: "a transcript listener",
+  },
   { file: "src/memory/manager-sync-ops.ts", why: "a transcript listener" },
-  { file: "src/gateway/server-methods/session-index.ts", why: "the session-index handlers" },
-  { file: "src/sessions/session-manager-open.ts", why: "incident 1's fix: the off-loop open" },
-  { file: "src/agents/session-file-repair.ts", why: "incident 1's other half: the repair scan" },
+  {
+    file: "src/gateway/server-methods/session-index.ts",
+    why: "the session-index handlers",
+  },
+  {
+    file: "src/sessions/session-manager-open.ts",
+    why: "incident 1's fix: the off-loop open",
+  },
+  {
+    file: "src/agents/session-file-repair.ts",
+    why: "incident 1's other half: the repair scan",
+  },
 ];
 /**
  * `src/gateway/server.impl.ts` registers two more transcript listeners and is
@@ -144,10 +198,22 @@ export const GRAPH_STOPS = [
  */
 export const STORE_OWNERS = [
   { file: "src/config/sessions/store.ts", why: "the session store itself" },
-  { file: "src/config/sessions/store-read.ts", why: "the store's read-only view" },
-  { file: "src/config/sessions/store-summary.ts", why: "the store's summary reader" },
-  { file: "src/config/sessions/session-store.ts", why: "the SessionStore class over the same rows" },
-  { file: "src/config/sessions/disk-budget.ts", why: "the sessions-directory disk sweep, by definition a walk" },
+  {
+    file: "src/config/sessions/store-read.ts",
+    why: "the store's read-only view",
+  },
+  {
+    file: "src/config/sessions/store-summary.ts",
+    why: "the store's summary reader",
+  },
+  {
+    file: "src/config/sessions/session-store.ts",
+    why: "the SessionStore class over the same rows",
+  },
+  {
+    file: "src/config/sessions/disk-budget.ts",
+    why: "the sessions-directory disk sweep, by definition a walk",
+  },
   {
     file: "src/sessions/session-files.ts",
     why: "the session-file listing surface: listings, deleted-transcript indexes",
@@ -189,12 +255,22 @@ const READ_DIR_CALLS = new Set(["readdir", "readdirSync"]);
  * type-aware rule would need the whole programme for a check that has to run in
  * seconds. `jsonl` is in the list because a fabricated path is spelt that way.
  */
-const TRANSCRIPT_ARGUMENT = /transcript|sessionfile|sessionpath|sessionsdir|sessionsfile|storepath|jsonl/i;
+const TRANSCRIPT_ARGUMENT =
+  /transcript|sessionfile|sessionpath|sessionsdir|sessionsfile|storepath|jsonl/i;
 
 /** Iterables that make a `realpathSync` inside them a walk of the store. */
 const STORE_ITERABLE = /\bstore\b|sessions|entries|candidates/i;
 
-const LOOPING_METHODS = new Set(["map", "forEach", "filter", "find", "some", "every", "flatMap", "reduce"]);
+const LOOPING_METHODS = new Set([
+  "map",
+  "forEach",
+  "filter",
+  "find",
+  "some",
+  "every",
+  "flatMap",
+  "reduce",
+]);
 
 /** Resolve a relative specifier the way the bundler does: `./x.js` is `./x.ts`. */
 function resolveRelative(fromFile, specifier) {
@@ -223,7 +299,12 @@ const parsed = new Map();
 function parseFile(file) {
   let sourceFile = parsed.get(file);
   if (!sourceFile) {
-    sourceFile = ts.createSourceFile(file, fs.readFileSync(file, "utf-8"), ts.ScriptTarget.Latest, true);
+    sourceFile = ts.createSourceFile(
+      file,
+      fs.readFileSync(file, "utf-8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
     parsed.set(file, sourceFile);
   }
   return sourceFile;
@@ -237,7 +318,9 @@ function parseFile(file) {
 export function buildTurnPathGraph(options = {}) {
   const root = options.repoRoot ?? repoRoot;
   const entries = options.entries ?? TURN_PATH_ENTRIES;
-  const stops = new Set((options.stops ?? GRAPH_STOPS).map((stop) => stop.file));
+  const stops = new Set(
+    (options.stops ?? GRAPH_STOPS).map((stop) => stop.file),
+  );
   const reachedFrom = new Map();
   const missingEntries = [];
   const queue = [];
@@ -270,7 +353,8 @@ export function buildTurnPathGraph(options = {}) {
         ts.isStringLiteral(node.moduleSpecifier)
       ) {
         const typeOnly =
-          (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly === true) ||
+          (ts.isImportDeclaration(node) &&
+            node.importClause?.isTypeOnly === true) ||
           (ts.isExportDeclaration(node) && node.isTypeOnly === true);
         if (!typeOnly) {
           const resolved = resolveRelative(file, node.moduleSpecifier.text);
@@ -321,7 +405,9 @@ function isLoop(node) {
   ) {
     return true;
   }
-  return ts.isCallExpression(node) && LOOPING_METHODS.has(calleeName(node) ?? "");
+  return (
+    ts.isCallExpression(node) && LOOPING_METHODS.has(calleeName(node) ?? "")
+  );
 }
 
 /**
@@ -330,7 +416,12 @@ function isLoop(node) {
  * fixture string and watch this find it, without writing a file anywhere.
  */
 export function findViolations(content, fileName) {
-  const sourceFile = ts.createSourceFile(fileName, content, ts.ScriptTarget.Latest, true);
+  const sourceFile = ts.createSourceFile(
+    fileName,
+    content,
+    ts.ScriptTarget.Latest,
+    true,
+  );
   const lines = content.split("\n");
   const markerAt = (line) => {
     const own = lines[line - 1] ?? "";
@@ -348,7 +439,11 @@ export function findViolations(content, fileName) {
       if (text === "") {
         continue;
       }
-      if (!text.startsWith("//") && !text.startsWith("*") && !text.startsWith("/*")) {
+      if (
+        !text.startsWith("//") &&
+        !text.startsWith("*") &&
+        !text.startsWith("/*")
+      ) {
         return null;
       }
       if (KNOWN_MARKER.test(text)) {
@@ -364,7 +459,8 @@ export function findViolations(content, fileName) {
   const found = [];
   const seenLines = new Set();
   const record = (node, rule, detail) => {
-    const line = sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+    const line =
+      sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1;
     // One report per line: a chained expression is one site to fix, not three.
     if (seenLines.has(line)) {
       return;
@@ -379,15 +475,46 @@ export function findViolations(content, fileName) {
       const calleeText = node.expression.getText(sourceFile);
       const firstArgument = node.arguments[0]?.getText(sourceFile) ?? "";
       if (calleeText === "SessionManager.open") {
-        record(node, "pi-whole-open", "SessionManager.open parses the whole transcript in its constructor");
+        record(
+          node,
+          "pi-whole-open",
+          "SessionManager.open parses the whole transcript in its constructor",
+        );
       } else if (name && WHOLE_STORE_CALLS.has(name)) {
-        record(node, "whole-store", `${name}() materialises the whole session store`);
-      } else if (name && READ_FILE_CALLS.has(name) && TRANSCRIPT_ARGUMENT.test(firstArgument)) {
-        record(node, "whole-transcript", `${calleeText}(${firstArgument}) reads the whole file`);
-      } else if (name && READ_DIR_CALLS.has(name) && TRANSCRIPT_ARGUMENT.test(firstArgument)) {
-        record(node, "sessions-readdir", `${calleeText}(${firstArgument}) lists the sessions directory`);
-      } else if (name === "realpathSync" && loopIterables.some((text) => STORE_ITERABLE.test(text))) {
-        record(node, "store-walk-realpath", "realpathSync inside a loop over the session store");
+        record(
+          node,
+          "whole-store",
+          `${name}() materialises the whole session store`,
+        );
+      } else if (
+        name &&
+        READ_FILE_CALLS.has(name) &&
+        TRANSCRIPT_ARGUMENT.test(firstArgument)
+      ) {
+        record(
+          node,
+          "whole-transcript",
+          `${calleeText}(${firstArgument}) reads the whole file`,
+        );
+      } else if (
+        name &&
+        READ_DIR_CALLS.has(name) &&
+        TRANSCRIPT_ARGUMENT.test(firstArgument)
+      ) {
+        record(
+          node,
+          "sessions-readdir",
+          `${calleeText}(${firstArgument}) lists the sessions directory`,
+        );
+      } else if (
+        name === "realpathSync" &&
+        loopIterables.some((text) => STORE_ITERABLE.test(text))
+      ) {
+        record(
+          node,
+          "store-walk-realpath",
+          "realpathSync inside a loop over the session store",
+        );
       }
     }
     let nextIterables = loopIterables;
@@ -426,10 +553,22 @@ export function findViolations(content, fileName) {
  * where it gets made.
  */
 export const NO_WHOLE_STORE_FILES = [
-  { file: "src/gateway/sessions-resolve.ts", why: "sessions.resolve: key, sessionId and label are all point queries" },
-  { file: "src/gateway/server-methods/usage.ts", why: "sessions.usage: bounded, indexed reads only" },
-  { file: "src/gateway/server-session-key.ts", why: "run-id lookup: indexed on $.sessionId" },
-  { file: "src/agents/tools/session-status-tool.ts", why: "session_status inside a turn: indexed on $.sessionId" },
+  {
+    file: "src/gateway/sessions-resolve.ts",
+    why: "sessions.resolve: key, sessionId and label are all point queries",
+  },
+  {
+    file: "src/gateway/server-methods/usage.ts",
+    why: "sessions.usage: bounded, indexed reads only",
+  },
+  {
+    file: "src/gateway/server-session-key.ts",
+    why: "run-id lookup: indexed on $.sessionId",
+  },
+  {
+    file: "src/agents/tools/session-status-tool.ts",
+    why: "session_status inside a turn: indexed on $.sessionId",
+  },
 ];
 
 /**
@@ -452,7 +591,10 @@ export function scanNoWholeStoreFiles(options = {}) {
       missing.push(entry.file);
       continue;
     }
-    for (const violation of findViolations(fs.readFileSync(absolute, "utf-8"), entry.file)) {
+    for (const violation of findViolations(
+      fs.readFileSync(absolute, "utf-8"),
+      entry.file,
+    )) {
       if (violation.rule === "whole-store") {
         violations.push({ ...violation, file: entry.file, why: entry.why });
       }
@@ -464,17 +606,24 @@ export function scanNoWholeStoreFiles(options = {}) {
 /** Walk the turn path and classify every site in it. */
 export function scanTurnPath(options = {}) {
   const root = options.repoRoot ?? repoRoot;
-  const owners = new Set((options.owners ?? STORE_OWNERS).map((owner) => owner.file));
+  const owners = new Set(
+    (options.owners ?? STORE_OWNERS).map((owner) => owner.file),
+  );
   const { reachedFrom, missingEntries } = buildTurnPathGraph(options);
   const unmarked = [];
   const allowed = [];
   const known = [];
-  for (const file of [...reachedFrom.keys()].toSorted((left, right) => left.localeCompare(right))) {
+  for (const file of [...reachedFrom.keys()].toSorted((left, right) =>
+    left.localeCompare(right),
+  )) {
     const rel = path.relative(root, file).split(path.sep).join("/");
     if (owners.has(rel)) {
       continue;
     }
-    for (const violation of findViolations(fs.readFileSync(file, "utf-8"), rel)) {
+    for (const violation of findViolations(
+      fs.readFileSync(file, "utf-8"),
+      rel,
+    )) {
       const site = { ...violation, file: rel };
       if (violation.marker === "known") {
         known.push(site);
@@ -486,7 +635,13 @@ export function scanTurnPath(options = {}) {
       }
     }
   }
-  return { modules: reachedFrom.size, missingEntries, unmarked, allowed, known };
+  return {
+    modules: reachedFrom.size,
+    missingEntries,
+    unmarked,
+    allowed,
+    known,
+  };
 }
 
 function main() {
@@ -495,19 +650,29 @@ function main() {
   const requestPath = scanNoWholeStoreFiles();
 
   if (requestPath.missing.length > 0) {
-    console.error("check-turn-path-whole-reads: request-path modules that no longer exist:");
+    console.error(
+      "check-turn-path-whole-reads: request-path modules that no longer exist:",
+    );
     for (const file of requestPath.missing) {
       console.error(`  ${file}`);
     }
-    console.error("Fix NO_WHOLE_STORE_FILES in scripts/check-turn-path-whole-reads.mjs.");
+    console.error(
+      "Fix NO_WHOLE_STORE_FILES in scripts/check-turn-path-whole-reads.mjs.",
+    );
     process.exitCode = 1;
     return;
   }
 
   if (requestPath.violations.length > 0) {
-    console.error("A gateway session RPC reads the whole session store again (GitHub #727).");
-    console.error("These three answered a page or one row by JSON-parsing every row of");
-    console.error("sessions.db -- about 600 ms at 7,000 sessions, on the shared event loop.");
+    console.error(
+      "A gateway session RPC reads the whole session store again (GitHub #727).",
+    );
+    console.error(
+      "These three answered a page or one row by JSON-parsing every row of",
+    );
+    console.error(
+      "sessions.db -- about 600 ms at 7,000 sessions, on the shared event loop.",
+    );
     console.error("");
     for (const site of requestPath.violations) {
       console.error(`  ${site.file}:${site.line}  (${site.rule})`);
@@ -515,24 +680,40 @@ function main() {
       console.error(`    this file must stay point-query only: ${site.why}`);
     }
     console.error("");
-    console.error("The replacements: `findSessionEntriesBySessionId` / `findSessionEntriesByLabel` /");
-    console.error("`findSessionEntriesByCanonicalKey` for a lookup, `listCombinedSessionEntriesPage`");
-    console.error("for a page, and `findSessionEntriesByParents` for a page's relationships.");
-    console.error("Unlike the turn-path rule there is no annotation that makes this pass: if one");
-    console.error("of these genuinely needs the whole map, take it off NO_WHOLE_STORE_FILES and");
+    console.error(
+      "The replacements: `findSessionEntriesBySessionId` / `findSessionEntriesByLabel` /",
+    );
+    console.error(
+      "`findSessionEntriesByCanonicalKey` for a lookup, `listCombinedSessionEntriesPage`",
+    );
+    console.error(
+      "for a page, and `findSessionEntriesByParents` for a page's relationships.",
+    );
+    console.error(
+      "Unlike the turn-path rule there is no annotation that makes this pass: if one",
+    );
+    console.error(
+      "of these genuinely needs the whole map, take it off NO_WHOLE_STORE_FILES and",
+    );
     console.error("say why in the commit body.");
     process.exitCode = 1;
     return;
   }
 
   if (result.missingEntries.length > 0) {
-    console.error("check-turn-path-whole-reads: entry modules that no longer exist:");
+    console.error(
+      "check-turn-path-whole-reads: entry modules that no longer exist:",
+    );
     for (const missing of result.missingEntries) {
       console.error(`  ${missing}`);
     }
     console.error("");
-    console.error("A renamed entry silently shrinks the turn path, so this refuses rather than");
-    console.error("passing over less than it was written to cover. Fix TURN_PATH_ENTRIES in");
+    console.error(
+      "A renamed entry silently shrinks the turn path, so this refuses rather than",
+    );
+    console.error(
+      "passing over less than it was written to cover. Fix TURN_PATH_ENTRIES in",
+    );
     console.error("scripts/check-turn-path-whole-reads.mjs.");
     process.exitCode = 1;
     return;
@@ -553,9 +734,15 @@ function main() {
   }
 
   if (result.unmarked.length > 0) {
-    console.error("A module on the per-turn path reads a whole transcript or a whole session");
-    console.error("store. That shape shipped four times between 0.3.193 and 0.3.204 and was");
-    console.error("found by load at a tenant every time, never by a test: 12,848 ms of blocked");
+    console.error(
+      "A module on the per-turn path reads a whole transcript or a whole session",
+    );
+    console.error(
+      "store. That shape shipped four times between 0.3.193 and 0.3.204 and was",
+    );
+    console.error(
+      "found by load at a tenant every time, never by a test: 12,848 ms of blocked",
+    );
     console.error("event loop on one turn at 0.3.197.");
     console.error("");
     for (const site of result.unmarked) {
@@ -564,19 +751,31 @@ function main() {
       console.error(`    on the turn path via: ${site.chain.join(" -> ")}`);
     }
     console.error("");
-    console.error("The replacements: `resolveSessionEntryByKey` / `updateSessionStoreEntry` for a");
-    console.error("store lookup, `openSessionManagerOffLoop` for a transcript open,");
-    console.error("`readTranscriptLinesOffLoop` for a transcript scan, and a bounded tail window");
+    console.error(
+      "The replacements: `resolveSessionEntryByKey` / `updateSessionStoreEntry` for a",
+    );
+    console.error(
+      "store lookup, `openSessionManagerOffLoop` for a transcript open,",
+    );
+    console.error(
+      "`readTranscriptLinesOffLoop` for a transcript scan, and a bounded tail window",
+    );
     console.error("for anything that only needs the end of the file.");
     console.error("");
     console.error("If the read is genuinely fine, say so at the site:");
     console.error("");
     console.error("  // turn-path: whole-read allowed because <reason>");
     console.error("");
-    console.error("If it is real and not being fixed in this change, say that instead, and raise");
-    console.error("KNOWN_OPEN_BUDGET in scripts/check-turn-path-whole-reads.mjs in the same commit:");
+    console.error(
+      "If it is real and not being fixed in this change, say that instead, and raise",
+    );
+    console.error(
+      "KNOWN_OPEN_BUDGET in scripts/check-turn-path-whole-reads.mjs in the same commit:",
+    );
     console.error("");
-    console.error("  // turn-path: whole-read KNOWN <name> -- <what it costs and when it runs>");
+    console.error(
+      "  // turn-path: whole-read KNOWN <name> -- <what it costs and when it runs>",
+    );
     console.error("");
     console.error(`check-turn-path-whole-reads: ${summary}`);
     process.exitCode = 1;
@@ -587,7 +786,9 @@ function main() {
     console.error(
       `check-turn-path-whole-reads: ${result.known.length} known-open whole reads against a budget of ${KNOWN_OPEN_BUDGET}.`,
     );
-    console.error("Adding one is a decision; make it explicitly by raising the budget in the");
+    console.error(
+      "Adding one is a decision; make it explicitly by raising the budget in the",
+    );
     console.error("same commit, with the reason in the commit body.");
     process.exitCode = 1;
     return;
@@ -605,6 +806,10 @@ function main() {
   );
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) ===
+    path.resolve(new URL(import.meta.url).pathname)
+) {
   main();
 }

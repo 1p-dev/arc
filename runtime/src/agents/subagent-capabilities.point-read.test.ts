@@ -19,7 +19,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
-import { clearSessionStoreCacheForTest, upsertSessionStoreEntry } from "../config/sessions.js";
+import {
+  clearSessionStoreCacheForTest,
+  upsertSessionStoreEntry,
+} from "../config/sessions.js";
 import * as sessionsDb from "../config/sessions/sessions-db.js";
 import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
 
@@ -33,12 +36,26 @@ describe("subagent capabilities resolve without materialising the store", () => 
 
   beforeEach(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "subagent-caps-"));
-    storePath = path.join(tmpDir, "agents", "{agentId}", "sessions", "sessions.json");
-    fs.mkdirSync(path.join(tmpDir, "agents", "main", "sessions"), { recursive: true });
+    storePath = path.join(
+      tmpDir,
+      "agents",
+      "{agentId}",
+      "sessions",
+      "sessions.json",
+    );
+    fs.mkdirSync(path.join(tmpDir, "agents", "main", "sessions"), {
+      recursive: true,
+    });
     clearSessionStoreCacheForTest();
     cfg = { session: { store: storePath } } as unknown as EasyConfig;
 
-    const resolved = path.join(tmpDir, "agents", "main", "sessions", "sessions.json");
+    const resolved = path.join(
+      tmpDir,
+      "agents",
+      "main",
+      "sessions",
+      "sessions.json",
+    );
     await upsertSessionStoreEntry({
       storePath: resolved,
       sessionKey: childKey,
@@ -55,7 +72,10 @@ describe("subagent capabilities resolve without materialising the store", () => 
       await upsertSessionStoreEntry({
         storePath: resolved,
         sessionKey: `agent:main:webchat:dm:${i}`,
-        entry: { sessionId: `noise-${i}`, updatedAt: 1_700_000_000_000 } as never,
+        entry: {
+          sessionId: `noise-${i}`,
+          updatedAt: 1_700_000_000_000,
+        } as never,
       });
     }
   });
@@ -87,7 +107,13 @@ describe("subagent capabilities resolve without materialising the store", () => 
     // stored a full session key in its `sessionId`. The indexed lookup asks the
     // identical question, and this is the case that proves it still answers.
     const aliasKey = "agent:main:subagent:worker:alias-holder";
-    const resolved = path.join(tmpDir, "agents", "main", "sessions", "sessions.json");
+    const resolved = path.join(
+      tmpDir,
+      "agents",
+      "main",
+      "sessions",
+      "sessions.json",
+    );
     await upsertSessionStoreEntry({
       storePath: resolved,
       sessionKey: aliasKey,
@@ -102,7 +128,10 @@ describe("subagent capabilities resolve without materialising the store", () => 
 
     const readAll = vi.spyOn(sessionsDb, "dbReadAllEntries");
     try {
-      const caps = resolveStoredSubagentCapabilities("agent:main:subagent:worker:aliased", { cfg });
+      const caps = resolveStoredSubagentCapabilities(
+        "agent:main:subagent:worker:aliased",
+        { cfg },
+      );
 
       expect(caps.role).toBe("leaf");
       expect(caps.controlScope).toBe("none");
@@ -115,7 +144,10 @@ describe("subagent capabilities resolve without materialising the store", () => 
   it("falls back to depth-derived capabilities for a key it has never seen", () => {
     const readAll = vi.spyOn(sessionsDb, "dbReadAllEntries");
     try {
-      const caps = resolveStoredSubagentCapabilities("agent:main:subagent:worker:absent", { cfg });
+      const caps = resolveStoredSubagentCapabilities(
+        "agent:main:subagent:worker:absent",
+        { cfg },
+      );
 
       expect(caps.role).toBe("orchestrator");
       expect(caps.canSpawn).toBe(true);
