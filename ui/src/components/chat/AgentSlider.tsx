@@ -461,11 +461,11 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   const { team } = useSessionTeam(sessionKey);
   const agents = useAgentList();
   // On a phone, and in any Rider window (compact chat, side panel), the row
-  // sits 3 px lower on the composer edge (operator rulings 2026-09-15); the
+  // sits 5 px lower on the composer edge (operator rulings 2026-09-15); the
   // desktop overhang is unchanged.
   const isMobile = useIsMobile();
   const inRider = isRiderPresentation(usePresentation());
-  const rowBottom = -OVERHANG_PX - 4 - (isMobile || inRider ? 3 : 0);
+  const rowBottom = -OVERHANG_PX - 4 - (isMobile || inRider ? 5 : 0);
   const navigate = useNavigate();
   const hoverDelayMs = useFreshHoverDelay(300);
 
