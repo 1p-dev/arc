@@ -7,6 +7,7 @@ import {
   getSessionProjectIds,
   setSessionProjectIds as setStoredSessionProjectIds,
 } from "../projects/store.js";
+import { CHAT_KINDS, type ChatKind, deriveChatKind } from "../sessions/session-kind.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { CHAT_TRASH_TYPE, reconcileChatMissingFromRuntime, trashChatRestore } from "../trash/chat-trash.js";
 import { getChatCatalogDb as getDb } from "./store.js";
@@ -51,6 +52,8 @@ export type SessionIndexRow = {
   rootKey: string | null;
   /** 0 for a lead chat, 1 for its helpers, and so on. */
   depth: number;
+  /** What kind of thing this row is. NOT `kind`, which means something else. */
+  chatKind: ChatKind;
   /** JSON `{url, mode, workspaceId}` of the wide preview this session last had
    *  open, or null. Used to offer a re-open on a fresh load. See
    *  sessionIndexSetCurrentPreview. */
@@ -123,6 +126,18 @@ export type SessionIndexListOptions = {
    * the Helpers view.
    */
   helpers?: "exclude" | "only" | "include";
+  /**
+   * Which kinds to return. Defaults to every kind, so a caller that does not
+   * ask is unfiltered.
+   *
+   * This is the axis the sidebar's cog actually sends: Lead is
+   * `kinds: ["chat"]`, Helpers is `kinds: ["helper"]`, Scheduled runs is
+   * `["scheduled"]`, and so on. `helpers` remains for callers that think in
+   * lead-versus-helper rather than in kinds; the two compose with AND, so
+   * sending both narrows to their intersection rather than one silently
+   * winning.
+   */
+  kinds?: ChatKind[];
   includeDeleted?: boolean;
   /** Return only rows currently in the trash. Takes precedence over includeDeleted. */
   onlyDeleted?: boolean;
@@ -162,6 +177,7 @@ const SLIM_COLUMNS = [
   "leadKey",
   "rootKey",
   "depth",
+  "chatKind",
 ] as const;
 
 // The recent-chats sidebar renders only the title (sessionTitle uses
@@ -184,6 +200,7 @@ export const MICRO_COLUMNS = [
   "leadKey",
   "rootKey",
   "depth",
+  "chatKind",
 ] as const;
 
 // ---------------------------------------------------------------------------
@@ -477,6 +494,7 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     leadKey: row.leadKey != null ? textFromUnknown(row.leadKey) : null,
     rootKey: row.rootKey != null ? textFromUnknown(row.rootKey) : null,
     depth: Math.max(0, Number(row.depth ?? 0)),
+    chatKind: (CHAT_KINDS as readonly string[]).includes(String(row.chatKind)) ? (row.chatKind as ChatKind) : "chat",
     handoffFromSessionKey: row.handoffFromSessionKey != null ? textFromUnknown(row.handoffFromSessionKey) : null,
     handoffFromAgentId: row.handoffFromAgentId != null ? textFromUnknown(row.handoffFromAgentId) : null,
     currentPreview: row.currentPreview != null ? textFromUnknown(row.currentPreview) : null,
@@ -533,14 +551,17 @@ export function sessionIndexOnStart(params: {
   // them. Lineage never changes for a session, so this fills and never clears.
   db.prepare(
     `INSERT INTO session_index
-       (sessionKey, sessionId, agentId, usageSchemaVersion, leadKey, rootKey, depth, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (sessionKey, sessionId, agentId, usageSchemaVersion, leadKey, rootKey, depth, chatKind, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId = excluded.sessionId,
        agentId   = excluded.agentId,
        leadKey   = CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.leadKey ELSE session_index.leadKey END,
        rootKey   = CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.rootKey ELSE session_index.rootKey END,
        depth     = CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.depth ELSE session_index.depth END,
+       -- Always recomputed: it is a pure function of the key and the depth, so
+       -- the freshest call is always the most correct one.
+       chatKind  = excluded.chatKind,
        lastTurnPromptTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnPromptTokens END,
        contextProjectionSource = CASE WHEN ${resetUsageSegmentSql} THEN NULL ELSE session_index.contextProjectionSource END,
        usageSchemaVersion = CASE WHEN ${resetUsageSegmentSql} THEN excluded.usageSchemaVersion ELSE session_index.usageSchemaVersion END,
@@ -564,6 +585,7 @@ export function sessionIndexOnStart(params: {
       params.lineage?.leadKey ?? null,
       params.lineage?.rootKey ?? null,
       params.lineage?.depth ?? 0,
+      deriveChatKind(params.sessionKey, params.lineage?.depth),
       ts,
       ts,
     ),
@@ -1411,6 +1433,13 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
   } else if (opts?.helpers === "only") {
     conditions.push("depth > 0");
   }
+  if (opts?.kinds && opts.kinds.length > 0) {
+    const kinds = opts.kinds.filter((kind) => (CHAT_KINDS as readonly string[]).includes(kind));
+    if (kinds.length > 0) {
+      conditions.push(`chatKind IN (${kinds.map(() => "?").join(", ")})`);
+      bindings.push(...kinds);
+    }
+  }
   if (typeof opts?.minMessages === "number" && opts.minMessages > 0) {
     conditions.push("messageCount >= ?");
     bindings.push(opts.minMessages);
@@ -1545,6 +1574,7 @@ export function sessionIndexCount(
     | "isArchived"
     | "unread"
     | "helpers"
+    | "kinds"
     | "includeDeleted"
     | "onlyDeleted"
   >,
@@ -1585,6 +1615,13 @@ export function sessionIndexCount(
     conditions.push("depth = 0");
   } else if (opts?.helpers === "only") {
     conditions.push("depth > 0");
+  }
+  if (opts?.kinds && opts.kinds.length > 0) {
+    const kinds = opts.kinds.filter((kind) => (CHAT_KINDS as readonly string[]).includes(kind));
+    if (kinds.length > 0) {
+      conditions.push(`chatKind IN (${kinds.map(() => "?").join(", ")})`);
+      bindings.push(...kinds);
+    }
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";

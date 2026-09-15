@@ -128,6 +128,12 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
   if (!columns.some((column) => column.name === "rootKey")) {
     db.exec("ALTER TABLE session_index ADD COLUMN rootKey TEXT");
   }
+  if (!columns.some((column) => column.name === "chatKind")) {
+    // No CHECK on the added column: SQLite cannot add a CHECK constraint by
+    // ALTER, and the default keeps every existing row valid until the sweep
+    // reclassifies it. The derivation is the guard, not the column.
+    db.exec("ALTER TABLE session_index ADD COLUMN chatKind TEXT NOT NULL DEFAULT 'chat'");
+  }
   if (!columns.some((column) => column.name === "depth")) {
     // Default 0 so every pre-existing row reads as a lead chat: the sidebar's
     // default view is unchanged until the projection is filled, rather than
@@ -145,6 +151,8 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
       ON session_index(lastTextAt DESC, sessionKey) WHERE depth > 0;
     CREATE INDEX IF NOT EXISTS idx_session_index_root_depth_recency
       ON session_index(rootKey, depth, lastTextAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_session_index_kind_recency
+      ON session_index(chatKind, lastTextAt DESC, sessionKey);
   `);
 }
 
@@ -1002,6 +1010,12 @@ export function migrateEasyDb(db: DatabaseSync): void {
       leadKey       TEXT,
       rootKey       TEXT,
       depth         INTEGER NOT NULL DEFAULT 0 CHECK (depth >= 0),
+      -- What kind of thing this row is, derived from the session key by the one
+      -- derivation in sessions/session-kind.ts. NOT the kind column above,
+      -- which carries surface markers like flow-editor and means something else
+      -- entirely.
+      chatKind      TEXT NOT NULL DEFAULT 'chat'
+                    CHECK (chatKind IN ('chat', 'helper', 'scheduled', 'flow', 'api')),
       currentPreview TEXT CHECK (currentPreview IS NULL OR json_valid(currentPreview)),
       titleSource TEXT CHECK (
         titleSource IS NULL OR titleSource IN ('user', 'auto', 'derived', 'system')

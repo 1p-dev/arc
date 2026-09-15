@@ -3,7 +3,18 @@ import { listSessionEntriesPage } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { sqlParams } from "../easy-db/orchestration-store.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { MAX_LINEAGE_DEPTH, leadKeyOf } from "./session-lineage.js";
+import { chatKindSqlCase } from "./session-kind.js";
+import { isTeamExcludedSessionKey, MAX_LINEAGE_DEPTH, leadKeyOf } from "./session-lineage.js";
+
+/**
+ * The lead of a chat, honouring the team rules.
+ *
+ * `leadKeyOf` answers what the ROW says; this answers whether that chat is in a
+ * team at all. An excluded kind has no lead however its row reads.
+ */
+function teamLeadKeyOf(sessionKey: string, entry: Parameters<typeof leadKeyOf>[0]): string | null {
+  return isTeamExcludedSessionKey(sessionKey) ? null : leadKeyOf(entry);
+}
 
 /**
  * Fill helper-chat lineage on chats that predate it.
@@ -140,7 +151,7 @@ function resolveLineage(
     }
     seen.add(cursor);
     const entry = lookup(cursor);
-    const lead = leadKeyOf(entry ?? null);
+    const lead = teamLeadKeyOf(cursor, entry ?? null);
     const storedRoot = typeof entry?.rootSessionKey === "string" ? entry.rootSessionKey.trim() : "";
     if (storedRoot) {
       resolved = { rootKey: storedRoot, depth: chain.length + 1 };
@@ -217,7 +228,12 @@ export function backfillLineageChunk(params: {
   try {
     for (const row of page.rows) {
       const entry = row.entry as SessionEntry;
-      const lead = leadKeyOf(entry);
+      // Through the shared rule, NOT leadKeyOf directly: a scheduled run
+      // started from a chat carries spawnedBy, and reading it here would file
+      // thousands of nightly runs as that chat's helpers. This is exactly the
+      // drift one derivation exists to prevent, and it is only caught because
+      // the rule is asserted rather than assumed.
+      const lead = teamLeadKeyOf(row.sessionKey, entry);
       const lineage = lead ? resolveLineage(row.sessionKey, lookup, memo) : { rootKey: row.sessionKey, depth: 0 };
       const changed = update.run(...sqlParams(lead ?? null, lineage.rootKey, lineage.depth, row.sessionKey));
       if (Number(changed.changes ?? 0) > 0) {
@@ -241,6 +257,30 @@ export function backfillLineageChunk(params: {
     nextOffset: params.offset + page.rows.length,
     done,
   };
+}
+
+/**
+ * Reclassify every row's kind in one statement.
+ *
+ * Not chunked, unlike the lineage sweep: this is a single UPDATE over one table
+ * using string functions on a column already in memory, with no per-row read of
+ * another store and no JSON parsing. It is milliseconds on a tenant-sized
+ * store, and the measurement beside the lineage figure keeps that honest.
+ *
+ * Idempotent by construction rather than by a marker: `chatKind` is a pure
+ * function of the key and the depth, so running it twice writes the same
+ * answer, and the `WHERE` clause means the second run writes nothing at all.
+ *
+ * Runs AFTER lineage, because `helper` is `depth > 0` and the depth has to be
+ * right first.
+ */
+export function backfillChatKinds(): { reclassified: number; elapsedMs: number } {
+  const startedAt = Date.now();
+  const derived = chatKindSqlCase("sessionKey", "depth");
+  const result = getChatCatalogDb()
+    .prepare(`UPDATE session_index SET chatKind = ${derived} WHERE chatKind IS NOT (${derived})`)
+    .run();
+  return { reclassified: Number(result.changes ?? 0), elapsedMs: Date.now() - startedAt };
 }
 
 /** One macrotask boundary, so a chunk never holds the loop across the next. */
@@ -282,6 +322,9 @@ export async function runLineageBackfill(params: {
     offset = chunk.nextOffset;
     writeMeta(CURSOR_KEY, String(offset));
     if (chunk.done) {
+      // Kinds last: `helper` is `depth > 0`, so the depths have to be settled.
+      const kinds = backfillChatKinds();
+      log.info(`lineage backfill: reclassified ${kinds.reclassified} row kind(s) in ${kinds.elapsedMs}ms`);
       writeMeta(DONE_KEY, new Date().toISOString());
       break;
     }

@@ -8,6 +8,7 @@ import { clearConfigCache } from "../config/config.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import {
+  backfillChatKinds,
   backfillLineageChunk,
   isLineageBackfillDone,
   readLineageBackfillCursor,
@@ -90,6 +91,13 @@ function projectionOf(key: string): { leadKey: string | null; rootKey: string | 
     rootKey: row?.rootKey ?? null,
     depth: Number(row?.depth ?? 0),
   };
+}
+
+function kindOf(key: string): string {
+  const row = getChatCatalogDb().prepare("SELECT chatKind FROM session_index WHERE sessionKey = ?").get(key) as
+    | { chatKind?: string }
+    | undefined;
+  return String(row?.chatKind ?? "");
 }
 
 function entry(over: Partial<SessionEntry> = {}): SessionEntry {
@@ -288,6 +296,68 @@ describe("lineage backfill", () => {
       rootKey: "agent:main:chat:root",
       depth: 2,
     });
+  });
+
+  it("classifies every kind, and is idempotent on a second run", async () => {
+    seed({
+      "agent:main:chat:lead": entry({ updatedAt: 1 }),
+      "agent:main:subagent:a": entry({ updatedAt: 2, spawnedBy: "agent:main:chat:lead" }),
+      "agent:main:cron:nightly:run:x": entry({ updatedAt: 3 }),
+      "agent:main:flowdown:run-1": entry({ updatedAt: 4 }),
+      "agent:passthrough:openai:x": entry({ updatedAt: 5 }),
+      "agent:passthrough:aa:mine": entry({ updatedAt: 6 }),
+    });
+    await runLineageBackfill({ storePath: storePath() });
+
+    expect(kindOf("agent:main:chat:lead")).toBe("chat");
+    expect(kindOf("agent:main:subagent:a")).toBe("helper");
+    expect(kindOf("agent:main:cron:nightly:run:x")).toBe("scheduled");
+    expect(kindOf("agent:main:flowdown:run-1")).toBe("flow");
+    expect(kindOf("agent:passthrough:openai:x")).toBe("api");
+    // The operator's own passthrough chat is an ordinary chat.
+    expect(kindOf("agent:passthrough:aa:mine")).toBe("chat");
+
+    // Idempotent by construction, not by a marker: a second pass finds nothing
+    // to change because the value is a pure function of the key and the depth.
+    expect(backfillChatKinds().reclassified).toBe(0);
+  });
+
+  it("never files an excluded kind as a helper, even with a lead on the row", async () => {
+    // A scheduled run started from a chat does carry spawnedBy. The kind wins.
+    seed({
+      "agent:main:chat:lead": entry({ updatedAt: 1 }),
+      "agent:main:cron:nightly:run:x": entry({ updatedAt: 2, spawnedBy: "agent:main:chat:lead" }),
+    });
+    await runLineageBackfill({ storePath: storePath() });
+    expect(kindOf("agent:main:cron:nightly:run:x")).toBe("scheduled");
+    expect(projectionOf("agent:main:cron:nightly:run:x").depth).toBe(0);
+  });
+
+  it("reclassifies the 10k fixture in milliseconds, in one statement", async () => {
+    const entries: Record<string, SessionEntry> = {};
+    entries[`agent:${AGENT}:main`] = entry({ updatedAt: 1 });
+    for (let i = 0; i < SCALE_COUNT; i += 1) {
+      const n = i % 5;
+      const key =
+        n === 1
+          ? `agent:${AGENT}:cron:job:run:${i}`
+          : n === 2
+            ? `agent:${AGENT}:flowdown:run-${i}`
+            : n === 3
+              ? `agent:passthrough:openai:${i}`
+              : `agent:${AGENT}:sess-${i}`;
+      entries[key] = entry({ updatedAt: 1_700_000_000_000 + i });
+    }
+    seed(entries);
+
+    const result = backfillChatKinds();
+    process.stdout.write(
+      `[chat-kind-backfill] 10k fixture: ${result.reclassified} reclassified in ${result.elapsedMs}ms\n`,
+    );
+    expect(result.reclassified).toBeGreaterThan(SCALE_COUNT / 2);
+    // One UPDATE over one table with no store read and no JSON parsing. A
+    // generous ceiling that only trips on a real regression, not a busy runner.
+    expect(result.elapsedMs).toBeLessThan(2_000);
   });
 
   it("reports a chunk's own progress so a driver can pace itself", () => {
