@@ -164,7 +164,7 @@ export function TeamTreeModal({
           >
             <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
               {(layout?.nodes ?? []).map((node) => {
-                const lead = layout?.nodes.find((candidate) => candidate.key === node.leadKey);
+                const lead = layout?.nodes.find((candidate) => candidate.key === node.parentKey);
                 if (!lead) return null;
                 return (
                   <line
@@ -187,7 +187,7 @@ export function TeamTreeModal({
                     type="button"
                     data-testid="team-tree-node"
                     data-current={node.key === currentKey ? "true" : undefined}
-                    aria-label={node.title ?? node.key}
+                    aria-label={node.displayName ?? node.label ?? node.key}
                     onDoubleClick={() => {
                       navigate(keyToPath(node.key));
                       onOpenChange(false);
@@ -199,8 +199,8 @@ export function TeamTreeModal({
                     style={{ left: node.x, top: node.y, width: AVATAR_PX, height: AVATAR_PX }}
                   >
                     <img
-                      src={getAgentAvatarUrl(node.agentId)}
-                      onError={handleAvatarError(node.agentId)}
+                      src={getAgentAvatarUrl({ id: node.agentId })}
+                      onError={handleAvatarError({ id: node.agentId })}
                       alt=""
                       className={cn(AVATAR_STACK_FACE_CLASS, "h-full w-full rounded-full object-cover")}
                       draggable={false}

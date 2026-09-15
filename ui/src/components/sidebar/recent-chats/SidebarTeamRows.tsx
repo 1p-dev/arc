@@ -22,7 +22,7 @@ function keyToPath(key: string): string {
 }
 
 function teamRowTitle(row: SessionTeamRow): string {
-  return row.title?.trim() || row.key.split(":").slice(-1)[0] || row.key;
+  return row.displayName?.trim() || row.label?.trim() || row.key.split(":").slice(-1)[0] || row.key;
 }
 
 function TeamRow({
@@ -53,8 +53,8 @@ function TeamRow({
     >
       <Triangle className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
       <img
-        src={getAgentAvatarUrl(row.agentId)}
-        onError={handleAvatarError(row.agentId)}
+        src={getAgentAvatarUrl({ id: row.agentId })}
+        onError={handleAvatarError({ id: row.agentId })}
         alt=""
         className="h-4 w-4 shrink-0 rounded-full object-cover"
         draggable={false}

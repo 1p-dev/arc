@@ -13,9 +13,10 @@ function row(over: Partial<SessionTeamRow> = {}): SessionTeamRow {
   return {
     key: "agent:main:chat:lead",
     agentId: "main",
-    title: "Lead chat",
+    displayName: "Lead chat",
     depth: 0,
-    leadKey: null,
+    childKeys: [],
+    role: "root",
     rootKey: "agent:main:chat:lead",
     lastActiveAt: "2026-09-15T11:00:00.000Z",
     messageCount: 3,
@@ -37,9 +38,10 @@ function team(over: Partial<SessionTeam> = {}): SessionTeam {
 
 const HELPER = row({
   key: "agent:main:subagent:a",
-  title: "Helper A",
+  displayName: "Helper A",
   depth: 1,
-  leadKey: "agent:main:chat:lead",
+  role: "child",
+  parentKey: "agent:main:chat:lead",
 });
 
 describe("the Show helpers icon", () => {
@@ -85,8 +87,8 @@ describe("the sidebar slide-open", () => {
   });
 
   it("renders the whole lead chain above, root first", () => {
-    const rootLead = row({ key: "agent:main:chat:root", title: "Root" });
-    const midLead = row({ key: "agent:main:subagent:mid", title: "Mid", depth: 1 });
+    const rootLead = row({ key: "agent:main:chat:root", displayName: "Root" });
+    const midLead = row({ key: "agent:main:subagent:mid", displayName: "Mid", depth: 1, role: "child" });
     render(
       <MemoryRouter>
         <SidebarTeamRows team={team({ leads: [rootLead, midLead] })} position="above" />
@@ -223,13 +225,13 @@ describe("the strip and the modal read one payload", () => {
   // must agree on the member set and its order. Two fetch paths, or two row
   // shapes, is exactly how three surfaces drift about who is in a team.
   const payload: SessionTeam = team({
-    leads: [row({ key: "agent:main:chat:root", title: "Root" })],
+    leads: [row({ key: "agent:main:chat:root", displayName: "Root" })],
     current: HELPER,
     depthMax: 2,
     helpers: {
       active: [
-        row({ key: "agent:main:subagent:x", depth: 2, leadKey: HELPER.key }),
-        row({ key: "agent:main:subagent:y", depth: 2, leadKey: HELPER.key }),
+        row({ key: "agent:main:subagent:x", depth: 2, role: "child", parentKey: HELPER.key }),
+        row({ key: "agent:main:subagent:y", depth: 2, role: "child", parentKey: HELPER.key }),
       ],
       moreCount: 0,
     },
