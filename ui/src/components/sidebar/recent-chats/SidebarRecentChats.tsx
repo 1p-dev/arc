@@ -44,7 +44,7 @@ import { isNewChatPath, sessionKeyFromChatPath } from "../nav-items";
 import { UnreadCountBadge } from "./row-parts";
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
 import { SidebarTeamRows } from "./SidebarTeamRows";
-import { useSessionTeam } from "@/hooks/useSessionTeam";
+import { useSessionTeam, type SessionTeam } from "@/hooks/useSessionTeam";
 import {
   DEFAULT_SIDEBAR_FILTER,
   sidebarEmptyStateText,
@@ -188,6 +188,24 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // when the root was open, served from the cache.
   const activeRootKey = activeTeam && activeTeam.leads.length > 0 ? activeTeam.rootKey : "";
   const { team: activeRootTeam } = useSessionTeam(activeRootKey || null);
+  // The last team this list showed. A freshly opened chat has no team until
+  // its answer lands, and the team shown a moment ago (its root's, or its
+  // lead's) already names it as a member, so the root's agent is known at
+  // once and the scope below never swaps and swaps back.
+  const lastTeamRef = useRef<SessionTeam | null>(null);
+  if (activeTeam) lastTeamRef.current = activeTeam;
+  const teamScopeAgentId = ((): string | null => {
+    if (!activeKey) return null;
+    if (activeTeam) {
+      return activeTeam.leads.length > 0 ? activeTeam.leads[0]?.agentId ?? null : null;
+    }
+    const prev = lastTeamRef.current;
+    if (!prev) return null;
+    const named = prev.helpers.active.some((row) => row.key.toLowerCase() === activeKey)
+      || prev.leads.some((row) => row.key.toLowerCase() === activeKey);
+    if (!named) return null;
+    return (prev.leads[0] ?? prev.current)?.agentId ?? null;
+  })();
 
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
@@ -209,7 +227,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const routeScopeIntent = sidebarAgentRouteIntent(location.pathname);
   // The panel's header owns the agent; the site's list reads it off the route
   // and the shared selection.
-  const requestedAgentId = rider ? rider.agentId : sidebarAgentIdForPath(location.pathname, selectedAgentId);
+  const routeAgentId = rider ? rider.agentId : sidebarAgentIdForPath(location.pathname, selectedAgentId);
+  // While a helper chat is open, the list keeps the scope of the helper's root
+  // lead rather than following the helper's own agent: the parent's row and
+  // the helper list under it stay in view, and the list does not vanish and
+  // reload for the helper's agent (operator, 2026-09-16). The all-agents
+  // scope, the panel's own scope and every ordinary chat are untouched; the
+  // shared selection is not rewritten, so a new chat still composes with
+  // the agent the operator chose.
+  const requestedAgentId = !rider && routeAgentId && teamScopeAgentId ? teamScopeAgentId : routeAgentId;
   const agentScope = resolveSidebarAgentScope(sidebarAgents, requestedAgentId, agentsReady);
   const projectSelectedAgentId = agentScope.agentId;
   const interactionScopeKey = projectScopeReady
