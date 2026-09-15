@@ -567,16 +567,20 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
 
   const hasMembers = !!parent || children.length > 0;
 
-  // The tidy clock: the strip re-reads the time every few seconds while it
-  // has members, so a face folds back once its window has closed and a
-  // day-old one retires to the "+N" list without any event arriving. One
-  // interval, cleared when the strip empties or unmounts.
+  // The tidy clock: a face folds back once its five-minute window has
+  // closed, and that moment arrives without any event, so the strip re-reads
+  // the time every few seconds while a face is inside its window. Starts and
+  // stops come through the team events and need no clock; a strip whose
+  // members all settled long ago keeps no timer at all. One interval,
+  // cleared when the last window closes, the strip empties, or it unmounts.
   const [now, setNow] = useState(() => Date.now());
+  const clockNeeded =
+    hasMembers && [parent, ...children].some((member) => member !== undefined && isRecentlyActive(member.m, now));
   useEffect(() => {
-    if (!hasMembers) return;
+    if (!clockNeeded) return;
     const id = window.setInterval(() => setNow(Date.now()), TIDY_INTERVAL_MS);
     return () => window.clearInterval(id);
-  }, [hasMembers]);
+  }, [clockNeeded]);
 
   // Hold the order while the pointer or keyboard focus is on the row: an
   // agent starting or stopping would otherwise shuffle the faces under a
