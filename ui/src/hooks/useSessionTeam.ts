@@ -76,8 +76,8 @@ export function useSessionTeam(selectedSessionKey: string | null | undefined): {
   const { data, isFetching } = useQuery({
     queryKey: sessionTeamQueryKey(sessionKey),
     queryFn: async (): Promise<SessionTeam | null> => {
-      const response: any = await gw.request("session_team.get", { sessionKey });
-      return (response?.team as SessionTeam | undefined) ?? null;
+      const response = (await gw.request("session_team.get", { sessionKey })) as { team?: SessionTeam } | null;
+      return response?.team ?? null;
     },
     enabled: Boolean(sessionKey) && gw.status === "connected",
     staleTime: TEAM_STALE_MS,
@@ -102,9 +102,9 @@ export function useSessionTeam(selectedSessionKey: string | null | undefined): {
   // it a second selection would show a team that no longer exists.
   useOrchestrationEvents(
     useCallback(
-      (event: any) => {
+      (event: unknown) => {
         if (!sessionKey) return;
-        const type = typeof event?.type === "string" ? event.type : "";
+        const type = typeof (event as { type?: unknown } | null)?.type === "string" ? (event as { type: string }).type : "";
         if (!type.startsWith("session_index")) return;
         // Not scoped to this chat's keys on purpose: a helper that has just
         // been spawned is not in the cached team yet, so the event that
