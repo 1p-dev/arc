@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sessionIndexBulkUpsert, sessionIndexOnStart } from "../chat-catalog/session-index.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { clearConfigCache, type EasyConfig } from "../config/config.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
@@ -245,6 +246,25 @@ describe("every spawn path stamps helper lineage", () => {
     expect(patched.spawnDepth).toBe(1);
     expect(patched.rootSessionKey).toBe(LEAD_KEY);
     expect(projectionOf(SUBAGENT_KEY).leadKey).toBe(LEAD_KEY);
+  });
+
+  it("a session_start projection that carries no lineage keeps the helper's kind", async () => {
+    seedCatalogueRow(SUBAGENT_KEY, LEAD_AGENT);
+    await applyAndProject({ storeKey: SUBAGENT_KEY, patch: { key: SUBAGENT_KEY, spawnedBy: LEAD_KEY } });
+    expect(projectionOf(SUBAGENT_KEY).chatKind).toBe("helper");
+    // chat.appendMessage's provisional call, and any hook that has not read the
+    // row: no lineage, so the kind must come from the depth the row keeps.
+    sessionIndexOnStart({ sessionKey: SUBAGENT_KEY, sessionId: "next-generation", agentId: LEAD_AGENT });
+    expect(projectionOf(SUBAGENT_KEY)).toMatchObject({ leadKey: LEAD_KEY, depth: 1, chatKind: "helper" });
+  });
+
+  it("a bulk rebuild that knows no lineage keeps the helper's kind", async () => {
+    seedCatalogueRow(SUBAGENT_KEY, LEAD_AGENT);
+    await applyAndProject({ storeKey: SUBAGENT_KEY, patch: { key: SUBAGENT_KEY, spawnedBy: LEAD_KEY } });
+    // The catalogue import and the sessions.list rebuild send rows without
+    // depth; on mai every helper read as a chat two minutes after its spawn.
+    sessionIndexBulkUpsert([{ sessionKey: SUBAGENT_KEY, sessionId: "rebuilt", agentId: LEAD_AGENT }]);
+    expect(projectionOf(SUBAGENT_KEY)).toMatchObject({ leadKey: LEAD_KEY, depth: 1, chatKind: "helper" });
   });
 
   it("carries the lead's own team down a second level rather than re-rooting", async () => {

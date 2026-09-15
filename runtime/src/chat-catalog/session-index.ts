@@ -7,7 +7,7 @@ import {
   getSessionProjectIds,
   setSessionProjectIds as setStoredSessionProjectIds,
 } from "../projects/store.js";
-import { CHAT_KINDS, type ChatKind, deriveChatKind } from "../sessions/session-kind.js";
+import { CHAT_KINDS, type ChatKind, chatKindSqlCase, deriveChatKind } from "../sessions/session-kind.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { CHAT_TRASH_TYPE, reconcileChatMissingFromRuntime, trashChatRestore } from "../trash/chat-trash.js";
 import { getChatCatalogDb as getDb } from "./store.js";
@@ -559,9 +559,10 @@ export function sessionIndexOnStart(params: {
        leadKey   = CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.leadKey ELSE session_index.leadKey END,
        rootKey   = CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.rootKey ELSE session_index.rootKey END,
        depth     = CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.depth ELSE session_index.depth END,
-       -- Always recomputed: it is a pure function of the key and the depth, so
-       -- the freshest call is always the most correct one.
-       chatKind  = excluded.chatKind,
+       -- Always recomputed, but from the depth the row ends up with: a caller
+       -- without lineage knows no depth, and classifying from its 0 turned
+       -- every helper back into a chat on its next session_start.
+       chatKind  = ${chatKindSqlCase("excluded.sessionKey", "CASE WHEN excluded.rootKey IS NOT NULL THEN excluded.depth ELSE session_index.depth END")},
        lastTurnPromptTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnPromptTokens END,
        contextProjectionSource = CASE WHEN ${resetUsageSegmentSql} THEN NULL ELSE session_index.contextProjectionSource END,
        usageSchemaVersion = CASE WHEN ${resetUsageSegmentSql} THEN excluded.usageSchemaVersion ELSE session_index.usageSchemaVersion END,
@@ -1936,7 +1937,9 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
        leadKey      = COALESCE(session_index.leadKey, excluded.leadKey),
        rootKey      = COALESCE(session_index.rootKey, excluded.rootKey),
        depth        = CASE WHEN session_index.depth > 0 THEN session_index.depth ELSE excluded.depth END,
-       chatKind     = excluded.chatKind,
+       -- From the depth the row keeps, never from the rebuild's guess: a bulk
+       -- entry without lineage wrote 'chat' over every helper it touched.
+       chatKind     = ${chatKindSqlCase("excluded.sessionKey", "CASE WHEN session_index.depth > 0 THEN session_index.depth ELSE excluded.depth END")},
        -- Authority is copied only when a cache row is newly inserted. Existing
        -- rows keep their live mirror until the bounded reconciler reaches them.
        kind         = COALESCE(excluded.kind, session_index.kind),
