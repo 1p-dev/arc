@@ -33,7 +33,6 @@ import {
   type SessionIndexRow,
 } from "../../chat-catalog/session-index.js";
 import { readSessionTeam } from "../../chat-catalog/session-team.js";
-import { resetLineageBackfill } from "../../sessions/session-lineage-backfill.js";
 import {
   emitSessionIndexRead,
   emitSessionIndexReadScope,
@@ -41,6 +40,7 @@ import {
 } from "../../infra/domain-events/publishers.js";
 import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { isWellFormedSessionKey, normalizeSessionKey } from "../../sessions/session-key-utils.js";
+import { resetLineageBackfill } from "../../sessions/session-lineage-backfill.js";
 import {
   assignInitialSessionProject,
   changeSessionProject,

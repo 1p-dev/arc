@@ -92,9 +92,7 @@ export function isLineageBackfillDone(): boolean {
  */
 export function resetLineageBackfill(): void {
   try {
-    getChatCatalogDb()
-      .prepare("DELETE FROM easy_meta WHERE key IN (?, ?)")
-      .run(CURSOR_KEY, DONE_KEY);
+    getChatCatalogDb().prepare("DELETE FROM easy_meta WHERE key IN (?, ?)").run(CURSOR_KEY, DONE_KEY);
   } catch (err) {
     log.warn(`lineage backfill not re-armed: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -220,12 +218,8 @@ export function backfillLineageChunk(params: {
     for (const row of page.rows) {
       const entry = row.entry as SessionEntry;
       const lead = leadKeyOf(entry);
-      const lineage = lead
-        ? resolveLineage(row.sessionKey, lookup, memo)
-        : { rootKey: row.sessionKey, depth: 0 };
-      const changed = update.run(
-        ...sqlParams(lead ?? null, lineage.rootKey, lineage.depth, row.sessionKey),
-      );
+      const lineage = lead ? resolveLineage(row.sessionKey, lookup, memo) : { rootKey: row.sessionKey, depth: 0 };
+      const changed = update.run(...sqlParams(lead ?? null, lineage.rootKey, lineage.depth, row.sessionKey));
       if (Number(changed.changes ?? 0) > 0) {
         projected += 1;
       }

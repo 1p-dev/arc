@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import {
   MAX_LINEAGE_DEPTH,
   isTeamExcludedSessionKey,
@@ -44,9 +43,12 @@ describe("lineageFromEntry", () => {
   });
 
   it("reads the stored root and depth when the row carries them", () => {
-    expect(
-      lineageFromEntry(HELPER, { spawnedBy: LEAD, rootSessionKey: LEAD, spawnDepth: 2 }),
-    ).toEqual({ leadKey: LEAD, rootKey: LEAD, depth: 2, isHelper: true });
+    expect(lineageFromEntry(HELPER, { spawnedBy: LEAD, rootSessionKey: LEAD, spawnDepth: 2 })).toEqual({
+      leadKey: LEAD,
+      rootKey: LEAD,
+      depth: 2,
+      isHelper: true,
+    });
   });
 
   it("still reports a helper correctly on a row written before the lineage fields existed", () => {
