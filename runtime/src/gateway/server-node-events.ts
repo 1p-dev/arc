@@ -5,7 +5,7 @@ import { normalizeChannelId } from "../channels/plugins/index.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import { loadConfig } from "../config/config.js";
-import { CURRENT_EASY_SESSION_VERSION, updateSessionStore } from "../config/sessions.js";
+import { CURRENT_EASY_SESSION_VERSION, updateSessionStoreKeys } from "../config/sessions.js";
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { deliverNodeShellExit, deliverNodeShellOutput } from "../infra/node-shell-runs.js";
@@ -20,7 +20,11 @@ import { parseMessageWithAttachments } from "./chat-attachments.js";
 import { announceRiderModeChange } from "./rider-mode-entry.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./server-methods/attachment-normalize.js";
 import type { NodeEvent, NodeEventContext } from "./server-node-events-types.js";
-import { loadSessionEntry, migrateAndPruneGatewaySessionStoreKey } from "./session-utils.js";
+import {
+  loadSessionEntry,
+  migrateAndPruneGatewaySessionStoreKey,
+  resolveGatewaySessionStoreTarget,
+} from "./session-utils.js";
 import { formatForLog } from "./ws-log.js";
 
 const MAX_EXEC_EVENT_OUTPUT_CHARS = 180;
@@ -160,28 +164,41 @@ async function touchSessionStore(params: {
   if (!storePath) {
     return undefined;
   }
-  return await updateSessionStore(storePath, "gateway:node-events", (store) => {
-    const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-      cfg: params.cfg,
-      key: params.sessionKey,
-      store,
-    });
-    const persisted = store[primaryKey];
-    if (!persisted && params.entry) {
-      return undefined;
-    }
-    if (persisted?.sessionId && persisted.sessionId !== params.sessionId) {
-      return persisted;
-    }
-    const current = persisted ?? params.entry;
-    const next = {
-      ...current,
-      sessionId: params.sessionId,
-      easySessionVersion: current ? current.easySessionVersion : CURRENT_EASY_SESSION_VERSION,
-      updatedAt: params.now,
-    };
-    store[primaryKey] = next;
-    return next;
+  // Bounded, not whole-map (#735). The mutator touches the canonical key and the
+  // legacy spellings `migrateAndPruneGatewaySessionStoreKey` prunes, so it stays
+  // a multi-key write -- narrowing it to one entry would drop the prune -- but
+  // the keys it can touch are resolved first and only those are read.
+  const migrationTarget = resolveGatewaySessionStoreTarget({
+    cfg: params.cfg,
+    key: params.sessionKey,
+  });
+  return await updateSessionStoreKeys({
+    storePath,
+    caller: "gateway:node-events",
+    sessionKeys: migrationTarget.storeKeys,
+    mutate: (store) => {
+      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+        cfg: params.cfg,
+        key: params.sessionKey,
+        store,
+      });
+      const persisted = store[primaryKey];
+      if (!persisted && params.entry) {
+        return undefined;
+      }
+      if (persisted?.sessionId && persisted.sessionId !== params.sessionId) {
+        return persisted;
+      }
+      const current = persisted ?? params.entry;
+      const next = {
+        ...current,
+        sessionId: params.sessionId,
+        easySessionVersion: current ? current.easySessionVersion : CURRENT_EASY_SESSION_VERSION,
+        updatedAt: params.now,
+      };
+      store[primaryKey] = next;
+      return next;
+    },
   });
 }
 

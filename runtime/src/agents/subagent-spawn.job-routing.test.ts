@@ -66,7 +66,7 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../config/sessions.js")>();
   return {
     ...actual,
-    updateSessionStore: (...args: unknown[]) => updateSessionStoreMock(...args),
+    updateSessionStoreKeys: (...args: unknown[]) => updateSessionStoreMock(...args),
   };
 });
 
@@ -194,9 +194,9 @@ describe("a job-spawned worker routes through the router, not a spawn-time pin",
     callGatewayMock.mockReset();
     updateSessionStoreMock.mockReset();
     updateSessionStoreMock.mockImplementation(
-      async (_storePath: string, _caller: string, mutator: (store: Record<string, Record<string, unknown>>) => unknown) => {
+      async ({ mutate }: { mutate: (store: Record<string, Record<string, unknown>>) => unknown }) => {
         const store: Record<string, Record<string, unknown>> = {};
-        await mutator(store);
+        await mutate(store);
         return store;
       },
     );

@@ -343,6 +343,47 @@ function migrate(db: DatabaseSync): void {
   // their degrade-don't-crash posture -- an index that cannot be built must not
   // take the session store out on every boot, and the lookup that wants it
   // simply stays a scan.
+  // Also index `$.sessionFile` (#735). `resolveSessionKeyForTranscriptFile` maps
+  // a transcript path back to the session that owns it, and it did that by
+  // reading every namespace and comparing resolved paths row by row. Most rows
+  // can be found from the sessionId embedded in the filename (the v5 index), but
+  // a row whose `sessionFile` was stored as an arbitrary path cannot, so the
+  // stored value is indexed too and the two candidate sets are unioned.
+  //
+  // This one DOES evaluate `json_extract` over every existing row, so it takes
+  // the v3/v5 quarantine-and-retry: one malformed blob must not fail `open()`
+  // and take the session store out on every boot.
+  const hasSessionFileIndex = db
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_session_file_json'`)
+    .get();
+  if (!hasSessionFileIndex) {
+    const createSessionFileIndex = () =>
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_sessions_session_file_json
+          ON sessions(NULLIF(TRIM(json_extract(data_json, '$.sessionFile')), ''), agent_id);
+      `);
+    try {
+      createSessionFileIndex();
+    } catch (err) {
+      const quarantined = quarantineMalformedSessionRows(db);
+      if (quarantined === 0) {
+        log.warn(
+          `idx_sessions_session_file_json not created: ${err instanceof Error ? err.message : String(err)}; ` +
+            `transcript-path lookups fall back to the sessionId index alone`,
+        );
+      } else {
+        log.warn(
+          `quarantined ${quarantined} session row(s) with malformed data_json during schema migration; ` +
+            `preserved in sessions_quarantine`,
+        );
+        try {
+          createSessionFileIndex();
+        } catch {
+          // Degrade, do not crash-loop: the lookup keeps its other candidate arm.
+        }
+      }
+    }
+  }
   const hasSessionKeyIndex = db
     .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_session_key'`)
     .get();
@@ -1097,6 +1138,50 @@ export function dbReadEntryStrict(storePath: string, sessionKey: string): Sessio
  * Used only after an exact point query misses, so the cost is paid on rare lookups
  * (genuinely-absent or legacy-cased sessions), never on the normal hot path.
  */
+/**
+ * Read every row of one namespace whose key matches ANY of `sessionKeys`
+ * case-insensitively, in one statement (#735).
+ *
+ * The scale-safe replacement for `loadSessionStore` + `findStoreKeysIgnoreCase`,
+ * which is how the gateway's legacy-key cleanup found mixed-case variants
+ * ("agent:ops:MAIN" beside "agent:ops:main"). That needed ALL matches, not the
+ * first, so `dbReadEntryCaseInsensitive`'s `LIMIT 1` could not serve it and the
+ * whole-map read survived here after every other caller had moved off it.
+ *
+ * `COLLATE NOCASE` on the column makes SQLite compare the key column itself, so
+ * no row's `data_json` is parsed unless it matched. Ordered by `session_key` so
+ * a caller that has to pick among several variants picks the same one on every
+ * instance -- the map this replaces was iterated in whatever order the query
+ * planner returned, which was never a defined answer.
+ */
+export function dbReadEntriesByKeysCaseInsensitive(
+  storePath: string,
+  sessionKeys: readonly string[],
+): Map<string, SessionEntry> {
+  const out = new Map<string, SessionEntry>();
+  const s = open();
+  const wanted = [...new Set(sessionKeys.map((key) => key.trim()).filter(Boolean))];
+  if (!s || wanted.length === 0) {
+    return out;
+  }
+  const ns = sessionStoreNamespace(storePath);
+  const placeholders = wanted.map(() => "?").join(", ");
+  const rows = stmt(
+    s,
+    `SELECT session_key, data_json, title, titleSource, titleUpdatedAt
+       FROM sessions
+      WHERE agent_id = ? AND session_key COLLATE NOCASE IN (${placeholders})
+      ORDER BY session_key ASC`,
+  ).all(ns, ...(wanted as SQLInputValue[])) as Array<RawSessionDataRow & { session_key: string }>;
+  for (const row of rows) {
+    const entry = deserializeSessionRow(row);
+    if (entry) {
+      out.set(row.session_key, entry);
+    }
+  }
+  return out;
+}
+
 export function dbReadEntryCaseInsensitive(
   storePath: string,
   sessionKey: string,
@@ -1617,6 +1702,21 @@ export function dbReplaceAllEntries(storePath: string, store: Record<string, Ses
 export type SessionListOrder = "recent" | "oldest";
 
 export type SessionListOptions = {
+  /**
+   * Who is asking, for an UNBOUNDED listing (#735).
+   *
+   * A listing with no `limit` reads and deserialises every row of the namespace
+   * -- the same cost as `loadSessionStore`, by a different door, and until now
+   * with none of its instrument. The read-all marker made the cron reaper's
+   * whole-store scan visible; this one is what keeps a caller from getting the
+   * same cost for free by asking for "a page" of unlimited size.
+   *
+   * Optional rather than required, deliberately: `dbListEntriesPage` has many
+   * bounded callers for whom this is meaningless, and a required field would be
+   * noise on every one of them. An unbounded listing that does not name itself
+   * is charged to `unattributed`, which is the signal to come and name it.
+   */
+  caller?: string;
   limit?: number;
   offset?: number;
   /** Sort by `updated_at`: newest-first (default) or oldest-first (sweeps). */
@@ -1639,6 +1739,11 @@ export function dbListEntriesPage(storePath: string, opts: SessionListOptions = 
   const offset = opts.offset != null && opts.offset > 0 ? opts.offset : 0;
   const out: SessionDbRow[] = [];
   const corruptRows: SessionDbCorruptRow[] = [];
+  // An unbounded listing is a whole-namespace read wearing a page's clothes, so
+  // it is timed and charged like one. Bounded callers pay nothing: no clock, no
+  // marker, and `recordLoopHolder` drops anything that rounds to zero anyway.
+  const unbounded = limit < 0;
+  const startedAt = unbounded ? Date.now() : 0;
   const rawRows = stmt(
     s,
     `SELECT session_key, updated_at, data_json, title, titleSource, titleUpdatedAt
@@ -1655,6 +1760,17 @@ export function dbListEntriesPage(storePath: string, opts: SessionListOptions = 
         updatedAt: row.updated_at,
         identity: corruptEntryIdentity(row.data_json),
       });
+    }
+  }
+  if (unbounded) {
+    const caller = opts.caller ?? "unattributed";
+    const elapsedMs = Date.now() - startedAt;
+    recordLoopHolder(`session-store:list-all:${ns}:${caller}`, elapsedMs);
+    if (elapsedMs >= READ_ALL_WARN_MS) {
+      log.warn(
+        `session-store list-all ns=${ns} caller=${caller} rows=${out.length} ms=${elapsedMs} ` +
+          `-- an unbounded listing is a whole-namespace read; pass a limit or a filter`,
+      );
     }
   }
   return { rows: out, corruptRows, scanned: rawRows.length };
@@ -2055,8 +2171,8 @@ export function dbListCombinedEntriesPage(
  */
 function dbReadEntriesByIndexedPath(
   storePaths: readonly string[],
-  jsonPath: "$.sessionId" | "$.label",
-  indexName: "idx_sessions_session_id_json" | "idx_sessions_label",
+  jsonPath: "$.sessionId" | "$.label" | "$.sessionFile",
+  indexName: "idx_sessions_session_id_json" | "idx_sessions_label" | "idx_sessions_session_file_json",
   value: string,
 ): SessionDbNamespacedRow[] {
   const s = open();
@@ -2276,6 +2392,32 @@ export function dbReadEntriesBySessionId(storePaths: readonly string[], sessionI
 }
 
 /** Entries whose `label` is exactly this, over the v5 expression index. */
+/**
+ * Rows across namespaces whose stored `$.sessionFile` equals `sessionFile`.
+ *
+ * The reverse arm of the transcript-path lookup (#735): a row whose transcript
+ * path was stored explicitly rather than derived from its sessionId cannot be
+ * found from the filename, so it is found from the value. Backed by
+ * `idx_sessions_session_file_json`; returns nothing rather than throwing when
+ * that index could not be built.
+ */
+export function dbReadEntriesBySessionFile(
+  storePaths: readonly string[],
+  sessionFile: string,
+): SessionDbNamespacedRow[] {
+  try {
+    // `INDEXED BY` is a hard requirement, not a hint: SQLite errors if the index
+    // is absent. That is deliberate everywhere else in this file -- it refuses
+    // the SQL path rather than silently degrading to a scan -- but this index is
+    // the one that may legitimately be missing, because its creation degrades
+    // instead of crash-looping the store. So the caller loses this candidate arm
+    // and keeps the other one, rather than the lookup throwing.
+    return dbReadEntriesByIndexedPath(storePaths, "$.sessionFile", "idx_sessions_session_file_json", sessionFile);
+  } catch {
+    return [];
+  }
+}
+
 export function dbReadEntriesByLabel(storePaths: readonly string[], label: string): SessionDbNamespacedRow[] {
   return dbReadEntriesByIndexedPath(storePaths, "$.label", "idx_sessions_label", label);
 }
@@ -2409,6 +2551,36 @@ export function dbSelectExpiredCronRunRows(storePath: string, cutoffMs: number):
     sessionId: typeof row.session_id === "string" ? row.session_id : undefined,
     sessionFile: typeof row.session_file === "string" ? row.session_file : undefined,
   }));
+}
+
+/**
+ * The KEYS of one namespace matching any of the given SQL `LIKE` patterns (#735).
+ *
+ * Keys only, no `data_json` touched. For the callers that have to find sessions
+ * by a fragment of the key -- the Discord thread close sweeps every session whose
+ * key carries a thread id -- and whose only previous option was to materialise
+ * the namespace and filter it in JavaScript.
+ *
+ * Like the reaper's selection, the patterns are a PRE-filter and never the
+ * authority: `LIKE` cannot express the segment boundaries these callers care
+ * about, so they keep their own predicate and this only narrows what it runs on.
+ * Ordered by `session_key` so a caller iterating them is deterministic.
+ */
+export function dbListKeysMatching(storePath: string, patterns: readonly string[]): string[] {
+  const s = open();
+  const wanted = [...new Set(patterns.filter((pattern) => pattern.trim()))];
+  if (!s || wanted.length === 0) {
+    return [];
+  }
+  const ns = sessionStoreNamespace(storePath);
+  const clause = wanted.map(() => "session_key LIKE ?").join(" OR ");
+  const rows = stmt(
+    s,
+    `SELECT session_key FROM sessions
+      WHERE agent_id = ? AND (${clause})
+      ORDER BY session_key ASC`,
+  ).all(ns, ...(wanted as SQLInputValue[])) as Array<{ session_key: string }>;
+  return rows.map((row) => row.session_key);
 }
 
 export function dbListKeys(storePath: string): string[] {

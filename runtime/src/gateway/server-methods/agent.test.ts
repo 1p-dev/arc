@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   loadSessionEntry: vi.fn(),
   loadGatewaySessionRow: vi.fn(),
   recordExternalUserActivity: vi.fn(),
-  updateSessionStore: vi.fn(),
+  updateSessionStoreKeys: vi.fn(),
   agentCommand: vi.fn(),
   persistChatRequestFailureInSessionLane: vi.fn(),
   appendInlineUserTurnRejectionSystemEntry: vi.fn(async () => ({ ok: true })),
@@ -53,7 +53,7 @@ vi.mock("../../config/sessions.js", async () => {
   const actual = await vi.importActual<typeof import("../../config/sessions.js")>("../../config/sessions.js");
   return {
     ...actual,
-    updateSessionStore: mocks.updateSessionStore,
+    updateSessionStoreKeys: mocks.updateSessionStoreKeys,
     resolveAgentIdFromSessionKey: (...args: unknown[]) =>
       (mocks.resolveAgentIdFromSessionKey as (...args: unknown[]) => unknown)(...args),
     resolveExplicitAgentSessionKey: () => undefined,
@@ -201,7 +201,7 @@ function mockMainSessionEntry(
 
 function captureUpdatedMainEntry() {
   let capturedEntry: Record<string, unknown> | undefined;
-  mocks.updateSessionStore.mockImplementation(async (_path, _caller, updater) => {
+  mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
     const store: Record<string, unknown> = {};
     await updater(store);
     capturedEntry = store["agent:main:main"] as Record<string, unknown>;
@@ -224,7 +224,7 @@ async function runMainAgentAndCaptureEntry(idempotencyKey: string) {
     meta: { durationMs: 100 },
   });
   await runMainAgent("test", idempotencyKey);
-  expect(mocks.updateSessionStore).toHaveBeenCalled();
+  expect(mocks.updateSessionStoreKeys).toHaveBeenCalled();
   return getCapturedEntry();
 }
 
@@ -256,7 +256,7 @@ async function expectResetCall(expectedMessage: string) {
 
 function primeMainAgentRun(params?: { sessionId?: string; cfg?: Record<string, unknown> }) {
   mockMainSessionEntry({ sessionId: params?.sessionId ?? "existing-session-id" }, params?.cfg ?? {});
-  mocks.updateSessionStore.mockResolvedValue(undefined);
+  mocks.updateSessionStoreKeys.mockResolvedValue(undefined);
   mocks.agentCommand.mockResolvedValue({
     payloads: [{ text: "ok" }],
     meta: { durationMs: 100 },
@@ -401,7 +401,7 @@ describe("gateway agent handler", () => {
       entry: { sessionId: "passthrough-session", updatedAt: Date.now() },
       canonicalKey: sessionKey,
     });
-    mocks.updateSessionStore.mockResolvedValue(undefined);
+    mocks.updateSessionStoreKeys.mockResolvedValue(undefined);
     mocks.agentCommand.mockClear();
     mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "Title" }] });
 
@@ -435,7 +435,7 @@ describe("gateway agent handler", () => {
   it("rejects oversized inline text before dispatch and persists only the typed warning", async () => {
     const rejectedText = "private".repeat(5_000);
     mockMainSessionEntry({ sessionId: "existing-session-id" });
-    mocks.updateSessionStore.mockImplementation(async (_path, _caller, updater) => {
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store = {
         "agent:main:main": buildExistingMainStoreEntry(),
       };
@@ -804,7 +804,7 @@ describe("gateway agent handler", () => {
     });
 
     let capturedEntry: Record<string, unknown> | undefined;
-    mocks.updateSessionStore.mockImplementation(async (_path, _caller, updater) => {
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store: Record<string, unknown> = {
         "agent:main:main": buildExistingMainStoreEntry({ acp: existingAcpMeta }),
       };
@@ -820,7 +820,7 @@ describe("gateway agent handler", () => {
 
     await runMainAgent("test", "test-idem-acp-meta");
 
-    expect(mocks.updateSessionStore).toHaveBeenCalled();
+    expect(mocks.updateSessionStoreKeys).toHaveBeenCalled();
     expect(capturedEntry).toBeDefined();
     expect(capturedEntry?.acp).toEqual(existingAcpMeta);
   });
@@ -962,7 +962,7 @@ describe("gateway agent handler", () => {
   it("announces a first-turn model supplied through sessionOverrides", async () => {
     resetSystemEventsForTest();
     mockMainSessionEntry({ sessionId: "existing-session-id" });
-    mocks.updateSessionStore.mockImplementation(async (_path, _caller, updater) => {
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store = {
         "agent:main:main": buildExistingMainStoreEntry(),
       };
@@ -1019,7 +1019,7 @@ describe("gateway agent handler", () => {
       {},
       path.join(tempDir, "sessions.json"),
     );
-    mocks.updateSessionStore.mockImplementation(async (_path, _caller, updater) => {
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store = {
         "agent:main:main": buildExistingMainStoreEntry({
           sessionFile: transcriptPath,
@@ -1120,7 +1120,7 @@ describe("gateway agent handler", () => {
       {},
       path.join(tempDir, "sessions.json"),
     );
-    mocks.updateSessionStore.mockImplementation(async (_path, _caller, updater) => {
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store = {
         "agent:main:main": buildExistingMainStoreEntry({
           sessionFile: transcriptPath,
@@ -1230,7 +1230,7 @@ describe("gateway agent handler", () => {
       },
       canonicalKey: childSessionKey,
     });
-    mocks.updateSessionStore.mockImplementation(async (_path, _caller, updater) => {
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store: Record<string, unknown> = {
         [childSessionKey]: {
           sessionId: "sess-followup",
@@ -1327,7 +1327,7 @@ describe("gateway agent handler", () => {
       },
       canonicalKey: childSessionKey,
     });
-    mocks.updateSessionStore.mockImplementation(async (_path, _caller, updater) => {
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store: Record<string, unknown> = {
         [childSessionKey]: {
           sessionId: "sess-followup-nested",
@@ -1509,7 +1509,7 @@ describe("gateway agent handler", () => {
       spawnedBy: "agent:main:subagent:parent",
       spawnedWorkspaceDir: "/tmp/inherited",
     });
-    mocks.updateSessionStore.mockImplementation(async (_path, _caller, updater) => {
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store: Record<string, unknown> = {
         "agent:main:main": buildExistingMainStoreEntry({
           spawnedBy: "agent:main:subagent:parent",
@@ -1540,7 +1540,7 @@ describe("gateway agent handler", () => {
       lastChannel: "telegram",
       lastTo: "12345",
     });
-    mocks.updateSessionStore.mockImplementation(async (_path, _caller, updater) => {
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store: Record<string, unknown> = {
         "agent:main:main": buildExistingMainStoreEntry({
           lastChannel: "telegram",
@@ -1706,7 +1706,7 @@ describe("gateway agent handler", () => {
       entry: buildExistingMainStoreEntry({ subagentRoutingScope: "reasoning" }),
       canonicalKey: sessionKey,
     });
-    mocks.updateSessionStore.mockImplementation(async (_path, _caller, updater) => {
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store: Record<string, unknown> = {
         [sessionKey]: buildExistingMainStoreEntry({ subagentRoutingScope: "reasoning" }),
       };
@@ -1735,7 +1735,7 @@ describe("gateway agent handler", () => {
       entry: buildExistingMainStoreEntry({ subagentRoutingScope: "reasoning" }),
       canonicalKey: sessionKey,
     });
-    mocks.updateSessionStore.mockImplementation(async (_path, _caller, updater) => {
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store: Record<string, unknown> = {
         [sessionKey]: buildExistingMainStoreEntry({ subagentRoutingScope: "reasoning" }),
       };
@@ -1968,7 +1968,7 @@ describe("gateway agent handler", () => {
     // (oc_cron, webhook, ...) vanish for exactly the turn that must schedule
     // follow-up work.
     mockMainSessionEntry({ sessionId: "existing-session-id", ownerAuthority: true });
-    mocks.updateSessionStore.mockResolvedValue(undefined);
+    mocks.updateSessionStoreKeys.mockResolvedValue(undefined);
     mocks.agentCommand.mockResolvedValue({
       payloads: [{ text: "ok" }],
       meta: { durationMs: 100 },
@@ -1999,7 +1999,7 @@ describe("gateway agent handler", () => {
     // without the system-entry carve-out the run is mislabelled external_user:
     // owner inheritance is skipped and the callback counts as user engagement.
     mockMainSessionEntry({ sessionId: "existing-session-id", ownerAuthority: true });
-    mocks.updateSessionStore.mockResolvedValue(undefined);
+    mocks.updateSessionStoreKeys.mockResolvedValue(undefined);
     mocks.recordExternalUserActivity.mockClear();
     mocks.agentCommand.mockResolvedValue({
       payloads: [{ text: "ok" }],
@@ -2073,7 +2073,7 @@ describe("gateway agent handler", () => {
 
   it("does not grant owner authority to an external user reaching an owner session", async () => {
     mockMainSessionEntry({ sessionId: "existing-session-id", ownerAuthority: true });
-    mocks.updateSessionStore.mockResolvedValue(undefined);
+    mocks.updateSessionStoreKeys.mockResolvedValue(undefined);
     mocks.agentCommand.mockResolvedValue({
       payloads: [{ text: "ok" }],
       meta: { durationMs: 100 },
@@ -2107,7 +2107,7 @@ describe("gateway agent handler", () => {
     // mid-conversation. The default classifies the transport and now decides
     // nothing; the session's stamp does.
     mockMainSessionEntry({ sessionId: "existing-session-id", ownerAuthority: true });
-    mocks.updateSessionStore.mockResolvedValue(undefined);
+    mocks.updateSessionStoreKeys.mockResolvedValue(undefined);
     mocks.agentCommand.mockResolvedValue({
       payloads: [{ text: "ok" }],
       meta: { durationMs: 100 },
@@ -2215,7 +2215,7 @@ describe("gateway agent handler", () => {
     });
 
     let capturedStore: Record<string, unknown> | undefined;
-    mocks.updateSessionStore.mockImplementation(async (_path, _caller, updater) => {
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
       const store: Record<string, unknown> = {
         "agent:main:work": { sessionId: "existing-session-id", updatedAt: 10 },
         "agent:main:MAIN": { sessionId: "legacy-session-id", updatedAt: 5 },
@@ -2239,7 +2239,7 @@ describe("gateway agent handler", () => {
       { reqId: "3" },
     );
 
-    expect(mocks.updateSessionStore).toHaveBeenCalled();
+    expect(mocks.updateSessionStoreKeys).toHaveBeenCalled();
     expect(capturedStore).toBeDefined();
     expect(capturedStore?.["agent:main:work"]).toBeDefined();
     expect(capturedStore?.["agent:main:MAIN"]).toBeUndefined();

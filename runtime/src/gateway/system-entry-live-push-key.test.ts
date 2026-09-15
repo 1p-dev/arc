@@ -65,10 +65,23 @@ const { appendSystemEntry, appendSystemEntryToTranscript } = await import("./sys
 const SESSIONS = 1500;
 /** Agent stores to spread them over, as the tenant does. */
 const AGENTS = 22;
-/** The keyless path must really block here, now, or the ratio below is vacuous. */
-const CONTROL_FLOOR_MS = 50;
-/** How many times better than the keyless path beside it the keyed path must be. */
-const KEYED_MARGIN = 4;
+/**
+ * Ceiling for the keyless fallback, which is now a REGRESSION GUARD rather than
+ * a control (#735).
+ *
+ * This used to assert a FLOOR: the keyless path had to block for more than 50 ms
+ * at this fixture size, or the ratio it was compared against meant nothing. That
+ * was honest while `resolveSessionKeyForTranscriptFile` walked every namespace
+ * -- the whole point of the test was that the keyed path avoided a walk that
+ * really did block.
+ *
+ * #735 replaced that walk with indexed candidate lookups, so the floor now fails
+ * for the right reason: the bad path stopped being bad. The assertion is
+ * inverted rather than deleted, because the thing worth defending is that
+ * neither path blocks -- a future change that reintroduces a scan behind this
+ * resolver is exactly what should fail here.
+ */
+const KEYLESS_CEILING_MS = 50;
 
 function agentIdFor(index: number): string {
   return index === 0 ? "main" : `agent${index}`;
@@ -285,7 +298,7 @@ describe("a system entry names its session on the live push", () => {
     }
   }, 120_000);
 
-  it("does not pay the session-index walk, and the keyless path beside it does", async () => {
+  it("does not pay the session-index walk, and nor does the keyless path any more", async () => {
     const listeners = installGatewayShapedListeners();
     try {
       clearSessionTranscriptKeyCache();
@@ -319,10 +332,11 @@ describe("a system entry names its session on the live push", () => {
 
       expect(keyed.ok).toBe(true);
       expect(keyless.ok).toBe(true);
-      // The keyless path blocked the loop here, now, on this index...
-      expect(controlProbe.worst()).toBeGreaterThan(CONTROL_FLOOR_MS);
-      // ...and the keyed one is a different order of thing beside it.
-      expect(keyedProbe.worst() * KEYED_MARGIN).toBeLessThan(controlProbe.worst());
+      // Neither path walks the store any more. The keyed one never did; the
+      // keyless one used to pay 852 to 1252 ms at the tenant's 5788 sessions,
+      // and pays indexed lookups now.
+      expect(controlProbe.worst()).toBeLessThan(KEYLESS_CEILING_MS);
+      expect(keyedProbe.worst()).toBeLessThan(KEYLESS_CEILING_MS);
     } finally {
       listeners.stop();
     }

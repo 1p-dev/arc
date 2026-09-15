@@ -2,12 +2,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { resolveStoredSubagentCapabilities } from "../agents/subagent-capabilities.js";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import { clearConfigCache } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
+import {
+  countSessionEntries,
+  getSessionEntry,
+  listExpiredCronRunEntries,
+  resolveSessionEntryAnyNamespace,
+  updateSessionStoreKeys,
+} from "../config/sessions.js";
+import * as sessionsDb from "../config/sessions/sessions-db.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
+import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
 import type { SessionsListParams } from "./protocol/index.js";
+import { clearSessionTranscriptKeyCache, resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
+import { resolveGatewaySessionStoreTarget } from "./session-utils.js";
 import {
   listSessionsFromStoreCooperatively,
   listSessionsPageCooperatively,
@@ -725,5 +737,153 @@ describe("the key point filter", () => {
     });
     expect(result.sessions).toEqual([]);
     expect(result.total).toBe(0);
+  });
+});
+
+/**
+ * #735: the callers the three RPCs left behind, on the same 10,002-row fixture.
+ *
+ * #727 took the whole store away from `sessions.list`, `sessions.resolve` and
+ * `sessions.usage`, and the burst that remained on ai.host.example.com -- eight to nine
+ * `read-all:main` holds of 140 to 370 ms, arriving together five minutes after
+ * every boot -- belonged to everything else: a cron sweep, a tool-policy lookup,
+ * a transcript-path walk, a legacy-key resolution.
+ *
+ * Each case asserts the same two things the RPC cases do. The deterministic half
+ * -- the answer, and zero `dbReadAllEntries` calls -- is the one to trust; the
+ * timing half is a ratio against the whole-map read measured in this process, so
+ * a loaded runner slows both sides equally.
+ */
+describe(`the remaining whole-store callers at ${SESSION_COUNT} sessions`, () => {
+  /**
+   * The whole-map baseline, measured ONCE for this block.
+   *
+   * Every ratio here is against the same number, and that number costs six
+   * whole-store reads of 10,002 rows to produce. Taking it per test multiplied
+   * the suite's runtime by the number of cases for no extra signal -- the
+   * baseline does not change between them, because the implementation it
+   * measures is the one this lane replaced and nothing in these tests touches
+   * it.
+   */
+  let wholeMapBaselineMs = 0;
+  beforeEach(async () => {
+    if (wholeMapBaselineMs === 0) {
+      wholeMapBaselineMs = await wholeMapListMs();
+    }
+  });
+
+  test("the cron reaper selects its expired runs without reading a namespace", async () => {
+    const storePath = storePathFor("main");
+    const cutoff = 1_700_999_000_001;
+
+    const spy = vi.spyOn(sessionsDb, "dbReadAllEntries");
+    const selected = listExpiredCronRunEntries(storePath, cutoff).filter((row) => isCronRunSessionKey(row.sessionKey));
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+
+    // Exactly the one cron run the fixture seeds for this agent, and none of the
+    // 3,334 ordinary sessions beside it.
+    expect(selected.map((row) => row.sessionKey)).toEqual(["agent:main:cron:nightly:run:abc"]);
+
+    const median = await medianMs(() => listExpiredCronRunEntries(storePath, cutoff));
+    expect(median).toBeLessThan(wholeMapBaselineMs / 10);
+    expect(median).toBeLessThan(POINT_QUERY_CEILING_MS);
+  });
+
+  test("subagent capability resolution is a point read on the tool-policy path", async () => {
+    const resolve = () => resolveStoredSubagentCapabilities("agent:main:subagent:worker:child", { cfg });
+
+    const spy = vi.spyOn(sessionsDb, "dbReadAllEntries");
+    resolve();
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+
+    const median = await medianMs(resolve);
+    expect(median).toBeLessThan(wholeMapBaselineMs / 10);
+    expect(median).toBeLessThan(POINT_QUERY_CEILING_MS);
+  });
+
+  test("a transcript path resolves to its session without walking the namespaces", async () => {
+    // A derived transcript name, which is what production writes: the sessionId
+    // IS the basename, so the indexed arm finds the row.
+    const sessionId = "00000000-0000-4000-8000-000000000000";
+    const transcript = path.join(stateDir, "agents", "main", "sessions", `${sessionId}.jsonl`);
+
+    const spy = vi.spyOn(sessionsDb, "dbReadAllEntries");
+    const key = resolveSessionKeyForTranscriptFile(transcript);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    expect(key).toBe("agent:main:sess-0");
+
+    clearSessionTranscriptKeyCache();
+    const median = await medianMs(() => {
+      clearSessionTranscriptKeyCache();
+      return resolveSessionKeyForTranscriptFile(transcript);
+    });
+    expect(median).toBeLessThan(wholeMapBaselineMs / 10);
+    expect(median).toBeLessThan(PAGE_CEILING_MS);
+  });
+
+  test("a loadSessionMeta miss is one indexed row, not every agent directory", async () => {
+    // Touch the namespace first, because this fixture imports each agent's
+    // legacy JSON lazily on first access and `resolveSessionEntryAnyNamespace`
+    // takes no store path, so it cannot trigger that import itself. On a real
+    // instance every namespace is migrated at boot before anything asks; here
+    // the count stands in for the boot.
+    expect(countSessionEntries(storePathFor("codex"))).toBeGreaterThan(0);
+
+    const spy = vi.spyOn(sessionsDb, "dbReadAllEntries");
+    // A key with no agent prefix: the arm that used to read every namespace.
+    const found = resolveSessionEntryAnyNamespace("bare-codex");
+    const missing = resolveSessionEntryAnyNamespace("no-such-session-key");
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+
+    expect(found?.namespace).toBe("codex");
+    expect(found?.entry.sessionId).toBe("bare-codex");
+    expect(missing).toBeUndefined();
+
+    const median = await medianMs(() => resolveSessionEntryAnyNamespace("bare-codex"));
+    expect(median).toBeLessThan(wholeMapBaselineMs / 10);
+    expect(median).toBeLessThan(POINT_QUERY_CEILING_MS);
+  });
+
+  test("the gateway's legacy-key resolution reads candidates, not the store", async () => {
+    const spy = vi.spyOn(sessionsDb, "dbReadAllEntries");
+    const target = resolveGatewaySessionStoreTarget({ cfg, key: "agent:main:sess-7" });
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+
+    expect(target.canonicalKey).toBe("agent:main:sess-7");
+    expect(target.storeKeys).toEqual(["agent:main:sess-7"]);
+
+    const median = await medianMs(() => resolveGatewaySessionStoreTarget({ cfg, key: "agent:main:sess-7" }));
+    expect(median).toBeLessThan(wholeMapBaselineMs / 10);
+    expect(median).toBeLessThan(POINT_QUERY_CEILING_MS);
+  });
+
+  test("a bounded multi-key write touches its keys and leaves the rest alone", async () => {
+    const storePath = storePathFor("main");
+    const before = countSessionEntries(storePath);
+
+    const spy = vi.spyOn(sessionsDb, "dbReadAllEntries");
+    await updateSessionStoreKeys({
+      storePath,
+      caller: "test",
+      sessionKeys: ["agent:main:sess-11"],
+      mutate: (store) => {
+        store["agent:main:sess-11"] = {
+          ...store["agent:main:sess-11"],
+          subject: "touched by the bounded writer",
+        } as SessionEntry;
+      },
+    });
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+
+    // The whole point: a bounded map must never reach the whole-map save, which
+    // would have left this store holding one row.
+    expect(countSessionEntries(storePath)).toBe(before);
+    expect(getSessionEntry(storePath, "agent:main:sess-11")?.subject).toBe("touched by the bounded writer");
   });
 });

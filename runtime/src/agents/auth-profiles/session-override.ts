@@ -37,11 +37,10 @@ export async function clearSessionAuthProfileOverride(params: {
   sessionEntry.updatedAt = Date.now();
   sessionStore[sessionKey] = sessionEntry;
   if (storePath) {
-    await (
-      await loadSessionStoreRuntime()
-    ).updateSessionStore(storePath, "auth-profiles:override", (store) => {
-      store[sessionKey] = sessionEntry;
-    });
+    // Single-key, so a single-key write (#735). The mutator only ever assigned
+    // `store[sessionKey]`; reading and re-writing the whole map to do it was the
+    // cost of the only primitive that existed when this was written.
+    await (await loadSessionStoreRuntime()).upsertSessionStoreEntry({ storePath, sessionKey, entry: sessionEntry });
   }
 }
 
@@ -151,11 +150,7 @@ export async function resolveSessionAuthProfileOverride(params: {
     sessionEntry.updatedAt = Date.now();
     sessionStore[sessionKey] = sessionEntry;
     if (storePath) {
-      await (
-        await loadSessionStoreRuntime()
-      ).updateSessionStore(storePath, "auth-profiles:override", (store) => {
-        store[sessionKey] = sessionEntry;
-      });
+      await (await loadSessionStoreRuntime()).upsertSessionStoreEntry({ storePath, sessionKey, entry: sessionEntry });
     }
   }
 

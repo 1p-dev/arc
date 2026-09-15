@@ -1,25 +1,67 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => {
-  const updateSessionStore = vi.fn();
+  const listSessionKeysMatching = vi.fn();
+  const updateSessionStoreKeys = vi.fn();
   const resolveStorePath = vi.fn(() => "/tmp/openclaw-sessions.json");
-  return { updateSessionStore, resolveStorePath };
+  return { listSessionKeysMatching, updateSessionStoreKeys, resolveStorePath };
 });
 
 vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("easy/plugin-sdk/config-runtime")>();
   return {
     ...actual,
-    updateSessionStore: hoisted.updateSessionStore,
+    listSessionKeysMatching: hoisted.listSessionKeysMatching,
+    updateSessionStoreKeys: hoisted.updateSessionStoreKeys,
     resolveStorePath: hoisted.resolveStorePath,
   };
 });
 
 let closeDiscordThreadSessions: typeof import("./thread-session-close.js").closeDiscordThreadSessions;
 
+/**
+ * SQL `LIKE` against a key, so the double narrows the way SQLite does.
+ *
+ * The double could simply hand back every key and let the regex filter -- the
+ * regex IS the authority, by design -- but then a broken pattern would pass this
+ * suite and fail only on a tenant. `%` is any run of characters, `_` any single
+ * one, and `\` escapes either.
+ */
+function likeMatches(pattern: string, key: string): boolean {
+  let regex = "";
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === "\\") {
+      i += 1;
+      regex += (pattern[i] ?? "").replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+    } else if (ch === "%") {
+      regex += ".*";
+    } else if (ch === "_") {
+      regex += ".";
+    } else {
+      regex += (ch ?? "").replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+    }
+  }
+  return new RegExp(`^${regex}$`, "i").test(key);
+}
+
 function setupStore(store: Record<string, { updatedAt: number }>) {
-  hoisted.updateSessionStore.mockImplementation(async (_storePath: string, _caller: string, mutator: (s: typeof store) => unknown) =>
-    mutator(store),
+  hoisted.listSessionKeysMatching.mockImplementation((_storePath: string, patterns: string[]) =>
+    Object.keys(store).filter((key) => patterns.some((pattern) => likeMatches(pattern, key))),
+  );
+  hoisted.updateSessionStoreKeys.mockImplementation(
+    async (params: { sessionKeys: readonly string[]; mutate: (s: typeof store) => unknown }) => {
+      // The bounded map the real writer hands over: only the requested keys, and
+      // the SAME entry objects, so a mutation lands on the caller's fixture.
+      const bounded: typeof store = {};
+      for (const key of params.sessionKeys) {
+        const entry = store[key];
+        if (entry) {
+          bounded[key] = entry;
+        }
+      }
+      return await params.mutate(bounded);
+    },
   );
 }
 
@@ -33,7 +75,8 @@ describe("closeDiscordThreadSessions", () => {
   beforeEach(async () => {
     vi.resetModules();
     ({ closeDiscordThreadSessions } = await import("./thread-session-close.js"));
-    hoisted.updateSessionStore.mockClear();
+    hoisted.listSessionKeysMatching.mockClear();
+    hoisted.updateSessionStoreKeys.mockClear();
     hoisted.resolveStorePath.mockClear();
     hoisted.resolveStorePath.mockReturnValue("/tmp/openclaw-sessions.json");
   });
@@ -138,7 +181,7 @@ describe("closeDiscordThreadSessions", () => {
     });
 
     expect(count).toBe(0);
-    expect(hoisted.updateSessionStore).not.toHaveBeenCalled();
+    expect(hoisted.updateSessionStoreKeys).not.toHaveBeenCalled();
   });
 
   it("does not recount sessions that were already reset", async () => {

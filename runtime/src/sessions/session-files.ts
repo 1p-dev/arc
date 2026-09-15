@@ -96,7 +96,13 @@ export async function loadSessionStore(): Promise<Record<string, SessionMeta>> {
     // (the migration renamed it to .premigration.bak), so a direct file read
     // would return nothing.
     try {
-      for (const { sessionKey, entry } of SessionStore.list(sessionStorePath(agentId))) {
+      // Unbounded BY DESIGN: this is the cross-agent inventory, and it names
+      // itself for the same reason the read-all marker exists (#735). It does
+      // not go through `loadSessionStore`, so the read-all marker never saw it;
+      // the list-all marker does.
+      for (const { sessionKey, entry } of SessionStore.list(sessionStorePath(agentId), {
+        caller: "session-files:inventory",
+      })) {
         const meta = entry as unknown as SessionMeta;
         // Tag each entry with the agent directory it came from so
         // resolveSessionFile can locate the transcript without guessing.

@@ -33,7 +33,7 @@ import {
   createSessionTranscriptHeader,
   mergeSessionEntry,
   resolveSessionFilePath,
-  updateSessionStore,
+  updateSessionStoreKeys,
 } from "../../config/sessions.js";
 import { getEasyDb } from "../../easy-db/database.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
@@ -99,6 +99,7 @@ import { resolveSessionActivity } from "../session-activity.js";
 import {
   loadSessionEntry,
   migrateAndPruneGatewaySessionStoreKey,
+  resolveGatewaySessionStoreTarget,
   resolveSessionThinkingState,
   resolveSessionTranscriptCandidates,
 } from "../session-utils.js";
@@ -1392,19 +1393,30 @@ export const chatHandlers: GatewayRequestHandlers = {
     if (inlineUserTurnRejection) {
       let rejectionSessionEntry = entry;
       if (!rejectionSessionEntry?.sessionId && storePath) {
-        rejectionSessionEntry = await updateSessionStore(storePath, "gateway:chat", async (store) => {
-          const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-            cfg,
-            key: rawSessionKey,
-            store,
-          });
-          const existing = store[primaryKey];
-          const merged = mergeSessionEntry(existing, {
-            sessionId: existing?.sessionId ?? randomUUID(),
-            updatedAt: Date.now(),
-          });
-          store[primaryKey] = merged;
-          return merged;
+        // Bounded, not whole-map (#735). MULTI-key: the migrate-and-prune moves
+        // the survivor onto the canonical key and deletes the other spellings.
+        const rejectionTarget = resolveGatewaySessionStoreTarget({
+          cfg,
+          key: rawSessionKey,
+        });
+        rejectionSessionEntry = await updateSessionStoreKeys({
+          storePath,
+          caller: "gateway:chat",
+          sessionKeys: rejectionTarget.storeKeys,
+          mutate: async (store) => {
+            const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+              cfg,
+              key: rawSessionKey,
+              store,
+            });
+            const existing = store[primaryKey];
+            const merged = mergeSessionEntry(existing, {
+              sessionId: existing?.sessionId ?? randomUUID(),
+              updatedAt: Date.now(),
+            });
+            store[primaryKey] = merged;
+            return merged;
+          },
         });
       }
       try {

@@ -1,5 +1,5 @@
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import { resolveStorePath, updateSessionStore } from "easy/plugin-sdk/config-runtime";
+import { listSessionKeysMatching, resolveStorePath, updateSessionStoreKeys } from "easy/plugin-sdk/config-runtime";
 
 /**
  * Marks every session entry in the store whose key contains {@link threadId}
@@ -44,20 +44,39 @@ export async function closeDiscordThreadSessions(params: {
 
   let resetCount = 0;
 
-  await updateSessionStore(storePath, "discord:thread-session-close", (store) => {
-    for (const [key, entry] of Object.entries(store)) {
-      if (!entry || !sessionKeyContainsThreadId(key)) {
-        continue;
+  // Indexed, not scanned (#735). This used to read and JSON.parse every session
+  // of the account to find the few carrying this thread id. The `LIKE` patterns
+  // narrow the candidates in SQL over the key column alone; `segmentRe` is still
+  // the authority, so a candidate the pattern lets through is rejected here
+  // exactly as it was before. The patterns can only over-select, because every
+  // key the regex matches contains `:<threadId>` somewhere.
+  const escapedThreadId = normalizedThreadId.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+  const candidateKeys = listSessionKeysMatching(storePath, [`%:${escapedThreadId}`, `%:${escapedThreadId}:%`]).filter(
+    (key) => sessionKeyContainsThreadId(key),
+  );
+  if (candidateKeys.length === 0) {
+    return 0;
+  }
+
+  await updateSessionStoreKeys({
+    storePath,
+    caller: "discord:thread-session-close",
+    sessionKeys: candidateKeys,
+    mutate: (store) => {
+      for (const [key, entry] of Object.entries(store)) {
+        if (!entry || !sessionKeyContainsThreadId(key)) {
+          continue;
+        }
+        if (entry.updatedAt === 0) {
+          continue;
+        }
+        // Setting updatedAt to 0 signals that this session is stale.
+        // evaluateSessionFreshness will create a new session on the next message.
+        entry.updatedAt = 0;
+        resetCount += 1;
       }
-      if (entry.updatedAt === 0) {
-        continue;
-      }
-      // Setting updatedAt to 0 signals that this session is stale.
-      // evaluateSessionFreshness will create a new session on the next message.
-      entry.updatedAt = 0;
-      resetCount += 1;
-    }
-    return resetCount;
+      return resetCount;
+    },
   });
 
   return resetCount;

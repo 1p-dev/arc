@@ -17,7 +17,7 @@ import { getChat, updateChat } from "../../chat-catalog/store.js";
 import { createChatCompactionUsagePatch, createChatUsageResetPatch } from "../../chat-catalog/types.js";
 import { loadConfig } from "../../config/config.js";
 import {
-  loadSessionStore,
+  getManySessionEntries,
   createConservativeSessionTokenUsage,
   hasKnownSessionProjectedInputTokens,
   resolveMainSessionKey,
@@ -25,7 +25,7 @@ import {
   resetSessionConversationAccounting,
   type SessionEntry,
   SessionStore,
-  updateSessionStore,
+  updateSessionStoreKeys,
 } from "../../config/sessions.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { getResourceMonitorSnapshot, isResourceSnapshotStale } from "../../infra/resource-monitor.js";
@@ -276,21 +276,29 @@ async function removeChildBacklink(params: { parentKey: string | undefined; chil
   }
   const childKeys = new Set(params.childKeys.map((key) => key.trim()).filter(Boolean));
   const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(parentKey);
-  await updateSessionStore(storePath, "gateway:sessions-rpc", (store) => {
-    const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-      cfg,
-      key: parentKey,
-      store,
-    });
-    const parent = store[primaryKey];
-    if (!parent || !Array.isArray(parent.childSessionKeys)) {
-      return;
-    }
-    const childSessionKeys = parent.childSessionKeys.filter((key) => !childKeys.has(key));
-    if (childSessionKeys.length === parent.childSessionKeys.length) {
-      return;
-    }
-    store[primaryKey] = { ...parent, childSessionKeys, updatedAt: Date.now() };
+  // Bounded, not whole-map (#735). Multi-key: the migrate-and-prune moves the
+  // survivor onto the canonical key and deletes the other spellings, so the
+  // write stays multi-key and reads only the spellings it can touch.
+  await updateSessionStoreKeys({
+    storePath,
+    caller: "gateway:sessions-rpc",
+    sessionKeys: target.storeKeys,
+    mutate: (store) => {
+      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+        cfg,
+        key: parentKey,
+        store,
+      });
+      const parent = store[primaryKey];
+      if (!parent || !Array.isArray(parent.childSessionKeys)) {
+        return;
+      }
+      const childSessionKeys = parent.childSessionKeys.filter((key) => !childKeys.has(key));
+      if (childSessionKeys.length === parent.childSessionKeys.length) {
+        return;
+      }
+      store[primaryKey] = { ...parent, childSessionKeys, updatedAt: Date.now() };
+    },
   });
   return target.storeKeys.every((storeKey) => {
     const entry = SessionStore.get(storePath, storeKey);
@@ -308,25 +316,31 @@ async function addChildBacklink(params: { parentKey: string | undefined; childKe
     return false;
   }
   const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(parentKey);
-  await updateSessionStore(storePath, "gateway:sessions-rpc", (store) => {
-    const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-      cfg,
-      key: parentKey,
-      store,
-    });
-    const parent = store[primaryKey];
-    if (!parent) {
-      return;
-    }
-    const childSessionKeys = Array.isArray(parent.childSessionKeys) ? parent.childSessionKeys : [];
-    if (childSessionKeys.includes(childKey)) {
-      return;
-    }
-    store[primaryKey] = {
-      ...parent,
-      childSessionKeys: [...childSessionKeys, childKey],
-      updatedAt: Date.now(),
-    };
+  // Bounded, not whole-map (#735). Same multi-key migrate-and-prune shape.
+  await updateSessionStoreKeys({
+    storePath,
+    caller: "gateway:sessions-rpc",
+    sessionKeys: target.storeKeys,
+    mutate: (store) => {
+      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+        cfg,
+        key: parentKey,
+        store,
+      });
+      const parent = store[primaryKey];
+      if (!parent) {
+        return;
+      }
+      const childSessionKeys = Array.isArray(parent.childSessionKeys) ? parent.childSessionKeys : [];
+      if (childSessionKeys.includes(childKey)) {
+        return;
+      }
+      store[primaryKey] = {
+        ...parent,
+        childSessionKeys: [...childSessionKeys, childKey],
+        updatedAt: Date.now(),
+      };
+    },
   });
   return target.storeKeys.some(
     (storeKey) => SessionStore.get(storePath, storeKey)?.childSessionKeys?.includes(childKey) === true,
@@ -917,43 +931,58 @@ async function deleteSessionStoreEntry(params: {
   storePath: string;
   expectedSessionId?: string;
 }): Promise<SessionStoreDeleteResult> {
-  return updateSessionStore(params.storePath, "gateway:sessions-rpc", (store) => {
-    const mutationTarget = resolveGatewaySessionStoreTarget({
-      cfg: params.cfg,
-      key: params.key,
-      store,
-    });
-    const matchingStoreKeys = new Set<string>();
-    for (const storeKey of mutationTarget.storeKeys) {
-      for (const match of findStoreKeysIgnoreCase(store, storeKey)) {
-        matchingStoreKeys.add(match);
-      }
-    }
-    if (params.expectedSessionId) {
-      for (const storeKey of matchingStoreKeys) {
-        const actualSessionId = store[storeKey]?.sessionId ?? "";
-        if (actualSessionId !== params.expectedSessionId) {
-          return {
-            deleted: false,
-            identityMismatch: {
-              storeKey,
-              expected: params.expectedSessionId,
-              actual: actualSessionId || "missing",
-            },
-          };
+  // Bounded, not whole-map (#735). This one DELETES, so the reasoning matters:
+  // the keys it can touch are resolved first, the bounded read is the same
+  // case-insensitive lookup `findStoreKeysIgnoreCase` was doing over the map, and
+  // the identity check and the prune then run over exactly the rows that could
+  // ever have matched. `updateSessionStoreKeys` diffs the result rather than
+  // saving the map, so a bounded map can never reach the whole-store write.
+  const deleteTarget = resolveGatewaySessionStoreTarget({
+    cfg: params.cfg,
+    key: params.key,
+  });
+  return updateSessionStoreKeys({
+    storePath: params.storePath,
+    caller: "gateway:sessions-rpc",
+    sessionKeys: deleteTarget.storeKeys,
+    mutate: (store) => {
+      const mutationTarget = resolveGatewaySessionStoreTarget({
+        cfg: params.cfg,
+        key: params.key,
+        store,
+      });
+      const matchingStoreKeys = new Set<string>();
+      for (const storeKey of mutationTarget.storeKeys) {
+        for (const match of findStoreKeysIgnoreCase(store, storeKey)) {
+          matchingStoreKeys.add(match);
         }
       }
-    }
-    const hadEntry = matchingStoreKeys.size > 0;
-    const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-      cfg: params.cfg,
-      key: params.key,
-      store,
-    });
-    if (store[primaryKey]) {
-      delete store[primaryKey];
-    }
-    return { deleted: hadEntry, identityMismatch: null };
+      if (params.expectedSessionId) {
+        for (const storeKey of matchingStoreKeys) {
+          const actualSessionId = store[storeKey]?.sessionId ?? "";
+          if (actualSessionId !== params.expectedSessionId) {
+            return {
+              deleted: false,
+              identityMismatch: {
+                storeKey,
+                expected: params.expectedSessionId,
+                actual: actualSessionId || "missing",
+              },
+            };
+          }
+        }
+      }
+      const hadEntry = matchingStoreKeys.size > 0;
+      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+        cfg: params.cfg,
+        key: params.key,
+        store,
+      });
+      if (store[primaryKey]) {
+        delete store[primaryKey];
+      }
+      return { deleted: hadEntry, identityMismatch: null };
+    },
   });
 }
 
@@ -1164,14 +1193,18 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           key,
           scanLegacyKeys: false,
         });
-        const store =
-          storeCache.get(storeTarget.storePath) ?? loadSessionStore(storeTarget.storePath, "gateway:sessions-rpc");
+        // Bounded, not whole-map (#735). `sessions.preview` takes an explicit
+        // list of keys, so it never wanted the store -- it wanted those keys.
+        // `resolveGatewaySessionStoreTarget` is indexed now, and the candidate
+        // spellings it returns are read with one batched point query. The cache
+        // stays, keyed by store path, and holds the entries seen so far rather
+        // than a namespace.
+        const store = storeCache.get(storeTarget.storePath) ?? {};
         storeCache.set(storeTarget.storePath, store);
-        const target = resolveGatewaySessionStoreTarget({
-          cfg,
-          key,
-          store,
-        });
+        const target = resolveGatewaySessionStoreTarget({ cfg, key });
+        for (const [candidate, candidateEntry] of getManySessionEntries(storeTarget.storePath, target.storeKeys)) {
+          store[candidate] = candidateEntry;
+        }
         const entry = target.storeKeys.map((candidate) => store[candidate]).find(Boolean);
         if (!entry?.sessionId) {
           previews.push({ key, status: "missing", items: [] });
@@ -1274,36 +1307,45 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     ) {
       return;
     }
-    const created = await updateSessionStore(target.storePath, "gateway:sessions-rpc", async (store) => {
-      if (p.failIfExists === true && store[target.canonicalKey]) {
-        return {
-          ok: false as const,
-          error: errorShape(ErrorCodes.INVALID_REQUEST, `session already exists: ${target.canonicalKey}`),
+    // Bounded, not whole-map (#735). The patch applier's only whole-map need was
+    // the label-uniqueness scan, and it answers that from `idx_sessions_label`
+    // when it is told which store it is patching.
+    const created = await updateSessionStoreKeys({
+      storePath: target.storePath,
+      caller: "gateway:sessions-rpc",
+      sessionKeys: target.storeKeys,
+      mutate: async (store) => {
+        if (p.failIfExists === true && store[target.canonicalKey]) {
+          return {
+            ok: false as const,
+            error: errorShape(ErrorCodes.INVALID_REQUEST, `session already exists: ${target.canonicalKey}`),
+          };
+        }
+        const patched = await applySessionsPatchToStore({
+          cfg,
+          store,
+          storePath: target.storePath,
+          storeKey: target.canonicalKey,
+          patch: {
+            key: target.canonicalKey,
+            label: typeof p.label === "string" ? p.label.trim() : undefined,
+            model: typeof p.model === "string" ? p.model.trim() : undefined,
+          },
+          loadGatewayModelCatalog: context.loadGatewayModelCatalog,
+        });
+        if (!patched.ok || !canonicalParentSessionKey) {
+          return patched;
+        }
+        const nextEntry: SessionEntry = {
+          ...patched.entry,
+          parentSessionKey: canonicalParentSessionKey,
         };
-      }
-      const patched = await applySessionsPatchToStore({
-        cfg,
-        store,
-        storeKey: target.canonicalKey,
-        patch: {
-          key: target.canonicalKey,
-          label: typeof p.label === "string" ? p.label.trim() : undefined,
-          model: typeof p.model === "string" ? p.model.trim() : undefined,
-        },
-        loadGatewayModelCatalog: context.loadGatewayModelCatalog,
-      });
-      if (!patched.ok || !canonicalParentSessionKey) {
-        return patched;
-      }
-      const nextEntry: SessionEntry = {
-        ...patched.entry,
-        parentSessionKey: canonicalParentSessionKey,
-      };
-      store[target.canonicalKey] = nextEntry;
-      return {
-        ...patched,
-        entry: nextEntry,
-      };
+        store[target.canonicalKey] = nextEntry;
+        return {
+          ...patched,
+          entry: nextEntry,
+        };
+      },
     });
     if (!created.ok) {
       respond(false, undefined, created.error);
@@ -1529,19 +1571,28 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     ) {
       return;
     }
-    const applied = await updateSessionStore(storePath, "gateway:sessions-rpc", async (store) => {
-      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-        cfg,
-        key,
-        store,
-      });
-      return await applySessionsPatchToStore({
-        cfg,
-        store,
-        storeKey: primaryKey,
-        patch: p,
-        loadGatewayModelCatalog: context.loadGatewayModelCatalog,
-      });
+    // Bounded, not whole-map (#735). Multi-key because of the migrate-and-prune;
+    // the patch applier's label-uniqueness check is indexed once it knows the
+    // store path.
+    const applied = await updateSessionStoreKeys({
+      storePath,
+      caller: "gateway:sessions-rpc",
+      sessionKeys: target.storeKeys,
+      mutate: async (store) => {
+        const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+          cfg,
+          key,
+          store,
+        });
+        return await applySessionsPatchToStore({
+          cfg,
+          store,
+          storePath,
+          storeKey: primaryKey,
+          patch: p,
+          loadGatewayModelCatalog: context.loadGatewayModelCatalog,
+        });
+      },
     });
     if (!applied.ok) {
       respond(false, undefined, applied.error);
@@ -1733,95 +1784,105 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     let entryAfter: SessionEntry | undefined;
     let created = false;
     let repointedConversationChanged = false;
-    const applied = await updateSessionStore(storePath, "gateway:sessions-rpc", async (store) => {
-      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-        cfg,
-        key,
-        store,
-      });
-      const existing = store[primaryKey];
-      if (!existing && !p.create) {
-        return {
-          ok: false,
-          error: errorShape(ErrorCodes.INVALID_REQUEST, `sessionKey not in store: ${primaryKey}`),
-        } as const;
-      }
-      // Race safety: if the caller asked to ADOPT (create:true) but a live
-      // entry now exists with a DIFFERENT sessionId, refuse rather than
-      // overwrite. This protects the case where a user opened the URL
-      // between scan and adopt -- the runtime created a fresh entry with a
-      // new sessionId, and our scanned sessionId is now stale. Without
-      // this check we'd clobber the user's just-started chat.
-      // agency-agent#66 recovery safety.
-      if (existing && p.create && existing.sessionId && existing.sessionId !== newSessionId) {
-        return {
-          ok: false,
-          error: errorShape(
-            ErrorCodes.INVALID_REQUEST,
-            `entry_exists_with_different_sessionId: ${primaryKey} -> ${existing.sessionId} (refusing adopt to ${newSessionId})`,
-          ),
-        } as const;
-      }
-      if (!existing) {
-        // create-on-missing path (agency-agent/agency-agent#66 orphan recovery):
-        // sessions.json has no entry for this key but the caller has an
-        // existing JSONL it wants to adopt. Build a minimal entry; the
-        // resolver will derive the transcript path from sessionId.
-        created = true;
-      }
-      previousSessionId = existing?.sessionId;
-      previousParentKey = existing?.spawnedBy ?? existing?.parentSessionKey;
-      const sourceTranscriptPath = existing
-        ? resolveSessionTranscriptCandidates(existing.sessionId, storePath, existing.sessionFile, sessionAgentId).find(
-            (candidate) => {
+    // Bounded, not whole-map (#735). Multi-key because of the migrate-and-prune;
+    // the mutator itself only reads and writes the canonical entry.
+    const applied = await updateSessionStoreKeys({
+      storePath,
+      caller: "gateway:sessions-rpc",
+      sessionKeys: target.storeKeys,
+      mutate: async (store) => {
+        const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+          cfg,
+          key,
+          store,
+        });
+        const existing = store[primaryKey];
+        if (!existing && !p.create) {
+          return {
+            ok: false,
+            error: errorShape(ErrorCodes.INVALID_REQUEST, `sessionKey not in store: ${primaryKey}`),
+          } as const;
+        }
+        // Race safety: if the caller asked to ADOPT (create:true) but a live
+        // entry now exists with a DIFFERENT sessionId, refuse rather than
+        // overwrite. This protects the case where a user opened the URL
+        // between scan and adopt -- the runtime created a fresh entry with a
+        // new sessionId, and our scanned sessionId is now stale. Without
+        // this check we'd clobber the user's just-started chat.
+        // agency-agent#66 recovery safety.
+        if (existing && p.create && existing.sessionId && existing.sessionId !== newSessionId) {
+          return {
+            ok: false,
+            error: errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              `entry_exists_with_different_sessionId: ${primaryKey} -> ${existing.sessionId} (refusing adopt to ${newSessionId})`,
+            ),
+          } as const;
+        }
+        if (!existing) {
+          // create-on-missing path (agency-agent/agency-agent#66 orphan recovery):
+          // sessions.json has no entry for this key but the caller has an
+          // existing JSONL it wants to adopt. Build a minimal entry; the
+          // resolver will derive the transcript path from sessionId.
+          created = true;
+        }
+        previousSessionId = existing?.sessionId;
+        previousParentKey = existing?.spawnedBy ?? existing?.parentSessionKey;
+        const sourceTranscriptPath = existing
+          ? resolveSessionTranscriptCandidates(
+              existing.sessionId,
+              storePath,
+              existing.sessionFile,
+              sessionAgentId,
+            ).find((candidate) => {
               try {
                 return fs.statSync(candidate).isFile();
               } catch {
                 return false;
               }
-            },
-          )
-        : undefined;
-      const effectiveTargetTranscriptPath = targetTranscriptPath ?? candidates[0];
-      const transcriptIdentityChanged =
-        existing !== undefined &&
-        (sourceTranscriptPath === undefined ||
-          effectiveTargetTranscriptPath === undefined ||
-          path.resolve(sourceTranscriptPath) !== path.resolve(effectiveTargetTranscriptPath));
-      const conversationChanged = existing?.sessionId !== newSessionId || transcriptIdentityChanged;
-      repointedConversationChanged = conversationChanged;
-      const transcriptUsage = !conversationChanged
-        ? {}
-        : createConservativeSessionTokenUsage(existing ?? {}, targetTranscriptBytes);
-      const next: SessionEntry = {
-        ...(conversationChanged ? resetSessionConversationAccounting(existing ?? {}) : existing),
-        ...transcriptUsage,
-        sessionId: newSessionId,
-        updatedAt: Date.now(),
-      };
-      if (typeof p.spawnedBy === "string" && p.spawnedBy.trim()) {
-        next.spawnedBy = p.spawnedBy.trim();
-        delete next.parentSessionKey;
-      } else if (typeof p.parentSessionKey === "string" && p.parentSessionKey.trim()) {
-        next.parentSessionKey = p.parentSessionKey.trim();
-        delete next.spawnedBy;
-      }
-      if (targetEasySessionVersion !== undefined) {
-        next.easySessionVersion = targetEasySessionVersion;
-      } else {
-        delete next.easySessionVersion;
-      }
-      // Drop the redundant sessionFile field -- the resolver will derive from
-      // sessionId on the next read. This is the single most common drift
-      // vector from #66.
-      delete next.sessionFile;
-      if (conversationChanged) {
-        // Cached context size was measured against the prior transcript.
-        delete next.contextTokens;
-      }
-      store[primaryKey] = next;
-      entryAfter = next;
-      return { ok: true, entry: next } as const;
+            })
+          : undefined;
+        const effectiveTargetTranscriptPath = targetTranscriptPath ?? candidates[0];
+        const transcriptIdentityChanged =
+          existing !== undefined &&
+          (sourceTranscriptPath === undefined ||
+            effectiveTargetTranscriptPath === undefined ||
+            path.resolve(sourceTranscriptPath) !== path.resolve(effectiveTargetTranscriptPath));
+        const conversationChanged = existing?.sessionId !== newSessionId || transcriptIdentityChanged;
+        repointedConversationChanged = conversationChanged;
+        const transcriptUsage = !conversationChanged
+          ? {}
+          : createConservativeSessionTokenUsage(existing ?? {}, targetTranscriptBytes);
+        const next: SessionEntry = {
+          ...(conversationChanged ? resetSessionConversationAccounting(existing ?? {}) : existing),
+          ...transcriptUsage,
+          sessionId: newSessionId,
+          updatedAt: Date.now(),
+        };
+        if (typeof p.spawnedBy === "string" && p.spawnedBy.trim()) {
+          next.spawnedBy = p.spawnedBy.trim();
+          delete next.parentSessionKey;
+        } else if (typeof p.parentSessionKey === "string" && p.parentSessionKey.trim()) {
+          next.parentSessionKey = p.parentSessionKey.trim();
+          delete next.spawnedBy;
+        }
+        if (targetEasySessionVersion !== undefined) {
+          next.easySessionVersion = targetEasySessionVersion;
+        } else {
+          delete next.easySessionVersion;
+        }
+        // Drop the redundant sessionFile field -- the resolver will derive from
+        // sessionId on the next read. This is the single most common drift
+        // vector from #66.
+        delete next.sessionFile;
+        if (conversationChanged) {
+          // Cached context size was measured against the prior transcript.
+          delete next.contextTokens;
+        }
+        store[primaryKey] = next;
+        entryAfter = next;
+        return { ok: true, entry: next } as const;
+      },
     });
     if (!applied.ok) {
       respond(false, undefined, applied.error);
@@ -2968,13 +3029,20 @@ export const sessionsHandlers: GatewayRequestHandlers = {
 
     const { cfg, target, storePath } = resolveGatewaySessionTargetFromKey(key);
     // Lock + read in a short critical section; transcript work happens outside.
-    const compactTarget = await updateSessionStore(storePath, "gateway:sessions-rpc", (store) => {
-      const { entry, primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-        cfg,
-        key,
-        store,
-      });
-      return { entry, primaryKey };
+    // Bounded, not whole-map (#735). Multi-key: the migrate-and-prune deletes
+    // legacy spellings as well as reading the survivor.
+    const compactTarget = await updateSessionStoreKeys({
+      storePath,
+      caller: "gateway:sessions-rpc",
+      sessionKeys: target.storeKeys,
+      mutate: (store) => {
+        const { entry, primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+          cfg,
+          key,
+          store,
+        });
+        return { entry, primaryKey };
+      },
     });
     const entry = compactTarget.entry;
     const sessionId = entry?.sessionId;

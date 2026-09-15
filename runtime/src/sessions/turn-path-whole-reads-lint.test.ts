@@ -43,6 +43,11 @@ const guard = guardModule as unknown as {
   GRAPH_STOPS: { file: string; why: string }[];
   STORE_OWNERS: { file: string; why: string }[];
   KNOWN_OPEN_BUDGET: number;
+  WHOLE_STORE_FUNCTIONS: string[];
+  WHOLE_STORE_IMPORT_ALLOWLIST: { file: string; why: string }[];
+  scanWholeStoreImporters: (options?: Record<string, unknown>) => {
+    violations: { file: string; line: number; imported: string; specifier: string }[];
+  };
 };
 
 const rules = (source: string): string[] => guard.findViolations(source, "probe.ts").map((violation) => violation.rule);
@@ -252,7 +257,89 @@ describe("the check itself, run over a fixture tree", () => {
   });
 });
 
+describe("the whole-store import allowlist", () => {
+  /** A bare tree to plant an importer in. The allowlist scan walks files, not a graph. */
+  function makeFixtureTree(): { root: string; cleanup: () => void } {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "whole-store-imports-"));
+    fs.mkdirSync(path.join(root, "src"), { recursive: true });
+    return { root, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+  }
+
+  /**
+   * The guard has to be SEEN to fail, or it is decoration. Planting an import in
+   * a fixture tree is the same control the turn-path half uses.
+   */
+  it("fails on a new module importing a whole-store function", () => {
+    const { root, cleanup } = makeFixtureTree();
+    try {
+      fs.mkdirSync(path.join(root, "src/somewhere"), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, "src/somewhere/new-caller.ts"),
+        [
+          'import { updateSessionStore } from "../config/sessions.js";',
+          "export const go = () => updateSessionStore;",
+          "",
+        ].join("\n"),
+      );
+      const scan = guard.scanWholeStoreImporters({ repoRoot: root, allowlist: [] });
+      expect(scan.violations).toHaveLength(1);
+      expect(scan.violations[0]?.file).toBe("src/somewhere/new-caller.ts");
+      expect(scan.violations[0]?.imported).toBe("updateSessionStore");
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("does not fire on a test file, or on an allowlisted one", () => {
+    const { root, cleanup } = makeFixtureTree();
+    try {
+      fs.mkdirSync(path.join(root, "src/somewhere"), { recursive: true });
+      const source = [
+        'import { loadSessionStore } from "../config/sessions.js";',
+        "export const go = () => loadSessionStore;",
+        "",
+      ].join("\n");
+      fs.writeFileSync(path.join(root, "src/somewhere/thing.test.ts"), source);
+      fs.writeFileSync(path.join(root, "src/somewhere/allowed.ts"), source);
+      const scan = guard.scanWholeStoreImporters({
+        repoRoot: root,
+        allowlist: [{ file: "src/somewhere/allowed.ts", why: "fixture" }],
+      });
+      expect(scan.violations).toEqual([]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  /**
+   * `src/sessions/session-files.ts` defines its OWN zero-argument
+   * `loadSessionStore`. A name-based guard would flag every caller of that
+   * unrelated function, which is why this one matches on the IMPORT.
+   */
+  it("ignores a same-named function imported from somewhere else", () => {
+    const { root, cleanup } = makeFixtureTree();
+    try {
+      fs.mkdirSync(path.join(root, "src/somewhere"), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, "src/somewhere/other.ts"),
+        [
+          'import { loadSessionStore } from "../sessions/session-files.js";',
+          "export const go = () => loadSessionStore;",
+          "",
+        ].join("\n"),
+      );
+      expect(guard.scanWholeStoreImporters({ repoRoot: root, allowlist: [] }).violations).toEqual([]);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
 describe("today's tree", () => {
+  it("has no production module importing a whole-store function off the allowlist", () => {
+    expect(guard.scanWholeStoreImporters().violations).toEqual([]);
+  });
+
   it("has no unmarked per-turn whole read, and its known debt is at budget", () => {
     const scan = guard.scanTurnPath();
     expect(scan.unmarked.map((site) => `${site.file}:${site.line} (${site.rule})`)).toEqual([]);

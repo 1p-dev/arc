@@ -52,7 +52,7 @@ vi.mock("../config/config.js", async (importOriginal) => ({
 vi.mock("../config/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config/sessions.js")>()),
   CURRENT_EASY_SESSION_VERSION: 1,
-  updateSessionStore: vi.fn(),
+  updateSessionStoreKeys: vi.fn(),
 }));
 vi.mock("../infra/push-apns.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../infra/push-apns.js")>()),
@@ -82,7 +82,7 @@ import type { CliDeps } from "../cli/deps.js";
 import { agentCommand } from "../commands/agent.js";
 import type { HealthSummary } from "../commands/health.js";
 import { loadConfig } from "../config/config.js";
-import { updateSessionStore } from "../config/sessions.js";
+import { updateSessionStoreKeys } from "../config/sessions.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
 import { hashCommandText } from "../infra/redact-command-text.js";
 import type { NodeEventContext } from "./server-node-events-types.js";
@@ -92,7 +92,7 @@ import { loadSessionEntry } from "./session-utils.js";
 const deliverSystemSessionInputMock = vi.mocked(deliverSystemSessionInput);
 const loadConfigMock = vi.mocked(loadConfig);
 const agentCommandMock = vi.mocked(agentCommand);
-const updateSessionStoreMock = vi.mocked(updateSessionStore);
+const updateSessionStoreMock = vi.mocked(updateSessionStoreKeys);
 const loadSessionEntryMock = vi.mocked(loadSessionEntry);
 const registerApnsRegistrationVi = vi.mocked(registerApnsRegistration);
 
@@ -361,8 +361,8 @@ describe("voice transcript events", () => {
     agentCommandMock.mockClear();
     updateSessionStoreMock.mockClear();
     agentCommandMock.mockResolvedValue({ status: "ok" } as never);
-    updateSessionStoreMock.mockImplementation(async (_storePath, _caller, update) => {
-      return await update({});
+    updateSessionStoreMock.mockImplementation(async ({ mutate }) => {
+      return await mutate({});
     });
   });
 
@@ -488,9 +488,9 @@ describe("voice transcript events", () => {
       {},
       { "voice-legacy": { sessionId: "legacy" } },
     ];
-    updateSessionStoreMock.mockImplementation(async (_storePath, _caller, update) => {
+    updateSessionStoreMock.mockImplementation(async ({ mutate }) => {
       const store = stores.shift() ?? {};
-      await update(store);
+      await mutate(store);
       written.push(...Object.values(store));
     });
     loadSessionEntryMock
@@ -562,8 +562,8 @@ describe("voice transcript events", () => {
         updatedAt: 100,
       }),
     );
-    updateSessionStoreMock.mockImplementationOnce(async (_storePath, _caller, update) => {
-      return await update(store);
+    updateSessionStoreMock.mockImplementationOnce(async ({ mutate }) => {
+      return await mutate(store);
     });
 
     await handleNodeEvent(buildCtx(), "node-v2", {
@@ -590,8 +590,8 @@ describe("voice transcript events", () => {
   it("does not resurrect a session deleted after the node event was read", async () => {
     const store: Record<string, any> = {};
     loadSessionEntryMock.mockReturnValueOnce(buildSessionLookup("voice-deleted", { sessionId: "deleted-session" }));
-    updateSessionStoreMock.mockImplementationOnce(async (_storePath, _caller, update) => {
-      return await update(store);
+    updateSessionStoreMock.mockImplementationOnce(async ({ mutate }) => {
+      return await mutate(store);
     });
 
     await handleNodeEvent(buildCtx(), "node-v2", {
@@ -629,8 +629,8 @@ describe("voice transcript events", () => {
         updatedAt: 100,
       }),
     );
-    updateSessionStoreMock.mockImplementationOnce(async (_storePath, _caller, update) => {
-      return await update(store);
+    updateSessionStoreMock.mockImplementationOnce(async ({ mutate }) => {
+      return await mutate(store);
     });
 
     await handleNodeEvent(buildCtx(), "node-ios", {
@@ -830,8 +830,8 @@ describe("agent request events", () => {
     updateSessionStoreMock.mockClear();
     loadSessionEntryMock.mockClear();
     agentCommandMock.mockResolvedValue({ status: "ok" } as never);
-    updateSessionStoreMock.mockImplementation(async (_storePath, _caller, update) => {
-      update({});
+    updateSessionStoreMock.mockImplementation(async ({ mutate }) => {
+      mutate({});
     });
     loadSessionEntryMock.mockImplementation((sessionKey: string) => buildSessionLookup(sessionKey));
   });
@@ -894,8 +894,8 @@ describe("agent request events", () => {
       ...buildSessionLookup("agent:main:main", liveEntry),
       canonicalKey: "agent:main:main",
     });
-    updateSessionStoreMock.mockImplementationOnce(async (_storePath, _caller, update) => {
-      return await update({ "agent:main:main": liveEntry });
+    updateSessionStoreMock.mockImplementationOnce(async ({ mutate }) => {
+      return await mutate({ "agent:main:main": liveEntry });
     });
 
     await handleNodeEvent(ctx, "node-route-hit", {

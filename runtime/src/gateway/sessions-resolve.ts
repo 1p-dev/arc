@@ -4,7 +4,7 @@ import {
   findSessionEntriesBySessionId,
   type SessionEntry,
   SessionStore,
-  updateSessionStore,
+  updateSessionStoreKeys,
 } from "../config/sessions.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsResolveParams } from "./protocol/index.js";
@@ -97,15 +97,23 @@ export async function resolveSessionKeyFromResolveParams(params: {
         error: errorShape(ErrorCodes.INVALID_REQUEST, `No session found: ${key}`),
       };
     }
-    await updateSessionStore(target.storePath, "gateway:sessions-resolve", (s) => {
-      const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
-        cfg,
-        key,
-        store: s,
-      });
-      if (!s[primaryKey] && s[legacyKey]) {
-        s[primaryKey] = s[legacyKey];
-      }
+    // Bounded, not whole-map (#735). A legacy-key migration: it copies the
+    // surviving entry onto the canonical key and prunes the other spellings, so
+    // it stays a multi-key write and only those spellings are read.
+    await updateSessionStoreKeys({
+      storePath: target.storePath,
+      caller: "gateway:sessions-resolve",
+      sessionKeys: [...target.storeKeys, legacyKey],
+      mutate: (s) => {
+        const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+          cfg,
+          key,
+          store: s,
+        });
+        if (!s[primaryKey] && s[legacyKey]) {
+          s[primaryKey] = s[legacyKey];
+        }
+      },
     });
     return { ok: true, key: target.canonicalKey };
   }

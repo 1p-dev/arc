@@ -57,7 +57,9 @@ describe("oc_subagents reaches teammate-started helpers", () => {
         updatedAt: 2_000,
       } as unknown as SessionEntry,
     };
-    vi.spyOn(sessionsModule, "loadSessionStore").mockImplementation(() => store);
+    // The resolver is a point query since #735, so the double is one too.
+    // Spying on `loadSessionStore` here would compile, pass, and test nothing.
+    vi.spyOn(sessionsModule, "getSessionEntry").mockImplementation((_storePath: string, key: string) => store[key]);
   });
 
   afterEach(() => {

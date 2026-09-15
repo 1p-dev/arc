@@ -38,6 +38,7 @@ import {
   dbListEntries,
   dbListEntriesPage,
   dbListKeys,
+  dbListKeysMatching,
   dbListTitlesAfterCursor,
   dbReadAllEntries,
   dbReadEntryAnyNamespace,
@@ -49,9 +50,11 @@ import {
   dbReadEntriesByParent,
   dbReadChildKeysByParents,
   dbReadEntriesByParents,
+  dbReadEntriesBySessionFile,
   dbReadEntriesBySessionId,
   dbReadEntriesBySessionIds,
   dbReadEntriesByKeys,
+  dbReadEntriesByKeysCaseInsensitive,
   dbReadEntry,
   dbReadEntryStrict,
   dbReadEntryCaseInsensitive,
@@ -960,6 +963,14 @@ export function findSessionEntriesBySessionId(
 }
 
 /** Entries whose `label` is exactly this, across a bounded set of agent stores. */
+/** Entries whose stored `sessionFile` is exactly this, over the expression index. */
+export function findSessionEntriesBySessionFile(
+  targets: readonly SessionParentLookupTarget[],
+  sessionFile: string,
+): SessionParentLookupEntry[] {
+  return findSessionEntriesByIndexedPath(targets, dbReadEntriesBySessionFile, sessionFile);
+}
+
 export function findSessionEntriesByLabel(
   targets: readonly SessionParentLookupTarget[],
   label: string,
@@ -1191,6 +1202,37 @@ export function listCombinedSessionEntriesPage(params: {
  * from inside a write-locked section (e.g. the patch updater) for the check to be
  * race-free against a concurrent claim of the same label.
  */
+/**
+ * The rows of one namespace whose keys match any of `sessionKeys` ignoring case.
+ *
+ * Built for the gateway's legacy-key cleanup (#735): it needs every case variant
+ * of a bounded set of candidate keys, which is the one lookup `getSessionEntry`
+ * and `getManySessionEntries` could not answer and the reason a whole-store read
+ * survived in `resolveGatewaySessionStoreLookup`.
+ */
+export function getSessionEntriesIgnoringCase(
+  storePath: string,
+  sessionKeys: readonly string[],
+): Map<string, SessionEntry> {
+  try {
+    if (!dbActiveFor(storePath)) {
+      // File backend (degraded fail-open; removed in the no-degraded-mode phase).
+      const store = loadSessionStore(storePath, "store:degraded:ignore-case");
+      const wanted = new Set(sessionKeys.map((key) => key.trim().toLowerCase()).filter(Boolean));
+      const out = new Map<string, SessionEntry>();
+      for (const [key, entry] of Object.entries(store)) {
+        if (entry && wanted.has(key.trim().toLowerCase())) {
+          out.set(key, entry);
+        }
+      }
+      return out;
+    }
+    return dbReadEntriesByKeysCaseInsensitive(storePath, sessionKeys);
+  } catch {
+    return new Map();
+  }
+}
+
 export function isSessionLabelTaken(storePath: string, label: string, exceptKey?: string): boolean {
   try {
     if (dbActiveFor(storePath)) {
@@ -1327,6 +1369,21 @@ export function resolveSessionEntryAnyNamespace(sessionKey: string): SessionName
 export function listExpiredCronRunEntries(storePath: string, cutoffMs: number): SessionExpiredCronRunRow[] {
   dbActiveFor(storePath);
   return dbSelectExpiredCronRunRows(storePath, cutoffMs);
+}
+
+/**
+ * Session keys of one namespace matching any SQL `LIKE` pattern, keys only.
+ *
+ * The scale-safe way to find sessions by a fragment of their key (#735). The
+ * patterns narrow; the caller's own predicate still decides.
+ */
+export function listSessionKeysMatching(storePath: string, patterns: readonly string[]): string[] {
+  dbActiveFor(storePath);
+  try {
+    return dbListKeysMatching(storePath, patterns);
+  } catch {
+    return [];
+  }
 }
 
 export function listSessionKeys(storePath: string): string[] {
@@ -1563,6 +1620,123 @@ export async function updateSessionStore<T>(
  * before releasing the lock so no same-store writer can observe a partial
  * cross-store transition.
  */
+/**
+ * Read-modify-write a BOUNDED set of session keys under the store lock (#735).
+ *
+ * The multi-key counterpart to `updateSessionStoreEntry`, and the replacement
+ * for `updateSessionStore` at every caller whose mutator genuinely touches more
+ * than one key -- a legacy-key migration, a rename, an alias prune. Those could
+ * not become single-entry writes without silently narrowing what they do, and
+ * they were the reason `updateSessionStore` still had callers at all.
+ *
+ * The map handed to `mutate` holds exactly `sessionKeys` (those that exist,
+ * with their stored spelling preserved so a legacy mixed-case key can be seen
+ * and deleted). The mutator may add, change or delete within it.
+ *
+ * WHAT MAKES THIS SAFE, and it is the whole design: the result is DIFFED against
+ * a snapshot taken before the mutator ran, and only the difference is written --
+ * changed and added keys upserted, removed keys deleted by exact key. It must
+ * NEVER go through `saveSessionStoreUnlocked`, which is the whole-map save and
+ * ends in `dbReplaceAllEntries`: handing a bounded map to that would delete
+ * every row not in it, which is the entire store. The reaper in part 1 has the same hazard one function along, and the diff is what keeps a bounded map from ever
+ * reaching a whole-map write.
+ *
+ * ACP metadata is preserved across the mutation by the same helpers the
+ * whole-map path uses, over the bounded map.
+ */
+export async function updateSessionStoreKeys<T>(params: {
+  storePath: string;
+  caller: string;
+  sessionKeys: readonly string[];
+  mutate: (store: Record<string, SessionEntry>) => Promise<T> | T;
+  /**
+   * Runs after the write, inside the lock. If it throws, the bounded keys are
+   * restored to exactly what they held before the mutation and the error is
+   * rethrown -- the bounded counterpart of `updateSessionStoreWithCommit`, for a
+   * cross-store transition that must not be observable half-applied. Only the
+   * bounded keys need restoring, because only they could have changed.
+   */
+  commit?: (result: T) => void;
+  allowDropAcpMetaSessionKeys?: string[];
+}): Promise<T> {
+  const { storePath, sessionKeys, mutate } = params;
+  return await withSessionStoreLock(storePath, async () => {
+    // Read inside the lock, like the whole-map path, so a concurrent writer
+    // cannot be clobbered.
+    //
+    // ONE read, case-insensitive, over both the raw and the normalised spelling
+    // of every requested key. Deliberately NOT `getManySessionEntries` as well:
+    // that keys its result by the key the caller ASKED for, not the key the row
+    // is stored under, and `dbUpsertEntry` does not normalise. So a request for
+    // `Agent:Main:X` matching a row stored as `agent:main:x` would put the entry
+    // in this map under the requested spelling, and the diff below would then
+    // write it back as a SECOND row -- the duplicate-key mess the legacy prune
+    // exists to clean up, recreated by the thing meant to clean it up. Every key
+    // in this map is a stored spelling, so everything written back lands on the
+    // row it came from.
+    const wantedKeys = new Set<string>();
+    for (const key of sessionKeys) {
+      const trimmed = key.trim();
+      if (trimmed) {
+        wantedKeys.add(trimmed);
+        wantedKeys.add(normalizeStoreSessionKey(trimmed));
+      }
+    }
+    const store: Record<string, SessionEntry> = {};
+    for (const [key, entry] of getSessionEntriesIgnoringCase(storePath, [...wantedKeys])) {
+      store[key] = entry;
+    }
+    const before = structuredClone(store);
+    const previousAcpByKey = collectAcpMetadataSnapshot(store);
+
+    const result = await mutate(store);
+
+    preserveExistingAcpMetadata({
+      previousAcpByKey,
+      nextStore: store,
+      allowDropSessionKeys: params.allowDropAcpMetaSessionKeys,
+    });
+
+    const removed: string[] = [];
+    for (const key of Object.keys(before)) {
+      if (!(key in store)) {
+        removed.push(key);
+      }
+    }
+    for (const [key, entry] of Object.entries(store)) {
+      if (!entry) {
+        continue;
+      }
+      const priorEntry = before[key];
+      if (priorEntry && JSON.stringify(priorEntry) === JSON.stringify(entry)) {
+        continue;
+      }
+      await runSessionsDbWrite(() => dbUpsertEntry(storePath, key, entry));
+    }
+    if (removed.length > 0) {
+      await runSessionsDbWrite(() => dbDeleteKeys(storePath, removed));
+    }
+    if (params.commit) {
+      try {
+        params.commit(result);
+      } catch (error) {
+        // Restore exactly the keys this write could have touched: re-upsert what
+        // was there, and delete anything the mutator added. Never a whole-map
+        // write, for the same reason as above.
+        for (const [key, entry] of Object.entries(before)) {
+          await runSessionsDbWrite(() => dbUpsertEntry(storePath, key, entry));
+        }
+        const added = Object.keys(store).filter((key) => !(key in before));
+        if (added.length > 0) {
+          await runSessionsDbWrite(() => dbDeleteKeys(storePath, added));
+        }
+        throw error;
+      }
+    }
+    return result;
+  });
+}
+
 export async function updateSessionStoreWithCommit<T>(params: {
   storePath: string;
   caller: string;

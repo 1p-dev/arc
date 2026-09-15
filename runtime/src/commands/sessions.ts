@@ -1,7 +1,7 @@
 import { lookupContextTokens } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { loadConfig } from "../config/config.js";
-import { loadSessionStore, resolveFreshSessionTotalTokens } from "../config/sessions.js";
+import { forEachSessionEntry, resolveFreshSessionTotalTokens } from "../config/sessions.js";
 import { classifySessionKey } from "../gateway/session-utils.js";
 import { info } from "../globals.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
@@ -19,7 +19,8 @@ import {
   SESSION_KEY_PAD,
   SESSION_MODEL_PAD,
   type SessionDisplayRow,
-  toSessionDisplayRows,
+  sortSessionDisplayRows,
+  toSessionDisplayRow,
 } from "./sessions-table.js";
 
 type SessionRow = SessionDisplayRow & {
@@ -119,14 +120,21 @@ export async function sessionsCommand(
     activeMinutes = parsed;
   }
 
+  // Streamed a page at a time, not materialised (#735). This is a human asking
+  // for every session, so it genuinely visits every row -- but it no longer
+  // holds a whole namespace of deserialised entries in memory to do it, and an
+  // entry is dropped as soon as its display row is built.
   const rows = targets
     .flatMap((target) => {
-      const store = loadSessionStore(target.storePath, "cli:sessions");
-      return toSessionDisplayRows(store).map((row) => ({
-        ...row,
-        agentId: parseAgentSessionKey(row.key)?.agentId ?? target.agentId,
-        kind: classifySessionKey(row.key, store[row.key]),
-      }));
+      const agentRows: SessionRow[] = [];
+      forEachSessionEntry(target.storePath, ({ sessionKey, entry }) => {
+        agentRows.push({
+          ...toSessionDisplayRow(sessionKey, entry),
+          agentId: parseAgentSessionKey(sessionKey)?.agentId ?? target.agentId,
+          kind: classifySessionKey(sessionKey, entry),
+        });
+      });
+      return sortSessionDisplayRows(agentRows);
     })
     .filter((row) => {
       if (activeMinutes === undefined) {

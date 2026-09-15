@@ -8,7 +8,7 @@ import {
 } from "../auto-reply/reply/subagents-utils.js";
 import type { EasyConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
-import { loadSessionStore, resolveStorePath, SessionStore } from "../config/sessions.js";
+import { getSessionEntry, resolveStorePath, SessionStore } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
 import { logVerbose } from "../globals.js";
 import { isSubagentSessionKey, parseAgentSessionKey, type ParsedAgentSessionKey } from "../routing/session-key.js";
@@ -109,10 +109,21 @@ export function resolveSessionEntryForKey(params: {
 }): SessionEntryResolution {
   const parsed = parseAgentSessionKey(params.key);
   const storePath = resolveStorePathForKey(params.cfg, params.key, parsed);
+  // Point query, memoised per store AND key (#735). This read the whole store to
+  // answer `store[params.key]`, and the cache only saved the SECOND key in a
+  // store from paying for it again -- the first still deserialised every row.
+  // The cache stays because the controller walk asks for the same key more than
+  // once; it now holds one entry rather than a namespace.
   let store = params.cache.get(storePath);
   if (!store) {
-    store = loadSessionStore(storePath, "subagent:control");
+    store = {};
     params.cache.set(storePath, store);
+  }
+  if (!(params.key in store)) {
+    const entry = getSessionEntry(storePath, params.key);
+    if (entry) {
+      store[params.key] = entry;
+    }
   }
   return {
     storePath,

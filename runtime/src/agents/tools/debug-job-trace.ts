@@ -3,7 +3,7 @@ import { getJob } from "../../jobs/store/jobs.js";
 import { listRuns } from "../../jobs/store/runs.js";
 import { listTasks } from "../../jobs/store/tasks.js";
 import {
-  loadSessionStore,
+  loadSessionMetaPoint,
   resolveSessionFile,
   parseAgentIdFromKey,
   indexDeletedSessions,
@@ -68,7 +68,11 @@ export function createDebugJobTraceTool() {
       const runs = await listRuns(jobId);
       const tasks = await listTasks(jobId);
       const activities = await listActivities(jobId);
-      const store = await loadSessionStore();
+      // Point reads for the job's own sessions (#735). This built a map of
+      // EVERY session of EVERY agent and then indexed it by the handful of keys
+      // this job touches. The keys are known before the read; `store` below is
+      // filled in per key, after `uniqueSources` is settled.
+      const store: Record<string, SessionMeta | undefined> = {};
 
       // Build a map of sessionKey -> activity timestamp for time-based matching
       // "session_linked" and "claimed" activities record when sessions were created
@@ -120,6 +124,10 @@ export function createDebugJobTraceTool() {
         seen.add(s.key);
         return true;
       });
+
+      for (const { key } of uniqueSources) {
+        store[key] = loadSessionMetaPoint(key);
+      }
 
       // Pre-build deleted file indexes for agent dirs we'll need
       const deletedIndexCache = new Map<string, DeletedSessionEntry[]>();

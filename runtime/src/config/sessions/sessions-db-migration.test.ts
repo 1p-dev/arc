@@ -307,6 +307,18 @@ describe("sessions sqlite store", () => {
     expect(keyIndex?.name).toBe("idx_sessions_session_key");
     expect(keyIndex?.sql).not.toContain("json_extract");
 
+    // The transcript-path lookup's own index. This one DOES evaluate
+    // `json_extract` over every row, so it takes the v3/v5 quarantine-and-retry
+    // and degrades to "absent" rather than failing `open()`.
+    const sessionFileIndex = check
+      .prepare(
+        `SELECT name, sql FROM sqlite_master
+         WHERE type = 'index' AND name = 'idx_sessions_session_file_json'`,
+      )
+      .get() as { name: string; sql: string } | undefined;
+    expect(sessionFileIndex?.name).toBe("idx_sessions_session_file_json");
+    expect(sessionFileIndex?.sql).toContain("json_extract");
+
     const ver = check.prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`).get() as {
       value_json: string;
     };

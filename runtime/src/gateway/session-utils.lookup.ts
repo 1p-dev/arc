@@ -2,7 +2,7 @@ import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { type EasyConfig, loadConfig } from "../config/config.js";
 import {
   canonicalizeMainSessionAlias,
-  loadSessionStore,
+  getSessionEntriesIgnoringCase,
   resolveSessionEntryByKey,
   resolveAllAgentSessionStoreTargetsSync,
   resolveAgentMainSessionKey,
@@ -315,6 +315,37 @@ function resolveGatewaySessionStoreCandidates(cfg: EasyConfig, agentId: string):
   return [...targets.values()];
 }
 
+/**
+ * The rows this lookup can possibly care about, and no others (#735).
+ *
+ * This branch does not want ONE entry -- that is the `pointQuery` path above. It
+ * wants every stored SPELLING of the scan targets, because
+ * `resolveGatewaySessionStoreTarget` hands them to
+ * `migrateAndPruneGatewaySessionStoreKey`, which migrates the survivor onto the
+ * canonical key and DELETES the rest. `dbReadEntryCaseInsensitive` could not
+ * serve it (it stops at the first match), so this was the last whole-store read
+ * left in the gateway's lookup path.
+ *
+ * The conversion deliberately does not reimplement any predicate.
+ * `findStoreMatch` and `findStoreKeysIgnoreCase` run downstream exactly as they
+ * did; only their INPUT shrinks, from every row of the namespace to the rows
+ * whose key matches a scan target ignoring case. Both callers derive their seeds
+ * from the same `buildGatewaySessionStoreScanTargets(params)`, so this map is a
+ * superset of what either can ask about and neither can notice the difference.
+ *
+ * One thing genuinely improves. Iterating the old map meant iterating whatever
+ * order the query planner returned rows in, so which of several case variants
+ * `findStoreMatch` settled on was never a defined answer; this map arrives
+ * ordered by `session_key`.
+ */
+function candidateStore(storePath: string, scanTargets: readonly string[]): Record<string, SessionEntry> {
+  const out: Record<string, SessionEntry> = {};
+  for (const [key, entry] of getSessionEntriesIgnoringCase(storePath, scanTargets)) {
+    out[key] = entry;
+  }
+  return out;
+}
+
 export function resolveGatewaySessionStoreLookup(params: {
   cfg: EasyConfig;
   key: string;
@@ -392,15 +423,7 @@ export function resolveGatewaySessionStoreLookup(params: {
   }
 
   let selectedStorePath = fallback.storePath;
-  let selectedStore =
-    params.initialStore ??
-    // turn-path: whole-read allowed because the per-turn caller never reaches
-    // it. `loadSessionEntry` -- the one that fires on every transcript append
-    // and every lifecycle event -- passes `pointQuery: true` and returns above;
-    // this branch serves `resolveGatewaySessionStoreTarget`, which must scan for
-    // legacy case-variant keys to clean up. The split is pinned in
-    // `session-utils.lookup.test.ts`.
-    loadSessionStore(fallback.storePath, "gateway:session-lookup");
+  let selectedStore = params.initialStore ?? candidateStore(fallback.storePath, scanTargets);
   let selectedMatch = findStoreMatch(selectedStore, ...scanTargets);
   let selectedUpdatedAt = selectedMatch?.entry.updatedAt ?? Number.NEGATIVE_INFINITY;
 
@@ -409,9 +432,7 @@ export function resolveGatewaySessionStoreLookup(params: {
     if (!candidate) {
       continue;
     }
-    // turn-path: whole-read allowed because it is the same non-point-query
-    // branch as the line above, continued across the remaining candidate stores.
-    const store = loadSessionStore(candidate.storePath, "gateway:session-lookup");
+    const store = candidateStore(candidate.storePath, scanTargets);
     const match = findStoreMatch(store, ...scanTargets);
     if (!match) {
       continue;
