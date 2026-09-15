@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   afterNextPaint,
+  beginChatSurfaceNavigation,
   beginSidebarChatNavigation,
   beginSidebarPageNavigation,
   finishSidebarNavigation,
@@ -18,6 +19,17 @@ afterEach(() => {
 });
 
 describe("sidebar navigation feedback", () => {
+  it("gives a chat-to-chat move from the strip or the map the same feedback, with no row to mark", () => {
+    expect(beginChatSurfaceNavigation(document)).toBe(false);
+    expect(document.documentElement.dataset.sidebarChatNavigationPending).toBeUndefined();
+
+    document.body.innerHTML = `<div data-chat-transcript-region>Old transcript</div>`;
+    expect(beginChatSurfaceNavigation(document)).toBe(true);
+    expect(document.documentElement.dataset.sidebarChatNavigationPending).toBe("true");
+    finishSidebarNavigation();
+    expect(document.documentElement.dataset.sidebarChatNavigationPending).toBeUndefined();
+  });
+
   it("pushes opened chats into browser history", () => {
     const navigate = vi.fn();
 

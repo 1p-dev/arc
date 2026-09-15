@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useOpenChat } from "@/hooks/useOpenChat";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -69,9 +69,6 @@ export type SessionTeamTree = {
   truncated: boolean;
 };
 
-function keyToPath(key: string): string {
-  return `/chat/${key.replaceAll(":", "/")}`;
-}
 
 /**
  * A team row in the shape the strip's popup body already reads.
@@ -195,7 +192,7 @@ export function TeamTreeModal({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const navigate = useNavigate();
+  const openChat = useOpenChat();
   const agents = useAgentList();
   const gw = useContext(GatewayContext);
   const now = Date.now();
@@ -531,7 +528,7 @@ export function TeamTreeModal({
                       aria-current={isCurrent ? "true" : undefined}
                       aria-label={node.displayName ?? node.label ?? node.key}
                       onClick={() => {
-                        navigate(keyToPath(node.key));
+                        openChat(node.key);
                         onOpenChange(false);
                       }}
                       // The strip's face, exactly (operator, 2026-09-15: the

@@ -1,14 +1,15 @@
-import { Bot, ChevronUp } from "lucide-react";
+import { ChevronUp } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import type { SessionTeam, SessionTeamRow } from "@/hooks/useSessionTeam";
+import type { AgentEntry } from "@/monitors/agents";
 
 /**
  * The team of the selected chat, slid open in place around a row.
  *
  * Anchored on the selected chat's own row: lead chain above (up triangles),
- * helper chats below (agent icons). The leads always show, however long the
+ * helper chats below (the agent's avatar is the mark). The leads always show, however long the
  * chain; the helpers show those active in the last 24 hours and then a "More
  * helpers" row for the rest, which the gateway counts in SQL rather than
  * returning.
@@ -40,25 +41,42 @@ function teamRowTitle(row: SessionTeamRow): string {
 function TeamRow({
   row,
   direction,
+  agents,
   current = false,
+  onOpen,
   onNavigate,
 }: {
   row: SessionTeamRow;
   direction: "lead" | "helper";
+  /** The agent list, so the avatar is the agent's real one (an uploaded
+   *  identity avatar is only known from the list, not from the id). */
+  agents?: readonly AgentEntry[];
   /** The open chat: highlighted like the list's active row. */
   current?: boolean;
+  /** Opens the chat the way a list row does (the sidebar's openSession):
+   *  pending feedback, early transcript open, paint first. Without it the
+   *  row falls back to a plain route change. */
+  onOpen?: (sessionKey: string, target: HTMLElement) => void;
   onNavigate?: () => void;
 }) {
   const navigate = useNavigate();
-  const Mark = direction === "lead" ? ChevronUp : Bot;
+  const agent = agents?.find((candidate) => candidate.id === row.agentId) ?? { id: row.agentId };
   const description = row.description?.trim() || undefined;
   return (
     <button
       type="button"
       data-testid={`team-row-${direction}`}
       data-team-row-current={current ? "true" : undefined}
+      // A navigation row like the list's own, so the sidebar's open path can
+      // paint it selected at once and un-paint the row it replaces.
+      data-sidebar-navigation-row
+      data-sidebar-navigation-current={current ? "true" : undefined}
       aria-current={current ? "page" : undefined}
-      onClick={() => {
+      onClick={(event) => {
+        if (onOpen) {
+          onOpen(row.key, event.currentTarget);
+          return;
+        }
         navigate(keyToPath(row.key));
         onNavigate?.();
       }}
@@ -71,10 +89,12 @@ function TeamRow({
       // Indent by level so a three-deep team reads as a shape rather than a list.
       style={{ paddingLeft: `${8 + Math.min(row.depth, 4) * 8}px` }}
     >
-      <Mark className={cn("h-3 w-3 shrink-0", current ? "opacity-90" : "opacity-60")} aria-hidden="true" />
+      {direction === "lead" ? (
+        <ChevronUp className={cn("h-3 w-3 shrink-0", current ? "opacity-90" : "opacity-60")} aria-hidden="true" />
+      ) : null}
       <img
-        src={getAgentAvatarUrl({ id: row.agentId })}
-        onError={handleAvatarError({ id: row.agentId })}
+        src={getAgentAvatarUrl(agent)}
+        onError={handleAvatarError(agent)}
         alt=""
         className="h-4 w-4 shrink-0 rounded-full object-cover"
         draggable={false}
@@ -156,7 +176,9 @@ export function SidebarTeamRows({
   rootTeam,
   currentKey,
   position,
+  agents,
   onShowAllHelpers,
+  onOpen,
   onNavigate,
 }: {
   team: SessionTeam | null;
@@ -167,7 +189,11 @@ export function SidebarTeamRows({
   currentKey?: string;
   /** "above" renders the lead chain, "below" the helpers. */
   position: "above" | "below";
+  /** The agent list, for the rows' real avatars. */
+  agents?: readonly AgentEntry[];
   onShowAllHelpers?: () => void;
+  /** The sidebar's own chat opener; see TeamRow. */
+  onOpen?: (sessionKey: string, target: HTMLElement) => void;
   onNavigate?: () => void;
 }) {
   if (!team) return null;
@@ -181,7 +207,7 @@ export function SidebarTeamRows({
     return (
       <div className="flex flex-col" data-testid="sidebar-team-helpers">
         {rows.map(({ row, current }) => (
-          <TeamRow key={row.key} row={row} direction="helper" current={current} onNavigate={onNavigate} />
+          <TeamRow key={row.key} row={row} direction="helper" agents={agents} current={current} onOpen={onOpen} onNavigate={onNavigate} />
         ))}
         <MoreHelpers count={moreCount} onClick={onShowAllHelpers} />
       </div>
@@ -193,7 +219,7 @@ export function SidebarTeamRows({
     return (
       <div className="flex flex-col" data-testid="sidebar-team-leads">
         {team.leads.map((row) => (
-          <TeamRow key={row.key} row={row} direction="lead" onNavigate={onNavigate} />
+          <TeamRow key={row.key} row={row} direction="lead" agents={agents} onOpen={onOpen} onNavigate={onNavigate} />
         ))}
       </div>
     );
@@ -203,7 +229,7 @@ export function SidebarTeamRows({
   return (
     <div className="flex flex-col" data-testid="sidebar-team-helpers">
       {team.helpers.active.map((row) => (
-        <TeamRow key={row.key} row={row} direction="helper" onNavigate={onNavigate} />
+        <TeamRow key={row.key} row={row} direction="helper" agents={agents} onOpen={onOpen} onNavigate={onNavigate} />
       ))}
       <MoreHelpers count={team.helpers.moreCount} onClick={onShowAllHelpers} />
     </div>

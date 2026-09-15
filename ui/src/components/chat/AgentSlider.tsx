@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { useAgentList, type SessionGroupMemberRow } from "@/monitors/hooks";
 import { useSessionTeam, type SessionTeam } from "@/hooks/useSessionTeam";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -12,6 +11,7 @@ import { avatarPopClass } from "@/lib/avatarPop";
 import { formatRelative } from "@/lib/automations";
 import { formatDurationSpan } from "@/lib/duration";
 import { cn } from "@/lib/utils";
+import { useOpenChat } from "@/hooks/useOpenChat";
 import {
   AVATAR_STACK_ACTIVE_CLASS,
   AVATAR_STACK_BUTTON_CLASS,
@@ -46,9 +46,6 @@ const OVERLAP_CLASS = "-mr-2";
 const SPACED_CLASS = "mr-1";
 
 /** Session key (colon-delimited) -> chat route path (slash-delimited). */
-function keyToPath(key: string): string {
-  return `/chat/${key.replaceAll(":", "/")}`;
-}
 
 /**
  * Message count shown in an avatar's popup. Counts come from
@@ -511,7 +508,6 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   const isMobile = useIsMobile();
   const inRider = isRiderPresentation(usePresentation());
   const rowBottom = -OVERHANG_PX - 4 - (isMobile || inRider ? 5 : 0);
-  const navigate = useNavigate();
   const hoverDelayMs = useFreshHoverDelay(300);
   // The tree modal the map icon opens; the icon sits on the strip itself.
   const [treeOpen, setTreeOpen] = useState(false);
@@ -606,7 +602,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
     return self || spaced[i - 1] ? SPACED_CLASS : OVERLAP_CLASS;
   };
 
-  const openSession = useCallback((key: string) => navigate(keyToPath(key)), [navigate]);
+  const openSession = useOpenChat();
 
   return (
     // `relative` with NO z-index: the container must not form a stacking

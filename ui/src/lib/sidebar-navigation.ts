@@ -84,40 +84,63 @@ function beginSidebarNavigation(
   const surface = requestedSurface === "chat" && doc.querySelector(CHAT_TRANSCRIPT_SELECTOR)
     ? "chat"
     : "page";
+  clearNavigationPendingFlags(doc);
+  if (surface === "chat") {
+    markChatNavigationPending(doc);
+  } else {
+    doc.documentElement.dataset.sidebarPageNavigationPending = "true";
+  }
+  return true;
+}
+
+function clearNavigationPendingFlags(doc: Document): void {
   delete doc.documentElement.dataset.sidebarChatNavigationPending;
   delete doc.documentElement.dataset.sidebarPageNavigationPending;
   delete doc.documentElement.dataset.sidebarChatControlsPreserved;
   delete doc.documentElement.dataset.sidebarChatModelLabel;
   delete doc.documentElement.dataset.sidebarChatEffortLabel;
   delete doc.documentElement.dataset.sidebarChatContextPercentage;
-  if (surface === "chat") {
-    doc.documentElement.dataset.sidebarChatNavigationPending = "true";
-    preserveSidebarComposerFocusFrame(doc);
-    const visibleControls = doc.querySelector<HTMLElement>(VISIBLE_MODEL_CONTROLS_SELECTOR);
-    if (visibleControls) {
-      doc.documentElement.dataset.sidebarChatControlsPreserved = "true";
-      const modelLabel = visibleControls
-        .querySelector<HTMLElement>(MODEL_LABEL_SELECTOR)
-        ?.textContent?.trim();
-      const effortLabel = visibleControls
-        .querySelector<HTMLElement>(EFFORT_LABEL_SELECTOR)
-        ?.textContent?.trim();
-      const contextPercentage = visibleControls
-        .querySelector<HTMLElement>(CONTEXT_INDICATOR_SELECTOR)
-        ?.dataset.contextPercentage;
-      if (modelLabel) {
-        doc.documentElement.dataset.sidebarChatModelLabel = modelLabel;
-      }
-      if (effortLabel) {
-        doc.documentElement.dataset.sidebarChatEffortLabel = effortLabel;
-      }
-      if (contextPercentage) {
-        doc.documentElement.dataset.sidebarChatContextPercentage = contextPercentage;
-      }
+}
+
+/** Hide the transcript and hold the composer's controls steady until the
+ *  next chat's route commits (Layout clears the flags on the path change). */
+function markChatNavigationPending(doc: Document): void {
+  doc.documentElement.dataset.sidebarChatNavigationPending = "true";
+  preserveSidebarComposerFocusFrame(doc);
+  const visibleControls = doc.querySelector<HTMLElement>(VISIBLE_MODEL_CONTROLS_SELECTOR);
+  if (visibleControls) {
+    doc.documentElement.dataset.sidebarChatControlsPreserved = "true";
+    const modelLabel = visibleControls
+      .querySelector<HTMLElement>(MODEL_LABEL_SELECTOR)
+      ?.textContent?.trim();
+    const effortLabel = visibleControls
+      .querySelector<HTMLElement>(EFFORT_LABEL_SELECTOR)
+      ?.textContent?.trim();
+    const contextPercentage = visibleControls
+      .querySelector<HTMLElement>(CONTEXT_INDICATOR_SELECTOR)
+      ?.dataset.contextPercentage;
+    if (modelLabel) {
+      doc.documentElement.dataset.sidebarChatModelLabel = modelLabel;
     }
-  } else {
-    doc.documentElement.dataset.sidebarPageNavigationPending = "true";
+    if (effortLabel) {
+      doc.documentElement.dataset.sidebarChatEffortLabel = effortLabel;
+    }
+    if (contextPercentage) {
+      doc.documentElement.dataset.sidebarChatContextPercentage = contextPercentage;
+    }
   }
+}
+
+/**
+ * A chat-to-chat move started from a surface that is not a sidebar row: the
+ * avatar strip, the helpers map. The same feedback the sidebar gives (the
+ * transcript hidden, the composer held steady) without a row to mark. True
+ * when a transcript is on screen to hold; false on a page with no chat.
+ */
+export function beginChatSurfaceNavigation(doc: Document = document): boolean {
+  if (!doc.querySelector(CHAT_TRANSCRIPT_SELECTOR)) return false;
+  clearNavigationPendingFlags(doc);
+  markChatNavigationPending(doc);
   return true;
 }
 

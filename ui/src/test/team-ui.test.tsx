@@ -113,14 +113,39 @@ describe("the sidebar slide-open", () => {
     expect(screen.getByTestId("sidebar-team-more-helpers").textContent).toContain("7");
   });
 
-  it("marks helper rows with the agent icon, not a chevron", () => {
-    const { container } = render(
+  it("opens a helper through the sidebar's own opener when given one, with the row element", () => {
+    const onOpen = vi.fn();
+    render(
       <MemoryRouter>
-        <SidebarTeamRows team={team({ helpers: { active: [HELPER], moreCount: 0 }, totalHelpers: 1 })} position="below" />
+        <SidebarTeamRows
+          team={team({ helpers: { active: [HELPER], moreCount: 0 }, totalHelpers: 1 })}
+          position="below"
+          onOpen={onOpen}
+        />
       </MemoryRouter>,
     );
-    expect(container.querySelector(".lucide-bot")).not.toBeNull();
+    const rowEl = screen.getByTestId("team-row-helper");
+    expect(rowEl.getAttribute("data-sidebar-navigation-row")).not.toBeNull();
+    fireEvent.click(rowEl);
+    expect(onOpen).toHaveBeenCalledWith(HELPER.key, rowEl);
+  });
+
+  it("marks helper rows with the agent's real avatar and no icon", () => {
+    const agents = [
+      { id: "main", name: "Main", identity: { avatarUrl: "https://cdn.example/real-main.png" } },
+    ] as unknown as import("@/monitors/agents").AgentEntry[];
+    const { container } = render(
+      <MemoryRouter>
+        <SidebarTeamRows
+          team={team({ helpers: { active: [HELPER], moreCount: 0 }, totalHelpers: 1 })}
+          position="below"
+          agents={agents}
+        />
+      </MemoryRouter>,
+    );
+    expect(container.querySelector(".lucide-bot")).toBeNull();
     expect(container.querySelector(".lucide-chevron-down")).toBeNull();
+    expect(container.querySelector("img")?.getAttribute("src")).toContain("real-main.png");
   });
 
   describe("anchored on the root while a helper is open", () => {

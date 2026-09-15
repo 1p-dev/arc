@@ -264,3 +264,9 @@ export function useSession(): SessionContextValue {
   if (!ctx) throw new Error("useSession must be used within SessionProvider");
   return ctx;
 }
+
+/** The session context when there is one; null outside the provider (a
+ *  surface rendered on its own, as in a test). */
+export function useOptionalSession(): SessionContextValue | null {
+  return useContext(SessionContextInner);
+}

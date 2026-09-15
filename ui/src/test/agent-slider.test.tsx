@@ -223,7 +223,7 @@ describe("AgentSlider avatar strip", () => {
     expect(screen.getAllByText("555 messages").length).toBeGreaterThan(0);
   });
 
-  it("navigates to the member's chat route on click", () => {
+  it("navigates to the member's chat route on click", async () => {
     state.group = {
       rootKey: ROOT_KEY,
       activeKey: ROOT_KEY,
@@ -234,7 +234,9 @@ describe("AgentSlider avatar strip", () => {
     };
     renderStrip();
     fireEvent.click(screen.getByRole("button", { name: /Zoe - Designer/ }));
-    expect(screen.getByTestId("location")).toHaveTextContent("/chat/agent/designer/aa/c1");
+    // The strip opens a chat the way a sidebar row does: paint first, then
+    // the route (useOpenChat), so the location lands a frame later.
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/chat/agent/designer/aa/c1"));
   });
 
   it("folds children past the visible cap into a +N button whose popover lists and opens them", async () => {
@@ -262,7 +264,7 @@ describe("AgentSlider avatar strip", () => {
     const listed = await screen.findByText("Task 8");
     expect(screen.getByText("Task 9")).toBeTruthy();
     fireEvent.click(listed);
-    expect(screen.getByTestId("location")).toHaveTextContent("/chat/agent/writer/aa/c8");
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/chat/agent/writer/aa/c8"));
   });
 
   it("closes the +N list when a face's tooltip opens (operator, 2026-09-15)", async () => {
