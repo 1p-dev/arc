@@ -1753,7 +1753,17 @@ function ChatArtifactWorkspaceView({
       <div className={cn("h-full min-h-0 min-w-0 w-full", className)}>
         <div className="h-full min-h-0 min-w-0 w-full">
           {isMobile ? (
-            <div className={cn("flex h-full min-h-0 flex-col overflow-hidden bg-card border", previewTabActive ? "border-transparent" : "border-border")}>
+            <div
+              className={cn(
+                "flex h-full min-h-0 flex-col overflow-hidden",
+                // The card and its border belong to the tabbed Chat/Preview
+                // pane. A plain chat has no tabs, and painting the card over
+                // it hid the page's gradient backdrop that the desktop chat
+                // sits on (operator, 2026-09-16).
+                rightPanelVisible && "bg-card border",
+                rightPanelVisible && (previewTabActive ? "border-transparent" : "border-border"),
+              )}
+            >
               <Tabs
                 // When the canvas has nothing open (the new-chat surface and any
                 // plain chat) there's nothing to switch to, so we hide the
