@@ -1,0 +1,148 @@
+import { Buffer } from "node:buffer";
+import fs from "node:fs";
+import fsPromises from "node:fs/promises";
+
+/**
+ * "Has this transcript already got an entry with this idempotency key?",
+ * answered from the end of the file.
+ *
+ * WHY THIS IS ONE MODULE. Two copies of this question shipped, with two
+ * different answers. `gateway/system-entry.ts` reads the trailing megabyte and
+ * only reads the whole file when the file is smaller than that; the outbound
+ * delivery mirror in `config/sessions/transcript.ts` read the WHOLE transcript,
+ * split it and `JSON.parse`d every line -- on every turn that sends a message to
+ * a channel, which is most of them. Same question, same dedup guarantee, one
+ * bounded and one linear in the chat. So the window, the seek, the partial-line
+ * trim and the line scan live here once and both callers import them; the only
+ * thing that differs between them is what they return, which is the caller's
+ * business.
+ *
+ * WHY A TAIL IS ENOUGH. Dedup here guards a duplicate SEND -- a retried
+ * delivery, a resent command, a reconnecting client replaying its outbox -- and
+ * a duplicate of that kind arrives within seconds of the original, so the entry
+ * it would duplicate is among the last few in the file. It is not a permanent
+ * uniqueness index and was never able to be one: a key whose entry has since
+ * been compacted away is already invisible to a whole-file scan.
+ *
+ * ONE MEGABYTE is the window `gateway/system-entry.ts` chose and has run with:
+ * hundreds of entries on an ordinary transcript, and bounded by a constant
+ * rather than by the chat, which is the whole point.
+ */
+export const IDEMPOTENCY_TAIL_BYTES = 1024 * 1024;
+
+/**
+ * What a caller wants back about the matching entry. `undefined` means no entry
+ * in the window carried this key.
+ */
+export type TranscriptIdempotencyMatch = {
+  /** The matching entry's id, when it has one. The delivery mirror returns it
+   *  to its caller as the message id of the append it did not have to make. */
+  entryId?: string;
+};
+
+function matchLine(line: string, idempotencyKey: string): TranscriptIdempotencyMatch | undefined {
+  const trimmed = line.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  let parsed: { id?: unknown; message?: { idempotencyKey?: unknown } };
+  try {
+    parsed = JSON.parse(trimmed) as typeof parsed;
+  } catch {
+    // A malformed or half-written line is not the entry we are looking for.
+    // Both originals skipped it and kept scanning.
+    return undefined;
+  }
+  if (parsed?.message?.idempotencyKey !== idempotencyKey) {
+    return undefined;
+  }
+  return typeof parsed.id === "string" && parsed.id ? { entryId: parsed.id } : {};
+}
+
+function scanWindow(content: string, idempotencyKey: string): TranscriptIdempotencyMatch | undefined {
+  for (const line of content.split(/\r?\n/)) {
+    const match = matchLine(line, idempotencyKey);
+    if (match) {
+      return match;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Drop the leading partial entry from a window that started mid-file. A seek
+ * lands in the middle of a line and may also land inside a multi-byte
+ * character; the first newline is where the first whole entry begins.
+ */
+function dropLeadingPartialLine(content: string): string {
+  const firstNewline = content.indexOf("\n");
+  return firstNewline >= 0 ? content.slice(firstNewline + 1) : content;
+}
+
+/**
+ * The tail window, read synchronously. For callers that are themselves
+ * synchronous (`gateway/system-entry.ts` is called from sync writers).
+ *
+ * An unreadable transcript answers "not present": dedup is best effort and the
+ * append that follows is the honest outcome when the file cannot be read.
+ */
+export function findIdempotentEntryInTranscriptTailSync(
+  transcriptPath: string,
+  idempotencyKey: string,
+): TranscriptIdempotencyMatch | undefined {
+  try {
+    const size = fs.statSync(transcriptPath).size;
+    if (size <= IDEMPOTENCY_TAIL_BYTES) {
+      // turn-path: whole-read allowed because the branch is taken only when the
+      // whole file is smaller than the tail window, so the read is bounded by
+      // IDEMPOTENCY_TAIL_BYTES and not by the transcript.
+      return scanWindow(fs.readFileSync(transcriptPath, "utf-8"), idempotencyKey);
+    }
+    const fd = fs.openSync(transcriptPath, "r");
+    try {
+      const buf = Buffer.allocUnsafe(IDEMPOTENCY_TAIL_BYTES);
+      const bytesRead = fs.readSync(fd, buf, 0, IDEMPOTENCY_TAIL_BYTES, size - IDEMPOTENCY_TAIL_BYTES);
+      return scanWindow(dropLeadingPartialLine(buf.toString("utf-8", 0, bytesRead)), idempotencyKey);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The same window, read through `fs.promises`, for callers that are already
+ * asynchronous. The delivery mirror is one, and it runs on the per-turn reply
+ * path, so the read it pays should not be a synchronous one either.
+ */
+export async function findIdempotentEntryInTranscriptTail(
+  transcriptPath: string,
+  idempotencyKey: string,
+): Promise<TranscriptIdempotencyMatch | undefined> {
+  let handle: fsPromises.FileHandle | undefined;
+  try {
+    handle = await fsPromises.open(transcriptPath, "r");
+    const size = (await handle.stat()).size;
+    const length = Math.min(size, IDEMPOTENCY_TAIL_BYTES);
+    if (length === 0) {
+      return undefined;
+    }
+    const position = size - length;
+    const buf = Buffer.allocUnsafe(length);
+    let offset = 0;
+    while (offset < length) {
+      const { bytesRead } = await handle.read(buf, offset, length - offset, position + offset);
+      if (bytesRead <= 0) {
+        break;
+      }
+      offset += bytesRead;
+    }
+    const content = buf.toString("utf-8", 0, offset);
+    return scanWindow(position === 0 ? content : dropLeadingPartialLine(content), idempotencyKey);
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
