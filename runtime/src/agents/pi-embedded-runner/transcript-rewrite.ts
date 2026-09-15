@@ -1,19 +1,18 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import type {
   TranscriptRewriteReplacement,
   TranscriptRewriteRequest,
   TranscriptRewriteResult,
 } from "../../context-engine/types.js";
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
-import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { publishSessionTranscriptEntryRemap } from "../../sessions/transcript-mutations.js";
 import { getRawSessionAppendMessage } from "../session-tool-result-guard.js";
 import { acquireSessionWriteLock } from "../session-write-lock.js";
 import { log } from "./logger.js";
 
-type SessionManagerLike = SessionManager;
+type SessionManagerLike = ReturnType<typeof SessionManager.open>;
 type SessionBranchEntry = ReturnType<SessionManagerLike["getBranch"]>[number];
 
 function estimateMessageBytes(message: AgentMessage): number {
@@ -207,17 +206,12 @@ export async function rewriteTranscriptEntriesInSessionFile(params: {
     sessionLock = await acquireSessionWriteLock({
       sessionFile: params.sessionFile,
     });
-    // A rewrite genuinely needs the whole branch -- it re-appends the suffix
-    // from the first replaced entry -- so the bytes cannot be bounded here. What
-    // can be is the LOOP: `openSessionManagerOffLoop` reads and parses the same
-    // file in 1 MB slices through `fs.promises`, so the cost stops arriving as
-    // one indivisible macrotask (459 ms warm at 96 MB became 22 ms of loop over
-    // 97 slices). This runs under the session write lock on a rewrite, not on
-    // every turn: abort persistence is the usual trigger.
-    const { manager: sessionManager } = await openSessionManagerOffLoop(
-      params.sessionFile,
-      "transcript-rewrite:session-load",
-    );
+    // turn-path: whole-read KNOWN transcript-rewrite -- pi's whole-file
+    // synchronous open, under the session write lock, on every transcript
+    // rewrite (abort persistence is one). Linear in the transcript, so it is
+    // incident 1's shape on a rarer trigger. `openSessionManagerOffLoop` is the
+    // replacement.
+    const sessionManager = SessionManager.open(params.sessionFile);
     const result = rewriteTranscriptEntriesInSessionManager({
       sessionManager,
       replacements: params.request.replacements,

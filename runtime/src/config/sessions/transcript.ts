@@ -1,12 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
-import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../../sessions/transcript-seq.js";
-import { appendTranscriptEntryByTail } from "../../sessions/transcript-tail-append.js";
 import { parseSessionThreadInfo } from "./delivery-info.js";
 import {
   resolveDefaultSessionStorePath,
@@ -18,8 +14,6 @@ import { resolveAndPersistSessionFile } from "./session-file.js";
 import { getSessionEntry } from "./store.js";
 import { createSessionTranscriptHeader } from "./transcript-header.js";
 import type { SessionEntry } from "./types.js";
-
-const logTranscriptTail = createSubsystemLogger("transcript-tail");
 
 function stripQuery(value: string): string {
   const noHash = value.split("#")[0] ?? value;
@@ -225,40 +219,12 @@ export async function appendAssistantMessageToSessionTranscript(params: {
     timestamp: Date.now(),
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
   } as Parameters<SessionManager["appendMessage"]>[0];
-  // The mirror is a plain append of a fixed assistant entry: it is not stamped,
-  // it reads nothing from the rest of the transcript, and its parent is the
-  // current leaf -- exactly the shape `appendTranscriptEntryByTail` (incident
-  // 2's fix) was written for. It reads the header and one tail window instead of
-  // the whole file, which matters because this runs on every turn that sends a
-  // message to a channel (`infra/outbound/deliver.ts`).
-  const appended = appendTranscriptEntryByTail({
-    transcriptPath: sessionFile,
-    message,
-    onFallback: (reason) => {
-      // The transcript's own file name only: the path carries the state
-      // directory, which differs per host and is never a log's business.
-      logTranscriptTail.info(
-        `delivery mirror fell back to the SessionManager path: reason=${reason} ` +
-          `transcript=${path.basename(sessionFile)}`,
-      );
-    },
-  });
-  if (appended) {
-    emitSessionTranscriptUpdate({
-      sessionFile,
-      sessionKey,
-      message,
-      messageId: appended.entryId,
-      ...(appended.messageSeq === undefined ? {} : { messageSeq: appended.messageSeq }),
-    });
-    return { ok: true, sessionFile, messageId: appended.entryId };
-  }
-
-  // The named fallback, for a transcript the bounded writer refused (an older
-  // session version pi would migrate, a file mid-write, a leaf it could not
-  // read). Off the loop rather than synchronous: the whole file still has to be
-  // read here, but in 1 MB slices instead of one indivisible block.
-  const { manager: sessionManager } = await openSessionManagerOffLoop(sessionFile, "delivery-mirror:session-load");
+  // turn-path: whole-read KNOWN delivery-mirror-open -- pi's whole-file
+  // synchronous open on the outbound delivery mirror, which runs on every turn
+  // that sends a message to a channel (`infra/outbound/deliver.ts`). Incident
+  // 1's shape, in the reply path rather than the run path.
+  // `openSessionManagerOffLoop` is the replacement.
+  const sessionManager = SessionManager.open(sessionFile);
   installSessionTranscriptSeqTracker(sessionManager);
   const messageId = sessionManager.appendMessage(message);
   const messageSeq = getSessionTranscriptSeqForEntry(sessionManager, messageId);
@@ -277,10 +243,31 @@ async function transcriptHasIdempotencyKey(
   transcriptPath: string,
   idempotencyKey: string,
 ): Promise<string | undefined> {
-  // The bounded twin, shared with `gateway/system-entry.ts`: the trailing
-  // IDEMPOTENCY_TAIL_BYTES, and the whole file only when the file is smaller
-  // than that. This one wants the matching entry's id, which it returns to the
-  // caller as the message id of the append it did not have to make.
-  const match = await findIdempotentEntryInTranscriptTail(transcriptPath, idempotencyKey);
-  return match?.entryId;
+  try {
+    // turn-path: whole-read KNOWN delivery-mirror-idempotency -- reads the whole
+    // transcript, splits it and JSON.parses every line, on the same per-turn
+    // delivery mirror. `gateway/system-entry.ts` has the bounded twin of this
+    // function: it reads the trailing IDEMPOTENCY_TAIL_BYTES and only reads the
+    // whole file when the file is smaller. This one has no such bound.
+    const raw = await fs.promises.readFile(transcriptPath, "utf-8");
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line.trim()) {
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(line) as {
+          id?: unknown;
+          message?: { idempotencyKey?: unknown };
+        };
+        if (parsed.message?.idempotencyKey === idempotencyKey && typeof parsed.id === "string" && parsed.id) {
+          return parsed.id;
+        }
+      } catch {
+        continue;
+      }
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }

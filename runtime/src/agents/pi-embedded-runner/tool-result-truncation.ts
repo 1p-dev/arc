@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { TextContent } from "@earendil-works/pi-ai";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
-import { openSessionManagerOffLoop } from "../../sessions/session-manager-open.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { acquireSessionWriteLock } from "../session-write-lock.js";
 import { log } from "./logger.js";
@@ -218,20 +218,13 @@ export async function truncateOversizedToolResultsInSession(params: {
 
   try {
     sessionLock = await acquireSessionWriteLock({ sessionFile });
-    // This is a context-overflow RECOVERY step, not a per-turn read: the model
-    // has already refused the prompt, and the retry that follows needs the
-    // truncated file, so it can be neither skipped nor deferred past the reply.
-    // It also has to walk the whole branch to find the oversized results and
-    // re-append the suffix, so its BYTES are the file's by definition. What
-    // moves off the loop is the read and the parse: the same pass in 1 MB
-    // slices through `fs.promises` instead of one indivisible synchronous
-    // block (459 ms warm at 96 MB became 22 ms of loop over 97 slices, the
-    // second half of the 0.3.197 block). The manager it returns is a real one,
-    // so the rewrite below is unchanged.
-    const { manager: sessionManager } = await openSessionManagerOffLoop(
-      sessionFile,
-      "tool-result-truncation:session-load",
-    );
+    // turn-path: whole-read KNOWN tool-result-truncation -- runs inside a turn
+    // whenever a tool result overflows the context window, and pays pi's
+    // whole-file synchronous open on the session's own lane: 459 ms warm at
+    // 96 MB, the second half of the 0.3.197 block. `openSessionManagerOffLoop`
+    // is the replacement; it was not taken here because the truncation then
+    // rewrites the file through the same manager and the rewrite has no pins.
+    const sessionManager = SessionManager.open(sessionFile);
     const branch = sessionManager.getBranch();
 
     if (branch.length === 0) {

@@ -227,27 +227,8 @@ export const STORE_OWNERS = [
  * turn paid a whole-store read to answer a point lookup. Its by-sessionId arm
  * was the reason the read survived the first pass; #727's v5
  * `idx_sessions_session_id_json` gave it an index to follow.
- *
- * 6 -> 0 on 2026-09-15: the six standing whole-TRANSCRIPT reads, in one pass.
- * Four of them wanted the end of the file and nothing else, and now read it:
- * the two injects and the outbound delivery mirror append through
- * `transcript-tail-append.ts`, the mirror's idempotency check through the
- * bounded window `gateway/system-entry.ts` already used
- * (`sessions/transcript-idempotency.ts` now owns it for both), and the turn
- * stamp -- the one thing that kept the keyed inject on `SessionManager` --
- * through `sessions/transcript-tail-branch.ts`, which serves the same
- * 256-entry leaf walk from a grown tail window and refuses rather than answer
- * from a short chain. The remaining two, the tool-result truncation and the
- * transcript rewrite, genuinely rewrite the whole branch and cannot be
- * bounded in bytes; they are context-overflow and abort recovery rather than
- * per-turn reads, and they now take `openSessionManagerOffLoop`, so the same
- * pass arrives as 1 MB slices instead of one indivisible block.
- *
- * Zero is a real floor, not a tidy number: every whole read left on this path
- * is now either the named fallback of a bounded path or a site that says why.
- * The next KNOWN is a decision, and it starts the list again from one.
  */
-export const KNOWN_OPEN_BUDGET = 0;
+export const KNOWN_OPEN_BUDGET = 6;
 
 const ALLOWED_MARKER = /turn-path:\s*whole-read allowed because\s+\S/;
 const KNOWN_MARKER = /turn-path:\s*whole-read KNOWN\s+\S/;

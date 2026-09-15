@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { getEasyDb } from "../easy-db/database.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
@@ -9,16 +10,9 @@ import {
   readStampedTurnNo,
   stampMessageWithTurn,
 } from "./external-user-input.js";
-import type { TranscriptBranchReader } from "./transcript-tail-branch.js";
 
 const log = createSubsystemLogger("session-turns");
-/**
- * How far back from the leaf a turn allocation looks. It is the ONLY thing the
- * stamp needs from the transcript, which is why `transcript-tail-branch.ts` can
- * serve it from a bounded window instead of a whole-file `SessionManager`:
- * exported so that reader is asked for exactly this many hops and no fewer.
- */
-export const TURN_TAIL_ENTRY_LIMIT = 256;
+const TURN_TAIL_ENTRY_LIMIT = 256;
 
 type TurnTail = {
   maxTurnNo: number;
@@ -30,7 +24,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
-function scanTurnTail(sessionManager: TranscriptBranchReader, idempotencyKey: string | undefined): TurnTail {
+function scanTurnTail(sessionManager: SessionManager, idempotencyKey: string | undefined): TurnTail {
   let maxTurnNo = 0;
   try {
     let entry = sessionManager.getLeafEntry();
@@ -97,7 +91,7 @@ function ensureLatchFloor(sessionKey: string, nextTurnNo: number): void {
 }
 
 function allocateTurnNo(params: {
-  sessionManager: TranscriptBranchReader;
+  sessionManager: SessionManager;
   sessionKey: string;
   idempotencyKey?: string;
   existingTurnNo?: number;
@@ -157,12 +151,7 @@ function allocateTurnNo(params: {
 }
 
 export function stampExternalUserMessageTurn(params: {
-  /**
-   * Anything that can answer "the leaf, and this entry by id" -- a real
-   * `SessionManager`, or the bounded tail reader that answers the same walk
-   * without parsing the whole transcript (`transcript-tail-branch.ts`).
-   */
-  sessionManager: TranscriptBranchReader;
+  sessionManager: SessionManager;
   sessionKey?: string;
   message: AgentMessage;
 }): AgentMessage {
@@ -180,7 +169,7 @@ export function stampExternalUserMessageTurn(params: {
 }
 
 export function stampExternalUserCustomMessageTurn(params: {
-  sessionManager: TranscriptBranchReader;
+  sessionManager: SessionManager;
   sessionKey?: string;
   customType: string;
   details: unknown;

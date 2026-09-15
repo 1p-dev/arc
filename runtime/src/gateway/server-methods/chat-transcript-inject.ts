@@ -5,8 +5,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../../sessions/transcript-seq.js";
 import { appendTranscriptEntryByTail, type TailAppendFallbackReason } from "../../sessions/transcript-tail-append.js";
-import { readTranscriptTailBranch, type TailBranchFallbackReason } from "../../sessions/transcript-tail-branch.js";
-import { stampExternalUserMessageTurn, TURN_TAIL_ENTRY_LIMIT } from "../../sessions/turn-stamping.js";
+import { stampExternalUserMessageTurn } from "../../sessions/turn-stamping.js";
 
 /**
  * The fallback from the bounded tail write to the whole-file `SessionManager`
@@ -111,50 +110,13 @@ export function appendInjectedAssistantMessageToTranscript(params: {
 }): GatewayInjectedTranscriptAppendResult {
   const messageBody = buildGatewayInjectedAssistantMessage(params);
 
-  // IMPORTANT: the entry must be attached to the current leaf via parentId. A
-  // raw jsonl append breaks the parent chain and can hide compaction summaries
-  // from context. The bounded writer does keep the chain -- the leaf it reads
-  // from the tail is the one pi's `_buildIndex` would have picked -- which is
-  // why it can stand in for the whole-file open here, unconditionally: an
-  // injected assistant entry is never turn-stamped and needs nothing from the
-  // middle of the transcript.
-  let tailFallbackReason: TailAppendFallbackReason | undefined;
   try {
-    const appended = appendTranscriptEntryByTail({
-      transcriptPath: params.transcriptPath,
-      message: messageBody,
-      onFallback: (reason) => {
-        tailFallbackReason = reason;
-        logTranscriptTail.info(
-          `assistant inject fell back to the SessionManager path: reason=${reason} ` +
-            `transcript=${path.basename(params.transcriptPath)}`,
-        );
-      },
-    });
-    if (appended) {
-      if (!appended.seeded) {
-        logTranscriptTail.info(
-          `assistant inject appended without a sequence seed: transcript=${path.basename(params.transcriptPath)}`,
-        );
-      }
-      emitSessionTranscriptUpdate({
-        sessionFile: params.transcriptPath,
-        message: messageBody,
-        messageId: appended.entryId,
-        ...(appended.messageSeq === undefined ? {} : { messageSeq: appended.messageSeq }),
-      });
-      return { ok: true, messageId: appended.entryId, message: messageBody };
-    }
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  }
-
-  try {
-    // turn-path: whole-read allowed because this IS the named fallback for the
-    // bounded writer above: a transcript it refused (an older session version
-    // pi would migrate, a file mid-write, a leaf it could not read) is one only
-    // `SessionManager` can place an entry in correctly, and the reason it
-    // refused is on the line logged above.
+    // IMPORTANT: Use SessionManager so the entry is attached to the current leaf via parentId.
+    // Raw jsonl appends break the parent chain and can hide compaction summaries from context.
+    // turn-path: whole-read KNOWN inject-assistant -- this writer has no tail
+    // path at all, so every injected assistant entry pays pi's whole-file
+    // synchronous open. `appendTranscriptEntryByTail` (incident 2's fix) is the
+    // replacement, and the leaf it needs is the same one the tail scan finds.
     const sessionManager = SessionManager.open(params.transcriptPath);
     installSessionTranscriptSeqTracker(sessionManager);
     const messageId = sessionManager.appendMessage(messageBody);
@@ -165,18 +127,9 @@ export function appendInjectedAssistantMessageToTranscript(params: {
       messageId,
       ...(messageSeq === undefined ? {} : { messageSeq }),
     });
-    return {
-      ok: true,
-      messageId,
-      message: messageBody,
-      ...(tailFallbackReason ? { tailFallbackReason } : {}),
-    };
+    return { ok: true, messageId, message: messageBody };
   } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : String(err),
-      ...(tailFallbackReason ? { tailFallbackReason } : {}),
-    };
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -235,12 +188,14 @@ export function appendInjectedUserMessageToTranscript(params: {
    */
   broadcastSessionKey?: string;
   /**
-   * @deprecated The bounded tail writer is no longer opt-in and this input is
-   * ignored. It was opt-in while a turn-stamped external user message could
-   * only be stamped from a whole-file `SessionManager`; the stamp now reads a
-   * bounded tail branch (`sessions/transcript-tail-branch.ts`), so every caller
-   * takes the bounded path and only a refusal reaches `SessionManager`. Kept
-   * for source compatibility.
+   * Allow the bounded tail writer (`sessions/transcript-tail-append.ts`) to
+   * place this entry without opening a SessionManager over the whole file.
+   *
+   * Opt-in, because it is only equivalent for a message that needs nothing from
+   * the rest of the transcript. A turn-stamped external user message does need
+   * it (`stampExternalUserMessageTurn` walks the leaf branch), which is why the
+   * fast path also refuses whenever a `sessionKey` is present. System entries --
+   * the callers that pay this cost on a timer -- carry neither.
    */
   tailAppend?: boolean;
 }): GatewayInjectedTranscriptAppendResult {
@@ -256,43 +211,12 @@ export function appendInjectedUserMessageToTranscript(params: {
     ...(params.system ? { openclawSystem: params.system } : {}),
   };
 
-  let tailFallbackReason: TailAppendFallbackReason | TailBranchFallbackReason | undefined;
-
-  // The stamp was what forced the whole-file open, not the append. It walks the
-  // leaf's parent chain for at most `TURN_TAIL_ENTRY_LIMIT` entries
-  // (`sessions/turn-stamping.ts`), and `readTranscriptTailBranch` answers that
-  // walk from a bounded window -- growing it until the walk is provably
-  // complete, and refusing rather than answering from a short chain, because a
-  // truncated walk silently misses an idempotency key that is really there.
-  // Only a refusal now reaches `SessionManager`.
-  let stampedMessageBody: AppendMessageArg & Record<string, unknown> = messageBody;
-  let stampReady = !params.sessionKey;
-  if (params.sessionKey) {
-    const branch = readTranscriptTailBranch({
-      transcriptPath: params.transcriptPath,
-      maxEntries: TURN_TAIL_ENTRY_LIMIT,
-    });
-    if ("reader" in branch) {
-      stampedMessageBody = stampExternalUserMessageTurn({
-        sessionManager: branch.reader,
-        sessionKey: params.sessionKey,
-        message: messageBody,
-      }) as AppendMessageArg & Record<string, unknown>;
-      stampReady = true;
-    } else {
-      tailFallbackReason = branch.refused;
-      logTranscriptTail.info(
-        `user inject fell back to the SessionManager path for the turn stamp: reason=${branch.refused} ` +
-          `transcript=${path.basename(params.transcriptPath)}`,
-      );
-    }
-  }
-
-  if (stampReady) {
+  let tailFallbackReason: TailAppendFallbackReason | undefined;
+  if (params.tailAppend && !params.sessionKey) {
     try {
       const appended = appendTranscriptEntryByTail({
         transcriptPath: params.transcriptPath,
-        message: stampedMessageBody,
+        message: messageBody,
         onFallback: (reason) => {
           tailFallbackReason = reason;
           // The transcript's own file name only: the path carries the state
@@ -316,11 +240,11 @@ export function appendInjectedUserMessageToTranscript(params: {
         emitSessionTranscriptUpdate({
           sessionFile: params.transcriptPath,
           ...(params.broadcastSessionKey ? { sessionKey: params.broadcastSessionKey } : {}),
-          message: stampedMessageBody,
+          message: messageBody,
           messageId: appended.entryId,
           ...(appended.messageSeq === undefined ? {} : { messageSeq: appended.messageSeq }),
         });
-        return { ok: true, messageId: appended.entryId, message: stampedMessageBody };
+        return { ok: true, messageId: appended.entryId, message: messageBody };
       }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -328,27 +252,18 @@ export function appendInjectedUserMessageToTranscript(params: {
   }
 
   try {
-    // turn-path: whole-read allowed because this IS the named fallback: the
-    // bounded stamp reader or the bounded writer above refused this transcript
-    // (an older session version pi would migrate, a file mid-write, a branch
-    // that outran the tail window), and the reason is on the line logged there.
-    // `SessionManager` handles all of it, and `flushSessionManagerWithoutAssistant`
-    // below is the one thing only it can do -- persist a first user message on a
-    // transcript that has no assistant entry yet, which the direct append above
-    // does not need because it writes to the file itself.
+    // turn-path: whole-read KNOWN inject-user -- the tail-append fast path above
+    // is gated on `!params.sessionKey`, because `stampExternalUserMessageTurn`
+    // wants a SessionManager. So an inject that names its session -- which is
+    // now every keyed caller, after the fix that made writers name their session
+    // (5724c1779) -- always pays the whole-file open. The stamp is the thing to
+    // move, not the open.
     const sessionManager = SessionManager.open(params.transcriptPath);
     installSessionTranscriptSeqTracker(sessionManager);
-    // `stampedMessageBody`, NOT `messageBody`. Reaching here after the bounded
-    // stamp already ran -- the branch read fine and the WRITE was refused -- a
-    // second allocation would burn the number the first one took and leave a
-    // gap in the session's turns. `allocateTurnNo` reuses a stamp it finds on
-    // the message (`existingTurnNo`), so handing it the stamped body makes the
-    // second call idempotent. When the stamp did not run, this is the
-    // unstamped body and the call is what it always was.
-    stampedMessageBody = stampExternalUserMessageTurn({
+    const stampedMessageBody = stampExternalUserMessageTurn({
       sessionManager,
       sessionKey: params.sessionKey,
-      message: stampedMessageBody,
+      message: messageBody,
     }) as AppendMessageArg & Record<string, unknown>;
     const messageId = sessionManager.appendMessage(stampedMessageBody);
     flushSessionManagerWithoutAssistant(sessionManager);
