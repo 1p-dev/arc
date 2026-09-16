@@ -77,10 +77,8 @@ afterEach(() => {
 describe("job_list", () => {
   it("summarises each job without dumping its runs or tasks", async () => {
     seedJob();
-    const result = await createJobListTool().execute();
-    const [summary] = JSON.parse((result as { content: Array<{ text: string }> }).content[0].text) as Array<
-      Record<string, unknown>
-    >;
+    const page = body(await createJobListTool().execute());
+    const [summary] = page.jobs as Array<Record<string, unknown>>;
 
     expect(summary).toEqual({
       id: JOB,
@@ -92,11 +90,81 @@ describe("job_list", () => {
       runCount: 0,
       updatedAt: expect.any(String),
     });
+    expect(page).toMatchObject({ shown: 1, matching: 1, total: 1, byStatus: { active: 1 } });
   });
 
-  it("answers an empty list rather than failing on an empty store", async () => {
-    const result = await createJobListTool().execute();
-    expect(JSON.parse((result as { content: Array<{ text: string }> }).content[0].text)).toEqual([]);
+  it("answers an empty page rather than failing on an empty store", async () => {
+    const page = body(await createJobListTool().execute());
+    expect(page).toMatchObject({ shown: 0, matching: 0, total: 0, jobs: [] });
+  });
+
+  it("lists active jobs by default and counts the finished ones it left out", async () => {
+    // [BEHAVIOUR, 2026-09-16] A tenant with 201 finished jobs paid 58 KB per
+    // call for the whole history when the question was "is one still open?".
+    seedJob("done-1", "completed");
+    seedJob("done-2", "cancelled");
+    seedJob("open-1", "active");
+    const page = body(await createJobListTool().execute());
+    expect((page.jobs as Array<{ id: string }>).map((job) => job.id)).toEqual(["open-1"]);
+    expect(page).toMatchObject({
+      shown: 1,
+      matching: 1,
+      total: 3,
+      byStatus: { active: 1, completed: 1, cancelled: 1 },
+    });
+    expect(String(page.note)).toContain("Only active jobs are listed");
+  });
+
+  it("widens to every status on request and narrows by keywords", async () => {
+    seedJob("done-1", "completed");
+    seedJob("open-1", "active");
+    const all = body(await createJobListTool().execute("id", { status: "all" }));
+    expect(all).toMatchObject({ shown: 2, matching: 2, total: 2 });
+    expect(all.note).toBeUndefined();
+
+    // Every word must land somewhere in title, short description or description.
+    const searched = body(await createJobListTool().execute("id", { status: "all", keywords: "SHIP desc" }));
+    expect(searched).toMatchObject({ shown: 2, matching: 2 });
+    const none = body(await createJobListTool().execute("id", { status: "all", keywords: "ship haiku" }));
+    expect(none).toMatchObject({ shown: 0, matching: 0, total: 2 });
+  });
+
+  it("pages newest first, says how many rows the limit left out and where the next page starts", async () => {
+    seedJob("a", "active");
+    seedJob("b", "active");
+    seedJob("c", "active");
+    const page = body(await createJobListTool().execute("id", { limit: 2 }));
+    expect(page).toMatchObject({ shown: 2, matching: 3, total: 3, offset: 0 });
+    expect(String(page.note)).toContain("1 more active job(s) match; next page: offset: 2");
+
+    const next = body(await createJobListTool().execute("id", { limit: 2, offset: 2 }));
+    expect(next).toMatchObject({ shown: 1, matching: 3, total: 3, offset: 2 });
+    expect(String(next.note)).toContain("Only active jobs are listed");
+  });
+
+  it("ranks a keyword in the title above one in the description", async () => {
+    const now = new Date().toISOString();
+    const insert = getDb().prepare(
+      `INSERT INTO jobs (id, title, description, status, createdAt, updatedAt, team, workspaces)
+       VALUES (?, ?, ?, 'active', ?, ?, ?, '[]')`,
+    );
+    const team = JSON.stringify({
+      coordinator: { agentId: "coord", role: "coordinator", mode: "normal" },
+      members: [],
+      config: { planApproval: false },
+    });
+    // The description-only match is newer, so recency alone would put it first.
+    insert.run("in-description", "Weekly digest", "Write three haikus for the digest.", now, now, team);
+    insert.run(
+      "in-title",
+      "Three Haikus",
+      "Poems for the operator.",
+      "2026-01-01T00:00:00.000Z",
+      "2026-01-01T00:00:00.000Z",
+      team,
+    );
+    const page = body(await createJobListTool().execute("id", { keywords: "haikus" }));
+    expect((page.jobs as Array<{ id: string }>).map((job) => job.id)).toEqual(["in-title", "in-description"]);
   });
 });
 
