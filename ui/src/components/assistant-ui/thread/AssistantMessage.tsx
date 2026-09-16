@@ -115,7 +115,6 @@ function useMessageSegments(message: MessageState) {
       ? message.id === currentReplyId
       : message.status?.type === "running" && message.isLast === true;
   const isRunning = threadIsRunning && isCurrentReply;
-  const isCompacting = useChatIsCompacting();
   const content = Array.isArray(message.content) ? message.content : [];
 
   const segments: Segment[] = [];
@@ -357,6 +356,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // never ends, it pauses at a safe seam and resumes -- so the operator saw
   // "Working on it" beside a "Compacting the conversation" pill. Decided on the
   // runtime's own compaction flag, never on anything the model wrote.
+  const isCompacting = useChatIsCompacting();
   const lineActive =
     isRunning &&
     !answerStreaming &&
