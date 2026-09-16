@@ -11,13 +11,7 @@
  * change handler.
  */
 
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,9 +46,7 @@ vi.mock("@assistant-ui/store", () => {
 
 vi.mock("@assistant-ui/react", () => ({
   ComposerPrimitive: {
-    Root: ({ children, ...rest }: { children?: ReactNode }) => (
-      <form {...rest}>{children}</form>
-    ),
+    Root: ({ children, ...rest }: { children?: ReactNode }) => <form {...rest}>{children}</form>,
     Input: (props: Record<string, unknown>) => <textarea {...props} />,
     Attachments: () => null,
     Send: ({ children }: { children?: ReactNode }) => <>{children}</>,
@@ -101,19 +93,11 @@ vi.mock("@/contexts/VoiceSettingsContext", () => ({
 vi.mock("@/gateway/voiceGatewayApi", () => ({ useVoiceEnabled: () => true }));
 
 vi.mock("@/hooks/useApiKeyExposureWarning", () => ({
-  useApiKeyExposureWarning: () => ({
-    requestSend: (send: () => void) => send(),
-    warning: null,
-  }),
+  useApiKeyExposureWarning: () => ({ requestSend: (send: () => void) => send(), warning: null }),
 }));
 
 vi.mock("@/hooks/useSpeakBackMode", () => ({
-  useSpeakBackMode: () => ({
-    enabled: false,
-    loading: false,
-    updating: false,
-    setEnabled: vi.fn(),
-  }),
+  useSpeakBackMode: () => ({ enabled: false, loading: false, updating: false, setEnabled: vi.fn() }),
 }));
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
@@ -125,12 +109,7 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
     isQueuePaused: false,
     queuedMessages: [],
   }),
-  useChatUploadProgress: () => ({
-    active: false,
-    label: "",
-    value: 0,
-    canCancel: false,
-  }),
+  useChatUploadProgress: () => ({ active: false, label: "", value: 0, canCancel: false }),
   useChatIsCompacting: () => false,
 }));
 
@@ -139,30 +118,20 @@ vi.mock("@/monitors/hooks", () => ({
   splitModelRef: () => [undefined, undefined],
 }));
 
-vi.mock("@/gateway/sessionIndexReadCache", () => ({
-  useSessionIndexEntry: () => undefined,
-}));
+vi.mock("@/gateway/sessionIndexReadCache", () => ({ useSessionIndexEntry: () => undefined }));
 vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModelOptional: () => undefined,
   useChatModel: () => ({ revertQueuedModel: vi.fn() }),
 }));
-vi.mock("@/hooks/useStartAgentChat", () => ({
-  useStartAgentChat: () => vi.fn(),
-}));
+vi.mock("@/hooks/useStartAgentChat", () => ({ useStartAgentChat: () => vi.fn() }));
 vi.mock("@/contexts/SidebarCollapseContext", () => ({
   useSidebarCollapse: () => ({ overrideHidden: false }),
 }));
 
-vi.mock("@/components/chat/AudioRecorder", () => ({
-  AudioRecorder: () => null,
-}));
-vi.mock("@/components/chat/ModelMenuPopover", () => ({
-  ModelMenuPopover: () => null,
-}));
+vi.mock("@/components/chat/AudioRecorder", () => ({ AudioRecorder: () => null }));
+vi.mock("@/components/chat/ModelMenuPopover", () => ({ ModelMenuPopover: () => null }));
 vi.mock("@/components/chat/EffortMenu", () => ({ EffortMenu: () => null }));
-vi.mock("@/components/chat/SlashCommandPalette", () => ({
-  SlashCommandPalette: () => null,
-}));
+vi.mock("@/components/chat/SlashCommandPalette", () => ({ SlashCommandPalette: () => null }));
 vi.mock("@/components/chat/ContextUsageIndicator", () => ({
   ContextUsageGaugeIcon: () => null,
   ContextUsageIndicator: () => null,
@@ -171,9 +140,7 @@ vi.mock("@/components/assistant-ui/thread/queued-messages", () => ({
   QueuedMessagesPanel: () => null,
   useQueueComposerDraft: () => vi.fn(),
 }));
-vi.mock("@/components/chat/SpeakBackButton", () => ({
-  SpeakBackButton: () => null,
-}));
+vi.mock("@/components/chat/SpeakBackButton", () => ({ SpeakBackButton: () => null }));
 vi.mock("@/components/chat/ApiKeyExposureWarning", () => ({
   ApiKeyExposureWarningDialog: () => null,
 }));
@@ -181,26 +148,14 @@ vi.mock("@/components/chat/ComposerActionTooltip", () => ({
   ComposerActionTooltip: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("@/components/chat/ComposerModelControlsReveal", () => ({
-  ComposerModelControlsReveal: ({ children }: { children: ReactNode }) => (
-    <div>{children}</div>
-  ),
+  ComposerModelControlsReveal: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => children,
   DropdownMenuCheckboxItem: ({ children }: { children: ReactNode }) => children,
-  DropdownMenuContent: ({ children }: { children: ReactNode }) => (
-    <div role="menu">{children}</div>
-  ),
-  DropdownMenuItem: ({
-    children,
-    onSelect,
-  }: {
-    children: ReactNode;
-    onSelect?: () => void;
-  }) => (
-    <button type="button" role="menuitem" onClick={onSelect}>
-      {children}
-    </button>
+  DropdownMenuContent: ({ children }: { children: ReactNode }) => <div role="menu">{children}</div>,
+  DropdownMenuItem: ({ children, onSelect }: { children: ReactNode; onSelect?: () => void }) => (
+    <button type="button" role="menuitem" onClick={onSelect}>{children}</button>
   ),
   DropdownMenuSeparator: () => <hr />,
   DropdownMenuTrigger: ({ children }: { children: ReactNode }) => children,
@@ -220,8 +175,7 @@ afterEach(() => {
   cleanup();
 });
 
-const photo = () =>
-  new File(["photo-bytes"], "photo.jpg", { type: "image/jpeg" });
+const photo = () => new File(["photo-bytes"], "photo.jpg", { type: "image/jpeg" });
 
 /** The landing's own slot, under the greeting, as Thread provides it. */
 const WithLandingSlot = ({ children }: { children: ReactNode }) => {
@@ -283,12 +237,8 @@ describe("mobile landing Photo button", () => {
     // The phone is turned to take the picture: the row is mobile-only, so it
     // unmounts. Then the photo arrives.
     state.mobile = false;
-    rerender(
-      <Composer homeQuickActions started={false} keyboardOpen={false} />,
-    );
-    expect(
-      screen.queryByRole("button", { name: "Take a photo" }),
-    ).not.toBeInTheDocument();
+    rerender(<Composer homeQuickActions started={false} keyboardOpen={false} />);
+    expect(screen.queryByRole("button", { name: "Take a photo" })).not.toBeInTheDocument();
     expect(container.contains(cameraInput)).toBe(true);
 
     fireEvent.change(cameraInput, { target: { files: [photo()] } });
@@ -312,9 +262,7 @@ describe("mobile landing Photo button", () => {
     const cameraInput = clicked.current!;
 
     state.recorderPhase = "recording";
-    rerender(
-      <Composer homeQuickActions started={false} keyboardOpen={false} />,
-    );
+    rerender(<Composer homeQuickActions started={false} keyboardOpen={false} />);
     fireEvent.change(cameraInput, { target: { files: [photo()] } });
 
     await waitFor(() => expect(state.attachments).toHaveLength(1));
@@ -342,15 +290,9 @@ describe("mobile landing quick-action placement", () => {
     expect(row).not.toHaveClass("mb-9");
     expect(row).toHaveClass("pb-2");
     // All three targets travel with it.
-    expect(
-      screen.getByRole("button", { name: "Take a photo" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Record a voice message" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Start voice call" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Take a photo" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Record a voice message" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start voice call" })).toBeInTheDocument();
   });
 
   it("still drives the composer's camera input from inside the slot", async () => {
@@ -379,9 +321,7 @@ describe("mobile landing quick-action placement", () => {
 
     const row = container.querySelector("[data-home-quick-actions]")!;
     expect(row).toHaveClass("mb-9");
-    expect(
-      container.querySelector("[data-home-quick-actions-slot]"),
-    ).toBeNull();
+    expect(container.querySelector("[data-home-quick-actions-slot]")).toBeNull();
   });
 
   it("shows nothing on desktop, slot or no slot", () => {
@@ -393,8 +333,6 @@ describe("mobile landing quick-action placement", () => {
     );
 
     expect(container.querySelector("[data-home-quick-actions]")).toBeNull();
-    expect(
-      container.querySelector("[data-home-quick-actions-slot]"),
-    ).toBeEmptyDOMElement();
+    expect(container.querySelector("[data-home-quick-actions-slot]")).toBeEmptyDOMElement();
   });
 });
