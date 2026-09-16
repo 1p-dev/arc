@@ -47,8 +47,6 @@ export const TREE_HEADER_PX = 40;
  *  which the map's top padding and the dialog's height include (operator,
  *  2026-09-16: the pill sat on the title of a small team). */
 export const TREE_MARKER_PX = 30;
-/** How close to an edge (px) the pointer starts panning the view. */
-const EDGE_PX = 64;
 /** A scroll range smaller than this is not worth moving: the map barely
  *  overflows, and panning or centring it would only jitter the edges
  *  (operator, 2026-09-15). */
@@ -58,8 +56,6 @@ const BOARD_CELL_PX = 24;
 const BOARD_GRID = `url("data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns='http://www.w3.org/2000/svg' width='${24}' height='${24}'><path d='M24 0H0V24' fill='none' stroke='rgba(128,128,150,0.28)' stroke-width='1' stroke-dasharray='3 3'/></svg>`,
 )}")`;
-/** Pan speed (px per frame) at the very edge. */
-const PAN_MAX_PX = 14;
 
 /** What `session_team.tree` answers with, inside the RPC envelope's payload. */
 export type SessionTeamTree = {
@@ -207,7 +203,6 @@ export function TeamTreeModal({
     viewportRef.current = node;
     setViewport(node);
   }, []);
-  const panRef = useRef({ x: 0, y: 0 });
   const [tree, setTree] = useState<TreeState>({ status: "idle" });
   // How far the title bar has dragged the dialog from its centred place
   // (operator, 2026-09-15: the panel should be able to move). Applied as a
@@ -219,8 +214,6 @@ export function TeamTreeModal({
   // under the pointer (operator, 2026-09-15). Cleared by the dialog's own
   // animation end, with a timer as the fallback for a skipped animation.
   const [settling, setSettling] = useState(false);
-  const settlingRef = useRef(false);
-  settlingRef.current = settling;
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; fromX: number; fromY: number } | null>(null);
   // Which open the in-flight answer belongs to: an answer that arrives after
   // the modal closed, or reopened on another chat, is dropped.
@@ -354,27 +347,10 @@ export function TeamTreeModal({
     }
   }, [visible, viewport, layout, currentKey]);
 
-  // Edge panning. Rate is proportional to how far into the edge band the
-  // pointer is, so it eases in rather than lurching at the boundary.
-  useEffect(() => {
-    if (!open) return;
-    let frame = 0;
-    const step = () => {
-      const viewport = viewportRef.current;
-      if (viewport && !settlingRef.current && (panRef.current.x !== 0 || panRef.current.y !== 0)) {
-        // An axis with almost no range does not pan at all.
-        if (viewport.scrollWidth - viewport.clientWidth >= MIN_SCROLL_RANGE_PX) viewport.scrollLeft += panRef.current.x;
-        if (viewport.scrollHeight - viewport.clientHeight >= MIN_SCROLL_RANGE_PX) viewport.scrollTop += panRef.current.y;
-      }
-      frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
 
   // Grab to scroll (operator, 2026-09-16): a press on the board itself, not
-  // on a face, drags the map under the pointer; the edge panning pauses
-  // while the pointer is held. The dialog's own drag lives on the title bar.
+  // on a face, drags the map under the pointer. The dialog's own drag lives
+  // on the title bar.
   const grabRef = useRef<{ pointerId: number; startX: number; startY: number; left: number; top: number } | null>(null);
   const [grabbing, setGrabbing] = useState(false);
   const onViewportPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -384,7 +360,6 @@ export function TeamTreeModal({
     if (!viewport) return;
     grabRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop };
     viewport.setPointerCapture(event.pointerId);
-    panRef.current = { x: 0, y: 0 };
     setGrabbing(true);
   };
   const onViewportPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -393,30 +368,51 @@ export function TeamTreeModal({
     grabRef.current = null;
     setGrabbing(false);
   };
+  // A grab lets go on ANY pointer-up, a cancelled pointer, lost capture or
+  // the window losing focus, not only on the one delivered to the captured
+  // board: a release the board never saw (over a face's tooltip, over the
+  // dialog's own title row, outside the window) left the map stuck to the
+  // pointer until the next click (operator, 2026-09-16).
+  useEffect(() => {
+    if (!grabbing) return;
+    const release = () => {
+      grabRef.current = null;
+      setGrabbing(false);
+    };
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
+      window.removeEventListener("blur", release);
+    };
+  }, [grabbing]);
 
+  // The board moves only under a grab (operator, 2026-09-16: the drag
+  // supersedes the old edge panning) or the wheel.
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const viewport = viewportRef.current;
-    if (!viewport) return;
     const grab = grabRef.current;
-    if (grab && grab.pointerId === event.pointerId) {
-      viewport.scrollLeft = grab.left - (event.clientX - grab.startX);
-      viewport.scrollTop = grab.top - (event.clientY - grab.startY);
-      panRef.current = { x: 0, y: 0 };
-      return;
-    }
-    const box = viewport.getBoundingClientRect();
-    const near = (distance: number) =>
-      distance >= EDGE_PX ? 0 : ((EDGE_PX - distance) / EDGE_PX) * PAN_MAX_PX;
-    panRef.current = {
-      x: near(box.right - event.clientX) - near(event.clientX - box.left),
-      y: near(box.bottom - event.clientY) - near(event.clientY - box.top),
-    };
+    if (!viewport || !grab || grab.pointerId !== event.pointerId) return;
+    viewport.scrollLeft = grab.left - (event.clientX - grab.startX);
+    viewport.scrollTop = grab.top - (event.clientY - grab.startY);
   };
 
   const onTitlePointerDown = (event: React.PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, fromX: offset.x, fromY: offset.y };
     event.currentTarget.setPointerCapture(event.pointerId);
+    // The same rule as the board's grab: the dialog lets go on any release.
+    const end = () => {
+      dragRef.current = null;
+      window.removeEventListener("pointerup", end, true);
+      window.removeEventListener("pointercancel", end, true);
+      window.removeEventListener("blur", end);
+    };
+    window.addEventListener("pointerup", end, true);
+    window.addEventListener("pointercancel", end, true);
+    window.addEventListener("blur", end);
   };
   const onTitlePointerMove = (event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
@@ -452,14 +448,17 @@ export function TeamTreeModal({
       >
         <DialogTitle
           data-testid="team-tree-title"
-          className="flex shrink-0 cursor-move touch-none select-none items-center gap-3 whitespace-nowrap px-4 pr-12 text-sm font-medium"
+          // The row is the drag handle and carries only the facts, centred
+          // (operator, 2026-09-16: no heading, just the details). The
+          // dialog's accessible name stays for screen readers.
+          className="flex shrink-0 cursor-move touch-none select-none items-center justify-center gap-3 whitespace-nowrap px-12 text-sm font-medium"
           style={{ height: TREE_HEADER_PX }}
           onPointerDown={onTitlePointerDown}
           onPointerMove={onTitlePointerMove}
           onPointerUp={onTitlePointerUp}
           onPointerCancel={onTitlePointerUp}
         >
-          Helpers participating in this session
+          <span className="sr-only">Helpers participating in this session</span>
           <span data-testid="team-tree-facts" className="min-w-0 truncate text-xs font-normal text-muted-foreground">
             {facts.count} agent{facts.count === 1 ? "" : "s"}
             {facts.earliest ? ` · first ${facts.earliest.name} ${formatRelative(facts.earliest.at, now)}` : ""}
@@ -485,15 +484,13 @@ export function TeamTreeModal({
           onPointerMove={onPointerMove}
           onPointerUp={onViewportPointerUp}
           onPointerCancel={onViewportPointerUp}
-          onPointerLeave={() => {
-            panRef.current = { x: 0, y: 0 };
-          }}
+          onLostPointerCapture={onViewportPointerUp}
           // A light dashed grid behind the map, a work board (operator,
           // 2026-09-15). One SVG tile, the top and left edge of each cell
           // dashed; the colour is fixed at low alpha so it reads on both
           // themes, since a data URI cannot take currentColor.
           // scrollbar-none: the map has no scrollbars to draw (operator,
-          // 2026-09-15); the wheel, a trackpad and the edge panning move it.
+          // 2026-09-15); the wheel, a trackpad and a grab move it.
           className={cn(
             "scrollbar-none relative h-full w-full touch-none select-none",
             settling ? "overflow-hidden" : "overflow-auto",
