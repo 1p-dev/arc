@@ -43,7 +43,11 @@ vi.mock("../../infra/domain-events/publishers.js", () => ({
   emitSessionIndexUpdated: vi.fn(),
 }));
 
-import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../../chat-catalog/store.js";
+import {
+  closeChatCatalogDbForTests,
+  getChatCatalogDb,
+  setChatCatalogDbPathForTests,
+} from "../../chat-catalog/store.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,

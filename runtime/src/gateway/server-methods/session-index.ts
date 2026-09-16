@@ -664,10 +664,12 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       // [0.3.244 shakedown, abnormality 11] A job chat carried its description
       // on session_team.tree and nothing on its catalogue row.
       if (p.micro !== true && sessions.length > 0) {
-        const descriptions = readChatDescriptions(sessions.map((row) => String(row.sessionKey ?? "")).filter(Boolean));
+        const keyOf = (row: Record<string, unknown>): string =>
+          typeof row.sessionKey === "string" ? row.sessionKey : "";
+        const descriptions = readChatDescriptions(sessions.map(keyOf).filter(Boolean));
         if (descriptions.size > 0) {
           sessions = sessions.map((row) => {
-            const description = descriptions.get(String(row.sessionKey ?? ""));
+            const description = descriptions.get(keyOf(row));
             return description ? { ...row, description } : row;
           });
         }

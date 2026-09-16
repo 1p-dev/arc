@@ -38,7 +38,7 @@ function storeWith(usageStats: AuthProfileStore["usageStats"], expires = NOW + 3
 function onlyIssue(usageStats: AuthProfileStore["usageStats"]) {
   const snapshot = buildProviderHealthSnapshot(storeWith(usageStats), NOW, []);
   expect(snapshot.issues).toHaveLength(1);
-  return snapshot.issues[0]!;
+  return snapshot.issues[0];
 }
 
 describe("providers.health says whose figure `until` is", () => {
@@ -90,12 +90,12 @@ describe("providers.health says whose figure `until` is", () => {
     const store = storeWith(
       {
         "openai-codex:d2": {
-          oauthRefreshFailure: { kind: "terminal", failedAt: NOW - 1_000, code: "invalid_grant" },
+          oauthRefreshFailure: { kind: "terminal", failedAt: NOW - 1_000, credentialHash: "sha", attemptCount: 1 },
         },
       },
       NOW - 1,
     );
-    const issue = buildProviderHealthSnapshot(store, NOW, []).issues[0]!;
+    const issue = buildProviderHealthSnapshot(store, NOW, []).issues[0];
     expect(issue.source).toBe("oauth_refresh");
     expect(issue).not.toHaveProperty("until");
     expect(issue).not.toHaveProperty("untilSource");

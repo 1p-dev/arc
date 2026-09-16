@@ -42,7 +42,11 @@ vi.mock("../session-utils.js", () => ({
   loadSessionGroup: () => tree(),
 }));
 
-import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../../chat-catalog/store.js";
+import {
+  closeChatCatalogDbForTests,
+  getChatCatalogDb,
+  setChatCatalogDbPathForTests,
+} from "../../chat-catalog/store.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -61,7 +65,14 @@ function tree() {
     rootKey: ROOT_KEY,
     activeKey: ROOT_KEY,
     members: [
-      { key: ROOT_KEY, sessionId: "sid-root", agentId: "main", childKeys: [CHILD_KEY], role: "root" as const, depth: 0 },
+      {
+        key: ROOT_KEY,
+        sessionId: "sid-root",
+        agentId: "main",
+        childKeys: [CHILD_KEY],
+        role: "root" as const,
+        depth: 0,
+      },
       {
         key: CHILD_KEY,
         sessionId: "sid-child",
