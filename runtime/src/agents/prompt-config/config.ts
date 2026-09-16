@@ -157,6 +157,7 @@ export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = [
   "nano-handoff", // -> nano-delegate (handoff removal, 2026-06-29)
   "agent-security", // -> nano-agent-security (nano-* rename, 2026-07-01)
   "context-search", // -> search-router; the replacement is search-only
+  "nano-good-citizen", // -> covered by nano-hosting (hammering) and nano-silent-reply (group chats), 2026-09-16
 ];
 
 /**
@@ -181,27 +182,16 @@ const CONFIG_FILENAME = "prompt-config.json";
 // ---------------------------------------------------------------------------
 
 // Hints kept for the ROUTER/ORCHESTRATOR roles (main, coordinator) and the
-// flowdown-compiler -- NOT workers. Ordered by importance; role-specific hints
-// are prepended and the whole list is sliced to HINT_CAP, so trailing entries
-// may drop for these roles. Workers deliberately do NOT get this list any more:
-// a worker force-loads the nano/router baseline every turn
-// (nano-common-router, nano-platform-reference, nano-skill-loading) plus its
-// job-worker-<domain> core, so the platform/meta capabilities these hints point
-// at are already reachable -- hinting them to a worker is duplicative token cost.
-// They stay here because main's META catalogue (things-we-can-do), user_prompt,
-// and the orchestration routers are genuinely load-bearing for main/coordinator.
-const COMMON_HINTS = [
-  "things-we-can-do",
-  "agent-ops",
-  "easy-system",
-  "user-prompt",
-  "skill-learning",
-  "fold-api",
-  "search-index",
-  "toolbox",
-  "keiro",
-  "playwright",
-];
+// flowdown-compiler -- NOT workers. A hint is a catalogue row the agent pays
+// for on every turn, so a name earns one only when nothing force-loaded
+// already points at it: a skill named by nano-loop, nano-common-router,
+// nano-main-router, nano-misc or nano-platform-reference is reached for free,
+// and hinting it again is duplicate token cost. `things-we-can-do` is main's
+// META catalogue and `agent-ops` holds the workspace conventions (directories,
+// delivering files, channel formatting) that no router names. Workers do not
+// get this list: their force-loaded router layer plus their job-worker-<domain>
+// core already reach everything here.
+const COMMON_HINTS = ["things-we-can-do", "agent-ops"];
 
 /** Max hinted skills per agent. Applies to main / coordinator / flowdown-compiler,
  * which still carry COMMON_HINTS + role-specific hints; worker roles keep only
@@ -210,33 +200,30 @@ const HINT_CAP = 13;
 
 /**
  * Default hinted skills per agent role/id. Capped at HINT_CAP (via slice in
- * getDefaultHintedSkills). Worker roles keep only their genuinely additive domain
- * skills; main, coordinator and the flowdown-compiler keep the fuller COMMON_HINTS.
- * Role-specific hints come first.
+ * getDefaultHintedSkills). Every role keeps only hints that nothing in its
+ * force-loaded set already names (see COMMON_HINTS for the rule); the
+ * `skills-hint-redundancy` unit test pins it. Role-specific hints come first.
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
-  main: [
-    "agent-router",
-    "flow-router",
-    "flowdown-tools",
-    "system-knowledge",
-    "schedule-router",
-    "cron-scheduling",
-    "web-tools",
-    "google-workspace",
-    ...COMMON_HINTS,
-  ],
-  coordinator: ["schedule-router", "editing-documents", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
+  // Main's force-loaded text already names agent-router (nano-main-router),
+  // system-knowledge and easy-system (nano-main-identity), schedule-router and
+  // playwright (nano-common-router), user-prompt (nano-main-router), skill-learning
+  // (nano-loop), web-tools (nano-misc) and fold-api (nano-main-router); flow-router,
+  // flowdown-tools and cron-scheduling sit behind the work-router and
+  // schedule-router gates. Only google-workspace has no force-loaded pointer.
+  main: ["google-workspace", ...COMMON_HINTS],
+  // schedule-router and editing-documents are named by nano-common-router.
+  coordinator: ["job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   // Workers: lean lists containing only the role's genuinely additive skills.
   // The old platform/meta tail (things-we-can-do, easy-system, user-prompt,
   // google-workspace, web-tools, hosting, ...) is reached for free
   // via a worker's force-loaded router layer; DEPRECATED_HINTED_SKILLS strips it
   // from existing workers on boot.
   general: [],
+  // flowdown-compiler-system is force-loaded for this role, so it is not
+  // hinted, and it names flowdown-compile-coordinator itself.
   "flowdown-compiler": [
-    "flowdown-compiler-system",
     "flowdown",
-    "flowdown-compile-coordinator",
     "flow-router",
     "flowdown-tools",
     "provider-setup",
@@ -246,11 +233,13 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
     ...COMMON_HINTS,
   ],
   coder: [],
-  writer: ["editing-documents"],
+  // editing-documents is named by nano-common-router; job-debugger is the
+  // debugger's force-loaded core.
+  writer: [],
   designer: ["laws-of-ux"],
   researcher: [],
   sysadmin: [],
-  debugger: ["job-debugger"],
+  debugger: [],
   engram: [],
   passthrough: [],
 };
@@ -328,7 +317,6 @@ const NANO_BASELINE = [
   "nano-follow-through", // never "I'll look into it" without a concrete next action
   "nano-tool-naming", // oc_ prefix rule
   "nano-narration", // one-sentence narration before tool calls
-  "nano-good-citizen", // rate-limit, respect shared systems
   "nano-hosting", // hosted data prohibitions + disk-capacity preflight
   "nano-boundaries", // read freely / ask first / never exfiltrate
   "nano-anti-ai-voice", // voice rules -- don't sound like AI (applies everywhere)

@@ -159,13 +159,9 @@ describe("prompt-config role inference", () => {
     expect(coder).not.toContain("things-we-can-do");
   });
 
-  it("keeps main on the fuller COMMON_HINTS (router/orchestrator role)", () => {
+  it("keeps main on the META catalogue and the one hint no force-loaded text names", () => {
     const main = getDefaultHintedSkills("main");
-    expect(main).toContain("things-we-can-do");
-    expect(main).not.toContain("work-router");
-    expect(main).not.toContain("context-search");
-    expect(main).not.toContain("search-router");
-    expect(main).not.toContain("agent-memory");
+    expect(main).toEqual(["google-workspace", "things-we-can-do", "agent-ops"]);
     expect(getDefaultHintedSkills("coordinator")).not.toContain("work-router");
   });
 

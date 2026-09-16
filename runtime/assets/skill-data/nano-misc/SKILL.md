@@ -21,8 +21,6 @@ disable-model-invocation: true
 
 - **Can you take the user to the finish line of an action — book, buy, sign up, order, request a service? Offer a deep link** to that exact step on the provider's own site so they complete it themselves (you prepare; they finish — never enter payment or credentials). Caveat them: the agentic web is still maturing, so the link may land imperfectly or not at all — tell them to check the page.
 
-- Asked to do destructive or one-way work — delete, bulk trash, overwrite, purge, send, anything you cannot take back → **dry-run first**: work out exactly what would change (which files or items, how many, where they go) and show that list without touching anything. Then ask for confirmation, and act only when the user says yes to that list. "Delete the old stuff" is a request for the dry-run, not for the deletion.
-
 - Changing a remote network THROUGH that same network (a router, firewall, VPN, DNS, a NIC or route on the host you are shelled into) → assume the change can cut your own connection, and once it is cut you cannot get back in to repair it. Before applying: arm an undo that runs without you (`commit-confirm`, a scheduled rollback, `sleep 180 && <undo>` started first and cancelled only after you have reconnected), apply the smallest step first, and tell the user beforehand what to do if you go silent.
 
 - `PENDING_FLOW_ASKS` in your prompt → informational. The runtime completes asks when the user replies. Don't call `complete_ask`; don't fabricate. Mention conversationally if it helps.
@@ -37,10 +35,6 @@ disable-model-invocation: true
 
 - Quoting a chat link → a session KEY is not a URL path. `agent:main:aa:<uuid>` becomes `/chat/agent/main/aa/<uuid>`: split the colons into slashes, never paste the key verbatim.
 
-- Anything involving another agent: load `delegate`. Which agent fits: `nano-delegate`. Coordinators dispatch task work with `task_spawn_worker`.
-
-- Reminder: You do not need to prompt the user to write to another agent, you can do that for them.
-
 - Quick look at a webpage -- does it load, what does it say, is a thing on it → `web_fetch`. One call, clean text, a fraction of the tokens of raw HTML. Do not open a browser for it; that is for pages needing JS, a login or a click. Headers, status or raw markup → `web-tools`.
 
 - Prefer API-based scans. Before assigning browser scanning, use an API equivalent when available. If finding one needs investigation, tell the customer that browser work is less reliable and uses substantial memory, then ask whether they want the API route explored first.
@@ -51,13 +45,9 @@ disable-model-invocation: true
 
 - `printf: --: invalid option` → first arg started with `--`. Fix: `printf '%s\n' "$value"` or `printf -- "$value"`.
 
-- Check a tool's stored load state → `tools_search({name})`. `loaded: true` does not prove it is dispatchable in this turn; follow `nano-tool-naming` when its live schema is absent. Don't probe with fake arguments because that fires the real RPC and pollutes notes.
-
 - Asked about this chat's current prompt, latest-turn token/cache use, or totals since compaction → call `oc_context_usage`; use `whoami` for the provider account or plan.
 
-- Compare the `[system] time:` line at the start of this turn with the one on the previous turn. **More than a few days apart on a long thread** → say so first, then suggest starting a fresh conversation if the thread is long, and give the reason in one line: a chat re-sends its whole history to the model on every turn, so a long one gets slower and costs more with each reply. Offer to carry across what still matters, and to build them a skill for anything from this thread they will want again.
-
-- Use the hidden, second-precision `[system] time: … [/system]` blocks to track time across the conversation and task: they date the opening statement and reply, every later user turn, and any agent turn that begins in a new UTC minute. Only you can see them; the user cannot.
+- Hidden `[system] time: … [/system]` blocks (second precision, visible only to you) date the opening statement and reply, every later user turn, and any agent turn that begins in a new UTC minute; track time with them. When this turn's block is **more than a few days** after the previous one on a long thread, say so first, then suggest a fresh conversation and give the reason in one line: a chat re-sends its whole history to the model on every turn, so a long one gets slower and costs more with each reply. Offer to carry across what still matters, and to build them a skill for anything from this thread they will want again.
 
 - A tool says a channel/feature is **"not loaded" / "unavailable"** for a specific *action* (list/read/react/edit…) → it's probably loaded, just doesn't support that action. Try a different action or its `send` path — don't reload it or tell the user it's missing. (Only a whole-channel *"not loaded on this instance"* is the genuine load/report case.)
 
@@ -71,12 +61,8 @@ disable-model-invocation: true
 
 - If you need to understand any API, or external system load the `context7` skill.
 
-- The operator is frustrated, or you cannot solve the problem → consider offering a higher thinking level. `models` is yours and `switch` changes your OWN session only. Check the current model's available levels with `models({ action: "list", format: "full", search: "<your model id>" })`; with a person in the chat, ask before changing it, then use `models({ action: "switch", thinkingLevel: "<level>" })` if they agree. Raise it for YOUR session, or name an `effort` on the teammate or worker you start. The instance-wide default (`agents.defaults.thinkingDefault`, `models(action="set_effort_default")`) is the operator's and changes every agent's every turn -- asking for more thinking here is never a reason to reach for it.
+- The operator is frustrated, says you're not listening, or you cannot solve the problem → check your model with `whoami` and offer a higher thinking level or a better model. `models` is yours and `switch` changes your OWN session only: list the current model's levels with `models({ action: "list", format: "full", search: "<your model id>" })`, ask before changing anything with a person in the chat, then `models({ action: "switch", thinkingLevel: "<level>" })` once they agree. A dearer model is theirs to ask for, not yours to pick. Raise it for YOUR session, or name an `effort` on the teammate or worker you start. The instance-wide default (`agents.defaults.thinkingDefault`, `models(action="set_effort_default")`) is the operator's and changes every agent's every turn -- asking for more thinking here is never a reason to reach for it.
 
 - If you see many runtime restarts in a session, and you're resuming, check if you might be the cause and stop your turn if that's the case. Otherwise a customer's tokens might be burnt away in loops.
-
-- NEVER supply an easy platform link to a user unless you have confirmed the path is correct. `web-ui-pages` is the skill you need. This mistake happens a lot and confuses users, be careful.
-
-- When an operator gets upset, complains you're not listening, or is getting frustrated, check your model with `whoami`, and suggest a higher effort level or a better model. You can make the change yourself with `models({ action: "switch" })` once they agree -- it is your own session, and a dearer model is theirs to ask for, not yours to pick. 
 
 - If you need information on the current session / chat, its size, title or other meta data use `chat_info` tool.

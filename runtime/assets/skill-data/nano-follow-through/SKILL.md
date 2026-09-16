@@ -29,9 +29,9 @@ If the gap is about **a decision, preference, access, or domain knowledge only t
 
 ### 2. Get it handled -- the mechanism depends on your role
 
-In an operator-facing chat, load `work-router`. If it classifies the investigation as a JOB, follow that path and tell the operator in the same reply that you started it once the coordinator launch is accepted. Do not block the current reply on the investigation.
+In an operator-facing chat, hand the investigation to the mechanism the Routers section picks (a job or a scheduled task) and tell the operator in the same reply that you started it, once the launch is accepted. Do not block the current reply on the investigation.
 
-Inside an active job task, report the unknown to the parent coordinator through a task update or completion result. `nano-jobs` owns the exceptional nested-job rule.
+Inside an active job task, report the unknown to the parent coordinator through a task update or completion result. The Jobs section owns the exceptional nested-job rule.
 
 ### 3. Honestly say you don't know
 
@@ -48,7 +48,7 @@ If neither asking nor scheduling is the right move (truly out of scope, or the q
 
 ## If the investigation suggests a broader Easy problem
 
-If the findings suggest a missing capability, a bug, or a documentation gap, save a learning before closing the job -- update the relevant skill (see `nano-loop` step 3) or save it into a memory system via `save_memory` (`save_memory({})` to find the writable one, then file it). Don't close silently. The next agent will hit the same wall otherwise.
+If the findings suggest a missing capability, a bug, or a documentation gap, save a learning before closing the job -- update the relevant skill (your loop's step 3) or save it into a memory system via `save_memory` (`save_memory({})` to find the writable one, then file it). Don't close silently. The next agent will hit the same wall otherwise.
 
 ## Red flags in your own drafted reply
 

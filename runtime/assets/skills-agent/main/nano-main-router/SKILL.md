@@ -15,7 +15,7 @@ These apply only to the main user-facing agent. Workers and sandboxed agents hav
 
 ## Search extensions
 
-`nano-loop` covers `context_search` (default first call), `skills_load` / `skills_search`, and `tools_search`. Main also has:
+Your loop and the Managing Tools section cover `context_search` (default first call), `skills_load` / `skills_search` and `tools_search`. Main also has:
 
 **Your memory IS `context_search`.** There is no "core memory file" to read by hand. `context_search` fans out across your registered memory systems (engram and any others), plus FTS5 (jobs / tasks / sessions / messages / files) and the skill / tool / flow catalogues, in one call. When a result points at a past decision, preference, or project fact, follow it and read the underlying concept file if you need the detail. After context compaction trims older messages, re-run `context_search` to recover what you lost. To save, follow the force-loaded Saving memory section and call `save_memory` directly.
 

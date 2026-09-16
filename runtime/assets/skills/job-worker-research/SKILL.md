@@ -75,16 +75,3 @@ When working on research tasks, apply these dimensions:
 4. **Intermediate deliverables.** Produce tangible output at each stage (notes, summary, draft) even if incomplete.
 5. **Time-box exploration.** Research tasks can expand indefinitely. Stay within scope.
 6. **Cite sources.** Every claim should be traceable to a source.
-
-## Plan Update
-
-After completing or failing your task, update the living plan unless the task assignment marks it as immutable or as a bound compile context. For an ordinary living plan, read the `plan-update` skill for the full protocol. At minimum: tick your task checkbox, add your outcome, append any decisions to the Decisions section (e.g. methodology choices, source evaluations), and note any risks or open questions discovered. Use `workspace_read_file` and `workspace_write_file` on `plan.md` in the job workspace.
-
-## Learning
-
-After completing a task, write a brief summary to `engram/inbox/job-<jobId>.md`:
-- Research methodology used and why
-- Specialised skills used (if any) and whether they added value
-- Source types consulted and their value
-- Scope boundaries observed and any deliberate exclusions
-- Lessons from similar previous research tasks (if found in Engram)

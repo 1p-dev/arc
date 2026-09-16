@@ -66,7 +66,6 @@ const NANO_BASELINE = [
   "nano-follow-through",
   "nano-tool-naming",
   "nano-narration",
-  "nano-good-citizen",
   "nano-hosting",
   "nano-boundaries",
   "nano-anti-ai-voice",
@@ -213,21 +212,7 @@ describe("getEffectiveSkillsConfig", () => {
         "nano-services",
         "nano-agent-security",
       ],
-      hinted: [
-        "agent-router",
-        "flow-router",
-        "flowdown-tools",
-        "system-knowledge",
-        "schedule-router",
-        "cron-scheduling",
-        "web-tools",
-        "google-workspace",
-        "things-we-can-do",
-        "agent-ops",
-        "easy-system",
-        "user-prompt",
-        "skill-learning",
-      ],
+      hinted: ["google-workspace", "things-we-can-do", "agent-ops"],
     });
 
     expect(getEffectiveSkillsConfig(EMPTY, "coordinator")).toEqual({
@@ -237,21 +222,7 @@ describe("getEffectiveSkillsConfig", () => {
         "nano-agent-security",
         "job-coordinator",
       ],
-      hinted: [
-        "schedule-router",
-        "editing-documents",
-        "job-debugger",
-        "plan-update",
-        "synthesize",
-        "things-we-can-do",
-        "agent-ops",
-        "easy-system",
-        "user-prompt",
-        "skill-learning",
-        "fold-api",
-        "search-index",
-        "toolbox",
-      ],
+      hinted: ["job-debugger", "plan-update", "synthesize", "things-we-can-do", "agent-ops"],
     });
 
     // An id in no role map -- every Forge-created worker.

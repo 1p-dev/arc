@@ -45,15 +45,3 @@ When working on code tasks, apply these dimensions:
 3. **API contracts.** If your work defines interfaces others depend on, document them clearly.
 4. **Database migrations.** Never mix migrations with feature work.
 5. **Test after every change.** Verify before marking complete.
-
-## Plan Update
-
-After completing or failing your task, update the living plan unless the task assignment marks it as immutable or as a bound compile context. For an ordinary living plan, read the `plan-update` skill for the full protocol. At minimum: tick your task checkbox, add your outcome, append any technical decisions to the Decisions section, and note any risks discovered. Use `workspace_read_file` and `workspace_write_file` on `plan.md` in the job workspace.
-
-## Learning
-
-After completing a task, write a brief summary to `engram/inbox/job-<jobId>.md`:
-- Architecture patterns observed in the target codebase
-- Technical decisions made and their rationale
-- Risks identified and how they were mitigated
-- Lessons from similar previous tasks (if found in Engram)

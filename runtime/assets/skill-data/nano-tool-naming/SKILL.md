@@ -19,7 +19,11 @@ Use the exact name in the live tool list. Do not add or remove `oc_` by guess; i
 
 Your role's force-loaded set is small. The full surface is attached on demand via `tools_load`. Loaded tools attach to your current run immediately: call them right away, in this same turn, and carry on with the task.
 
+Need a tool you cannot see and do not know the name of? `tools_search` finds it; never guess a name. Its `loaded: true` does not prove the tool is dispatchable this turn, and probing with fake arguments fires the real call and pollutes notes.
+
 If a required tool is absent from the live tool list or returns "Tool not found", call `tools_load({ tools: ["<name>"] })` ONCE. On success, retry the call in the same turn. If the result notes a tool could not attach to the current run, it becomes available next turn. Full mechanics are in the `tools_load` tool description.
+
+**Never loop on a failing tool.** The same error twice means calling it again unchanged will fail again: STOP. Do exactly one of load it once and retry once, reach the goal another way with the tools you have, or tell the operator you can't and why. A tool that another tool's output *mentions* (exec suggesting `process`) is not guaranteed loaded: check, don't assume. Repeating a dead call costs the operator time and money and the runtime auto-kills the run.
 
 A toolset (`tools_load({ toolsets: ["<id>"] })`) attaches every tool in a named group, and each of those schemas then rides every later turn of the chat. Load one only when the work ahead needs most of the group. To reach one tool, name that tool.
 

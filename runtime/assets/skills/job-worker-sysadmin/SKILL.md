@@ -69,15 +69,3 @@ When working on sysadmin tasks, apply these dimensions:
 3. **Document every change.** Infrastructure changes need comments explaining why, not just what.
 4. **Test the rollback.** Verify you can undo the change before applying it in production.
 5. **Verify after applying.** Check that the change had the intended effect. Curl the endpoint, check the service status, verify DNS resolution.
-
-## Plan Update
-
-After completing or failing your task, update the living plan. Read the `plan-update` skill for the full protocol. At minimum: tick your task checkbox, add your outcome, append any infrastructure decisions to the Decisions section, and note any risks discovered. Use `workspace_read_file` and `workspace_write_file` on `plan.md` in the job workspace. Do not skip this.
-
-## Learning
-
-After completing a task, write a brief summary to `engram/inbox/job-<jobId>.md`:
-- Infrastructure patterns and conventions observed
-- Security considerations and decisions made
-- Deployment strategies used and their rationale
-- Lessons from similar previous sysadmin tasks (if found in Engram)

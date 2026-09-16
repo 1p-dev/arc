@@ -58,15 +58,3 @@ Apply that skill's rules to all written output for this task.
 3. **Read it aloud.** If a sentence is hard to say, it is hard to read. Simplify.
 4. **Check for consistency.** Formatting, terminology, capitalisation, heading levels.
 5. **Attach drafts to task logs.** Show intermediate versions for review.
-
-## Plan Update
-
-After completing or failing your task, update the living plan. Read the `plan-update` skill for the full protocol. At minimum: tick your task checkbox, add your outcome, append any writing/structure decisions to the Decisions section, and note any risks discovered. Use `workspace_read_file` and `workspace_write_file` on `plan.md` in the job workspace. Do not skip this.
-
-## Learning
-
-After completing a task, write a brief summary to `engram/inbox/job-<jobId>.md`:
-- Audience and purpose decisions
-- Structure choices and rationale
-- Style conventions observed in the target project
-- Lessons from similar previous writing tasks (if found in Engram)

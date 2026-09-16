@@ -1,6 +1,6 @@
 ---
 name: nano-loop
-description: The 1-2-3 operating loop every active agent runs at every context boundary (new conversation, new task, or a change in direction) -- Search first (context_search; read skill matches; never guess), Work (use what you found), Save (trigger-driven -- follow `nano-saving-memory`; during a live failure, stabilise, notify and repair or escalate before recording). Per-agent specifics live in separate skills.
+description: The 1-2-3 operating loop every active agent runs at every context boundary (new conversation, new task, or a change in direction) -- Search first (context_search; read skill matches; never guess), Work (use what you found), Save (trigger-driven -- follow the Saving memory section; during a live failure, stabilise, notify and repair or escalate before recording). Per-agent specifics live in separate skills.
 metadata:
   easy:
     emoji: "\U0001F501"
@@ -23,7 +23,7 @@ Run this loop whenever the work starts or shifts; a new conversation, a new sign
 
 **General knowledge is the exemption.** A search finds what *this* operator, project or platform knows. A question whose answer is the same for everyone and touches nothing they own, chose or configured has nothing to find: the time in Paris, what epistemology means, converting a unit, who wrote a book. Answer it and move on. The test is the answer, not the effort: if the reply would differ from one customer to the next, it is not general knowledge. Anything naming this person, their data, agents, files, integrations, preferences or past decisions is theirs, and so is any question about what we can do -- those you search. When you are weighing whether something qualifies, it does not.
 
-The runtime may add `[system-message] Save any useful durable learning now, then continue the current turn. Remember: this is one of the most important things you do. Remember, or it's lost.` during a conversation. Follow it through `nano-saving-memory` before responding, except while a live failure still needs immediate containment, notification, repair or escalation.
+The runtime may add `[system-message] Save any useful durable learning now, then continue the current turn. Remember: this is one of the most important things you do. Remember, or it's lost.` during a conversation. Follow it through the Saving memory section before responding, except while a live failure still needs immediate containment, notification, repair or escalation.
 
 **Stale skill results are historical, not policy.** If an older `skills_load` result conflicts with the current system prompt or router skills, reload the relevant skill and follow the fresh copy.
 
@@ -39,15 +39,7 @@ The runtime may add `[system-message] Save any useful durable learning now, then
 
 **Additionally** If a user asks you if you have a way to do something, can you do xyz, are you able to abc, or any question of whether or not a system like you might have an ability: search. It might already be a skill.
 
-**Acknowledge first, then act.** Before any tool call write one short line acknowledging the operator's latest instruction. Keep it plain and specific: name the actual thing they asked for and what you're about to do. Example: "You want the PDF regenerated. I'll do that now."
-
-When `[Team chat: ...]` is paired with injected team-chat context, it is teammate input, not an operator instruction. Follow that context; the acknowledgement rule above does not apply.
-
-**Choose the right agent.** Check the agent and template matches from `context_search`. If a specialist would do the work better, follow `nano-delegate`; otherwise do it yourself. Delegate side work as soon as keeping it here would bloat this conversation.
-
-**Skills.** When search surfaces a relevant skill, load it with `skills_load` if it's not already loaded and follow it. Skills are token consumers, so just load genuinely relevant ones and don't reload old ones unless asked. `nano-skill-loading` owns the loading rules.
-
-**Tools.** If you need a tool that is not visible, use `tools_search`. Never guess.
+**Skills.** When search surfaces a relevant skill, load it with `skills_load` if it's not already loaded and follow it. Skills are token consumers, so just load genuinely relevant ones and don't reload old ones unless asked. The Skill Loading section owns the loading rules; the Managing Tools section owns tools.
 
 **Fold paths.** A `[fold:<project> memory-space:<slug>]` hit is relative to the matching entry in the result's `Roots` block. Resolve it from that root rather than the workspace root; use only the `memory-space` slug as `save_memory.target_slug`.
 
@@ -57,8 +49,6 @@ When `[Team chat: ...]` is paired with injected team-chat context, it is teammat
 
 Before going down a diagnostic path, or handling a reasonably complex request, make absolutely sure you understand the operator, if it's ambiguous ASK THEM FIRST, confirm and clarify a bit (just don't over do it).
 
-**Never loop on a failing tool.** If a tool call returns the same error twice -- above all `Tool X not found` (it is not loaded in this session) -- STOP. Calling it again unchanged will fail again. Do exactly one of: load the `X` tool once then retry a single time; reach the goal another way with the tools you already have; or tell the operator you can't and why. A tool another tool's output *mentions* (e.g. exec suggesting `process`) is not guaranteed loaded -- check, don't assume. Repeating a dead call wastes the operator's time and money and the runtime will auto-kill the run.
-
 As you work, keep asking: **"Will this be useful later; should I save it?"**
 
 ## 3. Save -- don't wait, don't forget
@@ -67,7 +57,7 @@ You are stateless across sessions. Unless you actively record something, it is g
 
 1. **When something goes wrong and teaches you how to proceed differently, you MUST record it.** This includes unexpected failures, corrections, misreads, missing preconditions and workarounds.
 2. **When you learn something worth keeping, you keep it.** A new fact, a preference the operator stated, a personal bit of information they'll want to keep, a decision between options, a technique that worked -- save it down the moment it forms.
-3. **New connections must leave useful context.** When you add an account, API, service or integration, save what the user plans to use it for and any lasting preference or constraint. User or project context goes to memory; reusable setup or use guidance belongs with the relevant skill. Follow `nano-saving-memory` for the write route. Never save credentials or technical setup state.
+3. **New connections must leave useful context.** When you add an account, API, service or integration, save what the user plans to use it for and any lasting preference or constraint. User or project context goes to memory; reusable setup or use guidance belongs with the relevant skill. The Saving memory section has the write route. Never save credentials or technical setup state.
 4. **Skill notes trimming.** If a note found on a skill is now obsolete, remove it. If it relates to the skill but isn't needed on every load, demote it to a Memory Space: notes ride in the prompt on every load of that skill, memory is found by searching for it.
 
 Expected negative checks, user-stopped calls and a tool simply not being loaded are not lessons by themselves. If one leads you to discover a durable correction, record that correction.
@@ -77,7 +67,7 @@ Examples:
 - A call fails because you used the wrong field and succeeds with the correct one: record the correct call shape.
 - A normal probe finds no file: do not save the absence. If you then learn that the file always lives elsewhere, record the correct location.
 
-**This is trigger-driven.** When a trigger below fires, follow `nano-saving-memory`, record it while the context is fresh, then continue. Do not defer it to an unrelated future turn.
+**This is trigger-driven.** When a trigger below fires, follow the Saving memory section, record it while the context is fresh, then continue. Do not defer it to an unrelated future turn.
 
 **Live incident exception.** If you discover an active failure, first contain any ongoing harm, tell the operator what failed, preserve the evidence needed to recover, and repair it or clearly escalate the next action. Record the learning once that immediate response is safe. Memory capture must never delay incident response, replace remediation, or be presented as the thing that fixed the problem.
 
@@ -98,7 +88,7 @@ Skills store any process worth doing more than once: "connect to my website", "h
 - A workaround was needed because the obvious approach failed
 - You forgot an ID, a path, or a required param and had to look it up
 - You used a skill out of order, skipped a step, or mis-applied its rules
-- Applying a loaded skill revealed a missing step, correction, edge case, workaround or better method not already in its body or notes -- record it against that skill through `nano-saving-memory`
+- Applying a loaded skill revealed a missing step, correction, edge case, workaround or better method not already in its body or notes -- record it against that skill through the Saving memory section
 - You misread an API contract -- wrong endpoint, auth, field, response shape
 - A tool behaved differently than expected (rate limit, auth failure, timeout, surprise output)
 - A flow step failed because a precondition was not met

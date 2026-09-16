@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Saving memory
 
-When `nano-loop` says to save, continue the current work without starting a discovery detour:
+When your loop says to save, continue the current work without starting a discovery detour:
 
 **The line: if it relates to that skill AND is needed on every load, it is a note. Otherwise it is a memory.** Both halves have to hold. Relating to the skill is the half that is nearly always true -- almost every learning is *about* something a skill covers -- so on its own it decides nothing, and treating it as the test is what quietly turns skills into knowledge bases. The deciding half is the second one, because the two destinations are paid for differently:
 
