@@ -47,6 +47,7 @@ import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { isWellFormedSessionKey } from "../../sessions/session-key-utils.js";
 import { projectSessionLineage } from "../../sessions/session-lineage-stamp.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
+import { selectCompactedTranscriptLines } from "../../sessions/transcript-compact-window.js";
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
 import { listActiveSessionRuns } from "../active-session-runs.js";
@@ -3098,7 +3099,10 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
 
     const archived = archiveFileOnDisk(filePath, "bak");
-    const keptLines = lines.slice(-maxLines);
+    // The pi session header survives the truncation. Dropping it left a file the
+    // runtime refuses to open ("Session file is not a valid pi session"), which
+    // is what a small maxLines did on mai, 2026-09-16.
+    const keptLines = selectCompactedTranscriptLines({ lines, maxLines });
     fs.writeFileSync(filePath, `${keptLines.join("\n")}\n`, "utf-8");
 
     // The legacy compactor does not return an estimate. Preserve the previous
