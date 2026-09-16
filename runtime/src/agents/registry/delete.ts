@@ -15,12 +15,13 @@
 import * as fs from "fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import * as nodePath from "path";
-import { easyStatePath, isSamePath, isWithin, resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { easyStatePath, isWithin, resolveEasyWorkspacesDir } from "../../canon/paths.js";
 import { partitionBindingsForDeletedAgent } from "../../config/bindings.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+import { trashAgentData } from "./trash-agent-data.js";
 
 export interface TeardownLogger {
   info?: (msg: string) => void;
@@ -401,47 +402,16 @@ export async function teardownAgentRegistration(params: {
     record("preload_skills", true, "no plugin-state entry");
   }
 
-  // 9) Optional data trash (the RPC/UI path).
+  // 9) Optional data trash (the RPC/UI path). `trashAgentData` is the one
+  //    implementation, shared with the gateway RPC and the CLI command.
   if (trashData) {
     try {
-      const trashBase = easyStatePath(".trash");
-      await fs.mkdir(trashBase, { recursive: true });
-      const ts = Date.now();
-      const agentStateDir = easyStatePath("agents", agentId);
-      if (agentWorkspace) {
-        let workspaceContainsAgentState = false;
-        try {
-          const [workspaceReal, agentStateReal] = await Promise.all([
-            fs.realpath(agentWorkspace),
-            fs.realpath(agentStateDir),
-          ]);
-          workspaceContainsAgentState = isWithin(workspaceReal, agentStateReal);
-        } catch {
-          // Both sides are resolver-derived but by DIFFERENT routes (the
-          // workspaces root vs the state dir), so they can disagree in
-          // spelling for one directory. Raw, the fallback then moved the
-          // workspace that CONTAINS the agent state into the trash.
-          workspaceContainsAgentState = isSamePath(agentWorkspace, agentStateDir);
-        }
-        if (!workspaceContainsAgentState) {
-          await fs.rename(agentWorkspace, nodePath.join(trashBase, `ws-${agentId}-${ts}`)).catch(() => {});
-        }
-      }
-      // The central registration transaction created `<agent>/.deleted` as
-      // the durable anti-resurrection marker. Move every remaining state entry
-      // individually so that canonical tombstone never leaves its path.
-      const agentTrashDir = nodePath.join(trashBase, `agent-${agentId}-${ts}`);
-      const stateEntries = await fs.readdir(agentStateDir, { withFileTypes: true }).catch(() => []);
-      for (const entry of stateEntries) {
-        if (entry.name === ".deleted") {
-          continue;
-        }
-        await fs.mkdir(agentTrashDir, { recursive: true });
-        await fs
-          .rename(nodePath.join(agentStateDir, entry.name), nodePath.join(agentTrashDir, entry.name))
-          .catch(() => {});
-      }
-      record("trash_data", true);
+      const report = await trashAgentData({ agentId, workspaceDir: agentWorkspace });
+      record(
+        "trash_data",
+        report.failed.length === 0,
+        report.failed.length > 0 ? `${report.failed.length} path(s) could not be moved` : undefined,
+      );
     } catch (err) {
       record("trash_data", false, String(err));
     }

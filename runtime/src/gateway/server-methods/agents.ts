@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { listAgentIds, resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
+import { trashAgentData } from "../../agents/registry/trash-agent-data.js";
 import {
   DEFAULT_AGENTS_FILENAME,
   DEFAULT_BOOTSTRAP_FILENAME,
@@ -11,7 +12,6 @@ import {
   ensureAgentWorkspace,
   isWorkspaceSetupCompleted,
 } from "../../agents/workspace.js";
-import { movePathToTrash } from "../../browser/trash.js";
 import {
   applyAgentConfig,
   findAgentEntryIndex,
@@ -527,22 +527,6 @@ function respondAgentNotFound(respond: RespondFn, agentId: string): void {
   respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `agent "${agentId}" not found`));
 }
 
-async function moveToTrashBestEffort(pathname: string): Promise<void> {
-  if (!pathname) {
-    return;
-  }
-  try {
-    await fs.access(pathname);
-  } catch {
-    return;
-  }
-  try {
-    await movePathToTrash(pathname);
-  } catch {
-    // Best-effort: path may already be gone or trash unavailable.
-  }
-}
-
 function respondWorkspaceFileInvalid(respond: RespondFn, name: string, reason: string): void {
   respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unsafe workspace file "${name}" (${reason})`));
 }
@@ -875,11 +859,13 @@ export const agentsHandlers: GatewayRequestHandlers = {
     }
 
     if (deleteFiles) {
-      await Promise.all([
-        moveToTrashBestEffort(workspaceDir),
-        moveToTrashBestEffort(agentDir),
-        moveToTrashBestEffort(sessionsDir),
-      ]);
+      // One implementation, shared with the CLI command and the teardown core:
+      // both the workspace and the agent's state directory move into
+      // `<state>/.trash`, and the deletion tombstone stays where its reader
+      // looks for it. `agentDir` is `<state>/agents/<id>/agent` by default --
+      // one level BELOW the state directory -- so trashing it on its own left
+      // the agent directory standing with the tombstone inside it.
+      await trashAgentData({ agentId, workspaceDir, extraDirs: [agentDir, sessionsDir] });
     }
 
     respond(true, { ok: true, agentId, removedBindings: result.removedBindings }, undefined);

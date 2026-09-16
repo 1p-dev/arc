@@ -1,4 +1,5 @@
 import { resolveAgentDir, resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
+import { trashAgentData } from "../agents/registry/trash-agent-data.js";
 import { writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import { resolveSessionTranscriptsDirForAgent } from "../config/sessions.js";
@@ -6,10 +7,10 @@ import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../routing/session-key.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { defaultRuntime } from "../runtime.js";
+import { shortenHomePath } from "../utils.js";
 import { createClackPrompter } from "../wizard/clack-prompter.js";
 import { createQuietRuntime, requireValidConfig } from "./agents.command-shared.js";
 import { findAgentEntryIndex, listAgentEntries, pruneAgentConfig } from "./agents.config.js";
-import { moveToTrash } from "./onboard-helpers.js";
 
 type AgentsDeleteOptions = {
   id: string;
@@ -82,10 +83,17 @@ export async function agentsDeleteCommand(opts: AgentsDeleteOptions, runtime: Ru
     logConfigUpdated(runtime);
   }
 
+  // One implementation, shared with the `agents.delete` RPC and the teardown
+  // core: both the workspace and the agent's state directory move into
+  // `<state>/.trash`, and the deletion tombstone stays where its reader looks.
   const quietRuntime = opts.json ? createQuietRuntime(runtime) : runtime;
-  await moveToTrash(workspaceDir, quietRuntime);
-  await moveToTrash(agentDir, quietRuntime);
-  await moveToTrash(sessionsDir, quietRuntime);
+  const trashed = await trashAgentData({ agentId, workspaceDir, extraDirs: [agentDir, sessionsDir] });
+  for (const destination of trashed.moved) {
+    quietRuntime.log(`Moved to Trash: ${shortenHomePath(destination)}`);
+  }
+  for (const source of trashed.failed) {
+    quietRuntime.log(`Failed to move to Trash (manual delete): ${shortenHomePath(source)}`);
+  }
 
   if (opts.json) {
     writeRuntimeJson(runtime, {
