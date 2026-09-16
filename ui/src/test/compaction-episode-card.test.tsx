@@ -221,6 +221,64 @@ describe("the compaction episode card", () => {
     expect(screen.getByLabelText("Play with the light")).toBeEnabled();
   });
 
+  it("sizes the result badge to its label, with 344 px as the floor", () => {
+    // 344 px was a fixed width, and the label gains "· Turns n-m" once the
+    // report loads. Measured in a browser against the fixture: the content is
+    // centred in a shell that hides its overflow, so the ends were clipped by
+    // 4.5 px each at 12 px type and 32 px each at 14 px. jsdom has no layout,
+    // so the pin is the sizing rule itself.
+    const { rerender } = render(<CompactionEpisodeCard episode={episodeIn("completed", { completion })} />);
+    const shell = bar().className;
+    expect(shell).toContain("w-fit");
+    expect(shell).toContain("min-w-[min(344px,calc(100%-16px))]");
+    expect(shell).toContain("max-w-[calc(100%-16px)]");
+    expect(shell, "a fixed width is what clipped the label").not.toMatch(/(^|\s)w-\[min\(344px/);
+
+    // The active states keep their exact widths.
+    rerender(<CompactionEpisodeCard episode={episodeIn("requested")} />);
+    expect(bar().className).toContain("w-[min(264px,100%)]");
+    rerender(<CompactionEpisodeCard episode={episodeIn("running")} />);
+    expect(bar().className).toContain("w-full");
+  });
+
+  it("keeps the sweep's phase across a prop change and across a resize", () => {
+    // The clock lives in the engine, not in the render. A new episode object
+    // with the same state -- which is what every converter pass hands down --
+    // must not restart the sweep, and neither must a resize: a bar that jumps
+    // back to the left edge on an unrelated re-render is the redraw the
+    // operator reported.
+    const { rerender } = render(<CompactionEpisodeCard key="entry-1" episode={episodeIn("running")} />);
+    const scrub = screen.getByLabelText("Play with the light") as HTMLInputElement;
+    // jsdom measures every box as zero, and the engine paints nothing without a
+    // width; give the shell one and let the engine re-measure.
+    mockBarWidth(bar(), 720);
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+
+    // The head's position is written to the range control on every frame, so
+    // it reads the sweep's phase from outside the engine.
+    frames.step(0);
+    frames.step(400);
+    frames.step(800);
+    const phase = Number(scrub.value);
+    expect(phase).toBeGreaterThan(0);
+
+    // A fresh prop object, same state.
+    rerender(<CompactionEpisodeCard key="entry-1" episode={episodeIn("running")} />);
+    frames.step(1200);
+    const afterProp = Number(scrub.value);
+    expect(afterProp, "the phase carried on from where it was").toBeGreaterThan(phase);
+
+    // ... and a resize, which reallocates the backing store.
+    mockBarWidth(bar(), 480);
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    frames.step(1600);
+    expect(Number(scrub.value), "a resize does not rewind the sweep").toBeGreaterThan(afterProp);
+  });
+
   it("keeps the bar the live region and the seam attributes", () => {
     render(<CompactionEpisodeCard episode={episodeIn("running", { requestSource: "auto" })} />);
     expect(bar()).toHaveAttribute("aria-live", "polite");

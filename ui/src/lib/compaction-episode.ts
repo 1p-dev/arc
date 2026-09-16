@@ -112,9 +112,10 @@ function asText(value: unknown): string | undefined {
 /**
  * Fold the edges of one episode into the state the component renders.
  *
- * The identity comes from the FIRST edge and the phase from the LAST, which is
+ * The identity comes from the REQUEST edge and the phase from the LAST, which is
  * what keeps the DOM node alive across `requested -> running -> completed`: the
- * key never moves, only the body does.
+ * key never moves, only the body does. Callers hand the edges in transcript
+ * order, so "last" is the episode's most advanced state.
  */
 export function deriveCompactionEpisode(edges: readonly CompactionStatusEdge[]): CompactionEpisode | undefined {
   const first = edges[0];
@@ -124,12 +125,18 @@ export function deriveCompactionEpisode(edges: readonly CompactionStatusEdge[]):
   // The request facts live on the request edge; a later edge never carries them
   // and must not blank them.
   const request = edges.find((edge) => isCompactionRequestSource(edge.requestSource));
+  // Identity is the REQUEST's, wherever the request sits in the delivered page.
+  // Taking it from the array's first element instead made the episode's id --
+  // and so the rendered row's React key -- depend on arrival order: a refetch
+  // that handed back `running` before `requested` swapped the identity and
+  // remounted the card mid-episode.
+  const identity = edges.find((edge) => edge.state === "requested") ?? first;
   // The outcome facts live on the completed edge, wherever it sits.
   const completion = edges.find((edge) => edge.state === "completed" && edge.completion)?.completion;
 
   return {
-    id: first.id,
-    ...(asText(first.operationId) ? { operationId: asText(first.operationId) } : {}),
+    id: identity.id,
+    ...(asText(identity.operationId) ? { operationId: asText(identity.operationId) } : {}),
     state: last.state,
     phase: compactionPhaseForState(last.state),
     ...(request && isCompactionRequestSource(request.requestSource)

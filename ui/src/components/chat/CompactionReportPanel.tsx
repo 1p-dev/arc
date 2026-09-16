@@ -43,13 +43,13 @@ export function CompactionReportBody({
   const hasResultDetails = Boolean(reduction || historyStatus);
 
   return (
-    <div className="w-full max-w-[680px] rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm">
+    <div className="w-full max-w-[680px] rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs">
       {hasResultDetails && (
         <section
           aria-label="Compaction result"
           className="mb-2 border-b border-border/70 pb-2"
         >
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Compaction result
           </div>
           <dl className="mt-1.5 grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-3">
@@ -95,7 +95,7 @@ export function CompactionReportBody({
       )}
       {data && !loading && !error && (
         <>
-          <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             <span className="flex items-center gap-1.5">
               <Sparkles className="h-3 w-3" />
               Compaction history
@@ -114,7 +114,11 @@ export function CompactionReportBody({
             )}
           </div>
           {data.summary ? (
-            <div className="max-h-[420px] overflow-y-auto pr-1">
+            // The shared markdown component renders at `prose-base` (16 px),
+            // which is two steps above everything around it here. One step
+            // down, scoped to this panel: the size alone, so the prose keeps
+            // its own relaxed leading and its own heading scale.
+            <div className="max-h-[420px] overflow-y-auto pr-1 [&_.prose]:text-[0.875rem]">
               <MarkdownText text={data.summary} />
             </div>
           ) : (
