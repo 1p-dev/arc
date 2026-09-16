@@ -30,8 +30,10 @@ describe("bug-report skill", () => {
     // The submit gate re-checks it, so a rewrite cannot slip through at the end.
     expect(skill).toContain("confirm that the message carries their text unchanged");
 
-    // The description carries the rule, so it survives a routing read of the skill.
+    // The description is search keywords and a load decision only (operator
+    // ruling 2026-09-16); the rule lives in the body, which is what the agent
+    // reads once the skill is loaded.
     const description = skill.slice(0, skill.indexOf("\n---", 4));
-    expect(description).toContain("File a report the operator wrote or approved exactly as written");
+    expect(description.length).toBeLessThan(600);
   });
 });

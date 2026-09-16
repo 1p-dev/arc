@@ -1,6 +1,6 @@
 ---
 name: resource-guard
-description: "Reduce memory pressure before the container is OOM-killed: read resource status, find the biggest reducible consumers, and shed background load while never touching interactive chats. For disk pressure or a low-disk safeguard, route immediately to heal-diskspace and follow its operator gate. Tools: oc_resource_status, oc_browser, job_list, job_status, job_cancel, worker_list, worker_cancel, oc_subagents, process, exec. Triggers: memory pressure, memory critically low, resource guard, running out of memory, reduce load, OOM, shed load, safe mode, safe mode locked, background work held after a restart, clear safe mode, disk pressure, disk full, free disk space."
+description: "Reduce memory pressure before the container is OOM-killed: read resource status, find the biggest reducible consumers, shed background load without touching interactive chats. Disk pressure goes to heal-diskspace. Triggers: memory pressure, memory critically low, running out of memory, OOM, shed load, safe mode, safe mode locked, clear safe mode, background work held after a restart, disk full."
 tags: [resources, memory, disk, operations, safety]
 tier: deferred
 metadata:

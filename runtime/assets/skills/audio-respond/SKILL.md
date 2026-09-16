@@ -1,6 +1,7 @@
 ---
 name: audio-respond
-description: "Reply with inline audio in webchat using the `audio_say` tool. A successful call appears automatically as a compact player, so never construct or paste audio HTML yourself. Use when the operator asks you to 'say it / read this out / send an audio / voice this / pronounce / speak that' or when the answer is genuinely better heard than read (pronunciations, accent demos, short voice messages). Auto-detects whichever TTS provider has a credential configured; if none, load `voice-setup`, complete its provider and credential flow, then retry. NEVER use `oc_tts` for inline webchat audio; that tool attaches audio to a reply payload for messaging channels and produces nothing visible in webchat."
+description: "Reply with inline audio in webchat through the audio_say tool, which renders as a compact player. Use when asked to say it, read this out, voice this, pronounce or speak that, or when the answer is better heard than read. No TTS credential: load voice-setup first. Never oc_tts for webchat; it produces nothing visible there."
+tags: [audio, tts, speak, voice, say, read-aloud, pronounce, audio_say, webchat, player, speech]
 metadata:
   easy:
     emoji: "🔊"

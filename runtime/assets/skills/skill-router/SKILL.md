@@ -1,6 +1,6 @@
 ---
 name: skill-router
-description: "The map and single search entry for everything to do with skills: how skills work, where they live, and which sub-skill to load for any skill task. Covers the rules of writing skills (first principles), creating or authoring a skill with the operator (mechanics, research, testing), finding and importing a skill from a marketplace, refactoring or splitting a long skill, and configuring skill discovery. Activate when the user says: make a skill, create a skill, write a skill, build a skill, edit a skill, author a skill, capture this as a skill, how do I write a skill, find a skill, search for skills, install a skill, import a skill, refactor a skill, split a skill, the skills system. Load this first; it names the child sub-skill to load next."
+description: "Entry point for the skills system: make, create, write, build, edit, author, capture, find, search, install, import, refactor or split a skill, and configure skill discovery. Names the child skill that owns the task."
 tier: core
 tags: [skills, routing, map, overview, create, author, write, edit, first-principles, marketplace, import, install, refactor, split, configure, capture, learn]
 metadata:

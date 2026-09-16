@@ -1,7 +1,7 @@
 ---
 name: skill-first-principles
 parent: skill-router
-description: "Read this BEFORE writing or editing any skill, prompt, or agent instruction on this platform -- whatever the domain (code, writing, business processes, personal preferences, wrapping a third-party system). The first-principles approach: don't teach the model what it already knows. A skill stores experience -- the particular WAY we do a thing here, the specifics and quirks the model can't know -- not a tutorial on the fundamentals. Tell it what's available, how to use it, and the goal; then let it work. Activate when the user says: write a skill, create a skill, build a skill, edit a skill, write a prompt, agent instructions, how should I write this, make this skill."
+description: "Read before writing or editing any skill, prompt or agent instruction, whatever the domain: a skill stores the particular way we do a thing here, the specifics the model cannot know, never a tutorial on fundamentals. Triggers: write a skill, create a skill, edit a skill, write a prompt, agent instructions, how should I write this."
 metadata:
   {"easy": {"emoji": "🧭"}}
 tier: deferred

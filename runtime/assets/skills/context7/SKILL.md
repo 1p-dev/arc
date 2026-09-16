@@ -1,6 +1,6 @@
 ---
 name: context7
-description: "Pull current, version-accurate documentation for any external library, framework, SDK, API, CLI tool, or cloud service from Context7, instead of answering from training memory that may be stale or out of date. Reach for this whenever the missing piece is real third-party docs: API syntax, config options, setup and install steps, version or migration changes, a library-specific error, or a working example. Activate on: how do I use the X API, latest config for Y, what changed in version Z of this SDK, find the docs for this library, how do I set up this tool, understand this external service. Resolves a Context7 library id, then queries focused docs. Not for general programming, refactoring, writing a script from scratch, or your own business logic."
+description: "Current, version-accurate docs for any external library, framework, SDK, API, CLI or cloud service from Context7, instead of stale training memory: the latest API syntax, config, install steps, migration changes, a library-specific error, a working example. Not for general programming or your own business logic."
 tier: deferred
 tags: [context7, documentation, api-docs, sdk, library, framework, external-api, current-docs, mcp, reference]
 homepage: https://context7.com

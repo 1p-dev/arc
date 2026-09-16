@@ -1,7 +1,7 @@
 ---
 name: working-alongside-other-agents
 parent: orchestrating-parallel-agents
-description: "How to work as one helper among several on a shared effort. Activate when a brief names other agents working at the same time, when you are told which files or surfaces someone else owns, when you are asked not to publish, or when you find changes in the work you did not make. Covers staying inside your slice, reporting a collision rather than working around it, verifying against the live artefact rather than a plausible substitute, checking what was removed and not only what is present, pushing back on a brief with a reason, and reporting back short enough that the orchestrator can use it. The companion to `orchestrating-parallel-agents`, which the orchestrator loads."
+description: "How to work as one helper among several on a shared effort. Load when a brief names other agents working at the same time, says which files or surfaces someone else owns, asks you not to publish, or when you find changes in the work you did not make. The orchestrator's side is orchestrating-parallel-agents."
 tier: core
 tags: [helper, worker, parallel, collaboration, collision, verification, reporting, delegation, teammate]
 metadata:

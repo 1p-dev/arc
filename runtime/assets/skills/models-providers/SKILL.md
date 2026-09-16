@@ -1,6 +1,6 @@
 ---
 name: models-providers
-description: "The map and single entry for everything to do with models and providers at runtime: list or search the model catalogue, see which providers are connected, check what model you are running on (and the account/plan behind it), switch this session to another model, ignore or unignore a model for automatic routing, fix a stale or wrong model/provider view, and report model costs. Activate when the user says: what models are available, list models, which providers do we have, what model are you / am I on, switch model, change to Opus / GPT / Grok / Gemini, ignore model, unignore model, stop routing to this model, use a different model, model catalogue, is the provider down, model looks wrong. Load this first; it carries the tool surface and names the child skill to load for detail."
+description: "Everything about models and providers at runtime: list or search the catalogue, which providers are connected, what model you are on and the account or plan behind it, switch this session's model, ignore or unignore a model for routing, fix a stale model view, report costs. Triggers: what models are available, which model am I on, switch to Opus / GPT / Grok / Gemini, is the provider down, model looks wrong."
 tier: core
 tags: [models, providers, routing, map, catalogue, switch, model, account, plan, search]
 metadata:

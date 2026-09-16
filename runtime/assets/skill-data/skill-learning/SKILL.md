@@ -2,7 +2,7 @@
 name: skill-learning
 parent: skill-router
 version: 1.0.0
-description: "Interactive collaborative skill authoring (training mode) and continuous learning from operator interactions. Activate when the operator says: setup a skill, build a skill with me, design a skill, workshop a skill, make a new skill, train me on a skill, can you learn this, let me teach you, remember how to do this, capture this as a skill, turn this into a skill. Runs the co-design loop (purpose -> research the material -> description -> body -> trigger tests -> install) with the operator. Follows skill-first-principles for the rules and the sibling CREATING.md for the mechanics; pairs with skill-marketplace to import existing skills."
+description: "Interactive skill authoring with the operator (training mode) and learning from corrections: the co-design loop from purpose to research, description, body, trigger tests and install. Triggers: build a skill with me, design a skill, workshop a skill, train me on a skill, can you learn this, let me teach you, remember how to do this, turn this into a skill. Importing an existing skill is skill-marketplace."
 tier: core
 tags: [learn, remember, teach, train, skill, create, author, research, mistake, lesson, improve, evolve, memory]
 emoji: "\U0001F9E0"

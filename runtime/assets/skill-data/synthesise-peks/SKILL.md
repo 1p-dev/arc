@@ -1,7 +1,7 @@
 ---
 name: synthesise-peks
 parent: skill-router
-description: "Synthesise PEKs — Process Experience Knowledge distilled first-principles into skill files. Forge a single PEK, or a whole craft pack (a thin ROLE.md + a force-loaded <craft>-core router skill + its branch PEKs), by combining marketplace candidates (distilled, never copied), the operator's own experience, and researched practitioner wisdom. This is the generator the forge uses to build or upgrade an agent's skills. Activate when the operator says: make me a real skill/PEK for X, build a proper skill on X, synthesise a skill or a pack, generate or forge an agent's skills, research and build a skill about X, I want a good skill for X (not just whatever's on the marketplace). For importing an existing skill as-is use skill-marketplace; for co-designing one skill from scratch use skill-learning."
+description: "Synthesise PEKs (Process Experience Knowledge skills): forge one skill or a whole craft pack (ROLE.md, a <craft>-core router, branch PEKs) by distilling marketplace candidates, the operator's experience and practitioner research; the generator the forge uses for an agent's skills. Use for 'make me a real skill for X', 'build a proper skill', 'generate an agent's skills'. Importing as-is is skill-marketplace; co-designing one skill is skill-learning."
 tier: deferred
 tags: [skill, synthesise, pek, generate, forge, distil, research, first-principles, marketplace, author]
 metadata:
