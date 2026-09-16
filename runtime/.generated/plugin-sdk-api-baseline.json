@@ -5123,7 +5123,7 @@
           "exportName": "ModelDefinitionConfig",
           "kind": "type",
           "source": {
-            "line": 50,
+            "line": 58,
             "path": "src/config/types.models.ts"
           }
         },
@@ -5132,7 +5132,7 @@
           "exportName": "ModelProviderConfig",
           "kind": "type",
           "source": {
-            "line": 83,
+            "line": 91,
             "path": "src/config/types.models.ts"
           }
         },

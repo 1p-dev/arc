@@ -145,10 +145,12 @@ describe("curated gpt-5.4+ rows enable OpenAI tool_search deferral", () => {
         expect(m.compat?.supportsToolSearch, `${providerId}/${m.id}`).toBe(true);
       }
     }
-    // Anthropic deferral rides pi's own defaultSupportsToolReferences -- the
-    // curated rows must not grow an unrelated compat object.
+    // supportsToolSearch is an OpenAI Responses field: no Anthropic row may
+    // carry it. Anthropic rows DO carry the Anthropic-side twin,
+    // compat.supportsDeferredToolUniverse, which has its own per-row pin in
+    // catalog/curated-models.deferred-tool-universe.test.ts.
     for (const m of providers.get("anthropic")?.models ?? []) {
-      expect(m.compat, `anthropic/${m.id}`).toBeUndefined();
+      expect(m.compat?.supportsToolSearch, `anthropic/${m.id}`).toBeUndefined();
     }
   });
 });

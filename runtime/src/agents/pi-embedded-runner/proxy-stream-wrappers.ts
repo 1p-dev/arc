@@ -2,6 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
+import { type RunToolPlan, isRunToolPlanActive } from "./run-tool-plan.js";
 import { getFinalSystemContextForCache } from "./system-prompt-cache-context.js";
 import { getEphemeralModelContent } from "./trailing-model-context.js";
 const KILOCODE_FEATURE_HEADER = "X-KILOCODE-FEATURE";
@@ -129,6 +130,103 @@ function markLastImmediateAnthropicTool(arr: unknown[], cacheControl: AnthropicC
   if (target) {
     target.cache_control = { ...cacheControl };
   }
+}
+
+/**
+ * Impose the run's tool plan on an Anthropic payload's `tools` array.
+ *
+ * pi 0.82 decides deferral from the TRANSCRIPT: `splitDeferredTools` defers a
+ * name once it has seen it in a tool result's `addedToolNames`, and emits the
+ * array as [immediate..., transcript-deferred...]. That set grows with every
+ * `tools_load`, so the array changes shape mid-session, which is exactly the
+ * `tools_changed` divergence we are removing. For a flagged model the plan, not
+ * the transcript, decides: the deferred block is the same names in the same
+ * order on every turn of the session.
+ *
+ * We do this in our own layer and never by patching pi, so the ordering is
+ * re-derived here rather than suppressed upstream:
+ *
+ *   [ plan kernel, in plan order ]
+ *   [ anything unplanned pi left immediate, in payload order ]
+ *   [ plan deferred, in plan order ]
+ *   [ anything pi deferred that the plan does not name, in payload order ]
+ *
+ * That last group matters. A tool pi deferred that the plan does not name is
+ * left deferred rather than promoted: promoting it mid-session would move it
+ * INTO the cached tools prefix and cost the whole cache, which is worse than
+ * the one-time miss it already costs today. A tool the plan puts in the kernel
+ * has any `defer_loading` pi added stripped, for the same reason in reverse.
+ *
+ * `cache_control` is not touched here. `markLastImmediateAnthropicTool` runs
+ * straight after, strips every tool marker and places exactly one on the last
+ * non-deferred entry, which after this reordering is the last kernel tool.
+ */
+function applyRunToolPlanToAnthropicTools(arr: unknown[], plan: RunToolPlan | undefined): void {
+  if (!isRunToolPlanActive(plan) || arr.length === 0) {
+    return;
+  }
+  const active = plan as RunToolPlan;
+  const entries: Record<string, unknown>[] = [];
+  for (const entry of arr) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      // A shape we do not recognise: leave the array exactly as pi built it
+      // rather than reordering around something we cannot classify.
+      return;
+    }
+    entries.push(entry as Record<string, unknown>);
+  }
+
+  const kernelRank = new Map(active.kernel.map((name, index) => [name, index]));
+  const deferredRank = new Map(active.deferred.map((name, index) => [name, index]));
+  const kernel: Array<{ rank: number; entry: Record<string, unknown> }> = [];
+  const deferred: Array<{ rank: number; entry: Record<string, unknown> }> = [];
+  const unplannedImmediate: Record<string, unknown>[] = [];
+  const unplannedDeferred: Record<string, unknown>[] = [];
+
+  for (const entry of entries) {
+    const name = typeof entry.name === "string" ? entry.name : undefined;
+    const deferredIndex = name === undefined ? undefined : deferredRank.get(name);
+    if (deferredIndex !== undefined) {
+      deferred.push({ rank: deferredIndex, entry });
+      continue;
+    }
+    const kernelIndex = name === undefined ? undefined : kernelRank.get(name);
+    if (kernelIndex !== undefined) {
+      kernel.push({ rank: kernelIndex, entry });
+      continue;
+    }
+    if (entry.defer_loading === true) {
+      unplannedDeferred.push(entry);
+      continue;
+    }
+    unplannedImmediate.push(entry);
+  }
+
+  if (deferred.length === 0) {
+    // None of the plan's deferred tools are on this request. Nothing of ours to
+    // impose, and reordering the kernel alone would only risk churn.
+    return;
+  }
+
+  kernel.sort((a, b) => a.rank - b.rank);
+  deferred.sort((a, b) => a.rank - b.rank);
+  for (const { entry } of kernel) {
+    if ("defer_loading" in entry) {
+      delete entry.defer_loading;
+    }
+  }
+  for (const { entry } of deferred) {
+    entry.defer_loading = true;
+  }
+
+  const ordered = [
+    ...kernel.map((item) => item.entry),
+    ...unplannedImmediate,
+    ...deferred.map((item) => item.entry),
+    ...unplannedDeferred,
+  ];
+  arr.length = 0;
+  arr.push(...ordered);
 }
 
 function visitAnthropicContentBlocks(
@@ -485,6 +583,7 @@ function isDirectAnthropicFamily(provider: string, modelId: string): boolean {
 function createAnthropicCacheControlWrapper(
   baseStreamFn: StreamFn | undefined,
   nativeCacheControl?: AnthropicCacheControl,
+  toolPlan?: RunToolPlan,
 ): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
@@ -523,6 +622,9 @@ function createAnthropicCacheControlWrapper(
         } else {
           const tools = payloadObj?.tools;
           if (Array.isArray(tools)) {
+            // Order and mark first, so the breakpoint below lands on the last
+            // KERNEL tool rather than on whatever pi happened to leave last.
+            applyRunToolPlanToAnthropicTools(tools, toolPlan);
             const cacheControl = nativeCacheControl ?? findAnthropicPayloadCacheControl(payloadObj);
             if (cacheControl) {
               markLastImmediateAnthropicTool(tools, cacheControl);
@@ -551,7 +653,10 @@ function createAnthropicCacheControlWrapper(
  * This wrapper asserts no TTL of its own: the marker it moves carries whatever
  * control the request already had.
  */
-function createAnthropicMessageCachePlacementWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+function createAnthropicMessageCachePlacementWrapper(
+  baseStreamFn: StreamFn | undefined,
+  toolPlan?: RunToolPlan,
+): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
     if (
@@ -567,7 +672,15 @@ function createAnthropicMessageCachePlacementWrapper(baseStreamFn: StreamFn | un
       ...options,
       onPayload: (payload) => {
         if (payload && typeof payload === "object" && !Array.isArray(payload)) {
-          placeFinalMessageCacheMarkerOnStableContent(payload as Record<string, unknown>, ephemeralModelContent);
+          const payloadObj = payload as Record<string, unknown>;
+          // An explicit generic cache setting owns the TTL, so we still leave
+          // pi's markers alone here. The tools array is a different question:
+          // the plan has to shape it either way, or it keeps changing shape
+          // across a load and the marker placement is moot.
+          if (Array.isArray(payloadObj.tools)) {
+            applyRunToolPlanToAnthropicTools(payloadObj.tools, toolPlan);
+          }
+          placeFinalMessageCacheMarkerOnStableContent(payloadObj, ephemeralModelContent);
         }
         return originalOnPayload?.(payload, model);
       },
@@ -583,6 +696,7 @@ export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefi
 export function createAnthropicNativeCacheControlWrapper(
   baseStreamFn: StreamFn | undefined,
   extraParams: Record<string, unknown> | undefined,
+  toolPlan?: RunToolPlan,
 ): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   // An explicit generic setting owns the TTL: leave pi-ai's markers as they are
@@ -591,8 +705,8 @@ export function createAnthropicNativeCacheControlWrapper(
     ? undefined
     : normalizeAnthropicCacheControl(extraParams?.cache_control);
   return nativeCacheControl
-    ? createAnthropicCacheControlWrapper(underlying, nativeCacheControl)
-    : createAnthropicMessageCachePlacementWrapper(underlying);
+    ? createAnthropicCacheControlWrapper(underlying, nativeCacheControl, toolPlan)
+    : createAnthropicMessageCachePlacementWrapper(underlying, toolPlan);
 }
 
 export function createOpenRouterWrapper(baseStreamFn: StreamFn | undefined, thinkingLevel?: ThinkLevel): StreamFn {

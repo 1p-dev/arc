@@ -41,8 +41,13 @@ vi.mock("../../runtime/src/agents/tools/policy/session-loaded-tools.js", async (
 
 import {
   resolveTurnAllowList,
+  resolveTurnToolPlan,
   type ToolVisibilityTurnInputs,
 } from "easy/plugin-sdk/tool-policy";
+import {
+  INERT_RUN_TOOL_PLAN,
+  isRunToolPlanActive,
+} from "../../runtime/src/agents/pi-embedded-runner/run-tool-plan.js";
 import { __clearAllowlistCache } from "../../runtime/src/agents/tools/policy/allowlist.js";
 import { listGroups, resolveTools, type ToolGroup } from "easy/plugin-sdk/tool-policy";
 import { getDefaultConfig, type AgentRoleHint } from "../../runtime/src/agents/prompt-config/config.js";
@@ -194,5 +199,124 @@ describe("the jail-floor branch the decider absorbed from the hook", () => {
       "sandbox_probe",
       "timer",
     ]);
+  });
+});
+
+/**
+ * The run tool plan (the Anthropic deferred-tool-universe change, step 3).
+ *
+ * The decider now produces two things from one decision: the ordered allow
+ * list it always produced, and the `RunToolPlan` the payload wrapper and live
+ * attach consume. This suite pins the second and, more importantly, pins that
+ * the first did not move for any model the catalogue has not flagged.
+ */
+describe("the run tool plan the decider produces", () => {
+  const registryToolNames = [
+    "web_search",
+    "read",
+    "tools_load",
+    "context_search",
+    "oc_cron",
+    "oc_vault_manage",
+    "unpermitted",
+  ];
+
+  const planInputs = (over: Partial<ToolVisibilityTurnInputs> = {}): ToolVisibilityTurnInputs => ({
+    agentId: "main",
+    isSandbox: false,
+    effective: { forceLoaded: ["tools_load", "context_search"], hinted: [] },
+    allowlist: ["tools_load", "context_search", "web_search", "read", "oc_cron", "oc_vault_manage"],
+    toolPolicy: null,
+    loadedTools: [],
+    registryToolNames,
+    modeForcedTools: [],
+    ...over,
+  });
+
+  const flagged = { supportsDeferredToolUniverse: true, senderIsOwner: false } as const;
+
+  it("puts the kernel first and the universe after it, in that one order", () => {
+    const plan = resolveTurnToolPlan(planInputs(), flagged);
+    expect(plan.enabled).toBe(true);
+    expect(plan.origin).toBe("derived");
+    expect([...plan.kernel]).toEqual(["tools_load", "context_search"]);
+    expect([...plan.deferred]).toEqual(["read", "web_search"]);
+    // The allow list stays the kernel. It decides what the attempt constructs
+    // and so what dispatch accepts, and declaring the universe widens what is
+    // DECLARED, never what is dispatchable (design invariant 7). The deferred
+    // definitions ride to the request through live attach, which takes the plan.
+    expect(resolveTurnAllowList(planInputs(), flagged)).toEqual(["tools_load", "context_search"]);
+  });
+
+  it("is inert for an unflagged model, and the allow list is byte-for-byte today's", () => {
+    const inputs = planInputs({ loadedTools: ["web_search"] });
+    const today = resolveTurnAllowList(inputs);
+
+    expect(resolveTurnToolPlan(inputs)).toBe(INERT_RUN_TOOL_PLAN);
+    expect(isRunToolPlanActive(resolveTurnToolPlan(inputs))).toBe(false);
+    // The pre-change decider: kernel, then the session's loads sorted.
+    expect(today).toEqual(["tools_load", "context_search", "web_search"]);
+    // Passing the options object with the flag OFF must be the same path, not
+    // a third one -- the catalogue is the switch and it has two positions.
+    expect(resolveTurnAllowList(inputs, { supportsDeferredToolUniverse: false })).toEqual(today);
+    expect(resolveTurnAllowList(inputs, { senderIsOwner: true })).toEqual(today);
+  });
+
+  it("does not move when a tool is loaded", () => {
+    const before = resolveTurnToolPlan(planInputs(), flagged);
+    const after = resolveTurnToolPlan(planInputs({ loadedTools: ["web_search", "read"] }), flagged);
+
+    expect([...after.kernel]).toEqual([...before.kernel]);
+    expect([...after.deferred]).toEqual([...before.deferred]);
+    expect(after.fingerprint).toBe(before.fingerprint);
+    expect(resolveTurnAllowList(planInputs({ loadedTools: ["web_search", "read"] }), flagged)).toEqual(
+      resolveTurnAllowList(planInputs(), flagged),
+    );
+  });
+
+  it("changes its fingerprint when the allowlist or the registry changes, and not otherwise", () => {
+    const base = resolveTurnToolPlan(planInputs(), flagged).fingerprint;
+
+    // Same inputs in a different registry order: the same universe, so the
+    // same fingerprint, so no re-derivation and no re-cache.
+    expect(
+      resolveTurnToolPlan(planInputs({ registryToolNames: [...registryToolNames].toReversed() }), flagged)
+        .fingerprint,
+    ).toBe(base);
+    expect(resolveTurnToolPlan(planInputs({ loadedTools: ["read"] }), flagged).fingerprint).toBe(base);
+
+    // A name leaving the allowlist, a name joining the registry, and the
+    // session's owner authority each change what is declared.
+    const narrower = planInputs({ allowlist: ["tools_load", "context_search", "read"] });
+    expect(resolveTurnToolPlan(narrower, flagged).fingerprint).not.toBe(base);
+    expect([...resolveTurnToolPlan(narrower, flagged).deferred]).toEqual(["read"]);
+
+    const wider = planInputs({
+      allowlist: [...planInputs().allowlist!, "summarise_file"],
+      registryToolNames: [...registryToolNames, "summarise_file"],
+    });
+    expect(resolveTurnToolPlan(wider, flagged).fingerprint).not.toBe(base);
+    expect([...resolveTurnToolPlan(wider, flagged).deferred]).toEqual([
+      "read",
+      "summarise_file",
+      "web_search",
+    ]);
+
+    expect(
+      resolveTurnToolPlan(planInputs(), { ...flagged, senderIsOwner: true }).fingerprint,
+    ).not.toBe(base);
+  });
+
+  it("stays inert for a jailed agent and leaves the jail branch alone", () => {
+    const jailed = planInputs({
+      agentId: "jailed",
+      isSandbox: true,
+      effective: { forceLoaded: ["read", "sandbox_probe", "timer"], hinted: [] },
+      allowlist: null,
+      sandboxFloor: { persistedAllow: ["read", "timer"], deny: [] },
+    });
+    expect(resolveTurnToolPlan(jailed, flagged)).toBe(INERT_RUN_TOOL_PLAN);
+    expect(resolveTurnAllowList(jailed, flagged)).toEqual(resolveTurnAllowList(jailed));
+    expect(resolveTurnAllowList(jailed, flagged)).toEqual(["read", "sandbox_probe", "timer"]);
   });
 });

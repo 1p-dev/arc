@@ -196,6 +196,12 @@ export interface EffortSpec {
  * register-curated-providers.ts toRegistryModels). A dependency-free mirror of
  * the pi-ai compat fields the catalogue sets -- keep field names identical to
  * pi-ai's so the passthrough stays structural. Display projections ignore it.
+ *
+ * One field here is ours rather than pi's: `supportsDeferredToolUniverse` is
+ * read by our own payload wrapper and live attach, and pi ignores it. It is
+ * deliberately NOT named after pi's `supportsToolReferences`, which is a
+ * different switch (pi defaults that one on for first-party Claude 4.5+ rows
+ * and it only governs whether pi serialises `tool_reference` blocks at all).
  */
 export interface CuratedModelCompat {
   /**
@@ -210,6 +216,29 @@ export interface CuratedModelCompat {
    * false and has no per-model detection; the catalogue row is the switch.
    */
   supportsToolSearch?: boolean;
+  /**
+   * Anthropic declared deferred tool universe. With this set, the agent's
+   * whole permitted tool universe is declared in the request's `tools` array
+   * from turn one, everything past the force-loaded kernel marked
+   * `defer_loading: true` and carrying no `cache_control`, and that array is
+   * never edited again for the life of the session. Discovery then happens
+   * through the `tool_reference` blocks pi already emits from a tools_load
+   * result, so a mid-session load extends the prompt instead of rewriting its
+   * head and Anthropic stops reporting `tools_changed` (the Anthropic twin of
+   * `supportsToolSearch` above; measured in
+   * .local/next-stage/anthropic-deferred-tools-step1.md).
+   *
+   * OURS, not pi's: pi has no such input and derives deferral from the
+   * transcript, so nothing in pi reads this. Our payload wrapper and live
+   * attach do. A row without it keeps today's grow-the-array path, which is
+   * why the flag is per row rather than a version regex.
+   *
+   * Off for Haiku 4.5 (it rejects client-side `tool_reference` blocks) and off
+   * for every Vertex and Bedrock row: server-side tool search on Bedrock is
+   * InvokeModel-only and our Bedrock path is Converse with native cachePoint
+   * entries, so the mechanism does not carry over.
+   */
+  supportsDeferredToolUniverse?: boolean;
 }
 
 /**
@@ -543,6 +572,9 @@ const ANTHROPIC: CuratedModel[] = [
     cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
     contextWindow: 1_000_000,
     maxTokens: 128_000,
+    // Declared deferred tool universe: mechanism detail on
+    // CuratedModelCompat.supportsDeferredToolUniverse.
+    compat: { supportsDeferredToolUniverse: true },
     releasedAt: "2026-07-24",
     tokenUsage: "high",
     tagline: "Flagship Claude for complex agentic coding and enterprise work",
@@ -577,6 +609,9 @@ const ANTHROPIC: CuratedModel[] = [
     cost: { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 20 },
     contextWindow: 1_000_000,
     maxTokens: 128_000,
+    // Declared deferred tool universe: mechanism detail on
+    // CuratedModelCompat.supportsDeferredToolUniverse.
+    compat: { supportsDeferredToolUniverse: true },
     releasedAt: "2026-09-01",
     // "high" like Opus: 2x Opus 5 pricing must never win the budget picker.
     tokenUsage: "high",
@@ -616,6 +651,9 @@ const ANTHROPIC: CuratedModel[] = [
     cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
     contextWindow: 1_000_000,
     maxTokens: 128_000,
+    // Declared deferred tool universe: mechanism detail on
+    // CuratedModelCompat.supportsDeferredToolUniverse.
+    compat: { supportsDeferredToolUniverse: true },
     releasedAt: "2026-05-28",
     // "high", not "average": Opus is the priciest active Anthropic tier, so the
     // budget picker (cheapest AGENTIC model -- see RoutingDefaultsStep) ranks
@@ -658,6 +696,12 @@ const ANTHROPIC: CuratedModel[] = [
     cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 6 },
     contextWindow: 1_000_000,
     maxTokens: 128_000,
+    // Declared deferred tool universe. Sonnet 5 appears in neither of
+    // Anthropic's feature tables, so this row is on by measurement rather
+    // than by documentation: it took defer_loading and client-side
+    // tool_reference exactly as Opus 5 did in the step 1 probe
+    // (.local/next-stage/anthropic-deferred-tools-step1.md).
+    compat: { supportsDeferredToolUniverse: true },
     // 30 Jun 2026 -- the newest Claude model, so it sorts ABOVE Sonnet 4.6 (and,
     // by date, above Opus 4.8) in the newest-first picker. Opus 4.8 stays the
     // recommended flagship + platform default (recommended:true).
@@ -692,6 +736,9 @@ const ANTHROPIC: CuratedModel[] = [
     contextWindow: 200_000,
     maxTokens: 64_000,
     releasedAt: "2025-10-15",
+    // NO compat.supportsDeferredToolUniverse, deliberately: Haiku rejects
+    // client-side tool_reference blocks, which is also why pi's own
+    // defaultSupportsToolReferences excludes it. It keeps today's path.
     tokenUsage: "low",
     tagline: "Fastest, cheapest Claude; near-frontier quality",
     description:

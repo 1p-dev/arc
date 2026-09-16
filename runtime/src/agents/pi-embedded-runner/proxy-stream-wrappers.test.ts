@@ -8,6 +8,7 @@ import {
   createOpenRouterSystemCacheWrapper,
   createOpenRouterWrapper,
 } from "./proxy-stream-wrappers.js";
+import { createRunToolPlan, INERT_RUN_TOOL_PLAN } from "./run-tool-plan.js";
 import { withFinalSystemContextForCache } from "./system-prompt-cache-context.js";
 import { withTrailingModelContext } from "./trailing-model-context.js";
 
@@ -702,6 +703,173 @@ describe("proxy stream wrappers", () => {
 
       const payload = observed as { tools?: Array<{ cache_control?: unknown }> };
       expect(payload.tools?.[0].cache_control).toBeUndefined();
+    });
+  });
+
+  describe("declared deferred tool universe", () => {
+    type ToolEntry = { name: string; defer_loading?: boolean; cache_control?: { type: string; ttl?: string } };
+
+    const anthropicModel = {
+      api: "anthropic",
+      provider: "anthropic",
+      id: "claude-opus-5",
+    } as Model<"anthropic">;
+
+    /**
+     * Stand in for pi 0.82's own serialisation: immediate tools first with the
+     * breakpoint on the last of them, then whatever the transcript has taught
+     * it to defer, appended after. `loaded` names the tools a `tools_load` has
+     * already put in a tool result's `addedToolNames`.
+     */
+    function piPayload(params: { kernel: string[]; universe: string[]; loaded: string[] }): { tools: ToolEntry[] } {
+      const deferred = params.universe.filter((name) => params.loaded.includes(name));
+      const immediate = [...params.kernel, ...params.universe.filter((name) => !params.loaded.includes(name))];
+      const tools: ToolEntry[] = immediate.map((name) => ({ name }));
+      if (tools.length > 0) {
+        tools[tools.length - 1].cache_control = { type: "ephemeral" };
+      }
+      for (const name of deferred) {
+        tools.push({ name, defer_loading: true });
+      }
+      return { tools };
+    }
+
+    function run(
+      payload: { tools: ToolEntry[] },
+      plan: Parameters<typeof createAnthropicNativeCacheControlWrapper>[2],
+    ) {
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(payload, {} as Model<"anthropic">);
+        return createAssistantMessageEventStream();
+      };
+      const wrapped = createAnthropicNativeCacheControlWrapper(
+        baseStreamFn,
+        { cache_control: { type: "ephemeral", ttl: "1h" } },
+        plan,
+      );
+      let observed: unknown;
+      void wrapped(anthropicModel, { messages: [] } as Context, { onPayload: (p) => (observed = p) });
+      return observed as { tools: ToolEntry[] };
+    }
+
+    const kernel = ["tools_search", "tools_load"];
+    const universe = ["oc_resource_status", "audio_say", "web_search"];
+    const plan = createRunToolPlan({ kernel, deferred: universe, enabled: true, fingerprint: "fp-1" });
+
+    it("declares the universe deferred and keeps the breakpoint on the last kernel tool", () => {
+      const out = run(piPayload({ kernel, universe, loaded: [] }), plan);
+
+      expect(out.tools.map((tool) => tool.name)).toEqual([
+        "tools_search",
+        "tools_load",
+        "audio_say",
+        "oc_resource_status",
+        "web_search",
+      ]);
+      expect(out.tools.slice(0, 2).every((tool) => tool.defer_loading === undefined)).toBe(true);
+      expect(out.tools.slice(2).every((tool) => tool.defer_loading === true)).toBe(true);
+      // The breakpoint rides the last KERNEL tool, never a deferred entry.
+      expect(out.tools[1].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+      expect(out.tools.slice(2).every((tool) => tool.cache_control === undefined)).toBe(true);
+    });
+
+    it("sends a byte-identical tools array before and after a mid-session load", () => {
+      // This is the whole point: pi moves a loaded tool into its deferred tail,
+      // which is the `tools_changed` divergence. After our marking the two
+      // requests must serialise identically.
+      const before = run(piPayload({ kernel, universe, loaded: [] }), plan);
+      const afterOne = run(piPayload({ kernel, universe, loaded: ["oc_resource_status"] }), plan);
+      const afterTwo = run(piPayload({ kernel, universe, loaded: ["oc_resource_status", "web_search"] }), plan);
+
+      expect(JSON.stringify(afterOne.tools)).toEqual(JSON.stringify(before.tools));
+      expect(JSON.stringify(afterTwo.tools)).toEqual(JSON.stringify(before.tools));
+    });
+
+    it("keeps one cache_control on the tools array, inside the four-breakpoint budget", () => {
+      const out = run(piPayload({ kernel, universe, loaded: ["web_search"] }), plan);
+      expect(out.tools.filter((tool) => tool.cache_control)).toHaveLength(1);
+    });
+
+    it("carries our 1h TTL, never pi's default short marker, so TTL ordering holds", () => {
+      // tools precede system in the prefix, and a 1h block must not follow a 5m
+      // one, so pi's bare ephemeral marker must be replaced rather than kept.
+      const out = run(piPayload({ kernel, universe, loaded: [] }), plan);
+      const marked = out.tools.filter((tool) => tool.cache_control);
+      expect(marked).toHaveLength(1);
+      expect(marked[0].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+    });
+
+    it("leaves a payload untouched when the plan is inert, matching today byte for byte", () => {
+      const source = piPayload({ kernel, universe, loaded: ["oc_resource_status"] });
+      const withPlan = run(structuredClone(source), INERT_RUN_TOOL_PLAN);
+      const withoutPlan = run(structuredClone(source), undefined);
+
+      expect(JSON.stringify(withPlan.tools)).toEqual(JSON.stringify(withoutPlan.tools));
+      // pi's own order survives: the loaded tool stays in its deferred tail.
+      expect(withPlan.tools.map((tool) => tool.name)).toEqual([
+        "tools_search",
+        "tools_load",
+        "audio_say",
+        "web_search",
+        "oc_resource_status",
+      ]);
+    });
+
+    it("never promotes a tool pi deferred that the plan does not name", () => {
+      // Promoting it would move it INTO the cached tools prefix mid-session and
+      // cost the whole cache, which is worse than the miss it already costs.
+      const payload = piPayload({ kernel, universe, loaded: [] });
+      payload.tools.push({ name: "client_side_thing", defer_loading: true });
+      const out = run(payload, plan);
+
+      const stranger = out.tools.find((tool) => tool.name === "client_side_thing");
+      expect(stranger?.defer_loading).toBe(true);
+      expect(out.tools[out.tools.length - 1].name).toBe("client_side_thing");
+    });
+
+    it("un-defers a kernel tool that the transcript talked pi into deferring", () => {
+      const payload = piPayload({ kernel, universe, loaded: [] });
+      const kernelEntry = payload.tools.find((tool) => tool.name === "tools_load");
+      expect(kernelEntry).toBeDefined();
+      (kernelEntry as ToolEntry).defer_loading = true;
+      const out = run(payload, plan);
+
+      expect(out.tools.find((tool) => tool.name === "tools_load")?.defer_loading).toBeUndefined();
+      expect(out.tools.map((tool) => tool.name).slice(0, 2)).toEqual(["tools_search", "tools_load"]);
+    });
+
+    it("leaves the array alone when none of the plan's deferred tools are present", () => {
+      const payload = { tools: [{ name: "tools_search" }, { name: "tools_load" }] as ToolEntry[] };
+      const out = run(payload, plan);
+      expect(out.tools.map((tool) => tool.name)).toEqual(["tools_search", "tools_load"]);
+    });
+
+    it("does not touch a non-Anthropic provider", () => {
+      const payload = piPayload({ kernel, universe, loaded: ["web_search"] });
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(payload, {} as Model<"anthropic">);
+        return createAssistantMessageEventStream();
+      };
+      const wrapped = createAnthropicNativeCacheControlWrapper(
+        baseStreamFn,
+        { cache_control: { type: "ephemeral", ttl: "1h" } },
+        plan,
+      );
+      let observed: unknown;
+      void wrapped(
+        { api: "openai-completions", provider: "openai", id: "gpt-5" } as unknown as Model<"anthropic">,
+        { messages: [] } as Context,
+        { onPayload: (p) => (observed = p) },
+      );
+
+      const out = observed as { tools: ToolEntry[] };
+      expect(out.tools.map((tool) => tool.name)).toEqual([
+        "tools_search",
+        "tools_load",
+        "oc_resource_status",
+        "audio_say",
+        "web_search",
+      ]);
     });
   });
 });

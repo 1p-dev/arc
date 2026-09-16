@@ -2,6 +2,7 @@ import { validateToolArguments } from "@earendil-works/pi-ai";
 import type { TSchema } from "typebox";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { AutoLoadPendingCalls } from "./run/attempt.progressive-tools.js";
+import { isDeferredToolName, type RunToolPlan } from "./run-tool-plan.js";
 
 const log = createSubsystemLogger("agent/live-tool-attach");
 
@@ -17,6 +18,15 @@ const log = createSubsystemLogger("agent/live-tool-attach");
 // Anthropic the new definitions ride as defer_loading entries (the
 // toolResult's addedToolNames marker); on other providers they join the tools
 // array the same way a new run would have sent them.
+//
+// On a model carrying compat.supportsDeferredToolUniverse the run's tool plan
+// declared the whole permitted universe in `tools` at the first turn, so a
+// loaded tool is ALREADY in the array and an attach has nothing to attach. It
+// reduces to the dispatch allowlist update plus the progressive-disclosure
+// loadable set. Appending there would reorder the array mid-session, which is
+// `tools_changed` to Anthropic and re-caches system and messages behind it --
+// the exact cost the declared universe exists to remove. Without a plan, or
+// with the catalogue flag off, everything below behaves as it always has.
 
 // Structural: the run wires pi-coding-agent ToolDefinitions, unit tests wire
 // plain objects. Anything with a name and an execute works.
@@ -108,6 +118,13 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
   /** The progressive-disclosure loadable set; attached tools leave it. */
   loadableToolNames: Set<string>;
   /**
+   * The run's tool plan. When it is active, every name in its deferred block
+   * was already declared to the provider, so the attach for that name is the
+   * guard-set update alone and NO definition is appended. Absent or inert (the
+   * catalogue flag off, a non-Anthropic provider) means today's path.
+   */
+  toolPlan?: RunToolPlan;
+  /**
    * Calls the progressive-disclosure guard rewrote into `tools_load`, keyed by
    * tool-call id. When the load succeeds, the original call is executed here
    * and ITS result is returned, so an autoloaded tool behaves exactly like one
@@ -132,10 +149,28 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
       return names;
     }
     const present = new Set(agent.state.tools.map((tool) => tool.name));
-    const missing = names.filter((name) => !present.has(name));
+    // Names the plan already declared: nothing to resolve and nothing to
+    // append, only the guard sets below. Empty whenever the plan is inert, so
+    // an unflagged run takes exactly the path it always took.
+    const declared = names.filter((name) => isDeferredToolName(params.toolPlan, name));
+    const declaredSet = new Set(declared);
+    const missing = names.filter((name) => !declaredSet.has(name) && !present.has(name));
     const defs = params.resolveDefs(missing);
     const resolved = new Set(defs.map((tool) => tool.name));
-    const unresolved = missing.filter((name) => !resolved.has(name));
+    // A declared name that is not in the live array means the plan and the
+    // tools the run actually sent have diverged, so its tool_reference names a
+    // schema the provider never saw. Appending it now would re-cache the whole
+    // prefix, so report it as unattached instead: the load is persisted and
+    // the next run declares it properly.
+    const undeclared = declared.filter((name) => !present.has(name));
+    if (undeclared.length > 0) {
+      log.error(
+        `live tool attach: [${undeclared.join(", ")}] are in the run tool plan's deferred ` +
+          "block but absent from the live tool array, so they were never declared to the " +
+          `provider. Not appending them: that would re-cache the prefix. runId=${params.runId ?? "?"}`,
+      );
+    }
+    const unresolved = [...missing.filter((name) => !resolved.has(name)), ...undeclared];
     if (unresolved.length > 0) {
       // Not fatal: the load is persisted, so the next run serves these tools.
       log.warn(
