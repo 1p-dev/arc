@@ -69,8 +69,13 @@ export function createJobListTool() {
         byStatus[job.status] = (byStatus[job.status] ?? 0) + 1;
       }
       // With keywords the best match leads (a word in the title outranks one
-      // in the description); without them the newest job leads.
-      const rank = (job: (typeof jobs)[number]): number => {
+      // in the description); without them the newest job leads. The score
+      // rides each row as `relevance`, so the tier a row sits in can be read
+      // from the answer rather than inferred from the order: a page whose
+      // matches all sit in the title reads as recency order, and without the
+      // number that is indistinguishable from no ranking at all (ai.host.example.com,
+      // 0.3.244 shakedown, abnormality 10).
+      const relevance = (job: (typeof jobs)[number]): number => {
         const title = job.title.toLowerCase();
         const short = (job.shortDescription ?? "").toLowerCase();
         const description = (job.description ?? "").toLowerCase();
@@ -95,8 +100,11 @@ export function createJobListTool() {
           const haystack = `${job.title} ${job.shortDescription ?? ""} ${job.description ?? ""}`.toLowerCase();
           return keywords.every((word) => haystack.includes(word));
         })
-        .toSorted((a, b) => rank(b) - rank(a) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
-      const page = matching.slice(offset, offset + limit).map((job) => ({
+        .map((job) => ({ job, relevance: relevance(job) }))
+        .toSorted(
+          (a, b) => b.relevance - a.relevance || String(b.job.updatedAt).localeCompare(String(a.job.updatedAt)),
+        );
+      const page = matching.slice(offset, offset + limit).map(({ job, relevance }) => ({
         id: job.id,
         title: job.title,
         status: job.status,
@@ -105,6 +113,7 @@ export function createJobListTool() {
         memberCount: job.team.members.length,
         runCount: job.runs.length,
         updatedAt: job.updatedAt,
+        ...(keywords.length > 0 ? { relevance } : {}),
       }));
       const leftOut = Math.max(0, matching.length - offset - page.length);
       const note =

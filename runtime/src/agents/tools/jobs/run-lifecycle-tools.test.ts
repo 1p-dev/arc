@@ -165,6 +165,15 @@ describe("job_list", () => {
     );
     const page = body(await createJobListTool().execute("id", { keywords: "haikus" }));
     expect((page.jobs as Array<{ id: string }>).map((job) => job.id)).toEqual(["in-title", "in-description"]);
+    // The tier is on the row, so the order can be read as a ranking rather
+    // than inferred from it (0.3.244 shakedown, abnormality 10): a title hit
+    // scores 3 per word, a description hit 1.
+    expect((page.jobs as Array<{ id: string; relevance: number }>).map((job) => job.relevance)).toEqual([3, 1]);
+
+    // Without keywords there is no ranking to report, so the rows carry no score.
+    const unranked = body(await createJobListTool().execute("id", {}));
+    expect((unranked.jobs as Array<Record<string, unknown>>).every((job) => !("relevance" in job))).toBe(true);
+    expect((unranked.jobs as Array<{ id: string }>).map((job) => job.id)).toEqual(["in-description", "in-title"]);
   });
 });
 
