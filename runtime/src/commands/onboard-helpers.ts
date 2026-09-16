@@ -4,6 +4,7 @@ import path from "node:path";
 import { inspect } from "node:util";
 import { cancel, isCancel } from "@clack/prompts";
 import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../agents/workspace.js";
+import { easyStatePath } from "../canon/paths.js";
 import type { EasyConfig } from "../config/config.js";
 import { CONFIG_PATH } from "../config/config.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
@@ -301,6 +302,30 @@ export function resolveNodeManagerOptions(): Array<{
   ];
 }
 
+/**
+ * `<state>/.trash`, the folder the RPC teardown already moves an agent's
+ * directories into (`agents/registry/delete.ts`, step 9). The timestamp keeps
+ * two deletes of the same name apart, and a name that is somehow taken gets a
+ * second one rather than landing on top of it.
+ *
+ * A move, never a recursive remove: the whole point of a trash is that the
+ * operator can fetch it back.
+ */
+async function moveIntoStateTrash(pathname: string): Promise<string> {
+  const trashBase = easyStatePath(".trash");
+  await fs.mkdir(trashBase, { recursive: true });
+  const base = path.basename(pathname);
+  let destination = path.join(trashBase, `${base}-${Date.now()}`);
+  try {
+    await fs.access(destination);
+    destination = path.join(trashBase, `${base}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`);
+  } catch {
+    // Free, which is the ordinary case.
+  }
+  await fs.rename(pathname, destination);
+  return destination;
+}
+
 export async function moveToTrash(pathname: string, runtime: RuntimeEnv): Promise<void> {
   if (!pathname) {
     return;
@@ -313,6 +338,15 @@ export async function moveToTrash(pathname: string, runtime: RuntimeEnv): Promis
   try {
     await runCommandWithTimeout(["trash", pathname], { timeoutMs: 5000 });
     runtime.log(`Moved to Trash: ${shortenHomePath(pathname)}`);
+    return;
+  } catch {
+    // No `trash` binary. The desktop tool is absent from the container image,
+    // so on a deployed instance this was EVERY delete: the failure was logged
+    // as a note to delete by hand and the directories stayed where they were.
+  }
+  try {
+    const moved = await moveIntoStateTrash(pathname);
+    runtime.log(`Moved to Trash: ${shortenHomePath(moved)}`);
   } catch {
     runtime.log(`Failed to move to Trash (manual delete): ${shortenHomePath(pathname)}`);
   }
