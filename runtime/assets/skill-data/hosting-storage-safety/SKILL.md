@@ -1,6 +1,5 @@
 ---
 name: hosting-storage-safety
-parent: nano-hosting
 description: Run the mandatory disk-capacity preflight before software installation or any potentially large or unknown-size download, clone, extraction, model or dataset fetch, container pull, build or bulk file generation on a hosted Easy instance.
 tier: deferred
 tags: [hosting, disk, storage, download, install, capacity, safety]

@@ -51,6 +51,7 @@ It's **experience**, written down. Not the fundamentals the model already owns, 
 - **Do capture the way.** The non-obvious convention, the order things must happen in, the preference, the quirk, the judgement that only makes sense once you've been burned by getting it wrong.
 - **Trust the model to compose.** Given what's available and a clear goal, it can plan and execute. Don't pre-chew the plan unless the plan itself is the non-obvious part.
 - **Refer to skills and resources by NAME, not by file path.** To point at another skill, name it (`the-name`) and let the runtime find it. Hardcoded paths (`~/.openclaw/skill-data/...`, `/data/state/...`) are brittle: they differ across hosts (bare-metal vs k8s), go stale on a move, and tempt the agent to read a file directly instead of loading the skill (which attaches its accumulated NOTES). Name the thing; trust the tooling to resolve it.
+- **A `parent:` in front matter names a loadable skill, never a nano skill.** The nano layer is the base prompt every agent already carries; it is not a skill to load, so it is never a parent, and a skill's description never tells the reader to load one. A child skill that sits behind base-prompt guidance simply has no `parent:`.
 
 ## The test
 

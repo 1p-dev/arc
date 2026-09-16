@@ -5,7 +5,6 @@ metadata:
   easy:
     emoji: "\U0001F6E4"
     always: false
-parent: nano-common-router
 tier: deferred
 tags: [routing, orchestration, triage, jobs, flows, planning]
 disable-model-invocation: true
