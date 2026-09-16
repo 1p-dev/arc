@@ -36,9 +36,55 @@ export function emitCompactionActivity(params: { runId: string; phase: "start" |
   });
 }
 
-export const COMPACTION_STATUS_STATE_VALUES = ["running", "completed", "cancelled", "failed", "skipped"] as const;
+/**
+ * The compaction episode's states, in the order they happen.
+ *
+ * `requested` is the first durable fact of an episode: somebody asked, and the
+ * transcript records who and when before any work starts. Every later edge
+ * joins to it by `operationId`, so a reload, another client or a later reader
+ * sees one ordered sequence rather than inferring a compaction from a chip
+ * that was on screen at the time.
+ */
+export const COMPACTION_STATUS_STATE_VALUES = [
+  "requested",
+  "running",
+  "completed",
+  "cancelled",
+  "failed",
+  "skipped",
+] as const;
 
 export type CompactionStatusState = (typeof COMPACTION_STATUS_STATE_VALUES)[number];
+
+/**
+ * States in which the episode is still going. A request with no terminal edge
+ * IS a compaction in progress -- that is the whole point of writing the request
+ * down, and it is what lets a client that loaded mid-compaction render the
+ * right phase from persisted entries alone.
+ */
+export const OPEN_COMPACTION_STATUS_STATES: readonly CompactionStatusState[] = ["requested", "running"];
+
+export function isOpenCompactionStatusState(state: unknown): state is CompactionStatusState {
+  return typeof state === "string" && (OPEN_COMPACTION_STATUS_STATES as readonly string[]).includes(state);
+}
+
+/** Who asked for this compaction. Recorded on the `requested` entry. */
+export const COMPACTION_REQUEST_SOURCE_VALUES = ["user", "agent", "auto"] as const;
+
+export type CompactionRequestSource = (typeof COMPACTION_REQUEST_SOURCE_VALUES)[number];
+
+export type CompactionRequestFacts = {
+  /**
+   * Deliberately NOT `source`: `data.source` already carries the literal
+   * "compaction" and is what every reader matches the entry family on
+   * (ui/src/lib/message-converter.ts). Reusing it would break all of them.
+   */
+  requestSource: CompactionRequestSource;
+  /** An opaque requester id where there is one. Omitted for `auto`. */
+  requestedBy?: string;
+  /** ISO 8601. */
+  requestedAt: string;
+};
 
 export type CompactionStatusReductivenessDiagnostics = {
   sourcePrefixTokens: number;
@@ -166,6 +212,8 @@ type CompactionStatusParams = {
   trigger?: string;
   reason?: string;
   report?: CompactionStatusCompletedDiagnostics;
+  /** Only meaningful on `requested`; ignored on every other edge. */
+  request?: CompactionRequestFacts;
 };
 
 function skippedCompactionStatusText(reason?: string): string {
@@ -195,6 +243,8 @@ export const __testing = {
 
 function compactionStatusText(state: CompactionStatusState, reason?: string): string {
   switch (state) {
+    case "requested":
+      return "Conversation compaction was requested.";
     case "running":
       return "Conversation compaction is in progress.";
     case "completed":
@@ -227,6 +277,13 @@ function buildCompactionStatusEntry(params: CompactionStatusParams) {
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.trigger ? { trigger: params.trigger } : {}),
       ...(params.reason ? { reason: params.reason } : {}),
+      ...(params.state === "requested" && params.request
+        ? {
+            requestSource: params.request.requestSource,
+            requestedAt: params.request.requestedAt,
+            ...(params.request.requestedBy ? { requestedBy: params.request.requestedBy } : {}),
+          }
+        : {}),
       ...(params.state === "completed" && params.report ? params.report : {}),
     },
   };
