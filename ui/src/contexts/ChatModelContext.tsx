@@ -106,6 +106,11 @@ interface ChatModelContextValue {
   /** The session's route: each chain entry's own level keyed by
    *  `provider/model`, so the picker can show what a model would land on. */
   routeThinking: Record<string, string> | null;
+  /** The level the route resolves for its primary model before any chat
+   *  exists (routing.test's ladder, no session input). A new chat's chip shows
+   *  it until the gateway answers for the session: the route's "sonnet high"
+   *  used to show as the model's catalogue default (operator, 2026-09-16). */
+  routedEffort: string | null;
   /** Session fast-mode flag (null = not set / unknown). */
   activeFast: boolean | null;
   /** True while a settings change awaits the next turn. Run params freeze at
@@ -204,11 +209,19 @@ const SessionKeyRefCtx = createContext<React.MutableRefObject<string | null>>({ 
 
 interface RoutingTestPayload {
   route?: { primary?: { provider?: string; model?: string } };
+  /** Per chain entry, primary first: the level the ladder resolves for it. */
+  effort?: Array<{ model?: string; level?: string | null }>;
 }
 
 function routePrimary(payload: unknown): string | null {
   const primary = (payload as RoutingTestPayload | undefined)?.route?.primary;
   return primary?.provider && primary?.model ? `${primary.provider}/${primary.model}` : null;
+}
+
+/** The resolved level of the route's primary entry, when the payload has one. */
+export function routePrimaryEffort(payload: unknown): string | null {
+  const level = (payload as RoutingTestPayload | undefined)?.effort?.[0]?.level;
+  return typeof level === "string" && level.length > 0 ? level : null;
 }
 
 export function ChatModelProvider({ agentId, children }: { agentId?: string; children: ReactNode }) {
@@ -258,6 +271,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const gw = useGateway();
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
   const [routedModel, setRoutedModel] = useState<string | null>(null);
+  const [defaultEffort, setDefaultEffort] = useState<string | null>(null);
+  const [routedAgentEffort, setRoutedAgentEffort] = useState<string | null>(null);
   // Whether each routing.test has responded at least once. Used to gate the
   // picker's trigger label (see `modelReady`). One-way latches: once a route
   // has answered we never flip back to "loading", so a later refetch (config
@@ -273,16 +288,23 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     const fetchDefault = () => {
       if (gw.status !== "connected") return;
       gw.request("routing.test", { context: {} }).then((res) => {
-        if (res.ok) setDefaultModel(routePrimary(res.payload));
+        if (res.ok) {
+          setDefaultModel(routePrimary(res.payload));
+          setDefaultEffort(routePrimaryEffort(res.payload));
+        }
         setDefaultFetched(true);
       });
       if (agentId) {
         gw.request("routing.test", { context: { agentId } }).then((res) => {
-          if (res.ok) setRoutedModel(routePrimary(res.payload));
+          if (res.ok) {
+            setRoutedModel(routePrimary(res.payload));
+            setRoutedAgentEffort(routePrimaryEffort(res.payload));
+          }
           setRoutedFetched(true);
         });
       } else {
         setRoutedModel(null);
+        setRoutedAgentEffort(null);
       }
     };
     fetchDefault();
@@ -314,6 +336,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // Resolution chain: session override > routed (agent rules) > legacy agent
   // field > global default.
   const effectiveModel = activeModel ?? routedModel ?? agentModel ?? defaultModel;
+  // The same order for the level the route lands on, agent route first.
+  const routedEffort = (agentId ? routedAgentEffort : null) ?? defaultEffort;
 
   // The model is "ready" to show once nothing higher-priority can still arrive
   // and flip the label. An explicit session override is authoritative on its
@@ -711,6 +735,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 activeEffortIsOverride,
                 activeEffortSource,
                 routeThinking,
+                routedEffort,
                 activeFast,
                 pendingApply,
                 revertQueuedModel,
