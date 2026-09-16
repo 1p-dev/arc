@@ -140,7 +140,7 @@ import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveEffectiveToolFsWorkspaceOnly } from "../../tool-fs-policy.js";
 import { normalizeToolName } from "../../tool-policy.js";
 import { buildTurnAllowDropLog } from "../../tools/policy/turn-allow-drop.js";
-import { resolveTurnAllowList } from "../../tools/policy/turn-allow-list.js";
+import { resolveTurnAllowList, type TurnToolUniverseOptions } from "../../tools/policy/turn-allow-list.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
@@ -168,6 +168,7 @@ import {
   resolveProviderFirstContentTimeoutMs,
   wrapStreamFnFirstContentTimeout,
 } from "../provider-first-content-timeout.js";
+import { isRunToolPlanActive } from "../run-tool-plan.js";
 import {
   clearActiveEmbeddedRun,
   createEmbeddedRunSourceId,
@@ -178,6 +179,7 @@ import {
 import { buildEmbeddedSandboxInfo } from "../sandbox-info.js";
 import { prewarmSessionFile, trackSessionManagerAccess } from "../session-manager-cache.js";
 import { prepareSessionManagerForRun } from "../session-manager-init.js";
+import { resolveSessionToolPlan } from "../session-tool-plan.js";
 import { resolveEmbeddedRunSkillEntries } from "../skills-runtime.js";
 import { withFinalSystemContextForCache } from "../system-prompt-cache-context.js";
 import {
@@ -2027,12 +2029,32 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // "no filter from the visibility decider", exactly the old `return {}`.
     // Plain `tools` filters from other plugins keep their contract: allow
     // intersects, deny unions, via the same merge the hook runner applies.
+    // The turn's model settles two things the tools-phase gather could not:
+    // whether the catalogue lets this model take a declared deferred universe,
+    // and the session's owner authority. Both feed the allow list AND the plan,
+    // from one object, because the kernel differs between the two paths (with
+    // a universe the session's loads no longer join it) and two answers here
+    // would put a loaded tool in the kernel and in the deferred block at once.
+    const turnToolUniverseOptions: TurnToolUniverseOptions = {
+      supportsDeferredToolUniverse:
+        (params.model.compat as ModelCompatConfig | undefined)?.supportsDeferredToolUniverse === true,
+      senderIsOwner: params.senderIsOwner,
+    };
+    const toolVisibilityInputs = toolsPhaseResult?.toolVisibilityInputs;
+    const turnToolPlan = resolveSessionToolPlan({
+      sessionKey: params.sessionKey,
+      inputs: toolVisibilityInputs,
+      options: turnToolUniverseOptions,
+      // Engram pins its active tool surface exactly (assertEngramSessionIsolation),
+      // so a declared universe would trip it; its surface is a clamp, not a
+      // universe to declare. Sandboxed agents are excluded inside the resolver.
+      eligible: !engramPromptBuild,
+    });
     const toolsFilter: PluginHookBeforePromptBuildResult["tools"] = (() => {
-      const inputs = toolsPhaseResult?.toolVisibilityInputs;
-      if (!inputs) {
+      if (!toolVisibilityInputs) {
         return toolsPhaseResult?.tools;
       }
-      const decidedAllow = resolveTurnAllowList(inputs);
+      const decidedAllow = resolveTurnAllowList(toolVisibilityInputs, turnToolUniverseOptions);
       if (decidedAllow.length === 0) {
         return toolsPhaseResult?.tools;
       }
@@ -2526,11 +2548,49 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         },
         allowedToolNames,
         loadableToolNames,
+        toolPlan: turnToolPlan,
         runId: params.runId,
         sessionKey: params.sessionKey,
       });
 
-      const allCustomTools = liveToolAttach.wrapTools([...customTools, ...clientToolDefs]);
+      // The deferred universe joins the array pi serialises, from the FIRST
+      // call of the session. Nothing else placed it: the allow list is the
+      // kernel and also the dispatch surface, so widening it would make a
+      // deferred tool callable, and live attach only reacts to a load. The
+      // request therefore has to carry the definitions up front, which is the
+      // whole mechanism -- they ride as `defer_loading: true` entries behind
+      // the tools breakpoint (marked by the Anthropic payload wrapper), so
+      // Anthropic keeps them out of the context window and out of the cached
+      // prefix, and a `tool_reference` on a tools_load result reveals one
+      // without the array ever changing.
+      //
+      // Dispatch is untouched (design invariant 7): `allowedToolNames` is
+      // still the kernel, so the progressive-disclosure guard rewrites a call
+      // to one of these into `tools_load` exactly as it does today.
+      const deferredToolDefs = (() => {
+        if (!isRunToolPlanActive(turnToolPlan)) {
+          return [];
+        }
+        const alreadyPresent = new Set(customTools.map((tool) => tool.name));
+        const wanted = turnToolPlan.deferred.filter((name) => !alreadyPresent.has(name));
+        if (wanted.length === 0) {
+          return [];
+        }
+        const wantedSet = new Set(wanted);
+        const resolved = splitSdkTools({
+          tools: tools.filter((tool) => wantedSet.has(tool.name)),
+          sandboxEnabled: !!sandbox?.enabled,
+        }).customTools;
+        const byName = new Map(resolved.map((tool) => [tool.name, tool]));
+        // Plan order, so the array pi hands us is already the order the
+        // wrapper would impose. A name the registry no longer carries is
+        // simply absent; live attach reports it if a load ever asks for it.
+        return turnToolPlan.deferred
+          .map((name) => byName.get(name))
+          .filter((tool): tool is NonNullable<typeof tool> => tool !== undefined);
+      })();
+
+      const allCustomTools = liveToolAttach.wrapTools([...customTools, ...clientToolDefs, ...deferredToolDefs]);
 
       // pi 0.82 gates prompt() on the runtime knowing the model's provider;
       // inline-config and plugin-dynamic models need a minimal registration.
@@ -2841,6 +2901,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         params.thinkLevel,
         sessionAgentId,
         effectiveWorkspace,
+        turnToolPlan,
       );
 
       // The loopback harness control plane scripts and captures by real runtime

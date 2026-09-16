@@ -40,6 +40,14 @@ export type ModelCompatConfig = SupportedOpenAICompatFields & {
   toolCallArgumentsEncoding?: "html-entities";
   requiresMistralToolIds?: boolean;
   requiresOpenAiAnthropicToolPayload?: boolean;
+  /**
+   * Anthropic only, and ours rather than pi's: this model may be sent its
+   * agent's whole permitted tool surface up front, with everything past the
+   * kernel declared `defer_loading: true`, so a mid-session `tools_load` stops
+   * editing the `tools` array and re-caching the prefix behind it. The
+   * catalogue owns the switch; absent means today's path, byte for byte.
+   */
+  supportsDeferredToolUniverse?: boolean;
 };
 
 export type ModelProviderAuthMode = "api-key" | "aws-sdk" | "oauth" | "token";
