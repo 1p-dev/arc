@@ -46,6 +46,8 @@ vi.mock("@assistant-ui/store", () => ({
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatComposer: () => ({ agentName: "main", sessionKey: "agent:main:aa:test" }),
+  // The progress line stands down while a compaction runs; nothing here compacts.
+  useChatIsCompacting: () => false,
 }));
 
 vi.mock("@/gateway/hooks", () => ({

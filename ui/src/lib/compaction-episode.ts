@@ -33,16 +33,34 @@ export function isCompactionStatusState(state: unknown): state is CompactionStat
 }
 
 /**
- * The phase the component renders.
+ * The lifecycle phase of the episode.
  *
- * `requested` and `running` collapse to one visible phase -- "compacting" --
- * because the person does not care whether the compactor has picked the work up
- * yet, and a body that changed twice in a second would be noise. The underlying
- * states stay distinct in the transcript.
+ * `requested` and `running` collapse to one phase -- "compacting" -- for every
+ * rule that asks "is this episode still open" (the staleness guard, the thinker).
+ * The visual bar does distinguish the two (a centred "requested" badge, then the
+ * full-width sweep), and reads `state` for that; see `compactionBarState` in
+ * `compaction-bar.ts`. The underlying states stay distinct in the transcript.
  */
 export type CompactionEpisodePhase = "compacting" | "completed" | "cancelled" | "failed" | "skipped";
 
 export type CompactionRequestSource = "user" | "agent" | "auto";
+
+/**
+ * The outcome diagnostics the completed lifecycle entry carries: the token
+ * reduction the compactor measured and whether its searchable history was
+ * persisted. The converter reads them off the entry; nothing here is estimated
+ * by the UI.
+ */
+export type CompactionCompletion = {
+  operationId?: string;
+  reduction?: {
+    sourcePrefixTokens: number;
+    replacementTokens: number;
+    savingsTokens: number;
+  };
+  reportStatus?: "persisted" | "reportless";
+  reportIndexed?: boolean;
+};
 
 export type CompactionEpisode = {
   /** The request entry's durable id. Stable across reloads and across clients. */
@@ -55,6 +73,15 @@ export type CompactionEpisode = {
   requestedBy?: string;
   requestedAt?: string;
   reason?: string;
+  /** From the completed edge: the real saved-token figure the result shows. */
+  completion?: CompactionCompletion;
+  /**
+   * The compaction boundary entry (pi's `type:"compaction"` summary) this
+   * episode produced, when the converter has folded that marker onto the
+   * episode. It is the key the durable history report is fetched by and the
+   * `data-entry-id` navigation lands on, so the one component owns the result.
+   */
+  compactionEntryId?: string;
 };
 
 export function compactionPhaseForState(state: CompactionStatusState): CompactionEpisodePhase {
@@ -74,6 +101,8 @@ export type CompactionStatusEdge = {
   requestedBy?: unknown;
   requestedAt?: unknown;
   reason?: unknown;
+  /** Present on the completed edge only. */
+  completion?: CompactionCompletion;
 };
 
 function asText(value: unknown): string | undefined {
@@ -95,6 +124,8 @@ export function deriveCompactionEpisode(edges: readonly CompactionStatusEdge[]):
   // The request facts live on the request edge; a later edge never carries them
   // and must not blank them.
   const request = edges.find((edge) => isCompactionRequestSource(edge.requestSource));
+  // The outcome facts live on the completed edge, wherever it sits.
+  const completion = edges.find((edge) => edge.state === "completed" && edge.completion)?.completion;
 
   return {
     id: first.id,
@@ -107,6 +138,7 @@ export function deriveCompactionEpisode(edges: readonly CompactionStatusEdge[]):
     ...(asText(request?.requestedBy) ? { requestedBy: asText(request?.requestedBy) } : {}),
     ...(asText(request?.requestedAt) ? { requestedAt: asText(request?.requestedAt) } : {}),
     ...(asText(last.reason) ? { reason: asText(last.reason) } : {}),
+    ...(completion ? { completion } : {}),
   };
 }
 

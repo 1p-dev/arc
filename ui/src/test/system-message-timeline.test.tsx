@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const assistantUi = vi.hoisted(() => ({
   message: {} as Record<string, unknown>,
@@ -37,6 +37,7 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
 }));
 
 import { InlineSystemTimeline } from "@/components/assistant-ui/thread/SystemMessage";
+import { installCanvasDouble } from "./compaction-bar-doubles";
 
 describe("InlineSystemTimeline", () => {
   beforeEach(() => {
@@ -342,11 +343,20 @@ describe("the durable compaction episode row", () => {
     };
   }
 
+  // jsdom has no canvas; the episode card's sweep paints into this double.
+  let canvasDouble: ReturnType<typeof installCanvasDouble>;
+  const episodeCard = () => document.querySelector<HTMLElement>("[data-compaction-episode]");
+
   beforeEach(() => {
     assistantUi.message = {};
     compaction.live = false;
     compaction.banner = false;
     thread.isRunning = false;
+    canvasDouble = installCanvasDouble();
+  });
+
+  afterEach(() => {
+    canvasDouble.restore();
   });
 
   it("renders the episode while the runtime says a compaction is running", () => {
@@ -355,9 +365,10 @@ describe("the durable compaction episode row", () => {
 
     render(<InlineSystemTimeline />);
 
-    const card = screen.getByRole("status");
+    const card = episodeCard();
     expect(card).toHaveAttribute("data-compaction-episode", "entry-9");
     expect(card).toHaveAttribute("data-phase", "compacting");
+    expect(screen.getByRole("status")).toHaveAttribute("data-state", "working");
   });
 
   it("renders it on a running thread too, with no live flag", () => {
@@ -368,7 +379,7 @@ describe("the durable compaction episode row", () => {
 
     render(<InlineSystemTimeline />);
 
-    expect(screen.getByRole("status")).toHaveAttribute("data-phase", "compacting");
+    expect(episodeCard()).toHaveAttribute("data-phase", "compacting");
   });
 
   it("stands down when nothing says a compaction is actually running", () => {
@@ -378,6 +389,7 @@ describe("the durable compaction episode row", () => {
 
     render(<InlineSystemTimeline />);
 
+    expect(episodeCard()).toBeNull();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
@@ -388,7 +400,7 @@ describe("the durable compaction episode row", () => {
 
     render(<InlineSystemTimeline />);
 
-    const card = screen.getByRole("status");
+    const card = episodeCard();
     expect(card).toHaveAttribute("data-phase", "completed");
     expect(card).toHaveAttribute("data-compaction-episode", "entry-9");
   });
@@ -400,7 +412,7 @@ describe("the durable compaction episode row", () => {
     compaction.live = true;
     compactingEpisodeRow();
     const first = render(<InlineSystemTimeline />);
-    expect(screen.getByRole("status")).toHaveAttribute("data-phase", "compacting");
+    expect(episodeCard()).toHaveAttribute("data-phase", "compacting");
     first.unmount();
 
     // The completion arrives over the live feed. Same episode id, new phase --
@@ -410,7 +422,7 @@ describe("the durable compaction episode row", () => {
     // does not force a fresh mount).
     completedEpisodeRow();
     render(<InlineSystemTimeline />);
-    const card = screen.getByRole("status");
+    const card = episodeCard();
     expect(card).toHaveAttribute("data-phase", "completed");
     expect(card).toHaveAttribute("data-compaction-episode", "entry-9");
   });

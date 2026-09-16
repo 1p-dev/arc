@@ -354,10 +354,20 @@ export function findThreadNavigationTargetElement(
 
 function customCompactionEntryId(custom: unknown): string | null {
   if (!custom || typeof custom !== "object" || Array.isArray(custom)) return null;
-  const compaction = (custom as Record<string, unknown>).compaction;
-  if (!compaction || typeof compaction !== "object" || Array.isArray(compaction)) return null;
-  const entryId = (compaction as Record<string, unknown>).id;
-  return typeof entryId === "string" && entryId ? entryId : null;
+  const record = custom as Record<string, unknown>;
+  const compaction = record.compaction;
+  if (compaction && typeof compaction === "object" && !Array.isArray(compaction)) {
+    const entryId = (compaction as Record<string, unknown>).id;
+    if (typeof entryId === "string" && entryId) return entryId;
+  }
+  // A boundary the converter folded onto its compaction episode is owned by
+  // the episode's card, which carries the boundary's `data-entry-id`.
+  const episode = record.compactionEpisode;
+  if (episode && typeof episode === "object" && !Array.isArray(episode)) {
+    const entryId = (episode as Record<string, unknown>).compactionEntryId;
+    if (typeof entryId === "string" && entryId) return entryId;
+  }
+  return null;
 }
 
 function cardOwnsCompactionEntry(
