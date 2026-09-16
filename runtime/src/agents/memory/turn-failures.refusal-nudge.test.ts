@@ -72,6 +72,54 @@ describe("refusals do not arm the save_memory nudge", () => {
   });
 });
 
+describe("blocks, no-ops and unknown names are not faults either", () => {
+  it("suppresses it for the envelope the boundary builds for a blocked call", () => {
+    // The circuit breaker's block, as `pi-tool-definition-adapter.ts` builds
+    // it once the block is thrown as a refusal (0.3.244, abnormality 4).
+    const detected = detectToolFailure({
+      toolName: "tools_load",
+      isError: true,
+      details: {
+        status: "error",
+        tool: "tools_load",
+        error:
+          "CRITICAL: tools_load has repeated identical no-progress outcomes 30 times. Session execution blocked by global circuit breaker to prevent runaway loops.",
+        refusal: true,
+      },
+    });
+    expect(detected).not.toBeNull();
+    expect(detected?.exploratory).toBe(true);
+  });
+
+  it("finds no failure in tools_load's success-shaped no-op", () => {
+    const noop = {
+      status: "ok",
+      loaded: [],
+      toolsets: [],
+      alreadyPresent: ["job_list"],
+      message: "Already loaded earlier in this session -- the schemas are already attached. No action needed.",
+    };
+    expect(
+      detectToolFailure({
+        toolName: "tools_load",
+        isError: false,
+        result: [{ type: "text", text: JSON.stringify(noop, null, 2) }],
+        details: noop,
+      }),
+    ).toBeNull();
+  });
+
+  it("suppresses it for a name that is not a tool", () => {
+    const detected = detectToolFailure({
+      toolName: "nonesuch",
+      isError: true,
+      result: [{ type: "text", text: "Tool nonesuch not found" }],
+    });
+    expect(detected).not.toBeNull();
+    expect(detected?.exploratory).toBe(true);
+  });
+});
+
 describe("real failures still arm it", () => {
   it("arms it for a thrown bug", () => {
     const detected = detectToolFailure({

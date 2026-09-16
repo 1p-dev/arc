@@ -4,7 +4,11 @@ import { logDebug, logError, logWarn } from "../logger.js";
 import { isPlainObject } from "../utils.js";
 import type { ClientToolDefinition } from "./pi-embedded-runner/run/params.js";
 import type { HookContext } from "./pi-tools.before-tool-call.js";
-import { isToolWrappedWithBeforeToolCallHook, runBeforeToolCallHook } from "./pi-tools.before-tool-call.js";
+import {
+  blockedToolCallError,
+  isToolWrappedWithBeforeToolCallHook,
+  runBeforeToolCallHook,
+} from "./pi-tools.before-tool-call.js";
 import { normalizeToolName } from "./tool-policy.js";
 import { jsonResult, payloadTextResult } from "./tools/common.js";
 import { classifyToolError } from "./tools/tool-error-context.js";
@@ -212,7 +216,7 @@ export function toToolDefinitions(tools: AnyAgentTool[]): ToolDefinition[] {
               toolCallId,
             });
             if (hookOutcome.blocked) {
-              throw new Error(hookOutcome.reason);
+              throw blockedToolCallError(hookOutcome);
             }
             executeParams = hookOutcome.params;
           }
@@ -293,7 +297,7 @@ export function toClientToolDefinitions(
           ctx: hookContext,
         });
         if (outcome.blocked) {
-          throw new Error(outcome.reason);
+          throw blockedToolCallError(outcome);
         }
         const adjustedParams = outcome.params;
         const paramsRecord = isPlainObject(adjustedParams) ? adjustedParams : {};
