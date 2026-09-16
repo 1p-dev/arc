@@ -218,7 +218,7 @@ describe("internal runtime message widgets", () => {
     expect(isCompactionRequestText("Please /compact this")).toBe(false);
   });
 
-  it("fully replaces a compact command and its instructions with the request widget", () => {
+  it("renders nothing at all for a compact command and its instructions", () => {
     testState.message = {
       content: "/compact Preserve the current plan and pending work",
       createdAt: new Date("2026-08-03T12:00:00Z"),
@@ -231,7 +231,10 @@ describe("internal runtime message widgets", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("Compaction requested")).toBeInTheDocument();
+    // The request is a durable compaction entry now, and the episode component
+    // renders it in this same position. A pill here as well put a second,
+    // text-derived claim about the compaction beside the real one.
+    expect(screen.queryByText("Compaction requested")).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("/compact");
     expect(document.body).not.toHaveTextContent("Preserve the current plan");
   });

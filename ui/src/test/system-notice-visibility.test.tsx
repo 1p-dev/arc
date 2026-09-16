@@ -52,19 +52,23 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     expect(card).not.toHaveTextContent("oc_browser");
   });
 
-  it("renders the durable running compaction status", () => {
+  it("renders the compaction episode, not a status pill", () => {
     render(
       <SystemNoticeCard
         system={{
           type: "compaction",
           severity: "info",
-          data: { source: "compaction", event: "status", state: "running" },
+          data: { source: "compaction", event: "status", state: "running", operationId: "op-1" },
         }}
         text="Conversation compaction is in progress."
+        episode={{ id: "entry-1", operationId: "op-1", state: "running", phase: "compacting" }}
       />,
     );
 
-    expect(screen.getByText("Compacting the conversation")).toBeInTheDocument();
+    const card = screen.getByRole("status");
+    expect(card).toHaveAttribute("data-compaction-episode", "entry-1");
+    expect(card).toHaveAttribute("data-phase", "compacting");
+    expect(card).toHaveTextContent("Compacting. Please wait.");
   });
 
   it("renders concise operator copy for a runtime restart", () => {

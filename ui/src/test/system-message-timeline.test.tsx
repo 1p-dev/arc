@@ -281,12 +281,16 @@ describe("InlineSystemTimeline", () => {
 });
 
 /**
- * The "Compacting the conversation" pill has two sources -- the live banner
- * pinned above the composer, and this durable transcript row -- and while a
- * reply was still streaming both rendered, so the operator saw it twice.
+ * The compaction EPISODE row: one component from the request through to the
+ * outcome, derived from the durable entries.
+ *
+ * It replaced three loose chips on 2026-09-16. The staleness guard survives
+ * that change and is what these pin: an episode left unclosed by a crash still
+ * has to stand down on reload rather than claim a compaction that died with the
+ * process.
  */
-describe("durable running compaction row", () => {
-  function runningCompactionRow() {
+describe("the durable compaction episode row", () => {
+  function compactingEpisodeRow() {
     assistantUi.message = {
       metadata: {
         custom: {
@@ -295,7 +299,42 @@ describe("durable running compaction row", () => {
               id: "msg-seq-9",
               content: "",
               createdAt: new Date(0),
-              custom: { system: { type: "compaction", data: { state: "running" } } },
+              custom: {
+                system: { type: "compaction", data: { state: "running", operationId: "op-1" } },
+                compactionEpisode: {
+                  id: "entry-9",
+                  operationId: "op-1",
+                  state: "running",
+                  phase: "compacting",
+                  requestSource: "auto",
+                },
+              },
+            },
+          ],
+        },
+      },
+    };
+  }
+
+  function completedEpisodeRow() {
+    assistantUi.message = {
+      metadata: {
+        custom: {
+          timelineAfter: [
+            {
+              id: "msg-seq-9",
+              content: "",
+              createdAt: new Date(0),
+              custom: {
+                system: { type: "compaction", data: { state: "completed", operationId: "op-1" } },
+                compactionEpisode: {
+                  id: "entry-9",
+                  operationId: "op-1",
+                  state: "completed",
+                  phase: "completed",
+                  requestSource: "user",
+                },
+              },
             },
           ],
         },
@@ -310,46 +349,69 @@ describe("durable running compaction row", () => {
     thread.isRunning = false;
   });
 
-  it("stands down while the banner is showing the same thing", () => {
+  it("renders the episode while the runtime says a compaction is running", () => {
     compaction.live = true;
-    compaction.banner = true;
-    runningCompactionRow();
+    compactingEpisodeRow();
 
     render(<InlineSystemTimeline />);
 
-    expect(screen.queryByText("Compacting the conversation")).not.toBeInTheDocument();
+    const card = screen.getByRole("status");
+    expect(card).toHaveAttribute("data-compaction-episode", "entry-9");
+    expect(card).toHaveAttribute("data-phase", "compacting");
   });
 
-  it("still renders when the banner cannot -- a read-only transcript", () => {
-    // readOnly suppresses the banner, so the row is the only thing that can
-    // say a compaction is running.
-    compaction.live = true;
-    compaction.banner = false;
-    runningCompactionRow();
-
-    render(<InlineSystemTimeline />);
-
-    expect(screen.getByText("Compacting the conversation")).toBeInTheDocument();
-  });
-
-  it("stays hidden when nothing says a compaction is actually running", () => {
-    runningCompactionRow();
-
-    render(<InlineSystemTimeline />);
-
-    expect(screen.queryByText("Compacting the conversation")).not.toBeInTheDocument();
-  });
-
-  it("stands down for a running thread too, not just the live flag", () => {
-    // The staleness guard lets this row through on EITHER signal, so the new
-    // gate has to cover both or the pill doubles again on the other path.
+  it("renders it on a running thread too, with no live flag", () => {
+    // The two signals are independent: a client can be attached to a run
+    // without having seen the compaction start frame.
     thread.isRunning = true;
-    compaction.live = false;
-    compaction.banner = true;
-    runningCompactionRow();
+    compactingEpisodeRow();
 
     render(<InlineSystemTimeline />);
 
-    expect(screen.queryByText("Compacting the conversation")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveAttribute("data-phase", "compacting");
+  });
+
+  it("stands down when nothing says a compaction is actually running", () => {
+    // The process that was compacting died; its episode never got an outcome.
+    // A permanent "compacting" is worse than no indicator at all.
+    compactingEpisodeRow();
+
+    render(<InlineSystemTimeline />);
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("always renders a finished episode, live flag or not", () => {
+    // The outcome is the part the person actually wanted, and it is durable:
+    // it renders on a reload, on a read-only transcript and on another client.
+    completedEpisodeRow();
+
+    render(<InlineSystemTimeline />);
+
+    const card = screen.getByRole("status");
+    expect(card).toHaveAttribute("data-phase", "completed");
+    expect(card).toHaveAttribute("data-compaction-episode", "entry-9");
+  });
+
+  it("lands mid-episode in the compacting phase, then follows the outcome in", () => {
+    // A client that loads (or reconnects) while a compaction is in flight has
+    // only the request entry. It must render "compacting" from that alone, and
+    // switch when the completion arrives over the live feed.
+    compaction.live = true;
+    compactingEpisodeRow();
+    const first = render(<InlineSystemTimeline />);
+    expect(screen.getByRole("status")).toHaveAttribute("data-phase", "compacting");
+    first.unmount();
+
+    // The completion arrives over the live feed. Same episode id, new phase --
+    // the row never changes identity, which is what the rendered component
+    // relies on to keep its canvas alive (proved directly in
+    // compaction-episode.test.tsx, where this harness's module-level fixture
+    // does not force a fresh mount).
+    completedEpisodeRow();
+    render(<InlineSystemTimeline />);
+    const card = screen.getByRole("status");
+    expect(card).toHaveAttribute("data-phase", "completed");
+    expect(card).toHaveAttribute("data-compaction-episode", "entry-9");
   });
 });

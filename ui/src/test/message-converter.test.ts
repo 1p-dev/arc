@@ -1224,7 +1224,7 @@ describe("message-converter system entries", () => {
     ]);
   });
 
-  it("uses the durable terminal entry to retire the running compaction status", () => {
+  it("advances the episode's own row to completed instead of retiring it", () => {
     const out = convertToThreadMessages([
       { role: "user", content: "Start", messageId: "u-before", transcriptSeqs: [62] },
       {
@@ -1281,8 +1281,20 @@ describe("message-converter system entries", () => {
 
     expect(out.map((message) => message.role)).toEqual(["user", "assistant"]);
     const timeline = out[0].metadata?.custom?.timelineAfter as UiSystemTimelineEntry[] | undefined;
-    expect(timeline).toHaveLength(1);
-    expect(timeline?.[0].custom?.compaction).toEqual({
+    // Two rows: the episode, anchored on its first edge, and the native
+    // compaction divider. Before the 2026-09-16 episode work the terminal entry
+    // retired the row entirely, so the operator watched a pill vanish and never
+    // learnt what came of the compaction. The row now stays and changes phase,
+    // which is also what keeps the rendered component from remounting.
+    expect(timeline).toHaveLength(2);
+    const episodeRow = timeline?.find((entry) => entry.custom?.compactionEpisode);
+    expect(episodeRow?.custom?.compactionEpisode).toMatchObject({
+      operationId: "operation-2",
+      state: "completed",
+      phase: "completed",
+    });
+    const dividerRow = timeline?.find((entry) => entry.custom?.compaction);
+    expect(dividerRow?.custom?.compaction).toEqual({
       id: "native-compaction",
       completion: {
         operationId: "operation-2",
@@ -1295,8 +1307,8 @@ describe("message-converter system entries", () => {
         reportIndexed: true,
       },
     });
-    expect(JSON.stringify(out)).not.toContain('"state":"running"');
-    expect(JSON.stringify(out)).not.toContain('"state":"completed"');
+    // Exactly ONE row for the episode, whatever its state.
+    expect(timeline?.filter((entry) => entry.custom?.compactionEpisode)).toHaveLength(1);
   });
 
   it("refreshes a cached divider when completed diagnostics arrive", () => {
@@ -1452,7 +1464,14 @@ describe("message-converter system entries", () => {
     const timeline = out[0].metadata?.custom?.timelineAfter as
       | UiSystemTimelineEntry[]
       | undefined;
-    expect(timeline?.map((entry) => entry.custom?.compaction)).toEqual([
+    // Each episode keeps its own row alongside its divider, so filter to the
+    // dividers: the point of this case is that two overlapping operations join
+    // to the RIGHT divider, not how many rows the timeline holds.
+    expect(
+      timeline
+        ?.map((entry) => entry.custom?.compaction)
+        .filter((compaction) => compaction !== undefined),
+    ).toEqual([
       {
         id: "divider-a",
         completion: {

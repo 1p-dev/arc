@@ -15,6 +15,14 @@ import {
   isChatHistoryOversizedPlaceholder,
   type ChatHistoryOmission,
 } from "./chat-history-omission";
+import {
+  COMPACTION_STATUS_STATES as UI_COMPACTION_STATUS_STATES,
+  deriveCompactionEpisode,
+  isCompactionStatusState,
+  isOpenCompactionState,
+  type CompactionEpisode,
+  type CompactionStatusEdge,
+} from "./compaction-episode";
 
 // ---------------------------------------------------------------------------
 // Runtime types (matches the shapes returned by `chat.history`)
@@ -178,6 +186,13 @@ export type RawChatMessage = {
    * See openclaw/src/sessions/system-entry.ts.
    */
   system?: UiSystemEntryMeta;
+  /**
+   * The compaction episode this row anchors, folded from every status entry
+   * that joins to it. Present only on the row the episode fold kept -- the
+   * episode's first edge -- so the rendered component keeps one identity across
+   * `requested -> running -> completed` instead of remounting at each phase.
+   */
+  compactionEpisode?: CompactionEpisode;
   /**
    * Set when this is a mid-conversation model switch (runtime emits a system
    * message tagged `__openclaw.kind:"model_change"` for transcript model_change
@@ -509,6 +524,12 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
     meta.usageAccounting = readUsageLedger(oc?.usageLedger);
   }
   return meta;
+}
+
+/** The durable transcript id of a row, when it has one. */
+function readTranscriptEntryId(message: RawChatMessage): string | undefined {
+  const entryId = message.entryLocators?.[0]?.entryId;
+  return typeof entryId === "string" && entryId.trim() ? entryId.trim() : undefined;
 }
 
 function readTranscriptEntryLocator(
@@ -1567,6 +1588,7 @@ function addTranscriptMetadata(
 ): void {
   if (message.transcriptSeqs?.length) custom.transcriptSeqs = message.transcriptSeqs;
   if (message.entryLocators?.length) custom.entryLocators = message.entryLocators;
+  if (message.compactionEpisode) custom.compactionEpisode = message.compactionEpisode;
 }
 
 function convertMessage(
@@ -1946,13 +1968,7 @@ function foldSystemTimelineEntries(messages: RawChatMessage[]): FoldedTimelineRo
   return rows;
 }
 
-const COMPACTION_STATUS_STATES = new Set([
-  "running",
-  "completed",
-  "cancelled",
-  "failed",
-  "skipped",
-]);
+const COMPACTION_STATUS_STATES = new Set<string>(UI_COMPACTION_STATUS_STATES);
 
 function readCompactionStatus(message: RawChatMessage): string | undefined {
   if (
@@ -2093,48 +2109,99 @@ function attachCompactionCompletions(messages: RawChatMessage[]): RawChatMessage
  * remain durable, while their transcript sequences are folded onto a visible
  * neighbour so history pagination keeps its exact floor.
  */
+/**
+ * Fold every compaction status entry into ONE row per episode.
+ *
+ * The row kept is the episode's FIRST edge -- the request, where there is one --
+ * and it carries the derived phase. That is what lets the rendered component
+ * survive `requested -> running -> completed` without remounting: the surviving
+ * row's identity never moves, only its phase does. Keeping the LATEST edge
+ * instead, as this did before the 2026-09-16 episode work, changed the rendered
+ * entry id at every transition and tore the component down mid-animation.
+ *
+ * Dropped edges hand their transcript sequences to the surviving row (or to the
+ * next visible row when the episode is entirely retired), so the load-older
+ * pagination floor stays exact.
+ *
+ * An unclosed episode with a later durable row after it is stale -- the process
+ * that was compacting died -- and is retired rather than rendered. Optimistic
+ * queued rows carry no sequence, so they cannot hide a genuinely live one.
+ */
 function foldCompactionStatusLifecycle(messages: RawChatMessage[]): RawChatMessage[] {
   const annotatedMessages = attachCompactionCompletions(messages);
-  let latestStatusIndex = -1;
-  let latestStatus: string | undefined;
+
+  type EpisodeGroup = { key: string; indices: number[]; edges: CompactionStatusEdge[] };
+  const groups = new Map<string, EpisodeGroup>();
+  const groupOfIndex = new Map<number, EpisodeGroup>();
   for (let index = 0; index < annotatedMessages.length; index++) {
-    const status = readCompactionStatus(annotatedMessages[index]);
-    if (status) {
-      latestStatusIndex = index;
-      latestStatus = status;
+    const message = annotatedMessages[index];
+    const state = readCompactionStatus(message);
+    if (!state || !isCompactionStatusState(state)) continue;
+    const operationId = readCompactionOperationId(message);
+    const entryId = readTranscriptEntryId(message) ?? `idx-${index}`;
+    const key = operationId ?? `entry:${entryId}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, indices: [], edges: [] };
+      groups.set(key, group);
     }
+    group.indices.push(index);
+    group.edges.push({
+      id: entryId,
+      state,
+      ...(operationId ? { operationId } : {}),
+      requestSource: message.system?.data?.requestSource,
+      requestedBy: message.system?.data?.requestedBy,
+      requestedAt: message.system?.data?.requestedAt,
+      reason: message.system?.data?.reason,
+    });
+    groupOfIndex.set(index, group);
   }
-  if (latestStatusIndex < 0) {
+  if (groups.size === 0) {
     return annotatedMessages;
   }
 
-  // A later durable row proves that an unclosed running marker is stale (for
-  // example after a process restart). Optimistic queued rows have no sequence
-  // and do not hide a genuinely active compaction.
-  const hasLaterDurableRow = annotatedMessages
-    .slice(latestStatusIndex + 1)
-    .some((message) => (message.transcriptSeqs?.length ?? 0) > 0);
-  const keepLatestRunning = latestStatus === "running" && !hasLaterDurableRow;
+  // The row each episode keeps, and the episode state it renders.
+  const keptIndex = new Map<number, CompactionEpisode>();
+  for (const group of groups.values()) {
+    const episode = deriveCompactionEpisode(group.edges);
+    if (!episode) continue;
+    const anchor = group.indices[0];
+    const lastIndex = group.indices[group.indices.length - 1];
+    if (isOpenCompactionState(episode.state)) {
+      // Unclosed. Render it only while nothing proves it stale.
+      const staleAfter = annotatedMessages
+        .slice(lastIndex + 1)
+        .some((message) => (message.transcriptSeqs?.length ?? 0) > 0);
+      if (staleAfter) continue;
+    }
+    keptIndex.set(anchor, episode);
+  }
+
   const result: RawChatMessage[] = [];
   let coveredSeqs: number[] = [];
 
   for (let index = 0; index < annotatedMessages.length; index++) {
     const message = annotatedMessages[index];
-    const status = readCompactionStatus(message);
-    const keep = index === latestStatusIndex && status === "running" && keepLatestRunning;
-    if (status && !keep) {
+    const episode = keptIndex.get(index);
+    const isStatusRow = groupOfIndex.has(index);
+    if (isStatusRow && !episode) {
       coveredSeqs.push(...(message.coveredSeqs ?? []), ...(message.transcriptSeqs ?? []));
       continue;
     }
 
+    const carried = episode
+      ? { ...message, compactionEpisode: episode }
+      : message;
+
     if (coveredSeqs.length > 0) {
       result.push({
-        ...message,
-        coveredSeqs: [...coveredSeqs, ...(message.coveredSeqs ?? [])],
+        ...carried,
+        coveredSeqs: [...coveredSeqs, ...(carried.coveredSeqs ?? [])],
       });
       coveredSeqs = [];
     } else {
-      result.push(message);
+      result.push(carried);
     }
   }
 
