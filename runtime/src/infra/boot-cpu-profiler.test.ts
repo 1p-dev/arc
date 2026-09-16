@@ -493,10 +493,12 @@ describe("the lag monitor's boot lines", () => {
 // ---------------------------------------------------------------------------
 
 describe("deciding whether this boot pays for a profile", () => {
-  // The three inputs the decision has, and the one that says yes. The instance
-  // must pay for at most one diagnostic boot per bad boot: a fleet that never
-  // blocks never profiles, and a tenant that blocked and was ALREADY named does
-  // not profile again for the same answer.
+  // The inputs the decision has, and the one that says yes. The instance pays
+  // for one diagnostic boot per bad boot: a fleet that never blocks never
+  // profiles, and a boot that follows a bad one profiles whether or not that
+  // bad boot named its own blocks -- it is a different boot, and on the tenant
+  // it was the boot after a profiled one that carried the release's worst
+  // block with nothing named (0.3.244, abnormality 7).
   function record(over: Partial<BootCpuRecord>): BootCpuRecord {
     return { bootAt: "2026-09-07T09:49:39.000Z", maxBootBlockMs: 0, attributed: false, ...over };
   }
@@ -525,10 +527,21 @@ describe("deciding whether this boot pays for a profile", () => {
     expect(shouldArmBootCpuProfiler(record({ maxBootBlockMs: BOOT_BLOCK_ARM_THRESHOLD_MS }))).toBe(true);
   });
 
-  it("does not arm when that block was already named", () => {
-    // The control for the case above, and the whole point of the `attributed`
-    // field: the same bad block, already answered, buys nothing.
-    expect(shouldArmBootCpuProfiler(record({ maxBootBlockMs: 9073, attributed: true }))).toBe(false);
+  it("arms again when that block was already named: the next boot is a different boot", () => {
+    // The record's `attributed` is what that boot did; it is not a reason for
+    // this boot to go unread. The old rule read it as one, and the 0.3.244
+    // boot of ai.host.example.com, following a profiled boot, left its 8580 ms block
+    // unnamed (planning/event-loop-regression-210.md saw the same latch at
+    // 0.3.208 to 0.3.210).
+    expect(shouldArmBootCpuProfiler(record({ maxBootBlockMs: 9073, attributed: true }))).toBe(true);
+  });
+
+  it("does not arm after a named boot either when its worst block was under the threshold", () => {
+    // The control: the flag is not what arms a boot, and neither is a boot
+    // that merely ran a profile.
+    expect(
+      shouldArmBootCpuProfiler(record({ maxBootBlockMs: BOOT_BLOCK_ARM_THRESHOLD_MS - 1, attributed: true })),
+    ).toBe(false);
   });
 
   it("reads an unreadable record as no record, so a torn file cannot arm a boot", () => {
@@ -541,10 +554,24 @@ describe("deciding whether this boot pays for a profile", () => {
     expect(isBootCpuProfilerRunning()).toBe(false);
   });
 
-  it("does not arm after a boot whose blocks were named, and says so on the line", () => {
+  it("arms after a boot whose blocks were named, and says so on the log", () => {
     fs.writeFileSync(
       recordPath(),
-      JSON.stringify({ bootAt: "2026-09-07T09:49:39.000Z", maxBootBlockMs: 3901, attributed: true }),
+      JSON.stringify({ bootAt: "2026-09-16T15:48:43.801Z", maxBootBlockMs: 6834, attributed: true }),
+    );
+    startBootCpuProfiler(log);
+
+    expect(isBootCpuProfilerRunning()).toBe(true);
+    expect(infos).toEqual([
+      "[event-loop] boot cpu profiler armed: the last boot blocked for 6834ms and named its own frames; this boot names its own",
+    ]);
+    expect(observeBootLoopLag(2456, true)).toContain("boot cpu block #1, named when the boot window closes");
+  });
+
+  it("does not arm after a quiet boot, and says so on the line", () => {
+    fs.writeFileSync(
+      recordPath(),
+      JSON.stringify({ bootAt: "2026-09-07T09:49:39.000Z", maxBootBlockMs: 1501, attributed: true }),
     );
     startBootCpuProfiler(log);
 
@@ -555,7 +582,7 @@ describe("deciding whether this boot pays for a profile", () => {
 
     expect(isBootCpuProfilerRunning()).toBe(false);
     expect(clause).toContain("boot cpu block #1");
-    expect(clause).toContain("boot cpu profiler not armed (last boot max block 3901ms)");
+    expect(clause).toContain("boot cpu profiler not armed (last boot max block 1501ms)");
   });
 });
 

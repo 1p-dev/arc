@@ -86,4 +86,37 @@ describe("searchTools", () => {
     const names = searchTools("job_list", 2).map((t) => t.name);
     expect(names[0]).toBe("job_list");
   });
+
+  it("settles a bare family word by the family's own order, so 'job haiku' finds job_create first", () => {
+    // 0.3.244 shakedown, abnormality 3: a keywords-only context_search ("job
+    // haiku", no question to read) ties every job tool on "job", and the name
+    // tie-break answered debug_job_trace then job_cancel in the two rows the
+    // [tools] group shows. The toolset table lists job_create first in
+    // job-admin, and job_cancel second; that order settles the tie.
+    const names = searchTools("job haiku", 2).map((t) => t.name);
+    expect(names).toEqual(["job_create", "job_cancel"]);
+  });
+
+  it("keeps the question path's answer for the same ask, so both paths agree", () => {
+    const fromQuestion = searchTools("start a job to write haikus job haiku", 1).map((t) => t.name);
+    const fromKeywords = searchTools("job haiku", 1).map((t) => t.name);
+    expect(fromKeywords).toEqual(fromQuestion);
+  });
+
+  it("leaves a tie on description mentions alone to the name, as before", () => {
+    // Not a family: neither tool was named by the request, so the toolset
+    // table has no say and the platform-tests catalogue pin holds.
+    recordPluginTool({ name: "zz_tie_b", label: "Tie B", description: "Poems about the sea." });
+    recordPluginTool({ name: "zz_tie_a", label: "Tie A", description: "Poems about the sea." });
+    expect(searchTools("poems", 2).map((t) => t.name)).toEqual(["zz_tie_a", "zz_tie_b"]);
+  });
+
+  it("puts a tool no toolset lists after the family's members, and only then by name", () => {
+    // The control: a tied tool outside every toolset has no place to claim, so
+    // it follows the members even though its name sorts first among them.
+    recordPluginTool({ name: "job_aaa_probe", label: "Probe Job", description: "A probe." });
+    const names = searchTools("job haiku", 10).map((t) => t.name);
+    expect(names.indexOf("job_aaa_probe")).toBeGreaterThan(names.indexOf("debug_job_trace"));
+    expect(names.indexOf("job_aaa_probe")).toBeGreaterThan(names.indexOf("job_list"));
+  });
 });

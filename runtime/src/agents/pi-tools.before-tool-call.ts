@@ -6,6 +6,7 @@ import { createLazyRuntimeSurface } from "../shared/lazy-runtime.js";
 import { isPlainObject } from "../utils.js";
 import { normalizeToolName } from "./tool-policy.js";
 import type { AnyAgentTool } from "./tools/common.js";
+import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
 export type HookContext = {
   agentId?: string;
@@ -19,6 +20,21 @@ export type HookContext = {
 };
 
 type HookOutcome = { blocked: true; reason: string } | { blocked: false; params: unknown };
+
+/**
+ * A block is the platform answering, not the tool failing: the loop detector
+ * stopping a runaway call, a plugin hook denying one. It is thrown as a
+ * refusal so the tool boundary stamps the mark on the result it builds, logs
+ * the line at warn, and the save_memory nudge stays quiet. Thrown as a plain
+ * Error it read as a fault: every call the circuit breaker blocked in the
+ * 0.3.244 shakedown of ai.host.example.com carried "distil the failure ... call
+ * save_memory({ skill, lesson })" and re-armed the MANDATORY save warning in
+ * the next prompt (abnormality 4) -- an instruction to write a durable note
+ * about the platform doing its job. The reason reaches the model unchanged.
+ */
+export function blockedToolCallError(outcome: { reason: string }): PlatformRefusalError {
+  return new PlatformRefusalError(outcome.reason);
+}
 
 const log = createSubsystemLogger("agents/tools");
 const BEFORE_TOOL_CALL_WRAPPED = Symbol("beforeToolCallWrapped");
@@ -213,7 +229,7 @@ export function wrapToolWithBeforeToolCallHook(tool: AnyAgentTool, ctx?: HookCon
         ctx,
       });
       if (outcome.blocked) {
-        throw new Error(outcome.reason);
+        throw blockedToolCallError(outcome);
       }
       if (toolCallId) {
         const adjustedParamsKey = buildAdjustedParamsKey({ runId: ctx?.runId, toolCallId });
