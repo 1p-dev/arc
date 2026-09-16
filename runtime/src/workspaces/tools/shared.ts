@@ -6,6 +6,7 @@
 
 import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
+import { resolveSessionProjectWorkspace } from "../../agents/session-project-workspace.js";
 import { isSamePath, isWithin } from "../../canon/paths.js";
 import { getFlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
 import { getJob, getJobIdForSession } from "../../jobs/store/jobs.js";
@@ -35,6 +36,45 @@ export function revalidateWorkspaceCommit(): void {}
  */
 export function rewriteScope(context: WorkspaceCallerContext): string {
   return context.sessionKey ?? context.agentId ?? "unscoped";
+}
+
+/**
+ * WHICH WORKSPACE A TOOL ACTS ON. One rule, one home, every workspace tool.
+ *
+ * The three file tools used to disagree. `workspace_write_file` inferred the
+ * workspace from the session's project (#615), `workspace_edit_file` inferred
+ * it too but refused with a different sentence, and `workspace_list_files` and
+ * `workspace_delete_file` never inferred at all: they handed an empty id
+ * straight to the access layer, which answered with whatever a blank id
+ * produces. So an agent in a project session could write a file and then not
+ * be able to list the directory it had just written into.
+ *
+ * The rule: a named workspaceId always wins; otherwise the session's project
+ * workspace, when the session has one; otherwise a refusal, in the same words
+ * whichever tool asked.
+ */
+export const WORKSPACE_ID_REQUIRED_CODE = "missing_workspace_id";
+
+export const WORKSPACE_ID_REQUIRED_MESSAGE =
+  "workspaceId is required: this session has no project workspace to infer one from. Use workspace_list to find the workspace UUID.";
+
+export type ResolvedToolWorkspaceId =
+  | { ok: true; workspaceId: string }
+  | { ok: false; code: typeof WORKSPACE_ID_REQUIRED_CODE; message: string };
+
+export function resolveToolWorkspaceId(
+  rawWorkspaceId: unknown,
+  context: WorkspaceCallerContext,
+): ResolvedToolWorkspaceId {
+  const named = typeof rawWorkspaceId === "string" ? rawWorkspaceId.trim() : "";
+  if (named) {
+    return { ok: true, workspaceId: named };
+  }
+  const inferred = resolveSessionProjectWorkspace(context.sessionKey ?? "")?.workspaceId;
+  if (inferred) {
+    return { ok: true, workspaceId: inferred };
+  }
+  return { ok: false, code: WORKSPACE_ID_REQUIRED_CODE, message: WORKSPACE_ID_REQUIRED_MESSAGE };
 }
 
 export async function resolveAccessibleRef(

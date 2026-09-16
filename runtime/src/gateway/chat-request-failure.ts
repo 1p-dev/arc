@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
+import { isSamePath } from "../canon/paths.js";
 import { getChat } from "../chat-catalog/store.js";
 import {
   CURRENT_EASY_SESSION_VERSION,
@@ -220,7 +220,11 @@ async function materializeAdmittedChatFailureGeneration(params: {
           sessionFile: next.sessionFile,
           easySessionVersion: next.easySessionVersion,
         });
-        if (path.resolve(nextIdentity.transcriptPath) !== path.resolve(params.identity.transcriptPath)) {
+        // Both sides are the transcript this failure belongs to: one resolved
+        // when the request was admitted, one derived from the entry as it
+        // stands now. A symlinked or differently spelled route to the same file
+        // is the same transcript, and only a different FILE is a conflict.
+        if (!isSamePath(nextIdentity.transcriptPath, params.identity.transcriptPath)) {
           transcriptConflict = true;
           return undefined;
         }

@@ -32,6 +32,7 @@ import {
 } from "../../sessions/chat-attachment-manifest.js";
 import { hasDynamicSurface } from "../../sessions/surface-presence.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
+import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import {
   formatInlineUserTurnRejection,
@@ -196,6 +197,25 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         }
         respondInlineUserTurnRejection(respond, inlineUserTurnRejection);
         return;
+      }
+      // The key was stamped on the entry and never read back, so the same key
+      // twice appended twice (#132). It is checked where it is written, and
+      // through the one module that answers this question -- a bounded tail
+      // read, not a transcript scan and nothing held in memory. A repeat
+      // answers the first append's entry id and writes nothing: no second row,
+      // no second session-index bump. The startTurn path is not this path; its
+      // duplicates are already caught by the durable queue's receipt.
+      if (!startTurn && idempotencyKey) {
+        const alreadyAppended = await findIdempotentEntryInTranscriptTail(filePath, idempotencyKey);
+        if (alreadyAppended) {
+          respond(true, {
+            ok: true,
+            ...(alreadyAppended.entryId ? { messageId: alreadyAppended.entryId } : {}),
+            sessionId,
+            createdSession: created,
+          });
+          return;
+        }
       }
       let finalMessage = message;
       let effectiveDisplayText = displayText;

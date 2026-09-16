@@ -978,12 +978,12 @@ export const ForgePackOpenInput = {
 
 export const WorkspaceListFilesInput = {
   type: "object",
-  required: ["workspaceId"],
+  required: [],
   properties: {
     workspaceId: {
       type: "string",
       description:
-        "Workspace UUID (e.g. '52e56d9a-...'). Must be a UUID, not a name or slug. Use workspace_list to find IDs.",
+        "Workspace UUID (e.g. '52e56d9a-...'). Must be a UUID, not a name or slug. Use workspace_list to find IDs. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to list somewhere else on purpose.",
     },
     basePath: {
       type: "string",
@@ -1299,11 +1299,12 @@ export const WorkspaceMoveFileInput = {
 
 export const WorkspaceDeleteFileInput = {
   type: "object",
-  required: ["workspaceId", "path"],
+  required: ["path"],
   properties: {
     workspaceId: {
       type: "string",
-      description: "Workspace UUID containing the file or directory.",
+      description:
+        "Workspace UUID containing the file or directory. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to delete somewhere else on purpose.",
     },
     basePath: {
       type: "string",

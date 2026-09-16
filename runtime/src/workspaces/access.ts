@@ -2,7 +2,7 @@ import path from "node:path";
 import { ENGRAM_AGENT_ID, isRequiredSystemAgentId, isSystemAgentTag } from "../agents/policy/system-agents.js";
 import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
 import { getAgentTags } from "../agents/tags/store.js";
-import { isWithin, relativeWithin } from "../canon/paths.js";
+import { isSamePath, isWithin, relativeWithin } from "../canon/paths.js";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
 import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
@@ -376,7 +376,11 @@ function jobBasePathConnection(input: {
       }
       const sameWorkspace = ref.workspaceId
         ? ref.workspaceId === input.workspace.id
-        : typeof ref.uri === "string" && path.resolve(ref.uri) === workspaceRoot;
+        : // A ref that names no workspace id is matched by its uri, which the
+          // job row persisted when it was created and the Workspace record
+          // derives now. Two routes to one directory, so the question is where
+          // each lands and not how it is spelled.
+          typeof ref.uri === "string" && isSamePath(ref.uri, workspaceRoot);
       if (!sameWorkspace) {
         continue;
       }
