@@ -1,10 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  DETACHED_EXEC_CORRECTION,
   installUnattendedPromiseGuard,
   resetUnattendedPromiseGuardForTests,
   UNBACKED_BACKGROUND_CORRECTION,
 } from "../../runtime/src/gateway/easy-registrations/unattended-promise-guard.js";
+import {
+  parseTestHarnessScenario,
+  TestHarnessState,
+  type TestHarnessStep,
+} from "../../runtime/src/agents/test-harness/scenario.js";
 
 type Handler = (event: any, ctx: any) => any;
 
@@ -157,5 +163,144 @@ describe("unattended promise guard", () => {
       content: "I'll keep working on the new request in the background.",
     });
     expect(result.message.content).toBe(UNBACKED_BACKGROUND_CORRECTION);
+  });
+});
+
+// Issue #742: three turns on v0.3.238 promised work that would carry on after
+// the turn ended, with a detached `exec` batch behind them and nothing
+// scheduled. The turn is scripted with the scriptable provider's own scenario
+// engine, so the steps the guard sees are the steps a model would have been
+// made to emit: one backgrounded `exec` call, then the closing text.
+describe("detached background exec (issue #742)", () => {
+  const EXEC_BACKGROUNDED = {
+    content: [
+      {
+        type: "text",
+        text: "Command is running in the background (exec session exec-742, pid 4242).",
+      },
+    ],
+    details: { status: "running", sessionId: "exec-742", pid: 4242, startedAt: "2026-09-14T08:11:00.000Z" },
+  };
+
+  function scriptedSteps(steps: TestHarnessStep[]): TestHarnessStep[] {
+    const state = new TestHarnessState();
+    state.setScenario(SESSION, parseTestHarnessScenario({ steps }));
+    const claimed: TestHarnessStep[] = [];
+    for (;;) {
+      const next = state.claimStep([SESSION]);
+      if (!next) {
+        return claimed;
+      }
+      claimed.push(next.step);
+    }
+  }
+
+  function runTurn(hooks: ReturnType<typeof installHooks>, steps: TestHarnessStep[]): any {
+    let written: any;
+    for (const step of scriptedSteps(steps)) {
+      if (step.type === "tool_call") {
+        hooks.afterToolCall({
+          toolName: step.name,
+          params: step.arguments,
+          result: step.name === "exec" ? EXEC_BACKGROUNDED : { details: { status: "accepted" } },
+        });
+        continue;
+      }
+      if (step.type === "text") {
+        written = hooks.write({ role: "assistant", content: step.text });
+      }
+    }
+    return written;
+  }
+
+  const startBatch: TestHarnessStep = {
+    type: "tool_call",
+    name: "exec",
+    arguments: { command: "./capture-batch.sh --cap 200", background: true },
+  };
+
+  it("corrects a promise to pace the remaining work over the coming days", () => {
+    const hooks = installHooks();
+    const result = runTurn(hooks, [
+      startBatch,
+      {
+        type: "text",
+        text: "Stage one is away and the batch is capped. I'll pace the rest over today and tomorrow.",
+      },
+    ]);
+
+    expect(result.message.content).toContain("Stage one is away and the batch is capped.");
+    expect(result.message.content).toContain(DETACHED_EXEC_CORRECTION);
+    expect(result.message.content).not.toContain("pace the rest");
+    expect(hooks.warn).toHaveBeenCalledOnce();
+  });
+
+  it("corrects a claim that the work will chain itself once the batch lands", () => {
+    const hooks = installHooks();
+    const result = runTurn(hooks, [
+      startBatch,
+      { type: "text", text: "I'll set it to chain automatically." },
+    ]);
+
+    expect(result.message.content).toBe(DETACHED_EXEC_CORRECTION);
+  });
+
+  it("leaves a claim about the running batch's own lifetime alone", () => {
+    const hooks = installHooks();
+    const result = runTurn(hooks, [
+      startBatch,
+      { type: "text", text: "The batch is running now and will finish in a few minutes." },
+    ]);
+
+    expect(result).toBeUndefined();
+  });
+
+  it("names the missing job when nothing at all was backgrounded", () => {
+    const hooks = installHooks();
+    const result = runTurn(hooks, [
+      { type: "text", text: "I'll continue this in the background over the next hours." },
+    ]);
+
+    expect(result.message.content).toBe(UNBACKED_BACKGROUND_CORRECTION);
+  });
+
+  it("accepts the same promise when the turn also created a durable job", () => {
+    const hooks = installHooks();
+    const result = runTurn(hooks, [
+      { type: "tool_call", name: "job_create", arguments: { autoRun: true } },
+      startBatch,
+      { type: "text", text: "I'll pace the rest over today and tomorrow." },
+    ]);
+
+    expect(result).toBeUndefined();
+  });
+
+  it("leaves the sentence the exec tool itself asks for alone", () => {
+    // `bash-tools.exec.ts` instructs the agent, when a completion callback is
+    // registered, to say the command is still running and the chat will carry
+    // on by itself. That is the turn's own process, and true.
+    const hooks = installHooks();
+    const result = runTurn(hooks, [
+      startBatch,
+      {
+        type: "text",
+        text: "The capture command is still running and the chat will carry on by itself when it completes.",
+      },
+    ]);
+
+    expect(result).toBeUndefined();
+  });
+
+  it("does not invent a claim where the turn made none", () => {
+    // The third occurrence in #742: a milestone reported with stages left and
+    // no promise at all. There is no false statement to correct, so it stays
+    // out of scope here and belongs to the silent-stop work in #595.
+    const hooks = installHooks();
+    const result = runTurn(hooks, [
+      startBatch,
+      { type: "text", text: "Capture stage complete: 412 pages. Three stages remain." },
+    ]);
+
+    expect(result).toBeUndefined();
   });
 });
