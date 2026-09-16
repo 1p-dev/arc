@@ -195,6 +195,9 @@ describe("guard B: the producers are found by reading the tree", () => {
   const RESOLVED_INDIRECT: Record<string, string> = {
     // `structuralPathRefusal`, the Workspace structural guard.
     "structural.code": "workspaces/tools/shared.ts",
+    // `resolveToolWorkspaceId`, the one rule for which workspace a file tool
+    // acts on (0.3.245): `missing_workspace_id`, registered above.
+    "chosen.code": "workspaces/tools/shared.ts",
     // `WorkspaceMountCapacityError`, the mount-capacity guard.
     "error.code": "workspaces/manager.ts",
     // Local descriptors: the code is a literal in the same module, already in
