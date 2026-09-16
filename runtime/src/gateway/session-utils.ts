@@ -1150,6 +1150,76 @@ function loadSessionGroupEntry(params: {
 }
 
 /**
+ * The store entries for a BOUNDED set of chat keys, across the agents that own
+ * them.
+ *
+ * One batched point query per agent store (`SessionStore.getMany`, an indexed
+ * read of exactly the keys asked for), so this reads no more rows than it is
+ * handed and never materialises an agent's map. Callers pass the keys they are
+ * about to answer with: a team's lead chain plus one page of helpers, or one
+ * page of catalogue rows.
+ */
+export function loadSessionEntriesForKeys(keys: readonly string[], cfg: EasyConfig): Record<string, SessionEntry> {
+  const byAgent = new Map<string, string[]>();
+  for (const key of keys) {
+    const agentId = parseAgentSessionKey(key)?.agentId;
+    if (!agentId) {
+      continue;
+    }
+    const list = byAgent.get(agentId);
+    if (list) {
+      list.push(key);
+    } else {
+      byAgent.set(agentId, [key]);
+    }
+  }
+  const store: Record<string, SessionEntry> = {};
+  for (const [agentId, agentKeys] of byAgent) {
+    try {
+      const storePath = resolveStorePath(cfg.session?.store, { agentId });
+      for (const [key, entry] of SessionStore.getMany(storePath, agentKeys)) {
+        store[key] = entry;
+      }
+    } catch {
+      // A store we cannot read yields members without entry detail rather than
+      // no answer at all.
+    }
+  }
+  return store;
+}
+
+/**
+ * What each of these chats is FOR, in one sentence, from the agent that spawned
+ * it.
+ *
+ * The one source is the session entry's `description`, written through
+ * `sessions.patch` by the three spawn paths and resolved by
+ * `sessions/spawn-chat-identity.ts`. It is deliberately not a catalogue column,
+ * so every surface that shows a description reads the entry: the team rows
+ * through `buildSessionGroupMember` below, and `session_index.list` through
+ * this function. Two readers, one fact, so a job chat can no longer carry a
+ * description on `session_team.tree` and nothing on its catalogue row (0.3.244
+ * shakedown, abnormality 11).
+ *
+ * A key with no description is absent from the map rather than present and
+ * empty, so a caller can attach the field only where there is one.
+ */
+export function readChatDescriptions(keys: readonly string[], cfg?: EasyConfig): Map<string, string> {
+  const out = new Map<string, string>();
+  if (keys.length === 0) {
+    return out;
+  }
+  const entries = loadSessionEntriesForKeys(keys, cfg ?? loadConfig());
+  for (const key of keys) {
+    const description = entries[key]?.description?.trim();
+    if (description) {
+      out.set(key, description);
+    }
+  }
+  return out;
+}
+
+/**
  * Build one member row.
  *
  * Exported so `session_team.get` produces rows through the SAME builder as
