@@ -5,7 +5,6 @@
  */
 
 import * as path from "path";
-import { resolveSessionProjectWorkspace } from "../../agents/session-project-workspace.js";
 import {
   jsonToolResult as ok,
   jsonToolResultWithBlocks as okWithBlocks,
@@ -59,6 +58,7 @@ import {
   lockKeyFor,
   resolveAccessibleRef,
   revalidateWorkspaceCommit,
+  resolveToolWorkspaceId,
   rewriteScope,
   structuralPathRefusal,
   withWorkspaceFileLocks,
@@ -80,9 +80,13 @@ export function createWorkspaceListFilesTool(context: WorkspaceCallerContext = {
         workspaceId,
         basePath,
         path: relPath,
-      } = params as { workspaceId: string; basePath?: string; path?: string };
+      } = params as { workspaceId?: string; basePath?: string; path?: string };
+      const chosen = resolveToolWorkspaceId(workspaceId, context);
+      if (!chosen.ok) {
+        return err(chosen.code, chosen.message);
+      }
       try {
-        const resolved = await resolveAccessibleRef(workspaceId, basePath, context, "use", relPath ?? ".");
+        const resolved = await resolveAccessibleRef(chosen.workspaceId, basePath, context, "use", relPath ?? ".");
         const result = await listWorkspaceDirectory(resolved.ref, relPath, false);
         return ok(result.entries);
       } catch (error) {
@@ -156,9 +160,13 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
         workspaceId,
         basePath,
         path: relPath,
-      } = params as { workspaceId: string; basePath?: string; path: string };
+      } = params as { workspaceId?: string; basePath?: string; path: string };
+      const chosen = resolveToolWorkspaceId(workspaceId, context);
+      if (!chosen.ok) {
+        return err(chosen.code, chosen.message);
+      }
       try {
-        const resolved = await resolveAccessibleRef(workspaceId, basePath, context, "use", relPath);
+        const resolved = await resolveAccessibleRef(chosen.workspaceId, basePath, context, "use", relPath);
         const ref = resolved.ref;
         const result = await readWorkspaceFileBounded(ref, relPath);
 
@@ -329,16 +337,13 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           effectiveBasePath = "tmp";
         } else {
           // A session that belongs to a project writes into that project's
-          // workspace unless it names another one. Same resolver exec defaults
-          // through, so both tools land a file in the same place (#615).
-          const sessionWorkspaceId = rawWsId
-            ? undefined
-            : resolveSessionProjectWorkspace(context.sessionKey ?? "")?.workspaceId;
-          const chosenWsId = rawWsId || sessionWorkspaceId;
-          if (!chosenWsId) {
-            return err("missing_workspace_id", "workspaceId is required when temp is not set.");
+          // workspace unless it names another one (#615). The rule is the one
+          // every workspace tool now uses.
+          const chosen = resolveToolWorkspaceId(rawWsId, context);
+          if (!chosen.ok) {
+            return err(chosen.code, chosen.message);
           }
-          effectiveWsId = chosenWsId;
+          effectiveWsId = chosen.workspaceId;
           effectiveBasePath = rawBasePath;
         }
 
@@ -490,13 +495,14 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
         replace_all?: boolean;
       };
 
-      // Same default as workspace_write_file: the file an agent just wrote
-      // into its project workspace must be editable without it having to go
-      // and find an id, or it will reach for the one it knows -- its own (#615).
-      const chosenWsId = rawWsId || resolveSessionProjectWorkspace(context.sessionKey ?? "")?.workspaceId;
-      if (!chosenWsId) {
-        return err("missing_workspace_id", "workspaceId is required.");
+      // Same rule as workspace_write_file: the file an agent just wrote into
+      // its project workspace must be editable without it having to go and
+      // find an id, or it will reach for the one it knows -- its own (#615).
+      const chosen = resolveToolWorkspaceId(rawWsId, context);
+      if (!chosen.ok) {
+        return err(chosen.code, chosen.message);
       }
+      const chosenWsId = chosen.workspaceId;
       if (!relPath) {
         return err("missing_path", "path is required.");
       }
@@ -661,14 +667,24 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
         path: relPath,
         destinationPath,
       } = params as {
-        workspaceId: string;
+        workspaceId?: string;
         basePath?: string;
         path: string;
         destinationPath: string;
       };
+      const chosen = resolveToolWorkspaceId(workspaceId, context);
+      if (!chosen.ok) {
+        return err(chosen.code, chosen.message);
+      }
       try {
-        const source = await resolveAccessibleRef(workspaceId, basePath, context, "manage", relPath);
-        const destination = await resolveAccessibleRef(workspaceId, basePath, context, "manage", destinationPath);
+        const source = await resolveAccessibleRef(chosen.workspaceId, basePath, context, "manage", relPath);
+        const destination = await resolveAccessibleRef(
+          chosen.workspaceId,
+          basePath,
+          context,
+          "manage",
+          destinationPath,
+        );
         if (source.workspaceId !== destination.workspaceId || source.ref.uri !== destination.ref.uri) {
           throw new Error("workspace_move_must_stay_in_guarded_subtree");
         }
@@ -736,14 +752,18 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
         recursive,
         confirm,
       } = params as {
-        workspaceId: string;
+        workspaceId?: string;
         basePath?: string;
         path: string;
         recursive?: boolean;
         confirm?: string;
       };
+      const chosen = resolveToolWorkspaceId(workspaceId, context);
+      if (!chosen.ok) {
+        return err(chosen.code, chosen.message);
+      }
       try {
-        const resolved = await resolveAccessibleRef(workspaceId, basePath, context, "manage", relPath);
+        const resolved = await resolveAccessibleRef(chosen.workspaceId, basePath, context, "manage", relPath);
         const planLockMessage = await flowdownCompilePlanLockMessage(context, [
           { ref: resolved.ref, relPath, subtree: recursive === true },
         ]);
@@ -911,13 +931,17 @@ export function createWorkspaceSearchTool(context: WorkspaceCallerContext = {}) 
         query,
         path: relPath,
       } = params as {
-        workspaceId: string;
+        workspaceId?: string;
         basePath?: string;
         query: string;
         path?: string;
       };
+      const chosen = resolveToolWorkspaceId(workspaceId, context);
+      if (!chosen.ok) {
+        return err(chosen.code, chosen.message);
+      }
       try {
-        const resolved = await resolveAccessibleRef(workspaceId, basePath, context, "use", relPath ?? ".");
+        const resolved = await resolveAccessibleRef(chosen.workspaceId, basePath, context, "use", relPath ?? ".");
         const result = await searchWorkspace(resolved.ref, query, relPath, 50);
         return ok(result.hits);
       } catch (error) {
