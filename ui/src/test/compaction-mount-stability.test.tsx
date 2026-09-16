@@ -72,6 +72,10 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
 import type { ReactElement } from "react";
 import { InlineSystemTimeline, SystemMessage } from "@/components/assistant-ui/thread/SystemMessage";
 import { convertToThreadMessages, type RawChatMessage } from "@/lib/message-converter";
+import {
+  findThreadEntryElement,
+  findThreadNavigationTargetByEntryId,
+} from "@/components/assistant-ui/thread/thread-navigation";
 import { installCanvasDouble } from "./compaction-bar-doubles";
 
 const REDUCTION = { sourcePrefixTokens: 394_423, replacementTokens: 6_573, savingsTokens: 387_850 };
@@ -299,6 +303,43 @@ describe("the compaction episode mounts once", () => {
     rerender(<MiniThread rows={[...refetched(whole), refetched([marker, completed])].flat()} />);
     stillTheSame("reconnect with duplicates");
     expect(node).toHaveAttribute("data-phase", "completed");
+  });
+
+  it("lands \"Go to compaction\" on the node that has been mounted all along", () => {
+    // The boundary marker is folded onto the episode, so the episode's card is
+    // the only thing that owns that entry id. Navigation must resolve to it,
+    // and it must be the same element the request mounted.
+    const base = [userRow({ entryId: "u-nav-1", seq: 800, text: "/compact" })];
+    const requested = statusRow({
+      entryId: "s-nav-req",
+      seq: 801,
+      state: "requested",
+      operationId: "op-nav",
+      requestSource: "user",
+    });
+    const running = statusRow({ entryId: "s-nav-run", seq: 802, state: "running", operationId: "op-nav" });
+    const marker = markerRow({ entryId: "cmp-nav", seq: 803 });
+    const completed = statusRow({
+      entryId: "s-nav-done",
+      seq: 804,
+      state: "completed",
+      operationId: "op-nav",
+      reductiveness: REDUCTION,
+    });
+
+    compactionFlags.live = true;
+    const { container, rerender } = render(<MiniThread rows={[...base, requested, running]} />);
+    const node = shell();
+    expect(contexts).toBe(1);
+
+    const whole = [...base, requested, running, marker, completed];
+    compactionFlags.live = false;
+    rerender(<MiniThread rows={whole} />);
+    expect(shell(), "the card survives to the result").toBe(node);
+
+    const target = findThreadNavigationTargetByEntryId(convertToThreadMessages(whole), "cmp-nav");
+    expect(target).toEqual({ kind: "entry", id: "cmp-nav" });
+    expect(findThreadEntryElement(container, "cmp-nav"), "navigation lands on the mounted card").toBe(node);
   });
 
   it("keeps one node when a refetch delivers the episode's edges out of order", () => {
