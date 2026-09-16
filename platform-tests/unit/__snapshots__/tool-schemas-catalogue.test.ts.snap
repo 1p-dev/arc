@@ -1606,13 +1606,11 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
   },
   "WorkspaceListFilesInput": {
     "type": "object",
-    "required": [
-      "workspaceId"
-    ],
+    "required": [],
     "properties": {
       "workspaceId": {
         "type": "string",
-        "description": "Workspace UUID (e.g. '52e56d9a-...'). Must be a UUID, not a name or slug. Use workspace_list to find IDs."
+        "description": "Workspace UUID (e.g. '52e56d9a-...'). Must be a UUID, not a name or slug. Use workspace_list to find IDs. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to list somewhere else on purpose."
       },
       "basePath": {
         "type": "string",
@@ -1627,13 +1625,12 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
   "WorkspaceReadFileInput": {
     "type": "object",
     "required": [
-      "workspaceId",
       "path"
     ],
     "properties": {
       "workspaceId": {
         "type": "string",
-        "description": "Workspace ID."
+        "description": "Workspace UUID containing the file. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to read somewhere else on purpose."
       },
       "basePath": {
         "type": "string",
@@ -1680,7 +1677,6 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
   "WorkspaceEditFileInput": {
     "type": "object",
     "required": [
-      "workspaceId",
       "path",
       "old_string",
       "new_string"
@@ -1688,7 +1684,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
     "properties": {
       "workspaceId": {
         "type": "string",
-        "description": "Workspace UUID containing the file to edit."
+        "description": "Workspace UUID containing the file to edit. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to edit somewhere else on purpose."
       },
       "basePath": {
         "type": "string",
@@ -1868,14 +1864,13 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
   "WorkspaceMoveFileInput": {
     "type": "object",
     "required": [
-      "workspaceId",
       "path",
       "destinationPath"
     ],
     "properties": {
       "workspaceId": {
         "type": "string",
-        "description": "Workspace UUID containing the file."
+        "description": "Workspace UUID containing the file. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to move something somewhere else on purpose."
       },
       "basePath": {
         "type": "string",
@@ -1894,13 +1889,12 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
   "WorkspaceDeleteFileInput": {
     "type": "object",
     "required": [
-      "workspaceId",
       "path"
     ],
     "properties": {
       "workspaceId": {
         "type": "string",
-        "description": "Workspace UUID containing the file or directory."
+        "description": "Workspace UUID containing the file or directory. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to delete somewhere else on purpose."
       },
       "basePath": {
         "type": "string",

@@ -79,6 +79,13 @@ vi.mock("../../runtime/src/gateway/session-utils.js", () => ({
   // through keeps these cases about the HANDLER (which key it resolves, the
   // order, the limit, the envelope); the real builder is proven where the
   // registry resolves, in runtime/src/chat-catalog/session-team.test.ts.
+  // The two bounded entry readers (7c1ed1664): the team tree reads entries for
+  // its lead chain and one page of helpers, the catalogue list reads the
+  // descriptions of the page it answers with. Neither store exists in this
+  // harness, so both read nothing, which is the real readers' answer for a
+  // store they cannot open.
+  loadSessionEntriesForKeys: () => ({}),
+  readChatDescriptions: () => new Map<string, string>(),
   buildSessionGroupMember: (params: { key: string; depth: number; parentKey?: string; childKeys: string[] }) => ({
     key: params.key,
     agentId: params.key.split(":")[1] ?? "main",

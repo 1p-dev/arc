@@ -110,6 +110,7 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
     queuedMessages: [],
   }),
   useChatUploadProgress: () => ({ active: false, label: "", value: 0, canCancel: false }),
+  useChatIsCompacting: () => false,
 }));
 
 vi.mock("@/monitors/hooks", () => ({
