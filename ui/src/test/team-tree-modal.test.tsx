@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
@@ -200,5 +200,46 @@ describe("the modal", () => {
     // as the panel changing size, not as a pop (operator, 2026-09-15).
     mount(() => new Promise(() => {}));
     expect(screen.queryByTestId("team-tree-dialog")).toBeNull();
+  });
+});
+
+describe("the grab lets go", () => {
+  it("ends on the first move with no button down, a release this window never saw", async () => {
+    // jsdom has no PointerEvent (fireEvent falls back to a plain Event with no
+    // button or coordinates) and no pointer capture; the board needs both.
+    class TestPointerEvent extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, props: PointerEventInit = {}) {
+        super(type, props);
+        this.pointerId = props.pointerId ?? 1;
+      }
+    }
+    window.PointerEvent = TestPointerEvent as unknown as typeof PointerEvent;
+    const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+    proto.setPointerCapture ??= () => {};
+    proto.releasePointerCapture ??= () => {};
+    proto.hasPointerCapture ??= () => false;
+    const request = vi.fn(async () => ({
+      ok: true,
+      payload: { tree: { rootKey: ROOT, rows: treeRows, truncated: false } },
+    }));
+    mount(request);
+    await waitFor(() => expect(nodeKeys()).toHaveLength(5));
+    const viewport = screen.getByTestId("team-tree-viewport");
+    // jsdom lays nothing out, so scroll positions read 0 whatever is set; the
+    // grab is read off the cursor the board shows while it holds the pointer.
+    fireEvent.pointerDown(viewport, { pointerId: 1, button: 0, buttons: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(viewport, { pointerId: 1, buttons: 1, clientX: 60, clientY: 100 });
+    expect(viewport.className).toContain("cursor-grabbing");
+    // Past the browser edge (or out of the Rider panel) the button came up
+    // where no pointer-up, cancel or blur reached this window; the first
+    // move back in, with no button down, ends the grab (operator,
+    // 2026-09-16: the drag stuck to the pointer).
+    fireEvent.pointerMove(viewport, { pointerId: 1, buttons: 0, clientX: 30, clientY: 100 });
+    expect(viewport.className).not.toContain("cursor-grabbing");
+    expect(viewport.className).toContain("cursor-grab");
+    // A later move with the button down again is not a grab: one starts on a press.
+    fireEvent.pointerMove(viewport, { pointerId: 1, buttons: 1, clientX: 0, clientY: 100 });
+    expect(viewport.className).not.toContain("cursor-grabbing");
   });
 });

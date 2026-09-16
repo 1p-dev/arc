@@ -1,5 +1,6 @@
 import { useCallback, useContext } from "react";
 import { useNavigate } from "react-router-dom";
+import { ChatOpenerContext } from "@/contexts/ChatOpenerContext";
 import { useOptionalSession } from "@/contexts/SessionContext";
 import { beginEarlyChatOpen } from "@/gateway/chatOpenCoordinator";
 import { GatewayContext } from "@/gateway/store";
@@ -13,11 +14,19 @@ import { afterNextPaint, beginChatSurfaceNavigation, pushSidebarChatHistoryEntry
  * the chat swaps in place instead of the whole chat tree reloading (operator,
  * 2026-09-16: "the whole chat-input/stream reloads entirely"). A bare route
  * change did none of that.
+ *
+ * Inside the Easy Rider panel the route is the panel's own, so the final step
+ * goes through the opener the panel provides (ChatOpenerContext) rather than
+ * a `/chat/...` entry the panel's route guard would only bounce; the hidden
+ * transcript then comes back on the panel's route commit, as it does under
+ * <Layout> (operator, 2026-09-16: a face on the strip left the panel blank
+ * until a reload).
  */
 export function useOpenChat(): (sessionKey: string) => void {
   const gw = useContext(GatewayContext);
   const navigate = useNavigate();
   const session = useOptionalSession();
+  const openInPanel = useContext(ChatOpenerContext);
   return useCallback(
     (sessionKey: string) => {
       // The chat already open needs no hidden transcript: the flag clears on
@@ -28,9 +37,10 @@ export function useOpenChat(): (sessionKey: string) => void {
       beginEarlyChatOpen(gw, sessionKey);
       afterNextPaint(() => {
         void session?.continueSession(sessionKey);
-        pushSidebarChatHistoryEntry(navigate, sessionKey);
+        if (openInPanel) openInPanel(sessionKey);
+        else pushSidebarChatHistoryEntry(navigate, sessionKey);
       });
     },
-    [gw, navigate, session],
+    [gw, navigate, openInPanel, session],
   );
 }

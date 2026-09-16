@@ -375,11 +375,14 @@ export function TeamTreeModal({
     viewport.setPointerCapture(event.pointerId);
     setGrabbing(true);
   };
+  const endGrab = () => {
+    grabRef.current = null;
+    setGrabbing(false);
+  };
   const onViewportPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     const grab = grabRef.current;
     if (!grab || grab.pointerId !== event.pointerId) return;
-    grabRef.current = null;
-    setGrabbing(false);
+    endGrab();
   };
   // A grab lets go on ANY pointer-up, a cancelled pointer, lost capture or
   // the window losing focus, not only on the one delivered to the captured
@@ -408,6 +411,14 @@ export function TeamTreeModal({
     const viewport = viewportRef.current;
     const grab = grabRef.current;
     if (!viewport || !grab || grab.pointerId !== event.pointerId) return;
+    // A move with no button down is a release this window never saw: past
+    // the browser edge, or out of the Rider panel into the extension's own
+    // chrome, the pointer-up went to another window and no up, cancel or
+    // blur reached us (operator, 2026-09-16: the drag stuck to the pointer).
+    if (event.buttons === 0) {
+      endGrab();
+      return;
+    }
     viewport.scrollLeft = grab.left - (event.clientX - grab.startX);
     viewport.scrollTop = grab.top - (event.clientY - grab.startY);
   };
@@ -419,24 +430,35 @@ export function TeamTreeModal({
     // The same rule as the board's grab: the dialog lets go on any release.
     const end = () => {
       dragRef.current = null;
+      endTitleDragRef.current = null;
       window.removeEventListener("pointerup", end, true);
       window.removeEventListener("pointercancel", end, true);
       window.removeEventListener("blur", end);
     };
+    endTitleDragRef.current = end;
     window.addEventListener("pointerup", end, true);
     window.addEventListener("pointercancel", end, true);
     window.addEventListener("blur", end);
   };
+  const endTitleDragRef = useRef<(() => void) | null>(null);
   const onTitlePointerMove = (event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
+    // As on the board: no button down means the release happened elsewhere.
+    if (event.buttons === 0) {
+      endTitleDragRef.current?.();
+      return;
+    }
     setOffset({ x: drag.fromX + event.clientX - drag.startX, y: drag.fromY + event.clientY - drag.startY });
   };
   const onTitlePointerUp = (event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
+    endTitleDragRef.current?.();
     dragRef.current = null;
-    event.currentTarget.releasePointerCapture(event.pointerId);
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
   };
 
   // The content box is the map plus its padding and the title row; the
@@ -477,6 +499,7 @@ export function TeamTreeModal({
           onPointerMove={onTitlePointerMove}
           onPointerUp={onTitlePointerUp}
           onPointerCancel={onTitlePointerUp}
+          onLostPointerCapture={onTitlePointerUp}
         >
           <span className="sr-only">Helpers participating in this session</span>
           <span data-testid="team-tree-facts" className="min-w-0 truncate text-xs font-normal text-muted-foreground">

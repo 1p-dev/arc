@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { ChatOpenerContext } from "@/contexts/ChatOpenerContext";
+import { finishSidebarNavigation } from "@/lib/sidebar-navigation";
 
 import Chat from "@/pages/Index";
 import { RiderHeader } from "@/components/rider/RiderHeader";
@@ -262,12 +264,21 @@ export default function RiderPanel() {
     [go],
   );
 
+  // The same rule <Layout> applies on its routes: a chat opened from the
+  // strip or the helpers map hides the transcript until the navigation
+  // commits, and the panel is outside <Layout>, so nothing cleared the flag
+  // here and the panel stayed blank until a reload (operator, 2026-09-16).
+  useLayoutEffect(() => {
+    finishSidebarNavigation();
+  }, [location.key]);
+
   const openTitle = openRow ? displayTitle(chatTitleOrDefault(openRow.title, openRow.pinLabel)) : "New chat";
 
   // `root` shows the list too, empty, for the one render before the redirect.
   const showChat = route.kind === "session" || route.kind === "newChat";
 
   return (
+    <ChatOpenerContext.Provider value={openChat}>
     <SidebarCollapseProvider>
       <div
         data-presentation="sidebar"
@@ -339,5 +350,6 @@ export default function RiderPanel() {
         ) : null}
       </div>
     </SidebarCollapseProvider>
+    </ChatOpenerContext.Provider>
   );
 }
