@@ -43,6 +43,29 @@ vi.mock("./transcript-events.js", async (importOriginal) => {
   };
 });
 
+/**
+ * Every refusal the bounded writer issues, for any caller in this process. The
+ * delivery mirror reports its refusal only to its log, so the control that the
+ * tail writer really did refuse for want of a seed -- rather than the case
+ * passing because a seed happened to be there -- is read here.
+ */
+const tailFallbacks: string[] = [];
+
+vi.mock("./transcript-tail-append.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./transcript-tail-append.js")>();
+  return {
+    ...actual,
+    appendTranscriptEntryByTail: (params: Parameters<typeof actual.appendTranscriptEntryByTail>[0]) =>
+      actual.appendTranscriptEntryByTail({
+        ...params,
+        onFallback: (reason) => {
+          tailFallbacks.push(reason);
+          params.onFallback?.(reason);
+        },
+      }),
+  };
+});
+
 const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "seq-contract-"));
 const previousEnv = { HOME: process.env.HOME, EASY_STATE_DIR: process.env.EASY_STATE_DIR };
 process.env.HOME = tempHome;
@@ -51,6 +74,8 @@ fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
 
 const { appendInjectedAssistantMessageToTranscript, appendInjectedUserMessageToTranscript } =
   await import("../gateway/server-methods/chat-transcript-inject.js");
+const { appendAssistantMessageToSessionTranscript } = await import("../config/sessions/transcript.js");
+const { clearSessionStoreCacheForTest } = await import("../config/sessions/store.js");
 const { resetSessionTranscriptSeqSeedCacheForTest } = await import("./transcript-seq.js");
 const { CURRENT_SESSION_VERSION } = await import("@earendil-works/pi-coding-agent/core/session-manager");
 
@@ -79,6 +104,7 @@ function lastEmit(): Record<string, unknown> {
 
 beforeEach(() => {
   emitted.length = 0;
+  tailFallbacks.length = 0;
   resetSessionTranscriptSeqSeedCacheForTest();
 });
 
@@ -157,5 +183,42 @@ describe("a broadcast append carries its sequence", () => {
     // And the entry really is on disk: the sequence is what was given up here,
     // never the append.
     expect(fs.readFileSync(file, "utf-8").trimEnd().split("\n")).toHaveLength(2);
+  });
+
+  it("gives the delivery mirror's first reply on a fresh session a messageSeq", async () => {
+    // The third broadcast site, and the one no case above reaches: the outbound
+    // delivery mirror in `config/sessions/transcript.ts`, which runs on every
+    // turn that sends a message to a channel. Its transcript does not exist
+    // until the mirror writes the header itself, so nothing can have seeded it;
+    // this is the shape the gateway's `session.message` pin went red on.
+    // The store's own layout, so the key's namespace and the store's agree, and
+    // a cache reset so this freshly written sessions.json is the one imported.
+    const storeDir = path.join(fs.mkdtempSync(path.join(tempHome, "mirror-")), "agents", "main", "sessions");
+    fs.mkdirSync(storeDir, { recursive: true });
+    const storePath = path.join(storeDir, "sessions.json");
+    const sessionKey = "agent:main:seq-contract-mirror";
+    clearSessionStoreCacheForTest();
+    fs.writeFileSync(
+      storePath,
+      JSON.stringify({
+        [sessionKey]: { sessionId: "seq-contract-mirror", chatType: "direct", channel: "discord" },
+      }),
+    );
+
+    const first = await appendAssistantMessageToSessionTranscript({ sessionKey, text: "first reply", storePath });
+    expect(first.ok).toBe(true);
+    // The tail writer refused for want of a seed and the whole-file path
+    // answered, or this case is passing for the wrong reason.
+    expect(tailFallbacks).toEqual(["sequence_seed_unavailable"]);
+    expect(lastEmit().sessionKey).toBe(sessionKey);
+    expect(lastEmit().messageSeq).toBe(1);
+
+    // The whole-file path seeded the cache on its way through: the second reply
+    // is bounded AND numbered.
+    tailFallbacks.length = 0;
+    const second = await appendAssistantMessageToSessionTranscript({ sessionKey, text: "second reply", storePath });
+    expect(second.ok).toBe(true);
+    expect(tailFallbacks).toEqual([]);
+    expect(lastEmit().messageSeq).toBe(2);
   });
 });
