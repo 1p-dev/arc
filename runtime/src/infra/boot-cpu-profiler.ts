@@ -91,10 +91,20 @@
  * And second: the profile runs only on the boot AFTER a bad one. Each boot
  * leaves one small record under the state dir -- when it was, the worst block
  * inside its window, and whether the profiler named that block. The next boot
- * arms only when the last one blocked for `BOOT_BLOCK_ARM_THRESHOLD_MS` or more
- * with nothing named; a missing or unreadable record arms nothing. So an
- * instance pays for at most one diagnostic boot per bad boot, and a healthy
- * fleet never pays at all.
+ * arms when the last one blocked for `BOOT_BLOCK_ARM_THRESHOLD_MS` or more,
+ * whether or not that boot named its blocks; a missing or unreadable record
+ * arms nothing. So an instance pays for one diagnostic boot per bad boot, and
+ * a healthy fleet never pays at all.
+ *
+ * "Whether or not it named them" is the 2026-09-16 correction. The rule used to
+ * arm only after a bad boot with nothing named, on the reasoning that a boot
+ * which named its blocks had answered the question. It had answered it for
+ * ITSELF: the boot after it is a different boot, on a tenant usually a
+ * different release, and on ai.host.example.com the boots after profiled ones carried
+ * the worst blocks of their releases with nothing named -- 7-9 s at 0.3.208 to
+ * 0.3.210 (planning/event-loop-regression-210.md), 8580 ms at 0.3.244 (full
+ * shakedown, abnormality 7). A latch that opens every other boot reads exactly
+ * half the boots that matter.
  *
  * The free half runs in every boot either way. Recording a block's number and
  * the boot steps that were open at that instant costs a wall-clock read, so the
@@ -313,15 +323,16 @@ export function readBootCpuRecord(): BootCpuRecord | null {
  * Whether this boot pays for a profile, given what the last one left.
  *
  * Pure, and exported, because it is the whole of the arming policy: a boot is
- * profiled when the boot before it blocked badly and nothing named the block.
- * A boot that DID name its blocks has already answered the question, so the
- * instance pays once per bad boot rather than for ever.
+ * profiled when the boot before it blocked badly. Whether that boot named its
+ * blocks does not enter into it -- the frames it named were its own, and this
+ * boot is a different one (see the header). A healthy fleet still never pays:
+ * the profile follows a bad boot, and only a bad boot.
  */
 export function shouldArmBootCpuProfiler(record: BootCpuRecord | null): boolean {
   if (!record) {
     return false;
   }
-  return record.maxBootBlockMs >= BOOT_BLOCK_ARM_THRESHOLD_MS && !record.attributed;
+  return record.maxBootBlockMs >= BOOT_BLOCK_ARM_THRESHOLD_MS;
 }
 
 /** Best effort, always: a diagnostic never gets to fail a boot. */
@@ -671,9 +682,8 @@ export function startBootCpuProfiler(log?: BootCpuLogger): void {
   // attributable to a decision rather than read as a regression. Info, not
   // warn: nothing is wrong, and the warnings this instrument prints are the
   // ones that name a block.
-  log?.info?.(
-    `[event-loop] boot cpu profiler armed: the last boot blocked for ${previous.maxBootBlockMs}ms with nothing named`,
-  );
+  const named = previous.attributed ? "and named its own frames; this boot names its own" : "with nothing named";
+  log?.info?.(`[event-loop] boot cpu profiler armed: the last boot blocked for ${previous.maxBootBlockMs}ms ${named}`);
 }
 
 function recordBlock(lagMs: number): RecordedBootBlock {
@@ -812,10 +822,11 @@ function reportProfiledBlocks(
 /**
  * Close the boot window, and leave the record the next boot reads.
  *
- * The record is written in EVERY boot, profiled or not: an unprofiled boot that
- * blocked badly is exactly the boot that has to buy the next one a profile, and
- * a profiled boot that named its blocks is what stops the one after it paying
- * again.
+ * The record is written in EVERY boot, profiled or not: a boot that blocked
+ * badly is exactly the boot that has to buy the next one a profile, and a boot
+ * whose window closed without a bad block is what stops the one after it
+ * paying. `attributed` says whether this boot's profiler named its blocks; the
+ * next boot's decision reads the worst block alone.
  */
 export function closeBootCpuWindow(reason: string): void {
   if (!state.windowOpen) {
