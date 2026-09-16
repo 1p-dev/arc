@@ -8,6 +8,7 @@ import {
   appendCompactionStatusToTranscript,
   emitCompactionActivity,
   isOpenCompactionStatusState,
+  readCompactionStatusEdgesFromTranscriptTail,
   type CompactionRequestFacts,
   type CompactionRequestSource,
   type CompactionStatusCompletedDiagnostics,
@@ -294,4 +295,33 @@ export function applyCompactionReconciliation(params: {
     }
   }
   return written;
+}
+
+/**
+ * Read, decide, write -- for one session, at boot.
+ *
+ * The call site is the gateway's stale active-run repair
+ * (`recoverInterruptedRuns`), so this runs only for the sessions that repair
+ * already walks: the ones a previous process left a run marker for. There is no
+ * store-wide scan, and a session that shut down cleanly is never opened.
+ *
+ * Returns the number of repair entries written.
+ */
+export function reconcileInterruptedCompactionsForSession(params: {
+  sessionKey: string;
+  transcriptPath: string;
+}): number {
+  const edges = readCompactionStatusEdgesFromTranscriptTail(params.transcriptPath).map((edge) => ({
+    episodeId: edge.operationId,
+    state: edge.state,
+  }));
+  const repairs = reconcileInterruptedCompactions(edges);
+  if (repairs.length === 0) {
+    return 0;
+  }
+  return applyCompactionReconciliation({
+    transcriptPath: params.transcriptPath,
+    sessionKey: params.sessionKey,
+    repairs,
+  });
 }

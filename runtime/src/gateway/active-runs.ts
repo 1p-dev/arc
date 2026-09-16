@@ -30,6 +30,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { makeAbortReason } from "../agents/abort-reason.js";
+import { reconcileInterruptedCompactionsForSession } from "../agents/compaction-service.js";
 import type {
   DeliverSessionInputParams,
   DeliverSessionInputResult,
@@ -45,6 +46,7 @@ import {
 import { resolveStateDir } from "../config/paths.js";
 import { ENGRAM_ADMISSION_REQUIRED_ERROR } from "../engram/admission.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
+import { resolveTranscriptPathForSession } from "../jobs/model/coordination-context.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
@@ -636,6 +638,31 @@ export function isGatewayRestartRecoveryRunSuperseded(runId: string): boolean {
 }
 
 /**
+ * Close any compaction episode this session was left mid-way through.
+ *
+ * Best-effort by design: a transcript this process cannot resolve or read is a
+ * reason to leave the episode alone, never a reason to fail boot recovery.
+ */
+function repairInterruptedCompactions(sessionKey: string): void {
+  try {
+    const transcriptPath = resolveTranscriptPathForSession(sessionKey);
+    if (!transcriptPath) {
+      return;
+    }
+    const written = reconcileInterruptedCompactionsForSession({ sessionKey, transcriptPath });
+    if (written > 0) {
+      log.info(`gateway-restart: closed ${written} interrupted compaction episode(s) for ${sessionKey}`);
+    }
+  } catch (error) {
+    log.warn(
+      `gateway-restart: failed to reconcile compaction episodes for ${sessionKey}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+}
+
+/**
  * Queue one automatic continuation for every session left active by an older
  * runtime process. Restart continuations are consumed atomically when claimed
  * and are never retried. Only remove the file marker after the queue accepts
@@ -665,6 +692,13 @@ export async function recoverInterruptedRuns(delivery: InterruptedRunDelivery): 
   const settledSessions = new Set<string>();
 
   for (const [sessionKey, sessionRuns] of staleBySession) {
+    // A compaction cannot outlive the process that ran it. An episode whose last
+    // durable edge is `requested` or `running` after a boot is never going to be
+    // written again, and every client derives the compaction phase from those
+    // entries, so left alone it reads as "compacting" forever. Closed here, next
+    // to the run-marker repair and over exactly the sessions that repair already
+    // walks -- a session with no stale marker had no run to interrupt.
+    repairInterruptedCompactions(sessionKey);
     // The Engram coordinator owns restart recovery for its sessions: boot-time
     // lease recovery faults or re-queues every interrupted run, and the input
     // admission guard refuses un-admitted continuations by design. Replaying a

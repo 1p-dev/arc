@@ -134,7 +134,14 @@ export function readCompletedCompactionOperationId(message: unknown): string | u
     : undefined;
 }
 
-function readMarkerFromTranscriptTail(transcriptPath: string): string | undefined {
+/**
+ * The last `COMPACTION_MARKER_TAIL_BYTES` of a transcript, as whole lines.
+ *
+ * Bounded by the window and never by the transcript: a session that has run for
+ * a month is read in the same fixed number of bytes as one opened this morning.
+ * The first line of a windowed read is dropped because it is a fragment.
+ */
+function readTranscriptTailLines(transcriptPath: string): string[] {
   try {
     const size = fs.statSync(transcriptPath).size;
     let content: string;
@@ -161,27 +168,91 @@ function readMarkerFromTranscriptTail(transcriptPath: string): string | undefine
       const firstNewline = content.indexOf("\n");
       content = firstNewline >= 0 ? content.slice(firstNewline + 1) : "";
     }
-
-    const lines = content.split(/\r?\n/);
-    for (let index = lines.length - 1; index >= 0; index--) {
-      const line = lines[index]?.trim();
-      if (!line) {
-        continue;
-      }
-      try {
-        const parsed = JSON.parse(line) as { message?: unknown };
-        const marker = readCompletedCompactionOperationId(parsed.message);
-        if (marker) {
-          return marker;
-        }
-      } catch {
-        // Ignore malformed and partial tail lines.
-      }
-    }
+    return content.split(/\r?\n/);
   } catch {
-    // A missing or unreadable transcript has no known completed generation.
+    // A missing or unreadable transcript reads as no lines.
+    return [];
+  }
+}
+
+function readMarkerFromTranscriptTail(transcriptPath: string): string | undefined {
+  const lines = readTranscriptTailLines(transcriptPath);
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const line = lines[index]?.trim();
+    if (!line) {
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(line) as { message?: unknown };
+      const marker = readCompletedCompactionOperationId(parsed.message);
+      if (marker) {
+        return marker;
+      }
+    } catch {
+      // Ignore malformed and partial tail lines.
+    }
   }
   return undefined;
+}
+
+/** One durable edge of an episode, as it reads back off the transcript. */
+export type CompactionStatusEdgeRow = {
+  operationId: string;
+  state: CompactionStatusState;
+};
+
+/** The status edge a transcript message carries, if it carries one. */
+export function readCompactionStatusEdge(message: unknown): CompactionStatusEdgeRow | undefined {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return undefined;
+  }
+  const meta = (message as { openclawSystem?: unknown }).openclawSystem;
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+    return undefined;
+  }
+  const typedMeta = meta as { type?: unknown; data?: unknown };
+  if (typedMeta.type !== "compaction" || !typedMeta.data || typeof typedMeta.data !== "object") {
+    return undefined;
+  }
+  const data = typedMeta.data as Record<string, unknown>;
+  if (data.source !== "compaction" || data.event !== "status") {
+    return undefined;
+  }
+  const operationId = typeof data.operationId === "string" ? data.operationId.trim() : "";
+  const state = data.state;
+  if (!operationId || typeof state !== "string" || !COMPACTION_STATUS_STATE_VALUES.includes(state as never)) {
+    return undefined;
+  }
+  return { operationId, state: state as CompactionStatusState };
+}
+
+/**
+ * Every status edge in the tail of a transcript, in transcript order.
+ *
+ * Boot-path only, and deliberately the same bounded window the completed-marker
+ * read uses: the edges a restart has to reconcile are the ones the dead process
+ * was writing when it died, which are at the end of the file by construction.
+ */
+export function readCompactionStatusEdgesFromTranscriptTail(transcriptPath: string): CompactionStatusEdgeRow[] {
+  const edges: CompactionStatusEdgeRow[] = [];
+  for (const raw of readTranscriptTailLines(transcriptPath)) {
+    const line = raw.trim();
+    if (!line) {
+      continue;
+    }
+    let parsed: { message?: unknown };
+    try {
+      parsed = JSON.parse(line) as { message?: unknown };
+    } catch {
+      // Ignore malformed and partial tail lines.
+      continue;
+    }
+    const edge = readCompactionStatusEdge(parsed.message);
+    if (edge) {
+      edges.push(edge);
+    }
+  }
+  return edges;
 }
 
 export function readLatestCompletedCompactionMarker(params: {

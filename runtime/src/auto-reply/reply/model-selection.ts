@@ -1,5 +1,5 @@
 import { clearSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
-import { lookupContextTokens } from "../../agents/context.js";
+import { resolveContextTokensForModel } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import {
@@ -611,16 +611,35 @@ export function resolveModelDirectiveSelection(params: {
 }
 
 export function resolveContextTokens(params: {
+  cfg?: EasyConfig;
   agentCfg: NonNullable<NonNullable<EasyConfig["agents"]>["defaults"]> | undefined;
+  provider?: string;
   model: string;
 }): number {
+  // One resolver decides a model's window: `resolveContextTokensForModel`, the
+  // same one the runner, the persisted session row (directive-handling.persist)
+  // and the context gauge read. This reader used to ask `lookupContextTokens`
+  // for the bare model id on its own, which knows nothing about the per-model
+  // `context1m` parameter and cannot tell two provider surfaces apart, so a 1M
+  // Anthropic session reported 200k here while every other reader said 1M
+  // (task #143).
+  //
   // `agents.defaults.contextTokens` is a CAP, as its own declaration says and
   // as the runner applies it (`resolveContextWindowInfo`: only when smaller).
   // This read used to take it as an override -- config first, unconditionally
   // -- so a 372k model on an instance that set the cap to 1M recorded a 1M
   // window, and the context gauge divided by it (#573, the third defect).
-  const window = lookupContextTokens(params.model, { allowAsyncLoad: false }) ?? DEFAULT_CONTEXT_TOKENS;
   const cap = params.agentCfg?.contextTokens;
-  const resolved = typeof cap === "number" && cap > 0 && cap < window ? cap : window;
-  return resolved;
+  const resolved = resolveContextTokensForModel({
+    cfg: params.cfg,
+    provider: params.provider,
+    model: params.model,
+    contextTokensCap: cap,
+    allowAsyncLoad: false,
+  });
+  if (resolved !== undefined) {
+    return resolved;
+  }
+  // An unknown model still answers, and the cap still bounds the fallback.
+  return typeof cap === "number" && cap > 0 && cap < DEFAULT_CONTEXT_TOKENS ? cap : DEFAULT_CONTEXT_TOKENS;
 }
