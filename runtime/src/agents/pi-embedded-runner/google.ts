@@ -18,6 +18,7 @@ import {
 } from "../pi-embedded-helpers.js";
 import { cleanToolSchemaForGemini } from "../pi-tools.schema.js";
 import {
+  canonicalizeAssistantContent,
   sanitizeToolCallInputs,
   stripToolResultDetails,
   sanitizeToolUseResultPairing,
@@ -54,9 +55,6 @@ const GOOGLE_SCHEMA_UNSUPPORTED_KEYWORDS = new Set([
   "maxProperties",
 ]);
 
-type AssistantHistoryMessage = Extract<AgentMessage, { role: "assistant" }>;
-type RawAssistantHistoryMessage = Omit<AssistantHistoryMessage, "content"> & { content?: unknown };
-
 function describeAssistantContentKind(content: unknown): string {
   if (Array.isArray(content)) {
     return "array";
@@ -68,37 +66,17 @@ function describeAssistantContentKind(content: unknown): string {
 }
 
 function canonicalizeAssistantHistoryMessages(params: { messages: AgentMessage[]; sessionId: string }): AgentMessage[] {
-  let touched = false;
   let repairedCount = 0;
   const repairedKinds = new Set<string>();
-  const out: AgentMessage[] = [];
-
-  for (const msg of params.messages) {
-    if (!msg || typeof msg !== "object" || msg.role !== "assistant") {
-      out.push(msg);
-      continue;
-    }
-
-    const assistant = msg as RawAssistantHistoryMessage;
-    if (Array.isArray(assistant.content)) {
-      out.push(msg);
-      continue;
-    }
-
-    // Session transcripts and custom stream boundaries have historically leaked
-    // malformed assistant payloads. Repair them here so Pi replay only sees the
-    // canonical array-based assistant content contract.
-    const repairedText = typeof assistant.content === "string" ? assistant.content : "";
-    out.push({
-      ...(assistant as unknown as Record<string, unknown>),
-      content: [{ type: "text", text: repairedText }],
-    } as AgentMessage);
-    touched = true;
+  // Session transcripts and custom stream boundaries have historically leaked
+  // malformed assistant payloads. Repair them here so Pi replay only sees the
+  // canonical array-based assistant content contract. The repair itself lives
+  // with the other transcript repairs; this wrapper only reports it.
+  const out = canonicalizeAssistantContent(params.messages, (content) => {
     repairedCount += 1;
-    repairedKinds.add(describeAssistantContentKind(assistant.content));
-  }
-
-  if (!touched) {
+    repairedKinds.add(describeAssistantContentKind(content));
+  });
+  if (repairedCount === 0) {
     return params.messages;
   }
 

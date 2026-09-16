@@ -36,7 +36,11 @@ import {
 } from "../compaction.js";
 import { collectTextContentBlocks } from "../content-blocks.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
-import { repairToolUseResultPairing, stripToolResultDetails } from "../session-transcript-repair.js";
+import {
+  canonicalizeAssistantContent,
+  repairToolUseResultPairing,
+  stripToolResultDetails,
+} from "../session-transcript-repair.js";
 import { testHarnessContextHeaders } from "../test-harness/stream-wrapper.js";
 import { resolveCompactionInstructions } from "./compaction-instructions.js";
 import { recordCompactionRefusal } from "./compaction-refusal.js";
@@ -285,7 +289,9 @@ function buildRetainedTrailContinuityHint(retainedTrailMessages: readonly AgentM
   if (retainedTrailMessages.length === 0) {
     return undefined;
   }
-  const serialized = serializeConversation(convertToLlm(stripToolResultDetails([...retainedTrailMessages]))).trim();
+  const serialized = serializeConversation(
+    convertToLlm(stripToolResultDetails(canonicalizeAssistantContent([...retainedTrailMessages]))),
+  ).trim();
   if (!serialized) {
     return undefined;
   }

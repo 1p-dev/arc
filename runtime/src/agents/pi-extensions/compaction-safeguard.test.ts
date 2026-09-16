@@ -2409,3 +2409,16 @@ describe("readWorkspaceContextForSummary", () => {
     });
   });
 });
+
+describe("the retained-trail continuity hint on appended rows", () => {
+  it("serialises an assistant row whose content is a bare string instead of throwing", () => {
+    // `chat.appendMessage` left assistant rows as bare strings; pi's serializer
+    // iterates blocks and threw "msg.content.some is not a function", which the
+    // safeguard reported as a failed compaction (mai, 2026-09-16).
+    const hint = __testing.buildRetainedTrailContinuityHint([
+      { role: "user", content: "What marks a hazard for shipping?", timestamp: 1 },
+      { role: "assistant", content: "A lighthouse.", timestamp: 2 },
+    ] as unknown as AgentMessage[]);
+    expect(hint).toContain("[Assistant]: A lighthouse.");
+  });
+});

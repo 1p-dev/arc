@@ -1898,6 +1898,11 @@ export async function compactEmbeddedPiSessionDirect(
           // the caller prints nothing and the episode reads "skipped".
           return { ok: true, compacted: false, reason: outcome.reason };
         }
+        if (outcome.state === "failed" && outcome.reason) {
+          // The safeguard saw what broke and pi only said "Compaction
+          // cancelled"; the person and the journal get the cause.
+          throw new Error(outcome.reason, { cause: error });
+        }
         throw error;
       } finally {
         takeCompactionRefusal(compactionOperationId);

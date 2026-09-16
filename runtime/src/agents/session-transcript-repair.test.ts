@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  canonicalizeAssistantContent,
   dropFailedAssistantTurns,
   isFailedAssistantMessage,
   sanitizeToolCallInputs,
@@ -658,5 +659,37 @@ describe("dropFailedAssistantTurns", () => {
     ]);
 
     expect(dropFailedAssistantTurns(input)).toBe(input);
+  });
+});
+
+describe("canonicalizeAssistantContent", () => {
+  it("turns an appended assistant row's bare string into one text block", () => {
+    const seen: unknown[] = [];
+    const out = canonicalizeAssistantContent(
+      castAgentMessages([
+        { role: "user", content: "hello", timestamp: 1 },
+        { role: "assistant", content: "hi there", timestamp: 2 },
+      ]),
+      (content) => seen.push(content),
+    );
+    expect(out[1]).toMatchObject({ role: "assistant", content: [{ type: "text", text: "hi there" }], timestamp: 2 });
+    expect(seen).toEqual(["hi there"]);
+    // The user row may carry a bare string on pi's contract and is left alone.
+    expect(out[0]).toMatchObject({ role: "user", content: "hello" });
+  });
+
+  it("hands back the same array when every assistant row already carries blocks", () => {
+    const messages = castAgentMessages([
+      { role: "user", content: "hello", timestamp: 1 },
+      { role: "assistant", content: [{ type: "text", text: "hi" }], timestamp: 2 },
+    ]);
+    const onRepair = vi.fn();
+    expect(canonicalizeAssistantContent(messages, onRepair)).toBe(messages);
+    expect(onRepair).not.toHaveBeenCalled();
+  });
+
+  it("gives a row with no usable content an empty text block rather than nothing", () => {
+    const out = canonicalizeAssistantContent(castAgentMessages([{ role: "assistant", content: null, timestamp: 2 }]));
+    expect(out[0]).toMatchObject({ content: [{ type: "text", text: "" }] });
   });
 });

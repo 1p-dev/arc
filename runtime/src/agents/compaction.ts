@@ -28,7 +28,11 @@ import {
   runEasyCompactorCall,
 } from "./compactor-call.js";
 import { DEFAULT_CONTEXT_TOKENS } from "./defaults.js";
-import { repairToolUseResultPairing, stripToolResultDetails } from "./session-transcript-repair.js";
+import {
+  canonicalizeAssistantContent,
+  repairToolUseResultPairing,
+  stripToolResultDetails,
+} from "./session-transcript-repair.js";
 
 const log = createSubsystemLogger("compaction");
 
@@ -472,8 +476,14 @@ export async function summarizeInStagesV2(params: {
       reportStatus: "valid",
     };
   }
+  // pi's serializer iterates assistant blocks, so an appended assistant row
+  // (a bare string on disk) takes the block shape first; see
+  // canonicalizeAssistantContent.
   const safeMessages = capToolCallArguments(
-    capThinkingBlocks(stripToolResultDetails(params.messages), COMPACTION_THINKING_MAX_CHARS),
+    capThinkingBlocks(
+      stripToolResultDetails(canonicalizeAssistantContent(params.messages)),
+      COMPACTION_THINKING_MAX_CHARS,
+    ),
     COMPACTION_TOOL_ARGUMENT_MAX_CHARS,
   );
   // One unit per message, so the summariser can divide at a boundary it never

@@ -44,5 +44,8 @@ describe("buildAppendedTranscriptMessage", () => {
 
     expect(isAppendedWithoutRunMessage(message)).toBe(false);
     expect(Object.keys(message)).not.toContain(APPENDED_WITHOUT_RUN_FIELD);
+    // pi's contract for an assistant row: content blocks, never a bare string
+    // (a bare string could not compact; see canonicalizeAssistantContent).
+    expect(message.content).toEqual([{ type: "text", text: "hi there" }]);
   });
 });

@@ -52,7 +52,10 @@ export function buildAppendedTranscriptMessage(params: {
 }) {
   return {
     role: params.role,
-    content: params.message,
+    // pi's contract: an assistant row carries content blocks, a user row may
+    // carry a bare string. A bare string on an assistant row made every replay
+    // repair it and made compaction throw (canonicalizeAssistantContent).
+    content: params.role === "assistant" ? [{ type: "text", text: params.message }] : params.message,
     timestamp: params.timestamp,
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
     ...(params.role === "user" ? { [APPENDED_WITHOUT_RUN_FIELD]: true } : {}),

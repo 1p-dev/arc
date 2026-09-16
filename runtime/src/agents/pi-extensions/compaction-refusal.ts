@@ -68,7 +68,7 @@ export function clearCompactionRefusalForTests(): void {
 
 export type CompactionTerminalOutcome =
   | { state: "cancelled"; reason?: undefined }
-  | { state: "failed"; reason?: undefined }
+  | { state: "failed"; reason?: string }
   | { state: "skipped"; reason: string };
 
 /** pi's one sentence for "the extension said no" and for "something aborted me". */
@@ -83,8 +83,9 @@ const DECLINED_WITHOUT_A_REASON = "compaction declined; history preserved";
  *
  * `cancelled` only when something actually cancelled it: the caller's abort
  * signal, or the safety timeout's cancel hook having fired. Everything the
- * compactor declined is `skipped` and carries its reason; everything else is
- * `failed`.
+ * compactor declined is `skipped` and carries its reason; what the compactor
+ * saw break is `failed` and carries what broke, because pi's own sentence for
+ * it is "Compaction cancelled" and that is the one thing it was not.
  */
 export function resolveCompactionTerminalOutcome(params: {
   error: unknown;
@@ -97,7 +98,9 @@ export function resolveCompactionTerminalOutcome(params: {
   }
   const refusal = params.refusal;
   if (refusal) {
-    return refusal.outcome === "skipped" ? { state: "skipped", reason: refusal.reason } : { state: refusal.outcome };
+    return refusal.outcome === "cancelled"
+      ? { state: "cancelled" }
+      : { state: refusal.outcome, reason: refusal.reason };
   }
   const description = (
     params.error instanceof Error ? params.error.message : typeof params.error === "string" ? params.error : ""

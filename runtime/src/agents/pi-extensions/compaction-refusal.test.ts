@@ -56,14 +56,14 @@ describe("resolveCompactionTerminalOutcome", () => {
     ).toEqual({ state: "skipped", reason: "marker preparation failed (first_kept_entry_missing)" });
   });
 
-  it("calls a compaction that broke failed, however pi worded it", () => {
+  it("calls a compaction that broke failed, however pi worded it, and says what broke", () => {
     expect(
       resolveCompactionTerminalOutcome({
         error: PI_CANCELLED,
         cancelRequested: false,
         refusal: { outcome: "failed", reason: "checkpoint invalid: missing_identifiers" },
       }),
-    ).toEqual({ state: "failed" });
+    ).toEqual({ state: "failed", reason: "checkpoint invalid: missing_identifiers" });
     // The control: an ordinary error with no refusal is still a failure.
     expect(resolveCompactionTerminalOutcome({ error: new Error("provider 500"), cancelRequested: false })).toEqual({
       state: "failed",

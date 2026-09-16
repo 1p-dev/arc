@@ -196,6 +196,42 @@ export function stripToolResultDetails(messages: AgentMessage[]): AgentMessage[]
   return touched ? out : messages;
 }
 
+/**
+ * Assistant content on pi's contract: an array of blocks, never a bare string.
+ *
+ * `chat.appendMessage` wrote an assistant row's text as a bare string, and pi
+ * reads that shape without complaint until something iterates the blocks:
+ * `serializeConversation` throws "msg.content.some is not a function", so a
+ * chat with one appended assistant row could never compact (mai, 2026-09-16,
+ * reproduced twice; the safeguard reported it as a failure with pi's
+ * "Compaction cancelled" sentence). The run path repaired the shape before
+ * replay and the compaction path did not. Both now call this one function, so
+ * the rule has one home; `onRepair` lets a caller count and report what it
+ * repaired, the repair itself is the same everywhere. Untouched input comes
+ * back as the same array, so an identity-keyed caller can tell.
+ */
+export function canonicalizeAssistantContent(
+  messages: AgentMessage[],
+  onRepair?: (content: unknown) => void,
+): AgentMessage[] {
+  let touched = false;
+  const out: AgentMessage[] = [];
+  for (const msg of messages) {
+    const record = msg as unknown as { role?: unknown; content?: unknown } | null;
+    if (!record || typeof record !== "object" || record.role !== "assistant" || Array.isArray(record.content)) {
+      out.push(msg);
+      continue;
+    }
+    onRepair?.(record.content);
+    out.push({
+      ...(record as Record<string, unknown>),
+      content: [{ type: "text", text: typeof record.content === "string" ? record.content : "" }],
+    } as unknown as AgentMessage);
+    touched = true;
+  }
+  return touched ? out : messages;
+}
+
 export function repairToolCallInputs(messages: AgentMessage[]): ToolCallInputRepairReport {
   let droppedToolCalls = 0;
   let droppedAssistantMessages = 0;
