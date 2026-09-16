@@ -11,7 +11,10 @@ vi.mock("./chrome.js", () => ({
   launchEasyChrome: vi.fn(async () => {
     throw new Error("unexpected launch");
   }),
+  // No durable owner by default: a profile nothing has launched owns nothing.
+  readDurableEasyChromeOwner: vi.fn(() => null),
   resolveEasyUserDataDir: vi.fn(() => chromeUserDataDir.dir),
+  stopDurableEasyChromeOwner: vi.fn(async () => false),
   stopEasyChrome: vi.fn(async () => {}),
   stopUntrackedEasyChrome: vi.fn(async () => false),
 }));

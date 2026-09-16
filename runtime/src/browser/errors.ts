@@ -120,6 +120,21 @@ export function describeUnresponsivePage(params: { pageLabel: string; waitedMs: 
   );
 }
 
+/**
+ * A browser the profile's own ProcessSingleton lock proves is ours, whose CDP
+ * websocket has stopped answering and which would not stop when asked (#737).
+ * Never says "not by Easy" and never sends the operator to reset-profile: the
+ * profile data is not what is wrong, one wedged process is.
+ */
+export function describeManagedUnhealthyBrowser(params: { profileName: string; cdpPort: number; pid: number }): string {
+  return (
+    `Browser for profile "${params.profileName}" is managed by Easy (pid ${params.pid} on this host, named by the ` +
+    `profile's SingletonLock) but its CDP websocket on port ${params.cdpPort} is unresponsive and the process did not ` +
+    `stop when asked. state=managed-unhealthy. Stop pid ${params.pid} on this host and retry; the profile data is ` +
+    "not at fault, so do not reset the profile."
+  );
+}
+
 export class BrowserTargetOwnedByAnotherSessionError extends BrowserError {
   constructor(
     message = [
