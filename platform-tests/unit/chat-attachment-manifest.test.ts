@@ -156,7 +156,8 @@ describe("buildAppendedTranscriptMessage", () => {
         timestamp: 1,
         idempotencyKey: "k",
       }),
-    ).toEqual({ role: "assistant", content: "hi", timestamp: 1, idempotencyKey: "k" });
+      // An assistant row takes pi's block shape (a bare string could not compact).
+    ).toEqual({ role: "assistant", content: [{ type: "text", text: "hi" }], timestamp: 1, idempotencyKey: "k" });
     expect(
       buildAppendedTranscriptMessage({ role: "assistant", message: "hi", timestamp: 1 }),
     ).not.toHaveProperty("idempotencyKey");
