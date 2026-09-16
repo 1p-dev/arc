@@ -11,13 +11,14 @@ import {
   readIndexVersion,
   type Database,
 } from "../db.js";
-import type {
-  GatewayHistoryReader,
-  SessionCatalogEntry,
-  SessionCompactionReport,
-  SessionHistoryItem,
-  SessionHistoryPage,
-  SkippedSessionReport,
+import {
+  GatewayReaderHttpError,
+  type GatewayHistoryReader,
+  type SessionCatalogEntry,
+  type SessionCompactionReport,
+  type SessionHistoryItem,
+  type SessionHistoryPage,
+  type SkippedSessionReport,
 } from "../gateway-client.js";
 import { createServer, toFtsQuery } from "../server.js";
 import { SESSION_SCOPE_FULL_CATALOG_CURSOR_SOURCE } from "../session-sync.js";
@@ -393,6 +394,32 @@ describe("gateway-backed streaming reindex", () => {
     }
   });
 
+  it("finishes a full reindex past a session whose history the gateway cannot serve", async () => {
+    // host.example.com, 0.3.162 to 0.3.245: the catalogue listed `agent:team-miles`, the
+    // history route answered 404 for it, and every full run died there, so the
+    // index never converged. The gone session is named in the run summary and
+    // the sweep carries on.
+    const fixture = createFixture();
+    fixture.reader.addSession("session:a", [historyItem(1, "a-1", "user", "clean session")]);
+    fixture.reader.addSession("session:b", [historyItem(1, "b-1", "user", "history route 404s")]);
+    fixture.reader.addSession("session:c", [historyItem(1, "c-1", "user", "after the gone one")]);
+    fixture.reader.historyGoneFor = "session:b";
+    try {
+      const result = await fixture.server.runFullReindex();
+
+      expect(result.ok).toBe(true);
+      expect(countRows(fixture.db, "type = 'session_message'")).toBe(2);
+      const run = fixture.db.prepare(
+        "SELECT status, error_count, error_text FROM search_sync_runs ORDER BY started_at DESC LIMIT 1",
+      ).get() as { status: string; error_count: number; error_text: string };
+      expect(run.status).toBe("done");
+      expect(run.error_count).toBe(1);
+      expect(run.error_text).toContain("session_history_gone:session:b");
+    } finally {
+      fixture.close();
+    }
+  });
+
   it("records a failed HTTP-triggered reindex without an unhandled rejection", async () => {
     // The POST handler replies 202 and detaches from the run promise. On mai
     // (2026-08-16) a mid-run runtime restart aborted the run and the leaked
@@ -731,6 +758,8 @@ class FakeGatewayReader implements GatewayHistoryReader {
   readonly reportCalls: string[] = [];
   failCatalogCursorOnce?: string;
   failReportsFor?: string;
+  /** A session the catalogue lists whose history route answers 404. */
+  historyGoneFor?: string;
   /** Serve catalog rows with no `reportsRev`, as an older runtime would. */
   dropReportsRev = false;
   catalogKeys?: string[];
@@ -862,6 +891,9 @@ class FakeGatewayReader implements GatewayHistoryReader {
 
   async readHistoryPage(sessionKey: string, after: number): Promise<SessionHistoryPage> {
     this.historyCalls.push({ sessionKey, after });
+    if (this.historyGoneFor === sessionKey) {
+      throw new GatewayReaderHttpError(404, `/sessions/${encodeURIComponent(sessionKey)}/history`);
+    }
     const session = this.required(sessionKey);
     const remaining = session.items.filter((item) => itemSeq(item) > after);
     const items = remaining.slice(0, this.historyPageSize);

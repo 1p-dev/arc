@@ -1,9 +1,10 @@
 import { writeIndexVersion, type Database } from "./db.js";
-import type {
-  GatewayHistoryReader,
-  SessionCatalogEntry,
-  SessionHistoryPage,
-  SessionReportsResponse,
+import {
+  GatewayReaderHttpError,
+  type GatewayHistoryReader,
+  type SessionCatalogEntry,
+  type SessionHistoryPage,
+  type SessionReportsResponse,
 } from "./gateway-client.js";
 import {
   buildCompactionReportDocuments,
@@ -135,15 +136,30 @@ export async function streamGatewaySessions(params: {
     const page = await params.reader.listCatalogPage(pageCursor);
     for (const catalog of page.sessions) {
       const existing = readSyncCursor(params.db, scopeKey(catalog.sessionKey));
-      await syncCatalogSession({
-        db: params.db,
-        reader: params.reader,
-        catalog,
-        catalogSweepId: sweepId,
-        counters: params.counters,
-        forceFull:
-          params.mode === "full" && existing?.seenRunId !== sweepId,
-      });
+      try {
+        await syncCatalogSession({
+          db: params.db,
+          reader: params.reader,
+          catalog,
+          catalogSweepId: sweepId,
+          counters: params.counters,
+          forceFull:
+            params.mode === "full" && existing?.seenRunId !== sweepId,
+        });
+      } catch (error) {
+        // A session the catalogue lists but the gateway cannot serve -- its
+        // history route answers 404 because the transcript behind the row is
+        // gone -- must not take the whole sweep down with it. host.example.com sat on one
+        // such row (`agent:team-miles`) for weeks, every full run dying at it
+        // and the index never converging. Name it in the run summary, leave
+        // its rows to the missing-scope sweep, and carry on; anything else is
+        // still the sweep's failure.
+        if (error instanceof GatewayReaderHttpError && error.status === 404) {
+          recordSyncError(params.counters, `session_history_gone:${catalog.sessionKey}`);
+        } else {
+          throw error;
+        }
+      }
       params.onProgress?.();
       await pace(params.paceMs);
     }
