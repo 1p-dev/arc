@@ -75,7 +75,7 @@ Ops: `eq` (default), `in` (any of a list), `matches` (regex).
 agent serves chat titles, provider tests, and more. System callers declare
 their purpose (`routingScope: "auto-title"`); rules target the purpose.
 
-The `coding` and `reasoning` scopes are how coding/research work is tagged: the job coordinator declares `routingScope: "coding"` on its code workers (and `"reasoning"` on research workers), and the coding-router does the same for inline coding spawns. These two scopes also drive the **built-in capability fallback** (precedence step 5): even with no rule, a `coding`/`reasoning` run routes to that role's agentic models. That fallback establishes capability, not the driver quality floor below. Simulate its resolved chain; if any potential driver is not both recommended and native-agentic, pin a qualifying `scope=coding` or `scope=reasoning` chain explicitly.
+The `coding` and `reasoning` scopes are how coding/research work is tagged: the job coordinator declares `routingScope: "coding"` on its code workers (and `"reasoning"` on research workers), and the coding-router does the same for inline coding spawns. These two scopes also drive the **built-in capability fallback** (precedence step 5): even with no rule, a `coding`/`reasoning` run routes to that role's agentic models. That fallback establishes capability, not the driver quality floor below. Simulate its resolved chain; if any potential driver is not native-agentic and eligible for automatic routing, pin a qualifying `scope=coding` or `scope=reasoning` chain explicitly.
 
 Do not confuse the ordinary `scope=coding` workload lane with a coding harness. `scope=coding` may validly route to any connected provider's suitable coding driver, including a GPT model on `openai-codex`. Only `scope=harness:<name>` selects a model inside that named harness, and every model in that route must belong to the provider the harness can invoke. A GPT route for ordinary coding is not a Claude Code mismatch; `harness:claude` pointing at a GPT model is.
 
@@ -202,18 +202,21 @@ specialisation tags `coding` / `vision` / `chat` / `passthrough`.
 
 Routing a model at a role it is `limited`/`unsupported` for emits a
 `route.capability_warning`. Also surfaced: `recommended` (the provider's
-default pick -- what the implicit default leads with) and `tokenUsage`
-(`low`/`average`/`high`, relative cost WITHIN that provider).
+default pick -- what the implicit default leads with, and a tie-break between
+equals; it is not a quality grade) and `tokenUsage` (`low`/`average`/`high`,
+relative cost WITHIN that provider).
 
 ### Driver quality floor
 
-A **driver** is any model that can own an autonomous control loop: the default or per-agent chain, a coordinator, a job or flow, or a coding/reasoning worker. Every entry in such a chain is a potential driver because a fallback can take over. Only use live catalogue rows with both `recommended: true` and `agentic: "native"` in these chains. For coding or reasoning work, also prefer the matching role at `native`; when no recommended specialist qualifies, use a recommended native-agentic generalist rather than a weaker specialist. Coordinators and reasoning-heavy work are never economy lanes: give them the strongest suitable recommended driver, regardless of a request for low token usage.
+A **driver** is any model that can own an autonomous control loop: the default or per-agent chain, a coordinator, a job or flow, or a coding/reasoning worker. Every entry in such a chain is a potential driver because a fallback can take over. Only use live catalogue rows that are connected (or subscription-served), graded `agentic: "native"`, and eligible for automatic routing (`automaticRouting.status: "eligible"`). For coding or reasoning work, also prefer the matching role at `native`; when no specialist qualifies, use a native-agentic generalist rather than a weaker specialist. Coordinators and reasoning-heavy work are never economy lanes: give them the strongest suitable qualifying driver, regardless of a request for low token usage.
 
-This is a hard quality floor, including when the operator asks to minimise tokens. `tokenUsage: "low"` describes relative usage per call within one provider; it does not establish model quality or predict the total cost of a task. Weaker drivers miss constraints, make poorer plans and tool calls, repeat work, and need correction. They can therefore consume more tokens and time than a capable recommended model. Optimise token use only among driver-eligible recommended models, or by narrowing the work and routing bounded tool-less utilities separately. Never trade driver quality for a low usage label.
+This is a hard quality floor, including when the operator asks to minimise tokens. `tokenUsage: "low"` describes relative usage per call within one provider; it does not establish model quality or predict the total cost of a task. Weaker drivers miss constraints, make poorer plans and tool calls, repeat work, and need correction. They can therefore consume more tokens and time than a capable driver. Optimise token use only among models that clear this floor, or by narrowing the work and routing bounded tool-less utilities separately. Never trade driver quality for a low usage label.
 
-Non-recommended, small-tier, limited, or specialist-only models belong only on deliberate bounded lanes that do not drive autonomous work, such as chat titles or Fold passthrough. Never put one in an autonomous chain as a cheap fallback. If no connected model clears the driver quality floor, do not write the route; tell the operator what suitable provider or model is missing.
+`recommended` is not part of this floor. It marks the provider's default pick, the row the implicit default leads with, and it breaks a tie between models that already qualify; a provider carries exactly one, and a newer flagship is often eligible before the flag moves to it. An operator-approved model that is connected, eligible, and `agentic: "native"` may drive autonomous work when it is not `recommended`. Where two qualifying models are otherwise equal, lead with the `recommended` one, and say why when you propose the other.
 
-Engram is a high-judgement autonomous driver: it uses semantic search and workspace tools through long curation and cleanup loops. Every model in its chain must be recommended, native-agentic, and at least comparable in capability to Claude Sonnet 5. This is a cross-provider capability floor, not a requirement to use Anthropic. The bounded, tool-less Fold exception does not apply to Engram.
+Small-tier models, anything `agentic: "limited"` or `unsupported`, and specialist-only models belong only on deliberate bounded lanes that do not drive autonomous work, such as chat titles or Fold passthrough. Never put one in an autonomous chain as a cheap fallback. If no connected model clears the driver quality floor, do not write the route; tell the operator what suitable provider or model is missing.
+
+Engram is a high-judgement autonomous driver: it uses semantic search and workspace tools through long curation and cleanup loops. Every model in its chain must be native-agentic, eligible for automatic routing, and at least comparable in capability to Claude Sonnet 5. This is a cross-provider capability floor, not a requirement to use Anthropic or to carry `recommended`. The bounded, tool-less Fold exception does not apply to Engram.
 
 ## Effort is part of the route plan
 
@@ -221,7 +224,7 @@ Model quality and effort are separate controls. Higher effort cannot make a weak
 
 **The platform starts models higher than a chat product would, on purpose.** Every curated model's catalogue default is `high`, or the highest level that model can express when it has no `high`; models whose provider self-calibrates (`adaptive`) keep that, because adaptive is the provider deciding with more information than we have, not a low setting. The reason is what this platform is for: agents do customer work unattended, and a job done properly the first time is worth more than the tokens saved by thinking less. Do not "correct" a high default towards medium to save money unless the operator has asked for that trade on a named lane.
 
-Within models that are genuinely eligible for the same lane, bias effort slightly upwards as capability falls. Give the less capable model about one meaningful supported step more than a stronger peer for equivalent work, for example `medium` to `high` or `high` to `xhigh`; use live capability grades and catalogue evidence rather than price or model-name intuition. Apply this after the workload's effort floor, and keep bounded utilities within their sensible range. This is compensation, not rescue: extra effort never admits a non-recommended or non-agentic model into an autonomous chain, and a model already at its highest level should be replaced when it still cannot do the work reliably.
+Within models that are genuinely eligible for the same lane, bias effort slightly upwards as capability falls. Give the less capable model about one meaningful supported step more than a stronger peer for equivalent work, for example `medium` to `high` or `high` to `xhigh`; use live capability grades and catalogue evidence rather than price or model-name intuition. Apply this after the workload's effort floor, and keep bounded utilities within their sensible range. This is compensation, not rescue: extra effort never admits a weak or non-agentic model into an autonomous chain, and a model already at its highest level should be replaced when it still cannot do the work reliably.
 
 Every entry in a chain may carry its own level, written in brackets after the model: `anthropic/claude-opus-4-8[high]`, `anthropic/claude-sonnet-5[medium]`. The level belongs to that entry and follows it: when the primary fails and the fallback answers, the fallback runs at the fallback's level, so a chain can pair a strong driver at high with a cheaper fallback at medium. An entry without brackets has no level of its own and the instance defaults decide. `off` is a level, offered where the model can genuinely switch reasoning off; on an always-on model it clamps to the lowest level the model has, and the write answers with an effort warning saying so.
 
@@ -250,9 +253,9 @@ When the operator asks to set up, review, optimise, or repair routing, ALWAYS ta
 
 Before proposing anything, simulate and assess the common workload lanes: everyday/default work, `scope=coding`, `scope=reasoning`, `surface=fold`, and `scope=auto-title`. Also assess existing job, flow, voice, messaging, and `scope=harness:<name>` routes when the live table or setup shows they are in use. For each lane, decide whether to keep the current resolution, add or change a narrow rule, or deliberately leave it on the default. A capability-fallback simulation is not safe merely because it returns a chain: every resolved model must belong to a connected, working provider and clear the lane's quality and billing rules. Pin the lane to suitable connected models when the automatic chain includes disconnected providers.
 
-Do this complete lane assessment even when only one provider is connected. One provider prevents provider-diverse failover; it does not remove the value of routing between that provider's models. Use the provider's suitable lower-usage model for bounded background work such as Fold or chat titles, and its qualifying recommended driver for everyday, coding, reasoning, job, and flow work. Assess low effort for those bounded lanes too; apply it only when the chosen model is confined to utility work, because a per-model effort default also affects every other use of that model. Do not add a redundant rule when the default already gives a lane the intended effective route, but record that decision in the proposal.
+Do this complete lane assessment even when only one provider is connected. One provider prevents provider-diverse failover; it does not remove the value of routing between that provider's models. Use the provider's suitable lower-usage model for bounded background work such as Fold or chat titles, and a driver that clears the quality floor for everyday, coding, reasoning, job, and flow work. Assess low effort for those bounded lanes too; apply it only when the chosen model is confined to utility work, because a per-model effort default also affects every other use of that model. Do not add a redundant rule when the default already gives a lane the intended effective route, but record that decision in the proposal.
 
-Build the proposal from all working providers and the current defaults. Apply the driver quality floor to every autonomous chain, then consider each working provider's recommended model, relevant role grades, billing type, and place in existing fallbacks. Do not silently collapse a provider-diverse chain onto the provider serving the current chat, and do not discard a specialised rule while rebuilding the default. Explain any working provider you omit when it would have been a plausible primary or fallback.
+Build the proposal from all working providers and the current defaults. Apply the driver quality floor to every autonomous chain, then consider each working provider's recommended model and any newer model of theirs that also qualifies, relevant role grades, billing type, and place in existing fallbacks. Do not silently collapse a provider-diverse chain onto the provider serving the current chat, and do not discard a specialised rule while rebuilding the default. Explain any working provider you omit when it would have been a plausible primary or fallback.
 
 Present the complete proposal before the first write. Summarise every common lane, its effective model or chain, effort where relevant, whether it will change, and why; state any single-provider failover limitation once. Ask the operator to approve that complete set of route and effort changes. Approval of the default is not approval for later coding, reasoning, Fold, title, or harness rules. If validation reveals another required write, stop and obtain approval for the amended proposal before applying it.
 
@@ -328,7 +331,7 @@ bracketed level the model cannot express (it says what the entry will run at).
 Take it seriously:
 relay it to the operator and do not route agents/jobs/flows at such a chain
 unless that narrow use is exactly what was asked (e.g. a coding-only route).
-The tool does not warn merely because an autonomous driver is non-recommended, so enforce the driver quality floor from the live catalogue yourself.
+The tool does not warn about driver quality beyond that capability grade, so enforce the driver quality floor from the live catalogue yourself.
 Related reads: `routing.flagships` (runtime RPC) returns each provider's
 default pick -- its `recommended` model, else its first agentic model -- which
 is what the implicit default leads with per the provider order.
@@ -344,12 +347,12 @@ routing({ action: "set_rule", ruleId: "fold-passthrough",
   role: "passthrough",
   models: ["<current low-usage subscription reasoning model>", "<optional cheap fallback>"] })
 
-// Worker jobs use only recommended, native-agentic drivers. Both entries can
+// Worker jobs use only native-agentic, routing-eligible drivers. Both entries can
 // become the active driver, so the fallback must clear the same quality floor:
 routing({ action: "set_rule", ruleId: "worker-jobs",
   when: [{ provider: "agent", value: "worker" }, { provider: "task", value: "job" }],
   role: "coding",
-  models: ["<recommended native-agentic coding model>", "<recommended native-agentic fallback>"] })
+  models: ["<native-agentic coding model>", "<native-agentic fallback>"] })
 
 // Pin a SPECIFIC chain for ALL coding-scoped runs (overrides the built-in
 // coding capability fallback). Omit it and coding work still routes to
@@ -357,14 +360,14 @@ routing({ action: "set_rule", ruleId: "worker-jobs",
 routing({ action: "set_rule", ruleId: "coding-scope",
   when: [{ provider: "scope", value: "coding" }],
   role: "coding",
-  models: ["<recommended native-agentic coding model>", "<recommended native-agentic fallback>"] })
+  models: ["<native-agentic coding model>", "<native-agentic fallback>"] })
 
 // A strong driver at its highest supported level, a cheaper fallback one step
 // lower; each entry's level rides with it, so the fallback never inherits the
 // driver's:
 routing({ action: "set_rule", ruleId: "coordinator",
   when: [{ provider: "agent", value: "coordinator" }],
-  models: ["<recommended native-agentic model>[xhigh]", "<recommended native-agentic fallback>[high]"] })
+  models: ["<native-agentic model>[xhigh]", "<native-agentic fallback>[high]"] })
 
 // Make a rule fire before everything else:
 routing({ action: "set_rule", ruleId: "worker-jobs", when: [...], models: [...], position: 0 })
@@ -403,12 +406,12 @@ Operators state goals, not predicates. Work from FIRST PRINCIPLES each time:
 never by name recognition, prefer `subscription: true` rows (see the billing
 rule above), then `simulate` to prove the result. Worked translations:
 
-- **"Use fewer tokens for the coordinator"** -- do not downgrade its model or effort. A coordinator's planning and routing mistakes fan out across every worker, so give it the strongest suitable recommended native-agentic model at a high-end supported effort. Find savings in bounded utility lanes or tighter work scope, not in the coordinator driver.
-- **"Use as few tokens as possible"** -- keep every autonomous driver on a `recommended: true`, `agentic: "native"` model with effort suited to the work. Among those eligible models, prefer the lowest suitable `tokenUsage`; use lower effort or cheaper non-drivers only for bounded tool-less lanes such as `surface=fold` or `scope=auto-title`. A weak driver or starved reasoning budget is false economy because mistakes, retries, and rework increase total tokens and elapsed time.
-- **"I want speed when appropriate"** -- keep autonomous routes on recommended native-agentic models and use narrow tool-less rules where a cheap model is genuinely safe. `tokenUsage` is not a latency grade, and a whole channel is not necessarily simple work.
-- **"Don't burn my subscription on background work"** -- coordinators, jobs, flows, coding workers, and reasoning workers still need recommended native-agentic drivers. Prefer a lower-usage model only when it clears that same floor; change to a per-token provider only after explicit billing approval. Never buy apparent savings with a weaker driver.
-- **"Best model for coding work"** -- the coding lane is the `scope=coding` predicate: coding workers (coordinator and inline) declare it, so one rule covers them all. Use a recommended model that is both `coding: "native"` and `agentic: "native"`; otherwise use a recommended native-agentic generalist. A pure coding specialist that is `agentic: "limited"` may write good code but must not drive the worker loop, including as a fallback. Note the platform ALREADY routes `scope=coding`/`scope=reasoning` runs to that capability's agentic models with no rule -- write a rule here only to pin a SPECIFIC chain. The Settings UI offers this as the "Coding" (and "Research") scenario.
-- **"This channel should feel instant"** -- `channel=telegram` (or similar) can still carry difficult, tool-using work, so keep it on a recommended native-agentic model. Optimise a narrower bounded utility instead of downgrading the whole channel.
+- **"Use fewer tokens for the coordinator"** -- do not downgrade its model or effort. A coordinator's planning and routing mistakes fan out across every worker, so give it the strongest suitable native-agentic model at a high-end supported effort. Find savings in bounded utility lanes or tighter work scope, not in the coordinator driver.
+- **"Use as few tokens as possible"** -- keep every autonomous driver on an `agentic: "native"` model that is eligible for automatic routing, with effort suited to the work. Among those eligible models, prefer the lowest suitable `tokenUsage`; use lower effort or cheaper non-drivers only for bounded tool-less lanes such as `surface=fold` or `scope=auto-title`. A weak driver or starved reasoning budget is false economy because mistakes, retries, and rework increase total tokens and elapsed time.
+- **"I want speed when appropriate"** -- keep autonomous routes on native-agentic models and use narrow tool-less rules where a cheap model is genuinely safe. `tokenUsage` is not a latency grade, and a whole channel is not necessarily simple work.
+- **"Don't burn my subscription on background work"** -- coordinators, jobs, flows, coding workers, and reasoning workers still need native-agentic drivers. Prefer a lower-usage model only when it clears that same floor; change to a per-token provider only after explicit billing approval. Never buy apparent savings with a weaker driver.
+- **"Best model for coding work"** -- the coding lane is the `scope=coding` predicate: coding workers (coordinator and inline) declare it, so one rule covers them all. Use a model that is both `coding: "native"` and `agentic: "native"`; otherwise use a native-agentic generalist. A pure coding specialist that is `agentic: "limited"` may write good code but must not drive the worker loop, including as a fallback. Note the platform ALREADY routes `scope=coding`/`scope=reasoning` runs to that capability's agentic models with no rule -- write a rule here only to pin a SPECIFIC chain. The Settings UI offers this as the "Coding" (and "Research") scenario.
+- **"This channel should feel instant"** -- `channel=telegram` (or similar) can still carry difficult, tool-using work, so keep it on a native-agentic model. Optimise a narrower bounded utility instead of downgrading the whole channel.
 - **"Don't waste money on chat titles"** -- the auto-titler declares
   `scope=auto-title`, so one rule covers it without touching the passthrough
   agent's other duties: `scope=auto-title` onto a `tokenUsage: "low"`
