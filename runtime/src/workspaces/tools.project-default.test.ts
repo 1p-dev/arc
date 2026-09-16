@@ -51,8 +51,18 @@ const {
   createWorkspaceDeleteFileTool,
   createWorkspaceEditFileTool,
   createWorkspaceListFilesTool,
+  createWorkspaceMoveFileTool,
+  createWorkspaceReadFileTool,
   createWorkspaceWriteFileTool,
 } = await import("./tools.js");
+const {
+  WorkspaceDeleteFileInput,
+  WorkspaceEditFileInput,
+  WorkspaceListFilesInput,
+  WorkspaceMoveFileInput,
+  WorkspaceReadFileInput,
+  WorkspaceWriteFileInput,
+} = await import("../agents/tools/registry/tool-schemas.js");
 const { WORKSPACE_ID_REQUIRED_MESSAGE } = await import("./tools/shared.js");
 
 describe("workspace_write_file project default", () => {
@@ -172,5 +182,100 @@ describe("every workspace file tool resolves the workspace the same way", () => 
       expect(refusal).toContain(WORKSPACE_ID_REQUIRED_MESSAGE);
     }
     expect(new Set(refusals.map((refusal) => refusal.includes(WORKSPACE_ID_REQUIRED_MESSAGE))).size).toBe(1);
+  });
+});
+
+/**
+ * R3.c, second half (mai verifier, 884cca9b1). The rule above was live for
+ * list, write and delete, but `workspace_read_file`, `workspace_edit_file` and
+ * `workspace_move_file` still named `workspaceId` in their schema `required`
+ * list, so the tool-call validator refused with "missing required parameter:
+ * workspaceId" before `resolveToolWorkspaceId` was ever consulted. The schema
+ * is the gate; these pin it open for every workspace file tool.
+ */
+describe("workspace file tool schemas", () => {
+  const inputs: Record<string, { required: readonly string[]; properties: Record<string, unknown> }> = {
+    workspace_list_files: WorkspaceListFilesInput,
+    workspace_read_file: WorkspaceReadFileInput,
+    workspace_write_file: WorkspaceWriteFileInput,
+    workspace_edit_file: WorkspaceEditFileInput,
+    workspace_move_file: WorkspaceMoveFileInput,
+    workspace_delete_file: WorkspaceDeleteFileInput,
+  };
+
+  it("never requires workspaceId, and still offers it", () => {
+    for (const [name, input] of Object.entries(inputs)) {
+      expect(input.required, name).not.toContain("workspaceId");
+      // The control: the parameter is still declared, so "not required" is the
+      // rule deciding rather than the parameter having been dropped.
+      expect(Object.keys(input.properties), name).toContain("workspaceId");
+    }
+  });
+
+  it("still requires the parameters no rule can infer", () => {
+    expect(WorkspaceReadFileInput.required).toEqual(["path"]);
+    expect(WorkspaceEditFileInput.required).toEqual(["path", "old_string", "new_string"]);
+    expect(WorkspaceMoveFileInput.required).toEqual(["path", "destinationPath"]);
+  });
+});
+
+describe("read, edit and move follow the same rule", () => {
+  beforeEach(() => {
+    requested.length = 0;
+    workspaceRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ws-read-edit-move-"));
+  });
+
+  const read = async (context: Record<string, unknown>, params: Record<string, unknown> = {}) =>
+    (await createWorkspaceReadFileTool(context).execute("call-read", {
+      path: "lighthouse.txt",
+      ...params,
+    })) as unknown;
+
+  const edit = async (context: Record<string, unknown>, params: Record<string, unknown> = {}) =>
+    (await createWorkspaceEditFileTool(context).execute("call-edit", {
+      path: "lighthouse.txt",
+      old_string: "night",
+      new_string: "fog",
+      ...params,
+    })) as unknown;
+
+  const move = async (context: Record<string, unknown>, params: Record<string, unknown> = {}) =>
+    (await createWorkspaceMoveFileTool(context).execute("call-move", {
+      path: "lighthouse.txt",
+      destinationPath: "beacon.txt",
+      ...params,
+    })) as unknown;
+
+  it("reads and edits the session's project workspace when no workspaceId is given", async () => {
+    fs.writeFileSync(path.join(workspaceRoot, "lighthouse.txt"), "Beacon cuts night\n");
+
+    const readResult = await read({ sessionKey: SESSION });
+    expect(JSON.stringify(readResult)).toContain("Beacon cuts night");
+
+    await edit({ sessionKey: SESSION });
+    expect(fs.readFileSync(path.join(workspaceRoot, "lighthouse.txt"), "utf8")).toContain("Beacon cuts fog");
+
+    expect(requested).toEqual([PROJECT_WORKSPACE_ID, PROJECT_WORKSPACE_ID]);
+  });
+
+  // INVERSION: a named workspaceId is still the agent naming its target.
+  it("honours an explicit workspaceId on read", async () => {
+    await read({ sessionKey: SESSION }, { workspaceId: "ws-somewhere-else" });
+    expect(requested).toEqual(["ws-somewhere-else"]);
+  });
+
+  it("refuses in the same words as the other three when there is nothing to infer", async () => {
+    const context = { sessionKey: "agent:main:no-project" };
+    const refusals = [
+      JSON.stringify(await read(context)),
+      JSON.stringify(await edit(context)),
+      JSON.stringify(await move(context)),
+    ];
+
+    expect(requested).toEqual([]);
+    for (const refusal of refusals) {
+      expect(refusal).toContain("missing_workspace_id");
+      expect(refusal).toContain(WORKSPACE_ID_REQUIRED_MESSAGE);
+    }
   });
 });

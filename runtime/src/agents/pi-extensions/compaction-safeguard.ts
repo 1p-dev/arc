@@ -39,6 +39,7 @@ import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanit
 import { repairToolUseResultPairing, stripToolResultDetails } from "../session-transcript-repair.js";
 import { testHarnessContextHeaders } from "../test-harness/stream-wrapper.js";
 import { resolveCompactionInstructions } from "./compaction-instructions.js";
+import { recordCompactionRefusal } from "./compaction-refusal.js";
 import { getCompactionSafeguardRuntime, type CompactionSafeguardRuntimeValue } from "./compaction-safeguard-runtime.js";
 
 const log = createSubsystemLogger("compaction-safeguard");
@@ -1037,6 +1038,11 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
           `[compaction-safeguard] refusing non-atomic forced cut ` +
             `operationId=${runtime.activeOperationId ?? "unknown"} reason=${adjusted.reason}`,
         );
+        recordCompactionRefusal({
+          operationId: runtime.activeOperationId,
+          outcome: "skipped",
+          reason: `forced cut not atomic (${adjusted.reason})`,
+        });
         return { cancel: true };
       }
       preparation = adjusted.preparation;
@@ -1094,6 +1100,11 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
             "was not called and model was not passed through runtime registry.",
         );
       }
+      recordCompactionRefusal({
+        operationId: runtime?.activeOperationId,
+        outcome: "skipped",
+        reason: "no compaction model resolved",
+      });
       return { cancel: true };
     }
 
@@ -1101,6 +1112,11 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
     const apiKey = auth.ok ? auth.apiKey : undefined;
     if (!apiKey) {
       log.warn("Compaction safeguard: no API key available; cancelling compaction to preserve history.");
+      recordCompactionRefusal({
+        operationId: runtime?.activeOperationId,
+        outcome: "skipped",
+        reason: "no API key for the compaction model",
+      });
       return { cancel: true };
     }
 
@@ -1115,6 +1131,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       const operationId = runtime?.activeOperationId;
       if (!operationId) {
         log.warn("Compaction safeguard: missing active operation id; retaining history.");
+        recordCompactionRefusal({ outcome: "skipped", reason: "missing active operation id" });
         return { cancel: true };
       }
       const originalMessages = [...preparation.messagesToSummarize, ...preparation.turnPrefixMessages];
@@ -1135,6 +1152,11 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
           `Compaction safeguard: marker preparation failed; retaining history ` +
             `operationId=${operationId} reason=${markedSource.reason}.`,
         );
+        recordCompactionRefusal({
+          operationId,
+          outcome: "skipped",
+          reason: `marker preparation failed (${markedSource.reason})`,
+        });
         return { cancel: true };
       }
       preparation = markedSource.source.preparation;
@@ -1247,12 +1269,16 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      const operationId = runtime?.activeOperationId;
       if (error instanceof CompactionCheckpointInvalidError) {
         log.warn(`Compaction outcome=${error.outcome}; cancelling compaction to preserve history: ${message}`);
+        recordCompactionRefusal({ operationId, outcome: "failed", reason: `checkpoint invalid: ${error.outcome}` });
       } else if (error instanceof Error && error.name === "AbortError") {
         log.warn(`Compaction cancelled; preserving history: ${message}`);
+        recordCompactionRefusal({ operationId, outcome: "cancelled", reason: "aborted" });
       } else {
         log.warn(`Compaction outcome=compaction_failed; cancelling to preserve history: ${message}`);
+        recordCompactionRefusal({ operationId, outcome: "failed", reason: message });
       }
       return { cancel: true };
     }

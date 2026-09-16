@@ -8,7 +8,7 @@ import { createTestRuntime } from "./test-runtime-config-helpers.js";
 
 const snapshotGate = vi.hoisted(() => vi.fn(async () => {}));
 const rootReplaceFault = vi.hoisted(() => ({ configPath: undefined as string | undefined }));
-const moveToTrashMock = vi.hoisted(() => vi.fn(async () => {}));
+const trashAgentDataMock = vi.hoisted(() => vi.fn(async () => ({ trashBase: "/state/.trash", moved: [], failed: [] })));
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -41,9 +41,8 @@ vi.mock("../config/config.js", async (importOriginal) => {
   };
 });
 
-vi.mock("./onboard-helpers.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./onboard-helpers.js")>()),
-  moveToTrash: moveToTrashMock,
+vi.mock("../agents/registry/trash-agent-data.js", () => ({
+  trashAgentData: trashAgentDataMock,
 }));
 
 import {
@@ -125,7 +124,7 @@ describe("agents delete transaction", () => {
     setRuntimeConfigSnapshotRefreshHandler(null);
     snapshotGate.mockReset().mockResolvedValue(undefined);
     rootReplaceFault.configPath = undefined;
-    moveToTrashMock.mockClear();
+    trashAgentDataMock.mockClear();
   });
 
   it("commits the explicit agent-file deletion before trashing user data", async () => {
@@ -137,7 +136,7 @@ describe("agents delete transaction", () => {
       await expect(fs.readFile(agentFilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
       await expect(fs.readFile(agentProfilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
       expect(hasAgentDeletionTombstone("work")).toBe(true);
-      expect(moveToTrashMock).toHaveBeenCalledTimes(3);
+      expect(trashAgentDataMock).toHaveBeenCalledTimes(1);
       expect(runtime.log).toHaveBeenCalledWith("Deleted agent: work");
     });
   });
@@ -156,7 +155,7 @@ describe("agents delete transaction", () => {
       await expect(fs.readFile(agentProfilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
       expect(hasAgentDeletionTombstone("work")).toBe(true);
       expect(refresh).toHaveBeenCalledTimes(1);
-      expect(moveToTrashMock).toHaveBeenCalledTimes(3);
+      expect(trashAgentDataMock).toHaveBeenCalledTimes(1);
       expect(runtime.log).toHaveBeenCalledWith("Deleted agent: work");
       expect(runtime.error).not.toHaveBeenCalled();
       expect(runtime.exit).not.toHaveBeenCalled();
@@ -185,7 +184,7 @@ describe("agents delete transaction", () => {
       expect(await fs.readFile(configPath, "utf8")).toBe(winningRoot);
       expect(await captureAgentSources()).toEqual(before);
       expect(hasAgentDeletionTombstone("work")).toBe(false);
-      expect(moveToTrashMock).not.toHaveBeenCalled();
+      expect(trashAgentDataMock).not.toHaveBeenCalled();
       expect(runtime.log).not.toHaveBeenCalledWith(expect.stringMatching(/updated|deleted/iu));
     });
   });
@@ -201,7 +200,7 @@ describe("agents delete transaction", () => {
       expect(failure).toMatchObject({ code: "EIO" });
       expect(await captureAgentSources()).toEqual(before);
       expect(hasAgentDeletionTombstone("work")).toBe(false);
-      expect(moveToTrashMock).not.toHaveBeenCalled();
+      expect(trashAgentDataMock).not.toHaveBeenCalled();
       expect(runtime.log).not.toHaveBeenCalledWith(expect.stringMatching(/updated|deleted/iu));
     });
   });

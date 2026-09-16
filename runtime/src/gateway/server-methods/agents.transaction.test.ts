@@ -8,7 +8,7 @@ import { resolveAgentDir } from "../../agents/agent-scope.js";
 import { withEnvAsync } from "../../test-utils/env.js";
 
 const loadConfigHook = vi.hoisted(() => ({ afterLoad: undefined as (() => void) | undefined }));
-const movePathToTrashMock = vi.hoisted(() => vi.fn(async () => "/trashed"));
+const trashAgentDataMock = vi.hoisted(() => vi.fn(async () => ({ trashBase: "/state/.trash", moved: [], failed: [] })));
 
 vi.mock("../../config/config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../config/config.js")>();
@@ -29,8 +29,8 @@ vi.mock("../../agents/workspace.js", async (importOriginal) => ({
   ensureAgentWorkspace: vi.fn(async () => {}),
 }));
 
-vi.mock("../../browser/trash.js", () => ({
-  movePathToTrash: movePathToTrashMock,
+vi.mock("../../agents/registry/trash-agent-data.js", () => ({
+  trashAgentData: trashAgentDataMock,
 }));
 
 import {
@@ -140,7 +140,7 @@ describe("gateway agent create transaction", () => {
   beforeEach(() => {
     setRuntimeConfigSnapshotRefreshHandler(null);
     loadConfigHook.afterLoad = undefined;
-    movePathToTrashMock.mockClear();
+    trashAgentDataMock.mockClear();
   });
 
   it("revives a tombstoned id only as part of a successful commit", async () => {
@@ -235,7 +235,7 @@ describe("gateway agent delete transaction", () => {
   beforeEach(() => {
     setRuntimeConfigSnapshotRefreshHandler(null);
     loadConfigHook.afterLoad = undefined;
-    movePathToTrashMock.mockClear();
+    trashAgentDataMock.mockClear();
   });
 
   it("commits explicit agent-file deletion before trashing user data", async () => {
@@ -249,7 +249,7 @@ describe("gateway agent delete transaction", () => {
       await expect(fs.readFile(agentFilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
       await expect(fs.readFile(agentProfilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
       expect(hasAgentDeletionTombstone("work")).toBe(true);
-      expect(movePathToTrashMock).toHaveBeenCalledTimes(3);
+      expect(trashAgentDataMock).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -270,7 +270,7 @@ describe("gateway agent delete transaction", () => {
       await expect(fs.readFile(agentProfilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
       expect(hasAgentDeletionTombstone("work")).toBe(true);
       expect(refresh).toHaveBeenCalledTimes(1);
-      expect(movePathToTrashMock).toHaveBeenCalledTimes(3);
+      expect(trashAgentDataMock).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -289,7 +289,7 @@ describe("gateway agent delete transaction", () => {
       expect(await fs.readFile(agentFilePath("work"))).toEqual(seeded.agentBefore);
       expect(await fs.readFile(agentProfilePath("work"))).toEqual(seeded.profileBefore);
       expect(hasAgentDeletionTombstone("work")).toBe(false);
-      expect(movePathToTrashMock).not.toHaveBeenCalled();
+      expect(trashAgentDataMock).not.toHaveBeenCalled();
       // Delete does not retry -- #572 scoped that to create -- so this case is
       // unchanged apart from the shared refusal wording.
       expect(respond).toHaveBeenCalledWith(

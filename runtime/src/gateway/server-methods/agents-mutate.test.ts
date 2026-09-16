@@ -25,7 +25,7 @@ const mocks = vi.hoisted(() => ({
     scope: "global",
     agents: [],
   })),
-  movePathToTrash: vi.fn(async () => "/trashed"),
+  trashAgentData: vi.fn(async () => ({ trashBase: "/state/.trash", moved: [], failed: [] })),
   fsAccess: vi.fn(async () => {}),
   fsMkdir: vi.fn(async () => undefined),
   fsRm: vi.fn(async (..._args: unknown[]) => undefined),
@@ -78,8 +78,8 @@ vi.mock("../../config/sessions/paths.js", () => ({
   resolveSessionTranscriptsDirForAgent: mocks.resolveSessionTranscriptsDirForAgent,
 }));
 
-vi.mock("../../browser/trash.js", () => ({
-  movePathToTrash: mocks.movePathToTrash,
+vi.mock("../../agents/registry/trash-agent-data.js", () => ({
+  trashAgentData: mocks.trashAgentData,
 }));
 
 // Spread the original: a closed factory here breaks the moment anything newly
@@ -651,8 +651,13 @@ describe("agents.delete", () => {
       expect.objectContaining({ agentFileDeleteIds: ["test-agent"] }),
     );
     expect(mocks.deleteAgentEntryFile).not.toHaveBeenCalled();
-    // moveToTrashBestEffort calls fs.access then movePathToTrash for each dir
-    expect(mocks.movePathToTrash).toHaveBeenCalled();
+    // One call moves the workspace, the agent's state directory and the
+    // transcripts into <state>/.trash.
+    expect(mocks.trashAgentData).toHaveBeenCalledWith({
+      agentId: "test-agent",
+      workspaceDir: "/workspace/test-agent",
+      extraDirs: ["/agents/test-agent", "/transcripts/test-agent"],
+    });
   });
 
   it.each([
@@ -671,7 +676,7 @@ describe("agents.delete", () => {
       expect.objectContaining({ agentFileDeleteIds: ["test-agent"] }),
     );
     expect(mocks.deleteAgentEntryFile).not.toHaveBeenCalled();
-    expect(mocks.movePathToTrash).not.toHaveBeenCalled();
+    expect(mocks.trashAgentData).not.toHaveBeenCalled();
     expect(respond).not.toHaveBeenCalledWith(true, expect.anything(), undefined);
     if (_label === "conflict") {
       // Delete does NOT retry -- that is deliberate (#572 scoped the retry to
@@ -691,7 +696,7 @@ describe("agents.delete", () => {
   });
 
   it("skips file deletion when deleteFiles is false", async () => {
-    mocks.fsAccess.mockClear();
+    mocks.trashAgentData.mockClear();
 
     const { respond, promise } = makeCall("agents.delete", {
       agentId: "test-agent",
@@ -700,8 +705,7 @@ describe("agents.delete", () => {
     await promise;
 
     expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true }), undefined);
-    // moveToTrashBestEffort should not be called at all
-    expect(mocks.fsAccess).not.toHaveBeenCalled();
+    expect(mocks.trashAgentData).not.toHaveBeenCalled();
   });
 
   it("rejects deleting the main agent", async () => {
