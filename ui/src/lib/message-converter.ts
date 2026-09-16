@@ -2153,7 +2153,8 @@ function attachCompactionCompletions(messages: RawChatMessage[]): RawChatMessage
 function foldCompactionStatusLifecycle(messages: RawChatMessage[]): RawChatMessage[] {
   const annotatedMessages = attachCompactionCompletions(messages);
 
-  type EpisodeGroup = { key: string; indices: number[]; edges: CompactionStatusEdge[] };
+  type EpisodeRow = { index: number; seq: number; edge: CompactionStatusEdge };
+  type EpisodeGroup = { key: string; rows: EpisodeRow[] };
   const groups = new Map<string, EpisodeGroup>();
   const groupOfIndex = new Map<number, EpisodeGroup>();
   for (let index = 0; index < annotatedMessages.length; index++) {
@@ -2165,25 +2166,36 @@ function foldCompactionStatusLifecycle(messages: RawChatMessage[]): RawChatMessa
     const key = compactionEpisodeKey(message, index);
     let group = groups.get(key);
     if (!group) {
-      group = { key, indices: [], edges: [] };
+      group = { key, rows: [] };
       groups.set(key, group);
     }
-    group.indices.push(index);
     const completion = readCompactionCompletion(message);
-    group.edges.push({
-      id: entryId,
-      state,
-      ...(operationId ? { operationId } : {}),
-      requestSource: message.system?.data?.requestSource,
-      requestedBy: message.system?.data?.requestedBy,
-      requestedAt: message.system?.data?.requestedAt,
-      reason: message.system?.data?.reason,
-      ...(completion ? { completion } : {}),
+    group.rows.push({
+      index,
+      seq: message.transcriptSeqs?.[0] ?? Number.MAX_SAFE_INTEGER,
+      edge: {
+        id: entryId,
+        state,
+        ...(operationId ? { operationId } : {}),
+        requestSource: message.system?.data?.requestSource,
+        requestedBy: message.system?.data?.requestedBy,
+        requestedAt: message.system?.data?.requestedAt,
+        reason: message.system?.data?.reason,
+        ...(completion ? { completion } : {}),
+      },
     });
     groupOfIndex.set(index, group);
   }
   if (groups.size === 0) {
     return annotatedMessages;
+  }
+  // The runtime's transcript sequence is the episode's real order. A refetch or
+  // a reconnect may hand the edges back in any order, and reading identity and
+  // phase off the delivered order made both of them depend on it: an episode
+  // delivered `running` before `requested` took the running entry's id, which
+  // is the rendered row's React key, and remounted the card mid-episode.
+  for (const group of groups.values()) {
+    group.rows.sort((left, right) => left.seq - right.seq || left.index - right.index);
   }
 
   const isOwnMarker = (message: RawChatMessage, episodeKey: string) =>
@@ -2196,10 +2208,14 @@ function foldCompactionStatusLifecycle(messages: RawChatMessage[]): RawChatMessa
   // itself is dropped and its entry id travels on the episode instead.
   const claimedMarkerIndex = new Map<number, number>();
   for (const group of groups.values()) {
-    const derived = deriveCompactionEpisode(group.edges);
+    const derived = deriveCompactionEpisode(group.rows.map((row) => row.edge));
     if (!derived) continue;
-    const anchor = group.indices[0];
-    const lastIndex = group.indices[group.indices.length - 1];
+    // The row the episode is drawn on is its earliest edge -- the request -- at
+    // whatever position the page delivered it.
+    const anchor = group.rows[0].index;
+    // ... and "after the episode", for the staleness rule, is after every one
+    // of its rows, which is a position and so the greatest index, not the last.
+    const lastIndex = group.rows.reduce((max, row) => Math.max(max, row.index), -1);
     if (isOpenCompactionState(derived.state)) {
       // Unclosed. Render it only while nothing proves it stale. The episode's
       // own boundary marker is not proof: it lands moments before the completed

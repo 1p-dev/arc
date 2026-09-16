@@ -6,7 +6,7 @@
 // modes, notices), drawn by SystemNoticeCard, plus Engram session context in its
 // dedicated card. Model-only and unknown system entries render nothing.
 
-import { memo, useContext, useState } from "react";
+import { memo, useContext, useRef, useState } from "react";
 import { useMessage } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { avatarPopClass } from "@/lib/avatarPop";
@@ -36,6 +36,18 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
   const threadIsRunning = useAuiState((state) => state.thread.isRunning);
   const isCompacting = useChatIsCompacting();
   const [animateEntrance] = useState(() => avatarPopClass(createdAt) !== "");
+  // Latched the first time this row is seen genuinely live. The runtime emits
+  // its end-of-compaction event BEFORE it writes the `completed` entry
+  // (`pi-embedded-runner/run.ts`), so between the two the episode is still
+  // "compacting" with nothing saying a compaction is running -- and the stale
+  // guard below would tear the card down and mount a new one an instant later
+  // in its result state, which is the blink the operator reported. A row that
+  // has been on screen compacting stays on screen until its outcome lands or
+  // the converter retires it. A row that was never live -- a transcript loaded
+  // from history with an abandoned compaction in it -- never latches and still
+  // stands down.
+  const seenLive = useRef(false);
+  if (threadIsRunning || isCompacting) seenLive.current = true;
   // The whole episode, folded by the converter onto this one row. Present only
   // on the row that anchors it, which is why the component below keeps one
   // identity from the request through to the outcome.
@@ -145,7 +157,8 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
       episode &&
       episode.phase === "compacting" &&
       !threadIsRunning &&
-      !isCompacting
+      !isCompacting &&
+      !seenLive.current
     ) {
       return null;
     }

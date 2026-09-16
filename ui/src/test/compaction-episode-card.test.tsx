@@ -221,6 +221,44 @@ describe("the compaction episode card", () => {
     expect(screen.getByLabelText("Play with the light")).toBeEnabled();
   });
 
+  it("keeps the sweep's phase across a prop change and across a resize", () => {
+    // The clock lives in the engine, not in the render. A new episode object
+    // with the same state -- which is what every converter pass hands down --
+    // must not restart the sweep, and neither must a resize: a bar that jumps
+    // back to the left edge on an unrelated re-render is the redraw the
+    // operator reported.
+    const { rerender } = render(<CompactionEpisodeCard key="entry-1" episode={episodeIn("running")} />);
+    const scrub = screen.getByLabelText("Play with the light") as HTMLInputElement;
+    // jsdom measures every box as zero, and the engine paints nothing without a
+    // width; give the shell one and let the engine re-measure.
+    mockBarWidth(bar(), 720);
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+
+    // The head's position is written to the range control on every frame, so
+    // it reads the sweep's phase from outside the engine.
+    frames.step(0);
+    frames.step(400);
+    frames.step(800);
+    const phase = Number(scrub.value);
+    expect(phase).toBeGreaterThan(0);
+
+    // A fresh prop object, same state.
+    rerender(<CompactionEpisodeCard key="entry-1" episode={episodeIn("running")} />);
+    frames.step(1200);
+    const afterProp = Number(scrub.value);
+    expect(afterProp, "the phase carried on from where it was").toBeGreaterThan(phase);
+
+    // ... and a resize, which reallocates the backing store.
+    mockBarWidth(bar(), 480);
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    frames.step(1600);
+    expect(Number(scrub.value), "a resize does not rewind the sweep").toBeGreaterThan(afterProp);
+  });
+
   it("keeps the bar the live region and the seam attributes", () => {
     render(<CompactionEpisodeCard episode={episodeIn("running", { requestSource: "auto" })} />);
     expect(bar()).toHaveAttribute("aria-live", "polite");
