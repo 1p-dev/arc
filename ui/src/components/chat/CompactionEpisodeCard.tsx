@@ -114,7 +114,7 @@ export function CompactionEpisodeCard({ episode }: { episode: CompactionEpisode 
   const savings = compactionSavingsLabel(episode);
   const tooltip = compactionBarTooltip(episode);
   const squiggleClass = cn(
-    "compaction-bar-squiggle transition-opacity duration-[240ms] motion-reduce:transition-none",
+    "compaction-bar-squiggle transition-opacity [transition-duration:240ms] motion-reduce:transition-none",
     completed ? "opacity-100" : "opacity-0",
   );
 
