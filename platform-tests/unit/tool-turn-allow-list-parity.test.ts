@@ -241,15 +241,11 @@ describe("the run tool plan the decider produces", () => {
     expect(plan.origin).toBe("derived");
     expect([...plan.kernel]).toEqual(["tools_load", "context_search"]);
     expect([...plan.deferred]).toEqual(["read", "web_search"]);
-    // The allow list is what decides which tools the attempt CONSTRUCTS, so a
-    // declared-but-deferred name has to be on it or there is no definition to
-    // declare and nothing to dispatch once its `tool_reference` arrives.
-    expect(resolveTurnAllowList(planInputs(), flagged)).toEqual([
-      "tools_load",
-      "context_search",
-      "read",
-      "web_search",
-    ]);
+    // The allow list stays the kernel. It decides what the attempt constructs
+    // and so what dispatch accepts, and declaring the universe widens what is
+    // DECLARED, never what is dispatchable (design invariant 7). The deferred
+    // definitions ride to the request through live attach, which takes the plan.
+    expect(resolveTurnAllowList(planInputs(), flagged)).toEqual(["tools_load", "context_search"]);
   });
 
   it("is inert for an unflagged model, and the allow list is byte-for-byte today's", () => {

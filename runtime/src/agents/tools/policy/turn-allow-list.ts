@@ -22,12 +22,7 @@
  * same order, same growth of the kernel as the session loads tools.
  */
 
-import {
-  createRunToolPlan,
-  INERT_RUN_TOOL_PLAN,
-  isRunToolPlanActive,
-  type RunToolPlan,
-} from "../../pi-embedded-runner/run-tool-plan.js";
+import { createRunToolPlan, INERT_RUN_TOOL_PLAN, type RunToolPlan } from "../../pi-embedded-runner/run-tool-plan.js";
 import { resolveToolVisibilityFromInputs, type AgentToolPolicy } from "./visibility.js";
 
 /**
@@ -86,7 +81,8 @@ export interface TurnToolUniverseOptions {
  * surface is the jail floor, not a universe to declare), both get
  * `INERT_RUN_TOOL_PLAN`, so their wire shape is today's.
  *
- * `resolveTurnAllowList` is this plan, flattened.
+ * `resolveTurnAllowList` is this plan's kernel. The deferred half never joins
+ * the allow list, because that list is also the dispatch surface.
  */
 export function resolveTurnToolPlan(
   inputs: ToolVisibilityTurnInputs,
@@ -158,8 +154,8 @@ function runToolPlanFingerprint(
   return [
     `agent:${inputs.agentId}`,
     `owner:${options?.senderIsOwner === true}`,
-    part("allow", inputs.allowlist === null ? ["*"] : [...inputs.allowlist].sort()),
-    part("registry", [...inputs.registryToolNames].sort()),
+    part("allow", inputs.allowlist === null ? ["*"] : inputs.allowlist.toSorted()),
+    part("registry", inputs.registryToolNames.toSorted()),
     part("kernel", kernel),
   ].join("|");
 }
@@ -169,18 +165,24 @@ function runToolPlanFingerprint(
  * from the visibility decider" (the former `return {}`), not "deny all":
  * engram and passthrough surfaces are clamped by their own runtime paths.
  *
- * The list is the kernel followed by the deferred universe, because it is also
- * what decides which tools the attempt CONSTRUCTS (attempt.ts baseTools): a
- * name absent from it has no definition to declare and nothing to dispatch,
- * deferred or not. On every unflagged model the universe is empty and this is
- * the force-loaded list it has always been.
+ * This is the plan's KERNEL and nothing else, on every model. The allow list
+ * decides what the attempt constructs and therefore what dispatch will accept,
+ * and declaring the universe must widen what is DECLARED, never what is
+ * dispatchable (design invariant 7): a deferred tool stays uncallable until a
+ * `tools_load` or the autoload recovery emits its `tool_reference`. The
+ * deferred definitions reach the request through live attach, which takes the
+ * plan; they do not reach it through this list.
+ *
+ * On a flagged model the one difference is that the kernel stops growing: the
+ * session's loads stay in the deferred block rather than being appended here,
+ * because appending one would reorder the `tools` array and re-cache the
+ * prefix. Every other model gets the list it got before, byte for byte.
  */
 export function resolveTurnAllowList(
   inputs: ToolVisibilityTurnInputs,
   options?: TurnToolUniverseOptions,
 ): string[] {
-  const { kernel, plan } = decideTurn(inputs, options);
-  return isRunToolPlanActive(plan) ? [...kernel, ...plan.deferred] : kernel;
+  return decideTurn(inputs, options).kernel;
 }
 
 function resolveJailedTurnAllowList(

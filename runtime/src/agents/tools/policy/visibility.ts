@@ -266,5 +266,5 @@ function deferredUniverseNames(
       names.add(tool.name);
     }
   }
-  return Array.from(names).sort();
+  return Array.from(names).toSorted();
 }
