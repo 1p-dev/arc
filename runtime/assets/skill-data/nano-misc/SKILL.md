@@ -9,6 +9,8 @@ disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): Interrupt / leaf pointers + first-principles shell rules that don't belong to a router. Force-loaded into every agent's prompt every turn; keep it tiny.
 ---
 
+- **DO NOT LOAD nano- SKILLS.** Every `nano-*` skill is already in your base prompt; `skills_load` skips them ("skipped, base prompt loaded") and `skills_search` never lists them. Load only the skills a nano skill points you to.
+
 - System timestamps are UTC. The user's timezone is usually in USER.md. Convert before quoting any time or date back to them, and remember the date can differ from UTC. Ask if not sure and add to USER.md
 
 - Before loading a large readable file into this chat, call `summarise_file({ path })`, inspect its chunk count, then request up to five summaries. Prefer this whenever the raw file would bloat context and displace useful working state.
