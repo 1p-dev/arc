@@ -84,10 +84,7 @@ export interface TurnToolUniverseOptions {
  * `resolveTurnAllowList` is this plan's kernel. The deferred half never joins
  * the allow list, because that list is also the dispatch surface.
  */
-export function resolveTurnToolPlan(
-  inputs: ToolVisibilityTurnInputs,
-  options?: TurnToolUniverseOptions,
-): RunToolPlan {
+export function resolveTurnToolPlan(inputs: ToolVisibilityTurnInputs, options?: TurnToolUniverseOptions): RunToolPlan {
   return decideTurn(inputs, options).plan;
 }
 
@@ -178,10 +175,7 @@ function runToolPlanFingerprint(
  * because appending one would reorder the `tools` array and re-cache the
  * prefix. Every other model gets the list it got before, byte for byte.
  */
-export function resolveTurnAllowList(
-  inputs: ToolVisibilityTurnInputs,
-  options?: TurnToolUniverseOptions,
-): string[] {
+export function resolveTurnAllowList(inputs: ToolVisibilityTurnInputs, options?: TurnToolUniverseOptions): string[] {
   return decideTurn(inputs, options).kernel;
 }
 

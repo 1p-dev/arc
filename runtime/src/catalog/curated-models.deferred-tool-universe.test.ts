@@ -27,9 +27,11 @@ function flaggedRows(): CuratedModel[] {
 
 describe("compat.supportsDeferredToolUniverse on the curated rows", () => {
   it("is set on exactly the four operator-approved Anthropic rows", () => {
-    expect(flaggedRows().map((m) => `${m.provider}/${m.id}`).toSorted()).toEqual(
-      FLAGGED_IDS.map((id) => `anthropic/${id}`).toSorted(),
-    );
+    expect(
+      flaggedRows()
+        .map((m) => `${m.provider}/${m.id}`)
+        .toSorted(),
+    ).toEqual(FLAGGED_IDS.map((id) => `anthropic/${id}`).toSorted());
   });
 
   it("rides only direct anthropic-messages rows, never Vertex or Bedrock", () => {

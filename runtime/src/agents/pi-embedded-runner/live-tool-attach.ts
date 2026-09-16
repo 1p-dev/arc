@@ -1,8 +1,8 @@
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import type { TSchema } from "typebox";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import type { AutoLoadPendingCalls } from "./run/attempt.progressive-tools.js";
 import { isDeferredToolName, type RunToolPlan } from "./run-tool-plan.js";
+import type { AutoLoadPendingCalls } from "./run/attempt.progressive-tools.js";
 
 const log = createSubsystemLogger("agent/live-tool-attach");
 

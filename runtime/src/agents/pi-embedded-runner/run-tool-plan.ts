@@ -115,8 +115,8 @@ export function createRunToolPlan(params: {
     .filter((name) => !kernelSet.has(name))
     .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return Object.freeze({
-    kernel: Object.freeze(kernel) as readonly string[],
-    deferred: Object.freeze(deferred) as readonly string[],
+    kernel: Object.freeze(kernel),
+    deferred: Object.freeze(deferred),
     enabled: true,
     fingerprint: params.fingerprint,
     origin: "derived",
