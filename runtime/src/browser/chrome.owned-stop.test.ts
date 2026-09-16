@@ -144,7 +144,11 @@ describe("owned Chromium recovery", () => {
             cdpUrl: baseUrl,
             cdpPort,
             userDataDir: "/tmp/owned-profile",
-            timeoutMs: 100,
+            // A ceiling, not a measurement: the fake CDP server answers at
+            // once, and the two round trips only have to finish before it.
+            // At 100 ms a loaded CI runner read `false` (0.3.190, 0.3.233,
+            // 0.3.245 batteries); the sibling test already allows 500.
+            timeoutMs: 2_000,
           }),
         ).resolves.toBe(true);
       },
