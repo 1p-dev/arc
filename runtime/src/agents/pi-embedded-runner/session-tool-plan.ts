@@ -67,13 +67,17 @@ export function resolveSessionToolPlan(params: {
   if (previous && previous.fingerprint === fresh.fingerprint) {
     return previous.plan;
   }
-  if (previous) {
-    log.info(
-      `deferred tool universe re-derived for ${sessionKey}: ` +
-        `${previous.plan.deferred.length} -> ${fresh.deferred.length} deferred tools. ` +
-        "The tools array changes once on this turn, so this turn re-caches the prefix.",
-    );
-  }
+  // One line per session, not per turn: it is how a live soak proves the plan
+  // is active for a run at all, and how a re-derivation (the one accepted
+  // re-cache) is told apart from a cache miss with another cause.
+  const shape = `kernel=${fresh.kernel.length} deferred=${fresh.deferred.length} fingerprint=${fresh.fingerprint || "-"}`;
+  log.info(
+    previous
+      ? `run tool plan re-derived for ${sessionKey}: ${shape} ` +
+          `(was deferred=${previous.plan.deferred.length}); the tools array changes once on ` +
+          "this turn, so this turn re-caches the prefix"
+      : `run tool plan for ${sessionKey}: ${fresh.enabled ? "active" : "inert"} ${shape}`,
+  );
   if (remembered.size >= MAX_REMEMBERED_SESSIONS && !remembered.has(sessionKey)) {
     const oldest = remembered.keys().next();
     if (!oldest.done) {
