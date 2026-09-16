@@ -3,15 +3,18 @@ import { usePresentation } from "@/contexts/PresentationContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
 import { clearAllDeviceTokens, loadOrCreateDeviceIdentity } from "@/gateway/device-identity";
-import { defaultConfig, isConfigured, loadConfig, saveConfig } from "@/gateway/settings";
+import { defaultConfig, getEasyAuthUrl, isConfigured, loadConfig, saveConfig } from "@/gateway/settings";
+import { createEasyAuthApi } from "@/gateway/easyAuthApi";
 import {
   RIDER_FRAME_NEEDS_SIGN_IN,
   RIDER_FRAME_SIGN_IN,
   RIDER_FRAME_SIGNED_IN,
+  gatewayHostOf,
   isFramedRiderPanel,
   readHostMessage,
   riderFrameNeedsSignIn,
   seededGatewayConfig,
+  type RiderFrameSeed,
 } from "@/lib/rider-frame";
 
 /**
@@ -54,16 +57,7 @@ export function RiderFrameBridge({ parentWindow }: { parentWindow?: Window } = {
       const message = readHostMessage(event, parent);
       if (!message) return;
       if (message.type === RIDER_FRAME_SIGN_IN) {
-        const seeded = seededGatewayConfig(loadConfig(), message, window.location.host);
-        // A seed for another gateway is dropped whole (lib/rider-frame.ts,
-        // isOwnGateway); the page stays as it is, and the host sees no
-        // reload and shows its own form in time.
-        if (!seeded) return;
-        saveConfig(seeded);
-        // A new document reads the seed the way it reads any stored settings
-        // (store.ts, tryInitialConnect); the companion reloads for the same
-        // reason.
-        window.location.reload();
+        void acceptSeed(message);
         return;
       }
       void endOwnDevice(gateway);
@@ -73,6 +67,26 @@ export function RiderFrameBridge({ parentWindow }: { parentWindow?: Window } = {
   }, [framed, gateway, parent]);
 
   return null;
+}
+
+/**
+ * Store a seed that names one of this instance's own gateway hosts, and
+ * reload. The hosts are the page's own and the one the instance publishes on
+ * its status endpoint, which on a tenant is the gateway's separate host. A
+ * seed for another gateway is dropped whole (lib/rider-frame.ts,
+ * isOwnGateway); the page stays as it is, and the host sees no reload and
+ * shows its own form in time.
+ */
+async function acceptSeed(seed: RiderFrameSeed): Promise<void> {
+  const ownHosts = [window.location.host];
+  const published = gatewayHostOf((await createEasyAuthApi(getEasyAuthUrl(), () => "").gatewayStatus()).gatewayUrl);
+  if (published) ownHosts.push(published);
+  const seeded = seededGatewayConfig(loadConfig(), seed, ownHosts);
+  if (!seeded) return;
+  saveConfig(seeded);
+  // A new document reads the seed the way it reads any stored settings
+  // (store.ts, tryInitialConnect); the companion reloads for the same reason.
+  window.location.reload();
 }
 
 /**

@@ -106,21 +106,34 @@ export function riderFrameNeedsSignIn(status: ConnectionStatus, configured: bool
 }
 
 /**
- * The gateway a seed may name: the page's own host, over a socket scheme. The
- * instance names its gateway at sign in and the site is served from the same
- * host, so a seed from the real host always passes; one that points anywhere
+ * The gateway a seed may name: one of the instance's own hosts, over a socket
+ * scheme. Those are the page's host, and the gateway host the instance itself
+ * publishes on its status endpoint (`/api/auth/gateway-status`), which on a
+ * tenant is a different host from the site's. A seed that points anywhere
  * else is refused whole, bootstrap included, rather than taken with the URL
  * corrected, because a host that sends a foreign gateway is not the host this
  * page should be pairing for.
  */
-export function isOwnGateway(seedUrl: string, pageHost: string): boolean {
+export function isOwnGateway(seedUrl: string, ownHosts: readonly string[]): boolean {
   let url: URL;
   try {
     url = new URL(normaliseUrl(seedUrl));
   } catch {
     return false;
   }
-  return (url.protocol === "wss:" || url.protocol === "ws:") && url.host.toLowerCase() === pageHost.toLowerCase();
+  if (url.protocol !== "wss:" && url.protocol !== "ws:") return false;
+  const host = url.host.toLowerCase();
+  return ownHosts.some((own) => own.trim().toLowerCase() === host);
+}
+
+/** The host of the gateway URL an instance publishes, or null when it did not. */
+export function gatewayHostOf(gatewayUrl: string | undefined | null): string | null {
+  if (!gatewayUrl?.trim()) return null;
+  try {
+    return new URL(normaliseUrl(gatewayUrl)).host.toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -133,8 +146,8 @@ export function isOwnGateway(seedUrl: string, pageHost: string): boolean {
 export function seededGatewayConfig(
   current: GatewayConfig,
   seed: RiderFrameSeed,
-  pageHost: string,
+  ownHosts: readonly string[],
 ): GatewayConfig | null {
-  if (!isOwnGateway(seed.url, pageHost)) return null;
+  if (!isOwnGateway(seed.url, ownHosts)) return null;
   return { ...current, url: normaliseUrl(seed.url), bootstrapToken: seed.bootstrapToken };
 }

@@ -52,7 +52,7 @@ export interface EasyAuthApi {
   logout(): Promise<void>;
   me(): Promise<{ id: string; username: string; role: string } | null>;
   refresh(): Promise<EasyAuthLoginResponse | null>;
-  gatewayStatus(): Promise<{ gatewayReachable: boolean }>;
+  gatewayStatus(): Promise<{ gatewayReachable: boolean; gatewayUrl?: string }>;
   // Operator-only: kill another device's Easy auth session (Devices page revoke).
   revokeDevice(deviceId: string): Promise<void>;
 }
@@ -154,9 +154,9 @@ export function createEasyAuthApi(baseUrl: string, getToken: () => string): Easy
       }
     },
 
-    async gatewayStatus(): Promise<{ gatewayReachable: boolean }> {
+    async gatewayStatus(): Promise<{ gatewayReachable: boolean; gatewayUrl?: string }> {
       try {
-        return await request<{ gatewayReachable: boolean }>("/api/auth/gateway-status");
+        return await request<{ gatewayReachable: boolean; gatewayUrl?: string }>("/api/auth/gateway-status");
       } catch {
         // Fail open: an unavailable runtime surfaces its own error on login.
         return { gatewayReachable: true };

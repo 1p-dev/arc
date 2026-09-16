@@ -5,6 +5,7 @@ import {
   RIDER_EXTENSION_ORIGINS,
   RIDER_FRAME_SIGN_IN,
   RIDER_FRAME_SIGN_OUT,
+  gatewayHostOf,
   isOwnGateway,
   isRiderExtensionOrigin,
   isFramedRiderPanel,
@@ -73,19 +74,32 @@ describe("riderFrameNeedsSignIn", () => {
 });
 
 describe("isOwnGateway", () => {
-  it("is the page's own host over a socket scheme", () => {
-    expect(isOwnGateway("wss://host.example.com/ws", "host.example.com")).toBe(true);
-    expect(isOwnGateway("https://host.example.com", "host.example.com")).toBe(true);
-    expect(isOwnGateway("host.example.com", "host.example.com")).toBe(true);
-    expect(isOwnGateway("ws://localhost:3248/ws", "localhost:3248")).toBe(true);
+  it("is one of the instance's own hosts over a socket scheme", () => {
+    expect(isOwnGateway("wss://host.example.com/ws", ["host.example.com"])).toBe(true);
+    expect(isOwnGateway("https://host.example.com", ["host.example.com"])).toBe(true);
+    expect(isOwnGateway("host.example.com", ["host.example.com"])).toBe(true);
+    expect(isOwnGateway("ws://localhost:3248/ws", ["localhost:3248"])).toBe(true);
+    // A tenant: the site on an alias, the gateway on the host it publishes.
+    expect(isOwnGateway("wss://host.example.com", ["ai.host.example.com", "host.example.com"])).toBe(true);
   });
 
   it("refuses another host, another port and anything that is not a URL", () => {
-    expect(isOwnGateway("wss://evil.example/ws", "host.example.com")).toBe(false);
-    expect(isOwnGateway("wss://host.example.com.evil.example/ws", "host.example.com")).toBe(false);
-    expect(isOwnGateway("wss://host.example.com:8443/ws", "host.example.com")).toBe(false);
-    expect(isOwnGateway("", "host.example.com")).toBe(false);
-    expect(isOwnGateway("wss://", "host.example.com")).toBe(false);
+    expect(isOwnGateway("wss://evil.example/ws", ["host.example.com"])).toBe(false);
+    expect(isOwnGateway("wss://host.example.com.evil.example/ws", ["host.example.com"])).toBe(false);
+    expect(isOwnGateway("wss://host.example.com:8443/ws", ["host.example.com"])).toBe(false);
+    expect(isOwnGateway("", ["host.example.com"])).toBe(false);
+    expect(isOwnGateway("wss://", ["host.example.com"])).toBe(false);
+    expect(isOwnGateway("wss://host.example.com/ws", [])).toBe(false);
+  });
+});
+
+describe("gatewayHostOf", () => {
+  it("reads the host out of what the instance publishes, or nothing", () => {
+    expect(gatewayHostOf("wss://host.example.com")).toBe("host.example.com");
+    expect(gatewayHostOf("https://host.example.com/ws")).toBe("host.example.com");
+    expect(gatewayHostOf("")).toBeNull();
+    expect(gatewayHostOf(undefined)).toBeNull();
+    expect(gatewayHostOf("wss://")).toBeNull();
   });
 });
 
@@ -96,7 +110,7 @@ describe("seededGatewayConfig", () => {
     const next = seededGatewayConfig(
       current,
       { type: RIDER_FRAME_SIGN_IN, url: "https://host.example.com/ws", bootstrapToken: "one-time" },
-      "host.example.com",
+      ["host.example.com"],
     );
     expect(next?.url).toBe("wss://host.example.com/ws");
     expect(next?.bootstrapToken).toBe("one-time");
@@ -109,7 +123,7 @@ describe("seededGatewayConfig", () => {
       seededGatewayConfig(
         current,
         { type: RIDER_FRAME_SIGN_IN, url: "wss://evil.example/ws", bootstrapToken: "one-time" },
-        "host.example.com",
+        ["host.example.com", "gw.host.example.com"],
       ),
     ).toBeNull();
   });

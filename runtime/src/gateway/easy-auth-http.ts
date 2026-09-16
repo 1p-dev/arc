@@ -784,7 +784,13 @@ async function handleAuthRoute(params: {
     } catch {
       gatewayReachable = false;
     }
-    sendJson(res, 200, { gatewayReachable });
+    // The gateway's address beside its reachability. Not a secret: every
+    // login answer carries it. A page framed by the Rider extension checks
+    // the gateway a sign-in seed names against this before it stores the
+    // seed (ui/src/lib/rider-frame.ts), because on a tenant the site and the
+    // gateway are on different hosts and the page has no other way to know
+    // which host is its own.
+    sendJson(res, 200, { gatewayReachable, gatewayUrl: service.gatewayUrl });
     return;
   }
 

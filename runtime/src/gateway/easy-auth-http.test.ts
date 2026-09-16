@@ -96,7 +96,8 @@ describe("easy auth HTTP handler", () => {
 
     const probe = await dispatch(handler, { path: "/api/auth/gateway-status" });
     expect(probe.status).toBe(200);
-    expect(parseJson(probe)).toEqual({ gatewayReachable: false });
+    expect(parseJson(probe)).toEqual({ gatewayReachable: false, gatewayUrl: service.gatewayUrl });
+    expect(typeof service.gatewayUrl).toBe("string");
 
     const emptyLogin = await dispatch(handler, {
       method: "POST",
