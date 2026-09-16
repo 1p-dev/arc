@@ -440,6 +440,10 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
           imagesCount: cached.imagesCount,
           tools: cached.tools ?? [],
           capturedAt: cached.capturedAt,
+          // Which session the capture came from: a long-lived chat carries
+          // every tool ever attached to it, so the tool count only reads
+          // right beside the session it measured.
+          sessionKey: cached.sessionKey ?? null,
           inputTokens: cached.inputTokens ?? null,
           outputTokens: cached.outputTokens ?? null,
         }

@@ -134,11 +134,11 @@ describe("job_list", () => {
     seedJob("b", "active");
     seedJob("c", "active");
     const page = body(await createJobListTool().execute("id", { limit: 2 }));
-    expect(page).toMatchObject({ shown: 2, matching: 3, total: 3, offset: 0 });
+    expect(page).toMatchObject({ shown: 2, matching: 3, total: 3, offset: 0, truncated: true });
     expect(String(page.note)).toContain("1 more active job(s) match; next page: offset: 2");
 
     const next = body(await createJobListTool().execute("id", { limit: 2, offset: 2 }));
-    expect(next).toMatchObject({ shown: 1, matching: 3, total: 3, offset: 2 });
+    expect(next).toMatchObject({ shown: 1, matching: 3, total: 3, offset: 2, truncated: false });
     expect(String(next.note)).toContain("Only active jobs are listed");
   });
 

@@ -51,6 +51,15 @@ interface InspectSection {
   content: string | null;
 }
 
+/** A short name for the chat a capture came from: the probe chat by name, any
+ *  other chat by its kind and the tail of its id. */
+function capturedSessionLabel(sessionKey: string): string {
+  if (sessionKey.endsWith(":aa:prompt-capture")) return "probe chat";
+  const parts = sessionKey.split(":");
+  if (parts.length >= 4) return `${parts[2]} chat ${parts.slice(3).join(":").slice(0, 8)}`;
+  return sessionKey.slice(0, 24);
+}
+
 interface CapturedTool {
   name: string;
   description: string;
@@ -66,6 +75,9 @@ interface CapturedLlmInput {
   imagesCount: number;
   tools: CapturedTool[];
   capturedAt: number;
+  /** The session the capture was taken from. A long-lived chat carries every
+   *  tool ever attached to it, so the tool count only reads right beside it. */
+  sessionKey: string | null;
   /** Actual input token count from the provider's last response. Prefer
    *  this over chars-based estimates when present. Null if no response
    *  has landed yet for this capture. */
@@ -128,6 +140,7 @@ function usePromptInspect(agentId: string | undefined): {
               imagesCount?: number;
               tools?: unknown[];
               capturedAt?: number;
+              sessionKey?: string | null;
               inputTokens?: number | null;
               outputTokens?: number | null;
               size?: number;
@@ -146,6 +159,7 @@ function usePromptInspect(agentId: string | undefined): {
             imagesCount: bsp.imagesCount ?? 0,
             tools: Array.isArray(bsp.tools) ? bsp.tools as CapturedTool[] : [],
             capturedAt: bsp.capturedAt,
+            sessionKey: typeof bsp.sessionKey === "string" ? bsp.sessionKey : null,
             inputTokens: typeof bsp.inputTokens === "number" ? bsp.inputTokens : null,
             outputTokens: typeof bsp.outputTokens === "number" ? bsp.outputTokens : null,
           } : null);
@@ -424,6 +438,8 @@ function PromptSummaryCard({
                   </div>
                   <div className="text-[10px] text-muted-foreground px-2 mt-1">
                     captured {formatTimeAgo(capturedInput.capturedAt)}
+                    {hasTools ? ` · ${capturedInput.tools.length} tools` : ""}
+                    {capturedInput.sessionKey ? ` · ${capturedSessionLabel(capturedInput.sessionKey)}` : ""}
                   </div>
                 </div>
               )}
@@ -806,9 +822,15 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
     try {
       const captureStartedAt = Date.now();
       let agentError: string | null = null;
+      // The probe runs in a chat of its own, not the agent's long-lived main
+      // chat: every tools_load ever made there stays attached, so a capture
+      // from it counted 101 tool schemas (49k tokens) where a fresh chat
+      // carries the baseline set (2026-09-16). One fixed chat per agent, so
+      // repeated captures do not pile up.
       const agentPromise = gw.request("agent", {
         message: "REPLY_OK",
         agentId,
+        sessionKey: `agent:${agentId}:aa:prompt-capture`,
         idempotencyKey: crypto.randomUUID(),
       }).catch((err) => { agentError = err instanceof Error ? err.message : String(err); });
 

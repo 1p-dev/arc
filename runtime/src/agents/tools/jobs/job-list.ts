@@ -124,6 +124,7 @@ export function createJobListTool() {
                 matching: matching.length,
                 total: jobs.length,
                 offset,
+                truncated: leftOut > 0,
                 byStatus,
                 ...(note ? { note } : {}),
                 jobs: page,

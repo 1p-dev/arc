@@ -121,6 +121,33 @@ export function resolveJobCreatedBySession(
   return callerSessionKey;
 }
 
+/**
+ * The jobs system's own duplicate rule, so a caller creates first and never
+ * searches: an OPEN job with the same slug is the answer (refused and named,
+ * with the follow-up route); a finished job with the same slug only means the
+ * new one takes the next free numbered slug (operator ruling, 2026-09-16).
+ */
+export function resolveSlugAgainstExisting(
+  existing: ReadonlyArray<{ id: string; title: string; slug?: string; status: string }>,
+  slug: string,
+): { kind: "open"; job: { id: string; title: string; status: string } } | { kind: "slug"; slug: string } {
+  const slugOf = (job: { title: string; slug?: string }) => job.slug ?? toSlug(job.title);
+  const sameSlug = existing.filter((job) => slugOf(job) === slug);
+  const openTwin = sameSlug.find((job) => job.status === "active");
+  if (openTwin) {
+    return { kind: "open", job: { id: openTwin.id, title: openTwin.title, status: openTwin.status } };
+  }
+  if (sameSlug.length === 0) {
+    return { kind: "slug", slug };
+  }
+  const taken = new Set(existing.map(slugOf));
+  let suffix = 2;
+  while (taken.has(`${slug}-${suffix}`)) {
+    suffix += 1;
+  }
+  return { kind: "slug", slug: `${slug}-${suffix}` };
+}
+
 export type StartJobCoordinator = (params: {
   requesterSessionKey: string;
   task: string;
@@ -433,7 +460,14 @@ export function createJobCreateTool(
           };
         }
       }
-      if (existing.some((j) => (j.slug ?? toSlug(j.title)) === metadata.slug)) {
+      // The duplicate check is the jobs system's own, so a caller creates
+      // first and searches never: an OPEN job with the same name is refused
+      // and named, with the follow-up route; a finished job with the same name
+      // only means the new one takes a numbered slug (operator ruling,
+      // 2026-09-16).
+      const slugRuling = resolveSlugAgainstExisting(existing, metadata.slug);
+      if (slugRuling.kind === "open") {
+        const openTwin = slugRuling.job;
         return {
           content: [
             {
@@ -441,12 +475,16 @@ export function createJobCreateTool(
               text: JSON.stringify({
                 status: "error",
                 error: "job_exists",
-                message: `A job with slug "${metadata.slug}" already exists.`,
+                message: `An open job with slug "${metadata.slug}" already exists: "${openTwin.title}" (${openTwin.id}). Read it with job_status; for more work on it call job_run with resumeRunId; for a genuinely different job give it a distinct title.`,
+                existingJobId: openTwin.id,
+                existingStatus: openTwin.status,
+                nextTool: "job_status",
               }),
             },
           ],
         };
       }
+      metadata.slug = slugRuling.slug;
 
       const id = randomUUID();
       const now = new Date().toISOString();
