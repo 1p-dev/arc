@@ -32,6 +32,34 @@ describe("searchTools", () => {
       label: "Site Admin",
       description: "Manage the site: pages, themes and deploys.",
     });
+    // The real descriptions of the two tools that tied on mai (2026-09-16):
+    // both mention starting and creating something.
+    recordPluginTool({
+      name: "job_cancel",
+      label: "Cancel Job",
+      description:
+        "START cancelling an active job: mark active/planned work cancelled, record cancellation for known workers, and send cooperative stop messages to them and to the coordinator. A coordinator that was mid-turn has been observed creating a task seconds later.",
+    });
+    recordPluginTool({ name: "write", label: "Write", description: "Create or overwrite files" });
+  });
+
+  it("reads 'start a job' as the create tool, not the cancel tool or the write tool", () => {
+    // mai 2026-09-16: "start a job to write haikus" returned `write` (exact
+    // name bonus on a verb) and the second query returned `job_cancel` (tied
+    // with job_create on "job", alphabetical tie-break); the agent then loaded
+    // the whole job-admin toolset.
+    const names = searchTools("start a job to write haikus job haiku", 3).map((t) => t.name);
+    expect(names[0]).toBe("job_create");
+  });
+
+  it("stems 'creation' onto 'create' so a workflow-shaped request finds job_create", () => {
+    const names = searchTools("job creation workflow trivial creative task", 3).map((t) => t.name);
+    expect(names[0]).toBe("job_create");
+  });
+
+  it("keeps the exact-name bonus for a request that is the tool's name", () => {
+    expect(searchTools("write", 2).map((t) => t.name)[0]).toBe("write");
+    expect(searchTools("job_cancel", 2).map((t) => t.name)[0]).toBe("job_cancel");
   });
 
   it("puts job_create first for a request phrased as making a new job", () => {

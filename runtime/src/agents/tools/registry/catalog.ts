@@ -266,6 +266,10 @@ function searchStem(word: string): string {
   if (w.length > 5 && w.endsWith("ing")) {
     return w.slice(0, -3);
   }
+  if (w.length > 5 && w.endsWith("ion")) {
+    // "creation" and "create" must meet: both become "creat".
+    return w.slice(0, -3);
+  }
   if (w.length > 4 && w.endsWith("ed")) {
     return w.slice(0, -2);
   }
@@ -275,8 +279,49 @@ function searchStem(word: string): string {
   if (w.length > 3 && w.endsWith("s")) {
     return w.slice(0, -1);
   }
+  if (w.length > 4 && w.endsWith("e")) {
+    // "create" -> "creat", "write" -> "writ": the same stem as their -ing,
+    // -ed and -ion forms above.
+    return w.slice(0, -1);
+  }
   return w;
 }
+
+/**
+ * Request verbs that mean a tool's name segment without using its word: "start
+ * a job" is a `job_create`, "stop the job" a `job_cancel`. Keyed and valued by
+ * stem. A synonym hit on a name segment scores 2 (a direct hit scores 3), so
+ * the intent verb separates the job tools where every one of them carries
+ * "job" and the descriptions all mention starting something.
+ */
+const SEARCH_SYNONYMS: Record<string, readonly string[]> = {
+  start: ["creat"],
+  make: ["creat"],
+  new: ["creat"],
+  begin: ["creat"],
+  launch: ["creat"],
+  spawn: ["creat"],
+  add: ["creat"],
+  stop: ["cancel"],
+  halt: ["cancel"],
+  abort: ["cancel"],
+  kill: ["cancel"],
+  end: ["cancel"],
+  remov: ["delet"],
+  drop: ["delet"],
+  purg: ["delet"],
+  destroy: ["delet"],
+  trash: ["delet"],
+  show: ["list"],
+  view: ["list"],
+  see: ["list"],
+  edit: ["updat"],
+  chang: ["updat"],
+  modif: ["updat"],
+  renam: ["updat"],
+  check: ["statu"],
+  progress: ["statu"],
+};
 
 /** The searchable words of a phrase: split on anything that is not a letter or
  *  digit, drop stopwords and one- or two-letter fragments, stem the rest. */
@@ -298,12 +343,14 @@ function stemsMatch(a: string, b: string): boolean {
  * Keyword search over the catalogue. Each distinct request word scores once
  * per tool: 3 when it names a segment of the tool's name (`job` in
  * `job_create`), 2 when it appears in the label, 1 when it appears in the
- * description; an exact name match adds 5. Words are stemmed and matched by
- * prefix, so "creating jobs" finds `job_create` ("Create Job") ahead of the
- * other job tools, which a bare "job" cannot separate (every job tool carries
- * it). Stopwords and fragments under three letters are ignored; "for" and
- * "a" used to hand the win to whichever description repeated them. Ties break
- * by source (plugin > openclaw, since plugin tools are usually what the
+ * description; a synonym of a name segment (`start` for `create`) adds 2, of
+ * a label word 1; an exact name match adds 5 when the word reads as a name
+ * (see `exactNameEligible`). Words are stemmed and matched by prefix, so
+ * "creating jobs" and "job creation" find `job_create` ("Create Job") ahead
+ * of the other job tools, which a bare "job" cannot separate (every job tool
+ * carries it). Stopwords and fragments under three letters are ignored; "for"
+ * and "a" used to hand the win to whichever description repeated them. Ties
+ * break by source (plugin > openclaw, since plugin tools are usually what the
  * operator just installed) and then by name.
  */
 export function searchTools(query: string, limit = 10): ToolEntry[] {
@@ -314,6 +361,12 @@ export function searchTools(query: string, limit = 10): ToolEntry[] {
     // fragments names nothing and gets nothing.
     return rawTerms.size === 0 ? listTools().slice(0, limit) : [];
   }
+  // A word that IS a tool's name earns the exact-name bonus only when it reads
+  // as a name: it carries a separator (`job_create`) or the request is one or
+  // two words long. Inside a sentence, "write" in "start a job to write
+  // haikus" is a verb, and the bonus put the `write` tool ahead of every job
+  // tool (mai, 2026-09-16).
+  const exactNameEligible = (raw: string) => /[^a-z0-9]/.test(raw) || rawTerms.size <= 2;
 
   const scored: Array<{ entry: ToolEntry; score: number }> = [];
   for (const entry of registry.values()) {
@@ -325,7 +378,7 @@ export function searchTools(query: string, limit = 10): ToolEntry[] {
     const labelStems = searchWords(entry.label ?? "");
     const descriptionStems = searchWords(entry.description);
     let score = 0;
-    if (rawTerms.has(name)) {
+    if (rawTerms.has(name) && exactNameEligible(name)) {
       score += 5;
     }
     for (const term of terms) {
@@ -335,6 +388,14 @@ export function searchTools(query: string, limit = 10): ToolEntry[] {
         score += 2;
       } else if (descriptionStems.some((s) => stemsMatch(s, term))) {
         score += 1;
+      }
+      const synonyms = SEARCH_SYNONYMS[term];
+      if (synonyms) {
+        if (nameStems.some((s) => synonyms.some((syn) => stemsMatch(s, syn)))) {
+          score += 2;
+        } else if (labelStems.some((s) => synonyms.some((syn) => stemsMatch(s, syn)))) {
+          score += 1;
+        }
       }
     }
     if (score > 0) {
