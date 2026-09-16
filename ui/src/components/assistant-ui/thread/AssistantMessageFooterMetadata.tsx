@@ -109,6 +109,13 @@ interface ResolvedUsage {
   cacheRead: number;
   cacheWrite: number;
   total: number;
+  /** Model calls folded into this reply (1 for a plain answer). */
+  calls: number;
+  /** The prompt the model last saw (the final call's input + cache read +
+   *  cache write); null when the reply was one call, where `input` says it. */
+  lastPrompt: number | null;
+  /** Of that last prompt, what came from the cache. */
+  lastCacheRead: number;
 }
 
 function resolveUsage(usage: AssistantMessageUsage): ResolvedUsage {
@@ -117,6 +124,12 @@ function resolveUsage(usage: AssistantMessageUsage): ResolvedUsage {
   const cacheRead = tokenValue(usage.cacheRead);
   const cacheWrite = tokenValue(usage.cacheWrite);
   const input = uncachedInput + cacheRead + cacheWrite;
+  const calls = Math.max(1, Math.floor(tokenValue(usage.calls)) || 1);
+  const last = usage.last;
+  const lastPrompt =
+    calls > 1 && last
+      ? tokenValue(last.input) + tokenValue(last.cacheRead) + tokenValue(last.cacheWrite)
+      : null;
   return {
     input,
     directInput: uncachedInput,
@@ -125,6 +138,9 @@ function resolveUsage(usage: AssistantMessageUsage): ResolvedUsage {
     cacheRead,
     cacheWrite,
     total: input + output,
+    calls,
+    lastPrompt,
+    lastCacheRead: last ? tokenValue(last.cacheRead) : 0,
   };
 }
 
@@ -162,9 +178,40 @@ function UsageBreakdown({ usage }: { usage: ResolvedUsage }) {
             </dd>
           </>
         ) : null}
+        {usage.calls > 1 ? (
+          <>
+            <dt className="text-popover-foreground/60">Model calls</dt>
+            <dd className="text-right font-medium text-popover-foreground">{usage.calls}</dd>
+          </>
+        ) : null}
+        {usage.lastPrompt != null ? (
+          <>
+            <dt className="text-popover-foreground/60">Last prompt</dt>
+            <dd className="text-right font-medium text-popover-foreground">
+              {formatExactTokens(usage.lastPrompt)}
+              {usage.lastCacheRead > 0 ? ` (${formatExactTokens(usage.lastCacheRead)} cached)` : ""}
+            </dd>
+          </>
+        ) : null}
       </dl>
     </>
   );
+}
+
+/** "· 5 calls" on the chip when a reply folded several model calls, so a
+ *  summed input never reads as one prompt of that size. */
+function CallsChip({ calls }: { calls: number }) {
+  if (calls <= 1) return null;
+  return (
+    <>
+      <span aria-hidden="true">·</span>
+      <span>{calls} calls</span>
+    </>
+  );
+}
+
+function callsClause(calls: number): string {
+  return calls > 1 ? `, across ${calls} model calls` : "";
 }
 
 /**
@@ -202,7 +249,7 @@ export function InlineTurnUsage({ usage }: { usage: AssistantMessageUsage }) {
     >
       <span
         tabIndex={0}
-        aria-label={`Token usage: ${formatExactTokens(turn.newInput)} input and ${formatExactTokens(turn.output)} output${cacheSummary ? `, ${cacheSummary}` : ""}`}
+        aria-label={`Token usage: ${formatExactTokens(turn.newInput)} input and ${formatExactTokens(turn.output)} output${cacheSummary ? `, ${cacheSummary}` : ""}${callsClause(turn.calls)}`}
         className="inline-flex cursor-help items-center gap-1 rounded-sm tabular-nums outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <span>{formatTokenCount(turn.newInput)} in</span>
@@ -214,6 +261,7 @@ export function InlineTurnUsage({ usage }: { usage: AssistantMessageUsage }) {
             <span>{cacheSummary}</span>
           </>
         ) : null}
+        <CallsChip calls={turn.calls} />
       </span>
     </ComposerActionTooltip>
   );
@@ -252,9 +300,13 @@ function UsageDetails({
         <UsageBreakdown usage={cumulative} />
       </section>
       <p className="border-t border-border/70 pt-2">
-        Input is direct input plus cache writes. Cache writes and reads use provider-specific
-        rates; reads are usually cheaper. The first reply includes the base system and tool
-        prompt.
+        Input is direct input plus cache writes
+        {turn.calls > 1 ? `, summed over the reply's ${turn.calls} model calls` : ""}. Cache
+        writes and reads use provider-specific rates; reads are usually cheaper. The first reply
+        includes the base system and tool prompt.
+        {turn.calls > 1
+          ? " A change to the tool set between calls (tools_load) re-reads the prompt uncached."
+          : ""}
       </p>
     </div>
   );
@@ -270,7 +322,7 @@ function UsageDetails({
     >
       <span
         tabIndex={0}
-        aria-label={`Token usage: ${formatExactTokens(turn.newInput)} input and ${formatExactTokens(turn.output)} output this reply${cacheSummary ? `, ${cacheSummary}` : ""}; ${formatExactTokens(cumulative.newInput)} input and ${formatExactTokens(cumulative.output)} output since last compaction`}
+        aria-label={`Token usage: ${formatExactTokens(turn.newInput)} input and ${formatExactTokens(turn.output)} output this reply${cacheSummary ? `, ${cacheSummary}` : ""}${callsClause(turn.calls)}; ${formatExactTokens(cumulative.newInput)} input and ${formatExactTokens(cumulative.output)} output since last compaction`}
         className="inline-flex cursor-help items-center gap-1 rounded-sm tabular-nums outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <span>{formatTokenCount(turn.newInput)} in</span>
@@ -282,6 +334,7 @@ function UsageDetails({
             <span>{cacheSummary}</span>
           </>
         ) : null}
+        <CallsChip calls={turn.calls} />
       </span>
     </ComposerActionTooltip>
   );

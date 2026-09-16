@@ -158,6 +158,40 @@ describe("AssistantMessageFooterMetadata", () => {
     expect(screen.queryByText(/cached$/i)).not.toBeInTheDocument();
   });
 
+  it("names the call count and the last prompt when a reply folded several model calls", async () => {
+    render(
+      <AssistantMessageFooterMetadata
+        provider="xai"
+        model="grok-4.6"
+        usage={{
+          input: 112_775,
+          output: 301,
+          cacheRead: 100_000,
+          cacheWrite: 0,
+          calls: 5,
+          last: { input: 14_749, cacheRead: 33_920, cacheWrite: 0 },
+        }}
+        usageAccounting={{
+          version: 1,
+          epoch: 0,
+          sinceCompaction: { input: 112_775, output: 301, cacheRead: 100_000, cacheWrite: 0 },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("112.8k in")).toBeInTheDocument();
+    expect(screen.getByText("5 calls")).toBeInTheDocument();
+
+    fireEvent.focus(screen.getByLabelText(/across 5 model calls/i));
+    const tooltip = await screen.findByRole("tooltip");
+    const turnSection = within(tooltip).getByRole("region", { name: "This reply" });
+    expect(within(turnSection).getByText("Model calls")).toBeInTheDocument();
+    expect(within(turnSection).getByText("5")).toBeInTheDocument();
+    expect(within(turnSection).getByText("Last prompt")).toBeInTheDocument();
+    expect(within(turnSection).getByText("48,669 tokens (33,920 tokens cached)")).toBeInTheDocument();
+    expect(within(tooltip).getByText(/summed over the reply's 5 model calls/i)).toBeInTheDocument();
+  });
+
   it("does not show token usage for legacy messages with only raw usage", () => {
     render(
       <AssistantMessageFooterMetadata

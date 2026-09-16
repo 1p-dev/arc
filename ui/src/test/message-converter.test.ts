@@ -148,6 +148,46 @@ describe("message-converter transcript entry locators", () => {
     ]);
   });
 
+  it("sums usage over the calls it folds and keeps the last call's own prompt", () => {
+    // Five tool steps of a 48k prompt pay ~112k of uncached input in total; the
+    // merged buckets say what was paid, `calls` and `last` say what the model
+    // last saw (operator, 2026-09-16: "112.8k in" read as one prompt).
+    const out = convertToThreadMessages([
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "call-1", name: "lookup", arguments: {} }],
+        messageId: "usage-fold-1",
+        transcriptSeqs: [20],
+        usage: { input: 33_569, output: 59, cacheRead: 512, cacheWrite: 0 },
+      },
+      {
+        role: "toolResult",
+        content: [{ type: "text", text: "found" }],
+        toolCallId: "call-1",
+        toolName: "lookup",
+        messageId: "usage-fold-tool",
+        transcriptSeqs: [21],
+      },
+      {
+        role: "assistant",
+        content: "Done.",
+        messageId: "usage-fold-2",
+        transcriptSeqs: [22],
+        usage: { input: 14_749, output: 68, cacheRead: 33_920, cacheWrite: 0 },
+      },
+    ]);
+
+    expect(out).toHaveLength(1);
+    expect(out[0].metadata?.custom?.usage).toEqual({
+      input: 48_318,
+      output: 127,
+      cacheRead: 34_432,
+      cacheWrite: 0,
+      calls: 2,
+      last: { input: 14_749, cacheRead: 33_920, cacheWrite: 0 },
+    });
+  });
+
   it("invalidates the converter cache when locator metadata changes", () => {
     const message: RawChatMessage = {
       role: "assistant",

@@ -34,17 +34,28 @@ export type ChatContentBlock = {
   [key: string]: unknown;
 };
 
-export type AssistantUsageBuckets = {
+export type AssistantUsageCoreBuckets = {
   input?: number;
   output?: number;
   cacheRead?: number;
   cacheWrite?: number;
 };
 
+export type AssistantUsageBuckets = AssistantUsageCoreBuckets & {
+  /** Set when one reply folded several model calls (tool steps): how many.
+   *  The four buckets above are then sums over every call. */
+  calls?: number;
+  /** The final call's own buckets when a reply folded several. Its input +
+   *  cacheRead + cacheWrite is the prompt the model last saw, which the
+   *  summed buckets cannot say: five calls of a 48k prompt sum to 112k of
+   *  paid input and read as one 112k prompt (operator, 2026-09-16). */
+  last?: AssistantUsageCoreBuckets;
+};
+
 export type AssistantUsageAccounting = {
   version: 1;
   epoch: number;
-  sinceCompaction: Required<AssistantUsageBuckets>;
+  sinceCompaction: Required<AssistantUsageCoreBuckets>;
 };
 
 export type HiddenSyntheticInputKind = "hidden-kickoff" | "forge-bootstrap";
@@ -1823,7 +1834,7 @@ function fingerprint(
   const provider = msg.provider ?? "";
   const model = msg.model ?? "";
   const usage = msg.usage
-    ? `${msg.usage.input ?? ""},${msg.usage.output ?? ""},${msg.usage.cacheRead ?? ""},${msg.usage.cacheWrite ?? ""}`
+    ? `${msg.usage.input ?? ""},${msg.usage.output ?? ""},${msg.usage.cacheRead ?? ""},${msg.usage.cacheWrite ?? ""},${msg.usage.calls ?? ""},${msg.usage.last?.input ?? ""},${msg.usage.last?.cacheRead ?? ""},${msg.usage.last?.cacheWrite ?? ""}`
     : "";
   const usageAccounting = msg.usageAccounting
     ? `${msg.usageAccounting.version},${msg.usageAccounting.epoch},${msg.usageAccounting.sinceCompaction.input},${msg.usageAccounting.sinceCompaction.output},${msg.usageAccounting.sinceCompaction.cacheRead},${msg.usageAccounting.sinceCompaction.cacheWrite}`
@@ -2502,6 +2513,14 @@ function mergeAssistantUsage(
       merged[key] = (previous[key] ?? 0) + (next[key] ?? 0);
     }
   }
+  // The count of calls folded in, and the newest call's own buckets: the
+  // footer reads the last prompt from them, the sums say what was paid.
+  merged.calls = (previous.calls ?? 1) + (next.calls ?? 1);
+  merged.last = next.last ?? {
+    ...(next.input !== undefined ? { input: next.input } : {}),
+    ...(next.cacheRead !== undefined ? { cacheRead: next.cacheRead } : {}),
+    ...(next.cacheWrite !== undefined ? { cacheWrite: next.cacheWrite } : {}),
+  };
   return merged;
 }
 
