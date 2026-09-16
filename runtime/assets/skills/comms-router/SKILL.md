@@ -1,6 +1,6 @@
 ---
 name: comms-router
-description: "Routes any 'reach a person' request to the one skill that does it. Use whenever the operator says send / email / message / notify / contact / reach / DM / text / get hold of someone -- 'can you send me an email?', 'email this to Frank', 'message me when it's done', 'notify me', 'set up my inbox', 'send a Telegram / Slack message', or asks which channels are connected. The #1 job: a plain 'send an email' goes to the native email path (gmail-send), NEVER the Google Workspace OAuth dance. Load this first; it names the skill to load next."
+description: "Routes any reach a person request to the one skill that does it. Use whenever the operator says send, email, message, notify, contact, reach, DM, text or get hold of someone, asks to set up their inbox, or asks which channels are connected. The main job: a plain send an email goes to the native email path, never the Google Workspace OAuth dance."
 tier: core
 tags: [communication, routing, map, send, email, message, notify, contact, reach, dm, text, telegram, slack, whatsapp, inbox, gmail, alerts, channels]
 metadata:

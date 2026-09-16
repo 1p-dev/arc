@@ -1,6 +1,7 @@
 ---
 name: academic-deep-research
-description: Transparent, rigorous research with full methodology — not a black-box API wrapper. Conducts exhaustive investigation through mandated 2-cycle research per theme, APA 7th citations, evidence hierarchy, and 3 user checkpoints. Self-contained using native Easy tools (web_search, web_fetch, teammate). Use for literature reviews, competitive intelligence, or any research requiring academic rigour and reproducibility.
+tags: [research, academic, literature-review, citations, apa, evidence, methodology, competitive-intelligence, sources, rigour, reproducible]
+description: "Rigorous research with a transparent methodology rather than a black-box API: two research cycles per theme, APA 7th citations, an evidence hierarchy and three user checkpoints, self-contained on the native web search, web fetch and teammate tools. Use for a literature review, competitive intelligence, or any research that has to be reproducible and academically rigorous."
 homepage: https://github.com/kesslerio/academic-deep-research-clawhub-skill
 metadata:
   easy:

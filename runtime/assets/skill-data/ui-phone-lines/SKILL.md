@@ -1,6 +1,6 @@
 ---
 name: ui-phone-lines
-description: "The Phone lines page (/admin/phone-lines, under Communications): every telephone line the agents answer and call from, with its provider and agent, its numbers, where callers' words go, the model and webhook URLs to copy into the provider, Test, Edit and Remove; and the recent calls with how each ended, a link into its chat and Hang up on a live one. The phone-lines skill holds the contract, the phone_line tool and the provider recipe; registering a line is the assistant's job."
+description: "The Phone lines page (/admin/phone-lines, under Communications): every telephone line the agents answer and call from, with its provider, agent and numbers, where callers' words go, the model and webhook URLs to copy into the provider, and Test, Edit and Remove; plus recent calls with how each ended, a link into its chat and Hang up on a live one. The phone-lines skill holds the contract, the phone_line tool and the provider recipe."
 parent: ui-admin
 metadata:
   easy:

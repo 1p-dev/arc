@@ -1,7 +1,7 @@
 ---
 name: easy-rider-use
 parent: rider-router
-description: "Operating manual for working on any computer paired through Easy Rider, the person's own or another they name: taking a screenshot of a display or a window, reading a window's elements and clicking, typing, scrolling, dragging and drawing in it, listing, reading and writing the folders the owner granted, exec with host node, the shell that persists across calls, inline Vault references, bounded output and paging, and what each refusal means. Load when a computer is connected and you need to see it or act on it."
+description: "Operating manual for working on a computer paired through Easy Rider, the person's own or another they name: screenshots of a display or window, reading a window's elements, clicking, typing, scrolling, dragging and drawing, the folders the owner granted, exec with host node, a shell that persists across calls, inline Vault references, bounded output and paging, and what each refusal means. Load when a computer is connected and you need to see or act on it."
 tier: deferred
 tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode]
 metadata:

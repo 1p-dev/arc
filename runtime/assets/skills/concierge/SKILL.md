@@ -1,6 +1,7 @@
 ---
 name: concierge
-description: "Companion protocol manual for running a Concierge flow: a conversation-driven campaign where you reach out to contacts, their replies are injected back into this session as inbound cards, and you decide what to send to whom and when. Load this whenever a Concierge flow is running, in any form. Covers the inbound marker, auth and security handling, durable state, per-contact tailoring, and the flow's actions."
+tags: [concierge, campaign, outreach, contacts, inbound, replies, conversation, protocol, companion]
+description: "Manual for running a Concierge flow: a conversation-driven campaign where you reach out to contacts, their replies are injected back into this session as inbound cards, and you decide what to send to whom and when. Load whenever a Concierge flow is running, in any form. Covers the inbound marker, auth and security handling, durable state, per-contact tailoring and the flow's actions."
 color: amber
 emoji: "🛎️"
 vibe: Turns you into a careful, on-message concierge who reaches out, gathers replies, and reports back without ever going off-brief.

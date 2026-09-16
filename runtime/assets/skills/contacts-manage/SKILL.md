@@ -1,6 +1,7 @@
 ---
 name: contacts-manage
-description: How to CRUD the contacts directory — create/edit lists, add/move contacts between lists, attach channels in priority order, tag for grouping, query by kind / tag / search. The two tools are `contact_lists_manage` (for the lists themselves) and `contacts_manage` (for contacts + channels within a list). Read `contacts-system` first for the mental model.
+tags: [contacts, contact, lists, crud, create, edit, move, tag, query, channels, address-book]
+description: "How to CRUD the contacts directory: create and edit lists, add or move contacts between lists, attach channels in priority order, tag for grouping, and query by kind, tag or search. The tools are contact_lists_manage for the lists themselves and contacts_manage for contacts and channels within a list. Read contacts-system first for the mental model."
 metadata:
   easy:
     emoji: "📇"

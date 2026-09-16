@@ -1,6 +1,6 @@
 ---
 name: agent-tune-sandboxed
-description: "The operator loop for tuning a LIVE sandboxed (customer-facing / jailed) agent's behaviour until it responds properly -- edit the behaviour surface (ROLE.md, AGENTS.md, KNOWLEDGE/, force-loaded skills), drive a real probe turn, read the transcript, repeat. Read this when an operator says 'the bot ignores requests', 'it answers as the wrong persona', 'tune / adjust / fix <sandboxed agent>', 'it's too guarded', or after forging when the confirm checks show the agent responding wrongly. Creation belongs to agent-router / agent-sandboxed; external-action tools belong to agent-tools-sandboxed."
+description: "Tune a LIVE sandboxed (customer-facing, jailed) agent until it behaves: edit its behaviour surface (ROLE.md, AGENTS.md, KNOWLEDGE/, force-loaded skills), drive a real probe turn, read the transcript, repeat. For the bot ignores requests, it answers as the wrong persona, it is too guarded, tune or adjust or fix this agent, or a forge confirm check that came back wrong. Creating one, and giving it external-action tools, are other skills."
 metadata:
   easy:
     emoji: "\U0001F39B"

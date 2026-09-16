@@ -1,6 +1,7 @@
 ---
 name: keiro
-description: Web search, research, scraping, and AI answers via the Keiro API. Use when you need web search results, deep research with extracted content, web page crawling/scraping, or AI-powered answers with sources. Includes Drift (context-aware, learning search) and Remem (memory search). Alternative/complement to web_search and web_fetch tools with richer extraction and research capabilities.
+tags: [keiro, search, web-search, research, scrape, crawl, answers, sources, drift, remem, extraction]
+description: "Web search, research, scraping and AI answers through the Keiro API: search results, deep research with extracted content, page crawling, and answers with sources, plus Drift (context-aware, learning search) and Remem (memory search). A richer alternative to the built-in web search and fetch tools."
 disable-model-invocation: true
 ---
 

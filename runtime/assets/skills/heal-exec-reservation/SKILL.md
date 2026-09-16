@@ -1,6 +1,6 @@
 ---
 name: heal-exec-reservation
-description: "Restore exec admission when protected exec-memory reservations remain after a command was cancelled, killed or removed. Diagnose reservation pressure, identify the exact owned exec session, terminate its complete process tree through the process tool, and verify that accounting settles without killing unrelated work. Tools: oc_resource_status, process. Triggers: exec reservation, exec admission blocked, protected reservation, command will not die, process kill did not release memory, stale exec, termination requested forever."
+description: "Restore exec admission when protected exec-memory reservations survive a command that was cancelled, killed or removed: read the reservation pressure, identify the exact owned exec session, terminate its complete process tree, and verify accounting settles without killing unrelated work. Triggers: exec reservation, exec admission blocked, protected reservation, command will not die, kill did not release memory, stale exec, termination requested forever."
 tags: [heal, exec, resources, processes, recovery, reservations]
 tier: deferred
 metadata:

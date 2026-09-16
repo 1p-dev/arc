@@ -1,6 +1,6 @@
 ---
 name: tool-author
-description: How to design, validate, and red-team a dynamic tool (alias or HTTP) before handing it to a sandboxed agent. Read this before calling tool_create, tool_update, or tool_test -- it names the kind to use, the discipline both kinds share, and the kind child skill that holds the impl specifics. The skill is the guard -- the tool you write is only as safe as the discipline you bring to it.
+description: "Design, validate and red-team a dynamic tool (alias or HTTP) before handing it to a sandboxed agent. Read before calling tool_create, tool_update or tool_test: it names the kind to use, the discipline both kinds share, and the child skill holding that kind's implementation specifics."
 tier: core
 tags: [tools, dynamic, author, alias, http, sandbox, custom, wrap, api]
 metadata:

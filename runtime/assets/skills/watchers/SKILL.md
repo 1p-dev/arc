@@ -1,6 +1,6 @@
 ---
 name: watchers
-description: "Set up a watcher or trigger: watch a file and tell me when it changes, poll an API and notify me when a value changes, or take an inbound webhook and message me -- without a flow. Read before arming any watch/poll/notify-on-event. Covers the one-shot file watcher, the durable poll watcher, change detection, self-disable, and the pre-flight notify self-test. Triggers: watch this file, tell me when it changes, notify me when X changes, poll an API, watch for, alert me when, ping me if."
+description: "Set up a watcher or trigger without a flow: watch a file and say when it changes, poll an API and notify when a value changes, or take an inbound webhook and message someone. Read before arming any watch, poll or notify-on-event. Covers the one-shot file watcher, the durable poll watcher, change detection, self-disable and the pre-flight notify self-test. Triggers: watch this file, tell me when it changes, poll an API, alert me when, ping me if."
 metadata:
   easy:
     emoji: "👁️"

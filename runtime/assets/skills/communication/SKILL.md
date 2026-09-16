@@ -1,6 +1,6 @@
 ---
 name: communication
-description: "The unified way to reach the human operator -- ask questions, send notifications, configure channels. When anything in the system (an agent, a flow, a cron job, a webhook) needs the operator, it comes through here. Covers operator_ask / operator_notify / operator_open_chat / operator_channel_config tools, the /admin/channels UI, routing across Telegram / Slack / WhatsApp / Discord / Signal / iMessage / LINE / in-app, and how replies flow back."
+description: "The unified way to reach the human operator: ask a question, send a notification, configure channels. Anything in the system that needs the operator, whether an agent, a flow, a cron job or a webhook, comes through here. Covers the operator tools, the channels admin page, routing across Telegram, Slack, WhatsApp, Discord, Signal, iMessage, LINE and in-app, and how replies flow back."
 metadata:
   easy:
     emoji: "📨"

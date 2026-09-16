@@ -1,6 +1,6 @@
 ---
 name: webhooks
-description: "Set up and manage inbound HTTP webhooks for Easy. Use when: someone wants a URL they can POST to that messages them / runs an agent turn on the payload, wiring external services (GitHub, CI, monitoring, forms) into the agent, enabling/disabling the hooks endpoint, creating custom hook mappings with transforms, or debugging delivery. The fast path is the `webhook` tool (create/list/revoke a URL in one call); config `hooks.mappings` is the operator/declarative path. Covers the tool, auth, mappings, transforms, GitHub setup, and security."
+description: "Inbound HTTP webhooks: a URL an external service (GitHub, CI, monitoring, a form) can POST to so it messages someone or runs an agent turn on the payload. Covers the webhook tool for create, list and revoke, enabling or disabling the hooks endpoint, declarative mappings and transforms, auth, security and debugging delivery. Triggers: set up a webhook, give me a URL to post to, wire GitHub into the agent, my hook is not firing."
 metadata:
   easy:
     emoji: "🪝"

@@ -1,6 +1,6 @@
 ---
 name: ui-endpoints
-description: "Three Admin pages: LLM Endpoints (/admin/endpoints -- the OpenAI- and Anthropic-compatible base URLs and raw paths for external apps, Easy model names, copyable quickstarts), API keys (/admin/api-keys, under Security -- the keys those apps authenticate with, one-time display, expiry and revocation) and the API call log (a tab of Usage at /admin/usage/calls -- individual calls with model, prompt size and excerpt, tokens, cost and outcome). Informational because key lifecycle is operator-only in the UI."
+description: "Three Admin pages: LLM Endpoints (/admin/endpoints), the OpenAI- and Anthropic-compatible base URLs, raw paths, Easy model names and copyable quickstarts external apps use; API keys (/admin/api-keys, under Security), the keys those apps authenticate with, their one-time display, expiry and revocation; and the API call log (/admin/usage/calls), each call with model, prompt size and excerpt, tokens, cost and outcome. Informational: key lifecycle is operator-only in the UI."
 parent: ui-admin
 metadata:
   easy:

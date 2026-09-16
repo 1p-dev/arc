@@ -1,6 +1,6 @@
 ---
 name: modernise-memory-space
-description: Convert one legacy Memory Space to the modern `memory/` layout in place, keeping its Fold index through a metadata-only relocate instead of a re-index. Load when the operator asks to modernise, convert or upgrade the format of a Memory Space, or when a legacy Space needs the modern shape before something else can proceed. Converts layout only, never location; `migrate-memory-systems` moves a Space's home, and `heal-engram` merges a Space whose content sits on two routes at once.
+description: "Convert one legacy Memory Space to the modern memory/ layout in place, keeping its Fold index through a metadata-only relocate instead of a re-index. Converts layout only, never location. Load when the operator asks to modernise, convert or upgrade the format of a Memory Space, or when a legacy Space needs the modern shape before something else can proceed. Moving a Space's home, and merging one split across two routes, are other skills."
 metadata:
   easy:
     emoji: "🧬"

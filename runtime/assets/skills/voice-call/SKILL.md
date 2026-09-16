@@ -1,8 +1,8 @@
 ---
 name: voice-call
-description: "The bundled voice-call extension: an on-machine telephony plugin (Twilio, Telnyx, Plivo, mock) for an instance the operator runs themselves and can already reach from the internet. Telephone calls on Easy go through `phone-lines`, which is what to load for any request to ring someone or to answer a number. Load this one only to operate or debug the bundled plugin on a self-hosted machine."
+description: "The bundled voice-call extension: an on-machine telephony plugin (Twilio, Telnyx, Plivo, mock) for an instance the operator runs themselves and can already reach from the internet. Load only to operate or debug that plugin on a self-hosted machine. Ringing someone or answering a number is the phone-lines skill."
 tier: deferred
-tags: [voice-call, plugin, self-hosted, twilio, telnyx, plivo]
+tags: [voice-call, plugin, self-hosted, twilio, telnyx, plivo, telephony, telephone, calls, ring]
 metadata:
   {
     "easy":

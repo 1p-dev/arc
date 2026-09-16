@@ -1,6 +1,6 @@
 ---
 name: config-safety
-description: "MANDATORY before any write to `openclaw.json` -- agent file-edit, `easy config set`, runtime `config.patch`/`config.apply` RPC, or any other path that mutates the config file. Read this skill AND the relevant `config-<section>` child skill BEFORE the write, not after. The schema is strict (`.strict()` zod on every section) -- one unknown key, one wrong enum value, and the runtime fails to start on next restart, taking the platform offline until someone with shell access edits the file by hand."
+description: "MANDATORY before any write to openclaw.json, whether by agent file-edit, easy config set, the runtime config.patch or config.apply RPC, or any other path that mutates the config file. The schema is strict zod on every section, so one unknown key or one wrong enum value stops the runtime starting on the next restart and takes the platform offline until someone with shell access edits the file by hand. Read this and the relevant config-section child skill before the write."
 tier: deferred
 tags: [config, openclaw, schema, validation, safety, providers, models]
 metadata:

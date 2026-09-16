@@ -1,6 +1,6 @@
 ---
 name: tools-router
-description: "Routes any 'give an agent a tool / wrap a capability / connect an API / install a CLI' request to the one skill that owns the lane. Use whenever the operator says add a tool, custom tool, wrap, connect this API, give the bot access to X, rotate the tool's key, the bot can't use its tool, install a CLI, or MCP. The #1 job: 'give the bot a tool' is the dynamic-tools lane (tool-author + agent-tools-sandboxed), never toolbox (CLI installs) or flowdown-tools (flow surface). Load this first; it names the skill to load next."
+description: "Routes give an agent a tool, wrap a capability, connect an API or install a CLI to the skill that owns that lane. Triggers: add a tool, custom tool, wrap this API, give the bot access to X, rotate the tool's key, the bot cannot use its tool, install a CLI, MCP. The main job: give the bot a tool is the dynamic-tools lane, never CLI installs or the flow tool surface."
 tier: core
 tags: [tools, routing, map, custom, dynamic, alias, http, api, wrap, sandbox, mcp, cli]
 metadata:

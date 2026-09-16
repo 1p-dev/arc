@@ -1,7 +1,7 @@
 ---
 name: skill-refactor
 parent: skill-router
-description: "Audits an existing SKILL.md and proposes a refactor when it has grown too large or grown distinct mutually-exclusive branches. Activate when the operator says: refactor this skill, split this skill, this skill is too long, break this skill out, turn this into a router, my skill is bloated, audit this skill -- or whenever a skill being saved/edited is at or over 200 lines. Produces a router-plus-sub-skills proposal; never auto-applies. Operator vetoes or accepts before any file is written."
+description: "Audit an existing SKILL.md and propose a refactor when it has grown too large or grown distinct mutually exclusive branches. Produces a router-plus-sub-skills proposal and never applies it; the operator vetoes or accepts before any file is written. Triggers: refactor this skill, split this skill, this skill is too long, break this skill out, turn this into a router, my skill is bloated, audit this skill, or a skill being saved at over 200 lines."
 tier: deferred
 tags: [skills, refactor, router, audit, split, progressive-disclosure, maintenance]
 metadata:

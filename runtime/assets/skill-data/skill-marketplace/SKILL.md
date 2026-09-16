@@ -1,7 +1,7 @@
 ---
 name: skill-marketplace
 parent: skill-router
-description: "Find and import existing skills from the public marketplaces (SkillsMP, SkillHub, ClawHub) into the active project, current agent workspace or shared instance library, with a security scan and a first-principles review before anything lands. Activate when the user says: find a skill, search for skills, search the marketplace, browse skills, install a skill, import a skill, is there a skill for X, add a skill from the web. To author a skill from scratch, use skill-learning, not this."
+description: "Find and import an existing skill from the public marketplaces (SkillsMP, SkillHub, ClawHub) into the active project, the current agent workspace or the shared instance library, with a security scan and a first-principles review before anything lands. Triggers: find a skill, search for skills, search the marketplace, browse skills, install a skill, import a skill, is there a skill for X, add a skill from the web. Authoring one from scratch is a different skill."
 compatibility: "Requires python3, curl, and network access to skillsmp.com, skills.palebluedot.live, and clawhub.ai"
 tier: deferred
 tags: [skills, install, search, create, build, test, validate, registry, manage, capabilities, plugins]
