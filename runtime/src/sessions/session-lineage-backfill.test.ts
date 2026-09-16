@@ -34,6 +34,49 @@ const SCALE_COUNT = 10_000;
 /** The key shape a team chat creates -- a helper, not an excluded kind. */
 const TEAM_THREAD_KEY = `agent:${AGENT}:subagent:a2a-7a4acbb5-0000-4000-8000-000000000001`;
 
+/**
+ * The clock in the two scale cases below is a BACKSTOP, never the assertion.
+ *
+ * A step of this sweep reads 19 to 32 ms on the dev box; the same step read
+ * 86 ms on a shared CI runner in the 0.3.237 battery, 181 ms in 0.3.245's and
+ * 305 ms in 0.3.242's, and each time the only thing that had changed was how
+ * busy the runner was. A millisecond ceiling on a shared box is a flake with a
+ * countdown, so the ceiling here sits far above any healthy step and the
+ * meaning is carried by the counts beside it: rows per synchronous step, and
+ * loop turns per chunk. Both are decided by this code and the fixture, not by
+ * the machine.
+ */
+const STEP_CEILING_MS = 1_000;
+
+/**
+ * The turns of the event loop that pass while `run` is in flight.
+ *
+ * A re-armed `setImmediate` runs once per iteration of the loop, so this counts
+ * iterations. A COUNT, not a duration: a sweep that yields N times needs N
+ * iterations to come back, so the floor is fixed by the number of chunks and a
+ * slow box and a fast box answer the same. (A tick count over a fixed amount of
+ * WORK is the opposite of this, and is how `transcript-warm.test.ts` came to
+ * fail for the runner being quick.) A synchronous pass, which is what this is
+ * guarding against, holds the loop for its whole length and scores zero.
+ */
+async function countLoopTurns<T>(run: () => Promise<T>): Promise<{ result: T; turns: number }> {
+  let turns = 0;
+  let stopped = false;
+  const tick = (): void => {
+    turns += 1;
+    if (!stopped) {
+      setImmediate(tick);
+    }
+  };
+  setImmediate(tick);
+  try {
+    const result = await run();
+    return { result, turns };
+  } finally {
+    stopped = true;
+  }
+}
+
 let tempRoot = "";
 let stateDir = "";
 let previousStateDir: string | undefined;
@@ -240,7 +283,7 @@ describe("lineage backfill", () => {
     expect(kindOf(TEAM_THREAD_KEY)).toBe("helper");
   });
 
-  it("sweeps the 10k fixture in bounded chunks, with no chunk long enough to stall a boot", async () => {
+  it("sweeps the 10k fixture in bounded chunks, handing the loop back between them", async () => {
     const entries: Record<string, SessionEntry> = {};
     entries[`agent:${AGENT}:main`] = entry({ updatedAt: 1 });
     // A team-chat thread key among them: `isTeamExcludedSessionKey` must NOT
@@ -257,8 +300,11 @@ describe("lineage backfill", () => {
     }
     seed(entries);
 
+    const CHUNK = 200;
     const started = performance.now();
-    const summary = await runLineageBackfill({ storePath: storePath(), chunkSize: 200 });
+    const { result: summary, turns } = await countLoopTurns(() =>
+      runLineageBackfill({ storePath: storePath(), chunkSize: CHUNK }),
+    );
     const elapsedMs = performance.now() - started;
 
     expect(summary.scanned).toBe(SCALE_COUNT + 2);
@@ -273,20 +319,31 @@ describe("lineage backfill", () => {
     });
     expect(kindOf(TEAM_THREAD_KEY)).toBe("helper");
 
-    // What actually protects a boot is the per-chunk cost, not the total: the
-    // sweep yields between chunks, so the event loop is free in between. A
-    // generous ceiling that only trips on a real regression, not on a busy
-    // runner (the lesson from the #727 scale suite).
     const perChunkMs = elapsedMs / Math.max(1, summary.chunks);
-    expect(perChunkMs).toBeLessThan(150);
-    expect(summary.chunks).toBeGreaterThanOrEqual(SCALE_COUNT / 200);
-    // process.stdout, not console: the parallel runner intercepts console and
-    // this number is the point of the test, not decoration. It is what sets the
-    // chunk cap, so it has to be readable in a run's output.
+    // process.stdout, not console: the parallel runner intercepts console, and
+    // these numbers are the point of the test rather than decoration -- they are
+    // what sets the chunk cap, and they have to be readable in a run's output
+    // whether it passes or fails, so they are written before the assertions.
     process.stdout.write(
       `[lineage-backfill] 10k fixture: ${summary.scanned} rows, ${summary.projected} projected, ` +
-        `${summary.chunks} chunks, ${elapsedMs.toFixed(0)}ms total, ${perChunkMs.toFixed(1)}ms/chunk\n`,
+        `${summary.chunks} chunks, ${turns} loop turns, ${elapsedMs.toFixed(0)}ms total, ` +
+        `${perChunkMs.toFixed(1)}ms/chunk\n`,
     );
+
+    // What protects a boot is the shape of the sweep, not its total: bounded
+    // work per synchronous step, and the loop free between the steps. Both are
+    // counted here rather than timed.
+    //
+    // Bounded: 10,002 rows could not have been read in fewer than 51 chunks, so
+    // no step read more than the cap however large the store gets.
+    expect(summary.chunks).toBeGreaterThanOrEqual(SCALE_COUNT / CHUNK);
+    expect(summary.scanned).toBeLessThanOrEqual(summary.chunks * CHUNK);
+    // Free: the loop came round at least once per gap between the chunks. An
+    // unchunked sweep is one synchronous step and gives it no turn at all.
+    expect(turns).toBeGreaterThanOrEqual(summary.chunks - 1);
+
+    // The clock, kept only as a backstop above any healthy run.
+    expect(perChunkMs).toBeLessThan(STEP_CEILING_MS);
   });
 
   it("survives a projection rebuild that recreates the row", async () => {
@@ -381,13 +438,16 @@ describe("lineage backfill", () => {
     expect(projectionOf("agent:main:cron:nightly:run:x").depth).toBe(0);
   });
 
-  it("reclassifies the 10k fixture in chunks, none of them long enough to stall the loop", async () => {
+  it("reclassifies the 10k fixture a chunk at a time, never the whole table in one step", async () => {
     // This was one UPDATE over the whole table, defended as "milliseconds on a
     // tenant-sized store". On ai.host.example.com it reclassified 1,345 rows in 612 ms
     // and the gateway logged `[event-loop] blocked for 821ms` across it: one
-    // statement is one synchronous step whatever it does inside. The ceiling
-    // below is per STEP, measured on a monotonic clock, which is the number
-    // that decides whether a boot stalls.
+    // statement is one synchronous step whatever it does inside.
+    //
+    // So what a boot feels is the WORK in one synchronous step and the turns
+    // the loop gets between steps, and this code decides both. The step's
+    // duration it does not decide -- see STEP_CEILING_MS -- so the assertions
+    // here count rows and loop turns and leave the clock as a backstop.
     const entries: Record<string, SessionEntry> = {};
     entries[`agent:${AGENT}:main`] = entry({ updatedAt: 1 });
     for (let i = 0; i < SCALE_COUNT; i += 1) {
@@ -419,11 +479,15 @@ describe("lineage backfill", () => {
     let afterRowId = 0;
     let reclassified = 0;
     let chunks = 0;
+    let widestStepRows = 0;
+    let widestStepWrites = 0;
     let worstStepMs = 0;
     for (;;) {
       const startedAt = performance.now();
       const chunk = backfillChatKindsChunk({ afterRowId, chunkSize: DEFAULT_KIND_BACKFILL_CHUNK });
       worstStepMs = Math.max(worstStepMs, performance.now() - startedAt);
+      widestStepRows = Math.max(widestStepRows, chunk.scanned);
+      widestStepWrites = Math.max(widestStepWrites, chunk.reclassified);
       reclassified += chunk.reclassified;
       afterRowId = chunk.nextRowId;
       chunks += 1;
@@ -435,15 +499,24 @@ describe("lineage backfill", () => {
 
     process.stdout.write(
       `[chat-kind-backfill] 10k fixture: ${reclassified} reclassified over ${chunks} chunk(s), ` +
+        `widest step ${widestStepRows} read / ${widestStepWrites} written, ` +
         `worst step ${worstStepMs.toFixed(1)}ms\n`,
     );
     // Same answer as the one statement, row for row.
     expect(reclassified).toBe(expected);
+
+    // The assertion that carries the meaning, and the first one here so that a
+    // regression reads as itself: whatever the table holds, one synchronous
+    // step reads at most a chunk and writes at most a chunk. The one-statement
+    // version scores 10,001 read and 6,000 written in a single step. The line
+    // above is the control that this is not vacuous -- more than half the table
+    // really does need rewriting -- and the equality is the control that the
+    // steps are full chunks rather than a cap satisfied by doing nothing.
+    expect(widestStepRows).toBe(DEFAULT_KIND_BACKFILL_CHUNK);
+    expect(widestStepWrites).toBeLessThanOrEqual(DEFAULT_KIND_BACKFILL_CHUNK);
     expect(chunks).toBeGreaterThanOrEqual(SCALE_COUNT / DEFAULT_KIND_BACKFILL_CHUNK);
-    // 150, not 50: a shared CI runner read 86 ms once on a chunk that reads
-    // 19 to 32 ms here, and the claim is "no chunk stalls the loop", which
-    // 150 still proves (the per-chunk bound above is 150 too).
-    expect(worstStepMs).toBeLessThan(150);
+    // The clock, kept only as a backstop above any healthy step.
+    expect(worstStepMs).toBeLessThan(STEP_CEILING_MS);
 
     // And nothing left behind: the unchunked statement now finds no row to
     // change, which is the equivalence stated as the database sees it.
@@ -451,6 +524,23 @@ describe("lineage backfill", () => {
       .prepare(`UPDATE session_index SET chatKind = ${derived} WHERE chatKind IS NOT (${derived})`)
       .run();
     expect(Number(leftovers.changes ?? 0)).toBe(0);
+
+    // The other half of "it cannot stall a boot", on the real driver rather
+    // than on this loop: it hands the event loop a turn between its chunks. Two
+    // counts, both fixed by the fixture; a busy runner moves neither. An
+    // unchunked pass is one synchronous step and scores zero turns.
+    const { result: second, turns } = await countLoopTurns(() =>
+      backfillChatKinds({ chunkSize: DEFAULT_KIND_BACKFILL_CHUNK }),
+    );
+    process.stdout.write(
+      `[chat-kind-backfill] driver: ${second.chunks} chunk(s), ${turns} loop turns, ${second.elapsedMs}ms\n`,
+    );
+    expect(second.chunks).toBeGreaterThanOrEqual(SCALE_COUNT / DEFAULT_KIND_BACKFILL_CHUNK);
+    expect(turns).toBeGreaterThanOrEqual(second.chunks - 1);
+    // And it re-walked every row of the fixture to write nothing, which is the
+    // one-time semantics stated where the walking is measured.
+    expect(second.scanned).toBe(SCALE_COUNT + 1);
+    expect(second.reclassified).toBe(0);
   });
 
   it("keeps the one-time semantics: the sweep's kinds pass writes nothing on a second run", async () => {
