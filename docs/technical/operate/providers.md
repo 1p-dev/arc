@@ -86,7 +86,9 @@ Three tags answer "why is this account not working", and they are three differen
 | Signed out | The refresh token is dead: a standing exclusion with no timer | Signing that account in again |
 | Off, or Off until 14:00 | The operator parked the account | The power control on the row, or removing the account |
 
-A signed-out account also raises an alert row on Dashboard (`/dashboard`), a crossed-out meter in the top bar and a one-off notice in the operator's main chat. No refresh, cache flush or tool revives a dead refresh token.
+A signed-out account also raises an alert row on Dashboard (`/dashboard`), naming the provider and the account with the reason in words ("xAI (default) can no longer sign in: the provider refused its stored sign-in"), a crossed-out meter in the top bar and a one-off notice in the operator's main chat. No refresh, cache flush or tool revives a dead refresh token.
+
+An Anthropic subscription on extra usage (paid credits once a window is full) is not out of usage while the credits can pay: the meter reads the `extra_usage` block the usage endpoint returns, the account is not benched at 100% and an active cooldown clears. The panels show one of three lines: amber with the amounts while credits are paying for a full window, quiet when credits are on and idle, and an error when the spend limit is reached, which the provider answers with `enforced_spend_limit_reached` and which benches the account like any other billing refusal.
 
 One state wins the row. While an account is off the cooling tag and the red failure badge it earned before it stopped serving are both suppressed, because the operator's own intent outranks either as the answer; the badge returns when the account is switched back on, so nothing is hidden, only postponed. Test stays available, because re-checking a credential on an account you deliberately parked is a reasonable thing to do.
 
