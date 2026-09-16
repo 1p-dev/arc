@@ -436,10 +436,12 @@ describe("an unbounded listing costs no more per row than the whole-map read did
     // runner. The yields are also why the ratio is not load-neutral: a loaded
     // runner charges every yield to the paged side and nothing to the blocking
     // read, and two batteries on 2026-09-15 read 1.92x (0.249 vs 0.130) on
-    // code that reads 1.2x on mai. 2x catches the defect class and nothing
-    // smaller; the event-loop gap test beside this one is what the extra cost
-    // buys.
-    expect(after).toBeLessThanOrEqual(before * 2);
+    // code that reads 1.2x on mai; the 0.3.245 battery read 2.08x (0.230 vs
+    // 0.110) on the full-boot runner while the sibling lane passed the same
+    // test on the same sha. 3x still catches the defect class (5x) and stops
+    // measuring the runner; the count-based tests beside this one (the
+    // registry consulted once, no whole-store read) are the sharp guards.
+    expect(after).toBeLessThanOrEqual(before * 3);
   });
 
   test("per-row cost does not grow with page size", async () => {
