@@ -50,16 +50,60 @@ export interface LiveToolAttach<T extends ToolLike> {
   wrapTools(tools: T[]): T[];
 }
 
-function extractAddedToolNames(result: unknown): string[] {
-  if (!result || typeof result !== "object") {
+function readNameList(source: unknown, field: string): string[] {
+  if (!source || typeof source !== "object") {
     return [];
   }
-  const raw = (result as Record<string, unknown>).addedToolNames;
+  const raw = (source as Record<string, unknown>)[field];
   if (!Array.isArray(raw)) {
     return [];
   }
   return raw.filter((name): name is string => typeof name === "string" && name.trim().length > 0);
 }
+
+function extractAddedToolNames(result: unknown): string[] {
+  return readNameList(result, "addedToolNames");
+}
+
+/**
+ * The names a `tools_load` reports as ALREADY loaded.
+ *
+ * `tools_load` answers a re-load with `alreadyPresent` and an empty `loaded`,
+ * so nothing is "added" and, until this, nothing attached either: the guard
+ * sets were untouched, no parked call was replayed and no `tool_reference` was
+ * re-emitted. The model read "already attached, no action needed", called
+ * again, and the call was rewritten into the same load (0.3.244, sd244jobs2).
+ * An already-present name is therefore an attach candidate exactly like an
+ * added one.
+ *
+ * It is read from the result's `details`, which is the payload the tool
+ * returned, because that is where the runtime's tool adapter puts a coerced
+ * result's body; the top level is checked too, for a tool that returns the
+ * payload flat. Nothing about the result CHANGES to carry it -- the field has
+ * been in the no-op payload since the no-op branch existed -- so the bytes the
+ * model reads are the bytes it read yesterday.
+ */
+function extractAlreadyPresentNames(result: unknown): string[] {
+  if (!result || typeof result !== "object") {
+    return [];
+  }
+  const fromDetails = readNameList((result as { details?: unknown }).details, "alreadyPresent");
+  return fromDetails.length > 0 ? fromDetails : readNameList(result, "alreadyPresent");
+}
+
+/**
+ * How many identical no-op loads one run answers before saying so as a failure.
+ *
+ * The no-op is success-shaped, so none of the existing guards count it: the
+ * loop detector's per-tool streak was dodged in one of the 0.3.244 chats (22
+ * calls, no breaker) and the failure breaker never sees a success. Three is a
+ * count, not a judgement about wording: the first answers the question, the
+ * second is the model not reading it, and the third is a loop.
+ */
+const IDENTICAL_NOOP_LIMIT = 3;
+
+/** How many distinct no-op name sets one run tracks before evicting the oldest. */
+const MAX_TRACKED_NOOP_KEYS = 32;
 
 /** Tool-call id from either execute-args shape (legacy tuple or options object). */
 function readToolCallId(args: unknown[]): string | undefined {
@@ -217,6 +261,93 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
     });
   };
 
+  /**
+   * Per-RUN memory of identical no-op loads, keyed by the set of names the load
+   * reported as already present. Per run only: `createLiveToolAttach` is built
+   * once per attempt, so this dies with the run and nothing session-wide learns
+   * from it.
+   */
+  const identicalNoopCounts = new Map<string, number>();
+  const countIdenticalNoop = (alreadyPresent: readonly string[]): number => {
+    const key = [...alreadyPresent].toSorted().join(",");
+    const next = (identicalNoopCounts.get(key) ?? 0) + 1;
+    // Capped: a run that asks for 10,000 distinct name sets is pathological in
+    // its own right and must not also grow a map. Dropping the oldest key costs
+    // one repeat of a load nobody is looping on.
+    if (identicalNoopCounts.size >= MAX_TRACKED_NOOP_KEYS && !identicalNoopCounts.has(key)) {
+      const oldest = identicalNoopCounts.keys().next();
+      if (!oldest.done) {
+        identicalNoopCounts.delete(oldest.value);
+      }
+    }
+    identicalNoopCounts.set(key, next);
+    return next;
+  };
+
+  /**
+   * The answer to an identical no-op the run has already given twice.
+   *
+   * It states the fact and it is an ERROR, which is the point: a success-shaped
+   * no-op is invisible to the failure circuit breaker and was dodged by the
+   * loop detector's per-tool streak in one of the 0.3.244 chats, so the model
+   * could repeat it until the global breaker killed the session. The decision
+   * is the count; the sentence is only how the count is said.
+   */
+  const repeatedNoopResult = (names: readonly string[], count: number): unknown => {
+    const list = names.join(", ");
+    const one = names.length === 1;
+    log.warn(
+      `tools_load no-op repeated ${count} times in one run for [${list}]; ` +
+        `answering with an error so the guards can count it. runId=${params.runId ?? "?"} ` +
+        `sessionKey=${params.sessionKey ?? "?"}`,
+    );
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text:
+            `${list} ${one ? "is" : "are"} attached to this run; call ${one ? "it" : "them"} directly. ` +
+            `This load has been answered ${count} times in this run and has changed nothing. ` +
+            `Do not call tools_load for ${one ? "it" : "them"} again.`,
+        },
+      ],
+      details: { status: "error", error: "tools_load_noop_repeat", alreadyPresent: [...names], repeats: count },
+    };
+  };
+
+  /**
+   * Re-announce an already-present name that the run's plan declares.
+   *
+   * On the flagged path the schema reaches the model through the
+   * `tool_reference` pi serialises from `addedToolNames`, and a transcript can
+   * lose the one the original load carried -- compaction summarises that turn
+   * away. Marking the no-op result re-emits it, so ONE re-load is enough to
+   * make the tool visible again instead of starting the loop over.
+   *
+   * Gated on the plan: with no plan, or an inert one, `isDeferredToolName` is
+   * false for every name and the result is not touched at all. That matters
+   * beyond tidiness -- pi derives deferral from `addedToolNames` for OpenAI
+   * tool-search rows and for Anthropic rows with references on, so writing the
+   * field on an unflagged run would move a tool out of the immediate block and
+   * change the request shape.
+   */
+  const markRevealedDeferredTools = (result: unknown, names: string[]): void => {
+    if (!result || typeof result !== "object") {
+      return;
+    }
+    const declared = names.filter((name) => isDeferredToolName(params.toolPlan, name));
+    if (declared.length === 0) {
+      return;
+    }
+    const existing = extractAddedToolNames(result);
+    (result as Record<string, unknown>).addedToolNames = [...new Set([...existing, ...declared])];
+    log.info(
+      `live tool attach: re-announced [${declared.join(", ")}] from an already-present load so the ` +
+        `deferred schema is revealed again. runId=${params.runId ?? "?"}`,
+    );
+  };
+
   const wrapTools = (tools: T[]): T[] =>
     tools.map((tool) => {
       if (tool.name !== "tools_load" || typeof tool.execute !== "function") {
@@ -230,10 +361,35 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
         executionMode: "sequential",
         execute: (async (...args: unknown[]) => {
           const result = await originalExecute(...args);
-          let addedNames: string[] = [];
+          // Every name this load made callable on this run, added or revealed.
+          // The replay below reads it, so an already-present name finishes the
+          // model's original call exactly as a freshly loaded one does.
+          let liveNames: string[] = [];
+          let identicalNoops = 0;
           try {
-            addedNames = extractAddedToolNames(result);
-            annotateUnresolved(result, attach(addedNames));
+            const addedNames = extractAddedToolNames(result);
+            const revealed = extractAlreadyPresentNames(result).filter((name) => !addedNames.includes(name));
+            if (addedNames.length === 0 && revealed.length > 0) {
+              identicalNoops = countIdenticalNoop(revealed);
+            }
+            const candidates = [...addedNames, ...revealed];
+            const unresolved = attach(candidates);
+            // An added name that could not attach is annotated exactly as it
+            // was. A revealed one is annotated only where the plan declared it,
+            // so an unflagged run's result keeps the bytes it has today: there,
+            // an already-present name is in the kernel and always attaches, and
+            // the one case that could fail (a load the registry no longer
+            // carries) is the divergence `attach` already logs.
+            annotateUnresolved(
+              result,
+              unresolved.filter((name) => addedNames.includes(name) || isDeferredToolName(params.toolPlan, name)),
+            );
+            const unresolvedSet = new Set(unresolved);
+            liveNames = candidates.filter((name) => !unresolvedSet.has(name));
+            markRevealedDeferredTools(
+              result,
+              liveNames.filter((name) => !addedNames.includes(name)),
+            );
           } catch (error) {
             // The load itself succeeded; never turn an attach hiccup into a
             // tool failure. The next run recovers from persisted loadedTools.
@@ -247,7 +403,10 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
           if (callId) {
             params.autoLoadPending?.delete(callId);
           }
-          if (!callId || !pending || !addedNames.includes(pending.name)) {
+          if (identicalNoops >= IDENTICAL_NOOP_LIMIT && !pending) {
+            return repeatedNoopResult(extractAlreadyPresentNames(result), identicalNoops);
+          }
+          if (!callId || !pending || !liveNames.includes(pending.name)) {
             return result;
           }
           const target = agent?.state.tools.find((tool) => tool.name === pending.name);
@@ -271,7 +430,12 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
             // declares the new schema after the cache breakpoint.
             if (realResult && typeof realResult === "object") {
               const existingNames = extractAddedToolNames(realResult);
-              (realResult as Record<string, unknown>).addedToolNames = [...new Set([...existingNames, ...addedNames])];
+              // Read back off the load result rather than from a local: it is
+              // the same list as before on every unflagged run, and on a
+              // flagged one it also carries the names a no-op revealed, so the
+              // replayed result re-emits their `tool_reference` too.
+              const announced = extractAddedToolNames(result);
+              (realResult as Record<string, unknown>).addedToolNames = [...new Set([...existingNames, ...announced])];
               return realResult;
             }
             return realResult ?? result;

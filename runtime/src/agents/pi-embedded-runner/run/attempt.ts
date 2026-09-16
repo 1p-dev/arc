@@ -140,7 +140,7 @@ import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveEffectiveToolFsWorkspaceOnly } from "../../tool-fs-policy.js";
 import { normalizeToolName } from "../../tool-policy.js";
 import { buildTurnAllowDropLog } from "../../tools/policy/turn-allow-drop.js";
-import { resolveTurnAllowList, type TurnToolUniverseOptions } from "../../tools/policy/turn-allow-list.js";
+import { resolveTurnToolDispatch, type TurnToolUniverseOptions } from "../../tools/policy/turn-allow-list.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
@@ -2050,11 +2050,17 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // universe to declare. Sandboxed agents are excluded inside the resolver.
       eligible: !engramPromptBuild,
     });
+    // One decision, both facts: the kernel (which is the allow list, and the
+    // order the prefix cache depends on) and the already-declared names this
+    // session has loaded, which have to stay dispatchable without joining it.
+    const turnToolDispatch = toolVisibilityInputs
+      ? resolveTurnToolDispatch(toolVisibilityInputs, turnToolUniverseOptions)
+      : undefined;
     const toolsFilter: PluginHookBeforePromptBuildResult["tools"] = (() => {
       if (!toolVisibilityInputs) {
         return toolsPhaseResult?.tools;
       }
-      const decidedAllow = resolveTurnAllowList(toolVisibilityInputs, turnToolUniverseOptions);
+      const decidedAllow = turnToolDispatch?.kernel ?? [];
       if (decidedAllow.length === 0) {
         return toolsPhaseResult?.tools;
       }
@@ -2145,6 +2151,30 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       tools: effectiveTools,
       clientTools,
     });
+    // The dispatch surface is the SESSION's, not this turn's rendering of it:
+    // the decider's `dispatchable` is the policy-filtered kernel plus what the
+    // session has loaded, the same set whichever model carries the turn. The
+    // set above is built from `effectiveTools`, which is the rendering -- and
+    // on a flagged model that rendering keeps the session's loads in the
+    // deferred block, so reading dispatch off it loses them. That is the
+    // 0.3.244 loop: the model emitted `job_list`, the progressive-disclosure
+    // guard below saw a name it did not recognise and rewrote it into
+    // `tools_load`, which answered "already loaded" 30 times (sd244jobs2).
+    //
+    // A name still has to have a definition on this run, so the union is taken
+    // against the run's own tool universe and the turn's deny filter. On an
+    // unflagged model every dispatchable name is already in `effectiveTools`,
+    // so this adds nothing and the run takes exactly the path it took before.
+    const allToolNames = tools.map((tool) => tool.name);
+    if (turnToolDispatch) {
+      const dispatchableHere = new Set(allToolNames);
+      const deniedHere = new Set(toolsFilter?.deny ?? []);
+      for (const name of turnToolDispatch.dispatchable) {
+        if (dispatchableHere.has(name) && !deniedHere.has(name)) {
+          allowedToolNames.add(name);
+        }
+      }
+    }
     // Shared by the progressive-disclosure stream guard (which captures the
     // model's original call when it rewrites one into tools_load) and the
     // live-attach layer (which replays that call once the tool is live), so an
@@ -2153,7 +2183,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     const loadableToolNames = engramPromptBuild
       ? new Set<string>()
       : buildLoadableToolNameSet({
-          allToolNames: tools.map((tool) => tool.name),
+          allToolNames,
           allowedToolNames,
         });
     logToolSchemasForGoogle({ tools: effectiveTools, provider: params.provider });

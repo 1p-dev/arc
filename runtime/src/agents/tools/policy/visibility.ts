@@ -111,6 +111,32 @@ export interface ResolvedToolVisibility {
    * deferred universe exists to avoid.
    */
   deferred: Array<{ name: string; description: string }>;
+  /**
+   * What the SESSION has loaded, policy-filtered. Not a prompt tier and not a
+   * rendering: the session owns this list, the turn's model does not.
+   *
+   * The session owns what is loaded; each request RENDERS that state for the
+   * turn's model (a flagged row declares the loads as deferred stubs and
+   * reveals them by `tool_reference`, every other row carries them in full in
+   * the kernel); dispatch is derived from the session's state and never from
+   * the rendering. This field is the state half, which is why it is reported
+   * on both paths even though only one of them needs it to build a surface:
+   * on the unflagged path these names are in `forceLoaded` as well, and on the
+   * flagged path they are in `deferred`.
+   *
+   * Reading dispatch off the rendering instead is the 0.3.244 defect. A load
+   * from an earlier turn is not in a flagged turn's kernel (it must not be, or
+   * the `tools` array would change), so the run's dispatch allowlist lost it,
+   * the progressive-disclosure guard rewrote the model's call into another
+   * `tools_load`, and that load answered `alreadyPresent` for ever (chat
+   * sd244jobs2: 30 no-ops, zero calls).
+   *
+   * Nothing is widened by it. On the flagged path the names are exactly those
+   * the universe already declares, so the owner-only withholding and the
+   * registry membership come from the same subtraction; the plan's two lists
+   * and its fingerprint do not move because a session loaded something.
+   */
+  sessionLoaded: Array<{ name: string; description: string }>;
 }
 
 /**
@@ -185,7 +211,8 @@ export interface ToolVisibilityInputs {
  * The rule is that session loads no longer join the kernel, because on that
  * path they were never absent from the request in the first place -- they are
  * declared deferred and a `tool_reference` on the load result reveals the
- * schema. Every other model takes the branch it took yesterday, byte for byte:
+ * schema. They are reported separately, in `sessionLoaded`, because not being
+ * in the kernel must not mean not being callable: that is the 0.3.244 loop. Every other model takes the branch it took yesterday, byte for byte:
  * `deferred` is empty and `forceLoaded` still grows with the session's loads.
  */
 export function resolveToolVisibilityFromInputs(inputs: ToolVisibilityInputs): ResolvedToolVisibility {
@@ -238,9 +265,22 @@ export function resolveToolVisibilityFromInputs(inputs: ToolVisibilityInputs): R
   // name and de-duplicated, so registry INSERTION order cannot reach the wire:
   // the kernel's order is a per-role contract, the universe's is the alphabet,
   // and neither may depend on which plugin registered first.
-  const deferred = deferredUniverse ? deferredUniverseNames(inputs, isAllowed, forceLoadedNames).map(lookup) : [];
+  const deferredNames = deferredUniverse ? deferredUniverseNames(inputs, isAllowed, forceLoadedNames) : [];
+  const deferred = deferredNames.map(lookup);
 
-  return { forceLoaded, hinted, discoverable, deferred };
+  // The session's loads, as this turn's rendering can honour them. On the
+  // flagged path that is their intersection with the declared universe, so the
+  // one subtraction decides it: a name the universe withholds from a non-owner
+  // is not in `deferredNames` and cannot be smuggled onto a surface by having
+  // been loaded. On every other path it is the loads as they joined the kernel.
+  // Sorted and de-duplicated either way, because nothing downstream may depend
+  // on the order a session happened to load in.
+  const deferredSet = new Set(deferredNames);
+  const sessionLoaded = Array.from(new Set(deferredUniverse ? loaded.filter((name) => deferredSet.has(name)) : loaded))
+    .toSorted()
+    .map(lookup);
+
+  return { forceLoaded, hinted, discoverable, deferred, sessionLoaded };
 }
 
 /**

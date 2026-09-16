@@ -95,7 +95,7 @@ export function resolveTurnToolPlan(inputs: ToolVisibilityTurnInputs, options?: 
 function decideTurn(
   inputs: ToolVisibilityTurnInputs,
   options: TurnToolUniverseOptions | undefined,
-): { kernel: string[]; plan: RunToolPlan } {
+): { kernel: string[]; dispatchable: string[]; plan: RunToolPlan } {
   const visibility = resolveToolVisibilityFromInputs({
     agentId: inputs.agentId,
     isSandbox: inputs.isSandbox,
@@ -114,11 +114,22 @@ function decideTurn(
       ? forceLoadedNames
       : resolveJailedTurnAllowList(inputs.sandboxFloor, forceLoadedNames);
   const deferred = visibility.deferred.map((tool) => tool.name);
+  // ONE dispatch surface, on every model: what policy permits of the kernel
+  // plus what the session has loaded. The rendering below decides how those
+  // names reach the provider (full schemas in the kernel, or declared stubs
+  // revealed by a `tool_reference`); it does not decide what may be called.
+  // A jailed agent is the exception the design already names: its floor IS its
+  // surface, so the clamp above is final and nothing is unioned back on.
+  const dispatchable =
+    inputs.isSandbox && inputs.sandboxFloor
+      ? kernel
+      : Array.from(new Set([...kernel, ...visibility.sessionLoaded.map((tool) => tool.name)]));
   if (deferred.length === 0) {
-    return { kernel, plan: INERT_RUN_TOOL_PLAN };
+    return { kernel, dispatchable, plan: INERT_RUN_TOOL_PLAN };
   }
   return {
     kernel,
+    dispatchable,
     plan: createRunToolPlan({
       kernel,
       deferred,
@@ -177,6 +188,31 @@ function runToolPlanFingerprint(
  */
 export function resolveTurnAllowList(inputs: ToolVisibilityTurnInputs, options?: TurnToolUniverseOptions): string[] {
   return decideTurn(inputs, options).kernel;
+}
+
+/**
+ * The turn's two tool facts in one call: what the request DECLARES in full (the
+ * kernel, in allow-list order, which is the prefix-cache contract) and what the
+ * run may DISPATCH (that kernel plus the session's loads, policy-filtered).
+ *
+ * They are two questions, and before 0.3.245 one answer served both. That works
+ * only while a load joins the kernel. On a model with a declared deferred
+ * universe it must not -- editing the `tools` array mid-session re-caches
+ * everything behind it -- so the dispatch surface has to be derived from the
+ * SESSION's state instead of from this turn's rendering of it. Same session,
+ * same dispatch set, whichever model carries the turn; the rendering differs,
+ * and swapping model families may cost cache but may never cost progressive
+ * disclosure or dispatch.
+ *
+ * The attempt needs both and must not decide them twice, so it reads this
+ * rather than calling `resolveTurnAllowList` and then asking a second question.
+ */
+export function resolveTurnToolDispatch(
+  inputs: ToolVisibilityTurnInputs,
+  options?: TurnToolUniverseOptions,
+): { kernel: string[]; dispatchable: string[] } {
+  const decided = decideTurn(inputs, options);
+  return { kernel: decided.kernel, dispatchable: decided.dispatchable };
 }
 
 function resolveJailedTurnAllowList(
