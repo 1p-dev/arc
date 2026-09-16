@@ -20,12 +20,14 @@ import {
   isChromeReachable,
   isOwnedChromeByCdp,
   launchEasyChrome,
+  readDurableEasyChromeOwner,
   resolveEasyUserDataDir,
+  stopDurableEasyChromeOwner,
   stopEasyChrome,
   stopUntrackedEasyChrome,
 } from "./chrome.js";
 import type { ResolvedBrowserProfile } from "./config.js";
-import { BrowserProfileUnavailableError } from "./errors.js";
+import { BrowserProfileUnavailableError, describeManagedUnhealthyBrowser } from "./errors.js";
 import { getBrowserProfileCapabilities } from "./profile-capabilities.js";
 import { isPwAiLoaded } from "./pw-ai-state.js";
 import {
@@ -116,10 +118,15 @@ export function createProfileAvailability({
     profileState.lastUsedAtMs = Math.max(nowMs, (profileState.lastUsedAtMs ?? 0) + 1);
   };
 
+  const visibleBrowserUnreachableError = () =>
+    new BrowserProfileUnavailableError(
+      `Visible browser for profile "${profile.name}" is not reachable. Stop and restart the visible browser session instead of launching a separate automation browser.`,
+    );
+
   const isRunningProcessAlive = (running: NonNullable<ProfileRuntimeState["running"]>) =>
     running.proc.exitCode == null && running.proc.signalCode == null;
 
-  const recordReplacedRunning = (previous: NonNullable<ProfileRuntimeState["running"]>, reason: string) => {
+  const recordReplacedRunning = (previous: { pid: number }, reason: string) => {
     getProfileState().lastReplacedRunning = { atMs: Date.now(), pid: previous.pid, reason };
   };
 
@@ -305,9 +312,7 @@ export function createProfileAvailability({
         recordReplacedRunning(previousRunning, "cdp-http-unreachable");
       }
       if (hasVisualBrowserBackend(profile.name)) {
-        throw new BrowserProfileUnavailableError(
-          `Visible browser for profile "${profile.name}" is not reachable. Stop and restart the visible browser session instead of launching a separate automation browser.`,
-        );
+        throw visibleBrowserUnreachableError();
       }
       log.info(
         `evt=browser.launch profile="${profile.name}" reason=cdp-http-unreachable ` +
@@ -364,25 +369,58 @@ export function createProfileAvailability({
       );
     }
 
-    // HTTP responds but WebSocket fails - port in use by something else.
-    if (!profileState.running) {
-      throw new BrowserProfileUnavailableError(
-        `Port ${profile.cdpPort} is in use for profile "${profile.name}" but not by Easy. ` +
-          `Run action=reset-profile profile=${profile.name} to kill the process.`,
-      );
-    }
-
+    // HTTP responds but the websocket does not. Whether the browser on this port
+    // is ours is a question of evidence, not of whether we still hold a handle:
+    // the handle is gone after a control-service restart, and the CDP ownership
+    // proof cannot run without the very websocket that just failed. The profile's
+    // ProcessSingleton lock and the owner's command line answer it without a
+    // socket, and until they were consulted here the runtime told operators to
+    // reset the profile of a browser it had launched itself (#737).
     const previousRunning = profileState.running;
-    await stopOwnedRunning(previousRunning);
-    if (getProfileState().running === previousRunning) {
-      setProfileRunning(null);
+    if (previousRunning) {
+      await stopOwnedRunning(previousRunning);
+      if (getProfileState().running === previousRunning) {
+        setProfileRunning(null);
+      }
+      recordReplacedRunning(previousRunning, "cdp-ws-unreachable");
+    } else {
+      const userDataDir = resolveEasyUserDataDir(profile.name, profile.userDataDir);
+      const durableOwner = readDurableEasyChromeOwner({ cdpPort: profile.cdpPort, userDataDir });
+      if (!durableOwner) {
+        throw new BrowserProfileUnavailableError(
+          `Port ${profile.cdpPort} is in use for profile "${profile.name}" but not by Easy. ` +
+            `Run action=reset-profile profile=${profile.name} to kill the process.`,
+        );
+      }
+      if (hasVisualBrowserBackend(profile.name)) {
+        throw visibleBrowserUnreachableError();
+      }
+      log.warn(
+        `evt=browser.unhealthy-owned profile="${profile.name}" pid=${durableOwner.pid} ` +
+          `cmdlineVerified=${durableOwner.commandLineVerified} ` +
+          "note=cdp websocket silent and no handle held; stopping the browser we own and relaunching",
+      );
+      if (
+        !(await stopDurableEasyChromeOwner({
+          owner: durableOwner,
+          cdpUrl: profile.cdpUrl,
+          userDataDir,
+          ssrfPolicy: current.resolved.ssrfPolicy,
+        }))
+      ) {
+        throw new BrowserProfileUnavailableError(
+          describeManagedUnhealthyBrowser({
+            profileName: profile.name,
+            cdpPort: profile.cdpPort,
+            pid: durableOwner.pid,
+          }),
+        );
+      }
+      recordReplacedRunning({ pid: durableOwner.pid }, "cdp-ws-unreachable");
     }
-    recordReplacedRunning(previousRunning, "cdp-ws-unreachable");
 
     if (hasVisualBrowserBackend(profile.name)) {
-      throw new BrowserProfileUnavailableError(
-        `Visible browser for profile "${profile.name}" is not reachable. Stop and restart the visible browser session instead of launching a separate automation browser.`,
-      );
+      throw visibleBrowserUnreachableError();
     }
 
     log.info(`evt=browser.launch profile="${profile.name}" reason=cdp-ws-unreachable replacedRunning=true`);

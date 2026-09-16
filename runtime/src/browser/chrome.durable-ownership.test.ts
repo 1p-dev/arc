@@ -1,0 +1,237 @@
+import fs from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { readDurableEasyChromeOwner, stopDurableEasyChromeOwner } from "./chrome.js";
+
+const HOST = "test-pod";
+const OWNER_PID = 4242;
+
+function makeProfileDir(name: string, lockTarget = `${HOST}-${OWNER_PID}`): string {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), `easy-durable-${name}-`));
+  fs.symlinkSync(lockTarget, path.join(userDataDir, "SingletonLock"));
+  fs.symlinkSync("/tmp/.org.chromium.Chromium.socket", path.join(userDataDir, "SingletonSocket"));
+  fs.symlinkSync("1234567890", path.join(userDataDir, "SingletonCookie"));
+  return userDataDir;
+}
+
+// The singleton files are symlinks to targets that do not exist, so only lstat
+// sees them: existsSync() follows the link and reports every one of them absent.
+function singletonFileExists(userDataDir: string, name: string): boolean {
+  return fs.lstatSync(path.join(userDataDir, name), { throwIfNoEntry: false }) !== undefined;
+}
+
+function managedCommandLine(userDataDir: string, cdpPort: number): string {
+  return `/usr/bin/chromium --user-data-dir=${userDataDir} --remote-debugging-port=${cdpPort} --headless=new`;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+// The state of issue #737: the CDP websocket is down, the broker holds no handle,
+// and the only facts left are the profile's lock file and the process table.
+describe("durable ownership of a managed Chromium with no working websocket", () => {
+  it("proves the live lock owner is ours when its command line names this profile and port", () => {
+    const userDataDir = makeProfileDir("owned");
+
+    expect(
+      readDurableEasyChromeOwner({
+        cdpPort: 18816,
+        userDataDir,
+        hostname: HOST,
+        isProcessAlive: (pid) => pid === OWNER_PID,
+        readCommandLine: () => managedCommandLine(userDataDir, 18816),
+      }),
+    ).toEqual({ pid: OWNER_PID, hostname: HOST, commandLineVerified: true });
+  });
+
+  it("still claims the owner where the process table cannot be read", () => {
+    const userDataDir = makeProfileDir("no-proc");
+
+    expect(
+      readDurableEasyChromeOwner({
+        cdpPort: 18816,
+        userDataDir,
+        hostname: HOST,
+        isProcessAlive: () => true,
+        readCommandLine: () => null,
+      }),
+    ).toEqual({ pid: OWNER_PID, hostname: HOST, commandLineVerified: false });
+  });
+
+  it("disowns a lock whose pid now runs something else", () => {
+    const userDataDir = makeProfileDir("reused-pid");
+
+    expect(
+      readDurableEasyChromeOwner({
+        cdpPort: 18816,
+        userDataDir,
+        hostname: HOST,
+        isProcessAlive: () => true,
+        readCommandLine: () => "/usr/bin/postgres -D /var/lib/postgresql/data",
+      }),
+    ).toBeNull();
+  });
+
+  it("disowns a live browser serving another port from the same directory", () => {
+    const userDataDir = makeProfileDir("other-port");
+
+    expect(
+      readDurableEasyChromeOwner({
+        cdpPort: 18816,
+        userDataDir,
+        hostname: HOST,
+        isProcessAlive: () => true,
+        readCommandLine: () => managedCommandLine(userDataDir, 18899),
+      }),
+    ).toBeNull();
+  });
+
+  it("disowns a dead pid and a lock left by another host", () => {
+    const deadDir = makeProfileDir("dead");
+    const foreignDir = makeProfileDir("foreign", `another-pod-${OWNER_PID}`);
+    const readCommandLine = vi.fn(() => managedCommandLine(deadDir, 18816));
+
+    expect(
+      readDurableEasyChromeOwner({
+        cdpPort: 18816,
+        userDataDir: deadDir,
+        hostname: HOST,
+        isProcessAlive: () => false,
+        readCommandLine,
+      }),
+    ).toBeNull();
+    expect(
+      readDurableEasyChromeOwner({
+        cdpPort: 18816,
+        userDataDir: foreignDir,
+        hostname: HOST,
+        isProcessAlive: () => true,
+        readCommandLine,
+      }),
+    ).toBeNull();
+    // Neither case reaches the process table: the lock already settled it.
+    expect(readCommandLine).not.toHaveBeenCalled();
+  });
+
+  it("returns nothing for a profile that has never been launched", () => {
+    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-durable-empty-"));
+
+    expect(
+      readDurableEasyChromeOwner({
+        cdpPort: 18816,
+        userDataDir,
+        hostname: HOST,
+        isProcessAlive: () => true,
+        readCommandLine: () => managedCommandLine(userDataDir, 18816),
+      }),
+    ).toBeNull();
+  });
+});
+
+async function withCdpHttpEndpoint(run: (params: { cdpUrl: string; stopServing: () => void }) => Promise<void>) {
+  // The reported state exactly: /json/version answers, no websocket ever opens.
+  let serving = true;
+  const server = createServer((req, res) => {
+    if (req.url === "/json/version" && serving) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ webSocketDebuggerUrl: "ws://127.0.0.1:1/devtools/browser/wedged" }));
+      return;
+    }
+    res.writeHead(503);
+    res.end();
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.listen(0, "127.0.0.1", () => resolve());
+    server.once("error", reject);
+  });
+  try {
+    const { port } = server.address() as AddressInfo;
+    await run({
+      cdpUrl: `http://127.0.0.1:${port}`,
+      stopServing: () => {
+        serving = false;
+      },
+    });
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+function spyOnProcessSignals(params: {
+  onSignal: (pid: number, signal: NodeJS.Signals) => void;
+  isAlive: () => boolean;
+}) {
+  return vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
+    if (signal === 0) {
+      if (params.isAlive()) {
+        return true;
+      }
+      throw Object.assign(new Error("no such process"), { code: "ESRCH" });
+    }
+    params.onSignal(pid, signal as NodeJS.Signals);
+    return true;
+  }) as typeof process.kill);
+}
+
+describe("stopping a durably owned Chromium without a websocket", () => {
+  it("signals the owned process group, clears the singleton files, and confirms the port is free", async () => {
+    const userDataDir = makeProfileDir("stop");
+    let alive = true;
+    expect(singletonFileExists(userDataDir, "SingletonLock")).toBe(true);
+
+    await withCdpHttpEndpoint(async ({ cdpUrl, stopServing }) => {
+      const killSpy = spyOnProcessSignals({
+        isAlive: () => alive,
+        onSignal: (pid) => {
+          if (pid === -OWNER_PID) {
+            alive = false;
+            stopServing();
+          }
+        },
+      });
+
+      await expect(
+        stopDurableEasyChromeOwner({
+          owner: { pid: OWNER_PID, hostname: HOST, commandLineVerified: true },
+          cdpUrl,
+          userDataDir,
+          timeoutMs: 500,
+        }),
+      ).resolves.toBe(true);
+
+      expect(killSpy).toHaveBeenCalledWith(-OWNER_PID, "SIGTERM");
+      expect(killSpy).not.toHaveBeenCalledWith(-OWNER_PID, "SIGKILL");
+    });
+
+    for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+      expect(singletonFileExists(userDataDir, name)).toBe(false);
+    }
+  });
+
+  it("escalates to SIGKILL and refuses to claim a stop the process survived", async () => {
+    const userDataDir = makeProfileDir("stubborn");
+
+    await withCdpHttpEndpoint(async ({ cdpUrl }) => {
+      const killSpy = spyOnProcessSignals({ isAlive: () => true, onSignal: () => {} });
+
+      await expect(
+        stopDurableEasyChromeOwner({
+          owner: { pid: OWNER_PID, hostname: HOST, commandLineVerified: true },
+          cdpUrl,
+          userDataDir,
+          timeoutMs: 60,
+        }),
+      ).resolves.toBe(false);
+
+      expect(killSpy).toHaveBeenCalledWith(-OWNER_PID, "SIGTERM");
+      expect(killSpy).toHaveBeenCalledWith(-OWNER_PID, "SIGKILL");
+    });
+
+    // A browser still holding the profile keeps its lock: nothing was cleared.
+    expect(singletonFileExists(userDataDir, "SingletonLock")).toBe(true);
+  });
+});

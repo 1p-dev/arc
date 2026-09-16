@@ -833,3 +833,112 @@ export async function stopUntrackedEasyChrome(
     ssrfPolicy: resolved.ssrfPolicy,
   });
 }
+
+/**
+ * What the profile's own files and the process table prove about the Chromium
+ * on this port, with no CDP socket involved. `useOwnedChromeByCdp()` above needs
+ * a working websocket, so a managed browser whose devtools socket has gone
+ * silent cannot be recognised by it at all, and was reported to operators as a
+ * foreign process (#737). These two facts survive both a runtime restart and a
+ * dead websocket, which is exactly when the in-memory handle is gone.
+ */
+export type DurableEasyChromeOwner = {
+  pid: number;
+  hostname: string;
+  /** The owner's command line was readable and named this profile and port. */
+  commandLineVerified: boolean;
+};
+
+function readProcessCommandLine(pid: number): string | null {
+  if (process.platform !== "linux") {
+    return null;
+  }
+  try {
+    const argv = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+    return argv.length > 0 ? argv.join(" ") : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The durable half of the ownership proof. The profile's ProcessSingleton lock
+ * names the host and pid of the Chromium holding this user-data directory, and,
+ * where the process table is readable, that pid's command line must name this
+ * profile directory and CDP port. A lock whose pid is alive but running
+ * something else (a reused pid) is not ours, and neither is a lock from another
+ * host.
+ */
+export function readDurableEasyChromeOwner(params: {
+  cdpPort: number;
+  userDataDir: string;
+  hostname?: string;
+  isProcessAlive?: (pid: number) => boolean;
+  readCommandLine?: (pid: number) => string | null;
+}): DurableEasyChromeOwner | null {
+  const owner = readLiveChromiumProcessSingletonOwner(params.userDataDir, {
+    hostname: params.hostname,
+    isProcessAlive: params.isProcessAlive,
+  });
+  if (!owner) {
+    return null;
+  }
+  const commandLine = (params.readCommandLine ?? readProcessCommandLine)(owner.pid);
+  if (commandLine == null) {
+    // No readable process table (not Linux, or no permission on this pid). The
+    // live lock inside Easy's own managed directory is the whole proof there is.
+    return { pid: owner.pid, hostname: owner.hostname, commandLineVerified: false };
+  }
+  if (!commandLineMatchesManagedProfile({ commandLine, cdpPort: params.cdpPort, userDataDir: params.userDataDir })) {
+    return null;
+  }
+  return { pid: owner.pid, hostname: owner.hostname, commandLineVerified: true };
+}
+
+function signalOwnedProcessTree(pid: number, signal: NodeJS.Signals): void {
+  if (process.platform !== "win32" && pid > 0) {
+    try {
+      // A managed browser leads its own process group, so this reaps its children.
+      process.kill(-pid, signal);
+      return;
+    } catch {
+      // Fall back to the single process for a browser launched before
+      // process-group isolation, or on a platform that rejects group signals.
+    }
+  }
+  signalProcessIds([pid], signal);
+}
+
+/**
+ * Stops a Chromium proved ours by `readDurableEasyChromeOwner()`. `Browser.close`
+ * is not available here, because the websocket that would carry it is the thing
+ * that failed, so the owned process tree is signalled directly and the profile's
+ * singleton files are cleared for the relaunch. Reports success only once the
+ * process is gone and the port has stopped serving.
+ */
+export async function stopDurableEasyChromeOwner(params: {
+  owner: DurableEasyChromeOwner;
+  cdpUrl: string;
+  userDataDir: string;
+  timeoutMs?: number;
+  ssrfPolicy?: SsrFPolicy;
+}): Promise<boolean> {
+  const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
+  const pid = params.owner.pid;
+  const deadline = Date.now() + Math.max(1, timeoutMs);
+  signalOwnedProcessTree(pid, "SIGTERM");
+  const gracefulDeadline = Math.min(deadline, Date.now() + Math.max(1, timeoutMs / 2));
+  if (!(await waitForProcessIdsToExit([pid], gracefulDeadline))) {
+    signalOwnedProcessTree(pid, "SIGKILL");
+    await waitForProcessIdsToExit([pid], deadline);
+  }
+  if (liveProcessIds([pid]).length > 0) {
+    return false;
+  }
+  try {
+    removeOwnedChromiumProcessSingleton(params.userDataDir, { hostname: params.owner.hostname, pid });
+  } catch (error) {
+    log.warn(`failed to remove Chromium ProcessSingleton files after stopping pid ${pid}: ${String(error)}`);
+  }
+  return !(await isChromeReachable(params.cdpUrl, CHROME_STOP_PROBE_TIMEOUT_MS, params.ssrfPolicy));
+}
