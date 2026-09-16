@@ -9,14 +9,8 @@ import {
   waitForEmbeddedPiRunEnd,
 } from "../../agents/pi-embedded.js";
 import type { EasyConfig } from "../../config/config.js";
-import {
-  resolveFreshSessionTotalTokens,
-  resolveSessionFilePath,
-  resolveSessionFilePathOptions,
-} from "../../config/sessions.js";
+import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
-import { enqueueSystemEvent } from "../../infra/system-events.js";
-import { formatContextUsageShort, formatTokenCount } from "../status.js";
 import type { CommandHandler } from "./commands-types.js";
 import { stripMentions, stripStructuralPrefixes } from "./mentions.js";
 import { incrementCompactionCount } from "./session-updates.js";
@@ -163,23 +157,6 @@ export const handleCompactCommand: CommandHandler = async (params) => {
     releaseCompactionRequest(params.sessionKey);
   }
 
-  // A duplicate /compact (e.g. an impatient retry) lands while the session was
-  // just compacted and the recency guard rejects it. That is a benign no-op,
-  // not an error -- present it as "skipped" so it doesn't read as a scary
-  // failure. Same for the other harmless guards (nothing to compact / below
-  // threshold).
-  const benignSkip = !result.ok && isBenignCompactionSkip(result.reason);
-  const compactLabel = result.ok
-    ? result.compacted
-      ? result.result?.tokensBefore != null && result.result?.tokensAfter != null
-        ? `Compacted (${formatTokenCount(result.result.tokensBefore)} → ${formatTokenCount(result.result.tokensAfter)})`
-        : result.result?.tokensBefore
-          ? `Compacted (${formatTokenCount(result.result.tokensBefore)} before)`
-          : "Compacted"
-      : "Compaction skipped"
-    : benignSkip
-      ? "Compaction skipped"
-      : "Compaction failed";
   if (result.ok && result.compacted) {
     await incrementCompactionCount({
       sessionEntry: params.sessionEntry,
@@ -190,20 +167,26 @@ export const handleCompactCommand: CommandHandler = async (params) => {
       tokensAfter: result.result?.tokensAfter,
     });
   }
-  // Use the post-compaction token count for context summary if available
-  const tokensAfterCompaction = result.result?.tokensAfter;
-  const totalTokens = tokensAfterCompaction ?? resolveFreshSessionTotalTokens(params.sessionEntry);
-  const contextSummary = formatContextUsageShort(
-    typeof totalTokens === "number" && totalTokens > 0 ? totalTokens : null,
-    params.contextTokens ?? params.sessionEntry.contextTokens ?? null,
-  );
+  // A compaction that ran, or was skipped for a benign reason (a duplicate
+  // request the recency guard rejected, a session already small, nothing left
+  // to compact), answers nothing visible. The durable lifecycle entries are
+  // the record: the episode in the thread shows the outcome, and the completed
+  // entry carries the model's instruction to continue. The "Compacted (a -> b)
+  // • Context ..." line this used to inject, and the copy of it prefixed to
+  // the next prompt as a system event, were a second notice nobody needed --
+  // and its context limit came from a different resolver than the run's, so it
+  // read 200k on a 1M-window session. Operator ruling 2026-09-16. Only a real
+  // failure gets a sentence, because nothing else tells the person it did not
+  // happen; the failure's raw provider error (a 429 JSON blob, say) is
+  // humanised so the person sees prose rather than leaked JSON.
+  const benignSkip = !result.ok && isBenignCompactionSkip(result.reason);
+  if (result.ok || benignSkip) {
+    return { shouldContinue: false };
+  }
   const rawReason = result.reason?.trim();
-  // A genuine compaction failure nests the raw provider error (e.g. a 429
-  // rate_limit_error JSON blob). Humanise it so the user sees a clean line
-  // instead of leaked JSON. Benign skips ("below threshold", "nothing to
-  // compact") are already clean prose, so pass those through untouched.
-  const reason = rawReason && !result.ok && !benignSkip ? formatCompactionFailureReason(rawReason) : rawReason;
-  const line = reason ? `${compactLabel}: ${reason} • ${contextSummary}` : `${compactLabel} • ${contextSummary}`;
-  enqueueSystemEvent(line, { sessionKey: params.sessionKey });
-  return { shouldContinue: false, reply: { text: `⚙️ ${line}` } };
+  const reason = rawReason ? formatCompactionFailureReason(rawReason) : undefined;
+  return {
+    shouldContinue: false,
+    reply: { text: reason ? `⚙️ Compaction failed: ${reason}` : "⚙️ Compaction failed." },
+  };
 };

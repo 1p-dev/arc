@@ -162,6 +162,8 @@ export type CompactionEdgeInput = {
   reason?: string;
   report?: CompactionStatusCompletedDiagnostics;
   request?: CompactionRequestFacts;
+  /** On `completed`: the tools still loaded in the session, names only. */
+  loadedTools?: readonly string[];
 };
 
 /**
@@ -183,6 +185,7 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
     ...(params.reason ? { reason: params.reason } : {}),
     ...(params.report ? { report: params.report } : {}),
     ...(params.request ? { request: params.request } : {}),
+    ...(params.loadedTools ? { loadedTools: params.loadedTools } : {}),
   };
   let result: AppendSystemEntryResult = { ok: true };
   if (params.writer) {

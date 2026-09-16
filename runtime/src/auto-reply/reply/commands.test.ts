@@ -118,8 +118,10 @@ const { setDefaultChannelPluginRegistryForTests } = await import("../../commands
 const internalHooks = await import("../../hooks/internal-hooks.js");
 const { clearPluginCommands, registerPluginCommand } = await import("../../plugins/commands.js");
 const { abortEmbeddedPiRun, compactEmbeddedPiSession } = await import("../../agents/pi-embedded.js");
+const { enqueueSystemEvent } = await import("../../infra/system-events.js");
 const { resetBashChatCommandForTests } = await import("./bash-command.js");
 const { handleCompactCommand } = await import("./commands-compact.js");
+const { incrementCompactionCount } = await import("./session-updates.js");
 const { buildCommandsPaginationKeyboard } = await import("./commands-info.js");
 const { extractMessageText } = await import("./commands-subagents.js");
 const { buildCommandTestParams } = await import("./commands.test-harness.js");
@@ -617,7 +619,7 @@ describe("/compact command", () => {
       true,
     );
 
-    expect(result?.shouldContinue).toBe(false);
+    expect(result).toEqual({ shouldContinue: false });
     expect(vi.mocked(compactEmbeddedPiSession)).toHaveBeenCalledOnce();
     expect(vi.mocked(compactEmbeddedPiSession)).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -634,6 +636,73 @@ describe("/compact command", () => {
         agentDir,
       }),
     );
+  });
+
+  // The visible thread shows the outcome on the episode itself and the
+  // completed entry carries the model's instruction to continue, so the
+  // command injects no "Compacted (a -> b) • Context ..." line and no copy of
+  // it into the next prompt (operator ruling 2026-09-16). Only a real failure
+  // answers with a sentence.
+  function compactParams(cfg: EasyConfig) {
+    const params = buildParams("/compact", cfg);
+    return {
+      ...params,
+      sessionEntry: { sessionId: "session-1", updatedAt: Date.now(), totalTokens: 12345, contextTokens: 200_000 },
+    };
+  }
+
+  const compactCfg = {
+    commands: { text: true },
+    channels: { whatsapp: { allowFrom: ["*"] } },
+    session: { store: "/tmp/openclaw-session-store.json" },
+  } as EasyConfig;
+
+  it("answers nothing visible when the compaction ran", async () => {
+    vi.mocked(compactEmbeddedPiSession).mockResolvedValueOnce({
+      ok: true,
+      compacted: true,
+      result: { summary: "s", firstKeptEntryId: "e", tokensBefore: 619_000, tokensAfter: 6_600 },
+    });
+
+    const result = await handleCompactCommand(compactParams(compactCfg), true);
+
+    expect(result).toEqual({ shouldContinue: false });
+    expect(vi.mocked(enqueueSystemEvent)).not.toHaveBeenCalled();
+    // The count and the token figures still land on the session row.
+    expect(vi.mocked(incrementCompactionCount)).toHaveBeenCalledWith(expect.objectContaining({ tokensAfter: 6_600 }));
+  });
+
+  it("answers nothing visible on a benign skip", async () => {
+    vi.mocked(compactEmbeddedPiSession).mockResolvedValueOnce({
+      ok: false,
+      compacted: false,
+      reason: "Nothing to compact (session too small)",
+    });
+
+    const result = await handleCompactCommand(compactParams(compactCfg), true);
+
+    expect(result).toEqual({ shouldContinue: false });
+    expect(vi.mocked(enqueueSystemEvent)).not.toHaveBeenCalled();
+    expect(vi.mocked(incrementCompactionCount)).not.toHaveBeenCalled();
+  });
+
+  it("answers one plain sentence on a real failure, with no context figure", async () => {
+    vi.mocked(compactEmbeddedPiSession).mockResolvedValueOnce({
+      ok: false,
+      compacted: false,
+      reason: "provider unavailable",
+    });
+
+    const result = await handleCompactCommand(compactParams(compactCfg), true);
+
+    expect(result?.shouldContinue).toBe(false);
+    const text = result?.reply?.text ?? "";
+    expect(text).toContain("Compaction failed");
+    expect(text).toContain("provider unavailable");
+    expect(text).not.toContain("•");
+    expect(text).not.toContain("Context");
+    expect(text).not.toContain("200k");
+    expect(vi.mocked(enqueueSystemEvent)).not.toHaveBeenCalled();
   });
 });
 

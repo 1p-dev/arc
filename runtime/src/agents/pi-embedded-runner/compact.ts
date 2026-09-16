@@ -1424,6 +1424,12 @@ export async function compactEmbeddedPiSessionDirect(
           trigger,
           ...(reason ? { reason } : {}),
           ...(report ? { report } : {}),
+          // The completed entry names the tools still loaded, so the model
+          // resumes without reloading them. The session row is at hand here;
+          // the engine-owned writers have no row and carry the instruction alone.
+          ...(state === "completed"
+            ? { loadedTools: (headerSessionEntry as { loadedTools?: string[] } | undefined)?.loadedTools ?? [] }
+            : {}),
         });
         if (!statusResult.ok) {
           log.warn("compaction status entry not written", {
