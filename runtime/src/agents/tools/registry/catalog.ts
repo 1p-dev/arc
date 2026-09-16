@@ -30,6 +30,7 @@
 
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { teachOwnerOnlyToolName } from "../policy/owner-only.js";
+import { listToolsets } from "./toolsets.js";
 
 // Owner-only is NOT catalogue metadata: "is this NAME owner-only" has one
 // owner, ../policy/owner-only.ts, which this catalogue teaches when a plugin
@@ -340,6 +341,37 @@ function stemsMatch(a: string, b: string): boolean {
 }
 
 /**
+ * Each tool's place in its toolset: the lowest index across every toolset that
+ * lists it. A tool no toolset lists is absent.
+ *
+ * A request that names a family and nothing else -- `context_search` with
+ * keywords "job haiku" and no question to read -- ties every job tool on the
+ * name segment, and a tie broken on the name answered `debug_job_trace` then
+ * `job_cancel`, with `job_create` nowhere in the two rows the [tools] group
+ * shows (ai.host.example.com, 0.3.244 shakedown, abnormality 3). The words cannot
+ * settle that tie, but the toolset table can: it is the catalogue's own account
+ * of each family, and its member order is authored -- `job-admin` reads
+ * "Create, list, close, and inspect jobs" and lists `job_create` first. So a
+ * family tie -- both tools matched on a name segment -- is settled by that
+ * order before the name, and the keyword path answers what the question path
+ * answers for a job-shaped ask. A tie on description mentions alone is not a
+ * family and still breaks by name. Derived per search from a constant table:
+ * cheap, and nothing to hold.
+ */
+function toolsetPlaces(): Map<string, number> {
+  const places = new Map<string, number>();
+  for (const set of listToolsets()) {
+    set.tools.forEach((tool, index) => {
+      const known = places.get(tool);
+      if (known === undefined || index < known) {
+        places.set(tool, index);
+      }
+    });
+  }
+  return places;
+}
+
+/**
  * Keyword search over the catalogue. Each distinct request word scores once
  * per tool: 3 when it names a segment of the tool's name (`job` in
  * `job_create`), 2 when it appears in the label, 1 when it appears in the
@@ -351,7 +383,9 @@ function stemsMatch(a: string, b: string): boolean {
  * carries it). Stopwords and fragments under three letters are ignored; "for"
  * and "a" used to hand the win to whichever description repeated them. Ties
  * break by source (plugin > openclaw, since plugin tools are usually what the
- * operator just installed) and then by name.
+ * operator just installed); a tie between two tools the request named by a
+ * segment of their names (a family tie) then breaks by the tool's place in its
+ * toolset (see `toolsetPlaces`); every tie breaks by name last.
  */
 export function searchTools(query: string, limit = 10): ToolEntry[] {
   const rawTerms = new Set(query.toLowerCase().split(/\s+/).filter(Boolean));
@@ -368,7 +402,7 @@ export function searchTools(query: string, limit = 10): ToolEntry[] {
   // tool (mai, 2026-09-16).
   const exactNameEligible = (raw: string) => /[^a-z0-9]/.test(raw) || rawTerms.size <= 2;
 
-  const scored: Array<{ entry: ToolEntry; score: number }> = [];
+  const scored: Array<{ entry: ToolEntry; score: number; nameHit: boolean }> = [];
   for (const entry of registry.values()) {
     const name = entry.name.toLowerCase();
     const nameStems = name
@@ -378,12 +412,14 @@ export function searchTools(query: string, limit = 10): ToolEntry[] {
     const labelStems = searchWords(entry.label ?? "");
     const descriptionStems = searchWords(entry.description);
     let score = 0;
+    let nameHit = false;
     if (rawTerms.has(name) && exactNameEligible(name)) {
       score += 5;
     }
     for (const term of terms) {
       if (nameStems.some((s) => stemsMatch(s, term))) {
         score += 3;
+        nameHit = true;
       } else if (labelStems.some((s) => stemsMatch(s, term))) {
         score += 2;
       } else if (descriptionStems.some((s) => stemsMatch(s, term))) {
@@ -399,16 +435,24 @@ export function searchTools(query: string, limit = 10): ToolEntry[] {
       }
     }
     if (score > 0) {
-      scored.push({ entry, score });
+      scored.push({ entry, score, nameHit });
     }
   }
 
+  const places = toolsetPlaces();
   scored.sort((a, b) => {
     if (b.score !== a.score) {
       return b.score - a.score;
     }
     if (a.entry.source !== b.entry.source) {
       return a.entry.source === "plugin" ? -1 : 1;
+    }
+    if (a.nameHit && b.nameHit) {
+      const placeA = places.get(a.entry.name) ?? Number.POSITIVE_INFINITY;
+      const placeB = places.get(b.entry.name) ?? Number.POSITIVE_INFINITY;
+      if (placeA !== placeB) {
+        return placeA - placeB;
+      }
     }
     return a.entry.name.localeCompare(b.entry.name);
   });
