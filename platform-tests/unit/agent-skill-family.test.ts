@@ -63,8 +63,9 @@ describe("agent skill family", () => {
       path.join(repoRoot, "runtime", "src", "agents", "prompt-config", "config.ts"), "utf8");
     // main no longer hints agent-router: nano-main-router (force-loaded) names
     // it, and a hint only exists where nothing force-loaded names the skill
-    // (6d96d6291). The forge force-load above is the one home that matters.
-    expect(promptConfig).toMatch(/main: \[\s*"google-workspace"/);
+    // (6d96d6291); since 84fe30ecb main's own list is the common hints alone.
+    // The forge force-load above is the one home that matters.
+    expect(promptConfig).toMatch(/main: \[\.\.\.COMMON_HINTS\]/);
     expect(promptConfig).not.toMatch(/main: \[[^\]]*"agent-router"/);
   });
 
