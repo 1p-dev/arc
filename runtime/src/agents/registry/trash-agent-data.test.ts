@@ -12,7 +12,7 @@ import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { easyStatePath } from "../../canon/paths.js";
-import { trashAgentData } from "./trash-agent-data.js";
+import { __testing, trashAgentData } from "./trash-agent-data.js";
 
 const AGENT_ID = "throwaway";
 
@@ -145,5 +145,53 @@ describe("trashAgentData", () => {
     const second = await trashAgentData({ agentId: AGENT_ID, workspaceDir });
     expect(second.moved).toHaveLength(1);
     await expect(fs.access(workspaceDir)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
+describe("moving across filesystems and saying why a move failed", () => {
+  it("falls back to a copy and a remove when the rename answers EXDEV", async () => {
+    const from = nodePath.join(scratch, "ws");
+    await makeFile(from, "nested", "file.txt");
+    const to = nodePath.join(scratch, "trash", "ws-moved");
+    await fs.mkdir(nodePath.dirname(to), { recursive: true });
+    const exdev = Object.assign(new Error("EXDEV: cross-device link not permitted"), { code: "EXDEV" });
+    await __testing.moveInto(from, to, async () => {
+      throw exdev;
+    });
+    expect(await fs.readFile(nodePath.join(to, "nested", "file.txt"), "utf-8")).toBe("content\n");
+    await expect(fs.access(from)).rejects.toThrow();
+  });
+
+  it("leaves no half-copied directory behind and still throws when the copy fails", async () => {
+    const from = nodePath.join(scratch, "ws");
+    await makeFile(from, "file.txt");
+    // The destination's parent is a FILE, so the copy cannot create it: the
+    // stub rename said EXDEV, the copy fails, and the source must be untouched.
+    await makeFile(scratch, "trash-file");
+    const to = nodePath.join(scratch, "trash-file", "ws-moved");
+    const exdev = Object.assign(new Error("EXDEV"), { code: "EXDEV" });
+    await expect(
+      __testing.moveInto(from, to, async () => {
+        throw exdev;
+      }),
+    ).rejects.toThrow();
+    expect(await fs.readFile(nodePath.join(from, "file.txt"), "utf-8")).toBe("content\n");
+  });
+
+  it("records a failed move with its reason instead of swallowing it", async () => {
+    // Any error that is not EXDEV propagates from the move and is recorded by
+    // name; here the rename fails because the workspace's parent is read-only.
+    const parent = nodePath.join(scratch, "locked");
+    const workspaceDir = nodePath.join(parent, "ws");
+    await makeFile(workspaceDir, "file.txt");
+    await fs.chmod(parent, 0o555);
+    try {
+      const report = await trashAgentData({ agentId: AGENT_ID, workspaceDir });
+      expect(report.failed).toHaveLength(1);
+      expect(report.failed[0]?.path).toBe(workspaceDir);
+      expect(report.failed[0]?.error).toMatch(/EACCES|EPERM/);
+    } finally {
+      await fs.chmod(parent, 0o755);
+    }
   });
 });

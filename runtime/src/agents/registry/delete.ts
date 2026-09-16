@@ -410,7 +410,9 @@ export async function teardownAgentRegistration(params: {
       record(
         "trash_data",
         report.failed.length === 0,
-        report.failed.length > 0 ? `${report.failed.length} path(s) could not be moved` : undefined,
+        report.failed.length > 0
+          ? `${report.failed.length} path(s) could not be moved: ${report.failed.map((failure) => `${failure.path} (${failure.error})`).join("; ")}`
+          : undefined,
       );
     } catch (err) {
       record("trash_data", false, String(err));

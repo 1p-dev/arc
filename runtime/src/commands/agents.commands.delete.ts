@@ -91,8 +91,8 @@ export async function agentsDeleteCommand(opts: AgentsDeleteOptions, runtime: Ru
   for (const destination of trashed.moved) {
     quietRuntime.log(`Moved to Trash: ${shortenHomePath(destination)}`);
   }
-  for (const source of trashed.failed) {
-    quietRuntime.log(`Failed to move to Trash (manual delete): ${shortenHomePath(source)}`);
+  for (const failure of trashed.failed) {
+    quietRuntime.log(`Failed to move to Trash (manual delete): ${shortenHomePath(failure.path)}: ${failure.error}`);
   }
 
   if (opts.json) {

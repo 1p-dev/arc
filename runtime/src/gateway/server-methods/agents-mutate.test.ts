@@ -645,7 +645,19 @@ describe("agents.delete", () => {
     });
     await promise;
 
-    expect(respond).toHaveBeenCalledWith(true, { ok: true, agentId: "test-agent", removedBindings: 2 }, undefined);
+    // The answer carries what the trash took and what it could not, so a clean
+    // `ok` can no longer stand over a workspace still in place (0.3.245
+    // shakedown, abnormality 11).
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      {
+        ok: true,
+        agentId: "test-agent",
+        removedBindings: 2,
+        trashed: { trashBase: "/state/.trash", moved: [], failed: [] },
+      },
+      undefined,
+    );
     expect(mocks.writeConfigFile).toHaveBeenCalledWith(
       expect.any(Object),
       expect.objectContaining({ agentFileDeleteIds: ["test-agent"] }),
@@ -658,6 +670,27 @@ describe("agents.delete", () => {
       workspaceDir: "/workspace/test-agent",
       extraDirs: ["/agents/test-agent", "/transcripts/test-agent"],
     });
+  });
+
+  it("names a path the trash could not take, and still deletes the agent", async () => {
+    mocks.trashAgentData.mockResolvedValueOnce({
+      trashBase: "/state/.trash",
+      moved: ["/state/.trash/agent-test-agent-1"],
+      failed: [{ path: "/workspace/test-agent", error: "EXDEV: cross-device link not permitted" }],
+    });
+    const { respond, promise } = makeCall("agents.delete", { agentId: "test-agent" });
+    await promise;
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({
+        ok: true,
+        warning: "1 path(s) could not be moved into the trash; see trashed.failed",
+        trashed: expect.objectContaining({
+          failed: [{ path: "/workspace/test-agent", error: "EXDEV: cross-device link not permitted" }],
+        }),
+      }),
+      undefined,
+    );
   });
 
   it.each([

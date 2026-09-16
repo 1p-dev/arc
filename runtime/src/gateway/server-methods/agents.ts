@@ -858,6 +858,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
 
+    let trashed: Awaited<ReturnType<typeof trashAgentData>> | undefined;
     if (deleteFiles) {
       // One implementation, shared with the CLI command and the teardown core:
       // both the workspace and the agent's state directory move into
@@ -865,10 +866,28 @@ export const agentsHandlers: GatewayRequestHandlers = {
       // looks for it. `agentDir` is `<state>/agents/<id>/agent` by default --
       // one level BELOW the state directory -- so trashing it on its own left
       // the agent directory standing with the tombstone inside it.
-      await trashAgentData({ agentId, workspaceDir, extraDirs: [agentDir, sessionsDir] });
+      trashed = await trashAgentData({ agentId, workspaceDir, extraDirs: [agentDir, sessionsDir] });
     }
 
-    respond(true, { ok: true, agentId, removedBindings: result.removedBindings }, undefined);
+    // The agent is gone either way; what the trash could not take is said,
+    // not swallowed (0.3.245 shakedown: a clean `ok` over a standing workspace).
+    respond(
+      true,
+      {
+        ok: true,
+        agentId,
+        removedBindings: result.removedBindings,
+        ...(trashed
+          ? {
+              trashed: { trashBase: trashed.trashBase, moved: trashed.moved, failed: trashed.failed },
+              ...(trashed.failed.length > 0
+                ? { warning: `${trashed.failed.length} path(s) could not be moved into the trash; see trashed.failed` }
+                : {}),
+            }
+          : {}),
+      },
+      undefined,
+    );
   },
   "agents.files.list": async ({ params, respond }) => {
     if (!validateAgentsFilesListParams(params)) {

@@ -18,6 +18,9 @@ import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { easyStatePath, isSamePath, isWithin } from "../../canon/paths.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+
+const log = createSubsystemLogger("agent-trash");
 
 /** The anti-resurrection marker the registration transaction writes. */
 export const AGENT_DELETION_TOMBSTONE_BASENAME = ".deleted";
@@ -27,9 +30,43 @@ export interface TrashedAgentData {
   trashBase: string;
   /** Destinations, in the order they were made. */
   moved: string[];
-  /** Sources that could not be moved, for the caller's teardown note. */
-  failed: string[];
+  /** Sources that could not be moved, each with why, for the caller's note. */
+  failed: Array<{ path: string; error: string }>;
 }
+
+type Rename = (from: string, to: string) => Promise<void>;
+
+/**
+ * Move one path into the trash: a rename, or across filesystems a copy and a
+ * remove. The 0.3.245 shakedown deleted an agent whose workspace sat on
+ * another mount (`/app/...` against a state dir on the tenant's volume): the
+ * rename failed with EXDEV, the failure was swallowed, and the RPC reported a
+ * clean delete over a workspace still standing. A copy that fails leaves no
+ * half-copied directory in the trash to be mistaken for the whole.
+ */
+async function moveInto(from: string, to: string, rename: Rename = fs.rename): Promise<void> {
+  try {
+    await rename(from, to);
+    return;
+  } catch (error) {
+    if ((error as { code?: string }).code !== "EXDEV") {
+      throw error;
+    }
+  }
+  try {
+    await fs.cp(from, to, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
+  } catch (error) {
+    await fs.rm(to, { recursive: true, force: true });
+    throw error;
+  }
+  await fs.rm(from, { recursive: true, force: false });
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export const __testing = { moveInto };
 
 /** A timestamped destination inside the trash that is free before we rename onto it. */
 async function reserve(trashBase: string, label: string): Promise<string> {
@@ -77,8 +114,13 @@ export async function trashAgentData(params: {
   await fs.mkdir(trashBase, { recursive: true });
   const ts = Date.now();
   const moved: string[] = [];
-  const failed: string[] = [];
+  const failed: Array<{ path: string; error: string }> = [];
   const agentStateDir = easyStatePath("agents", agentId);
+  const recordFailure = (from: string, error: unknown): void => {
+    const text = describe(error);
+    failed.push({ path: from, error: text });
+    log.warn(`could not move ${from} into ${trashBase} for agent ${agentId}: ${text}`);
+  };
 
   const moveWhole = async (from: string, label: string): Promise<void> => {
     if (!(await exists(from))) {
@@ -86,10 +128,10 @@ export async function trashAgentData(params: {
     }
     const destination = await reserve(trashBase, label);
     try {
-      await fs.rename(from, destination);
+      await moveInto(from, destination);
       moved.push(destination);
-    } catch {
-      failed.push(from);
+    } catch (error) {
+      recordFailure(from, error);
     }
   };
 
@@ -126,10 +168,10 @@ export async function trashAgentData(params: {
     const to = nodePath.join(agentTrashDir, entry.name);
     try {
       await fs.mkdir(agentTrashDir, { recursive: true });
-      await fs.rename(from, to);
+      await moveInto(from, to);
       moved.push(to);
-    } catch {
-      failed.push(from);
+    } catch (error) {
+      recordFailure(from, error);
     }
   }
 
