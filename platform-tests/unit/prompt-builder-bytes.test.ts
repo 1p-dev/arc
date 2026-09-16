@@ -727,29 +727,20 @@ const FLOW_EDITOR_DIRECTIVE = [
   "If the operator asks to run/test/compile/approve/debug the flow, route through `flow-router` first. Use the Flowdown v2 lifecycle: lint the source, start a managed Flowdown compile job, let the coordinator handle validation and acceptance, then start the accepted artifact with `flow.runs.start`. The old interpreter tools have been removed.",
 ].join("\n");
 
+// The toolsets table left the base prompt on 2026-09-16 (operator ruling):
+// groups are found through context_search's [toolsets] rows instead, so the
+// fixture's two toolsets (job-admin, empty-set) render nothing here.
 const TOOLS_PROMPT = [
-  [
-    "## Available Tools",
-    "",
-    'Tools you can use this session. Their schemas are not loaded by default. Attach exact tools with `tools_load({ tools: ["<name>"] })`, or use `tools_search` with `name=` to inspect a schema inline.',
-    "",
-    "| Tool | Description |",
-    "|------|-------------|",
-    "| agent_create | Create an agent |",
-    "| context_search | — |",
-    "| tools_manage | Manage tools across lines |",
-  ].join("\n"),
-  [
-    "## Available Toolsets",
-    "",
-    'Named groups of related tools. Load a whole group only when the task genuinely needs several of its tools: `tools_load({ toolsets: ["<id>"] })`. To persist a group, use `tools_manage({ action: "hint", toolset: "<id>" })`.',
-    "",
-    "| Toolset | Tools | Description |",
-    "|---------|-------|-------------|",
-    "| job-admin | 3 | Job admin ops |",
-    "| empty-set | 0 | — |",
-  ].join("\n"),
-].join("\n\n");
+  "## Available Tools",
+  "",
+  'Tools you can use this session. Their schemas are not loaded by default. Attach exact tools with `tools_load({ tools: ["<name>"] })`, or use `tools_search` with `name=` to inspect a schema inline.',
+  "",
+  "| Tool | Description |",
+  "|------|-------------|",
+  "| agent_create | Create an agent |",
+  "| context_search | — |",
+  "| tools_manage | Manage tools across lines |",
+].join("\n");
 
 const BOOTSTRAP_BLOCK = [
   "## ROLE.md\n\n# ROLE.md\n\nYou are Helper.",
@@ -1030,7 +1021,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
     const whole = `${result.systemPrompt}\n\n${result.appendFinalSystemContext}`;
-    for (const heading of ["## Available Skills", "## Additional Skills", "## Agent Skills", "## Available Tools", "## Available Toolsets"]) {
+    for (const heading of ["## Available Skills", "## Additional Skills", "## Agent Skills", "## Available Tools"]) {
       expect(whole, heading).not.toContain(heading);
     }
     expect(result.systemPrompt).toBe(
