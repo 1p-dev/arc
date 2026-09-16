@@ -173,7 +173,9 @@ describe("compaction hook wiring", () => {
         },
       },
       {
-        content: "[system] Conversation compaction completed.",
+        // The completed entry carries the model's instruction to continue
+        // (ccc0d24aa, operator ruling 2026-09-16), not a bare status line.
+        content: "[system] The conversation was compacted; continue where you left off.",
         openclawSystem: {
           type: "compaction",
           data: {
