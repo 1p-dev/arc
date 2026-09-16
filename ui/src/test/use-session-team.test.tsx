@@ -4,7 +4,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
-import { useSessionTeam } from "@/hooks/useSessionTeam";
+import { ALL_HELPERS_LIMIT, ALL_HELPERS_WINDOW_MS, useSessionTeam } from "@/hooks/useSessionTeam";
 
 // The event subscription is not what this test is about, and it wants the
 // live stream; the RPC envelope is.
@@ -44,6 +44,21 @@ describe("useSessionTeam reads the gateway's answer", () => {
     expect(request).toHaveBeenCalledWith("session_team.get", { sessionKey: HELPER });
     expect(result.current.team?.current?.key).toBe(HELPER);
     expect(result.current.team?.leads.map((row) => row.key)).toEqual([LEAD]);
+  });
+
+  it("asks for every helper, under its own cache key, when the sidebar reveals the whole list", async () => {
+    // The default read is the strip's and stays parameterless; the revealed
+    // read names a window no helper predates and the largest page the
+    // gateway serves, so "More helpers (N)" can show the N in place.
+    const request = vi.fn(async () => ({ ok: true, payload: { team } }));
+    const { wrapper } = harness(request);
+    const { result } = renderHook(() => useSessionTeam(LEAD, { allHelpers: true }), { wrapper });
+    await waitFor(() => expect(result.current.team).not.toBeNull());
+    expect(request).toHaveBeenCalledWith("session_team.get", {
+      sessionKey: LEAD,
+      activeWithinMs: ALL_HELPERS_WINDOW_MS,
+      helperLimit: ALL_HELPERS_LIMIT,
+    });
   });
 
   it("answers no team for a refused request rather than throwing into the strip", async () => {

@@ -87,9 +87,22 @@ const STRUCTURAL_ACTIONS: ReadonlySet<string> = new Set([
   "kind",
 ]);
 
-export function sessionTeamQueryKey(sessionKey: string): string[] {
-  return ["session-team", sessionKey];
+/**
+ * The two shapes one chat's team is read in: the active window the strip and
+ * the sidebar show by default, and everything under the lead once "More
+ * helpers" is clicked. Same key prefix, so one invalidation refreshes both.
+ */
+export function sessionTeamQueryKey(sessionKey: string, allHelpers = false): string[] {
+  return allHelpers ? ["session-team", sessionKey, "all"] : ["session-team", sessionKey];
 }
+
+/**
+ * What "all helpers" asks the gateway for: a window no helper predates and the
+ * largest page `session_team.get` serves. The default read keeps the runtime's
+ * own window and limit, so the strip's request is unchanged.
+ */
+export const ALL_HELPERS_WINDOW_MS = 20 * 365 * 24 * 60 * 60 * 1000;
+export const ALL_HELPERS_LIMIT = 500;
 
 /**
  * True when this chat has a team worth showing.
@@ -114,8 +127,10 @@ type TeamRefreshState = { lastRunAt: number; timer: ReturnType<typeof setTimeout
 const teamRefreshStates = new WeakMap<GatewayClient, Map<string, TeamRefreshState>>();
 
 function refetchSessionTeam(queryClient: QueryClient, sessionKey: string): void {
+  // The prefix, not the exact key: the expanded read of the same team shares
+  // it and goes stale at the same moments.
   void queryClient.invalidateQueries(
-    { queryKey: sessionTeamQueryKey(sessionKey), exact: true, refetchType: "active" },
+    { queryKey: sessionTeamQueryKey(sessionKey), refetchType: "active" },
     { cancelRefetch: false },
   );
 }
@@ -207,7 +222,14 @@ function concernsTeamLifecycle(raw: unknown, sessionKey: string, memberKeys: Rea
   return parent !== "" && (parent === sessionKey || memberKeys.has(parent));
 }
 
-export function useSessionTeam(selectedSessionKey: string | null | undefined): {
+export function useSessionTeam(
+  selectedSessionKey: string | null | undefined,
+  options?: {
+    /** Every helper under the chat, not only the active window (the sidebar's
+     *  "More helpers" tail). Off by default, which is the strip's read. */
+    allHelpers?: boolean;
+  },
+): {
   team: SessionTeam | null;
   loading: boolean;
   invalidate: () => void;
@@ -215,9 +237,10 @@ export function useSessionTeam(selectedSessionKey: string | null | undefined): {
   const gw = useContext(GatewayContext);
   const queryClient = useQueryClient();
   const sessionKey = selectedSessionKey?.trim() || "";
+  const allHelpers = options?.allHelpers === true;
 
   const { data, isFetching } = useQuery({
-    queryKey: sessionTeamQueryKey(sessionKey),
+    queryKey: sessionTeamQueryKey(sessionKey, allHelpers),
     queryFn: async (): Promise<SessionTeam | null> => {
       // `gw.request` resolves to the RPC envelope, `{ ok, payload, error }`,
       // never to the payload itself. Reading `team` off the envelope answered
@@ -225,7 +248,12 @@ export function useSessionTeam(selectedSessionKey: string | null | undefined): {
       // sidebar's team view and the Show helpers icon at 0.3.238 while the
       // gateway's answer was right all along. Unwrap it the way every other
       // hook does.
-      const response = await gw.request("session_team.get", { sessionKey });
+      const response = await gw.request(
+        "session_team.get",
+        allHelpers
+          ? { sessionKey, activeWithinMs: ALL_HELPERS_WINDOW_MS, helperLimit: ALL_HELPERS_LIMIT }
+          : { sessionKey },
+      );
       if (!response?.ok) return null;
       const payload = response.payload as { team?: SessionTeam } | null | undefined;
       return payload?.team ?? null;
@@ -247,10 +275,7 @@ export function useSessionTeam(selectedSessionKey: string | null | undefined): {
 
   const invalidate = useCallback(() => {
     if (!sessionKey) return;
-    void queryClient.invalidateQueries(
-      { queryKey: sessionTeamQueryKey(sessionKey), exact: true, refetchType: "active" },
-      { cancelRefetch: false },
-    );
+    refetchSessionTeam(queryClient, sessionKey);
   }, [queryClient, sessionKey]);
 
   // A team changes when a chat in it is spawned, renamed, trashed or restored,

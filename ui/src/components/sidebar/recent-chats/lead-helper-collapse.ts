@@ -48,6 +48,10 @@ export type LeadHelperCollapse = {
   collapsedKey: string | null;
   isCollapsed: (key: string) => boolean;
   toggle: (key: string) => void;
+  /** The lead whose whole helper list is shown, or null for the active window. */
+  revealedKey: string | null;
+  isRevealed: (key: string) => boolean;
+  reveal: (key: string) => void;
 };
 
 /**
@@ -58,6 +62,14 @@ export type LeadHelperCollapse = {
  * not through the browser, and a fold this cheap to redo is not worth a
  * round trip.
  *
+ * The reveal is the fold's opposite number and lives in the same state: the
+ * helper list shows the active window by default and "More helpers (N)" at
+ * its tail; clicking the tail reveals the lead's whole list in place (the
+ * sidebar reads the team again with every helper). It used to switch the
+ * sidebar's filter to Helpers instead, which reads as nothing happening
+ * (operator, 2026-09-16: "when I click it nothing happens"). It clears with
+ * the open chat exactly as the fold does.
+ *
  * The reset is made at render rather than in an effect: an effect clears a
  * frame late and the next lead's helpers would flash folded on arrival (the
  * blink class of bug fixed across the sidebar on 2026-07-04).
@@ -65,12 +77,16 @@ export type LeadHelperCollapse = {
 export function useLeadHelperCollapse(activeKey: string | null | undefined): LeadHelperCollapse {
   const openKey = activeKey ? activeKey.toLowerCase() : null;
   const [collapsedKey, setCollapsedKey] = useState<string | null>(null);
+  const [revealedKey, setRevealedKey] = useState<string | null>(null);
   const lastOpenKeyRef = useRef<string | null>(openKey);
   let held = collapsedKey;
+  let revealed = revealedKey;
   if (lastOpenKeyRef.current !== openKey) {
     lastOpenKeyRef.current = openKey;
     held = null;
+    revealed = null;
     if (collapsedKey !== null) setCollapsedKey(null);
+    if (revealedKey !== null) setRevealedKey(null);
   }
   const folded = held !== null && held === openKey ? held : null;
   return useMemo(
@@ -81,7 +97,10 @@ export function useLeadHelperCollapse(activeKey: string | null | undefined): Lea
         const wanted = key.toLowerCase();
         setCollapsedKey((previous) => (previous === wanted ? null : wanted));
       },
+      revealedKey: revealed,
+      isRevealed: (key: string) => revealed !== null && revealed === key.toLowerCase(),
+      reveal: (key: string) => setRevealedKey(key.toLowerCase()),
     }),
-    [folded],
+    [folded, revealed],
   );
 }

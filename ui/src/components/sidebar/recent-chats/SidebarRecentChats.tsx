@@ -222,7 +222,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     : onChatSurface && !isNewChatPath(location.pathname)
       ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key ?? "")
       : "";
-  const { team: fetchedTeam } = useSessionTeam(activeTeamKey || null);
+  // The fold and the reveal of the open lead's helper list (see
+  // lead-helper-collapse.ts). Read here because the reveal decides how much
+  // of the team the two queries below ask for.
+  const helperCollapse = useLeadHelperCollapse(activeKey);
+  const { team: fetchedTeam } = useSessionTeam(activeTeamKey || null, {
+    allHelpers: helperCollapse.isRevealed(activeTeamKey),
+  });
   // A freshly opened helper has no team until its answer lands, but the team
   // shown a moment ago (its root's) already names it as a helper. Until the
   // answer arrives, that names the root and the helper, so the stand-in row
@@ -240,7 +246,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // nothing then; for a helper it is usually the team fetched a moment ago
   // when the root was open, served from the cache.
   const activeRootKey = activeTeam && activeTeam.leads.length > 0 ? activeTeam.rootKey : "";
-  const { team: activeRootTeam } = useSessionTeam(activeRootKey || null);
+  const { team: activeRootTeam } = useSessionTeam(activeRootKey || null, {
+    allHelpers: helperCollapse.isRevealed(activeRootKey),
+  });
   if (activeRootTeam) lastRootTeamRef.current = activeRootTeam;
 
   const [selectionMode, setSelectionMode] = useState(false);
@@ -509,7 +517,6 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // screen (operator, 2026-09-16). Only that row folds: the helper list under
   // a stand-in row belongs to a chat that is not open, so that row navigates
   // as it always did. The fold clears whenever the open chat changes.
-  const helperCollapse = useLeadHelperCollapse(activeKey);
   const leadHelperCount = teamParentKey === null && activeTeam
     ? activeTeam.helpers.active.length + activeTeam.helpers.moreCount
     : 0;
@@ -1379,7 +1386,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         agents={sidebarAgents}
         onOpen={openSession}
         onNavigate={onNavigate}
-        onShowAllHelpers={position === "below" ? () => setChatFilter({ ...chatFilter, chats: "helpers" }) : undefined}
+        // "More helpers (N)" reveals the whole list under this lead, in place.
+        onShowAllHelpers={position === "below" && teamAnchorKey ? () => helperCollapse.reveal(teamAnchorKey) : undefined}
       />
     );
   };

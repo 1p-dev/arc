@@ -196,3 +196,24 @@ describe("the open lead's row", () => {
     expect(openSession).toHaveBeenCalledWith(LEAD_KEY, expect.anything());
   });
 });
+
+describe("revealing the open lead's whole helper list", () => {
+  it("reveals one lead, reads it by any case, and forgets it when the open chat changes", () => {
+    const { result, rerender } = renderHook(({ active }: { active: string }) => useLeadHelperCollapse(active), {
+      initialProps: { active: OPEN_LEAD },
+    });
+    expect(result.current.revealedKey).toBeNull();
+    expect(result.current.isRevealed(LEAD_KEY)).toBe(false);
+
+    act(() => result.current.reveal(LEAD_KEY));
+    expect(result.current.revealedKey).toBe(OPEN_LEAD);
+    expect(result.current.isRevealed(LEAD_KEY)).toBe(true);
+    expect(result.current.isRevealed(OPEN_LEAD)).toBe(true);
+    // The fold is untouched by the reveal.
+    expect(result.current.collapsedKey).toBeNull();
+
+    rerender({ active: "agent:main:chat:other" });
+    expect(result.current.revealedKey).toBeNull();
+    expect(result.current.isRevealed(LEAD_KEY)).toBe(false);
+  });
+});
