@@ -343,15 +343,21 @@ describe("context_search accounts for every source it was asked for", () => {
     // reachable from a session with none.
     const result = await handleSearchWithHits(
       "main",
-      { query: "nothing matches this at all", sources: [SOURCE_ID] },
+      // Nonsense words: the tool ranker scores request words one by one now,
+      // so "nothing matches this at all" found tools ("match" is in many
+      // descriptions) and the tools strand left the empty census.
+      { query: "zzqxv plorfwib", sources: [SOURCE_ID] },
       directory,
       projectId,
     );
 
     const line = /^No matches: (.*)$/m.exec(result.text)?.[1] ?? "";
-    for (const label of ["fts5", "skills", "tools", "flows", "triggers", "forge_templates", "agents"]) {
+    for (const label of ["fts5", "skills", "tools", "flows", "triggers", "agents"]) {
       expect(line).toContain(label);
     }
+    // Forge templates are opt-in (default 0) since 2026-09-16: the strand did
+    // not run, so it is not "searched and matched nothing".
+    expect(line).not.toContain("forge_templates");
     expect(line).toContain("fold:easy-docs");
   });
 

@@ -61,7 +61,11 @@ describe("agent skill family", () => {
 
     const promptConfig = readFileSync(
       path.join(repoRoot, "runtime", "src", "agents", "prompt-config", "config.ts"), "utf8");
-    expect(promptConfig).toMatch(/main: \[\s*"agent-router"/);
+    // main no longer hints agent-router: nano-main-router (force-loaded) names
+    // it, and a hint only exists where nothing force-loaded names the skill
+    // (6d96d6291). The forge force-load above is the one home that matters.
+    expect(promptConfig).toMatch(/main: \[\s*"google-workspace"/);
+    expect(promptConfig).not.toMatch(/main: \[[^\]]*"agent-router"/);
   });
 
   it("retires every old name so installed copies get pruned", () => {

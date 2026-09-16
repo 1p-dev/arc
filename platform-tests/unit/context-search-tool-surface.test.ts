@@ -28,8 +28,10 @@ describe("the context_search tool surface", () => {
     expect(tool.label).toBe("Context Search");
     expect(Buffer.byteLength(tool.description, "utf8")).toBe(460);
     // 4892 until 2026-09-16, when the skills cap (at most five, ordered by
-    // relevance) went into the wording: 33 bytes more, on purpose.
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4925);
+    // relevance) went into the wording: 33 bytes more, on purpose. 5019 from
+    // the same day: forge_templates is opt-in (default 0, floor 0.60), and the
+    // parameter says so.
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(5019);
   });
 
   it("pins the parameter names and their order", () => {

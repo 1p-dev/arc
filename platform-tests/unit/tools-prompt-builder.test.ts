@@ -14,11 +14,9 @@ describe("tools prompt builder", () => {
     expect(section).toContain('tools_load({ tools: ["<name>"] })');
   });
 
-  it("keeps the tools_load and tools_manage toolset parameters distinct", () => {
-    const section = buildToolsetsSection();
-
-    expect(section).toContain('tools_load({ toolsets: ["<id>"] })');
-    expect(section).toContain('tools_manage({ action: "hint", toolset: "<id>" })');
-    expect(section).not.toContain("`tools_load` with `toolset=");
+  it("renders no toolsets table: tools_search and context_search carry them", () => {
+    // Retired 2026-09-16 with the base-prompt trim; the load shapes for a
+    // toolset live in the tools_search result, not in the prompt.
+    expect(buildToolsetsSection()).toBe("");
   });
 });

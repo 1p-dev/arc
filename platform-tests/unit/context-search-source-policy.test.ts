@@ -312,7 +312,7 @@ describe("context_search project source policy", () => {
     });
   });
 
-  it("drops weak Fold-only hits when strong rows fill the ten-result target", async () => {
+  it("drops weak Fold-only hits when strong rows fill the merged Fold cap", async () => {
     const { projectId } = seedLabelledMemorySource();
     contextSourceMocks.getClientForSource.mockResolvedValue({
       search: vi.fn().mockImplementation((_project: string, params: { query: string }) => {
@@ -345,10 +345,12 @@ describe("context_search project source policy", () => {
       projectId,
     );
 
-    expect(result.text).toContain("2 queries | 10 results");
+    // Fold rows cap at FOLD_FINAL_CAP (6) on the merged result since 2026-09-16,
+    // whatever the caller asked for; the two 0.69 rows fall outside it.
+    expect(result.text).toContain("2 queries | 6 results");
     expect(result.text).not.toContain("knowledge/first-5.md");
     expect(result.text).not.toContain("knowledge/second-5.md");
-    expect(result.hits).toHaveLength(10);
+    expect(result.hits).toHaveLength(6);
     expect(result.text.match(/^Roots \(Fold file paths above are relative\):$/gm)).toHaveLength(1);
   });
 
