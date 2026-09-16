@@ -42,6 +42,14 @@ describe("the one name for stopping a chat turn", () => {
     expect(chatHandlers).not.toHaveProperty("chat.cancel");
   });
 
+  it("is the name the shakedown skill hands a driver before it drives", () => {
+    // The guesses came from a driver with nothing to go on. The one place it
+    // reads first now carries the call, and a rewrite of that paragraph that
+    // drops it puts the driver back where it started.
+    const skill = readFileSync(join(REPO_ROOT, "runtime/assets/skills/shakedown/SKILL.md"), "utf8");
+    expect(skill).toContain("chat.abort");
+  });
+
   it("is the only one a shipped client surface names", () => {
     const hits: string[] = [];
     for (const surface of CLIENT_SURFACES) {
