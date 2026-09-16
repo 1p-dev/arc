@@ -95,6 +95,7 @@ import { createHeadlessAgentSession } from "../pi-agent-session.runtime.js";
 import { createBundleLspToolRuntime } from "../pi-bundle-lsp-runtime.js";
 import { createBundleMcpToolRuntime } from "../pi-bundle-mcp-tools.js";
 import { ensureSessionHeader, validateAnthropicTurns, validateGeminiTurns } from "../pi-embedded-helpers.js";
+import { resolveCompactionTerminalOutcome, takeCompactionRefusal } from "../pi-extensions/compaction-refusal.js";
 import { setActiveCompactionOperationId } from "../pi-extensions/compaction-safeguard-runtime.js";
 import { ensureRuntimeAuthForModel, installRuntimeApiKeyResolver } from "../pi-model-discovery.js";
 import { createPreparedEmbeddedPiSettingsManager } from "../pi-project-settings.js";
@@ -1370,6 +1371,7 @@ export async function compactEmbeddedPiSessionDirect(
       }
 
       const compactionOperationId = params.operationId?.trim() || `${runId}:${diagId}`;
+      let compactionCancelRequested = false;
       let durableCompactionStarted = false;
       let durableCompactionClosed = false;
       const writeDurableCompactionStatus = (
@@ -1746,6 +1748,10 @@ export async function compactEmbeddedPiSessionDirect(
               {
                 abortSignal: params.abortSignal,
                 onCancel: () => {
+                  // The one place a compaction is cancelled from here. Record
+                  // it rather than reading "cancel" back out of pi's error
+                  // text, which says the same thing for a refusal.
+                  compactionCancelRequested = true;
                   session.abortCompaction();
                 },
               },
@@ -1874,15 +1880,27 @@ export async function compactEmbeddedPiSessionDirect(
           },
         };
       } catch (error) {
+        // The terminal state comes from the OUTCOME, never from the error text:
+        // pi says "Compaction cancelled" for a refusal and for a real cancel
+        // alike, and the safeguard states which it was on `compaction-refusal`.
+        const outcome = resolveCompactionTerminalOutcome({
+          error,
+          cancelRequested: params.abortSignal?.aborted === true || compactionCancelRequested,
+          refusal: takeCompactionRefusal(compactionOperationId),
+        });
         if (durableCompactionStarted && !durableCompactionClosed) {
           durableCompactionClosed = true;
-          const description = describeUnknownError(error).toLowerCase();
-          writeDurableCompactionStatus(
-            params.abortSignal?.aborted || description.includes("cancel") ? "cancelled" : "failed",
-          );
+          writeDurableCompactionStatus(outcome.state, undefined, outcome.reason);
+        }
+        if (outcome.state === "skipped") {
+          // A compaction the compactor declined left the history intact and
+          // broke nothing. It is the same answer as the other skips above, so
+          // the caller prints nothing and the episode reads "skipped".
+          return { ok: true, compacted: false, reason: outcome.reason };
         }
         throw error;
       } finally {
+        takeCompactionRefusal(compactionOperationId);
         // Every exit clears it: success, refusal, failure, abort or throw. The
         // registry also expires entries, so even a path that somehow skipped
         // this self-heals rather than pinning a "compacting" indicator on an
