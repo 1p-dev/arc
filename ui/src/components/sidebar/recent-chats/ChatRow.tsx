@@ -6,7 +6,8 @@ import { isEngramSession } from "@/lib/agent-detail-policy";
 import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
-import { SidebarChatSelectButton, UnreadCountBadge } from "./row-parts";
+import { HiddenHelpersBadge, SidebarChatSelectButton, UnreadCountBadge } from "./row-parts";
+import type { LeadHelperToggle } from "./lead-helper-collapse";
 import { type SessionMenuAction, displayTitle, sessionRowActions } from "./session-rows";
 /**
  * One chat in the sidebar list.
@@ -30,6 +31,10 @@ export interface ChatRowContext {
   selectedKeys: Set<string>;
   /** Keys with a request in flight, shown as a spinner in place of the menu. */
   busyKeys: Set<string>;
+  /** Set when the open chat's own row carries a helper list that folds away;
+   *  that row then says whether the list is open and clicking it folds it
+   *  rather than opening the chat again (lead-helper-collapse). */
+  helperToggle?: LeadHelperToggle | null;
   draggedChatKeys: string[];
   selectionMode: boolean;
   selectionActions: RowAction[];
@@ -63,7 +68,7 @@ export function renderChatRow(
   padLeft = 0,
 ): ReactNode {
   const {
-    activeKey, parentKey, activeKeyLookup, liveCallKeys, effectivePinnedKeys, selectedKeys, busyKeys,
+    activeKey, parentKey, activeKeyLookup, liveCallKeys, effectivePinnedKeys, selectedKeys, busyKeys, helperToggle,
     draggedChatKeys, selectionMode, selectionActions, rename, menuClosedAtRef,
     folderActionFor, projectActionFor, canDragChat, beginChatDrag,
     setDraggedChatKeys, onMenuAction, openSession, beginSelectionMode,
@@ -82,6 +87,11 @@ export function renderChatRow(
     const hasLiveCall = liveCallKeys.has(s.key.toLowerCase());
     const isSelected = selectedKeys.has(s.key);
     const selectionDisabled = protectedSession || isRunning;
+    // The fold belongs to this row only when this row is the lead it hangs
+    // off; every other row draws and behaves as it always did.
+    const foldHelpers = !selectionMode && helperToggle && helperToggle.key === s.key.toLowerCase()
+      ? helperToggle
+      : null;
     if (rename.editingKey === s.key) {
       return (
         <div key={s.key} className="px-3 py-1.5" style={padLeft ? { paddingLeft: padLeft } : undefined}>
@@ -178,6 +188,14 @@ export function renderChatRow(
           onPointerEnter={(event) => {
             if (selectionMode) continueSelectionDrag(event, s.key);
           }}
+          onKeyDown={foldHelpers ? (event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            // The button would activate itself a moment later and fold the
+            // list straight back; preventing the default keeps one press to
+            // one fold, and the click path stays the only one that folds.
+            event.preventDefault();
+            openSession(s.key, event.currentTarget);
+          } : undefined}
           className={`min-w-0 flex-1 py-1.5 pl-2.5 pr-2.5 text-left text-sm font-normal flex items-center ${
             selectionMode
               ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
@@ -187,6 +205,7 @@ export function renderChatRow(
           }`}
           title={selectionMode && isRunning ? `${title} — running` : title}
           aria-current={!selectionMode && isActive ? "page" : undefined}
+          aria-expanded={foldHelpers ? foldHelpers.expanded : undefined}
           aria-pressed={selectionMode ? isSelected : undefined}
         >
           <div className="min-w-0 flex-1">
@@ -194,6 +213,7 @@ export function renderChatRow(
               {isPinned && projectOrganisation && <Pin className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
               <span className="min-w-0 flex-1 truncate">{title}</span>
               {hasLiveCall && <LiveCallBadge className={isActive ? "text-sidebar-primary-foreground" : undefined} />}
+              {foldHelpers && !foldHelpers.expanded ? <HiddenHelpersBadge count={foldHelpers.hiddenCount} /> : null}
               <UnreadCountBadge count={isUnread ? unreadCount : 0} />
             </div>
           </div>

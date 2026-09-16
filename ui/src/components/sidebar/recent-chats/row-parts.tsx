@@ -1,6 +1,6 @@
 /** The small controls a chat row is built from. */
 import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Check } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 export function UnreadCountBadge({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
@@ -11,6 +11,29 @@ export function UnreadCountBadge({ count }: { count: number }) {
         data-sidebar-chat-unread-badge
         className="min-w-4 shrink-0 rounded-full bg-primary px-1 py-0.5 text-center text-[10px] font-medium leading-none tabular-nums text-primary-foreground"
       >
+        {count > 99 ? "99+" : count}
+      </span>
+    </>
+  );
+}
+
+/**
+ * The mark on a lead row whose helper list is folded away: a chevron and the
+ * number of chats behind it, so a folded lead never reads as a lead with no
+ * helpers. The count carries the "More helpers" tail as well, because that is
+ * what the fold hid.
+ */
+export function HiddenHelpersBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <>
+      <span className="sr-only">{count} helper {count === 1 ? "chat" : "chats"} hidden</span>
+      <span
+        aria-hidden="true"
+        data-sidebar-chat-helpers-hidden
+        className="flex shrink-0 items-center gap-0.5 text-[10px] font-medium leading-none tabular-nums opacity-70"
+      >
+        <ChevronDown className="h-3 w-3" strokeWidth={2} />
         {count > 99 ? "99+" : count}
       </span>
     </>

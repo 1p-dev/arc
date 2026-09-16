@@ -10,7 +10,7 @@ import type { TaggedSessionRow } from "@/monitors/hooks";
 import { SidebarChatDropZone } from "@/components/sidebar/recent-chats/SidebarChatDropZone";
 import type { SidebarSelectionBusyAction } from "./SidebarChatSelectionControls";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
-import { SidebarChatSelectButton, UnreadCountBadge } from "./row-parts";
+import { HiddenHelpersBadge, SidebarChatSelectButton, UnreadCountBadge } from "./row-parts";
 import { displayTitle, sessionRowActions } from "./session-rows";
 import type { ChatRowContext } from "./ChatRow";
 export type PinnedDropTarget = { key: string; position: "before" | "after" } | null;
@@ -76,7 +76,7 @@ export function PinnedChatsSection({
     selectionMode, selectionActions, rename, menuClosedAtRef, folderActionFor,
     projectActionFor, canDragChat, beginChatDrag, setDraggedChatKeys,
     onMenuAction, openSession, beginSelectionMode, clickSelection,
-    beginSelectionDrag, continueSelectionDrag,
+    beginSelectionDrag, continueSelectionDrag, helperToggle,
   } = rowCtx;
 
   return (
@@ -144,6 +144,12 @@ export function PinnedChatsSection({
               const hasLiveCall = liveCallKeys.has(s.key.toLowerCase());
               const isSelected = selectedKeys.has(s.key);
               const selectionDisabled = protectedSession || isRunning;
+              // The open lead's helper list folds away from its own row here
+              // too: a pinned lead draws the same mark and answers the same
+              // click (lead-helper-collapse).
+              const foldHelpers = !selectionMode && helperToggle && helperToggle.key === s.key.toLowerCase()
+                ? helperToggle
+                : null;
               const pinnedOrderPosition = pinnedDropTarget?.key === s.key
                 ? pinnedDropTarget.position
                 : null;
@@ -294,6 +300,11 @@ export function PinnedChatsSection({
                     onPointerEnter={(event) => {
                       if (selectionMode) continueSelectionDrag(event, s.key);
                     }}
+                    onKeyDown={foldHelpers ? (event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      openSession(s.key, event.currentTarget);
+                    } : undefined}
                     className={`min-w-0 flex-1 py-1.5 pl-2.5 pr-2.5 text-left text-sm font-normal flex items-center ${
                       selectionMode
                         ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
@@ -303,10 +314,12 @@ export function PinnedChatsSection({
                     }`}
                     title={selectionMode && isRunning ? `${title} — running` : title}
                     aria-current={!selectionMode && isActive ? "page" : undefined}
+                    aria-expanded={foldHelpers ? foldHelpers.expanded : undefined}
                     aria-pressed={selectionMode ? isSelected : undefined}
                   >
                     <span className="truncate flex-1">{title}</span>
                     {hasLiveCall && <LiveCallBadge className={isActive ? "text-sidebar-primary-foreground" : undefined} />}
+                    {foldHelpers && !foldHelpers.expanded ? <HiddenHelpersBadge count={foldHelpers.hiddenCount} /> : null}
                     <UnreadCountBadge count={isUnread ? unreadCount : 0} />
                   </button>
                   {busyKeys.has(s.key) ? (

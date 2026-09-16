@@ -44,6 +44,7 @@ import { isNewChatPath, sessionKeyFromChatPath } from "../nav-items";
 import { UnreadCountBadge } from "./row-parts";
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
 import { SidebarTeamRows } from "./SidebarTeamRows";
+import { togglesLeadHelpers, useLeadHelperCollapse } from "./lead-helper-collapse";
 import { useSessionTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
 import {
   DEFAULT_SIDEBAR_FILTER,
@@ -503,6 +504,21 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const rootAnchored = !!activeRootKeyLower && (rootRowVisible || parentStandIn !== null);
   const teamAnchorKey = rootAnchored ? activeRootKeyLower : activeKey;
   const teamParentKey = rootAnchored && teamAnchorKey !== activeKey ? teamAnchorKey : null;
+  // Clicking the open lead's own row folds its helper list away and clicking
+  // it again brings the list back, instead of re-opening the chat already on
+  // screen (operator, 2026-09-16). Only that row folds: the helper list under
+  // a stand-in row belongs to a chat that is not open, so that row navigates
+  // as it always did. The fold clears whenever the open chat changes.
+  const helperCollapse = useLeadHelperCollapse(activeKey);
+  const leadHelperCount = teamParentKey === null && activeTeam
+    ? activeTeam.helpers.active.length + activeTeam.helpers.moreCount
+    : 0;
+  const leadFolds = togglesLeadHelpers(activeKey ?? "", {
+    activeKey,
+    anchorKey: teamAnchorKey,
+    helperCount: leadHelperCount,
+  });
+  const helpersCollapsed = leadFolds && !!activeKey && helperCollapse.isCollapsed(activeKey);
   const activeFolderId = useMemo(() => {
     if (!activeKey) return null;
     const activeRow = [...sessions, ...pinnedSessions].find(
@@ -622,6 +638,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
 
   const openSession = (key: string, target: HTMLElement) => {
     if (Date.now() - menuClosedAtRef.current < 200) return;
+    // The open lead, clicked again: fold its helpers rather than navigate to
+    // the chat that is already here.
+    if (togglesLeadHelpers(key, { activeKey, anchorKey: teamAnchorKey, helperCount: leadHelperCount })) {
+      helperCollapse.toggle(key);
+      return;
+    }
     const finishOpen = () => {
       if (scheduledOpenKeyRef.current === key) {
         cancelScheduledOpenRef.current = null;
@@ -1347,6 +1369,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // the list rows do, so a helper opens as smoothly as any other chat.
   const teamRowsFor = (sessionKey: string, position: "above" | "below"): ReactNode => {
     if (!activeTeam || !teamAnchorKey || sessionKey.toLowerCase() !== teamAnchorKey) return null;
+    if (position === "below" && helpersCollapsed) return null;
     return (
       <SidebarTeamRows
         team={activeTeam}
@@ -1363,6 +1386,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
 
   const chatRowContext: ChatRowContext = {
     activeKey, parentKey: teamParentKey, activeKeyLookup, liveCallKeys, effectivePinnedKeys, selectedKeys, busyKeys,
+    helperToggle: leadFolds && activeKey
+      ? { key: activeKey, expanded: !helpersCollapsed, hiddenCount: leadHelperCount }
+      : null,
     draggedChatKeys, selectionMode, selectionActions, rename, menuClosedAtRef,
     folderActionFor, projectActionFor, canDragChat, beginChatDrag,
     setDraggedChatKeys, onMenuAction, openSession, beginSelectionMode,
