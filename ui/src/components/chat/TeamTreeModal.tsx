@@ -33,7 +33,7 @@ import type { SessionTeam, SessionTeamRow } from "@/hooks/useSessionTeam";
 
 /** A node's face: half again the strip's 32 px, so faces read on a wide map
  *  (operator, 2026-09-15). */
-const AVATAR_PX = 48;
+export const AVATAR_PX = 48;
 /** The face's resting shadow on the map, deeper than the strip's so the faces
  *  sit off the board grid behind them (operator, 2026-09-15). */
 const MAP_FACE_SHADOW_CLASS = "shadow-[0_8px_18px_-4px_rgba(13,13,18,0.45)]";
@@ -47,6 +47,11 @@ export const TREE_HEADER_PX = 40;
  *  which the map's top padding and the dialog's height include (operator,
  *  2026-09-16: the pill sat on the title of a small team). */
 export const TREE_MARKER_PX = 30;
+/** The shared dialog draws a 1 px border on every side and its width and
+ *  height are border-box, so the map's viewport was 2 px shorter each way
+ *  than the tree it holds and every map scrolled by that much (operator,
+ *  2026-09-16). The dialog's size counts the border. */
+export const TREE_DIALOG_BORDER_PX = 2;
 /** A scroll range smaller than this is not worth moving: the map barely
  *  overflows, and panning or centring it would only jitter the edges
  *  (operator, 2026-09-15). */
@@ -158,12 +163,17 @@ export function layoutRows(rows: readonly SessionTeamRow[]): TeamLayout {
   const depths = unique.map((row) => row.depth);
   const minDepth = Math.min(...depths);
   const maxDepth = Math.max(...depths);
+  // The top row's faces start at the top edge and the bottom row's end at
+  // the bottom edge: a level's gap sits between rows, not above the first or
+  // below the last. Half a gap each end put 48 px of nothing above and below
+  // the tree, and a six-level team then scrolled by a few pixels on a laptop
+  // window that could have held it (operator, 2026-09-16).
   const nodes = unique.map((row) => ({
     ...row,
     x: centre.get(row.key) ?? NODE_GAP_PX / 2,
-    y: (row.depth - minDepth) * LEVEL_GAP_PX + LEVEL_GAP_PX / 2,
+    y: (row.depth - minDepth) * LEVEL_GAP_PX + AVATAR_PX / 2,
   }));
-  return { nodes, width, height: (maxDepth - minDepth + 1) * LEVEL_GAP_PX };
+  return { nodes, width, height: (maxDepth - minDepth) * LEVEL_GAP_PX + AVATAR_PX };
 }
 
 /** Lay out the three-level slice: the lead chain, the current chat, its helpers. */
@@ -301,6 +311,9 @@ export function TeamTreeModal({
     return keys;
   }, [rows, currentKey]);
   const currentNode = layout.nodes.find((node) => node.key === currentKey) ?? null;
+  // Room for the "You are here" pill above the tree only when the open chat
+  // sits on the top row; lower down the pill lives in the gap between rows.
+  const markerTop = currentNode && currentNode.y === AVATAR_PX / 2 ? TREE_MARKER_PX : 0;
   // The title's basic facts (operator, 2026-09-16): how many agents, and the
   // earliest and latest to start, by the run's start stamp or, failing that,
   // the last activity.
@@ -343,9 +356,9 @@ export function TeamTreeModal({
       viewport.scrollLeft = Math.max(0, current.x + TREE_PAD_PX - viewport.clientWidth / 2);
     }
     if (viewport.scrollHeight - viewport.clientHeight >= MIN_SCROLL_RANGE_PX) {
-      viewport.scrollTop = Math.max(0, current.y + TREE_PAD_PX - viewport.clientHeight / 2);
+      viewport.scrollTop = Math.max(0, current.y + TREE_PAD_PX + markerTop - viewport.clientHeight / 2);
     }
-  }, [visible, viewport, layout, currentKey]);
+  }, [visible, viewport, layout, currentKey, markerTop]);
 
 
   // Grab to scroll (operator, 2026-09-16): a press on the board itself, not
@@ -428,8 +441,8 @@ export function TeamTreeModal({
 
   // The content box is the map plus its padding and the title row; the
   // classes cap it at the viewport, and only then does the map scroll.
-  const dialogWidth = layout.width + 2 * TREE_PAD_PX;
-  const dialogHeight = TREE_HEADER_PX + TREE_MARKER_PX + layout.height + 2 * TREE_PAD_PX;
+  const dialogWidth = layout.width + 2 * TREE_PAD_PX + TREE_DIALOG_BORDER_PX;
+  const dialogHeight = TREE_HEADER_PX + markerTop + layout.height + 2 * TREE_PAD_PX + TREE_DIALOG_BORDER_PX;
 
   return (
     <Dialog open={visible} onOpenChange={onOpenChange}>
@@ -440,7 +453,11 @@ export function TeamTreeModal({
         // A floor wide enough for the title on one line and its facts beside
         // it: a three-node team got a 15 rem dialog whose title wrapped four
         // deep (operator, 2026-09-16: a minimum size for the modal).
-        className="team-tree-pop flex max-h-[80vh] w-auto min-w-[32rem] max-w-[90vw] flex-col gap-0 p-0 data-[state=open]:animate-none data-[state=closed]:animate-none"
+        // The ceiling is the window less a margin, not four fifths of it: a
+        // five-level tree wants 600 px and an 80vh cap on a 740 px window cut
+        // it 8 px short, so a map that fit on screen scrolled by a few pixels
+        // (operator, 2026-09-16).
+        className="team-tree-pop flex max-h-[calc(100vh-2rem)] w-auto min-w-[32rem] max-w-[90vw] flex-col gap-0 p-0 data-[state=open]:animate-none data-[state=closed]:animate-none"
         style={{ width: dialogWidth, height: dialogHeight, marginLeft: offset.x, marginTop: offset.y }}
         onAnimationEnd={(event) => {
           if (event.target === event.currentTarget) setSettling(false);
@@ -498,7 +515,7 @@ export function TeamTreeModal({
           )}
           style={{
             padding: TREE_PAD_PX,
-            paddingTop: TREE_PAD_PX + TREE_MARKER_PX,
+            paddingTop: TREE_PAD_PX + markerTop,
             backgroundImage: BOARD_GRID,
             backgroundSize: `${BOARD_CELL_PX}px ${BOARD_CELL_PX}px`,
           }}

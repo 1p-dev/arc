@@ -95,8 +95,28 @@ export const AnimatedCollapse = ({ open, children }: { open: boolean; children: 
   );
 };
 
-/** Small copy-to-clipboard button overlay for pre blocks. */
-export const CopyablePre = ({ text, className }: { text: string; className?: string }) => {
+/** "3.2k" for a character count: exact under a thousand, one decimal to
+ * 100k, whole thousands to a million, then millions. */
+export function formatCharCount(count: number): string {
+  if (count < 1000) return String(count);
+  if (count < 100_000) return `${(count / 1000).toFixed(1)}k`;
+  if (count < 1_000_000) return `${Math.round(count / 1000)}k`;
+  return `${(count / 1_000_000).toFixed(1)}M`;
+}
+
+/** Small copy-to-clipboard button overlay for pre blocks. `sizeBadge` adds
+ * the text's character count at the bottom right, a small readout so the
+ * size of a tool result is visible without scrolling it (operator,
+ * 2026-09-16). */
+export const CopyablePre = ({
+  text,
+  className,
+  sizeBadge = false,
+}: {
+  text: string;
+  className?: string;
+  sizeBadge?: boolean;
+}) => {
   const [copied, setCopied] = useState(false);
   const handleCopy = () => {
     navigator.clipboard.writeText(text);
@@ -119,6 +139,16 @@ export const CopyablePre = ({ text, className }: { text: string; className?: str
       >
         {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
       </button>
+      {sizeBadge ? (
+        <span
+          data-testid="pre-size-badge"
+          aria-label={`${text.length.toLocaleString()} characters`}
+          title={`${text.length.toLocaleString()} characters`}
+          className="pointer-events-none absolute bottom-1 right-1.5 rounded border border-border bg-background/80 px-1 py-px text-[10px] leading-none tabular-nums text-muted-foreground"
+        >
+          {formatCharCount(text.length)}
+        </span>
+      ) : null}
     </div>
   );
 };

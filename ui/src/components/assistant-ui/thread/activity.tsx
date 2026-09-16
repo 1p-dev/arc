@@ -223,6 +223,7 @@ export const ToolCallDetail = ({
             ) : (
               <CopyablePre
                 text={resultText}
+                sizeBadge
                 className="mt-0.5 p-2 rounded bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto"
               />
             )}

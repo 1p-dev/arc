@@ -9,8 +9,10 @@ vi.mock("@/monitors/hooks", () => ({
   useAgentList: () => [{ id: "main", name: "Mia" }],
 }));
 import {
+  AVATAR_PX,
   LEVEL_GAP_PX,
   NODE_GAP_PX,
+  TREE_DIALOG_BORDER_PX,
   TREE_HEADER_PX, TREE_MARKER_PX,
   TREE_PAD_PX,
   TeamTreeModal,
@@ -86,22 +88,23 @@ describe("the tree layout", () => {
       row("a2", 2, "a"),
     ]);
     const at = (key: string) => layout.nodes.find((node) => node.key === key)!;
-    expect(at("root").y).toBe(LEVEL_GAP_PX / 2);
-    expect(at("a").y).toBe(LEVEL_GAP_PX * 1.5);
-    expect(at("a1").y).toBe(LEVEL_GAP_PX * 2.5);
+    // The top row's faces start at the top edge; a gap sits between rows only.
+    expect(at("root").y).toBe(AVATAR_PX / 2);
+    expect(at("a").y).toBe(LEVEL_GAP_PX + AVATAR_PX / 2);
+    expect(at("a1").y).toBe(LEVEL_GAP_PX * 2 + AVATAR_PX / 2);
     expect([at("a1").x, at("a2").x]).toEqual([NODE_GAP_PX * 0.5, NODE_GAP_PX * 1.5]);
     expect(at("a").x).toBe(NODE_GAP_PX); // centred over a1 and a2
     expect([at("b").x, at("c").x]).toEqual([NODE_GAP_PX * 2.5, NODE_GAP_PX * 3.5]);
     expect(at("root").x).toBe(layout.width / 2); // centred over a, b, c
     expect(layout.width).toBe(NODE_GAP_PX * 4);
-    expect(layout.height).toBe(LEVEL_GAP_PX * 3);
+    expect(layout.height).toBe(LEVEL_GAP_PX * 2 + AVATAR_PX);
   });
 
   it("keeps a row whose parent is not on the map, and draws a repeated row once", () => {
     const layout = layoutRows([row("root", 0), row("stray", 2, "missing"), row("root", 0)]);
     expect(layout.nodes.map((node) => node.key)).toEqual(["root", "stray"]);
     expect(layout.nodes[1]!.x).toBe(NODE_GAP_PX * 1.5);
-    expect(layout.nodes[1]!.y).toBe(LEVEL_GAP_PX * 2.5);
+    expect(layout.nodes[1]!.y).toBe(LEVEL_GAP_PX * 2 + AVATAR_PX / 2);
   });
 });
 
@@ -119,8 +122,13 @@ describe("the modal", () => {
 
     const layout = layoutRows(treeRows);
     const dialog = screen.getByTestId("team-tree-dialog");
-    expect(dialog.style.width).toBe(`${layout.width + 2 * TREE_PAD_PX}px`);
-    expect(dialog.style.height).toBe(`${TREE_HEADER_PX + TREE_MARKER_PX + layout.height + 2 * TREE_PAD_PX}px`);
+    expect(dialog.style.width).toBe(`${layout.width + 2 * TREE_PAD_PX + TREE_DIALOG_BORDER_PX}px`);
+    // The pill's room above the tree is counted only when the open chat is on
+    // the top row (here it is a helper, one row down).
+    const markerTop = layout.nodes.find((node) => node.key === HELPER)!.y === AVATAR_PX / 2 ? TREE_MARKER_PX : 0;
+    expect(dialog.style.height).toBe(
+      `${TREE_HEADER_PX + markerTop + layout.height + 2 * TREE_PAD_PX + TREE_DIALOG_BORDER_PX}px`,
+    );
 
     const current = screen.getAllByTestId("team-tree-node").filter((node) => node.getAttribute("aria-current") === "true");
     expect(current.map((node) => node.getAttribute("aria-label"))).toEqual([HELPER]);
@@ -149,7 +157,9 @@ describe("the modal", () => {
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
     expect(nodeKeys()).toEqual([ROOT, HELPER, DEEP]);
     const layout = layoutRows([slice.leads[0]!, slice.current!, slice.helpers.active[0]!]);
-    expect(screen.getByTestId("team-tree-dialog").style.width).toBe(`${layout.width + 2 * TREE_PAD_PX}px`);
+    expect(screen.getByTestId("team-tree-dialog").style.width).toBe(
+      `${layout.width + 2 * TREE_PAD_PX + TREE_DIALOG_BORDER_PX}px`,
+    );
   });
 
   it("shows nothing until the tree answers: the dialog opens once, at its final size", () => {

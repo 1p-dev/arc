@@ -192,7 +192,7 @@ function ToolDetail({ tool, status }: { tool: ProgressToolRef; status: ProgressE
       )}
       {resultText && (
         <Section title="Result">
-          <CopyablePre text={resultText} className={cn(PRE, "max-h-[240px] overflow-y-auto")} />
+          <CopyablePre text={resultText} sizeBadge className={cn(PRE, "max-h-[240px] overflow-y-auto")} />
         </Section>
       )}
     </div>
