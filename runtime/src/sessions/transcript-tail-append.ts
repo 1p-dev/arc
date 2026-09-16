@@ -95,7 +95,16 @@ export type TailAppendFallbackReason =
   /** The leaf entry carries no usable id to hang the new entry from. */
   | "leaf_entry_without_id"
   /** The scan reached its ceiling without finding an entry boundary. */
-  | "tail_scan_window_exhausted";
+  | "tail_scan_window_exhausted"
+  /**
+   * No sequence seed this process could prove current, and the caller asked for
+   * one (`requireSeed`). The raw sequence is a count of every
+   * sequence-consuming entry from the start of the file, so it cannot be read
+   * out of a tail window at any price: the only way to learn it from cold is
+   * the whole-file path, which seeds the cache on its way through and makes
+   * every later append on this transcript bounded again.
+   */
+  | "sequence_seed_unavailable";
 
 type TranscriptEnds = {
   /** Id of the last non-session entry, or null for a header-only transcript. */
@@ -225,6 +234,23 @@ export function appendTranscriptEntryByTail(params: {
   transcriptPath: string;
   message: TailAppendableMessage;
   onFallback?: (reason: TailAppendFallbackReason) => void;
+  /**
+   * Refuse rather than append without a sequence seed.
+   *
+   * The unseeded append below is deliberate and stays the default: it is the
+   * 0.3.196 fix, and for a system entry losing the accelerator beats holding
+   * the loop for 1170 ms to learn a number the append does not need.
+   *
+   * It is NOT free for every caller. An entry whose append is broadcast as
+   * `session.message` carries `messageSeq` in the payload, and the UI orders
+   * live messages by it while the SSE history stream waits on it -- so an
+   * unseeded append there is not a lost accelerator but a changed event
+   * contract, and a message that never arrives in order or at all. Callers on
+   * that path pass this, take the whole-file path when the seed is missing, and
+   * get a seeded cache out of it: the cost is one read on a cold transcript,
+   * not one per append.
+   */
+  requireSeed?: boolean;
 }): TranscriptTailAppendResult | null {
   const fallback = (reason: TailAppendFallbackReason): null => {
     try {
@@ -257,6 +283,9 @@ export function appendTranscriptEntryByTail(params: {
   // reported. Readers then re-derive from the file, which is what they already
   // do whenever an append cannot be certified.
   const plan = planTailTranscriptAppend(transcriptPath);
+  if (!plan && params.requireSeed) {
+    return fallback("sequence_seed_unavailable");
+  }
 
   let ends: TranscriptEnds | TailAppendFallbackReason;
   let fd: number | undefined;
