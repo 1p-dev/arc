@@ -6,6 +6,7 @@ import {
   JOBS_DEFAULT_TAB,
   jobsTabStorageKey,
   readJobsTab,
+  sweepJobsTabStorage,
   writeJobsTab,
 } from "@/lib/jobs-tab-storage";
 
@@ -58,5 +59,20 @@ describe("the job page's remembered tab", () => {
       Storage.prototype.getItem = getItem;
       Storage.prototype.setItem = setItem;
     }
+  });
+});
+
+describe("the sweep over every remembered job tab", () => {
+  it("drops the entries at the default and keeps the chosen ones", () => {
+    localStorage.setItem(jobsTabStorageKey("a"), "Team");
+    localStorage.setItem(jobsTabStorageKey("b"), "Coordinator");
+    localStorage.setItem(jobsTabStorageKey("c"), "Files");
+    localStorage.setItem("oc:banner-dismissed:a", "1");
+    expect(sweepJobsTabStorage()).toBe(2);
+    expect(localStorage.getItem(jobsTabStorageKey("a"))).toBeNull();
+    expect(localStorage.getItem(jobsTabStorageKey("b"))).toBeNull();
+    expect(localStorage.getItem(jobsTabStorageKey("c"))).toBe("Files");
+    expect(localStorage.getItem("oc:banner-dismissed:a")).toBe("1");
+    expect(sweepJobsTabStorage()).toBe(0);
   });
 });

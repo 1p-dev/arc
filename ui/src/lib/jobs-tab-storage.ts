@@ -49,3 +49,28 @@ export function writeJobsTab(jobId: string, tab: string): void {
     else localStorage.setItem(key, tab);
   } catch { /* ignore */ }
 }
+
+/**
+ * One pass over every remembered job tab, dropping the entries that only name
+ * the default. The per-job read above cleans an entry when that job's page is
+ * opened; jobs never opened again would keep their entries forever (operator,
+ * 2026-09-16: "jobs still remain"). Runs once when the jobs page mounts.
+ */
+export function sweepJobsTabStorage(): number {
+  const prefix = jobsTabStorageKey("");
+  let removed = 0;
+  try {
+    const stale: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(prefix)) continue;
+      const stored = localStorage.getItem(key);
+      if (!stored || normaliseTab(stored) === JOBS_DEFAULT_TAB) stale.push(key);
+    }
+    for (const key of stale) {
+      localStorage.removeItem(key);
+      removed += 1;
+    }
+  } catch { /* ignore */ }
+  return removed;
+}

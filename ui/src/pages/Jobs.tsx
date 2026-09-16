@@ -10,7 +10,7 @@ import { useJobActivities, useJobDetail, useJobsApi, type RichChatMessage, type 
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
-import { readJobsTab, writeJobsTab } from "@/lib/jobs-tab-storage";
+import { readJobsTab, sweepJobsTabStorage, writeJobsTab } from "@/lib/jobs-tab-storage";
 import JobTaskBoard from "@/components/JobTaskBoard";
 import JobDotsMenu from "@/components/JobDotsMenu";
 import JobWorkspacePanel from "@/components/JobWorkspacePanel";
@@ -297,6 +297,11 @@ export default function Jobs() {
     }
     navigate(`/jobs/${routeJobId}/${TAB_SLUG[targetTab]}`, { replace: true });
   }, [tabParam, routeJobId, navigate, setSearchParams]);
+
+  // Entries that only name the default tab say nothing; drop them all once.
+  useEffect(() => {
+    sweepJobsTabStorage();
+  }, []);
 
   // Persist the user's last tab choice so a bare `/jobs/<id>` landing
   // restores it via the effect below. Team is where the page opens anyway, so
