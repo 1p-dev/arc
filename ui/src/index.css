@@ -132,7 +132,10 @@
      * Inactive icons stay in the VIBRANT `--brand-icon` (#5354D8) so
      * the pill + icon contrast reads correctly on selection.
      */
-    --sidebar-primary: var(--brand-950);       /* #232351 dark navy        */
+    /* One step lighter than the spec's brand-950: the selected row read too
+     * dark beside the white sidebar (operator, 2026-09-16). Every surface
+     * above shares this token, so they soften together. */
+    --sidebar-primary: var(--brand-800);       /* navy, 28% lightness      */
     --sidebar-primary-foreground: var(--base-white);
     --sidebar-accent: var(--gray-100);         /* hover surface            */
     --sidebar-accent-foreground: var(--gray-900);
