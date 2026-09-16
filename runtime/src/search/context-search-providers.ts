@@ -36,6 +36,7 @@ import {
 } from "./context-search-scope.js";
 import {
   ALL_FTS5_TYPES,
+  FOLD_BAND_SLACK,
   FOLD_BAND_WIDTH,
   FOLD_HARD_CEILING,
   FOLD_RAW_FETCH,
@@ -833,8 +834,10 @@ export function buildFts5Snippet(hit: Record<string, unknown>, docType: string):
 
 /**
  * Group results into bands by score proximity, then return complete bands
- * until the soft cap is reached. Never splits a band mid-way -- if adding
- * the next band exceeds the cap, include it anyway and stop.
+ * until the soft cap is reached. A band is not split unless it would carry
+ * the answer more than FOLD_BAND_SLACK rows past the cap: on a generic
+ * question every hit sits within one band, and an unbounded band was the whole
+ * raw fetch (thirteen memory files for "make a new haiku job", 2026-09-16).
  *
  * Results without scores are placed in their own band at the end.
  */
@@ -869,20 +872,22 @@ export function bandTrim(results: UnifiedResult[], softCap: number): UnifiedResu
   }
   bands.push(currentBand);
 
-  // Return complete bands until soft cap, never splitting a band
+  // Return complete bands until the soft cap; a band may overrun it by the
+  // slack, never more, and never past the hard ceiling.
+  const hardCap = Math.min(softCap + FOLD_BAND_SLACK, FOLD_HARD_CEILING);
   const out: UnifiedResult[] = [];
   for (const band of bands) {
     if (out.length >= softCap) {
       break;
     }
-    out.push(...band);
-    if (out.length >= FOLD_HARD_CEILING) {
+    out.push(...band.slice(0, Math.max(0, hardCap - out.length)));
+    if (out.length >= hardCap) {
       break;
     }
   }
 
-  // Append unscored up to ceiling
-  const remaining = FOLD_HARD_CEILING - out.length;
+  // Append unscored up to the soft cap
+  const remaining = softCap - out.length;
   if (remaining > 0 && unscored.length > 0) {
     out.push(...unscored.slice(0, remaining));
   }

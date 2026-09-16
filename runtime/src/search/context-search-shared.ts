@@ -56,6 +56,13 @@ export const DEFAULT_AGENTS_LIMIT = 5;
 export const FOLD_RAW_FETCH = 10;
 /** Score gap that starts a new band (e.g. 0.05 = 5% cosine distance) */
 export const FOLD_BAND_WIDTH = 0.05;
+/** A band may push past the soft cap by this many rows, no more: on a generic
+ *  question every hit sits within one band, and "never split a band" once meant
+ *  the whole raw fetch (thirteen memory files for "make a new haiku job"). */
+export const FOLD_BAND_SLACK = 2;
+/** Fold rows on the merged result, best score first, whichever query found
+ *  them: the per-source caps run before the two query buckets merge. */
+export const FOLD_FINAL_CAP = 6;
 /** Hard ceiling per source even if banding wants more */
 export const FOLD_HARD_CEILING = 10;
 /** Weak semantic-only rows are fallback recall, not an unlimited result class. */
@@ -68,7 +75,7 @@ export const FOLD_SNIPPET_LENGTH = 600;
  * pointer (line range + score), not a full snippet, so it's cheap -- show all
  * the server gives us (it caps related_sections at 5).
  */
-export const FOLD_SECTIONS_SHOWN = 5;
+export const FOLD_SECTIONS_SHOWN = 2;
 
 /**
  * Per-call admission budget for the remote (gated) providers: a sub-search
