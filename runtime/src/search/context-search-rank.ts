@@ -12,6 +12,7 @@ import {
   DEFAULT_SESSION_RESULTS_PER_CHAT,
   FOLD_RESULT_TARGET,
   FOLD_FINAL_CAP,
+  FORGE_TEMPLATES_FINAL_CAP,
   FOLD_STRONG_SCORE,
   FOLD_WEAK_RESULT_LIMIT,
   MAX_SESSION_RESULTS_PER_CHAT,
@@ -249,28 +250,27 @@ export function bestResultScore(result: UnifiedResult): number | null {
 }
 
 /**
- * The merged result's Fold rows, best score first and capped. The per-source
- * caps run inside each query bucket, so two queries could carry two bucketfuls
- * in q1, q2, q1 order; here the Fold-only rows are ordered by their best score
- * across both queries and cut at FOLD_FINAL_CAP, in the position the first of
- * them held. Rows other providers also found keep their place.
+ * One provider's rows on the merged result, best score first and capped. The
+ * per-source caps run inside each query bucket, so two queries could carry
+ * two bucketfuls in q1, q2, q1 order; here the rows that only this provider
+ * found are ordered by their best score across both queries and cut at the
+ * cap, in the position the first of them held. Rows other providers also
+ * found keep their place.
  */
-export function orderAndCapFoldResults(results: UnifiedResult[]): UnifiedResult[] {
-  const isFoldOnly = (result: UnifiedResult): boolean => {
-    const providers = result.provider.split("+");
-    return providers.length > 0 && providers.every((provider) => provider.startsWith("fold:"));
-  };
-  const foldRows = results.filter(isFoldOnly);
-  if (foldRows.length <= 1) {
+export function orderAndCapProviderRows(
+  results: UnifiedResult[],
+  isProviderOnly: (result: UnifiedResult) => boolean,
+  cap: number,
+): UnifiedResult[] {
+  const rows = results.filter(isProviderOnly);
+  if (rows.length <= 1) {
     return results;
   }
-  const ordered = foldRows
-    .toSorted((a, b) => (bestResultScore(b) ?? -1) - (bestResultScore(a) ?? -1))
-    .slice(0, FOLD_FINAL_CAP);
+  const ordered = rows.toSorted((a, b) => (bestResultScore(b) ?? -1) - (bestResultScore(a) ?? -1)).slice(0, cap);
   const out: UnifiedResult[] = [];
   let placed = false;
   for (const result of results) {
-    if (!isFoldOnly(result)) {
+    if (!isProviderOnly(result)) {
       out.push(result);
       continue;
     }
@@ -280,6 +280,23 @@ export function orderAndCapFoldResults(results: UnifiedResult[]): UnifiedResult[
     }
   }
   return out;
+}
+
+function isFoldOnlyResult(result: UnifiedResult): boolean {
+  const providers = result.provider.split("+");
+  return providers.length > 0 && providers.every((provider) => provider.startsWith("fold:"));
+}
+
+/** Fold-only rows by best score, at most FOLD_FINAL_CAP. */
+export function orderAndCapFoldResults(results: UnifiedResult[]): UnifiedResult[] {
+  return orderAndCapProviderRows(results, isFoldOnlyResult, FOLD_FINAL_CAP);
+}
+
+/** Forge template rows by best score, at most FORGE_TEMPLATES_FINAL_CAP: a
+ *  request about a job matched four people templates on the word "job" alone
+ *  (2026-09-16), and two queries carried two bucketfuls. */
+export function orderAndCapForgeTemplateResults(results: UnifiedResult[]): UnifiedResult[] {
+  return orderAndCapProviderRows(results, (result) => result.provider === "forge_templates", FORGE_TEMPLATES_FINAL_CAP);
 }
 
 /** Weak Fold-only rows fill a bounded fallback budget after full cross-query

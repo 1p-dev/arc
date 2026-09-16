@@ -41,6 +41,7 @@ import {
   filterFoldFallbackResults,
   interleaveResults,
   orderAndCapFoldResults,
+  orderAndCapForgeTemplateResults,
 } from "./context-search-rank.js";
 /**
  * The project scope and source policy live beside this file
@@ -836,7 +837,9 @@ export async function handleSearchWithHits(
   const aggregatedResults = hasQuery2
     ? aggregateQueryBuckets(buckets.map((bucket) => bucket.results))
     : (buckets[0]?.results ?? []);
-  const results = capSessionResultsPerChat(orderAndCapFoldResults(filterFoldFallbackResults(aggregatedResults)));
+  const results = capSessionResultsPerChat(
+    orderAndCapForgeTemplateResults(orderAndCapFoldResults(filterFoldFallbackResults(aggregatedResults))),
+  );
 
   // The two accounting lines the answer owes, in the order the strands ran.
   //

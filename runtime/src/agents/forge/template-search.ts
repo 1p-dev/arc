@@ -246,6 +246,13 @@ export function scoreTemplate(
     return 0;
   }
   const coverage = matchedOriginal / tokens.length;
+  // Strict also asks for half the request: "make a new haiku job" matched
+  // four people templates on the word "job" alone (a third of the tokens),
+  // and those rows sat beside real matches as if they were ones (2026-09-16).
+  // A one- or two-word request is unaffected; relaxed keeps the wider net.
+  if (!relaxed && tokens.length >= 3 && coverage < 0.5) {
+    return 0;
+  }
   return rawTotal * coverage;
 }
 

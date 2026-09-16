@@ -63,6 +63,8 @@ export const FOLD_BAND_SLACK = 2;
 /** Fold rows on the merged result, best score first, whichever query found
  *  them: the per-source caps run before the two query buckets merge. */
 export const FOLD_FINAL_CAP = 6;
+/** Forge template rows on the merged result, best score first. */
+export const FORGE_TEMPLATES_FINAL_CAP = 3;
 /** Hard ceiling per source even if banding wants more */
 export const FOLD_HARD_CEILING = 10;
 /** Weak semantic-only rows are fallback recall, not an unlimited result class. */

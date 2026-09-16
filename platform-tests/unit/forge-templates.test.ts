@@ -192,6 +192,14 @@ describe("scoreTemplate", () => {
     expect(partial).toBeGreaterThan(0);
   });
 
+  it("strict scoring drops a template that matches under half of a longer request", () => {
+    // "make a new haiku job" matched four people templates on "job" alone
+    // (2026-09-16): one word of three is not a match. Relaxed keeps the net.
+    const tokens = tokenise("website quantum physics");
+    expect(scoreTemplate(websiteConcierge, tokens)).toBe(0);
+    expect(scoreTemplate(websiteConcierge, tokens, true)).toBeGreaterThan(0);
+  });
+
   describe("searchKeywords aliases (weight 4)", () => {
     const travel = makeTemplate({
       id: "travel-agent",

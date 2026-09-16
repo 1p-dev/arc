@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { bandTrim } from "../../runtime/src/search/context-search-providers.js";
-import { orderAndCapFoldResults } from "../../runtime/src/search/context-search-rank.js";
+import { orderAndCapFoldResults, orderAndCapForgeTemplateResults } from "../../runtime/src/search/context-search-rank.js";
 import {
   FOLD_BAND_SLACK,
   FOLD_FINAL_CAP,
+  FORGE_TEMPLATES_FINAL_CAP,
   type UnifiedResult,
 } from "../../runtime/src/search/context-search-shared.js";
 
@@ -78,5 +79,32 @@ describe("Fold rows on the merged result", () => {
     const shared = fold("shared", 0.5, "fts5:sessions+fold:mai");
     const results = [shared, fold("a", 0.9), fold("b", 0.8)];
     expect(orderAndCapFoldResults(results).map((r) => r.path)).toEqual(["shared", "a", "b"]);
+  });
+});
+
+describe("Forge template rows on the merged result", () => {
+  it("orders template rows by best score across queries and caps them at three", () => {
+    // "make a new haiku job" carried four people templates in q1, q2, q1, q2
+    // order (2026-09-16); the merged answer keeps the best three, best first.
+    const tpl = (path: string, scores: number[]): UnifiedResult =>
+      ({
+        provider: "forge_templates",
+        type: "template",
+        path,
+        snippet: "",
+        score: scores[0],
+        queryMatches: scores.map((score, angle) => ({ angle, score })),
+      }) as UnifiedResult;
+    const results: UnifiedResult[] = [
+      tpl("olivia", [1.19]),
+      tpl("sophia", [3.11]),
+      { provider: "tools", type: "plugin", path: "job_create", snippet: "" } as UnifiedResult,
+      tpl("yuna", [0.89]),
+      tpl("sage", [1.65]),
+    ];
+    const out = orderAndCapForgeTemplateResults(results);
+    expect(out.filter((r) => r.provider === "forge_templates").map((r) => r.path)).toEqual(["sophia", "sage", "olivia"]);
+    expect(out.filter((r) => r.provider === "forge_templates").length).toBe(FORGE_TEMPLATES_FINAL_CAP);
+    expect(out.map((r) => r.path)).toContain("job_create");
   });
 });
