@@ -92,6 +92,13 @@ export type SubagentRunResult = {
 export type SubagentSpawnParams = {
   requesterSessionKey: string;
   task: string;
+  /**
+   * The chat's name and one-line description, as `teammate action=start`
+   * takes them: a job coordinator is named by its job, a worker by its task.
+   * Without a title the chat is named by the first readable line of `task`.
+   */
+  title?: string;
+  description?: string;
   agentId: string;
   sessionKey?: string;
   label?: string;

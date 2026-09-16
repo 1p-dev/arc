@@ -469,7 +469,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 278,
+            "line": 285,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -3639,7 +3639,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 278,
+            "line": 285,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -4127,7 +4127,7 @@
           "exportName": "EngramPluginRuntime",
           "kind": "type",
           "source": {
-            "line": 265,
+            "line": 272,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -5406,7 +5406,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 278,
+            "line": 285,
             "path": "src/plugins/runtime/types.ts"
           }
         }
@@ -5572,7 +5572,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 278,
+            "line": 285,
             "path": "src/plugins/runtime/types.ts"
           }
         },

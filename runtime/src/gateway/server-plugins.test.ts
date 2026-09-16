@@ -343,6 +343,11 @@ describe("loadGatewayPlugins", () => {
     const result = await runtime.spawn({
       requesterSessionKey: "agent:coordinator:subagent:job-1",
       task: "Do the job",
+      // The job task's own name and description: the binding must carry both,
+      // or the worker chat is named by the task's first line (0.3.239 tenant
+      // shakedown, abnormality 2).
+      title: "Write alpha.txt",
+      description: "The first of two files the job writes.",
       agentId: "worker",
       sessionKey: "agent:worker:subagent:job-1-task-1",
       label: "Task 1",
@@ -378,6 +383,8 @@ describe("loadGatewayPlugins", () => {
     expect(spawnSubagentDirect).toHaveBeenCalledWith(
       expect.objectContaining({
         task: "Do the job",
+        title: "Write alpha.txt",
+        description: "The first of two files the job writes.",
         agentId: "worker",
         sessionKey: "agent:worker:subagent:job-1-task-1",
         routeRole: "coding",

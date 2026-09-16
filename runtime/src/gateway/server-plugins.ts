@@ -361,6 +361,8 @@ function createGatewaySubagentRuntime(options?: {
       const result = await spawnSubagentDirect(
         {
           task: params.task,
+          title: params.title,
+          description: params.description,
           label: params.label,
           agentId: params.agentId,
           sessionKey: params.sessionKey,
