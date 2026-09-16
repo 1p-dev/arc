@@ -117,7 +117,7 @@ describe("the resumed run reads the completed entry", () => {
 
     // What the next run does with the transcript: load it, build the context,
     // run the transcript-to-model adapter the runner applies.
-    const messages = SessionManager.open(transcriptPath).buildSessionContext().messages as AgentMessage[];
+    const messages = SessionManager.open(transcriptPath).buildSessionContext().messages;
     const modelVisible = finalizeSystemMessagesForModel(messages);
     const texts = modelVisible.map(messageText);
     const entry = texts.find((text) => text.includes("continue where you left off"));
