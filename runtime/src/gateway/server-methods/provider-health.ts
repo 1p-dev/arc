@@ -6,6 +6,7 @@ import { resolveProfilesUnavailableReason } from "../../agents/auth-profiles/usa
 import { normalizeProviderIdForAuth, parseModelRef } from "../../agents/model-selection.js";
 import { MIN_PROVIDER_PROBE_OUTPUT_TOKENS, probeProviderAccount } from "../../agents/providers/account-probe.js";
 import { presentProviderIssue } from "../../agents/providers/provider-issue.js";
+import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
 import { describeOAuthRefreshFailure } from "../../canon/oauth-refresh-codes.js";
 import { describeProviderAccount } from "../../canon/provider-account-subject.js";
 import { loadConfig } from "../../config/config.js";
@@ -39,6 +40,29 @@ export type ProviderAccountIssue = ProviderIssue & {
   credentialType: "api_key" | "token" | "oauth";
   source: "disabled" | "cooldown" | "usage_cooldown" | "oauth_refresh" | "fault_injection";
   until?: number;
+  /**
+   * Whose figure `until` is.
+   *
+   * Two sources can hold a reset time for the same account and give different
+   * answers, and until now nothing on the row said which was whose: the
+   * 0.3.244 shakedown read `until 2026-09-27T06:00Z` here for openai-codex
+   * while the Codex harness's own refusal said "try again at Sep 24th, 2026
+   * 5:00 AM", and had no way to tell an authoritative window from a floor we
+   * had invented (abnormality 17).
+   *
+   * `provider` means the provider itself stated this time: a maxed
+   * account-wide usage window's own reset, read from the provider's usage
+   * meter, with `stateReason` naming the window ("weekly-limit", "5h-limit").
+   * `derived` means a floor this runtime worked out, and `source` with
+   * `stateReason` names which one -- the flat hour after a burst of genuine
+   * rate-limits ("rate-limit-burst"), the transient failover backoff, an
+   * account disable, or an injected fault's expiry.
+   *
+   * Composed runtime-side from the canon's own predicate, for the same reason
+   * `accountSubject` is: a client that re-derived it from `stateReason` would
+   * be keeping a second copy of a rule that already has one home.
+   */
+  untilSource?: "provider" | "derived";
   stateReason?: string;
   lastFailureAt?: number;
 };
@@ -81,7 +105,7 @@ function resolveActiveState(params: {
   profileId: string;
   stats: ProfileUsageStats;
   now: number;
-}): Pick<ProviderAccountIssue, "reason" | "source" | "until" | "stateReason" | "lastFailureAt"> | null {
+}): Pick<ProviderAccountIssue, "reason" | "source" | "until" | "untilSource" | "stateReason" | "lastFailureAt"> | null {
   const { stats, now } = params;
   const credential = params.store.profiles[params.profileId]; // secret-scan-ok -- shape only
   const refreshFailure = stats.oauthRefreshFailure;
@@ -109,6 +133,7 @@ function resolveActiveState(params: {
       reason: stats.disabledReason ?? "unknown",
       source: "disabled",
       until: stats.disabledUntil,
+      untilSource: "derived",
       stateReason: stats.disabledReason,
     };
   }
@@ -117,6 +142,9 @@ function resolveActiveState(params: {
       reason: "rate_limit",
       source: "usage_cooldown",
       until: stats.usageCooldownUntil,
+      // The one place that tells a window the provider stated from a floor we
+      // inferred; the canon owns the rule and both sides read it there.
+      untilSource: isProviderStatedUsageWindowReason(stats.usageCooldownReason) ? "provider" : "derived",
       stateReason: stats.usageCooldownReason,
     };
   }
@@ -130,6 +158,7 @@ function resolveActiveState(params: {
         }) ?? "unknown",
       source: "cooldown",
       until: stats.cooldownUntil,
+      untilSource: "derived",
     };
   }
   return null;
@@ -178,6 +207,7 @@ export function buildProviderHealthSnapshot(
       credentialType: credential.type,
       source: "fault_injection",
       until: fault.expiresAt,
+      untilSource: "derived",
       stateReason: `injected:${fault.state}`,
     });
   }
@@ -212,7 +242,7 @@ export function buildProviderHealthSnapshot(
         : {}),
       credentialType: credential.type,
       source: active.source,
-      ...(typeof active.until === "number" ? { until: active.until } : {}),
+      ...(typeof active.until === "number" ? { until: active.until, untilSource: active.untilSource } : {}),
       ...(active.stateReason ? { stateReason: active.stateReason } : {}),
       ...(typeof active.lastFailureAt === "number"
         ? { lastFailureAt: active.lastFailureAt }
