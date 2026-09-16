@@ -3,6 +3,7 @@ import path from "node:path";
 import { resolveAgentDir, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
+import { isSamePath } from "../canon/paths.js";
 import { writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
@@ -223,7 +224,10 @@ export async function agentsAddCommand(
     if (defaultAgentId !== agentId) {
       const sourceAuthPath = resolveAuthStorePath(resolveAgentDir(cfg, defaultAgentId));
       const destAuthPath = resolveAuthStorePath(agentDir);
-      const sameAuthPath = path.resolve(sourceAuthPath).toLowerCase() === path.resolve(destAuthPath).toLowerCase();
+      // Copying a file onto itself is what this guards. The two agent
+      // directories are derived through different routes, so an alias spelling
+      // or a linked agent directory makes one store two names for one file.
+      const sameAuthPath = isSamePath(sourceAuthPath, destAuthPath);
       if (!sameAuthPath && (await fileExists(sourceAuthPath)) && !(await fileExists(destAuthPath))) {
         const shouldCopy = await prompter.confirm({
           message: `Copy auth profiles from "${defaultAgentId}"?`,

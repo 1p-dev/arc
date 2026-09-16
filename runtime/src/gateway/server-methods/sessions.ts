@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import {
@@ -13,6 +12,7 @@ import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.j
 import { getSubagentRunByChildSessionKey, purgeSubagentRunsForSession } from "../../agents/subagent-registry.js";
 import { listTestHarnessRequests, readTestHarnessRequest } from "../../agents/test-harness/captures.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
+import { isSamePath } from "../../canon/paths.js";
 import { getChat, updateChat } from "../../chat-catalog/store.js";
 import { createChatCompactionUsagePatch, createChatUsageResetPatch } from "../../chat-catalog/types.js";
 import { loadConfig } from "../../config/config.js";
@@ -1851,7 +1851,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           existing !== undefined &&
           (sourceTranscriptPath === undefined ||
             effectiveTargetTranscriptPath === undefined ||
-            path.resolve(sourceTranscriptPath) !== path.resolve(effectiveTargetTranscriptPath));
+            // The conversation changed only if this is a different FILE. The
+            // source path comes off the stored entry and the target from the
+            // resolver, so one may carry an alias spelling or a link the other
+            // does not; that is one transcript either way.
+            !isSamePath(sourceTranscriptPath, effectiveTargetTranscriptPath));
         const conversationChanged = existing?.sessionId !== newSessionId || transcriptIdentityChanged;
         repointedConversationChanged = conversationChanged;
         const transcriptUsage = !conversationChanged

@@ -215,19 +215,10 @@ const ALLOWED_RESOLVE_EQUALITY = new Set([
   "src/infra/update-global.ts",
   "src/infra/update-runner.ts",
 
-  // -- REVIEW OWED. These are in-class -- a persisted path against one derived
-  //    now, under the config home -- and they are only here because this lane's
-  //    remit was the flow surface. They are the next candidates for exactly the
-  //    reading `flowdown-check-readiness` and `ingress/trigger-matching` got on
-  //    2026-09-14, and each should leave this list rather than settle into it:
-  //      workspaces/access.ts        a workspace ref's uri against its root
-  //      gateway/server-methods/sessions.ts  transcript identity on a move
-  //      gateway/chat-request-failure.ts     the same identity on a failure
-  //      commands/agents.commands.add.ts     two auth store paths
-  "src/commands/agents.commands.add.ts",
-  "src/gateway/chat-request-failure.ts",
-  "src/gateway/server-methods/sessions.ts",
-  "src/workspaces/access.ts",
+  // The four REVIEW OWED entries left this list on 2026-09-16, each through the
+  // canon API and each with a symlink case of its own: the workspace ref uri
+  // against its root, transcript identity on a repoint and on a request
+  // failure, and the two auth store paths an agent create would copy between.
 ]);
 
 function relativeToRepo(file) {
