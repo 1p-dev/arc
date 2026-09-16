@@ -15,6 +15,7 @@
  * without those tests in front of you.
  */
 
+import { isOwnerOnlyToolName } from "./owner-only.js";
 import { isToolHardExcluded } from "./tool-hard-exclusions.js";
 
 const TOOLS_LOAD_NAME = "tools_load";
@@ -93,13 +94,32 @@ export interface ResolvedToolVisibility {
   hinted: Array<{ name: string; description: string }>;
   /** Not in prompt; found via `tools_search`. */
   discoverable: Array<{ name: string; description: string }>;
+  /**
+   * The deferred universe: declared on the API tools field from turn one with
+   * `defer_loading: true`, and never edited again for the life of the session.
+   *
+   * Empty unless the turn's model carries the catalogue flag, so every other
+   * model keeps today's two-tier wire shape exactly. It is NOT a prompt tier:
+   * nothing renders it, and the system prompt has excluded session-loaded
+   * tools since f9606b788. Its whole purpose is that the `tools` array stops
+   * changing mid-session, because on Anthropic an edit to that array re-hashes
+   * `system` and `messages` behind the tools breakpoint.
+   *
+   * Invariant means invariant: a tool the session has LOADED stays here and is
+   * never promoted into `forceLoaded`. Promotion would reorder the array and
+   * cost the whole prefix rather than the tail of it, which is the expense the
+   * deferred universe exists to avoid.
+   */
+  deferred: Array<{ name: string; description: string }>;
 }
 
 /**
  * Everything the caller holds that the decision needs. The plugin's thin
- * wrapper gathers these per turn; nothing here touches disk or process state,
- * so the resolver stays a pure function the three consumers (load, advertise,
- * dispatch) can share.
+ * wrapper gathers these per turn; nothing here touches disk, so the resolver
+ * stays the shared function the three consumers (load, advertise, dispatch)
+ * can call. The one process-state read is the owner-only name authority, and
+ * only for the deferred universe: `ownerOnlyToolNames` overrides it, so a
+ * caller that needs the result to depend on its inputs alone still can.
  */
 export interface ToolVisibilityInputs {
   agentId: string;
@@ -116,6 +136,34 @@ export interface ToolVisibilityInputs {
   registryTools: ReadonlyArray<{ name: string; description: string }>;
   /** Mode-forced tools appended last (the speak-back tool on voice turns). */
   modeForcedTools: readonly string[];
+  /**
+   * `compat.supportsDeferredToolUniverse` for the model carrying this turn.
+   * The catalogue owns the switch, so a model without it falls back to
+   * today's path and nothing here is inert-but-different.
+   *
+   * It is a property of the MODEL, not of the agent, so the gather cannot
+   * supply it: the decide site (attempt.ts) is the first place that knows
+   * which model the turn is going to.
+   */
+  supportsDeferredToolUniverse?: boolean;
+  /**
+   * Session owner authority, as `resolveSessionOwnerAuthority` settled it for
+   * this run. A non-owner's universe withholds the owner-only names: declaring
+   * a tool the session can never dispatch invites the load that refuses, and
+   * before the 2026-06-30 fix that was an unescapable load/call/not-found loop.
+   * Only the deferred universe reads it; the three tiers are unchanged, because
+   * the owner-only strip they rely on happens at dispatch as it always has.
+   */
+  senderIsOwner?: boolean;
+  /**
+   * The owner-only names, when the caller would rather pass them than have
+   * this module read the name authority. `owner-only.ts` is that authority and
+   * is consulted when this is absent; its learned half is process state taught
+   * at dispatch and at the boot probe, so a caller that needs the universe to
+   * depend on nothing but its inputs (a test, or a caller snapshotting the
+   * registry for the session) passes the snapshot here.
+   */
+  ownerOnlyToolNames?: readonly string[];
 }
 
 /**
@@ -130,6 +178,15 @@ export interface ToolVisibilityInputs {
  * session-loaded tools sorted alphabetically. The Easy allow-list-
  * order patch (commit aa2199f3a1) preserves this order on the wire, so
  * positions 0..N-1 stay identical across every session of the agent.
+ *
+ * On a model carrying `supportsDeferredToolUniverse` there is a fourth list
+ * and one changed rule. The list is `deferred`: the agent's whole permitted
+ * surface past the kernel, declared from turn one and invariant thereafter.
+ * The rule is that session loads no longer join the kernel, because on that
+ * path they were never absent from the request in the first place -- they are
+ * declared deferred and a `tool_reference` on the load result reveals the
+ * schema. Every other model takes the branch it took yesterday, byte for byte:
+ * `deferred` is empty and `forceLoaded` still grows with the session's loads.
  */
 export function resolveToolVisibilityFromInputs(inputs: ToolVisibilityInputs): ResolvedToolVisibility {
   const { agentId, isSandbox, effective, allowlist, toolPolicy, registryTools } = inputs;
@@ -155,7 +212,11 @@ export function resolveToolVisibilityFromInputs(inputs: ToolVisibilityInputs): R
     baseNames = [...explicit, ...rest];
   }
   const baseSet = new Set(baseNames);
-  const loadedExtra = loaded.filter((n) => !baseSet.has(n)).toSorted();
+  // With a deferred universe the session's loads do NOT join the kernel: they
+  // are already declared, and appending one would edit the tools array, which
+  // is the whole cost this path exists to avoid. Without it, today's rule.
+  const deferredUniverse = inputs.supportsDeferredToolUniverse === true && !isSandbox;
+  const loadedExtra = deferredUniverse ? [] : loaded.filter((n) => !baseSet.has(n)).toSorted();
   const forceLoadedNames = new Set<string>([...baseNames, ...loadedExtra, ...inputs.modeForcedTools]);
 
   const hintedNames = new Set(effective.hinted.filter((n) => isAllowed(n) && !forceLoadedNames.has(n)));
@@ -171,5 +232,39 @@ export function resolveToolVisibilityFromInputs(inputs: ToolVisibilityInputs): R
     .filter((t) => isAllowed(t.name) && !used.has(t.name))
     .map((t) => ({ name: t.name, description: t.description }));
 
-  return { forceLoaded, hinted, discoverable };
+  // The deferred universe: the agent's permitted surface minus the kernel.
+  // `isAllowed` is already allowlist-intersect-registry minus the hard
+  // exclusions, so the remaining subtraction is the owner-only one. Sorted by
+  // name and de-duplicated, so registry INSERTION order cannot reach the wire:
+  // the kernel's order is a per-role contract, the universe's is the alphabet,
+  // and neither may depend on which plugin registered first.
+  const deferred = deferredUniverse ? deferredUniverseNames(inputs, isAllowed, forceLoadedNames).map(lookup) : [];
+
+  return { forceLoaded, hinted, discoverable, deferred };
+}
+
+/**
+ * The names of the deferred universe, sorted and unique.
+ *
+ * Kept beside the resolver rather than inside it so the subtraction reads as
+ * the list it is: allowlist intersect registry, minus the kernel, minus the
+ * hard exclusions (through `isAllowed`), minus owner-only for a session that
+ * is not the owner's.
+ */
+function deferredUniverseNames(
+  inputs: ToolVisibilityInputs,
+  isAllowed: (name: string) => boolean,
+  kernel: ReadonlySet<string>,
+): string[] {
+  const ownerOnly = inputs.ownerOnlyToolNames
+    ? (name: string) => inputs.ownerOnlyToolNames!.includes(name)
+    : isOwnerOnlyToolName;
+  const withheld = (name: string) => inputs.senderIsOwner !== true && ownerOnly(name);
+  const names = new Set<string>();
+  for (const tool of inputs.registryTools) {
+    if (!kernel.has(tool.name) && isAllowed(tool.name) && !withheld(tool.name)) {
+      names.add(tool.name);
+    }
+  }
+  return Array.from(names).sort();
 }
