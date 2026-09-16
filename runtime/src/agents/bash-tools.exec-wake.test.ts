@@ -48,6 +48,7 @@ import {
   resetDurableWakeLedgerForTests,
   setDurableWakeLedgerPathForTests,
 } from "./durable-wake-ledger.js";
+import type { DeliverSessionInputParams } from "./session-input/types.js";
 
 let tmpDir: string;
 
@@ -312,7 +313,10 @@ describe("the operator's off switch", () => {
 
 describe("the per-chat wake budget and the ledger together", () => {
   it("retires the ledger records the summary reported, so a reload does not repeat them", async () => {
-    const deliver = vi.fn(async () => ({ deliveryId: "d1", status: "queued" as const }));
+    const deliver = vi.fn(async (_params: DeliverSessionInputParams) => ({
+      deliveryId: "d1",
+      status: "queued" as const,
+    }));
     for (let i = 0; i < 8; i += 1) {
       registerExecExitWake(session({ id: `exec-${i}` }));
     }

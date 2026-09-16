@@ -38,6 +38,7 @@ import {
   registerDurableWakeHandler,
   reloadDurableWakes,
   resetDurableWakeLedgerForTests,
+  scheduleDurableWakeReload,
   setDurableWakeLedgerPathForTests,
   unregisterDurableWakeHandlerForTests,
 } from "./durable-wake-ledger.js";
@@ -336,6 +337,62 @@ describe("rule e: expiry", () => {
     expect(getDurableWake("stale")).toBeUndefined();
     expect(getDurableWake("fresh")).toBeUndefined(); // delivered, so retired
     expect(logInfoMock.mock.calls.map(([line]) => String(line)).join("\n")).toContain("dropped 1 record(s) older");
+  });
+
+  it("ages out a parked record too, so the list does not grow for ever", async () => {
+    installHandler();
+    const now = Date.now();
+    seed({ idempotencyKey: "old-parked", createdAt: now - DURABLE_WAKE_MAX_AGE_MS - 1 });
+    for (let i = 0; i <= MAX_DURABLE_WAKE_ATTEMPTS; i += 1) {
+      claimDurableWakeAttempt("old-parked");
+    }
+    expect(getDurableWake("old-parked")?.state).toBe("parked");
+
+    const summary = await reloadDurableWakes({ gapMs: 0, now: () => now, send: async () => "delivered" });
+
+    expect(summary.expired).toBe(1);
+    expect(listDurableWakes()).toHaveLength(0);
+  });
+});
+
+describe("rule c: the reload waits for boot to be over", () => {
+  it("does not touch a record until the boot window has cleared", async () => {
+    installHandler();
+    seed();
+    let releaseBootWindow!: () => void;
+    const bootWindow = new Promise<void>((resolve) => {
+      releaseBootWindow = resolve;
+    });
+    const send = vi.fn(async (_params: Parameters<DurableWakeSend>[0]) => "delivered" as const);
+
+    const done = new Promise<void>((resolve) => {
+      scheduleDurableWakeReload({ send, waitForBootWindow: () => bootWindow, onDone: () => resolve() });
+    });
+    // A wake opens a turn, so nothing may go out while boot is still working.
+    await Promise.resolve();
+    expect(send).not.toHaveBeenCalled();
+    expect(getDurableWake("wake:1")?.attempts).toBe(0);
+
+    releaseBootWindow();
+    await done;
+
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("schedules once per boot, however many times it is called", async () => {
+    installHandler();
+    seed();
+    const send = vi.fn(async (_params: Parameters<DurableWakeSend>[0]) => "delivered" as const);
+    let runs = 0;
+
+    const done = new Promise<void>((resolve) => {
+      scheduleDurableWakeReload({ send, waitForBootWindow: async () => runs++, onDone: () => resolve() });
+      scheduleDurableWakeReload({ send, waitForBootWindow: async () => runs++, onDone: () => resolve() });
+    });
+    await done;
+
+    expect(runs).toBe(1);
+    expect(send).toHaveBeenCalledOnce();
   });
 });
 
