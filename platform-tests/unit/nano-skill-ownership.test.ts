@@ -21,7 +21,10 @@ describe("nano skill ownership", () => {
     expect(todo).not.toContain("agent-memory");
     expect(loop).not.toContain("Checkpoint before yielding");
     expect(loop).toContain("New connections must leave useful context");
-    expect(loop).toContain("Follow `nano-saving-memory` for the write route");
+    // No nano body names another nano skill as a thing to load; the loop points
+    // at the section the base prompt already carries.
+    expect(loop).toContain("The Saving memory section has the write route");
+    expect(loop).not.toContain("`nano-saving-memory`");
     expect(loop).toContain(
       "[system-message] Save any useful durable learning now, then continue the current turn. Remember: this is one of the most important things you do. Remember, or it's lost.",
     );
@@ -52,6 +55,9 @@ describe("nano skill ownership", () => {
       expect(basePromptSkill).not.toContain("load `agent-memory`");
     }
     expect(mainRouter).toContain("call `save_memory` directly");
-    expect(workerResponsibilities).toContain("call `save_memory` directly");
+    // The worker skill keeps a Memory section but no longer repeats the write
+    // route: nano-saving-memory (base prompt) is its one home (6d96d6291).
+    expect(workerResponsibilities).toContain("## Memory");
+    expect(workerResponsibilities).not.toContain("save_memory");
   });
 });

@@ -53,7 +53,7 @@ beforeEach(async () => {
     description: "zzsearch loadable fixture",
     parameters: { type: "object", properties: { q: { type: "string" } } },
   });
-  recordPluginTool({ name: "zz_tsc_denied", description: "zzsearch denied fixture" });
+  recordPluginTool({ name: "zz_tsc_denied", description: "zzsearch zzdenied fixture" });
   recordPluginTool({ name: "zz_tsc_session", description: "zzsearch session-loaded fixture" });
   for (const name of attachedByRole()) {
     recordPluginTool({ name, description: `${name} role kernel fixture` });
@@ -156,7 +156,9 @@ describe("tools_search query and list paths", () => {
   });
 
   it("says so when nothing loadable matches", async () => {
-    const result: Record<string, any> = await tool().execute("c", { query: "zz_tsc_denied" }, {});
+    // "zzdenied" hits the denied fixture alone; the name itself would split
+    // into "tsc", which every fixture here shares.
+    const result: Record<string, any> = await tool().execute("c", { query: "zzdenied" }, {});
     expect(result).toMatchObject({ status: "ok", results: [] });
     expect(result.message).toContain("No loadable tools matched");
   });

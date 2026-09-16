@@ -21,7 +21,9 @@ describe("EASY_HIDE_PROMPT_CATALOGUES", () => {
   it("renders the catalogue tables by default", () => {
     expect(buildHintedSection(SKILLS)).toContain("## Available Skills");
     expect(buildHintedToolsSection(TOOLS)).toContain("## Available Tools");
-    expect(buildToolsetsSection()).toContain("## Available Toolsets");
+    // The toolsets table is retired (2026-09-16): tools_search and
+    // context_search carry the toolsets, the base prompt does not.
+    expect(buildToolsetsSection()).toBe("");
   });
 
   it("drops all three tables when the switch is on", () => {
@@ -33,8 +35,8 @@ describe("EASY_HIDE_PROMPT_CATALOGUES", () => {
 
   it("only accepts an explicit on value", () => {
     process.env.EASY_HIDE_PROMPT_CATALOGUES = "0";
-    expect(buildToolsetsSection()).toContain("## Available Toolsets");
+    expect(buildHintedToolsSection(TOOLS)).toContain("## Available Tools");
     process.env.EASY_HIDE_PROMPT_CATALOGUES = "";
-    expect(buildToolsetsSection()).toContain("## Available Toolsets");
+    expect(buildHintedToolsSection(TOOLS)).toContain("## Available Tools");
   });
 });

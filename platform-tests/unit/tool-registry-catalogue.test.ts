@@ -145,10 +145,12 @@ describe("tool catalogue: search scoring", () => {
     recordPluginTool({ name: "zz_pin_alpha", description: "nothing to see" });
     recordPluginTool({ name: "zz_pin_alpha_two", description: "nothing either" });
     recordPluginTool({ name: "zz_pin_beta", description: "mentions zz_pin_alpha in prose" });
-    const names = searchTools("zz_pin_alpha", 10).map((entry) => entry.name);
-    // exact: 1 (haystack) + 5 (exact) + 2 (name contains) = 8;
-    // substring: 1 + 2 = 3; description only: 1.
-    expect(names).toEqual(["zz_pin_alpha", "zz_pin_alpha_two", "zz_pin_beta"]);
+    const names = searchTools("zz_pin_alpha", 20).map((entry) => entry.name);
+    // exact name 5 + segments "pin" 3 and "alpha" 3 = 11; alpha_two: 6;
+    // beta: "pin" 3 + "alpha" in the description 1 = 4. Every other zz_pin_*
+    // fixture in this file scores 3 on the shared "pin" segment and trails.
+    expect(names.slice(0, 3)).toEqual(["zz_pin_alpha", "zz_pin_alpha_two", "zz_pin_beta"]);
+    expect(names.slice(3).every((name) => name.startsWith("zz_pin_"))).toBe(true);
   });
 
   it("scores each whitespace-separated term independently, case-insensitively", () => {
@@ -173,6 +175,8 @@ describe("tool catalogue: search scoring", () => {
   });
 
   it("returns nothing for a query no entry matches", () => {
-    expect(searchTools("zz_no_such_capability_anywhere")).toEqual([]);
+    // Words are scored one by one now, so the query must carry none that any
+    // description uses ("such", "anywhere" and "capability" all do).
+    expect(searchTools("zzqxv plorfwib")).toEqual([]);
   });
 });

@@ -53,7 +53,8 @@ import { EasyAuthNetworkError } from "@/gateway/easyAuthApi";
 import { SetupForm } from "@/components/setup/SetupForm";
 
 const RECONNECTING = /may be updating, or restarting/;
-const ALARM = /temporarily unavailable/;
+// The instance-away notice (setupErrors INSTANCE_UNAVAILABLE), matched by its title.
+const ALARM = /briefly away/;
 
 function unavailable() {
   return new EasyAuthNetworkError("https://auth.example.test", "Failed to fetch");
