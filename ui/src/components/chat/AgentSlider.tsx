@@ -149,6 +149,10 @@ export function arrangeStrip<T extends { m: SessionGroupMemberRow }>(children: T
  *  it has members, so a face folds back once its window has closed and a
  *  day-old one retires to the list without any event arriving. One interval
  *  for the whole strip, cleared when it empties or unmounts. */
+/** How long after a chat change the strip waits before coming in: the chat's
+ *  own transition settles first (operator, 2026-09-16: "delay the agent list
+ *  coming in, 400ms"). The container and every face hold invisible until then. */
+const STRIP_APPEAR_DELAY_MS = 400;
 /** Gap between one face's entrance and the next. */
 const FACE_APPEAR_STAGGER_MS = 45;
 export const TIDY_INTERVAL_MS = 5_000;
@@ -361,7 +365,7 @@ function MemberAvatar({
               onError={handleAvatarError(agent)}
               alt={name}
               className="agent-face-appear h-full w-full rounded-full object-cover"
-              style={{ animationDelay: `${Math.min(appearIndex, 8) * FACE_APPEAR_STAGGER_MS}ms` }}
+              style={{ animationDelay: `${STRIP_APPEAR_DELAY_MS + Math.min(appearIndex, 8) * FACE_APPEAR_STAGGER_MS}ms` }}
             />
             {/* The rotating ring (`.avatar-activity-ring`, index.css) is the
                 visible cue; the text is the non-visual one. */}
@@ -651,7 +655,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
             // faces' own hover lift (z-50) still orders them among
             // themselves inside it.
             className="agent-strip-appear absolute right-6 z-40 flex flex-row-reverse items-center rounded-full px-1.5"
-            style={{ height: AVATAR_PX + 8, bottom: rowBottom }}
+            style={{ height: AVATAR_PX + 8, bottom: rowBottom, animationDelay: `${STRIP_APPEAR_DELAY_MS}ms` }}
           >
             {parent && (
               // No separator glyph: the parent's size and its popup pill already
