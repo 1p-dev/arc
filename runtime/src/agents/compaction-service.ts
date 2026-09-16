@@ -1,9 +1,16 @@
+import type { Agent } from "@earendil-works/pi-agent-core";
+import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { isSessionCompacting, markSessionCompacting, readCompactingEpisodeId } from "../gateway/session-activity.js";
+import type { AppendSystemEntryResult } from "../gateway/system-entry.js";
 import { generateSecureToken } from "../infra/secure-random.js";
 import {
+  appendCompactionStatusToLiveSession,
   appendCompactionStatusToTranscript,
+  emitCompactionActivity,
   isOpenCompactionStatusState,
+  type CompactionRequestFacts,
   type CompactionRequestSource,
+  type CompactionStatusCompletedDiagnostics,
   type CompactionStatusState,
 } from "./compaction-status.js";
 
@@ -119,6 +126,94 @@ export function recordCompactionRequest(params: CompactionRequestInput): Compact
 /** Release the latch. Always in a `finally`; see session-activity's contract. */
 export function releaseCompactionRequest(sessionKey: string): void {
   markSessionCompacting(sessionKey, false);
+}
+
+// --------------------------------------------------------------- edges ----
+
+/**
+ * Where an edge's durable record goes. The executor holds a live session
+ * during a direct compaction, and the entry has to land in the agent's own
+ * state as well as in the file; every other writer names the transcript.
+ */
+export type CompactionEdgeWriter =
+  | { transcriptPath: string; sessionKey?: string }
+  | { sessionManager: SessionManager; agent?: Agent };
+
+export type CompactionEdgeInput = {
+  /**
+   * Omitted when another layer owns the durable record for this edge: the
+   * context engine, or the direct path running underneath an in-run seam. The
+   * latch and the live signal still fire; nothing is written.
+   */
+  writer?: CompactionEdgeWriter;
+  /** The session whose in-flight latch this edge opens or closes. */
+  sessionKey?: string;
+  /** The run the entry names in its data. */
+  runId?: string;
+  /**
+   * The run the LIVE signal names. Omitted, no signal is emitted for this
+   * edge: the executor's engine path leaves the signal to the direct path
+   * underneath it, so one compaction does not announce itself twice.
+   */
+  signalRunId?: string;
+  operationId: string;
+  state: CompactionStatusState;
+  trigger?: string;
+  reason?: string;
+  report?: CompactionStatusCompletedDiagnostics;
+  request?: CompactionRequestFacts;
+};
+
+/**
+ * One edge of an episode, in the one order that is safe: the durable entry
+ * first, the in-flight latch second, the live signal last.
+ *
+ * A client that receives the end signal goes to the transcript for the
+ * outcome. Emitting before writing, as the in-run seams did until 2026-09-16,
+ * sent it there before the `completed` row existed, and it read a compaction
+ * still in progress with an end already announced. Every writer now passes
+ * through here, so the order is decided once.
+ */
+export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemEntryResult {
+  const entry = {
+    operationId: params.operationId,
+    state: params.state,
+    ...(params.runId ? { runId: params.runId } : {}),
+    ...(params.trigger ? { trigger: params.trigger } : {}),
+    ...(params.reason ? { reason: params.reason } : {}),
+    ...(params.report ? { report: params.report } : {}),
+    ...(params.request ? { request: params.request } : {}),
+  };
+  let result: AppendSystemEntryResult = { ok: true };
+  if (params.writer) {
+    result =
+      "sessionManager" in params.writer
+        ? appendCompactionStatusToLiveSession({
+            ...entry,
+            sessionManager: params.writer.sessionManager,
+            ...(params.writer.agent ? { agent: params.writer.agent } : {}),
+          })
+        : appendCompactionStatusToTranscript({
+            ...entry,
+            transcriptPath: params.writer.transcriptPath,
+            ...(params.writer.sessionKey ? { sessionKey: params.writer.sessionKey } : {}),
+          });
+  }
+  // The request path latched at `requested`; `running` re-marks the same
+  // episode (the clock and the id survive), and every terminal edge clears.
+  if (params.state === "running") {
+    markSessionCompacting(params.sessionKey, true, Date.now(), params.operationId);
+  } else if (!isOpenCompactionStatusState(params.state)) {
+    markSessionCompacting(params.sessionKey, false);
+  }
+  if (params.signalRunId && params.state !== "requested") {
+    emitCompactionActivity(
+      params.state === "running"
+        ? { runId: params.signalRunId, phase: "start" }
+        : { runId: params.signalRunId, phase: "end", completed: params.state === "completed" },
+    );
+  }
+  return result;
 }
 
 // ----------------------------------------------------------------- boot ----

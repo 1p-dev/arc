@@ -70,11 +70,9 @@ import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { estimateCompactionImmutablePromptTokens, providerImmutablePrefixTokens } from "../compaction-boundaries.js";
 import { resolveCompactionPolicy, type CompactionMechanism } from "../compaction-policy.js";
 import { hasMeaningfulConversationContent, isRealConversationMessage } from "../compaction-real-conversation.js";
+import { recordCompactionEdge } from "../compaction-service.js";
 import { resolveCompactorSourceTrust } from "../compaction-source-trust.js";
 import {
-  appendCompactionStatusToLiveSession,
-  appendCompactionStatusToTranscript,
-  emitCompactionActivity,
   type CompactionStatusCompletedDiagnostics,
   type CompactionStatusDetails,
   type CompactionStatusReductivenessDiagnostics,
@@ -1379,29 +1377,16 @@ export async function compactEmbeddedPiSessionDirect(
         report?: CompactionStatusCompletedDiagnostics,
         reason?: string,
       ): boolean => {
-        // The live signal rides with the durable record from the ONE seam every
-        // outcome already passes through. The 2026-08-08 liveness work wired
-        // the auto paths (in-run and overflow) but missed this DIRECT path, so
-        // a manual /compact showed its durable notice with no banner and no
-        // activity bars until a reload -- the operator saw a dead-looking chat
-        // while a compaction ran. "running" starts the indicator; every
-        // terminal state ends it, so a skip or failure can never latch it on.
-        // Bind the CANONICAL session key to this run before emitting. On the
-        // manual path `runId` is the session id, which no chat run registered,
-        // so the runtime fell back to a store lookup that returns the
-        // agent-REQUEST form ("aa:<chatId>") with the "agent:<agentId>:"
-        // prefix stripped. Clients filter agent events by exact session key,
-        // so every frame was silently discarded: the fix emitted correctly
-        // paired start/end events that nothing could route. Verified on the
-        // wire 2026-08-15 -- emitted=2, routableToSession=0.
+        // Bind the CANONICAL session key to this run before the service emits
+        // the live signal. On the manual path `runId` is the session id, which
+        // no chat run registered, so the runtime fell back to a store lookup
+        // that returns the agent-REQUEST form ("aa:<chatId>") with the
+        // "agent:<agentId>:" prefix stripped. Clients filter agent events by
+        // exact session key, so every frame was silently discarded: the fix
+        // emitted correctly paired start/end events that nothing could route.
+        // Verified on the wire 2026-08-15 -- emitted=2, routableToSession=0.
         registerAgentRunContext(runId, { sessionKey: params.sessionKey });
-        // In-flight registry for clients that were NOT connected when this
-        // began -- a page opened mid-compaction has no start frame to adopt.
-        // Cleared unconditionally in the finally below, never only here.
-        markSessionCompacting(params.sessionKey, state === "running", Date.now(), compactionOperationId);
-        emitCompactionActivity(
-          state === "running" ? { runId, phase: "start" } : { runId, phase: "end", completed: state === "completed" },
-        );
+        const writer = { sessionManager, agent: session.agent };
         // An automatic compaction still opens its episode with a `requested`
         // entry: the sequence a reader sees must be the same one whoever asked,
         // and "the runtime decided" is a request like any other. It lands in the
@@ -1410,12 +1395,12 @@ export async function compactEmbeddedPiSessionDirect(
         // recorded its own request passes `requestRecorded`, so the entry is
         // never written twice for one episode.
         if (state === "running" && params.requestRecorded !== true) {
-          appendCompactionStatusToLiveSession({
-            sessionManager,
-            agent: session.agent,
+          recordCompactionEdge({
+            writer,
+            sessionKey: params.sessionKey,
+            runId,
             operationId: compactionOperationId,
             state: "requested",
-            runId,
             trigger,
             request: {
               requestSource: trigger === "manual" ? "user" : "auto",
@@ -1423,12 +1408,19 @@ export async function compactEmbeddedPiSessionDirect(
             },
           });
         }
-        const statusResult = appendCompactionStatusToLiveSession({
-          sessionManager,
-          agent: session.agent,
+        // The durable record, the in-flight latch (for clients that were NOT
+        // connected when this began; cleared unconditionally in the finally
+        // below, never only here) and the live signal, in that order, from the
+        // one seam every outcome passes through. "running" starts the
+        // indicator; every terminal state ends it, so a skip or failure can
+        // never latch it on.
+        const statusResult = recordCompactionEdge({
+          writer,
+          sessionKey: params.sessionKey,
+          runId,
+          signalRunId: runId,
           operationId: compactionOperationId,
           state,
-          runId,
           trigger,
           ...(reason ? { reason } : {}),
           ...(report ? { report } : {}),
@@ -1949,17 +1941,23 @@ export async function compactEmbeddedPiSession(
       // Resolved once for the whole compaction: the status writer runs several
       // times per operation and the key does not change under it.
       const engineBroadcastSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey);
+      const engineWriter = {
+        transcriptPath: params.sessionFile,
+        ...(engineBroadcastSessionKey ? { sessionKey: engineBroadcastSessionKey } : {}),
+      };
       const writeDurableEngineCompactionStatus = (state: CompactionStatusState, reason?: string): boolean => {
         // Same rule as the direct path: the episode opens with a `requested`
         // entry whoever asked, and a caller that recorded its own never gets a
-        // second one.
+        // second one. No live signal from this path: the direct path underneath
+        // a legacy engine emits it, and emitting here as well announced one
+        // compaction twice.
         if (state === "running" && params.requestRecorded !== true) {
-          appendCompactionStatusToTranscript({
-            transcriptPath: params.sessionFile,
-            ...(engineBroadcastSessionKey ? { sessionKey: engineBroadcastSessionKey } : {}),
+          recordCompactionEdge({
+            writer: engineWriter,
+            sessionKey: params.sessionKey,
+            runId: params.runId ?? params.sessionId,
             operationId: engineCompactionOperationId,
             state: "requested",
-            runId: params.runId ?? params.sessionId,
             trigger: params.trigger ?? "manual",
             request: {
               requestSource: (params.trigger ?? "manual") === "manual" ? "user" : "auto",
@@ -1967,14 +1965,14 @@ export async function compactEmbeddedPiSession(
             },
           });
         }
-        const statusResult = appendCompactionStatusToTranscript({
-          transcriptPath: params.sessionFile,
+        const statusResult = recordCompactionEdge({
+          writer: engineWriter,
+          sessionKey: params.sessionKey,
+          runId: params.runId ?? params.sessionId,
           operationId: engineCompactionOperationId,
           state,
-          runId: params.runId ?? params.sessionId,
           trigger: params.trigger ?? "manual",
           ...(reason ? { reason } : {}),
-          ...(engineBroadcastSessionKey ? { sessionKey: engineBroadcastSessionKey } : {}),
         });
         if (!statusResult.ok) {
           log.warn("context-engine compaction status entry not written", {

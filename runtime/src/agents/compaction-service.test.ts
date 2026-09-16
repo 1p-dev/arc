@@ -1,13 +1,16 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isSessionCompacting, resetCompactingSessionsForTest } from "../gateway/session-activity.js";
+import { onAgentEvent, resetAgentEventsForTest, type AgentEventPayload } from "../infra/agent-events.js";
 import {
   applyCompactionReconciliation,
   COMPACTION_INTERRUPTED_BY_RESTART,
   decideCompactionRequest,
   mintCompactionEpisodeId,
+  recordCompactionEdge,
   recordCompactionRequest,
   reconcileInterruptedCompactions,
   releaseCompactionRequest,
@@ -87,6 +90,7 @@ function readStatusRows(file: string): StatusRow[] {
 
 beforeEach(() => {
   resetCompactingSessionsForTest();
+  resetAgentEventsForTest();
   fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "compaction-service-"));
   transcriptPath = path.join(fixtureRoot, "session.jsonl");
   writeTranscript(transcriptPath);
@@ -94,7 +98,154 @@ beforeEach(() => {
 
 afterEach(() => {
   resetCompactingSessionsForTest();
+  resetAgentEventsForTest();
   fs.rmSync(fixtureRoot, { recursive: true, force: true });
+});
+
+describe("an edge is on disk before it is announced", () => {
+  type Seen = { phase: string; completed?: boolean; rowsAtEmit: StatusRow[]; latchedAtEmit: boolean };
+
+  /** Every live compaction signal, with what the transcript held at that instant. */
+  function watchSignals(): { seen: Seen[]; stop: () => void } {
+    const seen: Seen[] = [];
+    const stop = onAgentEvent((event: AgentEventPayload) => {
+      if (event.stream !== "compaction") {
+        return;
+      }
+      const data = event.data as { phase: string; completed?: boolean };
+      seen.push({
+        phase: data.phase,
+        completed: data.completed,
+        rowsAtEmit: readStatusRows(transcriptPath),
+        latchedAtEmit: isSessionCompacting(SESSION_KEY),
+      });
+    });
+    return { seen, stop };
+  }
+
+  it("writes the completed entry, then emits the end signal", () => {
+    // The mount-stability lane found the runtime emitting `chat.compaction.end`
+    // BEFORE the completed row existed (run.ts overflow seam), so a client
+    // that went to the transcript on the signal read a compaction still in
+    // progress with an end already announced. The order is decided here, once.
+    const { seen, stop } = watchSignals();
+    try {
+      recordCompactionEdge({
+        writer: { transcriptPath, sessionKey: SESSION_KEY },
+        sessionKey: SESSION_KEY,
+        runId: "run-1",
+        signalRunId: "run-1",
+        operationId: "ep-1",
+        state: "completed",
+      });
+    } finally {
+      stop();
+    }
+    expect(seen).toHaveLength(1);
+    expect(seen[0].phase).toBe("end");
+    expect(seen[0].completed).toBe(true);
+    expect(seen[0].rowsAtEmit.map((row) => [row.operationId, row.state])).toEqual([["ep-1", "completed"]]);
+  });
+
+  it("running: entry, then latch, then the start signal", () => {
+    const { seen, stop } = watchSignals();
+    try {
+      recordCompactionEdge({
+        writer: { transcriptPath, sessionKey: SESSION_KEY },
+        sessionKey: SESSION_KEY,
+        runId: "run-1",
+        signalRunId: "run-1",
+        operationId: "ep-1",
+        state: "running",
+      });
+    } finally {
+      stop();
+    }
+    expect(seen).toEqual([expect.objectContaining({ phase: "start", latchedAtEmit: true })]);
+    expect(seen[0].rowsAtEmit.map((row) => row.state)).toEqual(["running"]);
+    expect(isSessionCompacting(SESSION_KEY)).toBe(true);
+  });
+
+  it("every terminal edge clears the latch and ends the signal; only completed says so", () => {
+    for (const state of ["cancelled", "failed", "skipped"] as const) {
+      resetCompactingSessionsForTest();
+      recordCompactionEdge({ sessionKey: SESSION_KEY, operationId: `ep-${state}`, state: "running" });
+      const { seen, stop } = watchSignals();
+      try {
+        recordCompactionEdge({
+          writer: { transcriptPath, sessionKey: SESSION_KEY },
+          sessionKey: SESSION_KEY,
+          signalRunId: "run-1",
+          operationId: `ep-${state}`,
+          state,
+        });
+      } finally {
+        stop();
+      }
+      expect(seen).toEqual([expect.objectContaining({ phase: "end", completed: false, latchedAtEmit: false })]);
+      expect(seen[0].rowsAtEmit.at(-1)).toEqual(expect.objectContaining({ operationId: `ep-${state}`, state }));
+    }
+  });
+
+  it("a request is never announced, and an edge with no signal run stays silent", () => {
+    const { seen, stop } = watchSignals();
+    try {
+      recordCompactionEdge({
+        writer: { transcriptPath, sessionKey: SESSION_KEY },
+        signalRunId: "run-1",
+        operationId: "ep-1",
+        state: "requested",
+        request: { requestSource: "user", requestedAt: new Date().toISOString() },
+      });
+      // The executor's engine path: the direct path underneath it signals, so
+      // this edge must not, or one compaction announces itself twice.
+      recordCompactionEdge({
+        writer: { transcriptPath, sessionKey: SESSION_KEY },
+        runId: "run-1",
+        operationId: "ep-1",
+        state: "running",
+      });
+    } finally {
+      stop();
+    }
+    expect(seen).toEqual([]);
+    expect(readStatusRows(transcriptPath).map((row) => row.state)).toEqual(["requested", "running"]);
+  });
+
+  it("with no writer, nothing is written and the latch and the signal still fire", () => {
+    // The in-run seams under a legacy engine: the direct path owns the record.
+    const { seen, stop } = watchSignals();
+    try {
+      recordCompactionEdge({ sessionKey: SESSION_KEY, signalRunId: "run-1", operationId: "ep-1", state: "running" });
+    } finally {
+      stop();
+    }
+    expect(readStatusRows(transcriptPath)).toEqual([]);
+    expect(seen).toEqual([expect.objectContaining({ phase: "start", latchedAtEmit: true })]);
+    // Control: the same fixture takes a write, so the empty read above is the
+    // service declining, not the transcript being unwritable.
+    recordCompactionEdge({ writer: { transcriptPath }, operationId: "control", state: "running" });
+    expect(readStatusRows(transcriptPath)).toHaveLength(1);
+  });
+
+  it("the live-session writer lands the entry in the file before the signal too", () => {
+    const sessionManager = SessionManager.open(transcriptPath);
+    const { seen, stop } = watchSignals();
+    try {
+      recordCompactionEdge({
+        writer: { sessionManager },
+        sessionKey: SESSION_KEY,
+        runId: "run-1",
+        signalRunId: "run-1",
+        operationId: "ep-1",
+        state: "completed",
+      });
+    } finally {
+      stop();
+    }
+    expect(seen[0].rowsAtEmit.map((row) => row.state)).toEqual(["completed"]);
+    expect(sessionManager.getEntries().some((entry) => entry.type === "message")).toBe(true);
+  });
 });
 
 describe("the request decision", () => {
