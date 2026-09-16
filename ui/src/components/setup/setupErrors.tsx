@@ -7,10 +7,16 @@ export interface ErrorInfo {
   description: string;
 }
 
+/**
+ * The instance cannot be reached. Nearly always an update installing or a
+ * restart, so the copy says that first and keeps "unavailable" and "contact
+ * support" out of the opening line (operator, 2026-09-16: softer). The
+ * ten-minute cue stays so people know when waiting stops being the answer.
+ */
 export const INSTANCE_UNAVAILABLE: ErrorInfo = {
-  title: "Your installation is temporarily unavailable",
+  title: "Your installation is briefly away",
   description:
-    "It should connect automatically, but this can take up to 10 minutes. Contact support if it doesn't resolve itself.",
+    "This usually means an update is installing. We'll reconnect you automatically; if you're still waiting after ten minutes, let us know.",
 };
 
 /**
