@@ -591,11 +591,14 @@ export async function loadCompactHooksHarness(): Promise<{
     // The durable writers stay stubbed, but the LIVE activity signal goes
     // through the real agent-event bus so tests can assert the manual path
     // actually tells attached clients a compaction started and ended.
+    // Everything else (the state vocabulary the compaction service reads, the
+    // entry builder) is the real module, so a partial double cannot fail a
+    // test for the wrong reason when the service grows an import.
     const actual = await vi.importActual<typeof import("../compaction-status.js")>("../compaction-status.js");
     return {
+      ...actual,
       appendCompactionStatusToLiveSession: vi.fn(() => ({ ok: true })),
       appendCompactionStatusToTranscript: vi.fn(() => ({ ok: true })),
-      emitCompactionActivity: actual.emitCompactionActivity,
     };
   });
 

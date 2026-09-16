@@ -66,7 +66,7 @@ import {
   getContinueListeningPostSendAction,
   getContinueListeningReplyAction,
 } from "@/lib/continue-listening-lifecycle";
-import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useChatComposer, useChatIsCompacting, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useSingleModelLookup, splitModelRef } from "@/monitors/hooks";
 import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
@@ -275,6 +275,82 @@ const ComposerAttachmentItem = () => {
   );
 };
 
+/**
+ * The stop control's state, decided from runtime state only.
+ *
+ * While the session is compacting the control is disabled and sends no
+ * `chat.abort`: a compaction is not a run, `chat.abort` would not reach it, and
+ * the operator ruled (2026-09-16) that stop does not cancel a compaction. The
+ * button says so instead of pretending. Audio processing is the other special
+ * case; compacting wins when both hold, because the compaction is what the
+ * person is waiting on.
+ */
+export function resolveStopControl(params: { isCompacting: boolean; isProcessingAudio: boolean }): {
+  disabled: boolean;
+  title: string;
+  description: string;
+} {
+  if (params.isCompacting) {
+    return {
+      disabled: true,
+      title: "Compacting",
+      description: "The conversation is being compacted. It cannot be stopped and finishes on its own.",
+    };
+  }
+  if (params.isProcessingAudio) {
+    return { disabled: false, title: "Cancel audio processing", description: "Stop processing the uploaded audio." };
+  }
+  return { disabled: false, title: "Stop reply", description: "Stop the agent's current reply." };
+}
+
+const STOP_BUTTON_CLASS =
+  "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors md:h-8 md:w-8";
+
+/**
+ * The stop button. While compacting it is a plain disabled button rather than
+ * the cancel primitive, so nothing can reach `chat.abort` through it: the
+ * primitive's disabled state is the library's to decide, a disabled element of
+ * our own is not.
+ */
+export function StopReplyButton({ isCompacting, isProcessingAudio }: { isCompacting: boolean; isProcessingAudio: boolean }) {
+  const stop = resolveStopControl({ isCompacting, isProcessingAudio });
+  const spin = isProcessingAudio && !stop.disabled;
+  const glyph = (
+    <span className={cn(spin && "animate-spin motion-reduce:animate-none [animation-duration:1.6s]")}>
+      <Square className="h-[18px] w-[18px] fill-current md:h-3.5 md:w-3.5" />
+    </span>
+  );
+  return (
+    <ComposerActionTooltip
+      icon={
+        <span className={cn(spin && "animate-spin motion-reduce:animate-none [animation-duration:1.6s]")}>
+          <Square className="h-3.5 w-3.5 fill-current" />
+        </span>
+      }
+      title={stop.title}
+      description={stop.description}
+    >
+      {stop.disabled ? (
+        <button
+          type="button"
+          disabled
+          aria-disabled="true"
+          aria-label={stop.title}
+          title={stop.title}
+          data-stop-disabled="compacting"
+          className={cn(STOP_BUTTON_CLASS, "cursor-not-allowed opacity-50")}
+        >
+          {glyph}
+        </button>
+      ) : (
+        <ComposerPrimitive.Cancel className={cn(STOP_BUTTON_CLASS, "hover:bg-accent")} aria-label={stop.title}>
+          {glyph}
+        </ComposerPrimitive.Cancel>
+      )}
+    </ComposerActionTooltip>
+  );
+}
+
 const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
   // thread.isRunning is the assistant-ui auto-status signal driven by
@@ -330,6 +406,7 @@ const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
   const isRunning = threadIsRunning || inflightAssistantReply;
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
   const { isQueuePaused, queuedMessages } = useChatComposer();
+  const isCompacting = useChatIsCompacting();
   const isProcessingAudio = queuedMessages.some(
     (queued) =>
       queued.kind === "message" &&
@@ -338,43 +415,10 @@ const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
   );
   const queueMode = isRunning || isQueuePaused;
   const showQueueButton = !composerIsEmpty;
-  const stopTitle = isProcessingAudio ? "Cancel audio processing" : "Stop reply";
-  const stopDescription = isProcessingAudio
-    ? "Stop processing the uploaded audio."
-    : "Stop the agent's current reply.";
 
   return (
     <div className="flex items-center gap-1.5">
-      {isRunning && (
-        <ComposerActionTooltip
-          icon={
-            <span
-              className={cn(
-                isProcessingAudio &&
-                  "animate-spin motion-reduce:animate-none [animation-duration:1.6s]",
-              )}
-            >
-              <Square className="h-3.5 w-3.5 fill-current" />
-            </span>
-          }
-          title={stopTitle}
-          description={stopDescription}
-        >
-          <ComposerPrimitive.Cancel
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors hover:bg-accent md:h-8 md:w-8"
-            aria-label={stopTitle}
-          >
-            <span
-              className={cn(
-                isProcessingAudio &&
-                  "animate-spin motion-reduce:animate-none [animation-duration:1.6s]",
-              )}
-            >
-              <Square className="h-[18px] w-[18px] fill-current md:h-3.5 md:w-3.5" />
-            </span>
-          </ComposerPrimitive.Cancel>
-        </ComposerActionTooltip>
-      )}
+      {isRunning && <StopReplyButton isCompacting={isCompacting} isProcessingAudio={isProcessingAudio} />}
       {showQueueButton && (
         <div className={cn(queueMode && "search-border-glow rounded-full")}>
           <ComposerActionTooltip

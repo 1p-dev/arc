@@ -214,6 +214,12 @@ type CompactionStatusParams = {
   report?: CompactionStatusCompletedDiagnostics;
   /** Only meaningful on `requested`; ignored on every other edge. */
   request?: CompactionRequestFacts;
+  /**
+   * Only meaningful on `completed`: the names of the tools still loaded in the
+   * session, so the model knows what it need not load again. Names only, never
+   * schemas.
+   */
+  loadedTools?: readonly string[];
 };
 
 function skippedCompactionStatusText(reason?: string): string {
@@ -236,19 +242,39 @@ function skippedCompactionStatusText(reason?: string): string {
   }
 }
 
+/**
+ * The completed entry is the one the model resumes from: it follows the
+ * checkpoint in the model's context (the lifecycle is model-visible, ruling
+ * D-C), so it carries the instruction to continue, and the names of the tools
+ * that are still loaded so the model does not reload them. It is a fact the
+ * runtime knows, stated once here for every source of compaction; the model
+ * says whatever it says in the conversation's language. The person no longer
+ * sees a "Compacted (a -> b)" notice in the thread: the episode badge is the
+ * visible outcome (operator ruling 2026-09-16).
+ */
+function completedCompactionStatusText(loadedTools?: readonly string[]): string {
+  const names = (loadedTools ?? []).map((name) => name.trim()).filter(Boolean);
+  const continuation = "The conversation was compacted; continue where you left off.";
+  if (names.length === 0) {
+    return continuation;
+  }
+  return `${continuation} These tools are still loaded in this session and need not be loaded again: ${names.join(", ")}.`;
+}
+
 /** Copy surfaces are user-facing contracts; exposed so tests can fence them. */
 export const __testing = {
   skippedCompactionStatusText,
+  completedCompactionStatusText,
 };
 
-function compactionStatusText(state: CompactionStatusState, reason?: string): string {
+function compactionStatusText(state: CompactionStatusState, reason?: string, loadedTools?: readonly string[]): string {
   switch (state) {
     case "requested":
       return "Conversation compaction was requested.";
     case "running":
       return "Conversation compaction is in progress.";
     case "completed":
-      return "Conversation compaction completed.";
+      return completedCompactionStatusText(loadedTools);
     case "cancelled":
       return "Conversation compaction was cancelled.";
     case "failed":
@@ -261,7 +287,7 @@ function compactionStatusText(state: CompactionStatusState, reason?: string): st
 function buildCompactionStatusEntry(params: CompactionStatusParams) {
   return {
     type: "compaction" as const,
-    text: compactionStatusText(params.state, params.reason),
+    text: compactionStatusText(params.state, params.reason, params.loadedTools),
     severity:
       params.state === "failed" || (params.state === "skipped" && params.reason)
         ? ("warn" as const)

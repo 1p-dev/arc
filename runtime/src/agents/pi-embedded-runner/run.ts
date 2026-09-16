@@ -48,7 +48,7 @@ import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfi
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "../compaction-policy.js";
 import { createEasyCompactionContinuationGate } from "../compaction-scheduler.js";
-import { appendCompactionStatusToTranscript, emitCompactionActivity } from "../compaction-status.js";
+import { recordCompactionEdge } from "../compaction-service.js";
 import { describeUnknownOverflowShape, detectContextOverflow } from "../context-overflow-detection.js";
 import {
   CONTEXT_WINDOW_HARD_MIN_TOKENS,
@@ -1809,30 +1809,37 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     // Named on the live push, so the listeners do not walk the
                     // session index to find the session from the file path.
                     const overflowBroadcastSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey);
+                    const overflowWriter = {
+                      transcriptPath: params.sessionFile,
+                      ...(overflowBroadcastSessionKey ? { sessionKey: overflowBroadcastSessionKey } : {}),
+                    };
+                    // One edge through the service: the durable entry (only when the
+                    // engine owns the compaction; otherwise the direct path underneath
+                    // writes it), then the live signal attached clients need, since
+                    // the entry reaches them in a snapshot that generally arrives
+                    // after the run has finished.
                     const writeDurableOverflowCompactionStatus = (
                       state: "running" | "completed" | "cancelled" | "failed" | "skipped",
                     ) => {
-                      const statusResult = appendCompactionStatusToTranscript({
-                        transcriptPath: params.sessionFile,
+                      const durable =
+                        overflowEngineOwnsCompaction && (state === "running" || durableOverflowCompactionStarted);
+                      const statusResult = recordCompactionEdge({
+                        ...(durable ? { writer: overflowWriter } : {}),
+                        sessionKey: params.sessionKey,
+                        runId: params.runId,
+                        signalRunId: params.runId,
                         operationId: overflowCompactionOperationId,
                         state,
-                        runId: params.runId,
                         trigger: "overflow",
-                        ...(overflowBroadcastSessionKey ? { sessionKey: overflowBroadcastSessionKey } : {}),
                       });
                       if (!statusResult.ok) {
                         log.warn(
                           `overflow compaction status entry not written: ${statusResult.error ?? "unknown error"}`,
                         );
                       }
-                      return statusResult.ok;
+                      return durable && statusResult.ok;
                     };
-                    if (overflowEngineOwnsCompaction) {
-                      durableOverflowCompactionStarted = writeDurableOverflowCompactionStatus("running");
-                    }
-                    // See the local_easy path: attached clients need a live signal,
-                    // not only the durable entry they may not read until afterwards.
-                    emitCompactionActivity({ runId: params.runId, phase: "start" });
+                    durableOverflowCompactionStarted = writeDurableOverflowCompactionStatus("running");
                     if (overflowHookRunner?.hasHooks("before_compaction")) {
                       try {
                         await overflowHookRunner.runBeforeCompaction(
@@ -1902,22 +1909,15 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       );
                       compactResult = { ok: false, compacted: false, reason: String(compactErr) };
                     }
-                    emitCompactionActivity({
-                      runId: params.runId,
-                      phase: "end",
-                      completed: compactResult.ok && compactResult.compacted,
-                    });
-                    if (durableOverflowCompactionStarted) {
-                      writeDurableOverflowCompactionStatus(
-                        params.abortSignal?.aborted
-                          ? "cancelled"
-                          : compactResult.ok && compactResult.compacted
-                            ? "completed"
-                            : compactResult.ok
-                              ? "skipped"
-                              : "failed",
-                      );
-                    }
+                    writeDurableOverflowCompactionStatus(
+                      params.abortSignal?.aborted
+                        ? "cancelled"
+                        : compactResult.ok && compactResult.compacted
+                          ? "completed"
+                          : compactResult.ok
+                            ? "skipped"
+                            : "failed",
+                    );
                     if (
                       compactResult.ok &&
                       compactResult.compacted &&
@@ -2425,37 +2425,42 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   // Named on the live push, so the listeners do not walk the
                   // session index to find the session from the file path.
                   const localBroadcastSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey);
+                  const localWriter = {
+                    transcriptPath: params.sessionFile,
+                    ...(localBroadcastSessionKey ? { sessionKey: localBroadcastSessionKey } : {}),
+                  };
+                  // One edge through the service: the durable entry (only when the
+                  // engine owns the compaction; otherwise the direct path underneath
+                  // writes it), then the live "we are compacting" signal.
+                  //
+                  // The signal is emitted for EVERY local compaction, not only when the
+                  // engine owns it: the durable status entry reaches a browser in a
+                  // transcript snapshot, which during a run generally arrives after
+                  // the run has finished, so a compaction lasting minutes showed the
+                  // operator a chat that simply sat there. Only the pi auto-compaction
+                  // subscriber emitted this stream before, which is why the Easy path
+                  // -- the one that actually runs here -- was invisible.
                   const writeDurableLocalCompactionStatus = (
                     state: "running" | "completed" | "cancelled" | "failed" | "skipped",
                   ) => {
-                    const statusResult = appendCompactionStatusToTranscript({
-                      transcriptPath: params.sessionFile,
+                    const durable = localEngineOwnsCompaction && (state === "running" || durableLocalCompactionStarted);
+                    const statusResult = recordCompactionEdge({
+                      ...(durable ? { writer: localWriter } : {}),
+                      sessionKey: params.sessionKey,
+                      runId: params.runId,
+                      signalRunId: params.runId,
                       operationId: localCompactionOperationId,
                       state,
-                      runId: params.runId,
                       trigger: "local_easy",
-                      ...(localBroadcastSessionKey ? { sessionKey: localBroadcastSessionKey } : {}),
                     });
                     if (!statusResult.ok) {
                       log.warn(
                         `local Easy compaction status entry not written: ${statusResult.error ?? "unknown error"}`,
                       );
                     }
-                    return statusResult.ok;
+                    return durable && statusResult.ok;
                   };
-                  if (localEngineOwnsCompaction) {
-                    durableLocalCompactionStarted = writeDurableLocalCompactionStatus("running");
-                  }
-                  // Live "we are compacting" signal for attached clients.
-                  //
-                  // Emitted for EVERY local compaction, not only when the engine owns
-                  // it: the durable status entry above reaches a browser in a
-                  // transcript snapshot, which during a run generally arrives after
-                  // the run has finished, so a compaction lasting minutes showed the
-                  // operator a chat that simply sat there. Only the pi auto-compaction
-                  // subscriber emitted this stream before, which is why the Easy path
-                  // -- the one that actually runs here -- was invisible.
-                  emitCompactionActivity({ runId: params.runId, phase: "start" });
+                  durableLocalCompactionStarted = writeDurableLocalCompactionStatus("running");
                   if (localEngineOwnsCompaction && hookRunner?.hasHooks("before_compaction")) {
                     try {
                       await hookRunner.runBeforeCompaction(
@@ -2499,22 +2504,15 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     compactResult = { ok: false, compacted: false, reason: String(error) };
                     log.warn(`[compaction] mechanism=local_easy outcome=failed error=${describeUnknownError(error)}`);
                   }
-                  emitCompactionActivity({
-                    runId: params.runId,
-                    phase: "end",
-                    completed: compactResult.ok && compactResult.compacted,
-                  });
-                  if (durableLocalCompactionStarted) {
-                    writeDurableLocalCompactionStatus(
-                      params.abortSignal?.aborted
-                        ? "cancelled"
-                        : compactResult.ok && compactResult.compacted
-                          ? "completed"
-                          : compactResult.ok
-                            ? "skipped"
-                            : "failed",
-                    );
-                  }
+                  writeDurableLocalCompactionStatus(
+                    params.abortSignal?.aborted
+                      ? "cancelled"
+                      : compactResult.ok && compactResult.compacted
+                        ? "completed"
+                        : compactResult.ok
+                          ? "skipped"
+                          : "failed",
+                  );
                   if (
                     localEngineOwnsCompaction &&
                     compactResult.ok &&
