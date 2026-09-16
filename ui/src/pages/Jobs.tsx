@@ -10,6 +10,7 @@ import { useJobActivities, useJobDetail, useJobsApi, type RichChatMessage, type 
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { readJobsTab, writeJobsTab } from "@/lib/jobs-tab-storage";
 import JobTaskBoard from "@/components/JobTaskBoard";
 import JobDotsMenu from "@/components/JobDotsMenu";
 import JobWorkspacePanel from "@/components/JobWorkspacePanel";
@@ -298,10 +299,11 @@ export default function Jobs() {
   }, [tabParam, routeJobId, navigate, setSearchParams]);
 
   // Persist the user's last tab choice so a bare `/jobs/<id>` landing
-  // restores it via the effect below.
+  // restores it via the effect below. Team is where the page opens anyway, so
+  // it is forgotten rather than written (jobs-tab-storage).
   useEffect(() => {
     if (!routeJobId) return;
-    localStorage.setItem(`oc:jobs:tab:${routeJobId}`, pathTab);
+    writeJobsTab(routeJobId, pathTab);
   }, [routeJobId, pathTab]);
 
   // Restore the last-visited tab on a bare `/jobs/<id>` landing. Skipped
@@ -310,11 +312,10 @@ export default function Jobs() {
   useEffect(() => {
     if (!routeJobId) return;
     if (pathSegments.length > 0 || tabParam) return;
-    const stored = localStorage.getItem(`oc:jobs:tab:${routeJobId}`);
+    const stored = readJobsTab(routeJobId);
     if (!stored) return;
-    const normalized = stored === "Coordinator" ? "Team" : stored;
-    const match = tabs.find((tab) => tab === normalized);
-    if (match && match !== "Team") {
+    const match = tabs.find((tab) => tab === stored);
+    if (match) {
       navigate(`/jobs/${routeJobId}/${TAB_SLUG[match]}`, { replace: true });
     }
   }, [routeJobId, pathSegments.length, tabParam, navigate]);
