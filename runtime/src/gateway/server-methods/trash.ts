@@ -98,6 +98,15 @@ function rootTrashSeed(params: unknown, rootKey: string): TrashChatTreeItem[] {
   ];
 }
 
+/**
+ * The chats named in `items[]`, each by `key` -- or by `sessionKey`, the alias
+ * the root takes through the same `readSessionKeyParam` (session-key-param.ts).
+ * An item under the other spelling used to be dropped here without a word, and
+ * the tree check then reported as missing the very children the caller had
+ * listed: two shakedowns named the children the way they had named the root
+ * and could not trash four chat trees between them (0.3.239 abnormality 1,
+ * 0.3.244 abnormality 9).
+ */
 function readTrashChatTreeItems(params: unknown): TrashChatTreeItem[] {
   const value = params && typeof params === "object" ? (params as Record<string, unknown>).items : undefined;
   if (!Array.isArray(value)) {
@@ -108,7 +117,8 @@ function readTrashChatTreeItems(params: unknown): TrashChatTreeItem[] {
       return [];
     }
     const row = item as Record<string, unknown>;
-    const key = typeof row.key === "string" ? row.key.trim() : "";
+    const rawKey = readSessionKeyParam(row, "key");
+    const key = typeof rawKey === "string" ? rawKey.trim() : "";
     if (!key) {
       return [];
     }
@@ -138,8 +148,8 @@ function trashFailure(error: unknown, fallback: string): { error: string; messag
     trash_chat_tree_partially_missing:
       "Part of the linked chat tree is already missing while other transcripts remain. Nothing was changed; run chat recovery before retrying.",
     trash_chat_tree_incomplete:
-      "The linked chat tree changed or a child chat was omitted. Nothing was moved. " +
-      "Name every chat in the tree in items[] ({key, sessionId} each; parentKey and parentRelation are optional) and try again.",
+      "Nothing was moved: items[] must name every chat in the linked tree and nothing else, " +
+      "{key, sessionId} each (parentKey and parentRelation are optional).",
     trash_chat_tree_parent_conflict:
       "A chat in items[] asserts a parent that is not the one the linked tree holds. Nothing was moved. " +
       "Omit parentKey and parentRelation on that item, or pass the parent the tree holds.",
@@ -178,13 +188,41 @@ function trashFailure(error: unknown, fallback: string): { error: string; messag
   };
   const message = messages[code] ?? (raw || fallback);
   // The tree codes carry the keys that settle the retry (missing=, extra=,
-  // expected=); a caller that only sees the prose has to guess them.
+  // expected=); a caller that only sees the prose has to guess them. For an
+  // incomplete tree they are also spelt out as the two edits that satisfy it,
+  // and the raw detail stays for the callers that already parse it.
   const detail = raw.startsWith(`${code}:`) ? raw.slice(code.length + 1) : "";
+  const edits = code === "trash_chat_tree_incomplete" ? describeTreeEdits(detail) : "";
   const withDetail =
     messages[code] && detail && (code === "trash_chat_tree_incomplete" || code === "trash_chat_tree_parent_conflict")
-      ? `${message} (${detail})`
+      ? `${message}${edits ? ` ${edits}` : ""} (${detail})`
       : message;
   return { error: code, message: withDetail };
+}
+
+/**
+ * The edits that turn an incomplete `items[]` into the linked tree, from the
+ * `missing=` and `extra=` lists the store puts on the code. Empty when the
+ * detail carries neither list.
+ */
+function describeTreeEdits(detail: string): string {
+  const match = /^(?:before_prepare|before_commit):missing=(.*):extra=(.*)$/s.exec(detail);
+  if (!match) {
+    return "";
+  }
+  const keys = (list: string): string[] =>
+    list === "none"
+      ? []
+      : list
+          .split(",")
+          .map((key) => key.trim())
+          .filter(Boolean);
+  const missing = keys(match[1] ?? "");
+  const extra = keys(match[2] ?? "");
+  return [
+    ...(missing.length > 0 ? [`Add to items[]: ${missing.join(", ")}.`] : []),
+    ...(extra.length > 0 ? [`Remove from items[] (not in this tree): ${extra.join(", ")}.`] : []),
+  ].join(" ");
 }
 
 export const trashHandlers: GatewayRequestHandlers = {
