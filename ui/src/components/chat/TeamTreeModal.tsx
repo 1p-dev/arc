@@ -503,7 +503,9 @@ export function TeamTreeModal({
             backgroundSize: `${BOARD_CELL_PX}px ${BOARD_CELL_PX}px`,
           }}
         >
-          <div className="relative" style={{ width: layout.width, height: layout.height }}>
+          {/* Centred when the map is wider than the tree (the dialog has a
+              floor of 32 rem); a wider tree scrolls from its left edge. */}
+          <div className="relative mx-auto" style={{ width: layout.width, height: layout.height }}>
             <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
               {layout.nodes.map((node) => {
                 const lead = layout.nodes.find((candidate) => candidate.key === node.parentKey);
@@ -532,8 +534,11 @@ export function TeamTreeModal({
                 className="pointer-events-none absolute z-10 flex -translate-x-1/2 -translate-y-full flex-col items-center"
                 style={{ left: currentNode.x, top: currentNode.y - AVATAR_PX / 2 - 4 }}
               >
-                <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-primary-foreground shadow">
-                  You are here
+                <span className="whitespace-nowrap rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-primary-foreground shadow">
+                  {/* Non-breaking spaces: the pill is absolutely placed with no
+                      width of its own, so plain spaces let it wrap into three
+                      words stacked (operator, 2026-09-16). */}
+                  {"You\u00a0are\u00a0here"}
                 </span>
                 <ArrowDown className="-mt-0.5 h-3.5 w-3.5 text-primary" strokeWidth={3} />
               </div>

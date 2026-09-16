@@ -162,11 +162,12 @@ describe("landing skeleton hands the hero over without a jump", () => {
   const threadSource = readSource("../components/assistant-ui/thread/Thread.tsx");
   const indexSource = readSource("../pages/Index.tsx");
 
-  // Phone: the chat sits in a bordered card and the viewport pads itself.
+  // Phone: a plain chat has no card (the card and its border come only with
+  // the tabbed Chat/Preview pane, 2026-09-16); the viewport pads itself.
   const phoneCard = classesFrom(
     workspaceSource,
-    /"(flex h-full min-h-0 flex-col overflow-hidden bg-card border)"/,
-    "phone chat card",
+    /"(flex h-full min-h-0 flex-col overflow-hidden)",/,
+    "phone chat pane",
   );
   const phoneViewport = classesFrom(threadSource, /"(px-\[10px\] py-4)"/, "phone thread viewport");
   // Desktop: no card border, and the centred viewport has no padding at all.
@@ -216,14 +217,14 @@ describe("landing skeleton hands the hero over without a jump", () => {
     };
   }
 
-  it("reserves the phone's card border and viewport padding above the greeting", () => {
+  it("reserves the phone's viewport padding above the greeting", () => {
     const settled = renderSettledHero(phoneCard, phoneViewport);
     const skeleton = renderSkeletonHero();
 
-    // 1px card edge + 16px viewport padding + 15vh of 932. The reading on mai
-    // measured the settled h1 17.0px below the reservation; this is that 17.
+    // 16px viewport padding + 15vh of 932. The card's 1px top edge went with
+    // the card (a plain chat on a phone has none since 2026-09-16).
     expect(topSpaceAbove(settled.hero, settled.root, MOBILE.width)).toBeCloseTo(
-      1 + 16 + MOBILE.height * 0.15,
+      16 + MOBILE.height * 0.15,
       6,
     );
     expect(topSpaceAbove(skeleton.hero, skeleton.root, MOBILE.width)).toBeCloseTo(

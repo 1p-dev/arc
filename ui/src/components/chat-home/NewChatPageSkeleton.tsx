@@ -56,14 +56,16 @@ export function NewChatPageSkeleton() {
       <span className="sr-only">Loading new chat</span>
       {/* Index renders this skeleton INSTEAD of ChatArtifactWorkspace, so every
           bit of vertical chrome the settled tree puts above the greeting is
-          chrome this has to reserve. On a phone that is two things and nothing
-          else in the chain: the 1px top edge of the chat card
-          (ChatArtifactWorkspace's `bg-card border`) and the 16px the thread
-          viewport pads itself with (`px-[10px] py-4` in Thread). Without them
-          the whole block hands off 17px high and drops on settle. Desktop has
-          neither -- the wide pane carries no border and the centred viewport is
-          `p-0` -- so both are dropped at md. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-transparent pt-4 md:flex-none md:overflow-visible md:border-t-0 md:pt-0">
+          chrome this has to reserve. On a phone that is one thing and nothing
+          else in the chain: the 16px the thread viewport pads itself with
+          (`px-[10px] py-4` in Thread). The chat card's 1px top edge went with
+          the card itself: a plain chat on a phone sits on the page backdrop
+          since 2026-09-16 (ChatArtifactWorkspace draws `bg-card border` only
+          around the tabbed Chat/Preview pane). Without the padding the block
+          hands off 16px high and drops on settle. Desktop has none -- the wide
+          pane carries no border and the centred viewport is `p-0` -- so it is
+          dropped at md. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden pt-4 md:flex-none md:overflow-visible md:pt-0">
         <div className="w-full space-y-10 pb-10 pt-[15vh] md:pt-0">
           {/* The hero h1 alone, reserved in the heading's own units rather than
               rounded to whole pixels: 1.85rem x 1.06 and 2.55rem x 1.02, which
