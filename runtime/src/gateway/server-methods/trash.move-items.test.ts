@@ -189,6 +189,32 @@ describe("trash.move items[] named the way the root is named", () => {
     );
   });
 
+  it("takes the items-only form the refusal text offers, type on the items and no top-level key", async () => {
+    // [0.3.245 shakedown, abnormality 3] `items:[{type:"chat", key, sessionId}]`
+    // came back `unsupported_trash_type: Pass type:"chat"` with the type right
+    // there, and with `sessionKey` in the items, `missing key`.
+    const response = await move({
+      items: [
+        { type: "chat", sessionKey: ROOT_KEY, sessionId: "sid-root" },
+        { type: "chat", sessionKey: CHILD_KEY, sessionId: "sid-child" },
+      ],
+    });
+    expect(response.ok).toBe(true);
+    expect(response.payload.moved).toBe(true);
+    expect((response.payload.sessionKeys as string[]).toSorted()).toEqual([CHILD_KEY, ROOT_KEY].toSorted());
+    expect(trashChatCount()).toBe(2);
+  });
+
+  it("refuses the items-only form by name when the items do not cover the root", async () => {
+    const response = await move({
+      items: [{ type: "chat", key: CHILD_KEY, sessionId: "sid-child" }],
+    });
+    expect(response.ok).toBe(false);
+    expect(response.payload.error).toBe("trash_chat_tree_incomplete");
+    expect(String(response.payload.message)).toContain(`Add to items[]: ${ROOT_KEY}.`);
+    expect(trashChatCount()).toBe(0);
+  });
+
   it("still takes the documented key spelling", async () => {
     const response = await move({
       type: "chat",

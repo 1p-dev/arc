@@ -56,6 +56,32 @@ function requireSupportedTrashType(params: unknown): typeof CHAT_TRASH_TYPE {
 }
 
 /**
+ * The items-only form: `trash.move {items:[{type:"chat", key, sessionId}, ...]}`
+ * with no top-level `type` or `key`. The refusal text itself offers it ("or
+ * name the chat in items[] with its sessionId") and the 0.3.245 shakedown
+ * used it, and it came back `unsupported_trash_type: Pass type:"chat"` while
+ * every item carried exactly that, then `missing key` (abnormality 3). The
+ * type is the items' own when they agree on one; the root is resolved by the
+ * caller from the tree the items name.
+ */
+function liftTrashTypeFromItems(params: unknown): unknown {
+  if (!params || typeof params !== "object") {
+    return params;
+  }
+  const row = params as Record<string, unknown>;
+  if (row.type !== undefined || !Array.isArray(row.items)) {
+    return params;
+  }
+  const types = new Set(
+    row.items
+      .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
+      .map((item) => item.type)
+      .filter((type) => type !== undefined),
+  );
+  return types.size === 1 ? { ...row, type: [...types][0] } : params;
+}
+
+/**
  * The chat this Trash call addresses. `key` is Trash's primary name -- Trash is
  * entity-type-agnostic and `{type, key}` addresses a row of any type -- and
  * `sessionKey` is accepted as the alias, because `session_index.delete`'s own
@@ -230,14 +256,38 @@ export const trashHandlers: GatewayRequestHandlers = {
 
   "trash.move": async ({ params, respond }: any) => {
     try {
-      requireSupportedTrashType(params);
-      const sessionKey = readTrashKey(params);
+      const lifted = liftTrashTypeFromItems(params);
+      requireSupportedTrashType(lifted);
+      const loadGroup = loadAuthoritativeSessionGroup;
+      const listedItems = readTrashChatTreeItems(lifted);
+      let sessionKey = readTrashKey(lifted);
+      if (!sessionKey && listedItems.length > 0 && typeof loadGroup === "function") {
+        // Items-only: the root is the tree's own root, which the authoritative
+        // group names for any member. It has to be LISTED, not inferred: a
+        // caller who named only a child must not find the root gone as well.
+        const rootKey = loadGroup({ sessionKey: listedItems[0]!.key })?.rootKey ?? listedItems[0]!.key;
+        const rootListed = listedItems.some((item) => item.key.toLowerCase() === rootKey.toLowerCase());
+        if (!rootListed) {
+          respond(false, {
+            error: "trash_chat_tree_incomplete",
+            message:
+              `Nothing was moved: items[] must name every chat in the linked tree, its root included. ` +
+              `Add to items[]: ${rootKey}.`,
+          });
+          return;
+        }
+        sessionKey = rootKey;
+      }
       if (!sessionKey) {
-        respond(false, { error: "missing key", message: "key is required." });
+        respond(false, {
+          error: "missing key",
+          message:
+            `key is required: call trash.move with {type:"${CHAT_TRASH_TYPE}", key, sessionId}, ` +
+            `or list the whole tree in items[] (each {type:"${CHAT_TRASH_TYPE}", key, sessionId}).`,
+        });
         return;
       }
-      const loadGroup = loadAuthoritativeSessionGroup;
-      const treeItems = [...rootTrashSeed(params, sessionKey), ...readTrashChatTreeItems(params)];
+      const treeItems = [...rootTrashSeed(lifted, sessionKey), ...listedItems];
       const move = trashChatMoveTreeResult(sessionKey, treeItems, (key) => {
         if (typeof loadGroup !== "function") {
           throw new Error("authoritative_session_group_unavailable");
