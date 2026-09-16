@@ -4,11 +4,13 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import {
   resolveTurnAllowList,
+  resolveTurnToolDispatch,
   resolveTurnToolPlan,
   type ToolVisibilityTurnInputs,
   type TurnToolUniverseOptions,
 } from "../tools/policy/turn-allow-list.js";
 import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
+import { buildLoadableToolNameSet, rewriteUnloadedToolCallsToToolsLoad } from "./run/attempt.progressive-tools.js";
 
 /**
  * The integration acceptance for the declared deferred tool universe: one turn
@@ -215,5 +217,130 @@ describe("declared deferred universe, one turn walked end to end", () => {
     expect(same.fingerprint).toEqual(base.fingerprint);
     expect(widened.fingerprint).not.toEqual(base.fingerprint);
     expect(widened.deferred).toContain("oc_vault");
+  });
+});
+
+/**
+ * The cross-turn half, which nothing measured until the 0.3.244 shakedown.
+ *
+ * The model the fix lands: the SESSION owns what is loaded, each request
+ * RENDERS that state for the turn's model, and DISPATCH is derived from the
+ * session's state rather than from the rendering. Same-turn loading always
+ * worked, because live attach put the name in the run's dispatch allowlist as
+ * it loaded. The NEXT run rebuilt that allowlist from the rendering, and on a
+ * flagged model the rendering keeps the session's loads in the deferred block
+ * -- so a tool loaded and used in turn 2 was loadable-but-not-allowed in turn
+ * 3, the stream guard rewrote the model's call into `tools_load`, and the load
+ * answered "already loaded" for ever (sd244jobs2: 30 no-ops, zero calls, with
+ * the run's own log line naming `job_list` as the rewritten call).
+ */
+describe("a tool the session loaded on an earlier turn", () => {
+  const LOADED = "oc_resource_status";
+
+  function guardSets(inputs: ToolVisibilityTurnInputs, options: TurnToolUniverseOptions) {
+    const { kernel, dispatchable } = resolveTurnToolDispatch(inputs, options);
+    const allowedToolNames = new Set(dispatchable);
+    const loadableToolNames = buildLoadableToolNameSet({ allToolNames: REGISTRY, allowedToolNames });
+    return { kernel, dispatchable, allowedToolNames, loadableToolNames };
+  }
+
+  function callMessage(name: string) {
+    return { content: [{ type: "toolCall", id: "call-1", name, input: {} }] };
+  }
+
+  it("is dispatchable on the next turn without joining the kernel or the deferred block", () => {
+    const before = resolveTurnToolDispatch(visibilityInputs(), FLAGGED);
+    const plan = resolveTurnToolPlan(visibilityInputs(), FLAGGED);
+    const after = resolveTurnToolDispatch(visibilityInputs({ loadedTools: [LOADED] }), FLAGGED);
+    const afterPlan = resolveTurnToolPlan(visibilityInputs({ loadedTools: [LOADED] }), FLAGGED);
+
+    expect(before.dispatchable).toEqual(before.kernel);
+    expect(after.dispatchable).toEqual([...after.kernel, LOADED]);
+    // The three things a load may not move: the kernel, the deferred block and
+    // the fingerprint. The `tools` array is the same array, so nothing re-caches.
+    expect(after.kernel).toEqual(before.kernel);
+    expect(afterPlan.deferred).toEqual(plan.deferred);
+    expect(afterPlan.fingerprint).toEqual(plan.fingerprint);
+    expect(afterPlan.deferred).toContain(LOADED);
+    expect(
+      JSON.stringify(
+        throughWrapper(piSerialise(attemptToolArray(after.kernel, afterPlan.deferred), [LOADED]), afterPlan),
+      ),
+    ).toEqual(JSON.stringify(throughWrapper(piSerialise(attemptToolArray(before.kernel, plan.deferred), []), plan)));
+  });
+
+  it("gives one dispatch surface for one session state, however the turn is rendered", () => {
+    // The operator's rule: swapping model families may cost cache, it must
+    // never cost progressive disclosure or dispatch. So the same session state
+    // renders differently -- declared stubs on a flagged row, full schemas in
+    // the kernel everywhere else -- and dispatches identically.
+    const inputs = visibilityInputs({ loadedTools: [LOADED] });
+    const unflagged: TurnToolUniverseOptions = { supportsDeferredToolUniverse: false, senderIsOwner: true };
+
+    const flagged = resolveTurnToolDispatch(inputs, FLAGGED);
+    const plain = resolveTurnToolDispatch(inputs, unflagged);
+
+    expect([...flagged.dispatchable].toSorted()).toEqual([...plain.dispatchable].toSorted());
+    // ...and the renderings differ, which is the point of the whole change.
+    expect(flagged.kernel).not.toContain(LOADED);
+    expect(plain.kernel).toContain(LOADED);
+    expect(resolveTurnToolPlan(inputs, FLAGGED).deferred).toContain(LOADED);
+    expect(resolveTurnToolPlan(inputs, unflagged).deferred).toEqual([]);
+    expect(plain.kernel).toEqual(resolveTurnAllowList(inputs, unflagged));
+  });
+
+  it("stops the progressive-disclosure guard rewriting the model's call into tools_load", () => {
+    const { loadableToolNames, allowedToolNames } = guardSets(visibilityInputs({ loadedTools: [LOADED] }), FLAGGED);
+    const message = callMessage(LOADED);
+
+    const rewritten = rewriteUnloadedToolCallsToToolsLoad(message, { allowedToolNames, loadableToolNames });
+
+    expect(rewritten).toBe(false);
+    expect(message.content[0].name).toBe(LOADED);
+  });
+
+  it("still rewrites a deferred tool the session has never loaded (invariant 7)", () => {
+    const { allowedToolNames, loadableToolNames, dispatchable } = guardSets(
+      visibilityInputs({ loadedTools: [LOADED] }),
+      FLAGGED,
+    );
+    const message = callMessage("web_search");
+
+    const rewritten = rewriteUnloadedToolCallsToToolsLoad(message, { allowedToolNames, loadableToolNames });
+
+    expect(rewritten).toBe(true);
+    expect(message.content[0].name).toBe("tools_load");
+    expect(dispatchable).not.toContain("web_search");
+  });
+
+  it("keeps a jailed agent's floor as its surface, with nothing unioned back on", () => {
+    // The jail clamp is final: a persisted load may not re-enter through the
+    // dispatch set, or the floor would not be a floor.
+    const inputs = visibilityInputs({
+      isSandbox: true,
+      loadedTools: ["web_search"],
+      sandboxFloor: { persistedAllow: ["tools_load"], deny: [] },
+    });
+
+    const { kernel, dispatchable } = resolveTurnToolDispatch(inputs, FLAGGED);
+
+    expect(dispatchable).toEqual(kernel);
+    expect(dispatchable).not.toContain("web_search");
+  });
+
+  it("does not make an owner-only name dispatchable in a session that is not the owner's", () => {
+    // The universe withholds owner-only names from a non-owner, so a persisted
+    // load of one cannot smuggle it onto the dispatch surface: it would answer
+    // "not found" at call time, which is the loop the 2026-06-30 fix closed.
+    const registry = [...REGISTRY, "cron"].toSorted();
+    const inputs = visibilityInputs({ allowlist: registry, registryToolNames: registry, loadedTools: ["cron"] });
+    const nonOwner: TurnToolUniverseOptions = { supportsDeferredToolUniverse: true, senderIsOwner: false };
+
+    const { kernel, dispatchable } = resolveTurnToolDispatch(inputs, nonOwner);
+    const owner = resolveTurnToolDispatch(inputs, FLAGGED);
+
+    expect(dispatchable).toEqual(kernel);
+    expect(dispatchable).not.toContain("cron");
+    expect(owner.dispatchable).toContain("cron");
   });
 });
