@@ -1,6 +1,7 @@
 import { Type, type TSchema } from "typebox";
 import { describe, expect, it, vi } from "vitest";
 import { createLiveToolAttach } from "./live-tool-attach.js";
+import { createRunToolPlan, INERT_RUN_TOOL_PLAN } from "./run-tool-plan.js";
 
 type TestTool = {
   name: string;
@@ -343,5 +344,205 @@ describe("transparent autoload", () => {
 
     expect(result.status).toBe("ok");
     expect(result.content).toEqual([{ type: "text", text: "loaded" }]);
+  });
+});
+
+// On a model carrying compat.supportsDeferredToolUniverse the run declared the
+// whole permitted universe in `tools` at the first turn, every non-kernel entry
+// marked defer_loading. A tools_load there must not touch that array: appending
+// mid-session is `tools_changed` to Anthropic and re-caches system and messages
+// behind the tools breakpoint, which is the entire cost this change removes. So
+// an attach reduces to the dispatch allowlist plus the loadable set.
+describe("createLiveToolAttach with an active run tool plan", () => {
+  function setupPlanned(params?: {
+    deferred?: string[];
+    addedToolNames?: string[];
+    liveTools?: string[];
+    autoLoadPending?: Map<string, { name: string; args: unknown }>;
+  }) {
+    const deferred = params?.deferred ?? ["web_search", "oc_browser"];
+    const liveNames = params?.liveTools ?? ["read", "tools_load", ...deferred];
+    const resolveDefs = vi.fn((names: string[]) => names.map((name) => makeTool(name)));
+    const allowedToolNames = new Set(["tools_load", "read"]);
+    const loadableToolNames = new Set(deferred);
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs,
+      allowedToolNames,
+      loadableToolNames,
+      autoLoadPending: params?.autoLoadPending,
+      toolPlan: createRunToolPlan({
+        kernel: ["read", "tools_load"],
+        deferred,
+        enabled: true,
+        fingerprint: "fp-1",
+      }),
+      runId: "run-planned",
+    });
+    const wrapped = attach.wrapTools([
+      makeTool("read"),
+      {
+        name: "tools_load",
+        execute: async () => ({
+          status: "ok",
+          addedToolNames: params?.addedToolNames ?? ["web_search"],
+          content: [{ type: "text", text: "loaded" }],
+        }),
+      },
+    ]);
+    const agent = { state: { tools: liveNames.map((name) => makeTool(name)) } };
+    attach.setAgent(agent);
+    return { attach, wrapped, agent, allowedToolNames, loadableToolNames, resolveDefs };
+  }
+
+  it("updates the guard sets without resolving or appending a declared tool", async () => {
+    const { wrapped, agent, allowedToolNames, loadableToolNames, resolveDefs } = setupPlanned();
+    const before = agent.state.tools;
+    const beforeNames = before.map((tool) => tool.name);
+
+    await runToolsLoad(wrapped);
+
+    expect(allowedToolNames.has("web_search")).toBe(true);
+    expect(loadableToolNames.has("web_search")).toBe(false);
+    // Same array instance, same order: nothing was appended and nothing moved.
+    expect(agent.state.tools).toBe(before);
+    expect(agent.state.tools.map((tool) => tool.name)).toEqual(beforeNames);
+    // No name was ever offered for resolution, so no definition could be
+    // produced to append. The resolver is still called with the empty
+    // remainder, because the unflagged path must stay exactly as it was.
+    for (const call of resolveDefs.mock.calls) {
+      expect(call[0]).toEqual([]);
+    }
+  });
+
+  it("keeps the tools array byte-stable across repeated loads", async () => {
+    const { wrapped, agent } = setupPlanned({ addedToolNames: ["web_search", "oc_browser"] });
+    const beforeNames = agent.state.tools.map((tool) => tool.name);
+
+    await runToolsLoad(wrapped);
+    await runToolsLoad(wrapped);
+
+    expect(agent.state.tools.map((tool) => tool.name)).toEqual(beforeNames);
+  });
+
+  it("still attaches a name the plan never declared, at the cost of one re-cache", async () => {
+    // Dynamic tool authoring can add a name after the universe was derived.
+    // Correctness beats the cache here: the tool has to work this turn.
+    const { wrapped, agent, allowedToolNames, resolveDefs } = setupPlanned({
+      addedToolNames: ["late_authored_tool"],
+    });
+
+    await runToolsLoad(wrapped);
+
+    expect(resolveDefs).toHaveBeenCalledWith(["late_authored_tool"]);
+    expect(agent.state.tools.map((tool) => tool.name)).toContain("late_authored_tool");
+    expect(allowedToolNames.has("late_authored_tool")).toBe(true);
+  });
+
+  it("refuses to append a declared name that was never sent, and says so", async () => {
+    // Plan and live array diverged: the tool_reference names a schema the
+    // provider never saw. Appending would re-cache the prefix, so it does not.
+    const { wrapped, agent, allowedToolNames, loadableToolNames } = setupPlanned({
+      liveTools: ["read", "tools_load", "oc_browser"],
+    });
+    const before = agent.state.tools.map((tool) => tool.name);
+
+    const result = (await runToolsLoad(wrapped)) as { content: Array<{ text?: string }> };
+
+    expect(agent.state.tools.map((tool) => tool.name)).toEqual(before);
+    expect(allowedToolNames.has("web_search")).toBe(false);
+    expect(loadableToolNames.has("web_search")).toBe(true);
+    const note = result.content.find((block) => block.text?.includes("could not attach"));
+    expect(note?.text).toContain("web_search");
+  });
+
+  it("still replays the model's original call for a declared deferred tool", async () => {
+    const realResult: Record<string, unknown> = { status: "ok", content: [] };
+    const realTool: TestTool = {
+      name: "web_search",
+      execute: (async () => realResult) as never,
+    };
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs: () => [],
+      allowedToolNames: new Set(["tools_load"]),
+      loadableToolNames: new Set(["web_search"]),
+      autoLoadPending: new Map([["call-planned", { name: "web_search", args: { query: "cats" } }]]),
+      toolPlan: createRunToolPlan({
+        kernel: ["tools_load"],
+        deferred: ["web_search"],
+        enabled: true,
+        fingerprint: "fp-1",
+      }),
+    });
+    const wrapped = attach.wrapTools([
+      {
+        name: "tools_load",
+        execute: async () => ({
+          status: "ok",
+          addedToolNames: ["web_search"],
+          content: [{ type: "text", text: "loaded" }],
+        }),
+      },
+    ]);
+    const agent = { state: { tools: [realTool] } };
+    attach.setAgent(agent);
+
+    const result = await (wrapped[0].execute as (...a: unknown[]) => Promise<unknown>)({
+      toolCallId: "call-planned",
+      params: { tools: ["web_search"] },
+    });
+
+    expect(result).toBe(realResult);
+    expect(result).toMatchObject({ addedToolNames: ["web_search"] });
+    expect(agent.state.tools).toHaveLength(1);
+  });
+});
+
+describe("createLiveToolAttach with an inert run tool plan", () => {
+  it("takes today's append path, exactly as a run with no plan does", async () => {
+    const universe = [makeTool("web_search")];
+    const allowedToolNames = new Set(["tools_load"]);
+    const loadableToolNames = new Set(["web_search"]);
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs: (names) => universe.filter((tool) => names.includes(tool.name)),
+      allowedToolNames,
+      loadableToolNames,
+      toolPlan: INERT_RUN_TOOL_PLAN,
+    });
+    const wrapped = attach.wrapTools([makeTool("tools_load", { status: "ok", addedToolNames: ["web_search"] })]);
+    const agent = { state: { tools: [] as TestTool[] } };
+    attach.setAgent(agent);
+
+    await runToolsLoad(wrapped);
+
+    expect(agent.state.tools.map((tool) => tool.name)).toEqual(["web_search"]);
+    expect(allowedToolNames.has("web_search")).toBe(true);
+    expect(loadableToolNames.has("web_search")).toBe(false);
+  });
+
+  it("treats a flag-off plan as inert even with a deferred list", async () => {
+    // createRunToolPlan collapses enabled:false to the shared inert plan, so
+    // the catalogue flag coming off cannot leave a half-active plan behind.
+    const plan = createRunToolPlan({
+      kernel: ["tools_load"],
+      deferred: ["web_search"],
+      enabled: false,
+      fingerprint: "fp-off",
+    });
+    expect(plan).toBe(INERT_RUN_TOOL_PLAN);
+
+    const universe = [makeTool("web_search")];
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs: (names) => universe.filter((tool) => names.includes(tool.name)),
+      allowedToolNames: new Set(["tools_load"]),
+      loadableToolNames: new Set(["web_search"]),
+      toolPlan: plan,
+    });
+    const wrapped = attach.wrapTools([makeTool("tools_load", { status: "ok", addedToolNames: ["web_search"] })]);
+    const agent = { state: { tools: [] as TestTool[] } };
+    attach.setAgent(agent);
+
+    await runToolsLoad(wrapped);
+
+    expect(agent.state.tools.map((tool) => tool.name)).toEqual(["web_search"]);
   });
 });
