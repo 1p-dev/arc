@@ -773,6 +773,73 @@ describe("proxy stream wrappers", () => {
       expect(out.tools.slice(2).every((tool) => tool.cache_control === undefined)).toBe(true);
     });
 
+    // pi defers a name only when its load result precedes every call of it in
+    // the context, and emits a `tool_reference` only for names it deferred. A
+    // compaction that summarises the load result away while keeping a later
+    // call of the tool leaves exactly that shape, and forcing the entry back to
+    // `defer_loading` would hand the model a transcript that calls a tool whose
+    // schema it cannot see -- for the rest of the session.
+    function messagesCalling(name: string, options?: { reference?: string }) {
+      return [
+        { role: "assistant", content: [{ type: "tool_use", id: "call-1", name, input: {} }] },
+        {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "call-1",
+              content: options?.reference
+                ? [{ type: "tool_reference", tool_name: options.reference }]
+                : [{ type: "text", text: "ok" }],
+            },
+          ],
+        },
+      ];
+    }
+
+    it("leaves a plan-deferred tool immediate when the transcript calls it and nothing reveals it", () => {
+      const payload = {
+        ...piPayload({ kernel, universe, loaded: [] }),
+        messages: messagesCalling("oc_resource_status"),
+      };
+
+      const out = run(payload as unknown as { tools: ToolEntry[] }, plan);
+
+      expect(out.tools.map((tool) => tool.name)).toEqual([
+        "tools_search",
+        "tools_load",
+        "oc_resource_status",
+        "audio_say",
+        "web_search",
+      ]);
+      // The used-but-unreferenced tool keeps its full schema...
+      expect(out.tools[2].defer_loading).toBeUndefined();
+      // ...and the rest of the universe is declared deferred as always.
+      expect(out.tools.slice(3).every((tool) => tool.defer_loading === true)).toBe(true);
+      // One breakpoint still, on the last immediate entry.
+      expect(out.tools.filter((tool) => tool.cache_control)).toHaveLength(1);
+      expect(out.tools[2].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+    });
+
+    it("defers it as usual once a tool_reference in the transcript reveals it", () => {
+      const payload = {
+        ...piPayload({ kernel, universe, loaded: ["oc_resource_status"] }),
+        messages: messagesCalling("oc_resource_status", { reference: "oc_resource_status" }),
+      };
+
+      const out = run(payload as unknown as { tools: ToolEntry[] }, plan);
+
+      expect(out.tools.map((tool) => tool.name)).toEqual([
+        "tools_search",
+        "tools_load",
+        "audio_say",
+        "oc_resource_status",
+        "web_search",
+      ]);
+      expect(out.tools.slice(2).every((tool) => tool.defer_loading === true)).toBe(true);
+      expect(out.tools[1].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+    });
+
     it("sends a byte-identical tools array before and after a mid-session load", () => {
       // This is the whole point: pi moves a loaded tool into its deferred tail,
       // which is the `tools_changed` divergence. After our marking the two

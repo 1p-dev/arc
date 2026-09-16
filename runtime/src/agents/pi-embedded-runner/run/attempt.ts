@@ -2620,6 +2620,24 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           .filter((tool): tool is NonNullable<typeof tool> => tool !== undefined);
       })();
 
+      // The two universes have to agree, and nothing said so when they did not.
+      // A plan-deferred name the run's own tool set cannot produce is declared
+      // to nobody: the model never sees it, and every later `tools_load` of it
+      // answers "available next turn" for the life of the session, because the
+      // next turn has the same fingerprint and the same absence.
+      if (isRunToolPlanActive(turnToolPlan)) {
+        const sent = new Set([...customTools, ...deferredToolDefs].map((tool) => tool.name));
+        const undeclared = turnToolPlan.deferred.filter((name) => !sent.has(name));
+        if (undeclared.length > 0) {
+          log.warn(
+            `run tool plan declares [${undeclared.join(", ")}] but this run has no definition for ` +
+              `${undeclared.length === 1 ? "it" : "them"}, so ${undeclared.length === 1 ? "it is" : "they are"} ` +
+              `not on the request. A load of ${undeclared.length === 1 ? "it" : "them"} will report "available ` +
+              `next turn" until the plan's fingerprint moves. runId=${params.runId} sessionKey=${params.sessionKey}`,
+          );
+        }
+      }
+
       const allCustomTools = liveToolAttach.wrapTools([...customTools, ...clientToolDefs, ...deferredToolDefs]);
 
       // pi 0.82 gates prompt() on the runtime knowing the model's provider;

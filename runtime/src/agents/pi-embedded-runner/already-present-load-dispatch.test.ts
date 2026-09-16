@@ -175,6 +175,20 @@ describe("the identical no-op guard", () => {
     expect((third.details as { repeats: number }).repeats).toBe(3);
   });
 
+  it("counts a repeated refusal too, on the refusal's own shape", async () => {
+    // A refusal is as repeatable as a no-op and just as invisible: it returns
+    // status:"error" with no isError, so neither breaker ever sees it.
+    const { load } = setup({ deferred: [LOADED] });
+
+    const first = await load({ tools: ["not_a_real_tool_name"] });
+    await load({ tools: ["not_a_real_tool_name"] });
+    const third = await load({ tools: ["not_a_real_tool_name"] });
+
+    expect(first.isError).toBeUndefined();
+    expect(third.isError).toBe(true);
+    expect((third.details as { error: string }).error).toBe("tools_load_noop_repeat");
+  });
+
   it("counts each set of names on its own, so another load in the same run is not punished", async () => {
     const { load } = setup({ deferred: [LOADED, "web_search"] });
 

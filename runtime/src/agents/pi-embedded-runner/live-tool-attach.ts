@@ -92,6 +92,55 @@ function extractAlreadyPresentNames(result: unknown): string[] {
 }
 
 /**
+ * The fields a `tools_load` answer uses to say "nothing happened, and here is
+ * why". Two calls whose values agree across all of them told the model exactly
+ * the same thing, whether that was "already loaded" or a refusal.
+ */
+const NOOP_SHAPE_FIELDS = [
+  "alreadyPresent",
+  "unknownTools",
+  "unavailableTools",
+  "ownerOnlyBlocked",
+  "excludedByDesign",
+  "unknownToolsets",
+] as const;
+
+/**
+ * The shape of a load that changed nothing: the whole answer, not just the
+ * already-present names.
+ *
+ * A refusal (`owner_only`, `unavailable_for_agent`, `unknown_toolset`,
+ * `excluded_by_design`) is as repeatable as a no-op and just as invisible to
+ * the guards, so it is counted by the same rule. Keyed on every list plus the
+ * error code, because a model that alternates two different refusals is not
+ * looping on either one.
+ */
+function readNoopShape(result: unknown): { key: string; names: string[]; code: string } | undefined {
+  if (!result || typeof result !== "object") {
+    return undefined;
+  }
+  const details = (result as { details?: unknown }).details ?? result;
+  const parts: string[] = [];
+  let any = false;
+  for (const field of NOOP_SHAPE_FIELDS) {
+    const names = readNameList(details, field).toSorted();
+    if (names.length > 0) {
+      any = true;
+    }
+    parts.push(`${field}=${names.join("|")}`);
+  }
+  const rawCode = (details as Record<string, unknown>)?.error;
+  const code = typeof rawCode === "string" ? rawCode : "";
+  if (code) {
+    any = true;
+  }
+  if (!any) {
+    return undefined;
+  }
+  return { key: [...parts, `error=${code}`].join(";"), names: readNameList(details, "alreadyPresent"), code };
+}
+
+/**
  * How many identical no-op loads one run answers before saying so as a failure.
  *
  * The no-op is success-shaped, so none of the existing guards count it: the
@@ -268,8 +317,7 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
    * from it.
    */
   const identicalNoopCounts = new Map<string, number>();
-  const countIdenticalNoop = (alreadyPresent: readonly string[]): number => {
-    const key = [...alreadyPresent].toSorted().join(",");
+  const countIdenticalNoop = (key: string): number => {
     const next = (identicalNoopCounts.get(key) ?? 0) + 1;
     // Capped: a run that asks for 10,000 distinct name sets is pathological in
     // its own right and must not also grow a map. Dropping the oldest key costs
@@ -293,26 +341,30 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
    * could repeat it until the global breaker killed the session. The decision
    * is the count; the sentence is only how the count is said.
    */
-  const repeatedNoopResult = (names: readonly string[], count: number): unknown => {
-    const list = names.join(", ");
-    const one = names.length === 1;
+  const repeatedNoopResult = (shape: { names: string[]; code: string }, count: number): unknown => {
+    const list = shape.names.join(", ");
+    const one = shape.names.length === 1;
     log.warn(
-      `tools_load no-op repeated ${count} times in one run for [${list}]; ` +
-        `answering with an error so the guards can count it. runId=${params.runId ?? "?"} ` +
-        `sessionKey=${params.sessionKey ?? "?"}`,
+      `tools_load answered the same ${shape.code ? `refusal (${shape.code})` : "no-op"} ${count} times in one run` +
+        `${list ? ` for [${list}]` : ""}; answering with an error so the guards can count it. ` +
+        `runId=${params.runId ?? "?"} sessionKey=${params.sessionKey ?? "?"}`,
     );
+    const text = list
+      ? `${list} ${one ? "is" : "are"} attached to this run; call ${one ? "it" : "them"} directly. ` +
+        `This load has been answered ${count} times in this run and has changed nothing. ` +
+        `Do not call tools_load for ${one ? "it" : "them"} again.`
+      : `This load has been answered ${count} times in this run with the same result and has changed nothing. ` +
+        "Repeating it will not change it. Achieve the goal another way, or say what you need.";
     return {
       isError: true,
-      content: [
-        {
-          type: "text",
-          text:
-            `${list} ${one ? "is" : "are"} attached to this run; call ${one ? "it" : "them"} directly. ` +
-            `This load has been answered ${count} times in this run and has changed nothing. ` +
-            `Do not call tools_load for ${one ? "it" : "them"} again.`,
-        },
-      ],
-      details: { status: "error", error: "tools_load_noop_repeat", alreadyPresent: [...names], repeats: count },
+      content: [{ type: "text", text }],
+      details: {
+        status: "error",
+        error: "tools_load_noop_repeat",
+        ...(shape.code ? { refusal: shape.code } : {}),
+        ...(shape.names.length ? { alreadyPresent: [...shape.names] } : {}),
+        repeats: count,
+      },
     };
   };
 
@@ -324,6 +376,16 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
    * lose the one the original load carried -- compaction summarises that turn
    * away. Marking the no-op result re-emits it, so ONE re-load is enough to
    * make the tool visible again instead of starting the loop over.
+   *
+   * It has a precondition in pi, and a backstop for when the precondition does
+   * not hold. pi only emits the reference for a name its own transcript rule
+   * still defers (the load result must precede every call of the tool). When a
+   * compaction keeps a call of the tool but drops the load result, pi places
+   * that tool immediate instead -- and the payload wrapper now leaves it
+   * immediate (`anthropicToolNamesUsedWithoutReference`), so the model gets the
+   * full schema on that turn rather than a deferred entry nothing reveals.
+   * Either way one re-load is enough, which is what the model does after a
+   * compaction.
    *
    * Gated on the plan: with no plan, or an inert one, `isDeferredToolName` is
    * false for every name and the result is not touched at all. That matters
@@ -366,11 +428,13 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
           // model's original call exactly as a freshly loaded one does.
           let liveNames: string[] = [];
           let identicalNoops = 0;
+          let noopShape: { key: string; names: string[]; code: string } | undefined;
           try {
             const addedNames = extractAddedToolNames(result);
             const revealed = extractAlreadyPresentNames(result).filter((name) => !addedNames.includes(name));
-            if (addedNames.length === 0 && revealed.length > 0) {
-              identicalNoops = countIdenticalNoop(revealed);
+            noopShape = addedNames.length === 0 ? readNoopShape(result) : undefined;
+            if (noopShape) {
+              identicalNoops = countIdenticalNoop(noopShape.key);
             }
             const candidates = [...addedNames, ...revealed];
             const unresolved = attach(candidates);
@@ -403,8 +467,8 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
           if (callId) {
             params.autoLoadPending?.delete(callId);
           }
-          if (identicalNoops >= IDENTICAL_NOOP_LIMIT && !pending) {
-            return repeatedNoopResult(extractAlreadyPresentNames(result), identicalNoops);
+          if (noopShape && identicalNoops >= IDENTICAL_NOOP_LIMIT && !pending) {
+            return repeatedNoopResult(noopShape, identicalNoops);
           }
           if (!callId || !pending || !liveNames.includes(pending.name)) {
             return result;

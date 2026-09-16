@@ -161,11 +161,71 @@ function markLastImmediateAnthropicTool(arr: unknown[], cacheControl: AnthropicC
  * straight after, strips every tool marker and places exactly one on the last
  * non-deferred entry, which after this reordering is the last kernel tool.
  */
-function applyRunToolPlanToAnthropicTools(arr: unknown[], plan: RunToolPlan | undefined): void {
+/**
+ * Names the payload's transcript CALLS but never reveals.
+ *
+ * pi defers a name only when its load result precedes every call of it in the
+ * context (`utils/deferred-tools.js`), and emits a `tool_reference` only for
+ * names it deferred. A compaction that summarises the load result away while
+ * keeping a later call of the tool therefore leaves pi with the tool immediate
+ * and no reference anywhere -- and if we then forced it back to
+ * `defer_loading`, the model would hold a transcript in which it calls a tool
+ * whose schema it cannot see, for the rest of the session.
+ *
+ * References live inside a `tool_result` block's own content, so this walks one
+ * level into a block's `content` as well as the message's.
+ */
+function anthropicToolNamesUsedWithoutReference(messages: unknown): Set<string> {
+  const used = new Set<string>();
+  const referenced = new Set<string>();
+  if (!Array.isArray(messages)) {
+    return used;
+  }
+  const visitBlock = (block: unknown, depth: number): void => {
+    if (!block || typeof block !== "object" || Array.isArray(block)) {
+      return;
+    }
+    const record = block as Record<string, unknown>;
+    if (record.type === "tool_use" && typeof record.name === "string") {
+      used.add(record.name);
+    } else if (record.type === "tool_reference" && typeof record.tool_name === "string") {
+      referenced.add(record.tool_name);
+    }
+    if (depth > 0 && Array.isArray(record.content)) {
+      for (const nested of record.content) {
+        visitBlock(nested, depth - 1);
+      }
+    }
+  };
+  for (const message of messages) {
+    if (!message || typeof message !== "object" || Array.isArray(message)) {
+      continue;
+    }
+    const content = (message as Record<string, unknown>).content;
+    if (!Array.isArray(content)) {
+      continue;
+    }
+    for (const block of content) {
+      visitBlock(block, 1);
+    }
+  }
+  for (const name of referenced) {
+    used.delete(name);
+  }
+  return used;
+}
+
+function applyRunToolPlanToAnthropicTools(arr: unknown[], plan: RunToolPlan | undefined, messages?: unknown): void {
   if (!isRunToolPlanActive(plan) || arr.length === 0) {
     return;
   }
   const active = plan as RunToolPlan;
+  // The one case where pi's transcript beats the plan: a tool the context
+  // already CALLS with no reference to reveal it. Deferring it would hide a
+  // schema the transcript depends on; leaving it immediate costs one re-cache
+  // on a turn whose context has changed shape anyway (compaction, a rewind, a
+  // voice mode flip). Empty for every ordinary turn, so nothing else moves.
+  const usedWithoutReference = anthropicToolNamesUsedWithoutReference(messages);
   const entries: Record<string, unknown>[] = [];
   for (const entry of arr) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
@@ -187,6 +247,12 @@ function applyRunToolPlanToAnthropicTools(arr: unknown[], plan: RunToolPlan | un
     const name = typeof entry.name === "string" ? entry.name : undefined;
     const deferredIndex = name === undefined ? undefined : deferredRank.get(name);
     if (deferredIndex !== undefined) {
+      if (name !== undefined && entry.defer_loading !== true && usedWithoutReference.has(name)) {
+        // pi left it immediate because the context calls it and nothing
+        // reveals it. Keep its full schema on this request.
+        unplannedImmediate.push(entry);
+        continue;
+      }
       deferred.push({ rank: deferredIndex, entry });
       continue;
     }
@@ -624,7 +690,7 @@ function createAnthropicCacheControlWrapper(
           if (Array.isArray(tools)) {
             // Order and mark first, so the breakpoint below lands on the last
             // KERNEL tool rather than on whatever pi happened to leave last.
-            applyRunToolPlanToAnthropicTools(tools, toolPlan);
+            applyRunToolPlanToAnthropicTools(tools, toolPlan, payloadObj.messages);
             const cacheControl = nativeCacheControl ?? findAnthropicPayloadCacheControl(payloadObj);
             if (cacheControl) {
               markLastImmediateAnthropicTool(tools, cacheControl);
