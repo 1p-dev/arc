@@ -218,33 +218,123 @@ export function getTool(name: string): ToolEntry | undefined {
   return registry.get(name);
 }
 
+/** Words a request carries that name nothing: they matched half the catalogue
+ *  by substring ("an" inside "manage", "for" inside "platform"). */
+const SEARCH_STOPWORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "and",
+  "or",
+  "of",
+  "to",
+  "in",
+  "on",
+  "at",
+  "by",
+  "for",
+  "from",
+  "with",
+  "into",
+  "is",
+  "it",
+  "its",
+  "this",
+  "that",
+  "be",
+  "as",
+  "do",
+  "does",
+  "can",
+  "will",
+  "my",
+  "me",
+  "our",
+  "your",
+  "we",
+  "you",
+  "please",
+  "up",
+  "out",
+  "one",
+  "some",
+  "any",
+]);
+
+function searchStem(word: string): string {
+  const w = word.toLowerCase();
+  if (w.length > 5 && w.endsWith("ing")) {
+    return w.slice(0, -3);
+  }
+  if (w.length > 4 && w.endsWith("ed")) {
+    return w.slice(0, -2);
+  }
+  if (w.length > 4 && w.endsWith("es")) {
+    return w.slice(0, -2);
+  }
+  if (w.length > 3 && w.endsWith("s")) {
+    return w.slice(0, -1);
+  }
+  return w;
+}
+
+/** The searchable words of a phrase: split on anything that is not a letter or
+ *  digit, drop stopwords and one- or two-letter fragments, stem the rest. */
+function searchWords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3 && !SEARCH_STOPWORDS.has(w))
+    .map(searchStem);
+}
+
+/** Two stems name the same thing when one begins with the other ("creat" from
+ *  "creating" against "create"; "job" against "jobs"). */
+function stemsMatch(a: string, b: string): boolean {
+  return a === b || (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a)));
+}
+
 /**
- * Lightweight keyword search: lowercases query terms, splits on whitespace,
- * scores each tool by the count of terms matching name OR description.
- * Ties broken by source (plugin > openclaw, since plugin tools are usually
- * what the operator just installed) and then by name.
+ * Keyword search over the catalogue. Each distinct request word scores once
+ * per tool: 3 when it names a segment of the tool's name (`job` in
+ * `job_create`), 2 when it appears in the label, 1 when it appears in the
+ * description; an exact name match adds 5. Words are stemmed and matched by
+ * prefix, so "creating jobs" finds `job_create` ("Create Job") ahead of the
+ * other job tools, which a bare "job" cannot separate (every job tool carries
+ * it). Stopwords and fragments under three letters are ignored; "for" and
+ * "a" used to hand the win to whichever description repeated them. Ties break
+ * by source (plugin > openclaw, since plugin tools are usually what the
+ * operator just installed) and then by name.
  */
 export function searchTools(query: string, limit = 10): ToolEntry[] {
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const rawTerms = new Set(query.toLowerCase().split(/\s+/).filter(Boolean));
+  const terms = Array.from(new Set(searchWords(query)));
   if (terms.length === 0) {
-    return listTools().slice(0, limit);
+    // An empty query lists the catalogue; a query made only of stopwords and
+    // fragments names nothing and gets nothing.
+    return rawTerms.size === 0 ? listTools().slice(0, limit) : [];
   }
 
   const scored: Array<{ entry: ToolEntry; score: number }> = [];
   for (const entry of registry.values()) {
-    const haystack = `${entry.name} ${entry.label ?? ""} ${entry.description}`.toLowerCase();
+    const name = entry.name.toLowerCase();
+    const nameStems = name
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+      .map(searchStem);
+    const labelStems = searchWords(entry.label ?? "");
+    const descriptionStems = searchWords(entry.description);
     let score = 0;
+    if (rawTerms.has(name)) {
+      score += 5;
+    }
     for (const term of terms) {
-      if (haystack.includes(term)) {
-        score += 1;
-      }
-      // Bonus for exact name match
-      if (entry.name.toLowerCase() === term) {
-        score += 5;
-      }
-      // Bonus for term appearing in name (vs description only)
-      if (entry.name.toLowerCase().includes(term)) {
+      if (nameStems.some((s) => stemsMatch(s, term))) {
+        score += 3;
+      } else if (labelStems.some((s) => stemsMatch(s, term))) {
         score += 2;
+      } else if (descriptionStems.some((s) => stemsMatch(s, term))) {
+        score += 1;
       }
     }
     if (score > 0) {

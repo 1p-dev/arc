@@ -14,7 +14,6 @@ import {
   renderTemplateSection,
   searchForgeTemplates,
 } from "../agents/forge/template-search.js";
-import { arePromptCataloguesHidden } from "../agents/prompt-config/config.js";
 import { type AgentProfile } from "../agents/registry/builtin-profiles.js";
 import { getAllAgentProfiles } from "../agents/registry/profiles.js";
 import { resolveAgentSkillRole } from "../agents/skills/agent-skill-role.js";
@@ -176,13 +175,8 @@ export async function searchSkillsProvider(
  * better.
  */
 export function toolsetResults(keywords: string): UnifiedResult[] {
-  // Only when the base-prompt tables are hidden. While the toolsets table is
-  // in every prompt, repeating the same groups in every search result is pure
-  // duplication -- the agent already has the full list in front of it. These
-  // rows exist to replace that table, not to sit alongside it.
-  if (!arePromptCataloguesHidden()) {
-    return [];
-  }
+  // The toolsets table left the base prompt (operator ruling, 2026-09-16), so
+  // these rows are the only place a toolset is discovered by description.
   return searchToolsets(keywords, 3).map((set, i) => ({
     provider: "tools",
     type: "toolset",

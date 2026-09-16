@@ -173,6 +173,9 @@ export type SessionSearchLocator = {
   seq?: number;
   lineage?: string;
   turnNo?: number;
+  /** How many matches this chat had before the per-chat cap, stamped by the
+   *  rank step so the formatter can say when a chat's list was cut. */
+  matchTotal?: number;
 };
 
 export function projectScopeIncludesRuntimeHit(scope: ProjectContextSearchScope, hit: FlowRuntimeHit): boolean {

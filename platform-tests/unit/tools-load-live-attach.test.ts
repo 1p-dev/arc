@@ -72,7 +72,7 @@ describe("tools_load live attach", () => {
       status: "error",
       error: "invalid_argument",
       message:
-        '`toolset` is not valid for tools_load. Use `toolsets: ["job-admin"]` or `tools: ["job_create"]`.',
+        '`toolset` is not valid for tools_load. Use `tools: ["<name>"]` or `toolsets: ["<id>"]`.',
     });
     expect(mockedLoadTools).not.toHaveBeenCalled();
   });
@@ -80,9 +80,13 @@ describe("tools_load live attach", () => {
   it("teaches exact-tool loading as the default", () => {
     const tool = createToolsLoadTool(undefined, "main", true);
 
-    expect(tool.description).toContain("Load exact tools by default");
-    expect(tool.description).toContain("tools: ['job_create']");
-    expect(tool.description).toContain("toolsets: ['job-admin']");
+    // Naming the tool is the default; a toolset is for work that needs most
+    // of a group; and no tool or toolset is named as an example, so nothing
+    // primes the agent towards one bundle (operator ruling 2026-09-16).
+    expect(tool.description).toContain("Name what you need");
+    expect(tool.description).toContain("tools: ['<name>', ...]");
+    expect(tool.description).toContain("to reach one tool, name that tool");
+    expect(tool.description).not.toMatch(/job[-_]|workspace-use|site_admin|oc_browser/);
   });
 
   it("recognises the unprefixed session reports tool", async () => {

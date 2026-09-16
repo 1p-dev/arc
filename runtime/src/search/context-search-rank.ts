@@ -291,10 +291,17 @@ export function filterFoldFallbackResults(results: UnifiedResult[]): UnifiedResu
 // ---------------------------------------------------------------------------
 
 export function capSessionResultsPerChat(results: UnifiedResult[]): UnifiedResult[] {
+  const totals = new Map<string, number>();
+  for (const result of results) {
+    const sessionKey = result.session?.sessionKey;
+    if (sessionKey) {
+      totals.set(sessionKey, (totals.get(sessionKey) ?? 0) + 1);
+    }
+  }
   const counts = new Map<string, number>();
   return results.filter((result) => {
     const sessionKey = result.session?.sessionKey;
-    if (!sessionKey) {
+    if (!sessionKey || !result.session) {
       return true;
     }
     const count = counts.get(sessionKey) ?? 0;
@@ -302,6 +309,7 @@ export function capSessionResultsPerChat(results: UnifiedResult[]): UnifiedResul
       return false;
     }
     counts.set(sessionKey, count + 1);
+    result.session.matchTotal = totals.get(sessionKey);
     return true;
   });
 }
@@ -327,6 +335,13 @@ export function allocateGroupedSessionResults(results: UnifiedResult[], limit: n
       candidates.push(result);
     } else {
       sessionCandidates.set(sessionKey, [result]);
+    }
+  }
+  for (const candidates of sessionCandidates.values()) {
+    for (const candidate of candidates) {
+      if (candidate.session) {
+        candidate.session.matchTotal = candidates.length;
+      }
     }
   }
 

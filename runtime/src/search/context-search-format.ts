@@ -80,7 +80,14 @@ export function appendSessionResultGroups(
     if (detail && sharedLineage) {
       lines.push(`  lineage: ${sharedLineage}`);
     }
-    lines.push(`  matches (${matches.length}, maximum ${MAX_SESSION_RESULTS_PER_CHAT}):`);
+    // The count line earns its place only when the chat's list was cut: a
+    // chat with three matches shown in full needs no header over them.
+    const matchTotal = matches.find((match) => match.session?.matchTotal)?.session?.matchTotal ?? matches.length;
+    if (matchTotal > matches.length) {
+      lines.push(
+        `  matches: ${matches.length} of ${matchTotal} shown (${MAX_SESSION_RESULTS_PER_CHAT} per chat at most)`,
+      );
+    }
     for (const match of matches) {
       const session = match.session!;
       const score = multi

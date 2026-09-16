@@ -177,9 +177,8 @@ describe("context_search query aggregation", () => {
   });
 
   it("offers matching toolsets as loadable groups, with the caveat once", async () => {
-    // Toolset rows replace the base-prompt table, so they only appear once
-    // that table is hidden.
-    process.env.EASY_HIDE_PROMPT_CATALOGUES = "1";
+    // The base prompt carries no toolsets table (operator ruling 2026-09-16),
+    // so these rows are where a toolset is found by description.
     mocks.searchToolsets.mockReturnValue([
       { id: "job-admin", label: "Job admin", description: "Create and inspect jobs.", tools: ["a", "b", "c"] },
       { id: "job-manage", label: "Job task management", description: "Task lifecycle.", tools: ["d", "e"] },
@@ -210,7 +209,7 @@ describe("context_search query aggregation", () => {
     expect(mocks.searchToolsets).toHaveBeenCalledWith("run a background job", 3);
   });
 
-  it("stays out of the results while the base-prompt tables are still shown", async () => {
+  it("offers toolsets without any prompt-catalogue lever", async () => {
     mocks.searchToolsets.mockReturnValue([
       { id: "job-admin", label: "Job admin", description: "Create and inspect jobs.", tools: ["a", "b", "c"] },
     ]);
@@ -230,7 +229,7 @@ describe("context_search query aggregation", () => {
       },
     });
 
-    expect(result.text).not.toContain("TOOLSET");
-    expect(mocks.searchToolsets).not.toHaveBeenCalled();
+    expect(result.text).toContain("TOOLSET job-admin, 3 tools");
+    expect(mocks.searchToolsets).toHaveBeenCalledWith("run a background job", 3);
   });
 });

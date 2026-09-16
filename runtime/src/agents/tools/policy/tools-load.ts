@@ -5,9 +5,9 @@
  * tier model that never mattered to the LLM -- "load" is what the agent is
  * actually doing). Pass arrays of tools and/or toolsets:
  *
- *   tools_load({ tools: ["oc_browser"] })
- *   tools_load({ toolsets: ["job-admin", "workspace-use"] })
- *   tools_load({ tools: ["site_admin"], toolsets: ["job-admin"] })
+ *   tools_load({ tools: ["<name>"] })
+ *   tools_load({ toolsets: ["<id>"] })
+ *   tools_load({ tools: ["<name>"], toolsets: ["<id>"] })
  *
  * Loaded tools attach to the LIVE run: the runtime (pi 0.8x) appends the new
  * definitions to the running agent's tool state when this result lands, so
@@ -165,25 +165,22 @@ export function createToolsLoadTool(
     label: "Load Tools",
     description:
       "Attach tool schemas for the rest of this session.\n\n" +
-      "RULES:\n" +
-      "1. Load exact tools by default: `tools_load({ tools: ['job_create'] })`. Use `toolsets` only when the current task genuinely needs several tools from that bundle: `tools_load({ toolsets: ['job-admin'] })`. Combine all known needs in one call.\n" +
-      "2. Loads persist for the session. Don't re-load tools already attached.\n" +
-      '3. The new tools attach to your CURRENT run immediately: after this result you can call them right away, in this same turn. Do NOT `exec` to simulate a tool you just loaded, do NOT spawn placeholder subagents, and do NOT end your turn to "wait" for the tools.\n' +
-      '4. Silent to the user: never write "I\'ve loaded X" or "please send Y again". Just continue the task with the new tools.\n\n' +
-      "RECOVERY: if a required named tool is absent from the live tool list, or a call returns \"Tool not found\", call `tools_load({ tools: ['<name>'] })` ONCE to classify and recover it. On success the tool attaches immediately and you can retry the call in this same turn; if the result notes it could not attach to the current run, it becomes available next turn -- do not retry it this turn. Don't `tools_search`, don't `exec` to diagnose, and don't `save_memory`. A result of `owner_only` or `unavailable_for_agent` is terminal for the current policy: do not retry or infer a registry, restart, or transport fault. `excluded_by_design` is terminal outright -- the tool is a boundary rather than a permission, no policy grants it, so do not retry it and do not ask for a policy change. For `owner_only`, achieve the goal another way or hand the work to the owner/operator agent. For `unavailable_for_agent`, only the operator agent may widen its policy when genuinely needed. Trust the result over this rule.",
+      "Name what you need: `tools_load({ tools: ['<name>', ...] })`, every name you already know you need in one call. Attached tools are callable at once, in this same turn, and stay attached for the session; never re-load one that is already live.\n\n" +
+      "A toolset (`tools_load({ toolsets: ['<id>'] })`) attaches every tool in a named group, and each of those schemas then rides every later turn. Load one only when the work ahead needs most of the group; to reach one tool, name that tool.\n\n" +
+      "Silent to the user: continue the task with the new tools. Never `exec` to imitate a tool you just loaded, never spawn a placeholder helper for it, never end the turn to wait for it.\n\n" +
+      'RECOVERY: when a named tool is absent from the live tool list, or a call answers "Tool not found", load it by name ONCE and retry the call in the same turn. If the result says it could not attach to the current run, it is available next turn. If it says the tool is denied or unknown, stop calling it and say so.',
     parameters: {
       type: "object",
       properties: {
         tools: {
           type: "array",
           items: { type: "string" },
-          description: "Exact tool names to load (e.g. ['oc_browser', 'site_admin']).",
+          description: "Exact tool names to attach.",
         },
         toolsets: {
           type: "array",
           items: { type: "string" },
-          description:
-            "Toolset ids to load (e.g. ['job-admin', 'workspace-use']). Each id expands to every tool in the set.",
+          description: "Toolset ids. Each attaches every tool in its group for the rest of the chat.",
         },
       },
     },
@@ -207,7 +204,7 @@ export function createToolsLoadTool(
         if (Object.hasOwn(params, "toolset")) {
           return err(
             "invalid_argument",
-            '`toolset` is not valid for tools_load. Use `toolsets: ["job-admin"]` or `tools: ["job_create"]`.',
+            '`toolset` is not valid for tools_load. Use `tools: ["<name>"]` or `toolsets: ["<id>"]`.',
           );
         }
 

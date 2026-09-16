@@ -15,7 +15,6 @@
 
 import { arePromptCataloguesHidden } from "../prompt-config/config.js";
 import type { ResolvedToolVisibility } from "../tools/policy/visibility.js";
-import { listToolsets } from "../tools/registry/toolsets.js";
 
 /**
  * Render the hinted tools as a markdown table. Returns "" when the list
@@ -50,32 +49,14 @@ export function buildHintedToolsSection(tools: ResolvedToolVisibility["hinted"])
 }
 
 /**
- * Render the available toolsets as a markdown table. Toolsets are addressable
- * groups of related tools (e.g. `job-admin`, `workspace-use`) -- the agent
- * promotes a whole group with one `tools_load` call.
+ * The toolsets table no longer renders into the prompt (operator ruling,
+ * 2026-09-16). A table of named bundles in every prompt taught agents to
+ * attach a whole group to reach one tool: "make a new job" loaded the
+ * thirteen-tool `job-admin` set for `job_create`, and those schemas then rode
+ * every later turn. Toolsets stay addressable: `tools_load({ toolsets })`
+ * still accepts them and `context_search` returns matching groups with the
+ * one-tool caveat on the row.
  */
 export function buildToolsetsSection(): string {
-  // Temporary experiment: catalogue tables off, discovery via search only.
-  if (arePromptCataloguesHidden()) {
-    return "";
-  }
-  const sets = listToolsets();
-  if (sets.length === 0) {
-    return "";
-  }
-
-  const rows = sets.map((s) => {
-    const desc = (s.description || "").replace(/\s+/g, " ").trim() || "—";
-    return `| ${s.id} | ${s.tools.length} | ${desc} |`;
-  });
-
-  return [
-    "## Available Toolsets",
-    "",
-    'Named groups of related tools. Load a whole group only when the task genuinely needs several of its tools: `tools_load({ toolsets: ["<id>"] })`. To persist a group, use `tools_manage({ action: "hint", toolset: "<id>" })`.',
-    "",
-    "| Toolset | Tools | Description |",
-    "|---------|-------|-------------|",
-    ...rows,
-  ].join("\n");
+  return "";
 }

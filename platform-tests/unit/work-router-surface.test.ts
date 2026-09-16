@@ -12,7 +12,9 @@ describe("work router surface", () => {
 
     expect(existsSync(join(root, "runtime/assets/skills/work-router/SKILL.md"))).toBe(false);
     expect(existsSync(join(root, "runtime/assets/skill-data/work-router/SKILL.md"))).toBe(true);
-    expect(router).toContain("parent: nano-common-router");
+    // A nano skill is the base prompt, never a parent (operator ruling
+    // 2026-09-16); the child relationship is the skill-data location above.
+    expect(router).not.toMatch(/^parent:/m);
     expect(router).toContain("tier: deferred");
     expect(router).not.toContain("The single entry point for all work routing");
     expect(router).not.toContain("Every work request passes through here");

@@ -700,7 +700,10 @@ export async function handleSearchWithHits(
         bucketIdx: idx,
         label: "tools",
         timeoutMs,
-        promise: searchToolsProvider(keywords, limits.tools),
+        // Tools are named by verbs the keywords rarely keep ("make a new haiku
+        // job" keeps "haiku job", which every job tool matches alike), so the
+        // tool search reads the question as well as the keywords.
+        promise: searchToolsProvider(query && keywords && query !== keywords ? `${query} ${keywords}` : query || keywords, limits.tools),
       });
     }
 
