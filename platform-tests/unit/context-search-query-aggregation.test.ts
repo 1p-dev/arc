@@ -110,7 +110,9 @@ afterEach(() => {
 });
 
 describe("context_search query aggregation", () => {
-  it("uses three ordinary skill and Forge results by default", async () => {
+  it("uses three ordinary skill results and no Forge templates by default", async () => {
+    // Operator ruling 2026-09-16: catalogue templates are off unless the
+    // caller asks for them with providers.forge_templates.
     const result = await handleSearchWithHits("main", {
       query: "catalogue search",
       providers: {
@@ -124,7 +126,7 @@ describe("context_search query aggregation", () => {
     });
 
     expect(mocks.searchSkills.mock.calls[0]?.[1]).toBe(3);
-    expect(mocks.searchForgeTemplates.mock.calls[0]?.[1]).toBe(3);
+    expect(mocks.searchForgeTemplates).not.toHaveBeenCalled();
     expect(result.text).not.toContain("SPECIALIST CHECK");
     expect(result.text).not.toContain("SKILL LOAD");
     expect(result.text).toContain(
@@ -132,6 +134,24 @@ describe("context_search query aggregation", () => {
     );
     expect(result.text.match(/^\[skills\]$/gm)).toHaveLength(1);
     expect(result.text).toContain("[skills]\n- skill-0");
+    expect(result.text).not.toContain("[forge_templates]");
+  });
+
+  it("returns Forge templates when the caller asks for them", async () => {
+    const result = await handleSearchWithHits("main", {
+      query: "catalogue search",
+      providers: {
+        fold: 0,
+        fts5: 0,
+        tools: 0,
+        flows: 0,
+        triggers: 0,
+        agents: 0,
+        forge_templates: 3,
+      },
+    });
+
+    expect(mocks.searchForgeTemplates.mock.calls[0]?.[1]).toBe(3);
     expect(result.text.match(/^\[forge_templates\]$/gm)).toHaveLength(1);
   });
 

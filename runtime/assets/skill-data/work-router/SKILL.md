@@ -45,7 +45,7 @@ If this is an older session and previous tool results contain loaded skill text,
 
    Frame it as a suggestion, not a redirect: "There is an existing session on [agent] from [time] that was working on [topic] -- would you like to continue there? It already has [context] loaded." Let the operator decide.
 
-4. **Check whether you are the right agent.** Not every request needs orchestration -- sometimes it just needs a different agent. Your `context_search` results already include `[fts5:agent]` hits (agents on the team) and `[forge_templates:template]` hits (catalogue templates that can be created). Read them. Follow `nano-delegate`:
+4. **Check whether you are the right agent.** Not every request needs orchestration -- sometimes it just needs a different agent. Your `context_search` results already include `[fts5:agent]` hits (agents on the team); catalogue templates that can be created come back as `[forge_templates:template]` hits when you ask for them with `providers: { forge_templates: 3 }`. Read them. Follow `nano-delegate`:
    - If a specialist agent exists and the work fits their domain, delegate it -- load `delegate`, then call `teammate(action: "start", title)` with their `agentId`; you stay in the conversation and fold in their explicit reply.
    - If a specialist exists but the slice is trivial, suggest the operator swaps via the sidebar.
    - If no agent exists but a matching catalogue template does, offer to create one from the Forge.

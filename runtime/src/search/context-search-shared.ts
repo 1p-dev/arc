@@ -42,10 +42,11 @@ export const DEFAULT_FLOWS_LIMIT = 2;
 export const DEFAULT_TRIGGERS_LIMIT = 2;
 export const DEFAULT_FOLD_LIMIT = 5;
 export const DEFAULT_TOOLS_LIMIT = 2;
-// Keep template hits a light garnish on regular searches -- the Forge
-// matching flow explicitly asks for more (providers.forge_templates 10-20,
-// verbose + relaxed).
-export const DEFAULT_FORGE_TEMPLATES_LIMIT = 3;
+// Off by default (operator ruling 2026-09-16): a regular search carries no
+// catalogue templates. An agent that wants them asks with
+// providers.forge_templates (a few for a garnish; the Forge matching flow
+// asks for 10-20 with verbose + relaxed).
+export const DEFAULT_FORGE_TEMPLATES_LIMIT = 0;
 // Existing-team-agent hits: capped and overridable like every other provider
 // so a regular search can dial them down or off (providers.agents:0). Both
 // this and forge_templates default to <=5 to keep regular results low-noise --

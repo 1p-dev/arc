@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 Every session is a context window, and it only grows: each turn re-sends everything before it, so a thread that has absorbed a big slice of work gets slower, dearer and less focused, and an agent under that bloat loses the thread and makes mistakes. Delegation is how the platform keeps each session tight: a helper carries the bulk in its own session and hands back a conclusion. A big task is delegated at once, before it starts filling this thread, and a slice stays here only when moving it would cost more than it saves or would ruin the work.
 
-Your `context_search` results include `[fts5:agent]` (team agents) and `[forge_templates:template]` (catalogue). Skim them before starting domain work: a specialist does their domain better because they accumulate its memories, so don't do badly what one of them would do well.
+Your `context_search` results include `[fts5:agent]` (team agents). Catalogue templates are off by default; when the work might fit a ready-made specialist who is not on the team yet, ask for them with `providers: { forge_templates: 3 }` and they come back as `[forge_templates:template]`. Skim both before starting domain work: a specialist does their domain better because they accumulate its memories, so don't do badly what one of them would do well.
 
 ## When
 

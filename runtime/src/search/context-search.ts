@@ -222,7 +222,8 @@ export function createContextSearchTool(agentId: string, workspaceDir?: string, 
             forge_templates: {
               type: "number",
               description:
-                "Max Forge gallery template results (0 = skip). Default: 3. " +
+                "Max Forge gallery template results. Off by default (0): pass a number to include " +
+                "catalogue templates, e.g. 3 when the work might fit a ready-made agent. " +
                 "The Forge matching flow asks for 10-20 together with verbose + relaxed.",
             },
             agents: {
@@ -437,7 +438,7 @@ export async function handleSearchWithHits(
   // provider caps always win.
   const hasQuery2 = !!params.query2;
   const providerDefaults = hasQuery2
-    ? { fts5: 3, skills: 2, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 2, agents: 2 }
+    ? { fts5: 3, skills: 2, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 0, agents: 2 }
     : {
         fts5: DEFAULT_FTS5_LIMIT,
         skills: DEFAULT_SKILLS_LIMIT,
