@@ -211,7 +211,7 @@ function ProviderUsageBars() {
                     <Skeleton className={`h-3.5 ${s.w} rounded`} />
                     <Skeleton className="h-3.5 w-8 rounded" />
                   </div>
-                  <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                  <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
                     <Skeleton className={`h-full ${s.bar} rounded-full`} />
                   </div>
                   <Skeleton className="h-2.5 w-16 rounded mt-1" />
