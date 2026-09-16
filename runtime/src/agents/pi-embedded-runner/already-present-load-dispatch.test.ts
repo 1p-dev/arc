@@ -79,8 +79,7 @@ function setup(params?: { plan?: RunToolPlan; realCall?: () => unknown; deferred
     loadableToolNames,
     autoLoadPending,
     toolPlan:
-      params?.plan ??
-      createRunToolPlan({ kernel: ["tools_load"], deferred, enabled: true, fingerprint: "fp-1" }),
+      params?.plan ?? createRunToolPlan({ kernel: ["tools_load"], deferred, enabled: true, fingerprint: "fp-1" }),
     runId: "run-already-present",
     sessionKey: "agent:main:already-present",
   });
