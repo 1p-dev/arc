@@ -95,6 +95,38 @@ describe("indexHealth", () => {
     expect(indexHealth(failed, NOW, false)).toMatchObject({ tone: "bad", detail: "boom" });
   });
 
+  // A check that did not come back is not an outage. The 0.3.244 shakedown read
+  // a dead index off this line while the indexer was answering the same URL in
+  // 223-728 ms (abnormality 16), so a stale reading has to say so rather than
+  // either claim health or claim a failure.
+  it("says the status is unavailable, with the last good reading's age, on a timed-out probe", () => {
+    const timedOut = status({
+      stale: true,
+      probe: "timeout",
+      ageMs: 125_000,
+      documents: { total: 1200 },
+      runs: { total: 50, successful: 50, failed: 0 },
+    });
+
+    expect(indexHealth(timedOut, NOW, false)).toEqual({
+      tone: "warn",
+      label: "Status unavailable",
+      detail: "The last check did not come back. Showing the reading from 2m 5s ago.",
+    });
+  });
+
+  it("still calls a genuine outage an outage, timeout or not", () => {
+    // No reading to stand on: the runtime says ok:false and names the probe,
+    // and the page must not soften that into the stale line above.
+    const down = status({
+      ok: false,
+      probe: "timeout",
+      error: "search_indexer_timeout: GET /admin/status did not respond within 10000ms",
+    });
+
+    expect(indexHealth(down, NOW, false)).toMatchObject({ tone: "bad", label: "Unreachable" });
+  });
+
   it("distinguishes checking from unknown", () => {
     expect(indexHealth(null, NOW, true).label).toBe("Checking…");
     expect(indexHealth(null, NOW, false).label).toBe("Unknown");
