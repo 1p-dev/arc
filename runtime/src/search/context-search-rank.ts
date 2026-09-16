@@ -13,6 +13,7 @@ import {
   FOLD_RESULT_TARGET,
   FOLD_FINAL_CAP,
   FORGE_TEMPLATES_FINAL_CAP,
+  FORGE_TEMPLATES_MIN_SCORE,
   FOLD_STRONG_SCORE,
   FOLD_WEAK_RESULT_LIMIT,
   MAX_SESSION_RESULTS_PER_CHAT,
@@ -261,12 +262,22 @@ export function orderAndCapProviderRows(
   results: UnifiedResult[],
   isProviderOnly: (result: UnifiedResult) => boolean,
   cap: number,
+  minScore?: number,
 ): UnifiedResult[] {
   const rows = results.filter(isProviderOnly);
-  if (rows.length <= 1) {
+  if (rows.length === 0) {
     return results;
   }
-  const ordered = rows.toSorted((a, b) => (bestResultScore(b) ?? -1) - (bestResultScore(a) ?? -1)).slice(0, cap);
+  // The floor reads the best score across queries; a row that carries no
+  // score at all (a catalogue listing, say) is not a weak match and stays.
+  const kept =
+    minScore == null
+      ? rows
+      : rows.filter((row) => {
+          const score = bestResultScore(row);
+          return score == null || score >= minScore;
+        });
+  const ordered = kept.toSorted((a, b) => (bestResultScore(b) ?? -1) - (bestResultScore(a) ?? -1)).slice(0, cap);
   const out: UnifiedResult[] = [];
   let placed = false;
   for (const result of results) {
@@ -292,11 +303,17 @@ export function orderAndCapFoldResults(results: UnifiedResult[]): UnifiedResult[
   return orderAndCapProviderRows(results, isFoldOnlyResult, FOLD_FINAL_CAP);
 }
 
-/** Forge template rows by best score, at most FORGE_TEMPLATES_FINAL_CAP: a
- *  request about a job matched four people templates on the word "job" alone
- *  (2026-09-16), and two queries carried two bucketfuls. */
+/** Forge template rows at or above FORGE_TEMPLATES_MIN_SCORE, by best score,
+ *  at most FORGE_TEMPLATES_FINAL_CAP: a request about a job matched four
+ *  people templates on the word "job" alone (2026-09-16), and two queries
+ *  carried two bucketfuls. */
 export function orderAndCapForgeTemplateResults(results: UnifiedResult[]): UnifiedResult[] {
-  return orderAndCapProviderRows(results, (result) => result.provider === "forge_templates", FORGE_TEMPLATES_FINAL_CAP);
+  return orderAndCapProviderRows(
+    results,
+    (result) => result.provider === "forge_templates",
+    FORGE_TEMPLATES_FINAL_CAP,
+    FORGE_TEMPLATES_MIN_SCORE,
+  );
 }
 
 /** Weak Fold-only rows fill a bounded fallback budget after full cross-query

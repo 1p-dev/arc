@@ -58,6 +58,7 @@ import {
 } from "../../runtime/src/easy-db/database.js";
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import { handleSearchWithHits } from "../../runtime/src/search/context-search.js";
+import { TOOLSETS_GROUP_NOTE } from "../../runtime/src/search/context-search-format.js";
 
 let directory: string;
 
@@ -199,12 +200,14 @@ describe("context_search query aggregation", () => {
       },
     });
 
-    // The row IS the call the agent should make next.
-    expect(result.text).toContain('tools_load({ toolsets: ["job-admin"] })');
-    expect(result.text).toContain("TOOLSET job-admin, 3 tools -- Create and inspect jobs.");
-    expect(result.text).toContain("TOOLSET job-manage, 2 tools");
-    // Once, on the first group only -- not under every row.
-    expect(result.text.match(/Need one tool\? Load that tool by name instead\./g)).toHaveLength(1);
+    // Groups file under their own heading, one guidance line under it, and
+    // each row is the id, the size and the description: no row teaches the
+    // agent how to load anything (operator ruling, 2026-09-16).
+    expect(result.text).toContain("[toolsets]\n" + TOOLSETS_GROUP_NOTE);
+    expect(result.text).toContain("- job-admin\n  3 tools -- Create and inspect jobs.");
+    expect(result.text).toContain("- job-manage\n  2 tools");
+    expect(result.text).not.toContain("tools_load(");
+    expect(result.text.match(/A toolset attaches every tool it holds/g)).toHaveLength(1);
     // Three tools capped at 3 by the provider limit above, plus both groups.
     expect(mocks.searchToolsets).toHaveBeenCalledWith("run a background job", 3);
   });
@@ -229,7 +232,7 @@ describe("context_search query aggregation", () => {
       },
     });
 
-    expect(result.text).toContain("TOOLSET job-admin, 3 tools");
+    expect(result.text).toContain("- job-admin\n  3 tools");
     expect(mocks.searchToolsets).toHaveBeenCalledWith("run a background job", 3);
   });
 });

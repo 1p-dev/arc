@@ -23,6 +23,13 @@ export function foldProjectSlugFromProvider(provider: string): string | null {
 /** The one line a result set carries when any hit came from Fold. */
 export const FOLD_SUMMARY_LABEL =
   "Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.";
+/**
+ * One line under the `[toolsets]` heading. A toolset attaches every schema it
+ * holds for the rest of the chat, so the heading says when a group is worth
+ * that and the rows stay plain (id, size, description).
+ */
+export const TOOLSETS_GROUP_NOTE =
+  "  A toolset attaches every tool it holds for the rest of the chat: load one when the work ahead needs most of them, otherwise load the one tool by name.";
 
 function isFoldProvider(provider: string): boolean {
   return provider.split("+").some((part) => part === "fold" || part.startsWith("fold:"));
@@ -34,6 +41,11 @@ export function formatResultProviderTag(
 ): string {
   if (result.provider.split("+").includes("fts5") && result.session) {
     return "fts5:sessions";
+  }
+  // Toolset rows ride the tools provider (same bucket, same cap) but file
+  // under their own heading, so a group is never mistaken for a tool.
+  if (result.provider === "tools" && result.type === "toolset") {
+    return "toolsets";
   }
   const base = result.type && result.provider === "fts5" ? `${result.provider}:${result.type}` : result.provider;
   const foldSlug = foldProjectSlugFromProvider(result.provider);
@@ -275,6 +287,9 @@ export function formatResults(opts: {
 
   for (const [providerTag, results] of resultGroups) {
     lines.push(`[${providerTag}]`);
+    if (providerTag === "toolsets") {
+      lines.push(TOOLSETS_GROUP_NOTE);
+    }
     if (providerTag === "fts5:sessions") {
       appendSessionResultGroups(lines, results, multi, opts.detail);
       continue;

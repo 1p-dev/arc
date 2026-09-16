@@ -171,23 +171,19 @@ export async function searchSkillsProvider(
  * finds its members, so `searchToolsets` matches member tool names too.
  *
  * Three, and last in the bucket, because a toolset attaches EVERY schema it
- * holds. The snippet says so: the common case is one tool, and an agent that
- * loads a 20-tool group to call one of them has made the prompt worse, not
- * better.
+ * holds. The rows carry the id, the size and the description only; the
+ * formatter files them under their own `[toolsets]` heading with one line of
+ * guidance, so no row has to teach the agent how to load anything (operator
+ * ruling, 2026-09-16).
  */
 export function toolsetResults(keywords: string): UnifiedResult[] {
   // The toolsets table left the base prompt (operator ruling, 2026-09-16), so
   // these rows are the only place a toolset is discovered by description.
-  return searchToolsets(keywords, 3).map((set, i) => ({
+  return searchToolsets(keywords, 3).map((set) => ({
     provider: "tools",
     type: "toolset",
-    path: `tools_load({ toolsets: ["${set.id}"] })`,
-    // The caveat rides the first row only. Repeating it under every group
-    // triples its cost and reads as boilerplate, which is how instructions
-    // get skimmed past.
-    snippet:
-      `TOOLSET ${set.id}, ${set.tools.length} tools -- ${truncate(set.description, 180)}` +
-      (i === 0 ? " (A toolset attaches every schema it holds. Need one tool? Load that tool by name instead.)" : ""),
+    path: set.id,
+    snippet: `${set.tools.length} tools -- ${truncate(set.description, 180)}`,
   }));
 }
 

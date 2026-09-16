@@ -5,6 +5,7 @@ import {
   FOLD_BAND_SLACK,
   FOLD_FINAL_CAP,
   FORGE_TEMPLATES_FINAL_CAP,
+  FORGE_TEMPLATES_MIN_SCORE,
   type UnifiedResult,
 } from "../../runtime/src/search/context-search-shared.js";
 
@@ -106,5 +107,19 @@ describe("Forge template rows on the merged result", () => {
     expect(out.filter((r) => r.provider === "forge_templates").map((r) => r.path)).toEqual(["sophia", "sage", "olivia"]);
     expect(out.filter((r) => r.provider === "forge_templates").length).toBe(FORGE_TEMPLATES_FINAL_CAP);
     expect(out.map((r) => r.path)).toContain("job_create");
+  });
+
+  it("drops template rows under the score floor and keeps a row that carries no score", () => {
+    // Operator ruling 2026-09-16: nothing under 0.60 by default. A catalogue
+    // listing (the verbose no-match row) has no score and is not a weak match.
+    const tpl = (path: string, score?: number): UnifiedResult =>
+      ({ provider: "forge_templates", type: "template", path, snippet: "", score }) as UnifiedResult;
+    const out = orderAndCapForgeTemplateResults([
+      tpl("weak", FORGE_TEMPLATES_MIN_SCORE - 0.01),
+      tpl("strong", 2.4),
+      tpl("catalogue"),
+      tpl("edge", FORGE_TEMPLATES_MIN_SCORE),
+    ]);
+    expect(out.map((r) => r.path)).toEqual(["strong", "edge", "catalogue"]);
   });
 });

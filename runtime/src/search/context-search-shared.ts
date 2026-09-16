@@ -65,6 +65,14 @@ export const FOLD_BAND_SLACK = 2;
 export const FOLD_FINAL_CAP = 6;
 /** Forge template rows on the merged result, best score first. */
 export const FORGE_TEMPLATES_FINAL_CAP = 3;
+/**
+ * Forge template rows under this score are dropped before the cap. A score is
+ * the sum of field hits (title 5 down to 1) times the token's idf times the
+ * coverage, so a template that touched one common word of a request sits
+ * well under one while a real match sits above it (operator ruling
+ * 2026-09-16: nothing under 0.60 by default).
+ */
+export const FORGE_TEMPLATES_MIN_SCORE = 0.6;
 /** Hard ceiling per source even if banding wants more */
 export const FOLD_HARD_CEILING = 10;
 /** Weak semantic-only rows are fallback recall, not an unlimited result class. */
