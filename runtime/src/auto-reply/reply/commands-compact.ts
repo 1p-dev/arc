@@ -1,5 +1,6 @@
 import { resolveAgentDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
+import { recordCompactionRequest, releaseCompactionRequest } from "../../agents/compaction-service.js";
 import { formatCompactionFailureReason } from "../../agents/pi-embedded-helpers.js";
 import {
   abortEmbeddedPiRun,
@@ -96,41 +97,71 @@ export const handleCompactCommand: CommandHandler = async (params) => {
     agentId: params.agentId,
     isGroup: params.isGroup,
   });
-  const result = await compactEmbeddedPiSession({
+  const sessionFile = resolveSessionFilePath(
     sessionId,
+    params.sessionEntry,
+    resolveSessionFilePathOptions({
+      agentId: params.agentId,
+      storePath: params.storePath,
+    }),
+  );
+  // The adapter's whole job: translate a typed command into ONE call on the
+  // compaction service. It does not mint an id, does not decide idempotency and
+  // does not write a lifecycle entry -- the service owns all three, so every
+  // other request source gets the same sequence for free.
+  const request = recordCompactionRequest({
     sessionKey: params.sessionKey,
-    allowGatewaySubagentBinding: true,
-    messageChannel: params.command.channel,
-    groupId: params.sessionEntry.groupId,
-    groupChannel: params.sessionEntry.groupChannel,
-    groupSpace: params.sessionEntry.space,
-    spawnedBy: params.sessionEntry.spawnedBy,
-    sessionFile: resolveSessionFilePath(
-      sessionId,
-      params.sessionEntry,
-      resolveSessionFilePathOptions({
-        agentId: params.agentId,
-        storePath: params.storePath,
-      }),
-    ),
-    workspaceDir: params.workspaceDir,
-    agentDir: params.agentDir,
-    config: params.cfg,
-    skillsSnapshot: params.sessionEntry.skillsSnapshot,
-    provider: params.provider,
-    model: params.model,
-    authProfileId,
-    thinkLevel: params.resolvedThinkLevel ?? (await params.resolveDefaultThinkingLevel()),
-    bashElevated: {
-      enabled: false,
-      allowed: false,
-      defaultLevel: "off",
-    },
-    customInstructions,
+    transcriptPath: sessionFile,
+    source: "user",
+    ...(params.command.senderId ? { requestedBy: params.command.senderId } : {}),
     trigger: "manual",
-    senderIsOwner: params.command.senderIsOwner,
-    ownerNumbers: params.command.ownerList.length > 0 ? params.command.ownerList : undefined,
   });
+  if (!request.started) {
+    // A second /compact while one is running joins that episode rather than
+    // stacking a rival compaction. The person is told which one they joined,
+    // not that nothing happened.
+    return {
+      shouldContinue: false,
+      reply: { text: "⚙️ Compaction already running." },
+    };
+  }
+  let result: Awaited<ReturnType<typeof compactEmbeddedPiSession>>;
+  try {
+    result = await compactEmbeddedPiSession({
+      sessionId,
+      sessionKey: params.sessionKey,
+      allowGatewaySubagentBinding: true,
+      messageChannel: params.command.channel,
+      groupId: params.sessionEntry.groupId,
+      groupChannel: params.sessionEntry.groupChannel,
+      groupSpace: params.sessionEntry.space,
+      spawnedBy: params.sessionEntry.spawnedBy,
+      sessionFile,
+      workspaceDir: params.workspaceDir,
+      agentDir: params.agentDir,
+      config: params.cfg,
+      skillsSnapshot: params.sessionEntry.skillsSnapshot,
+      provider: params.provider,
+      model: params.model,
+      authProfileId,
+      thinkLevel: params.resolvedThinkLevel ?? (await params.resolveDefaultThinkingLevel()),
+      bashElevated: {
+        enabled: false,
+        allowed: false,
+        defaultLevel: "off",
+      },
+      customInstructions,
+      trigger: "manual",
+      senderIsOwner: params.command.senderIsOwner,
+      ownerNumbers: params.command.ownerList.length > 0 ? params.command.ownerList : undefined,
+      operationId: request.episodeId,
+      requestRecorded: true,
+    });
+  } finally {
+    // Always, on every exit. The executor clears the same latch on its own
+    // terminal edge; a throw before it ever gets there is why this one exists.
+    releaseCompactionRequest(params.sessionKey);
+  }
 
   // A duplicate /compact (e.g. an impatient retry) lands while the session was
   // just compacted and the recency guard rejects it. That is a benign no-op,

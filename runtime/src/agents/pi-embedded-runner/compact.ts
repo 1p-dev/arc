@@ -299,6 +299,21 @@ export type CompactEmbeddedPiSessionParams = {
   tokenBudget?: number;
   force?: boolean;
   trigger?: "local_easy" | "manual" | "overflow" | "overflow_recovery";
+  /**
+   * The episode this compaction belongs to, when the caller already opened one
+   * through `recordCompactionRequest`. Supplied, it is the `operationId` for
+   * every lifecycle edge, so the request and its outcome join on one key
+   * (locked decision D13). Omitted, the executor mints its own and records the
+   * request itself -- that is the automatic path, where the decision to compact
+   * and the start of it are the same instant.
+   */
+  operationId?: string;
+  /**
+   * The caller already wrote the `requested` entry for `operationId`. Set by
+   * every adapter that goes through the compaction service; never set by an
+   * automatic path.
+   */
+  requestRecorded?: boolean;
   triggerPolicy?: CompactionStatusTriggerPolicyDiagnostics;
   diagId?: string;
   attempt?: number;
@@ -1356,7 +1371,7 @@ export async function compactEmbeddedPiSessionDirect(
         );
       }
 
-      const compactionOperationId = `${runId}:${diagId}`;
+      const compactionOperationId = params.operationId?.trim() || `${runId}:${diagId}`;
       let durableCompactionStarted = false;
       let durableCompactionClosed = false;
       const writeDurableCompactionStatus = (
@@ -1383,10 +1398,31 @@ export async function compactEmbeddedPiSessionDirect(
         // In-flight registry for clients that were NOT connected when this
         // began -- a page opened mid-compaction has no start frame to adopt.
         // Cleared unconditionally in the finally below, never only here.
-        markSessionCompacting(params.sessionKey, state === "running");
+        markSessionCompacting(params.sessionKey, state === "running", Date.now(), compactionOperationId);
         emitCompactionActivity(
           state === "running" ? { runId, phase: "start" } : { runId, phase: "end", completed: state === "completed" },
         );
+        // An automatic compaction still opens its episode with a `requested`
+        // entry: the sequence a reader sees must be the same one whoever asked,
+        // and "the runtime decided" is a request like any other. It lands in the
+        // same instant as `running`, which is the honest record -- an automatic
+        // compaction is decided and begun together. A caller that already
+        // recorded its own request passes `requestRecorded`, so the entry is
+        // never written twice for one episode.
+        if (state === "running" && params.requestRecorded !== true) {
+          appendCompactionStatusToLiveSession({
+            sessionManager,
+            agent: session.agent,
+            operationId: compactionOperationId,
+            state: "requested",
+            runId,
+            trigger,
+            request: {
+              requestSource: trigger === "manual" ? "user" : "auto",
+              requestedAt: new Date().toISOString(),
+            },
+          });
+        }
         const statusResult = appendCompactionStatusToLiveSession({
           sessionManager,
           agent: session.agent,
@@ -1904,9 +1940,9 @@ export async function compactEmbeddedPiSession(
         agentId: sessionAgentId,
         config: params.config,
       });
-      const engineCompactionOperationId = `${params.runId ?? params.sessionId}:${
-        params.diagId?.trim() || createCompactionDiagId()
-      }`;
+      const engineCompactionOperationId =
+        params.operationId?.trim() ||
+        `${params.runId ?? params.sessionId}:${params.diagId?.trim() || createCompactionDiagId()}`;
       let durableEngineCompactionStarted = false;
       let durableEngineCompactionClosed = false;
       let engineSessionLock: Awaited<ReturnType<typeof acquireSessionWriteLock>> | undefined;
@@ -1914,6 +1950,23 @@ export async function compactEmbeddedPiSession(
       // times per operation and the key does not change under it.
       const engineBroadcastSessionKey = canonicalSessionKeyForBroadcast(params.sessionKey);
       const writeDurableEngineCompactionStatus = (state: CompactionStatusState, reason?: string): boolean => {
+        // Same rule as the direct path: the episode opens with a `requested`
+        // entry whoever asked, and a caller that recorded its own never gets a
+        // second one.
+        if (state === "running" && params.requestRecorded !== true) {
+          appendCompactionStatusToTranscript({
+            transcriptPath: params.sessionFile,
+            ...(engineBroadcastSessionKey ? { sessionKey: engineBroadcastSessionKey } : {}),
+            operationId: engineCompactionOperationId,
+            state: "requested",
+            runId: params.runId ?? params.sessionId,
+            trigger: params.trigger ?? "manual",
+            request: {
+              requestSource: (params.trigger ?? "manual") === "manual" ? "user" : "auto",
+              requestedAt: new Date().toISOString(),
+            },
+          });
+        }
         const statusResult = appendCompactionStatusToTranscript({
           transcriptPath: params.sessionFile,
           operationId: engineCompactionOperationId,

@@ -27,10 +27,7 @@ import {
 } from "@/components/chat/UserPromptResponseCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { CallerEntryBubble } from "@/components/chat/CallerEntryBubble";
-import {
-  CompactionRequestedIndicator,
-  isCompactionRequestText,
-} from "@/components/chat/CompactionRunningIndicator";
+import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -150,12 +147,13 @@ export const UserMessage = memo(function UserMessage() {
     );
   }
 
+  // A `/compact` row is a command echo, not something the person said, and the
+  // request is already recorded as a durable compaction entry that the episode
+  // component renders in this same position. Rendering a pill here as well put
+  // a second, text-derived claim about the compaction on screen beside the real
+  // one (operator, 2026-09-16).
   if (isCompactionRequestText(rawText)) {
-    return (
-      <MessagePrimitive.Root className="flex w-full justify-center">
-        <CompactionRequestedIndicator />
-      </MessagePrimitive.Root>
-    );
+    return null;
   }
 
   if (userPromptResponse) {

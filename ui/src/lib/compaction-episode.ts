@@ -1,0 +1,136 @@
+/**
+ * One compaction episode, derived from the durable entries and nothing else.
+ *
+ * An episode is the request entry plus, when they exist, the started and
+ * terminal entries that join to it by `operationId`. The UI holds no episode
+ * state of its own: a reload, a reconnect or a second client rebuilds the exact
+ * same phase from the transcript, and a client that loads while a compaction is
+ * in flight lands in "compacting" from the request entry alone.
+ *
+ * Two episodes in a row are two episodes. They never merge and never swap
+ * identity, because the key is the request entry's durable id.
+ */
+
+export const COMPACTION_OPEN_STATES = ["requested", "running"] as const;
+
+export const COMPACTION_STATUS_STATES = [
+  ...COMPACTION_OPEN_STATES,
+  "completed",
+  "cancelled",
+  "failed",
+  "skipped",
+] as const;
+
+export type CompactionStatusState = (typeof COMPACTION_STATUS_STATES)[number];
+
+/** A request with no outcome IS a compaction in progress. */
+export function isOpenCompactionState(state: unknown): state is (typeof COMPACTION_OPEN_STATES)[number] {
+  return typeof state === "string" && (COMPACTION_OPEN_STATES as readonly string[]).includes(state);
+}
+
+export function isCompactionStatusState(state: unknown): state is CompactionStatusState {
+  return typeof state === "string" && (COMPACTION_STATUS_STATES as readonly string[]).includes(state);
+}
+
+/**
+ * The phase the component renders.
+ *
+ * `requested` and `running` collapse to one visible phase -- "compacting" --
+ * because the person does not care whether the compactor has picked the work up
+ * yet, and a body that changed twice in a second would be noise. The underlying
+ * states stay distinct in the transcript.
+ */
+export type CompactionEpisodePhase = "compacting" | "completed" | "cancelled" | "failed" | "skipped";
+
+export type CompactionRequestSource = "user" | "agent" | "auto";
+
+export type CompactionEpisode = {
+  /** The request entry's durable id. Stable across reloads and across clients. */
+  id: string;
+  /** The join key every edge of this episode carries. */
+  operationId?: string;
+  phase: CompactionEpisodePhase;
+  state: CompactionStatusState;
+  requestSource?: CompactionRequestSource;
+  requestedBy?: string;
+  requestedAt?: string;
+  reason?: string;
+};
+
+export function compactionPhaseForState(state: CompactionStatusState): CompactionEpisodePhase {
+  return isOpenCompactionState(state) ? "compacting" : state;
+}
+
+export function isCompactionRequestSource(value: unknown): value is CompactionRequestSource {
+  return value === "user" || value === "agent" || value === "auto";
+}
+
+export type CompactionStatusEdge = {
+  /** The entry's own durable id. */
+  id: string;
+  state: CompactionStatusState;
+  operationId?: string;
+  requestSource?: unknown;
+  requestedBy?: unknown;
+  requestedAt?: unknown;
+  reason?: unknown;
+};
+
+function asText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/**
+ * Fold the edges of one episode into the state the component renders.
+ *
+ * The identity comes from the FIRST edge and the phase from the LAST, which is
+ * what keeps the DOM node alive across `requested -> running -> completed`: the
+ * key never moves, only the body does.
+ */
+export function deriveCompactionEpisode(edges: readonly CompactionStatusEdge[]): CompactionEpisode | undefined {
+  const first = edges[0];
+  const last = edges[edges.length - 1];
+  if (!first || !last) return undefined;
+
+  // The request facts live on the request edge; a later edge never carries them
+  // and must not blank them.
+  const request = edges.find((edge) => isCompactionRequestSource(edge.requestSource));
+
+  return {
+    id: first.id,
+    ...(asText(first.operationId) ? { operationId: asText(first.operationId) } : {}),
+    state: last.state,
+    phase: compactionPhaseForState(last.state),
+    ...(request && isCompactionRequestSource(request.requestSource)
+      ? { requestSource: request.requestSource }
+      : {}),
+    ...(asText(request?.requestedBy) ? { requestedBy: asText(request?.requestedBy) } : {}),
+    ...(asText(request?.requestedAt) ? { requestedAt: asText(request?.requestedAt) } : {}),
+    ...(asText(last.reason) ? { reason: asText(last.reason) } : {}),
+  };
+}
+
+/**
+ * Group every status edge in a transcript into its episodes, in the order their
+ * requests landed.
+ *
+ * An edge with no `operationId` is its own episode keyed on its entry id: pi
+ * wrote lifecycle entries without one before the join key existed, and merging
+ * those into a single phantom episode would put one component over several
+ * unrelated compactions.
+ */
+export function groupCompactionEpisodes(edges: readonly CompactionStatusEdge[]): CompactionEpisode[] {
+  const byEpisode = new Map<string, CompactionStatusEdge[]>();
+  for (const edge of edges) {
+    const key = asText(edge.operationId) ?? `entry:${edge.id}`;
+    const bucket = byEpisode.get(key);
+    if (bucket) bucket.push(edge);
+    else byEpisode.set(key, [edge]);
+  }
+  const episodes: CompactionEpisode[] = [];
+  for (const bucket of byEpisode.values()) {
+    const episode = deriveCompactionEpisode(bucket);
+    if (episode) episodes.push(episode);
+  }
+  return episodes;
+}

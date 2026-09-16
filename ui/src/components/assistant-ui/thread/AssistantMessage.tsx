@@ -20,7 +20,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { SubagentInlineTranscript } from "@/components/chat/SubagentInline";
 import { TodoCard } from "@/components/chat/TodoCard";
 import { todoCallRenderKey } from "@/components/chat/todo-visibility";
-import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useChatComposer, useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useAgentList } from "@/monitors/hooks";
@@ -115,6 +115,7 @@ function useMessageSegments(message: MessageState) {
       ? message.id === currentReplyId
       : message.status?.type === "running" && message.isLast === true;
   const isRunning = threadIsRunning && isCurrentReply;
+  const isCompacting = useChatIsCompacting();
   const content = Array.isArray(message.content) ? message.content : [];
 
   const segments: Segment[] = [];
@@ -350,8 +351,17 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const inProgressTail = lastEntry?.id === PROGRESS_IN_PROGRESS_ID;
   const inProgressHeld = useHeld(isRunning && inProgressTail, PROGRESS_IN_PROGRESS_GRACE_MS);
   const lineWasActiveRef = useRef(false);
+  // A compaction is the platform working on the conversation, not the agent
+  // thinking, and the episode component is already saying so a few rows down.
+  // Before 2026-09-16 the thinker ran right through a compaction -- the run
+  // never ends, it pauses at a safe seam and resumes -- so the operator saw
+  // "Working on it" beside a "Compacting the conversation" pill. Decided on the
+  // runtime's own compaction flag, never on anything the model wrote.
   const lineActive =
-    isRunning && !answerStreaming && (!inProgressTail || inProgressHeld || lineWasActiveRef.current);
+    isRunning &&
+    !answerStreaming &&
+    !isCompacting &&
+    (!inProgressTail || inProgressHeld || lineWasActiveRef.current);
   useEffect(() => {
     lineWasActiveRef.current = lineActive;
   });
