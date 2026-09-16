@@ -159,9 +159,9 @@ describe("prompt-config role inference", () => {
     expect(coder).not.toContain("things-we-can-do");
   });
 
-  it("keeps main on the META catalogue and the one hint no force-loaded text names", () => {
+  it("keeps main on the META catalogue alone; every other bundled skill is found by search", () => {
     const main = getDefaultHintedSkills("main");
-    expect(main).toEqual(["google-workspace", "things-we-can-do", "agent-ops"]);
+    expect(main).toEqual(["things-we-can-do"]);
     expect(getDefaultHintedSkills("coordinator")).not.toContain("work-router");
   });
 

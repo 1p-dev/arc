@@ -212,7 +212,7 @@ describe("getEffectiveSkillsConfig", () => {
         "nano-services",
         "nano-agent-security",
       ],
-      hinted: ["google-workspace", "things-we-can-do", "agent-ops"],
+      hinted: ["things-we-can-do"],
     });
 
     expect(getEffectiveSkillsConfig(EMPTY, "coordinator")).toEqual({
@@ -222,7 +222,7 @@ describe("getEffectiveSkillsConfig", () => {
         "nano-agent-security",
         "job-coordinator",
       ],
-      hinted: ["job-debugger", "plan-update", "synthesize", "things-we-can-do", "agent-ops"],
+      hinted: ["job-debugger", "plan-update", "synthesize", "things-we-can-do"],
     });
 
     // An id in no role map -- every Forge-created worker.

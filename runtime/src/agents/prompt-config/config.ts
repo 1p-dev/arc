@@ -186,12 +186,12 @@ const CONFIG_FILENAME = "prompt-config.json";
 // for on every turn, so a name earns one only when nothing force-loaded
 // already points at it: a skill named by nano-loop, nano-common-router,
 // nano-main-router, nano-misc or nano-platform-reference is reached for free,
-// and hinting it again is duplicate token cost. `things-we-can-do` is main's
-// META catalogue and `agent-ops` holds the workspace conventions (directories,
-// delivering files, channel formatting) that no router names. Workers do not
-// get this list: their force-loaded router layer plus their job-worker-<domain>
-// core already reach everything here.
-const COMMON_HINTS = ["things-we-can-do", "agent-ops"];
+// and hinting it again is duplicate token cost. Every other bundled skill is
+// reached through context_search, which nano-loop makes the first call. Only
+// `things-we-can-do`, the META catalogue that answers "what can you do", earns
+// a resident row. Workers do not get this list: their force-loaded router
+// layer plus their job-worker-<domain> core already reach everything here.
+const COMMON_HINTS = ["things-we-can-do"];
 
 /** Max hinted skills per agent. Applies to main / coordinator / flowdown-compiler,
  * which still carry COMMON_HINTS + role-specific hints; worker roles keep only
@@ -210,8 +210,9 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   // playwright (nano-common-router), user-prompt (nano-main-router), skill-learning
   // (nano-loop), web-tools (nano-misc) and fold-api (nano-main-router); flow-router,
   // flowdown-tools and cron-scheduling sit behind the work-router and
-  // schedule-router gates. Only google-workspace has no force-loaded pointer.
-  main: ["google-workspace", ...COMMON_HINTS],
+  // schedule-router gates. google-workspace and agent-ops are bundled skills
+  // that search finds when the topic comes up.
+  main: [...COMMON_HINTS],
   // schedule-router and editing-documents are named by nano-common-router.
   coordinator: ["job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   // Workers: lean lists containing only the role's genuinely additive skills.
