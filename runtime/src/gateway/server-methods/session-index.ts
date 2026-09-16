@@ -737,12 +737,14 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
     const rawWindow = Number(params?.activeWithinMs);
     const rawLimit = Number(params?.helperLimit);
+    const rawMin = Number(params?.minHelpers);
     try {
       respond(true, {
         team: readSessionTeam({
           sessionKey,
           activeWithinMs: Number.isFinite(rawWindow) && rawWindow > 0 ? rawWindow : undefined,
           helperLimit: Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined,
+          minHelpers: Number.isFinite(rawMin) && rawMin > 0 ? rawMin : undefined,
         }),
       });
     } catch (err: any) {

@@ -52,7 +52,12 @@ export type SessionTeam = {
   leads: SessionTeamRow[];
   current: SessionTeamRow | null;
   helpers: {
-    /** Active within the window, most recent first, capped by the limit. */
+    /**
+     * Active within the window, most recent first, capped by the limit. When
+     * the caller names `minHelpers` and the window holds fewer, the most
+     * recent older helpers fill the list up to that many (the sidebar's rule;
+     * the strip keeps the window alone).
+     */
     active: SessionTeamRow[];
     /** Everything else under this chat, counted in SQL rather than read. */
     moreCount: number;
@@ -160,12 +165,16 @@ export function readSessionTeam(params: {
   sessionKey: string;
   activeWithinMs?: number;
   helperLimit?: number;
+  /** At least this many helpers, the window's first and then the most recent
+   *  older ones, never more than the limit. Zero (the default) is the window alone. */
+  minHelpers?: number;
   now?: number;
 }): SessionTeam {
   const db = getDb();
   const sessionKey = params.sessionKey.trim();
   const activeWithinMs = params.activeWithinMs ?? DEFAULT_TEAM_ACTIVE_WINDOW_MS;
   const helperLimit = Math.max(1, Math.min(params.helperLimit ?? DEFAULT_TEAM_HELPER_LIMIT, 500));
+  const minHelpers = Math.max(0, Math.min(Math.floor(params.minHelpers ?? 0), helperLimit));
   const now = params.now ?? Date.now();
 
   const selfRow = db
@@ -214,6 +223,25 @@ export function readSessionTeam(params: {
       )
       .all(...sqlParams(rootKey, current.key, cutoff, helperLimit)) as Record<string, unknown>[]
   ).map(toCatalogueRow);
+  // The sidebar shows at least `minHelpers` rows even when the window holds
+  // fewer (operator, 2026-09-16: "at least 10 items always, even if they're
+  // old"), filled with the most recent older helpers. One more bounded read,
+  // only when the window came up short; the two ranges are complementary, so
+  // no row appears twice, and the count behind "More helpers" still follows.
+  if (activeRows.length < minHelpers) {
+    const older = (
+      db
+        .prepare(
+          `SELECT ${TEAM_COLUMNS} FROM session_index
+            WHERE rootKey = ? AND leadKey = ? AND deletedAt IS NULL
+              AND ${activity} < ?
+            ORDER BY ${activity} DESC, sessionKey
+            LIMIT ?`,
+        )
+        .all(...sqlParams(rootKey, current.key, cutoff, minHelpers - activeRows.length)) as Record<string, unknown>[]
+    ).map(toCatalogueRow);
+    activeRows.push(...older);
+  }
 
   const totals = db
     .prepare(

@@ -92,8 +92,9 @@ const STRUCTURAL_ACTIONS: ReadonlySet<string> = new Set([
  * the sidebar show by default, and everything under the lead once "More
  * helpers" is clicked. Same key prefix, so one invalidation refreshes both.
  */
-export function sessionTeamQueryKey(sessionKey: string, allHelpers = false): string[] {
-  return allHelpers ? ["session-team", sessionKey, "all"] : ["session-team", sessionKey];
+export function sessionTeamQueryKey(sessionKey: string, allHelpers = false, minHelpers = 0): string[] {
+  if (allHelpers) return ["session-team", sessionKey, "all"];
+  return minHelpers > 0 ? ["session-team", sessionKey, "min", String(minHelpers)] : ["session-team", sessionKey];
 }
 
 /**
@@ -228,6 +229,9 @@ export function useSessionTeam(
     /** Every helper under the chat, not only the active window (the sidebar's
      *  "More helpers" tail). Off by default, which is the strip's read. */
     allHelpers?: boolean;
+    /** At least this many helpers, the active window first and then the most
+     *  recent older ones (the sidebar's list). Absent is the window alone. */
+    minHelpers?: number;
   },
 ): {
   team: SessionTeam | null;
@@ -238,9 +242,10 @@ export function useSessionTeam(
   const queryClient = useQueryClient();
   const sessionKey = selectedSessionKey?.trim() || "";
   const allHelpers = options?.allHelpers === true;
+  const minHelpers = options?.minHelpers && options.minHelpers > 0 ? Math.floor(options.minHelpers) : 0;
 
   const { data, isFetching } = useQuery({
-    queryKey: sessionTeamQueryKey(sessionKey, allHelpers),
+    queryKey: sessionTeamQueryKey(sessionKey, allHelpers, minHelpers),
     queryFn: async (): Promise<SessionTeam | null> => {
       // `gw.request` resolves to the RPC envelope, `{ ok, payload, error }`,
       // never to the payload itself. Reading `team` off the envelope answered
@@ -252,7 +257,9 @@ export function useSessionTeam(
         "session_team.get",
         allHelpers
           ? { sessionKey, activeWithinMs: ALL_HELPERS_WINDOW_MS, helperLimit: ALL_HELPERS_LIMIT }
-          : { sessionKey },
+          : minHelpers > 0
+            ? { sessionKey, minHelpers }
+            : { sessionKey },
       );
       if (!response?.ok) return null;
       const payload = response.payload as { team?: SessionTeam } | null | undefined;

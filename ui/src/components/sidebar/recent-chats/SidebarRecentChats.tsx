@@ -46,6 +46,14 @@ import { SidebarFilterMenu } from "./SidebarFilterMenu";
 import { SidebarTeamRows } from "./SidebarTeamRows";
 import { togglesLeadHelpers, useLeadHelperCollapse } from "./lead-helper-collapse";
 import { useSessionTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
+
+/**
+ * The sidebar's helper list under a lead shows at least this many helpers,
+ * the active ones first and then the most recent older ones, unlike the avatar
+ * strip above the composer, which shows the active window alone (operator,
+ * 2026-09-16: "at least 10 items always, even if they're old").
+ */
+const SIDEBAR_MIN_HELPERS = 10;
 import {
   DEFAULT_SIDEBAR_FILTER,
   sidebarEmptyStateText,
@@ -214,9 +222,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key)?.toLowerCase()
       : undefined;
   // The open chat's team, slid open around its row: the lead chain above it,
-  // its helpers below. Same query the avatar strip holds for this chat, so
-  // this costs no second request. Built in f04596c99 and first mounted on
-  // 2026-09-15: the wiring commit left it on the shelf.
+  // its helpers below. Built in f04596c99 and first mounted on 2026-09-15:
+  // the wiring commit left it on the shelf. Its own read, not the strip's:
+  // the sidebar's list shows at least SIDEBAR_MIN_HELPERS even when they are
+  // old (operator, 2026-09-16), the strip keeps the active window.
   const activeTeamKey = rider
     ? rider.activeKey ?? ""
     : onChatSurface && !isNewChatPath(location.pathname)
@@ -228,6 +237,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const helperCollapse = useLeadHelperCollapse(activeKey);
   const { team: fetchedTeam } = useSessionTeam(activeTeamKey || null, {
     allHelpers: helperCollapse.isRevealed(activeTeamKey),
+    minHelpers: SIDEBAR_MIN_HELPERS,
   });
   // A freshly opened helper has no team until its answer lands, but the team
   // shown a moment ago (its root's) already names it as a helper. Until the
@@ -248,6 +258,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const activeRootKey = activeTeam && activeTeam.leads.length > 0 ? activeTeam.rootKey : "";
   const { team: activeRootTeam } = useSessionTeam(activeRootKey || null, {
     allHelpers: helperCollapse.isRevealed(activeRootKey),
+    minHelpers: SIDEBAR_MIN_HELPERS,
   });
   if (activeRootTeam) lastRootTeamRef.current = activeRootTeam;
 

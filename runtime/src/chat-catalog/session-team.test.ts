@@ -157,6 +157,38 @@ describe("readSessionTeam", () => {
     expect(team.totalHelpers).toBe(2);
   });
 
+  it("fills the list up to minHelpers with the most recent older helpers, window first", () => {
+    seed({ key: LEAD, rootKey: LEAD, depth: 0 });
+    for (let i = 0; i < 3; i += 1) {
+      seed({ key: `${HELPER_A}-new-${i}`, leadKey: LEAD, rootKey: LEAD, depth: 1, agoMs: (i + 1) * 1_000 });
+    }
+    for (let i = 0; i < 12; i += 1) {
+      seed({
+        key: `${HELPER_A}-old-${i}`,
+        leadKey: LEAD,
+        rootKey: LEAD,
+        depth: 1,
+        agoMs: DEFAULT_TEAM_ACTIVE_WINDOW_MS + (i + 1) * 60_000,
+      });
+    }
+    // The strip's read: the window alone.
+    const windowed = readSessionTeam({ sessionKey: LEAD, now: NOW });
+    expect(windowed.helpers.active).toHaveLength(3);
+    expect(windowed.helpers.moreCount).toBe(12);
+    // The sidebar's read: at least ten, the three active first, then the
+    // seven most recent older ones, and the rest still counted.
+    const padded = readSessionTeam({ sessionKey: LEAD, minHelpers: 10, now: NOW });
+    expect(padded.helpers.active.map((row) => row.key)).toEqual([
+      ...[0, 1, 2].map((i) => `${HELPER_A}-new-${i}`),
+      ...[0, 1, 2, 3, 4, 5, 6].map((i) => `${HELPER_A}-old-${i}`),
+    ]);
+    expect(padded.helpers.moreCount).toBe(5);
+    expect(padded.totalHelpers).toBe(15);
+    // A window that already holds enough is not padded.
+    const enough = readSessionTeam({ sessionKey: LEAD, minHelpers: 2, now: NOW });
+    expect(enough.helpers.active).toHaveLength(3);
+  });
+
   it("caps the helper page and counts the remainder", () => {
     seed({ key: LEAD, rootKey: LEAD, depth: 0 });
     for (let i = 0; i < 10; i += 1) {

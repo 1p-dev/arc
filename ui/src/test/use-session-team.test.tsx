@@ -61,6 +61,14 @@ describe("useSessionTeam reads the gateway's answer", () => {
     });
   });
 
+  it("asks for at least N helpers, under its own cache key, for the sidebar's list", async () => {
+    const request = vi.fn(async () => ({ ok: true, payload: { team } }));
+    const { wrapper } = harness(request);
+    const { result } = renderHook(() => useSessionTeam(LEAD, { minHelpers: 10 }), { wrapper });
+    await waitFor(() => expect(result.current.team).not.toBeNull());
+    expect(request).toHaveBeenCalledWith("session_team.get", { sessionKey: LEAD, minHelpers: 10 });
+  });
+
   it("answers no team for a refused request rather than throwing into the strip", async () => {
     const request = vi.fn(async () => ({ ok: false, error: { message: "missing scope: operator.read" } }));
     const { wrapper } = harness(request);
