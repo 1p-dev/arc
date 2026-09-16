@@ -18,6 +18,12 @@ describe("spawnChatTitle", () => {
     );
   });
 
+  it("passes over the runtime's own markers when falling back to the task", () => {
+    const task = '[[oc:worker-task-init]] {"taskId":"t1","jobId":"j1"}\n\nWrite one haiku about rain.';
+    expect(spawnChatTitle({ task })).toBe("Write one haiku about rain.");
+    expect(spawnChatTitle({ task: '[[oc:worker-task-init]] {"taskId":"t1"}' })).toBeUndefined();
+  });
+
   it("trims a long title at a word boundary rather than mid-word", () => {
     const title = spawnChatTitle({
       title: "Working on the settings page redesign and the sidebar rework",

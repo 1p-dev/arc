@@ -292,6 +292,8 @@ describe("run_start", () => {
     expect(payload.coordinationSessionKey).toContain(JOB);
     expect(payload.nextTool).toBe("teammate");
     expect(payload.nextAction).toBe("start");
+    // The coordinator chat is named after the job, not the task's first line.
+    expect(payload.suggestedTitle).toBe("Ship it");
 
     const run = (await listRuns(JOB)).find((r) => r.id === runId)!;
     expect(run.status).toBe("active");

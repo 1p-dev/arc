@@ -384,6 +384,8 @@ export function createJobRunTool(
         ...(nextAction === "start" ? [`  agentId: "${job.team.coordinator.agentId}"`] : []),
         `  sessionKey: "${sessionKey}"`,
         `  message: <the suggestedTask value below>`,
+        `  title: <the suggestedTitle value below>`,
+        `  description: <the suggestedDescription value below, when present>`,
       ].join("\n");
 
       return {
@@ -396,6 +398,10 @@ export function createJobRunTool(
               runId: run.id,
               coordinationSessionKey: sessionKey,
               suggestedTask,
+              // The chat's name and description are the job's own, not the
+              // task's first line (see StartJobCoordinator).
+              suggestedTitle: job.title,
+              ...(job.shortDescription ? { suggestedDescription: job.shortDescription } : {}),
               sessionKey,
               reused,
               resumed,

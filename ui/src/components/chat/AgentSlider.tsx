@@ -151,8 +151,8 @@ export function arrangeStrip<T extends { m: SessionGroupMemberRow }>(children: T
  *  for the whole strip, cleared when it empties or unmounts. */
 /** How long after a chat change the strip waits before coming in: the chat's
  *  own transition settles first (operator, 2026-09-16: "delay the agent list
- *  coming in, 400ms"). The container and every face hold invisible until then. */
-const STRIP_APPEAR_DELAY_MS = 400;
+ *  coming in", then 200 ms). The container and every face hold invisible until then. */
+const STRIP_APPEAR_DELAY_MS = 200;
 /** Gap between one face's entrance and the next. */
 const FACE_APPEAR_STAGGER_MS = 45;
 export const TIDY_INTERVAL_MS = 5_000;

@@ -1,4 +1,5 @@
 import type { SessionTitleSource } from "../config/sessions/types.js";
+import { isSyntheticRuntimeText } from "./external-user-input.js";
 
 /**
  * The name and one-line description a spawning agent gives the helper chat it
@@ -46,6 +47,24 @@ function firstLine(text: string): string {
 }
 
 /**
+ * The first line of a task a person could read as its name: blank lines and
+ * the runtime's own markers are passed over. A job worker's task opens with
+ * `[[oc:worker-task-init]] {"taskId":...}`, and that line became the chat's
+ * title in the sidebar (operator, 2026-09-16). The catalogue's auto-titler
+ * already refuses such lines; the spawn fallback now does the same.
+ */
+function firstReadableLine(text: string): string {
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/\s+/g, " ").trim();
+    if (!line || isSyntheticRuntimeText(line)) {
+      continue;
+    }
+    return line;
+  }
+  return "";
+}
+
+/**
  * Cut `text` to `max` characters at a word boundary.
  *
  * No ellipsis: the result is a name, and a trailing "…" in a sidebar row reads
@@ -76,7 +95,7 @@ export function spawnChatTitle(params: { title?: string | null; task?: string | 
   if (named) {
     return named;
   }
-  return trimAtWordBoundary(firstLine(params.task ?? ""), SPAWN_TITLE_MAX_CHARS) || undefined;
+  return trimAtWordBoundary(firstReadableLine(params.task ?? ""), SPAWN_TITLE_MAX_CHARS) || undefined;
 }
 
 /** The description a spawned chat is created with: one trimmed sentence. */

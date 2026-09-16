@@ -124,6 +124,11 @@ export function resolveJobCreatedBySession(
 export type StartJobCoordinator = (params: {
   requesterSessionKey: string;
   task: string;
+  /** The coordinator chat's name and one-line description: the job's own,
+   *  so the chat is not titled by the first line of its task (which the
+   *  strip's popup would then show twice, as the title and as the task). */
+  title: string;
+  description?: string;
   agentId: string;
   sessionKey: string;
   label: string;
@@ -769,6 +774,8 @@ export function createJobCreateTool(
         coordinatorStart = await startCoordinator!({
           requesterSessionKey: callerSessionKey!,
           task: suggestedTask,
+          title: job.title,
+          ...(job.shortDescription ? { description: job.shortDescription } : {}),
           agentId: job.team.coordinator.agentId,
           sessionKey: runSessionKey,
           label: job.title,

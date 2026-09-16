@@ -34,7 +34,16 @@ vi.mock("../../../jobs/orchestrator/provider-capacity.js", async (importOriginal
  * seam beyond the spawn carried them, with nothing joining the two.
  */
 const stores = vi.hoisted(() => ({
-  claim: vi.fn(async () => ({ ok: true as const, task: { id: "task-1", runId: "run-1" }, plan: null })),
+  claim: vi.fn(async () => ({
+    ok: true as const,
+    task: {
+      id: "task-1",
+      runId: "run-1",
+      title: "Write a haiku",
+      description: "One haiku about rain.\nKeep it to 5-7-5.",
+    },
+    plan: null,
+  })),
 }));
 
 vi.mock("../../../jobs/store/jobs.js", () => ({ getJob: async () => null }));
@@ -123,6 +132,11 @@ describe("task_spawn_worker — naming the worker's model and effort", () => {
     expect(spawn.mock.calls[0][0]).toMatchObject({
       model: "easy-dev-fake/echo-128k",
       thinking: "high",
+      // The chat is named after the job task, not after the task text's
+      // first line (the worker-init envelope), and the description is the
+      // task description's first line.
+      title: "Write a haiku",
+      description: "One haiku about rain.",
       // taskType still routes beside a named model; naming one does not
       // silently drop the capability route the coordinator also asked for.
       routeRole: expect.any(String),

@@ -372,9 +372,38 @@ export function TeamTreeModal({
     return () => cancelAnimationFrame(frame);
   }, [open]);
 
+  // Grab to scroll (operator, 2026-09-16): a press on the board itself, not
+  // on a face, drags the map under the pointer; the edge panning pauses
+  // while the pointer is held. The dialog's own drag lives on the title bar.
+  const grabRef = useRef<{ pointerId: number; startX: number; startY: number; left: number; top: number } | null>(null);
+  const [grabbing, setGrabbing] = useState(false);
+  const onViewportPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    if ((event.target as Element).closest("button, a")) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    grabRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop };
+    viewport.setPointerCapture(event.pointerId);
+    panRef.current = { x: 0, y: 0 };
+    setGrabbing(true);
+  };
+  const onViewportPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const grab = grabRef.current;
+    if (!grab || grab.pointerId !== event.pointerId) return;
+    grabRef.current = null;
+    setGrabbing(false);
+  };
+
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const viewport = viewportRef.current;
     if (!viewport) return;
+    const grab = grabRef.current;
+    if (grab && grab.pointerId === event.pointerId) {
+      viewport.scrollLeft = grab.left - (event.clientX - grab.startX);
+      viewport.scrollTop = grab.top - (event.clientY - grab.startY);
+      panRef.current = { x: 0, y: 0 };
+      return;
+    }
     const box = viewport.getBoundingClientRect();
     const near = (distance: number) =>
       distance >= EDGE_PX ? 0 : ((EDGE_PX - distance) / EDGE_PX) * PAN_MAX_PX;
@@ -452,7 +481,10 @@ export function TeamTreeModal({
         <div
           ref={setViewportRef}
           data-testid="team-tree-viewport"
+          onPointerDown={onViewportPointerDown}
           onPointerMove={onPointerMove}
+          onPointerUp={onViewportPointerUp}
+          onPointerCancel={onViewportPointerUp}
           onPointerLeave={() => {
             panRef.current = { x: 0, y: 0 };
           }}
@@ -462,7 +494,11 @@ export function TeamTreeModal({
           // themes, since a data URI cannot take currentColor.
           // scrollbar-none: the map has no scrollbars to draw (operator,
           // 2026-09-15); the wheel, a trackpad and the edge panning move it.
-          className={cn("scrollbar-none relative h-full w-full", settling ? "overflow-hidden" : "overflow-auto")}
+          className={cn(
+            "scrollbar-none relative h-full w-full touch-none select-none",
+            settling ? "overflow-hidden" : "overflow-auto",
+            grabbing ? "cursor-grabbing" : "cursor-grab",
+          )}
           style={{
             padding: TREE_PAD_PX,
             paddingTop: TREE_PAD_PX + TREE_MARKER_PX,

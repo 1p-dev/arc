@@ -132,6 +132,9 @@ const BRIEF_MARKER = `--- BRIEF FOLLOWS ---\n`;
 type SpawnFn = (params: {
   requesterSessionKey: string;
   task: string;
+  /** The chat's name and one-line description: the job task's own. */
+  title?: string;
+  description?: string;
   agentId: string;
   sessionKey?: string;
   label?: string;
@@ -642,6 +645,14 @@ export function createTaskSpawnWorkerTool(callerAgentId?: string, callerSessionK
         const result = await spawn({
           requesterSessionKey: callerSessionKey,
           task: message,
+          // The chat is named after the job task, not after the task text's
+          // first line, which is the worker-init envelope (operator,
+          // 2026-09-16). The description is the task's, cut to a sentence's
+          // worth by the spawn.
+          title: claim.task.title,
+          ...(claim.task.description?.trim()
+            ? { description: claim.task.description.trim().split(/\r?\n/, 1)[0] }
+            : {}),
           sessionKey: workerSessionKey,
           agentId,
           label,
