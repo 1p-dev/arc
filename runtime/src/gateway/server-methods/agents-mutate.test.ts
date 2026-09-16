@@ -25,7 +25,13 @@ const mocks = vi.hoisted(() => ({
     scope: "global",
     agents: [],
   })),
-  trashAgentData: vi.fn(async () => ({ trashBase: "/state/.trash", moved: [], failed: [] })),
+  trashAgentData: vi.fn(
+    async (): Promise<{ trashBase: string; moved: string[]; failed: Array<{ path: string; error: string }> }> => ({
+      trashBase: "/state/.trash",
+      moved: [],
+      failed: [],
+    }),
+  ),
   fsAccess: vi.fn(async () => {}),
   fsMkdir: vi.fn(async () => undefined),
   fsRm: vi.fn(async (..._args: unknown[]) => undefined),
