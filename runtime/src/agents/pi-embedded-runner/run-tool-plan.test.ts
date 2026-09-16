@@ -45,7 +45,7 @@ describe("run tool plan contract", () => {
   it("yields the same deferred order for the same names in any input order", () => {
     const names = ["skills_load", "context_search", "oc_vault", "web_search"];
     const forward = createRunToolPlan({ ...base, deferred: names });
-    const reversed = createRunToolPlan({ ...base, deferred: [...names].reverse() });
+    const reversed = createRunToolPlan({ ...base, deferred: names.toReversed() });
     expect(forward.deferred).toEqual(reversed.deferred);
   });
 

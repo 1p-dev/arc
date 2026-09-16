@@ -113,7 +113,7 @@ export function createRunToolPlan(params: {
   // order of the request, so it must not depend on the host's locale.
   const deferred = [...new Set(params.deferred)]
     .filter((name) => !kernelSet.has(name))
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return Object.freeze({
     kernel: Object.freeze(kernel) as readonly string[],
     deferred: Object.freeze(deferred) as readonly string[],
