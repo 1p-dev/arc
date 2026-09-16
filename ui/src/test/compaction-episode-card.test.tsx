@@ -221,6 +221,26 @@ describe("the compaction episode card", () => {
     expect(screen.getByLabelText("Play with the light")).toBeEnabled();
   });
 
+  it("sizes the result badge to its label, with 344 px as the floor", () => {
+    // 344 px was a fixed width, and the label gains "· Turns n-m" once the
+    // report loads. Measured in a browser against the fixture: the content is
+    // centred in a shell that hides its overflow, so the ends were clipped by
+    // 4.5 px each at 12 px type and 32 px each at 14 px. jsdom has no layout,
+    // so the pin is the sizing rule itself.
+    const { rerender } = render(<CompactionEpisodeCard episode={episodeIn("completed", { completion })} />);
+    const shell = bar().className;
+    expect(shell).toContain("w-fit");
+    expect(shell).toContain("min-w-[min(344px,calc(100%-16px))]");
+    expect(shell).toContain("max-w-[calc(100%-16px)]");
+    expect(shell, "a fixed width is what clipped the label").not.toMatch(/(^|\s)w-\[min\(344px/);
+
+    // The active states keep their exact widths.
+    rerender(<CompactionEpisodeCard episode={episodeIn("requested")} />);
+    expect(bar().className).toContain("w-[min(264px,100%)]");
+    rerender(<CompactionEpisodeCard episode={episodeIn("running")} />);
+    expect(bar().className).toContain("w-full");
+  });
+
   it("keeps the sweep's phase across a prop change and across a resize", () => {
     // The clock lives in the engine, not in the render. A new episode object
     // with the same state -- which is what every converter pass hands down --

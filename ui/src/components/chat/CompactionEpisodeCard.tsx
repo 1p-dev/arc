@@ -137,7 +137,15 @@ export function CompactionEpisodeCard({ episode }: { episode: CompactionEpisode 
             "compaction-bar relative isolate flex h-10 shrink-0 items-center justify-center overflow-hidden rounded-[12px] bg-muted text-foreground",
             barState === "requested" && "w-[min(264px,100%)]",
             barState === "working" && "w-full",
-            barState === "result" && "w-[min(344px,calc(100%-16px))]",
+            // 344 px is the result badge's size, and its floor rather than its
+            // cap: the label gains "· Turns n-m" once the report loads, which
+            // the fixed width clipped -- 4.5 px off each end at the old size
+            // and 32 px at this one, because the content is centred and the
+            // shell hides its overflow. It grows to fit and no further than
+            // the conversation, which is what the boundary divider's badge,
+            // the same line on the surfaces no episode claims, already does.
+            barState === "result" &&
+              "w-fit min-w-[min(344px,calc(100%-16px))] max-w-[calc(100%-16px)]",
           )}
         >
           <canvas
@@ -156,7 +164,7 @@ export function CompactionEpisodeCard({ episode }: { episode: CompactionEpisode 
               onClick={toggle}
               aria-expanded={expanded}
               title={tooltip}
-              className="relative z-[1] flex h-full w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              className="relative z-[1] flex h-full w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
               <span>{title}</span>
               {savings && <span className="text-muted-foreground">· {savings}</span>}
