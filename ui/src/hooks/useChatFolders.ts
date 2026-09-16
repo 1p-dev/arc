@@ -418,9 +418,13 @@ function coerceAllProjectsView(raw: unknown): AllProjectsFolderView {
 }
 
 function loadAllProjectsViewCache(user: string | undefined): AllProjectsFolderView {
+  const key = allProjectsViewStorageKey(user);
   try {
-    const raw = localStorage.getItem(allProjectsViewStorageKey(user));
-    return raw ? coerceAllProjectsView(JSON.parse(raw)) : EMPTY_ALL_PROJECTS_VIEW;
+    const raw = localStorage.getItem(key);
+    if (!raw) return EMPTY_ALL_PROJECTS_VIEW;
+    const parsed = coerceAllProjectsView(JSON.parse(raw));
+    if (isEmptyAllProjectsView(parsed)) localStorage.removeItem(key);
+    return parsed;
   } catch {
     return EMPTY_ALL_PROJECTS_VIEW;
   }
@@ -452,14 +456,78 @@ export function aggregateProjectChatFolders(
   return { folders, assign };
 }
 
+/**
+ * Is this the state a project has before anyone touches it? Nothing is written
+ * for such a state: every project a browser merely looked at used to leave a
+ * `{"folders":[],"assign":{},...}` entry behind, and they piled up one per
+ * project per user (operator, 2026-09-16).
+ */
+function isEmptyFoldersState(state: ChatFoldersState): boolean {
+  return state.folders.length === 0
+    && state.pinnedOrder.length === 0
+    && Object.keys(state.assign).length === 0
+    && state.pinnedMode === "default"
+    && !state.foldersHidden;
+}
+
+function isEmptyAllProjectsView(view: AllProjectsFolderView): boolean {
+  return view.pinnedOrder.length === 0
+    && view.pinnedMode === "default"
+    && !view.foldersHidden;
+}
+
 function loadCache(user: string | undefined, projectId: string): ChatFoldersState {
+  const key = storageKey(user, projectId);
   try {
-    const raw = localStorage.getItem(storageKey(user, projectId));
-    return raw ? coerce(JSON.parse(raw)) : EMPTY;
+    const raw = localStorage.getItem(key);
+    if (!raw) return EMPTY;
+    const parsed = coerce(JSON.parse(raw));
+    // Clutter already in the browser clears itself on the next read.
+    if (isEmptyFoldersState(parsed)) localStorage.removeItem(key);
+    return parsed;
   } catch {
     return EMPTY;
   }
 }
+
+/**
+ * The one write path to the first-paint cache: an empty state removes the key
+ * rather than writing it, so the cache holds only projects with something to
+ * remember. The server copy in `ui.prefs` is unaffected and still wins.
+ */
+function saveCache(
+  user: string | undefined,
+  projectId: string,
+  state: ChatFoldersState,
+): void {
+  const key = storageKey(user, projectId);
+  try {
+    if (isEmptyFoldersState(state)) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(state));
+  } catch { /* ignore */ }
+}
+
+function saveAllProjectsViewCache(
+  user: string | undefined,
+  view: AllProjectsFolderView,
+): void {
+  const key = allProjectsViewStorageKey(user);
+  try {
+    if (isEmptyAllProjectsView(view)) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(view));
+  } catch { /* ignore */ }
+}
+
+// The cache's own surface, named in full for the test that pins what it
+// writes and what it clears away.
+export {
+  storageKey as chatFoldersStorageKey,
+  allProjectsViewStorageKey as chatFoldersViewStorageKey,
+  loadCache as loadChatFoldersCache,
+  saveCache as saveChatFoldersCache,
+  loadAllProjectsViewCache as loadChatFoldersViewCache,
+  saveAllProjectsViewCache as saveChatFoldersViewCache,
+};
 
 function newId(): string {
   try {
@@ -653,9 +721,7 @@ export function useChatFolders(
       setScopedState((current) => current.preferenceKey === scopedPreferenceKey
         ? { ...current, value: next }
         : current);
-      try {
-        localStorage.setItem(storageKey(user, projectId), JSON.stringify(next));
-      } catch { /* ignore */ }
+      saveCache(user, projectId, next);
     });
   }, [enabled, gateway, projectId, scopedPreferenceKey, user]);
 
@@ -706,9 +772,7 @@ export function useChatFolders(
           setScopedState((current) => current.preferenceKey === scopedPreferenceKey
             ? { ...current, value: next }
             : current);
-          try {
-            localStorage.setItem(storageKey(user, projectId), JSON.stringify(next));
-          } catch { /* ignore */ }
+          saveCache(user, projectId, next);
         } else {
           const cached = loadCache(user, projectId);
           if (cached.folders.length > 0 || cached.pinnedOrder.length > 0) {
@@ -741,9 +805,7 @@ export function useChatFolders(
       setScopedState((current) => current.preferenceKey === scopedPreferenceKey
         ? { ...current, value: next }
         : current);
-      try {
-        localStorage.setItem(storageKey(user, projectId), JSON.stringify(next));
-      } catch { /* ignore */ }
+      saveCache(user, projectId, next);
       window.dispatchEvent(new CustomEvent(CHANGE_EVENT, {
         detail: { preferenceKey: scopedPreferenceKey, value: next },
       }));
@@ -1044,16 +1106,12 @@ export function useAllProjectChatFolders(
               ...projects,
               [projectId]: next,
             };
-            try {
-              localStorage.setItem(storageKey(user, projectId), JSON.stringify(next));
-            } catch { /* ignore */ }
+            saveCache(user, projectId, next);
           } else if (key === ALL_PROJECTS_VIEW_PREFS_KEY) {
             nextView = value && typeof value === "object"
               ? coerceAllProjectsView(value)
               : EMPTY_ALL_PROJECTS_VIEW;
-            try {
-              localStorage.setItem(allProjectsViewStorageKey(user), JSON.stringify(nextView));
-            } catch { /* ignore */ }
+            saveAllProjectsViewCache(user, nextView);
           }
         }
         return projects === current.projects && nextView === current.view
@@ -1099,9 +1157,7 @@ export function useAllProjectChatFolders(
         const next = remote && typeof remote === "object"
           ? coerce(remote)
           : loadCache(user, projectId);
-        try {
-          localStorage.setItem(storageKey(user, projectId), JSON.stringify(next));
-        } catch { /* ignore */ }
+        saveCache(user, projectId, next);
         return [[projectId, next] as const];
       }));
       const viewUnchanged = (
@@ -1114,9 +1170,7 @@ export function useAllProjectChatFolders(
           : loadAllProjectsViewCache(user)
         : null;
       if (nextView) {
-        try {
-          localStorage.setItem(allProjectsViewStorageKey(user), JSON.stringify(nextView));
-        } catch { /* ignore */ }
+        saveAllProjectsViewCache(user, nextView);
       }
       setScopedState((current) => current.scopeKey === projectScopeKey
         ? {
@@ -1158,9 +1212,7 @@ export function useAllProjectChatFolders(
     setScopedState((current) => current.scopeKey === projectScopeKey
       ? { ...current, projects: { ...current.projects, [projectId]: next } }
       : current);
-    try {
-      localStorage.setItem(storageKey(user, projectId), JSON.stringify(next));
-    } catch { /* ignore */ }
+    saveCache(user, projectId, next);
     persistPreference(preferenceKey(projectId), next);
   }, [enabled, persistPreference, projectIds, projectScopeKey, user]);
 
@@ -1169,9 +1221,7 @@ export function useAllProjectChatFolders(
     setScopedState((current) => current.scopeKey === projectScopeKey
       ? { ...current, view: next }
       : current);
-    try {
-      localStorage.setItem(allProjectsViewStorageKey(user), JSON.stringify(next));
-    } catch { /* ignore */ }
+    saveAllProjectsViewCache(user, next);
     persistPreference(ALL_PROJECTS_VIEW_PREFS_KEY, next);
   }, [enabled, persistPreference, projectScopeKey, user]);
 
