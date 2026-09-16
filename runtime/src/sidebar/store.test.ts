@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sessionIndexSetKind } from "../chat-catalog/session-index.js";
 import { importChats } from "../chat-catalog/store.js";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
@@ -325,6 +326,47 @@ describe("sidebar chat pages", () => {
     });
 
     expect(page.sessions.map((row) => row.sessionKey)).toEqual(["agent:main:cron:nightly:run:2026-09-15"]);
+  });
+
+  it("carries each row's chatKind, the classification the kinds filter reads, beside the surface marker kind", () => {
+    // [0.3.244 shakedown, abnormality 8] Every sidebar row read `kind: null`
+    // while `session_index.list` rows carried `chatKind`. `kind` is a different
+    // fact (the flow editor's marker, null on an ordinary chat) and stays as it
+    // is; the classification travels beside it, from the column the store
+    // already filters on.
+    const lead = "agent:main:aa:lead";
+    const cron = "agent:main:cron:nightly:run:2026-09-15";
+    const helper = "agent:writer:subagent:job-1-run-1";
+    chat(lead, 5);
+    chat(cron, 4);
+    chat(helper, 3, { agentId: "writer" });
+    getEasyDb()
+      .prepare("UPDATE session_index SET leadKey = ?, rootKey = ?, depth = 1, chatKind = 'helper' WHERE sessionKey = ?")
+      .run(lead, lead, helper);
+    sessionIndexSetKind(lead, "flow-editor");
+
+    const page = listSidebarChats({ projectId: PROJECT_ID, folder: null });
+    expect(page.sessions.map((row) => [row.sessionKey, row.chatKind, row.kind])).toEqual([
+      [lead, "chat", "flow-editor"],
+      [cron, "scheduled", null],
+      [helper, "helper", null],
+    ]);
+
+    // The prefetched folder pages are read by a second statement; same row.
+    patchUiPrefs({
+      [`chatFolders:${PROJECT_ID}`]: {
+        folders: [{ id: "jobs", name: "Jobs" }],
+        assign: { [helper]: "jobs" },
+      },
+    });
+    const withFolder = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      prefetchFolders: [folder(PROJECT_ID, "jobs")],
+    });
+    expect(withFolder.folderPages?.[0]?.sessions.map((row) => [row.sessionKey, row.chatKind])).toEqual([
+      [helper, "helper"],
+    ]);
   });
 
   it("walks a 1,000-chat folder without consuming the Recent page", () => {

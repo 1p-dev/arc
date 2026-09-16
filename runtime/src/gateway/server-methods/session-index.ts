@@ -56,7 +56,7 @@ import {
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
 import { CHAT_TRASH_TYPE, trashChatFinalizeAlreadyAbsentTree } from "../../trash/chat-trash.js";
 import { getTrashItem } from "../../trash/store.js";
-import { loadSessionGroup } from "../session-utils.js";
+import { loadSessionGroup, readChatDescriptions } from "../session-utils.js";
 import { readSessionKeyParam } from "./session-key-param.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -655,6 +655,24 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
           }
           return o;
         });
+      }
+      // What each chat is FOR, from the one source every surface reads: the
+      // session entry (see readChatDescriptions). Bounded to the page, one
+      // batched point query per agent store over the keys just answered with,
+      // and skipped in micro mode, where the projection above has already
+      // dropped every field but the sidebar's own.
+      // [0.3.244 shakedown, abnormality 11] A job chat carried its description
+      // on session_team.tree and nothing on its catalogue row.
+      if (p.micro !== true && sessions.length > 0) {
+        const keyOf = (row: Record<string, unknown>): string =>
+          typeof row.sessionKey === "string" ? row.sessionKey : "";
+        const descriptions = readChatDescriptions(sessions.map(keyOf).filter(Boolean));
+        if (descriptions.size > 0) {
+          sessions = sessions.map((row) => {
+            const description = descriptions.get(keyOf(row));
+            return description ? { ...row, description } : row;
+          });
+        }
       }
       // Only run the COUNT query when the caller actually needs it
       const result: Record<string, unknown> = { sessions };

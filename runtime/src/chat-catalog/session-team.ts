@@ -1,10 +1,11 @@
 import { loadConfig, type EasyConfig } from "../config/config.js";
-import { resolveStorePath } from "../config/sessions/paths.js";
-import { getManySessionEntries } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { sqlParams } from "../easy-db/orchestration-store.js";
-import { buildSessionGroupMember, type SessionGroupMember } from "../gateway/session-utils.js";
-import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
+import {
+  buildSessionGroupMember,
+  loadSessionEntriesForKeys,
+  type SessionGroupMember,
+} from "../gateway/session-utils.js";
 import { MAX_LINEAGE_DEPTH } from "../sessions/session-lineage.js";
 import { getChatCatalogDb as getDb } from "./store.js";
 
@@ -92,41 +93,6 @@ function toCatalogueRow(row: Record<string, unknown>): CatalogueRow {
     lastActiveAt: cell(row.lastTextAt),
     messageCount: Number(row.messageCount ?? 0),
   };
-}
-
-/**
- * Load the session entries for a bounded key set, one multi-key read per agent.
- *
- * Bounded by the rows the answer returns -- the lead chain plus one page of
- * helpers -- so this still reads no more rows than it returns.
- */
-function loadEntriesFor(keys: readonly string[], cfg: EasyConfig): Record<string, SessionEntry> {
-  const byAgent = new Map<string, string[]>();
-  for (const key of keys) {
-    const agentId = parseAgentSessionKey(key)?.agentId;
-    if (!agentId) {
-      continue;
-    }
-    const list = byAgent.get(agentId);
-    if (list) {
-      list.push(key);
-    } else {
-      byAgent.set(agentId, [key]);
-    }
-  }
-  const store: Record<string, SessionEntry> = {};
-  for (const [agentId, agentKeys] of byAgent) {
-    try {
-      const storePath = resolveStorePath(cfg.session?.store, { agentId });
-      for (const [key, entry] of getManySessionEntries(storePath, agentKeys)) {
-        store[key] = entry;
-      }
-    } catch {
-      // A store we cannot read yields members without entry detail rather than
-      // no team at all.
-    }
-  }
-  return store;
 }
 
 function buildTeamRow(
@@ -265,7 +231,7 @@ export function readSessionTeam(params: {
   // shared builder, so these rows are the ones session_group.get would produce.
   const cfg = loadConfig();
   const allRows = [...leadRows, current, ...activeRows];
-  const store = loadEntriesFor(
+  const store = loadSessionEntriesForKeys(
     allRows.map((row) => row.key),
     cfg,
   );
@@ -378,7 +344,7 @@ export function readSessionTeamTree(params: {
   }
 
   const cfg = loadConfig();
-  const store = loadEntriesFor(
+  const store = loadSessionEntriesForKeys(
     rows.map((row) => row.key),
     cfg,
   );
