@@ -5,7 +5,9 @@ import {
   emitExecSystemEvent,
   EXEC_COMPLETION_OWN_WORK_NOTE,
   formatExecFailureReason,
+  flushExecWakeSummaryForTests,
   registerExecCompletionCallback,
+  resetExecWakeBudgetsForTests,
 } from "./bash-tools.exec-runtime.js";
 const deliverSystemSessionInputMock = vi.fn(async (_params: unknown) => ({
   deliveryId: "delivery-1",
@@ -37,6 +39,7 @@ function createBackgroundSession(overrides: Partial<ProcessSession> = {}): Proce
 describe("registerExecCompletionCallback", () => {
   beforeEach(() => {
     deliverSystemSessionInputMock.mockClear();
+    resetExecWakeBudgetsForTests();
   });
 
   it("registers one interrupt delivery with the terminal result", async () => {
@@ -384,5 +387,123 @@ describe("execSchema", () => {
     for (const name of ["yieldMs", "background", "pty"]) {
       expect(description, name).toContain(name);
     }
+  });
+});
+
+/**
+ * A wake starts a turn, and that turn can start more background commands. The
+ * budget is what stops a fan-out from feeding itself; see
+ * MAX_EXEC_WAKES_PER_SESSION_PER_HOUR in the runtime module.
+ */
+describe("exec wake budget", () => {
+  const SESSION = "agent:ops:budget";
+
+  beforeEach(() => {
+    deliverSystemSessionInputMock.mockClear();
+    resetExecWakeBudgetsForTests();
+    vi.useRealTimers();
+  });
+
+  async function finishOne(index: number): Promise<void> {
+    const session = createBackgroundSession({ id: `exec-budget-${index}`, sessionKey: SESSION });
+    registerExecCompletionCallback({
+      session,
+      completion: Promise.resolve({
+        status: "completed" as const,
+        exitCode: 0,
+        exitSignal: null,
+        durationMs: 5,
+        aggregated: `output ${index}`,
+        timedOut: false as const,
+      }),
+      deliver: deliverSystemSessionInputMock,
+    });
+    await vi.waitFor(() => expect(deliverSystemSessionInputMock).toHaveBeenCalledTimes(index));
+  }
+
+  it("wakes the chat six times an hour and holds the rest back", async () => {
+    for (let index = 1; index <= 6; index += 1) {
+      await finishOne(index);
+    }
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledTimes(6);
+
+    const seventh = createBackgroundSession({ id: "exec-budget-7", sessionKey: SESSION });
+    registerExecCompletionCallback({
+      session: seventh,
+      completion: Promise.resolve({
+        status: "completed" as const,
+        exitCode: 0,
+        exitSignal: null,
+        durationMs: 5,
+        aggregated: "seventh",
+        timedOut: false as const,
+      }),
+      deliver: deliverSystemSessionInputMock,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // Still six: the seventh is deferred, not dropped and not delivered.
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledTimes(6);
+  });
+
+  it("keeps a separate budget per chat", async () => {
+    for (let index = 1; index <= 6; index += 1) {
+      await finishOne(index);
+    }
+    deliverSystemSessionInputMock.mockClear();
+
+    const other = createBackgroundSession({ id: "exec-other-1", sessionKey: "agent:ops:other" });
+    registerExecCompletionCallback({
+      session: other,
+      completion: Promise.resolve({
+        status: "completed" as const,
+        exitCode: 0,
+        exitSignal: null,
+        durationMs: 5,
+        aggregated: "other chat",
+        timedOut: false as const,
+      }),
+      deliver: deliverSystemSessionInputMock,
+    });
+
+    await vi.waitFor(() => expect(deliverSystemSessionInputMock).toHaveBeenCalledOnce());
+  });
+
+  it("delivers one summary for everything held back once the window frees a slot", async () => {
+    for (let index = 1; index <= 6; index += 1) {
+      await finishOne(index);
+    }
+    deliverSystemSessionInputMock.mockClear();
+
+    for (const index of [7, 8, 9]) {
+      const session = createBackgroundSession({ id: `exec-budget-${index}`, sessionKey: SESSION });
+      registerExecCompletionCallback({
+        session,
+        completion: Promise.resolve({
+          status: "completed" as const,
+          exitCode: 0,
+          exitSignal: null,
+          durationMs: 5,
+          aggregated: `late ${index}`,
+          timedOut: false as const,
+        }),
+        deliver: deliverSystemSessionInputMock,
+      });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
+
+    await flushExecWakeSummaryForTests(SESSION, deliverSystemSessionInputMock);
+
+    expect(deliverSystemSessionInputMock).toHaveBeenCalledOnce();
+    const call = deliverSystemSessionInputMock.mock.calls[0]?.[0] as {
+      idempotencyKey: string;
+      input: { text: string; data: { event: string; deferredCount: number } };
+    };
+    expect(call.idempotencyKey).toBe("exec-completion-summary:exec-budget-7");
+    expect(call.input.data).toMatchObject({ event: "summary", deferredCount: 3 });
+    expect(call.input.text).toContain("3 more background commands finished");
+    expect(call.input.text).toContain("exec-bud");
+    expect(call.input.text).toContain(EXEC_COMPLETION_OWN_WORK_NOTE);
   });
 });

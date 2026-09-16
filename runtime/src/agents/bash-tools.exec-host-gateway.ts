@@ -947,6 +947,10 @@ export async function processGatewayAllowlist(
           warnings: params.warnings,
           maxOutput: params.maxOutput,
           pendingMaxOutput: params.pendingMaxOutput,
+          // Deliberate, not an oversight: this run already wakes the chat
+          // through its own `exec-approval-followup` delivery below, which is
+          // the only exec-approval entry that starts a turn. A completion
+          // callback here would wake it a second time for one command.
           notifyOnExit: false,
           notifyOnExitEmptySuccess: false,
           scopeKey: params.scopeKey,
