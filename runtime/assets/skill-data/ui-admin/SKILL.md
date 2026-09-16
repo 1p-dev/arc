@@ -14,7 +14,7 @@ Admin is the second menu: everything the operator configures or supervises about
 
 Every page is its own route, and every tab under a page is a route too, so a link you give the operator opens exactly the view you meant. The site-context marker reads `Admin > <Page>`, so a marker is a location on a specific page.
 
-Every Admin route, including each sub-tab, is listed in the `admin-ui-pages` skill; load it rather than guessing a path. The **Advanced** toggle on the Runtime page reveals Chat Index, System Logs and the Voice Harness. **Development** mode, also on Runtime, reveals Observe and Development Testing, both hidden on production.
+Every Admin route, including each sub-tab, is listed in the `admin-ui-pages` skill; load it rather than guessing a path. The **Advanced** toggle on the Runtime page reveals Chat Index, System Logs and the Voice Harness, and the **Prompt capture** switch that Observe needs. **Development** mode, also on Runtime, reveals Observe and Development Testing, both hidden on production.
 
 Match the page in front of the operator to its skill -- one hop, not the family:
 

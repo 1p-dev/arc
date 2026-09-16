@@ -17,7 +17,7 @@ Every refusal names its cause, and almost every fix is one thing the person does
 ## Two refusals that look alike
 
 - `RIDER_MODE_REFUSED` names a mode: the access is too low for what was asked. Shell commands need **Run commands** ticked under Change things, or Full access; screenshots and file reads need Observe only or higher; input and file writes need Change things or higher. Ask them to choose that access.
-- `RIDER_TOOL_NOT_GRANTED` names a box: the access is already right and that one box under it is not ticked. Ask them to tick it. Raising the access is not the control that fixes this.
+- `RIDER_TOOL_NOT_GRANTED` names a box: the access is already right and that one box under it is not ticked. Ask them to tick it. Raising the access is not the control that fixes this. A box ticked while the computer is connected counts at once; if the same refusal repeats after the tick, the instance is on a build from before mid-September 2026 that dropped tick changes made while connected, and **Pause all access** followed by resuming sends the whole set again.
 
 ## The rest, by message
 
