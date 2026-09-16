@@ -419,7 +419,7 @@ describe("exec notifyOnExit", () => {
     expect(text).toContain("Completion is registered and will arrive automatically");
     expect(text).toContain("The chat is free for other work");
     expect(text).toContain("Do not poll for completion");
-    expect(text).toContain("Restarts will clear this callback");
+    expect(text).toContain("The callback survives a gateway restart, up to three delivery attempts");
     expect(text).toContain("tell the user in one short sentence that the command is still running");
     await waitForCompletion(sessionId);
   });

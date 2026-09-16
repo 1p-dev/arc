@@ -1,6 +1,8 @@
 import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
+import { scheduleDurableWakeReload } from "../agents/durable-wake-ledger.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";
@@ -2003,6 +2005,17 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       );
     }
     sessionInputService.start();
+    if (!minimalTestGateway) {
+      // Wakes this gateway still owes from before the restart -- today only a
+      // background exec's exit (#742). The producer is registered HERE rather
+      // than relied on to have been imported: a handler the reload cannot find
+      // makes every record unactionable, silently.
+      registerExecWakeHandler();
+      // Scheduled, not run: the ledger waits for the readiness marker and a
+      // quiet event loop before it opens a turn, and then paces what it sends.
+      // Nothing here blocks boot.
+      scheduleDurableWakeReload();
+    }
   }
   if (!minimalTestGateway) {
     // Cron catch-up may immediately emit a durable session callback, so start

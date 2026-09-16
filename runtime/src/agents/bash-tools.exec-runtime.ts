@@ -11,7 +11,6 @@ import { findPathKey, mergePathPrepend } from "../infra/path-prepend.js";
 import { maskSecretShapes } from "../infra/redact-command-text.js";
 import { DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB, type ExecMemoryBudget } from "../infra/resource-exec-budget.js";
 import { extractCronJobIdFromSessionKey } from "../routing/session-key.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { ProcessSession } from "./bash-process-registry.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
@@ -25,6 +24,20 @@ import { getProcessSupervisor } from "../process/supervisor/index.js";
 import type { RunExit, TerminationReason } from "../process/supervisor/types.js";
 import { VAULT_ITEM_KINDS } from "../vault/types.js";
 import { addSession, appendOutput, createSessionSlug, markExited, tail } from "./bash-process-registry.js";
+import {
+  createExecWakeSend,
+  EXEC_COMPLETION_OWN_WORK_NOTE,
+  EXEC_WAKE_KIND,
+  execWakeIdempotencyKey,
+  flushExecWakeSummaryForTests,
+  registerExecExitWake,
+  resetExecWakeBudgetsForTests,
+} from "./bash-tools.exec-wake.js";
+import { deliverDurableWake } from "./durable-wake-ledger.js";
+// Pacing and durability moved to `bash-tools.exec-wake.ts` (the ledger's exec
+// producer); these names stay exported from here because that is where every
+// caller and suite already reaches for them.
+export { EXEC_COMPLETION_OWN_WORK_NOTE, flushExecWakeSummaryForTests, resetExecWakeBudgetsForTests };
 import { buildDockerExecArgs, chunkString, clampWithDefault, readEnvInt } from "./bash-tools.shared.js";
 import { buildCursorPositionResponse, stripDsrRequests } from "./pty-dsr.js";
 import { getShellConfig, sanitizeBinaryOutput } from "./shell-utils.js";
@@ -307,148 +320,6 @@ export function applyShellPath(env: Record<string, string>, shellPath?: string |
   }
 }
 
-/**
- * At most this many background-exec wakes per chat per rolling hour.
- *
- * A wake starts a turn, and a turn can start another background command, so an
- * unbounded wake rate feeds itself: a batch that fans out to a hundred
- * commands would wake the chat a hundred times, and each of those turns could
- * start more. Six is enough for ordinary staged work and small enough that a
- * runaway fan-out arrives as one summary instead of a flood. A command started
- * BY a wake turn counts against the same budget, because the budget is per
- * chat and every delivery is counted where it lands.
- */
-const MAX_EXEC_WAKES_PER_SESSION_PER_HOUR = 6;
-const EXEC_WAKE_WINDOW_MS = 60 * 60_000;
-/** Deferred exits are described in one line each, and the summary is bounded. */
-const EXEC_WAKE_SUMMARY_MAX_ENTRIES = 12;
-
-type DeferredExecWake = { execSessionId: string; line: string };
-type ExecWakeBudget = {
-  /** Delivery times inside the current window, oldest first. */
-  wakes: number[];
-  deferred: DeferredExecWake[];
-  timer?: ReturnType<typeof setTimeout>;
-};
-
-const execWakeBudgets = resolveGlobalSingleton(
-  Symbol.for("easy.exec-completion-wake-budget.v1"),
-  () => new Map<string, ExecWakeBudget>(),
-);
-
-function wakeBudget(sessionKey: string): ExecWakeBudget {
-  const existing = execWakeBudgets.get(sessionKey);
-  if (existing) {
-    return existing;
-  }
-  const created: ExecWakeBudget = { wakes: [], deferred: [] };
-  execWakeBudgets.set(sessionKey, created);
-  return created;
-}
-
-/** Take a slot if the rolling window has one. Records the delivery when it does. */
-function claimExecWakeSlot(sessionKey: string, now = Date.now()): boolean {
-  const budget = wakeBudget(sessionKey);
-  budget.wakes = budget.wakes.filter((at) => now - at < EXEC_WAKE_WINDOW_MS);
-  if (budget.wakes.length >= MAX_EXEC_WAKES_PER_SESSION_PER_HOUR) {
-    return false;
-  }
-  budget.wakes.push(now);
-  return true;
-}
-
-function scheduleExecWakeSummary(sessionKey: string, deliver: typeof deliverSystemSessionInput): void {
-  const budget = wakeBudget(sessionKey);
-  if (budget.timer || budget.deferred.length === 0) {
-    return;
-  }
-  const oldest = budget.wakes[0];
-  const dueAt = oldest === undefined ? Date.now() : oldest + EXEC_WAKE_WINDOW_MS;
-  const waitMs = Math.max(1_000, dueAt - Date.now());
-  budget.timer = setTimeout(() => {
-    budget.timer = undefined;
-    void flushDeferredExecWakes(sessionKey, deliver);
-  }, waitMs);
-  budget.timer.unref?.();
-}
-
-/** One summary for everything that finished while the chat was over budget. */
-async function flushDeferredExecWakes(sessionKey: string, deliver: typeof deliverSystemSessionInput): Promise<void> {
-  const budget = execWakeBudgets.get(sessionKey);
-  if (!budget || budget.deferred.length === 0) {
-    return;
-  }
-  if (!claimExecWakeSlot(sessionKey)) {
-    scheduleExecWakeSummary(sessionKey, deliver);
-    return;
-  }
-  const deferred = budget.deferred.splice(0);
-  const shown = deferred.slice(0, EXEC_WAKE_SUMMARY_MAX_ENTRIES);
-  const hidden = deferred.length - shown.length;
-  const text =
-    `${deferred.length} more background command${deferred.length === 1 ? "" : "s"} finished while this chat was over ` +
-    `its wake budget of ${MAX_EXEC_WAKES_PER_SESSION_PER_HOUR} an hour:\n` +
-    shown.map((entry) => `- ${entry.line}`).join("\n") +
-    (hidden > 0 ? `\n- and ${hidden} more` : "") +
-    `\n${EXEC_COMPLETION_OWN_WORK_NOTE}`;
-  try {
-    await deliver({
-      sessionKey,
-      idempotencyKey: `exec-completion-summary:${deferred[0].execSessionId}`,
-      steerMode: "interrupt",
-      input: {
-        kind: "system",
-        type: "exec-event",
-        text,
-        severity: "info",
-        rollupKey: `exec-summary:${deferred[0].execSessionId}`,
-        modelContextLimit: 1,
-        data: {
-          source: "exec",
-          event: "summary",
-          deferredCount: deferred.length,
-          execSessionIds: deferred.map((entry) => entry.execSessionId),
-        },
-      },
-    });
-  } catch (error) {
-    logWarn(`exec completion summary failed: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
-
-/**
- * Test seam: bring the rolling window forward and deliver whatever is held
- * back, so a suite proves the summary without waiting an hour.
- */
-export async function flushExecWakeSummaryForTests(
-  sessionKey: string,
-  deliver: typeof deliverSystemSessionInput,
-): Promise<void> {
-  const budget = execWakeBudgets.get(sessionKey);
-  if (budget) {
-    budget.wakes = [];
-    if (budget.timer) {
-      clearTimeout(budget.timer);
-      budget.timer = undefined;
-    }
-  }
-  await flushDeferredExecWakes(sessionKey, deliver);
-}
-
-/** Test seam: the budget is process-global, so a suite must be able to clear it. */
-export function resetExecWakeBudgetsForTests(): void {
-  for (const budget of execWakeBudgets.values()) {
-    if (budget.timer) {
-      clearTimeout(budget.timer);
-    }
-  }
-  execWakeBudgets.clear();
-}
-
-/** Appended to every background completion so it is not mistaken for an auto-message. */
-export const EXEC_COMPLETION_OWN_WORK_NOTE =
-  "Your own command, not an auto-message: finish what it was started for and deliver anything that turn still owes (a scheduled callback's report, an answer someone is waiting for). NO_REPLY only when nothing is owed.";
-
 export function registerExecCompletionCallback(opts: {
   session: ProcessSession;
   completion: Promise<ExecProcessOutcome>;
@@ -461,6 +332,10 @@ export function registerExecCompletionCallback(opts: {
   }
 
   session.completionCallbackRegistered = true;
+  // The durable half of the same registration. Before this, the callback below
+  // was the ONLY record that this chat was owed an exit, so a restart lost it
+  // and nothing ever said so (#742).
+  registerExecExitWake(session);
   const deliver = opts.deliver ?? deliverSystemSessionInput;
   void opts.completion
     .then(async (outcome) => {
@@ -488,26 +363,23 @@ export function registerExecCompletionCallback(opts: {
           ? `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason}) :: ${output}`
           : `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason})`) +
         `\n${EXEC_COMPLETION_OWN_WORK_NOTE}`;
-      // Over budget, the exit still has to reach the model, but as one summary
-      // rather than its own turn. Deferring here and not at registration keeps
-      // the decision on the facts at delivery time.
-      if (!claimExecWakeSlot(sessionKey)) {
-        wakeBudget(sessionKey).deferred.push({
-          execSessionId: session.id,
-          line: `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason})`,
-        });
-        scheduleExecWakeSummary(sessionKey, deliver);
-        return;
-      }
-      await deliver({
-        sessionKey,
-        idempotencyKey: `exec-completion:${session.id}`,
-        steerMode: "interrupt",
-        input: {
-          kind: "system",
+      // Through the ledger, which charges one attempt on disk before the
+      // delivery is attempted: a crash between the two has already paid for it
+      // and the record cannot replay for ever. Over budget, the send defers
+      // the exit into the chat's next summary instead, and the record stays
+      // pending until that summary lands.
+      await deliverDurableWake({
+        idempotencyKey: execWakeIdempotencyKey(session.id),
+        kind: EXEC_WAKE_KIND,
+        send: createExecWakeSend(deliver),
+        // A state directory that would not take the record must not cost the
+        // live wake. Durability is what degrades; the wake still goes out.
+        unrecordedSessionKey: sessionKey,
+        wake: {
           type: "exec-event",
           text: summary,
           severity: outcome.status === "completed" ? "info" : "warn",
+          summaryLine: `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}${reason})`,
           rollupKey: `exec:${session.id}`,
           modelContextLimit: 1,
           data: {

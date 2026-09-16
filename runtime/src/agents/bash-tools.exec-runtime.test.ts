@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProcessSession } from "./bash-process-registry.js";
 import {
   buildExecExitOutcome,
@@ -9,6 +12,12 @@ import {
   registerExecCompletionCallback,
   resetExecWakeBudgetsForTests,
 } from "./bash-tools.exec-runtime.js";
+import {
+  getDurableWake,
+  listDurableWakes,
+  resetDurableWakeLedgerForTests,
+  setDurableWakeLedgerPathForTests,
+} from "./durable-wake-ledger.js";
 const deliverSystemSessionInputMock = vi.fn(async (_params: unknown) => ({
   deliveryId: "delivery-1",
   status: "queued" as const,
@@ -36,10 +45,59 @@ function createBackgroundSession(overrides: Partial<ProcessSession> = {}): Proce
   };
 }
 
+// The ledger file is process-global and this suite registers real background
+// execs, so it gets its own directory rather than the machine's state dir.
+let ledgerDir: string;
+
+beforeEach(() => {
+  ledgerDir = fs.mkdtempSync(path.join(os.tmpdir(), "exec-runtime-wake-"));
+  resetDurableWakeLedgerForTests();
+  setDurableWakeLedgerPathForTests(path.join(ledgerDir, "wake-ledger.json"));
+});
+
+afterEach(() => {
+  resetDurableWakeLedgerForTests();
+  fs.rmSync(ledgerDir, { recursive: true, force: true });
+});
+
 describe("registerExecCompletionCallback", () => {
   beforeEach(() => {
     deliverSystemSessionInputMock.mockClear();
     resetExecWakeBudgetsForTests();
+  });
+
+  it("puts the exit on the durable ledger at registration and retires it once the wake lands", async () => {
+    const session = createBackgroundSession({ id: "durable-1", command: "sleep 5" });
+    let resolveCompletion!: (outcome: {
+      status: "completed";
+      exitCode: number;
+      exitSignal: null;
+      durationMs: number;
+      aggregated: string;
+      timedOut: false;
+    }) => void;
+    const completion = new Promise<Parameters<typeof resolveCompletion>[0]>((resolve) => {
+      resolveCompletion = resolve;
+    });
+
+    registerExecCompletionCallback({ session, completion, deliver: deliverSystemSessionInputMock });
+
+    // Before this, the only record that this chat was owed an exit was the
+    // closure above, and a restart took it with no trace (#742).
+    const record = getDurableWake("exec-completion:durable-1");
+    expect(record).toMatchObject({ kind: "exec-exit", sessionKey: "agent:ops:main", attempts: 0, state: "pending" });
+
+    resolveCompletion({
+      status: "completed",
+      exitCode: 0,
+      exitSignal: null,
+      durationMs: 5,
+      aggregated: "",
+      timedOut: false,
+    });
+    await vi.waitFor(() => expect(deliverSystemSessionInputMock).toHaveBeenCalledOnce());
+
+    await vi.waitFor(() => expect(listDurableWakes()).toHaveLength(0));
   });
 
   it("registers one interrupt delivery with the terminal result", async () => {

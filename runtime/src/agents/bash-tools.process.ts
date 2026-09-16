@@ -18,6 +18,12 @@ import {
 } from "./bash-process-registry.js";
 import { deriveSessionName, pad, sliceLogLines, truncateMiddle } from "./bash-tools.shared.js";
 import { recordCommandPoll, resetCommandPollCount } from "./command-poll-backoff.js";
+import {
+  describeDurableWake,
+  durableWakeScopeKey,
+  listDurableWakes,
+  MAX_DURABLE_WAKE_ATTEMPTS,
+} from "./durable-wake-ledger.js";
 import { encodeKeySequence, encodePaste } from "./pty-keys.js";
 import { stringEnum } from "./schema/typebox.js";
 
@@ -311,14 +317,43 @@ export function createProcessTool(
             const label = s.name ? truncateMiddle(s.name, 80) : truncateMiddle(s.command, 120);
             return `${s.sessionId} ${pad(s.status, 9)} ${formatDurationCompact(s.runtimeMs) ?? "n/a"} :: ${label}`;
           });
+        // Anything the durable wake ledger still owes this chat. A background
+        // command whose exit is waiting on a reload, and one that was parked
+        // after three attempts, are both invisible in the lists above: the
+        // process registry is in-memory and a restart emptied it. Listing them
+        // is the difference between "nothing to see" and "this will wake you,
+        // or it never will".
+        const unresolvedWakes = listDurableWakes()
+          .filter((record) => isInScope({ scopeKey: durableWakeScopeKey(record) }))
+          .toSorted((a, b) => b.createdAt - a.createdAt)
+          .map((record) => ({
+            idempotencyKey: record.idempotencyKey,
+            kind: record.kind,
+            state: record.state,
+            attempts: record.attempts,
+            createdAt: record.createdAt,
+            ageMs: Date.now() - record.createdAt,
+            label: describeDurableWake(record),
+          }));
+        const unresolvedLines = unresolvedWakes.map((wake) => {
+          const status = wake.state === "parked" ? "parked" : "exit-pending";
+          const note =
+            wake.state === "parked"
+              ? "[parked, no further wakes]"
+              : `[attempt ${wake.attempts}/${MAX_DURABLE_WAKE_ATTEMPTS}]`;
+          return `${pad(status, 12)} ${formatDurationCompact(wake.ageMs) ?? "n/a"} :: ${wake.label} ${note}`;
+        });
+        const listBody = lines.join("\n") || "No running or recent sessions.";
         return {
           content: [
             {
               type: "text",
-              text: lines.join("\n") || "No running or recent sessions.",
+              text: unresolvedLines.length
+                ? `${listBody}\n\nunresolved background commands:\n${unresolvedLines.join("\n")}`
+                : listBody,
             },
           ],
-          details: { status: "completed", sessions: [...running, ...finished] },
+          details: { status: "completed", sessions: [...running, ...finished], unresolvedWakes },
         };
       }
 
