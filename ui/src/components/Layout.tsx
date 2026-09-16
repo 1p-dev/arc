@@ -1878,9 +1878,14 @@ function AppShellLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const haptic = useHaptic();
+  // Keyed on the history entry, not the path: a chat-to-chat move that lands
+  // on the path already shown (the helpers map's own node, a sidebar row for
+  // the open chat) still commits a navigation, and the transcript hidden by
+  // the pending flag must come back (operator, 2026-09-16: blank page until
+  // a reload after navigating from the map).
   useLayoutEffect(() => {
     finishSidebarNavigation();
-  }, [location.pathname]);
+  }, [location.key]);
   const isMobile = useIsMobile();
   const offlineReadingMode = useOfflineReadingMode();
   // When the mobile chat/preview switcher is showing the Preview full-screen,

@@ -457,6 +457,9 @@ export function TeamTreeModal({
         // five-level tree wants 600 px and an 80vh cap on a 740 px window cut
         // it 8 px short, so a map that fit on screen scrolled by a few pixels
         // (operator, 2026-09-16).
+        // The title row is the dialog's whole description; Radix warns
+        // without an explicit opt-out (console noise on every open).
+        aria-describedby={undefined}
         className="team-tree-pop flex max-h-[calc(100vh-2rem)] w-auto min-w-[32rem] max-w-[90vw] flex-col gap-0 p-0 data-[state=open]:animate-none data-[state=closed]:animate-none"
         style={{ width: dialogWidth, height: dialogHeight, marginLeft: offset.x, marginTop: offset.y }}
         onAnimationEnd={(event) => {
@@ -585,7 +588,11 @@ export function TeamTreeModal({
                       aria-label={node.displayName ?? node.label ?? node.key}
                       onPointerDown={(event) => preserveSidebarComposerFocusFrame(event.currentTarget.ownerDocument)}
                       onClick={() => {
-                        openChat(node.key);
+                        // The open chat's own face closes the map and goes
+                        // nowhere: a navigation onto the chat already shown
+                        // hid the transcript and had no route change to
+                        // bring it back (operator, 2026-09-16).
+                        if (node.key !== currentKey) openChat(node.key);
                         onOpenChange(false);
                       }}
                       // The strip's face, exactly (operator, 2026-09-15: the

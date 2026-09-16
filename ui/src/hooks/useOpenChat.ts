@@ -20,7 +20,11 @@ export function useOpenChat(): (sessionKey: string) => void {
   const session = useOptionalSession();
   return useCallback(
     (sessionKey: string) => {
-      beginChatSurfaceNavigation(document);
+      // The chat already open needs no hidden transcript: the flag clears on
+      // the route commit, and a move onto the same chat has nothing to
+      // commit, so the transcript stayed hidden until a reload (operator,
+      // 2026-09-16, from the helpers map).
+      if (sessionKey !== session?.activeSession?.key) beginChatSurfaceNavigation(document);
       beginEarlyChatOpen(gw, sessionKey);
       afterNextPaint(() => {
         void session?.continueSession(sessionKey);

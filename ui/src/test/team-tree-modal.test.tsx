@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import type { SessionTeam, SessionTeamRow } from "@/hooks/useSessionTeam";
 
+const navMocks = vi.hoisted(() => ({ openChat: vi.fn() }));
+vi.mock("@/hooks/useOpenChat", () => ({ useOpenChat: () => navMocks.openChat }));
 vi.mock("@/monitors/hooks", () => ({
   useAgentList: () => [{ id: "main", name: "Mia" }],
 }));
@@ -53,12 +55,16 @@ const slice: SessionTeam = {
 /** What session_team.tree answers for the same team: every level. */
 const treeRows = [row(ROOT, 0), row(HELPER, 1, ROOT), row(OTHER, 1, ROOT), row(DEEP, 2, HELPER), row(DEEPER, 3, DEEP)];
 
-function mount(request: (method: string, params?: unknown) => Promise<unknown>, open = true) {
+function mount(
+  request: (method: string, params?: unknown) => Promise<unknown>,
+  open = true,
+  onOpenChange: (open: boolean) => void = () => {},
+) {
   const gw = { status: "connected", request } as unknown as React.ContextType<typeof GatewayContext>;
   const tree = (isOpen: boolean, team = slice) => (
     <MemoryRouter>
       <GatewayContext.Provider value={gw}>
-        <TeamTreeModal team={team} currentKey={HELPER} open={isOpen} onOpenChange={() => {}} />
+        <TeamTreeModal team={team} currentKey={HELPER} open={isOpen} onOpenChange={onOpenChange} />
       </GatewayContext.Provider>
     </MemoryRouter>
   );
@@ -73,7 +79,10 @@ function mount(request: (method: string, params?: unknown) => Promise<unknown>, 
 
 const nodeKeys = () => screen.getAllByTestId("team-tree-node").map((node) => node.getAttribute("aria-label"));
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  navMocks.openChat.mockReset();
+});
 
 describe("the tree layout", () => {
   it("puts each level at its depth and every child under its parent, subtrees side by side", () => {
@@ -109,6 +118,30 @@ describe("the tree layout", () => {
 });
 
 describe("the modal", () => {
+  it("closes on the open chat's own face without navigating, and navigates on another", async () => {
+    // A move onto the chat already shown hid the transcript with the pending
+    // flag and had no route change to clear it: blank page until a reload
+    // (operator, 2026-09-16, navigating from the map).
+    const onOpenChange = vi.fn();
+    const request = vi.fn(async () => ({
+      ok: true,
+      payload: { tree: { rootKey: ROOT, rows: treeRows, truncated: false } },
+    }));
+    mount(request, true, onOpenChange);
+    await waitFor(() => expect(nodeKeys()).toHaveLength(5));
+    const nodes = screen.getAllByTestId("team-tree-node");
+    const current = nodes.find((node) => node.getAttribute("aria-current") === "true")!;
+    current.click();
+    expect(navMocks.openChat).not.toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+
+    const other = nodes.find((node) => node.getAttribute("aria-label") === OTHER)!;
+    other.click();
+    expect(navMocks.openChat).toHaveBeenCalledWith(OTHER);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
+
   it("fetches the whole tree once on open, sizes the dialog to it and rings the open chat", async () => {
     const request = vi.fn(async () => ({
       ok: true,
