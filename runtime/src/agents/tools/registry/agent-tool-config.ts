@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import { easyStatePath } from "../../../canon/paths.js";
+import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 /**
  * Per-agent tool configuration persistence.
@@ -30,6 +31,14 @@ import {
   STORED_POLICY_LISTS,
   type StoredPolicyList,
 } from "../policy/stale-tool-name.js";
+
+/**
+ * Per-agent tool overrides live in plugin-state.json, which the config audit
+ * does not cover, so a write here left no trace anywhere. Until it is audited
+ * properly, every write says so on the log at info: who was changed and how
+ * big the two override lists ended up.
+ */
+const log = createSubsystemLogger("agent-tool-config");
 
 /** Stored per-agent tool configuration. Group is required; overrides default to []. */
 export type AgentToolConfig = {
@@ -368,6 +377,7 @@ export async function setAgentToolConfig(
   state.toolConfig = map;
   await writePluginState(state);
   cacheState.cache = map;
+  log.info(`set ${agentId} (allow ${entry.alsoAllow.length}, deny ${entry.deny.length})`);
   return entry;
 }
 
@@ -393,10 +403,12 @@ export async function deleteAgentToolConfig(agentId: string): Promise<void> {
   if (!(agentId in map)) {
     return;
   }
+  const removed = map[agentId];
   delete map[agentId];
   state.toolConfig = map;
   await writePluginState(state);
   cacheState.cache = map;
+  log.info(`cleared ${agentId} (allow ${removed.alsoAllow.length}, deny ${removed.deny.length})`);
 }
 
 function dedupeSort(xs: string[]): string[] {
