@@ -4,6 +4,7 @@ import { bootTime } from "../infra/boot-profiler.js";
 import type { DomainEventSink } from "../infra/domain-events/types.js";
 import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../infra/request-gate.js";
 import type { PluginLogger } from "../plugins/types.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   buildJobSearchDocuments,
   buildTaskSearchDocuments,
@@ -60,6 +61,22 @@ export type SearchIndexerStatusResult = {
       errorText?: string;
     }>;
   };
+  /**
+   * How the last probe went, when it did not bring back a fresh reading.
+   *
+   * `timeout` is the probe's OWN outcome and is never evidence about the
+   * indexer: a gateway whose event loop is saturated times out on a sidecar
+   * that is answering the same URL in a few hundred milliseconds.
+   */
+  probe?: "timeout" | "error";
+  /** The probe's message, kept off `error` so a stale reading is not a red one. */
+  probeError?: string;
+  /** Set when everything above is the last reading the indexer gave, not a new one. */
+  stale?: boolean;
+  /** When that reading was taken. */
+  lastOkAt?: string;
+  /** How old it was when this answer was made. */
+  ageMs?: number;
 };
 
 export type SearchIndexerReindexResult = {
@@ -696,6 +713,41 @@ async function patchScope(
   }
 }
 
+/**
+ * The last reading the indexer actually gave, one per process.
+ *
+ * A probe that times out is a fact about the probe, not about the sidecar. In
+ * the 0.3.244 shakedown (abnormality 16) `search.index.status` answered
+ * `ok:false, search_indexer_timeout: GET /admin/status did not respond within
+ * 10000ms` while an in-pod fetch of that same URL answered HTTP 200 in
+ * 223-728 ms, so every reader -- the admin page, the header count, the
+ * `search_index_status` tool -- showed a dead index that was healthy
+ * throughout. Same family as the /health readiness read of 0.3.230: a timeout
+ * says nothing about the resource, so it is reported as its own outcome and
+ * never as the resource's state.
+ *
+ * One good reading is kept here and replayed, marked `stale` with its age,
+ * when a probe times out inside LAST_GOOD_STATUS_MAX_AGE_MS. Past that the
+ * silence is long enough to be an outage and the answer goes back to
+ * `ok:false`. On globalThis because Easy evaluates this module in more than
+ * one context per process -- the same reason the generation counter above is.
+ */
+export const LAST_GOOD_STATUS_MAX_AGE_MS = 10 * 60_000;
+
+type LastGoodStatus = { reading: SearchIndexerStatusResult; at: number };
+
+function lastGoodStatusSlot(): { value: LastGoodStatus | null } {
+  return resolveGlobalSingleton<{ value: LastGoodStatus | null }>(
+    Symbol.for("easy.search.last-good-status"),
+    () => ({ value: null }),
+  );
+}
+
+/** The slot outlives `vi.resetModules()`, so a suite has to be able to empty it. */
+export function clearLastGoodSearchIndexerStatusForTests(): void {
+  lastGoodStatusSlot().value = null;
+}
+
 export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResult> {
   const config = resolveConfig();
   if (!config.url) {
@@ -715,7 +767,7 @@ export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResul
       "GET",
       READ_REQUEST_TIMEOUT_MS,
     );
-    return {
+    const reading: SearchIndexerStatusResult = {
       configured: true,
       ok: payload?.ok === true,
       url: config.url,
@@ -724,12 +776,35 @@ export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResul
       documents: payload?.documents,
       runs: payload?.runs,
     };
+    // A fresh answer is authoritative either way: a good one becomes the reading
+    // a later timeout may replay, and a bad one empties the slot so that timeout
+    // cannot replay an ok reading the indexer has since retracted.
+    lastGoodStatusSlot().value = reading.ok ? { reading, at: Date.now() } : null;
+    return reading;
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!message.startsWith("search_indexer_timeout:")) {
+      // A refusal, a reset, a bad address: the indexer itself answered, so it is
+      // the evidence, and whatever we were holding stops being current.
+      lastGoodStatusSlot().value = null;
+      return { configured: true, ok: false, url: config.url, error: message, probe: "error" };
+    }
+    const lastGood = lastGoodStatusSlot().value;
+    const ageMs = lastGood ? Math.max(0, Date.now() - lastGood.at) : Number.POSITIVE_INFINITY;
+    if (!lastGood || ageMs > LAST_GOOD_STATUS_MAX_AGE_MS) {
+      // Nothing recent enough to stand in: an indexer that has been silent this
+      // long IS the finding, and it is reported as a timeout rather than as an
+      // answer we never got.
+      return { configured: true, ok: false, url: config.url, error: message, probe: "timeout" };
+    }
     return {
-      configured: true,
-      ok: false,
+      ...lastGood.reading,
       url: config.url,
-      error: error instanceof Error ? error.message : String(error),
+      probe: "timeout",
+      probeError: message,
+      stale: true,
+      lastOkAt: new Date(lastGood.at).toISOString(),
+      ageMs,
     };
   }
 }
