@@ -23,7 +23,7 @@ export function createJobRunTool(
     name: "job_run",
     label: "Run Job",
     description:
-      "Start a NEW run on a job and return a coordinator prompt to pass to teammate(action=start) -- use for a fresh, separate batch of work. " +
+      "Start a NEW run on a job and return a coordinator prompt, with the chat's title and description (the job's own), to pass to teammate(action=start) -- use for a fresh, separate batch of work. " +
       "For a FOLLOW-UP or REVISION of work already done on the job, do NOT start a new run: pass `resumeRunId` (the existing run id from job_status) so that run re-opens and its original coordinator continues in the SAME run, workspace and report.",
     parameters: JobRunInput,
     async execute(_id: string, params: Record<string, unknown>) {

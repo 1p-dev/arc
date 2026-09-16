@@ -11,7 +11,8 @@ export function createRunStartTool(maxSpawnDepth?: number) {
   return {
     name: "run_start",
     label: "Start Run",
-    description: "Start a planned or pending run. Returns the coordinator prompt for teammate(action=start).",
+    description:
+      "Start a planned or pending run. Returns the coordinator prompt, and the chat's title and description (the job's own), for teammate(action=start).",
     parameters: RunStartInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const {

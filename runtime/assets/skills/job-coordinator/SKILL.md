@@ -366,8 +366,8 @@ When the operator (via your calling thread, via main, or via a worker's
   run_create({ jobId, instruction: "<one-line description of this batch>" })
   -> { runId, status: "planned" }
   run_start({ jobId, runId })
-  -> { coordinatorAgentId, sessionKey, suggestedTask }
-  teammate({ action: "start", agentId: coordinatorAgentId, sessionKey, title: "<a few words naming the job>", message: suggestedTask })
+  -> { coordinatorAgentId, sessionKey, suggestedTask, suggestedTitle, suggestedDescription }
+  teammate({ action: "start", agentId: coordinatorAgentId, sessionKey, title: suggestedTitle, description: suggestedDescription, message: suggestedTask })
   ```
 
   The new run gets its **own** coordinator session (different sessionKey).
