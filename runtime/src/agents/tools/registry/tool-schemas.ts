@@ -998,11 +998,12 @@ export const WorkspaceListFilesInput = {
 
 export const WorkspaceReadFileInput = {
   type: "object",
-  required: ["workspaceId", "path"],
+  required: ["path"],
   properties: {
     workspaceId: {
       type: "string",
-      description: "Workspace ID.",
+      description:
+        "Workspace UUID containing the file. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to read somewhere else on purpose.",
     },
     basePath: {
       type: "string",
@@ -1051,11 +1052,12 @@ export const WorkspaceWriteFileInput = {
 
 export const WorkspaceEditFileInput = {
   type: "object",
-  required: ["workspaceId", "path", "old_string", "new_string"],
+  required: ["path", "old_string", "new_string"],
   properties: {
     workspaceId: {
       type: "string",
-      description: "Workspace UUID containing the file to edit.",
+      description:
+        "Workspace UUID containing the file to edit. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to edit somewhere else on purpose.",
     },
     basePath: {
       type: "string",
@@ -1276,11 +1278,12 @@ export const PanelCommandInput = {
 
 export const WorkspaceMoveFileInput = {
   type: "object",
-  required: ["workspaceId", "path", "destinationPath"],
+  required: ["path", "destinationPath"],
   properties: {
     workspaceId: {
       type: "string",
-      description: "Workspace UUID containing the file.",
+      description:
+        "Workspace UUID containing the file. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to move something somewhere else on purpose.",
     },
     basePath: {
       type: "string",
