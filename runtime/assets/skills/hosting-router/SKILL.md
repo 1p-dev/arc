@@ -1,8 +1,8 @@
 ---
 name: hosting-router
-description: "Routes any 'put it on the internet / make it reachable / give it a public URL' request to the one skill that owns the lane. Use whenever the operator says host, deploy, publish, put online, go live, public link, public URL or custom domain. The key distinction is the operator's own self-service hosting through hosting and gateway-hosting, versus the platform-admin control plane."
+description: "Routes put it on the internet, make it reachable and give it a public URL to the one skill that owns the lane. Use whenever the operator says host, deploy, publish, put online, go live, public link, public URL or custom domain. The key distinction is the operator's own self-service hosting versus the platform-admin control plane."
 tier: core
-tags: [hosting, deploy, publish, routing, map, site, app, url, domain, online, runtime, host, public, go-live]
+tags: [hosting, deploy, publish, routing, map, site, app, url, domain, online, runtime, host, public, go-live, gateway]
 metadata:
   easy:
     emoji: "🌐"

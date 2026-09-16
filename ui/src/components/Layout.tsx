@@ -1839,7 +1839,7 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
   }
 
   return (
-    <div className="px-3 py-3 space-y-2">
+    <div className="px-3 py-3 space-y-3">
       {provider.windows.map((w, i) => (
         <UsageBar key={`${w.label}-${i}`} label={w.label} percent={w.usedPercent} resetAt={w.resetAt} />
       ))}

@@ -1,6 +1,7 @@
 ---
 name: gmail-send
-description: "Send an email from the operator's own Gmail (or any connected inbox / sending service). Use when the user says 'email me', 'send an email to X', 'email Frank the summary', 'cc my accountant', 'reply to that email'. For a plain send this is the skill -- NOT google-workspace, which cannot send Gmail as the user. Only touch the Gmail API for API-specific work (labels, threads, triage)."
+tags: [email, gmail, send, mail, reply, cc, inbox, compose, outbox]
+description: "Send an email from the operator's own Gmail, or any connected inbox or sending service. Use when the user says email me, send an email to X, email Frank the summary, cc my accountant, reply to that email. For a plain send this is the skill, NOT google-workspace, which cannot send Gmail as the user. The Gmail API is for labels, threads and triage only."
 metadata:
   easy:
     emoji: "📤"

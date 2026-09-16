@@ -1,6 +1,7 @@
 ---
 name: ui-assistant
-description: "Site-assist behaviour for the Easy web UI: mandatory skill search on every panel message, reading the operator's location from the hidden site-context marker (URL, on-screen surface markers, coverage level), loading the relevant ui-*, heal-* and domain skills, acting on pages through runtime tools, and handling pages without assist coverage. Loaded while the Site Assist surface is active; the current marker covers a first send before presence registers."
+tags: [site-assist, panel, web-ui, assistant, page-help, site-context, coverage, ui]
+description: "Site-assist behaviour for the Easy web UI: the mandatory skill search on every panel message, reading the operator's location from the hidden site-context marker (URL, on-screen surface markers, coverage level), loading the relevant ui, heal and domain skills, acting on pages through runtime tools, and handling a page with no assist coverage. Loaded while the Site Assist surface is active."
 metadata:
   easy:
     emoji: "\U0001F9ED"

@@ -22,8 +22,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurface } from "@/hooks/use-surface";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { ThreadRibbonBand } from "./RibbonBand";
-import { useMessageWindow, useChatComposer, useChatHistoryState, useChatCompactionBannerVisible } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
+import { useMessageWindow, useChatComposer, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
 import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, HomeQuickActionsSlotContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
@@ -625,8 +624,6 @@ const Thread = ({
   // Share it with the composer below so this thread adds no duplicate listener.
   const keyboardOpen = useKeyboardOpen();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
-  // One definition, shared with the durable row so exactly one of them shows.
-  const showCompactionBanner = useChatCompactionBannerVisible();
   const [voiceResponseActive, setVoiceResponseActive] = useState(false);
 
   // Open reveal (see the settle-then-reveal effect below, after the viewport
@@ -1295,20 +1292,16 @@ const Thread = ({
             SystemMessage,
           }}
         />
-        {/* Live compaction banner, at the end of the transcript rather than
-            pinned above the composer. It sat outside the scroller so a run that
-            produces no assistant output for minutes could not read as a frozen
-            chat; the cost was a pill that floated free of the conversation it
-            described. In transcript position it lands where the work is
-            happening, and the follow-lock keeps it in view for a reader at the
-            bottom. Scrolled up, the "scroll to end" pill is the way back to it.
-            No width wrapper: inside the content column the pill centres itself
-            like every other divider-style notice. */}
-        {showCompactionBanner && (
-          <div role="status" aria-live="polite">
-            <CompactionRunningIndicator />
-          </div>
-        )}
+        {/* The free-floating compaction banner lived here until 2026-09-16.
+            It was the last of the three loose chips: it owned the "a compaction
+            is running" moment on its own, could not say who asked or what came
+            of it, and had no durable identity, so it could not be the one
+            component that covers a whole episode. The episode component renders
+            from the durable entries, in the request's own transcript position
+            (`CompactionEpisodeCard`, folded by `foldCompactionStatusLifecycle`).
+            The live signal it used to read still exists and still matters -- it
+            is what stands the agent's progress line down while a compaction
+            runs -- it just no longer draws anything of its own. */}
         {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
         </div>
         </ThreadPrimitive.Viewport>

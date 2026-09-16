@@ -1,6 +1,6 @@
 ---
 name: creative-path
-description: "MUST READ before creating or setting up any platform primitive: a job, flow, agent, skill, trigger, channel binding, webhook, cron schedule, sandboxed bot, or any multi-step plan that touches more than one of them. Scans the primitives for a smarter composition -- an existing flow to extend, a trigger that removes an agent turn, a channel+event wiring that skips a session, a specialist that beats improvisation. Fires on make / build / create / author / set up / design / configure when aimed at platform primitives, not on trivial file writes, edits, or direct answers."
+description: "Read before creating or setting up any platform primitive: a job, flow, agent, skill, trigger, channel binding, webhook, cron schedule, sandboxed bot, or any multi-step plan touching more than one of them. Scans the primitives for a smarter composition, such as an existing flow to extend, a trigger that removes an agent turn, or a specialist that beats improvising. Fires on make, build, create, author, set up, design or configure aimed at a primitive, not on file edits or direct answers."
 metadata:
   easy:
     emoji: "🪢"

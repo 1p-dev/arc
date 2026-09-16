@@ -1,7 +1,7 @@
 ---
 name: easy-rider-setup
 parent: rider-router
-description: "Help a person install Easy Rider on their own computer and connect it to this instance: first their explicit acceptance that it is a power-user feature with real control of the machine, then download, install, add the connection, sign in with the browser, approve the device, choose the access (Off, Observe only, Change things, Full access) and its tick boxes, and fix a companion that will not connect. Load when someone wants their computer paired or their access changed."
+description: "Help a person install Easy Rider on their own computer and connect it to this instance: first their explicit acceptance that it is a power-user feature with real control of the machine, then download, install, add the connection, sign in with the browser, approve the device, choose the access (Off, Observe only, Change things, Full access) and its tick boxes, and fix a companion that will not connect."
 tier: deferred
 tags: [easy-rider, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access]
 metadata:

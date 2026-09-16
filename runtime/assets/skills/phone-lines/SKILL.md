@@ -1,6 +1,6 @@
 ---
 name: phone-lines
-description: "Give an agent a real telephone number: register a phone line, take inbound calls, and place outbound ones through a telephony provider such as Vapi. Covers the platform contract (a line is a key), the `phone_line` tool, how a call reaches a chat, and a worked Vapi recipe. Load when the operator says: take phone calls, answer the phone, get me a phone number, call someone on their mobile, set up telephony, ring a customer, or when someone asks for a telephone call and no line is registered."
+description: "Give an agent a real telephone number: register a phone line, take inbound calls, and place outbound ones through a telephony provider such as Vapi. Covers the platform contract (a line is a key), the phone_line tool, how a call reaches a chat, and a worked Vapi recipe. Triggers: take phone calls, answer the phone, get me a phone number, call someone on their mobile, set up telephony, ring a customer, or a call asked for with no line registered."
 tier: deferred
 tags: [phone, telephony, phone-line, calls, inbound, outbound, pstn, vapi, caller]
 metadata:

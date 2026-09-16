@@ -1,6 +1,6 @@
 ---
 name: flowdown-invoke
-description: "Start / run / kick off / fire a Flowdown flow. Load this WHENEVER the operator asks to run an existing flow — \"start the scheduler\", \"run my refund flow for ticket X\", \"kick off the campaign\", \"fire the daily review\". Teaches the discover-then-call pattern: flow_describe to get the call signature, build typed input from the operator's natural-language request, flow_runs_start to invoke, flow_runs_events to poll. Stops the common failure of guessing input shape from the trigger declaration and getting silent no-ops."
+description: "Start, run, kick off or fire an existing Flowdown flow: flow_describe for the call signature, typed input built from what the operator asked in words, flow_runs_start to invoke, flow_runs_events to poll. Load whenever they say run my refund flow, start the scheduler, kick off the campaign, fire the daily review. Guessing the input shape from the trigger declaration is the usual silent no-op."
 color: indigo
 emoji: "▶️"
 metadata:

@@ -745,6 +745,20 @@ export type SearchIndexerStatus = {
   ok: boolean;
   url?: string;
   error?: string;
+  /**
+   * How the runtime's last probe of the indexer went, when it did not bring
+   * back a fresh reading. `timeout` is the probe's own outcome and says
+   * nothing about the indexer: in the 0.3.244 shakedown the gateway timed out
+   * on a sidecar that was answering the same URL in 223-728 ms.
+   */
+  probe?: "timeout" | "error";
+  /** The probe's message. Kept off `error` so a stale reading is not a red one. */
+  probeError?: string;
+  /** Everything above is the last reading the indexer gave, not a fresh one. */
+  stale?: boolean;
+  /** When that reading was taken, and how old it was when the runtime answered. */
+  lastOkAt?: string;
+  ageMs?: number;
   version?: string;
   indexName?: string;
   documents?: {

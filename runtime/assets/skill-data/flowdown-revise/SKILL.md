@@ -1,6 +1,6 @@
 ---
 name: flowdown-revise
-description: "Apply a correction to an ALREADY-BUILT Flowdown flow by editing the existing build in place, not recompiling from scratch. Use when a flow with an accepted build needs a CODE-level change (a new branch, a fixed condition, a reworded hard-coded step). NOT for config-only changes (use flow_patch) and NOT for structural changes such as steps, triggers, RUN SKILL or schema shape, which need a full compile via flowdown-compile. Runs as one compiler task after the original job and run resume."
+description: "Apply a correction to an ALREADY-BUILT Flowdown flow by editing the existing build in place, not recompiling from scratch. Use when an accepted build needs a code-level change: a new branch, a fixed condition, a reworded hard-coded step. Not for config-only changes, and not for structural ones such as steps, triggers, RUN SKILL or schema shape, which need a full compile. Runs as one compiler task after the original job, then the run resumes."
 color: indigo
 emoji: "✏️"
 disable-model-invocation: true

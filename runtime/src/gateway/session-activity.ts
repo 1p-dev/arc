@@ -80,8 +80,22 @@ const COMPACTING_SESSIONS_KEY = Symbol.for("g1.gateway.compactingSessions");
  * on opposite sides of that seam. Two copies means the flag is written into
  * one map and read from another -- silently always false.
  */
-function compactingSessions(): Map<string, number> {
-  return resolveGlobalSingleton(COMPACTING_SESSIONS_KEY, () => new Map<string, number>());
+type CompactingSessionEntry = {
+  startedAt: number;
+  /**
+   * The episode this session is compacting under, when the caller named one.
+   *
+   * Carried here rather than in a second map: a second request has to be
+   * ABSORBED into the episode already running (it returns that episode's id
+   * instead of starting a rival compaction), and two maps that must agree on
+   * which session is compacting is exactly the split this symbol exists to
+   * prevent.
+   */
+  episodeId?: string;
+};
+
+function compactingSessions(): Map<string, CompactingSessionEntry> {
+  return resolveGlobalSingleton(COMPACTING_SESSIONS_KEY, () => new Map<string, CompactingSessionEntry>());
 }
 
 /**
@@ -95,14 +109,19 @@ function compactingSessions(): Map<string, number> {
  */
 function sweepExpired(now: number): void {
   const map = compactingSessions();
-  for (const [key, startedAt] of map) {
-    if (now - startedAt > COMPACTING_ENTRY_MAX_AGE_MS) {
+  for (const [key, entry] of map) {
+    if (now - entry.startedAt > COMPACTING_ENTRY_MAX_AGE_MS) {
       map.delete(key);
     }
   }
 }
 
-export function markSessionCompacting(sessionKey: string | undefined, compacting: boolean, now = Date.now()): void {
+export function markSessionCompacting(
+  sessionKey: string | undefined,
+  compacting: boolean,
+  now = Date.now(),
+  episodeId?: string,
+): void {
   // Undefined is a real case: a compaction can run on a session the caller
   // never named. It cannot be routed to a client either, so silently doing
   // nothing is the honest behaviour, not a swallowed error.
@@ -112,19 +131,37 @@ export function markSessionCompacting(sessionKey: string | undefined, compacting
   }
   if (compacting) {
     sweepExpired(now);
-    compactingSessions().set(key, now);
+    const existing = compactingSessions().get(key);
+    // Re-marking an episode already in flight must not restart its clock or
+    // forget its id: the executor marks again at `running` after the request
+    // path marked at `requested`, and that is the same episode.
+    const episode = episodeId?.trim() || existing?.episodeId;
+    compactingSessions().set(key, {
+      startedAt: existing && now - existing.startedAt <= COMPACTING_ENTRY_MAX_AGE_MS ? existing.startedAt : now,
+      ...(episode ? { episodeId: episode } : {}),
+    });
   } else {
     compactingSessions().delete(key);
   }
 }
 
+/**
+ * The episode currently compacting this session, or undefined.
+ *
+ * The one read a second request needs: it is absorbed into this episode rather
+ * than starting a rival one, and the caller reports this id back.
+ */
+export function readCompactingEpisodeId(sessionKey: string, now = Date.now()): string | undefined {
+  return isSessionCompacting(sessionKey, now) ? compactingSessions().get(sessionKey.trim())?.episodeId : undefined;
+}
+
 export function isSessionCompacting(sessionKey: string, now = Date.now()): boolean {
   const key = sessionKey.trim();
-  const startedAt = compactingSessions().get(key);
-  if (startedAt === undefined) {
+  const entry = compactingSessions().get(key);
+  if (entry === undefined) {
     return false;
   }
-  if (now - startedAt > COMPACTING_ENTRY_MAX_AGE_MS) {
+  if (now - entry.startedAt > COMPACTING_ENTRY_MAX_AGE_MS) {
     compactingSessions().delete(key);
     return false;
   }

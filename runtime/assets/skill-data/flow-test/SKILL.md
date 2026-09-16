@@ -1,6 +1,6 @@
 ---
 name: flow-test
-description: "Run the testing phase WITH the user on a flow that has an accepted build: try the user's real cases, show each decision + what the flow would actually do in plain language, capture every correction to REVIEW.md + a locked scenario, apply the fix (flow_patch / revise / compile), and re-test — until the user's real cases pass grounded. Resumable across sessions via the flow dir. Load after a build is accepted (flow-router step 5), or when the user says test / try / check / 'is it right' on a built flow."
+description: "Run the testing phase with the user on a flow that has an accepted build: try their real cases, show each decision and what the flow would actually do in plain language, capture every correction to REVIEW.md and a locked scenario, apply the fix, and re-test until their cases pass grounded. Resumable across sessions. Load after a build is accepted, or when the user says test, try, check or is it right about a built flow."
 color: teal
 emoji: "🧪"
 disable-model-invocation: true

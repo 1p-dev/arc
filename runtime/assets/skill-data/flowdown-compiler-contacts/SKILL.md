@@ -1,6 +1,6 @@
 ---
 name: flowdown-compiler-contacts
-description: "DIRECTIVE: people are first-class contacts. Any human a Flowdown flow addresses (ASK OPERATOR, named person, notify team, draft to customer, send invite, post update) MUST be referenced as `contact:<id>` (or `contact-list:<id>` / tag query) — never as an ad-hoc {name, channel, address} triple. Load when the source FLOW.md addresses any human OR when the flow has an `## Entry Point` that accepts people. Defines the shapes for source, manifest, artifact emission, and pre-flight existence check."
+description: "People are first-class contacts: any human a Flowdown flow addresses (ASK OPERATOR, a named person, notify team, draft to customer, send invite, post update) MUST be referenced as contact:<id>, a contact-list or a tag query, never an ad-hoc name, channel and address triple. Defines the shapes for source, manifest and artifact emission, and the pre-flight existence check. Load when the source FLOW.md addresses a human or its entry point accepts people."
 color: indigo
 emoji: "👥"
 disable-model-invocation: true

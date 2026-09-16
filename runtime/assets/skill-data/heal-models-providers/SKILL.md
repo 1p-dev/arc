@@ -1,6 +1,6 @@
 ---
 name: heal-models-providers
-description: "What the model/provider catalogue actually is on this platform — where the truth lives (the runtime's baked-in curated catalogue + auth-profiles + config/providers-store connections), the in-memory caches that sit in front of it, and the one tool that flushes every one of them without a restart. Load when a model or provider looks wrong in the picker, the agent, or a run: a retired/removed model still listed, 'Unknown model: <provider>/<id>', a just-refreshed or just-connected credential not taking effect, a catalogue or config edit not showing, or a removed provider that won't disappear. Also covers 'is the LLM/provider down?' — a per-provider status-page list to tell an upstream outage apart from a local cache/config fault when a whole provider's models start failing. Includes a common-problems table."
+description: "Why a model or provider looks wrong and how to fix it: the curated catalogue, auth-profiles and providers-store as the truth, the caches in front of them, and the tool that flushes them without a restart. Load when a model looks wrong in the picker or a run: a retired model still listed, 'Unknown model', a new credential not taking effect, a config edit not showing, a provider that will not disappear, or 'is the provider down?' (upstream outage or local cache)."
 color: amber
 emoji: "♻️"
 vibe: Models and providers are config + auth on disk, wrapped in caches. When a cache disagrees with disk, the operator sees a stale or phantom model. Flush the caches; don't invent models that aren't there.

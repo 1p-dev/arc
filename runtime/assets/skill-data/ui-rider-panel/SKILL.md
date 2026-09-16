@@ -1,7 +1,7 @@
 ---
 name: ui-rider-panel
 parent: rider-router
-description: "The Easy Rider side panel and chat windows -- the pages the companion app opens on a paired computer: the panel at the screen edge with its agent chips, the All agents picker, the chat list with Pinned and Recent, the project selector and New chat, the pin and Open in browser; dragging it between displays; a preview opening as its own window; the one chat window per agent. Use when someone chatting from Easy Rider asks about the panel around the chat, where a link or a file opened, or why something is not shown there. The app around it is the ui-rider-app skill; the chat itself is the easy-ui skill."
+description: "The Easy Rider side panel and chat windows on a paired computer: agent chips, the All agents picker, Pinned and Recent chats, project selector, New chat, pin, Open in browser, dragging it between displays, previews as windows, one chat window per agent. Use when someone chatting from Easy Rider asks about the panel around the chat, where a link or file opened, or why something is not shown. The app is ui-rider-app; the chat is easy-ui."
 tier: deferred
 tags: [easy-rider, rider, side-panel, panel, chat-window, desktop, pin, open-in-browser, preview, viewer, agent-chips, project-selector, new-chat, windows, macos]
 metadata:

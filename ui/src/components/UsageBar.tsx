@@ -80,7 +80,7 @@ export function UsageBar({
           reader -- it reads as nothing at all, so the figure would exist only
           for sighted users. `meter` carries the value itself. */}
       <div
-        className="h-1.5 w-full rounded-full bg-muted overflow-hidden"
+        className="h-2 w-full rounded-full bg-muted overflow-hidden"
         title={resetTitle}
         role="meter"
         aria-label={reset ? `${label}: ${clamped}% used. ${reset}` : `${label}: ${clamped}% used`}

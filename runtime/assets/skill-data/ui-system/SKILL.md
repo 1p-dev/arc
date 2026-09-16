@@ -1,6 +1,6 @@
 ---
 name: ui-system
-description: "Page layer for the read-only Resources page (/admin/resources) -- the machine's live resource monitor: memory, CPU, pressure and history, a storage breakdown per mount showing what is filling each disk, managed browser profiles, tabs, live agent browser use and processes with their private-memory total and recent automatic releases, and the top individual processes by memory. Names the resource_status and browser tools, explains the pressure states, and covers the low-disk safeguard and out-of-memory safe mode."
+description: "The read-only Resources page (/admin/resources), the machine's live monitor: memory, CPU, pressure and history, a storage breakdown per mount showing what is filling each disk, managed browser profiles, tabs, live agent browser use, processes with their private-memory total and recent automatic releases, and the top processes by memory. Covers the pressure states, the low-disk safeguard and out-of-memory safe mode."
 parent: ui-admin
 metadata:
   easy:

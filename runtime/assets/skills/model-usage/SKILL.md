@@ -1,6 +1,6 @@
 ---
 name: model-usage
-description: "Find where this instance's tokens and model spend are actually going, and report it plainly to the operator. A read-only investigation: which sessions, agents, or automated jobs are burning the tokens, what model each runs on, and whether the spend is plan quota or real dollars. Inspects the live usage surfaces (sessions, providers, model catalogue, scheduled jobs, flows); it does not edit config or code. Activate when the user says: token usage, model usage, why so expensive, what are our costs, who is using all the tokens, where is my spend going, we are burning tokens, usage report."
+description: "Find where this instance's tokens and model spend are going and report it plainly: which sessions, agents or scheduled jobs burn the tokens, what model each runs on, and whether the spend is plan quota or real money. A read-only investigation of the live usage surfaces. Triggers: token usage, model usage, why so expensive, what are our costs, who is using all the tokens, where is my spend going, usage report, billing."
 tier: deferred
 tags: [usage, cost, tokens, spend, sessions, model, providers, report, billing]
 metadata:

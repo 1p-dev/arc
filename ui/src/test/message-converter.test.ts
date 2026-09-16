@@ -6,6 +6,7 @@ import {
   type RawChatMessage,
   type UiSystemTimelineEntry,
 } from "@/lib/message-converter";
+import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { withHiddenKickoff } from "@/lib/hiddenKickoff";
 
 const scheduledToolsLoadResult = JSON.stringify({
@@ -1224,7 +1225,7 @@ describe("message-converter system entries", () => {
     ]);
   });
 
-  it("uses the durable terminal entry to retire the running compaction status", () => {
+  it("advances the episode's own row to completed instead of retiring it", () => {
     const out = convertToThreadMessages([
       { role: "user", content: "Start", messageId: "u-before", transcriptSeqs: [62] },
       {
@@ -1281,9 +1282,21 @@ describe("message-converter system entries", () => {
 
     expect(out.map((message) => message.role)).toEqual(["user", "assistant"]);
     const timeline = out[0].metadata?.custom?.timelineAfter as UiSystemTimelineEntry[] | undefined;
+    // ONE row: the episode, anchored on its first edge, carrying the outcome
+    // and the native compaction boundary it produced. Before the 2026-09-16
+    // episode work the terminal entry retired the row entirely, so the operator
+    // watched a pill vanish and never learnt what came of the compaction; the
+    // row now stays and changes phase, which is also what keeps the rendered
+    // component from remounting. The boundary marker folds onto it (planning
+    // 2.14): the episode's result state IS the divider, so a second row would
+    // draw a second result.
     expect(timeline).toHaveLength(1);
-    expect(timeline?.[0].custom?.compaction).toEqual({
-      id: "native-compaction",
+    const episodeRow = timeline?.find((entry) => entry.custom?.compactionEpisode);
+    expect(episodeRow?.custom?.compactionEpisode).toMatchObject({
+      operationId: "operation-2",
+      state: "completed",
+      phase: "completed",
+      compactionEntryId: "native-compaction",
       completion: {
         operationId: "operation-2",
         reduction: {
@@ -1295,8 +1308,7 @@ describe("message-converter system entries", () => {
         reportIndexed: true,
       },
     });
-    expect(JSON.stringify(out)).not.toContain('"state":"running"');
-    expect(JSON.stringify(out)).not.toContain('"state":"completed"');
+    expect(timeline?.find((entry) => entry.custom?.compaction)).toBeUndefined();
   });
 
   it("refreshes a cached divider when completed diagnostics arrive", () => {
@@ -1348,8 +1360,15 @@ describe("message-converter system entries", () => {
     const timeline = completed[0].metadata?.custom?.timelineAfter as
       | UiSystemTimelineEntry[]
       | undefined;
-    expect(timeline?.[0].custom?.compaction).toMatchObject({
-      id: "native-cache-compaction",
+    // The completed edge arrived with no running edge before it, so the
+    // boundary was paired with it by the unassigned-divider rule; the episode
+    // that edge anchors claims the boundary and carries the diagnostics.
+    expect(timeline).toHaveLength(1);
+    expect(timeline?.[0].custom?.compaction).toBeUndefined();
+    expect(timeline?.[0].custom?.compactionEpisode).toMatchObject({
+      operationId: "operation-cache",
+      state: "completed",
+      compactionEntryId: "native-cache-compaction",
       completion: {
         operationId: "operation-cache",
         reduction: { savingsTokens: 6_000 },
@@ -1452,9 +1471,23 @@ describe("message-converter system entries", () => {
     const timeline = out[0].metadata?.custom?.timelineAfter as
       | UiSystemTimelineEntry[]
       | undefined;
-    expect(timeline?.map((entry) => entry.custom?.compaction)).toEqual([
+    // Each operation's boundary folds onto ITS OWN episode: the point of this
+    // case is that two overlapping operations join to the right divider, and
+    // since 2026-09-16 (planning 2.14) the divider travels on the episode row
+    // rather than standing beside it.
+    expect(
+      timeline
+        ?.map((entry) => entry.custom?.compactionEpisode as CompactionEpisode | undefined)
+        .filter((episode) => episode !== undefined)
+        .map((episode) => ({
+          operationId: episode?.operationId,
+          compactionEntryId: episode?.compactionEntryId,
+          completion: episode?.completion,
+        })),
+    ).toEqual([
       {
-        id: "divider-a",
+        operationId: "operation-a",
+        compactionEntryId: "divider-a",
         completion: {
           operationId: "operation-a",
           reduction: {
@@ -1465,7 +1498,8 @@ describe("message-converter system entries", () => {
         },
       },
       {
-        id: "divider-b",
+        operationId: "operation-b",
+        compactionEntryId: "divider-b",
         completion: {
           operationId: "operation-b",
           reduction: {
@@ -1476,6 +1510,7 @@ describe("message-converter system entries", () => {
         },
       },
     ]);
+    expect(timeline?.some((entry) => entry.custom?.compaction)).toBe(false);
   });
 
   it("folds a visible system card without shifting the following message id", () => {

@@ -15,6 +15,15 @@ import {
   isChatHistoryOversizedPlaceholder,
   type ChatHistoryOmission,
 } from "./chat-history-omission";
+import {
+  COMPACTION_STATUS_STATES as UI_COMPACTION_STATUS_STATES,
+  deriveCompactionEpisode,
+  isCompactionStatusState,
+  isOpenCompactionState,
+  type CompactionCompletion,
+  type CompactionEpisode,
+  type CompactionStatusEdge,
+} from "./compaction-episode";
 
 // ---------------------------------------------------------------------------
 // Runtime types (matches the shapes returned by `chat.history`)
@@ -60,20 +69,20 @@ export type AssistantUsageAccounting = {
 
 export type HiddenSyntheticInputKind = "hidden-kickoff" | "forge-bootstrap";
 
-export type UiCompactionCompletion = {
-  operationId?: string;
-  reduction?: {
-    sourcePrefixTokens: number;
-    replacementTokens: number;
-    savingsTokens: number;
-  };
-  reportStatus?: "persisted" | "reportless";
-  reportIndexed?: boolean;
-};
+/** The completed entry's diagnostics; owned by the episode lib, named here for its existing importers. */
+export type UiCompactionCompletion = CompactionCompletion;
 
 export type UiCompactionMarker = {
   id?: string;
   completion?: UiCompactionCompletion;
+  /**
+   * The fold key of the lifecycle episode this boundary was paired with: the
+   * operation id when the lifecycle carries one, else `entry:<id>` of the
+   * completed edge it was paired with (transcripts older than the join key).
+   * The episode fold uses it to claim the marker for the episode's own
+   * component, so one compaction never draws two result badges.
+   */
+  episodeKey?: string;
 };
 
 /** Durable transcript coordinates carried by each raw record. One rendered
@@ -178,6 +187,13 @@ export type RawChatMessage = {
    * See openclaw/src/sessions/system-entry.ts.
    */
   system?: UiSystemEntryMeta;
+  /**
+   * The compaction episode this row anchors, folded from every status entry
+   * that joins to it. Present only on the row the episode fold kept -- the
+   * episode's first edge -- so the rendered component keeps one identity across
+   * `requested -> running -> completed` instead of remounting at each phase.
+   */
+  compactionEpisode?: CompactionEpisode;
   /**
    * Set when this is a mid-conversation model switch (runtime emits a system
    * message tagged `__openclaw.kind:"model_change"` for transcript model_change
@@ -509,6 +525,12 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
     meta.usageAccounting = readUsageLedger(oc?.usageLedger);
   }
   return meta;
+}
+
+/** The durable transcript id of a row, when it has one. */
+function readTranscriptEntryId(message: RawChatMessage): string | undefined {
+  const entryId = message.entryLocators?.[0]?.entryId;
+  return typeof entryId === "string" && entryId.trim() ? entryId.trim() : undefined;
 }
 
 function readTranscriptEntryLocator(
@@ -1567,6 +1589,7 @@ function addTranscriptMetadata(
 ): void {
   if (message.transcriptSeqs?.length) custom.transcriptSeqs = message.transcriptSeqs;
   if (message.entryLocators?.length) custom.entryLocators = message.entryLocators;
+  if (message.compactionEpisode) custom.compactionEpisode = message.compactionEpisode;
 }
 
 function convertMessage(
@@ -1839,8 +1862,14 @@ function fingerprint(
   const usageAccounting = msg.usageAccounting
     ? `${msg.usageAccounting.version},${msg.usageAccounting.epoch},${msg.usageAccounting.sinceCompaction.input},${msg.usageAccounting.sinceCompaction.output},${msg.usageAccounting.sinceCompaction.cacheRead},${msg.usageAccounting.sinceCompaction.cacheWrite}`
     : "";
+  // The episode is derived from later rows, so the request row's own data
+  // never changes when the outcome lands; without this the cache would keep
+  // serving the "compacting" snapshot after completion.
+  const episode = msg.compactionEpisode
+    ? `episode:${msg.compactionEpisode.state}:${msg.compactionEpisode.compactionEntryId ?? ""}:${JSON.stringify(msg.compactionEpisode.completion ?? {})}:`
+    : "";
   const systemSig = msg.compaction
-    ? `compaction:${msg.compaction.id ?? ts}:${JSON.stringify(msg.compaction.completion ?? {})}`
+    ? `compaction:${msg.compaction.id ?? ts}:${msg.compaction.episodeKey ?? ""}:${JSON.stringify(msg.compaction.completion ?? {})}`
     : msg.modelChange
       ? `model:${msg.modelChange.provider ?? ""}/${msg.modelChange.modelId ?? ""}:${msg.modelChange.credentialType ?? ""}:${msg.modelChange.thinkingLevel ?? ""}`
       : msg.thinkingChange
@@ -1887,7 +1916,7 @@ function fingerprint(
   } else {
     contentSig = "0";
   }
-  return `${role}:${mid}:${ts}:${locators}:${team}${reply}${live}${caller}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
+  return `${role}:${mid}:${ts}:${locators}:${team}${reply}${live}${caller}${episode}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
 }
 
 type FoldedTimelineRow = {
@@ -1946,13 +1975,7 @@ function foldSystemTimelineEntries(messages: RawChatMessage[]): FoldedTimelineRo
   return rows;
 }
 
-const COMPACTION_STATUS_STATES = new Set([
-  "running",
-  "completed",
-  "cancelled",
-  "failed",
-  "skipped",
-]);
+const COMPACTION_STATUS_STATES = new Set<string>(UI_COMPACTION_STATUS_STATES);
 
 function readCompactionStatus(message: RawChatMessage): string | undefined {
   if (
@@ -2023,11 +2046,30 @@ function readCompactionCompletion(
   };
 }
 
+/**
+ * The key the fold groups a lifecycle entry under: its operation id, or, for
+ * entries older than the join key, the entry's own id. The marker pairing and
+ * the fold must agree on it, which is why it is one function.
+ */
+function compactionEpisodeKey(message: RawChatMessage, index: number): string {
+  return readCompactionOperationId(message) ?? `entry:${readTranscriptEntryId(message) ?? `idx-${index}`}`;
+}
+
 function attachCompactionCompletions(messages: RawChatMessage[]): RawChatMessage[] {
   let result = messages;
-  const pendingByOperation = new Map<string, { runningIndex: number; dividerIndex?: number }>();
+  const pendingByOperation = new Map<
+    string,
+    { operationId: string; runningIndex: number; dividerIndex?: number }
+  >();
   const unassignedDividers: number[] = [];
   let latestStatusIndex = -1;
+
+  const annotateMarker = (index: number, patch: Partial<UiCompactionMarker>) => {
+    const marker = result[index].compaction;
+    if (!marker) return;
+    if (result === messages) result = [...messages];
+    result[index] = { ...result[index], compaction: { ...marker, ...patch } };
+  };
 
   for (let index = 0; index < messages.length; index++) {
     const message = messages[index];
@@ -2040,6 +2082,7 @@ function attachCompactionCompletions(messages: RawChatMessage[]): RawChatMessage
         .sort((left, right) => right.runningIndex - left.runningIndex)[0];
       if (pending) {
         pending.dividerIndex = index;
+        annotateMarker(index, { episodeKey: pending.operationId });
       } else {
         unassignedDividers.push(index);
       }
@@ -2048,7 +2091,7 @@ function attachCompactionCompletions(messages: RawChatMessage[]): RawChatMessage
 
     if (!status) continue;
     if (status === "running" && operationId) {
-      pendingByOperation.set(operationId, { runningIndex: index });
+      pendingByOperation.set(operationId, { operationId, runningIndex: index });
       latestStatusIndex = index;
       continue;
     }
@@ -2068,14 +2111,10 @@ function attachCompactionCompletions(messages: RawChatMessage[]): RawChatMessage
           }
         }
         if (dividerIndex !== undefined) {
-          const marker = messages[dividerIndex].compaction;
-          if (marker) {
-            if (result === messages) result = [...messages];
-            result[dividerIndex] = {
-              ...result[dividerIndex],
-              compaction: { ...marker, completion },
-            };
-          }
+          annotateMarker(dividerIndex, {
+            completion,
+            episodeKey: compactionEpisodeKey(message, index),
+          });
         }
       }
     }
@@ -2093,48 +2132,152 @@ function attachCompactionCompletions(messages: RawChatMessage[]): RawChatMessage
  * remain durable, while their transcript sequences are folded onto a visible
  * neighbour so history pagination keeps its exact floor.
  */
+/**
+ * Fold every compaction status entry into ONE row per episode.
+ *
+ * The row kept is the episode's FIRST edge -- the request, where there is one --
+ * and it carries the derived phase. That is what lets the rendered component
+ * survive `requested -> running -> completed` without remounting: the surviving
+ * row's identity never moves, only its phase does. Keeping the LATEST edge
+ * instead, as this did before the 2026-09-16 episode work, changed the rendered
+ * entry id at every transition and tore the component down mid-animation.
+ *
+ * Dropped edges hand their transcript sequences to the surviving row (or to the
+ * next visible row when the episode is entirely retired), so the load-older
+ * pagination floor stays exact.
+ *
+ * An unclosed episode with a later durable row after it is stale -- the process
+ * that was compacting died -- and is retired rather than rendered. Optimistic
+ * queued rows carry no sequence, so they cannot hide a genuinely live one.
+ */
 function foldCompactionStatusLifecycle(messages: RawChatMessage[]): RawChatMessage[] {
   const annotatedMessages = attachCompactionCompletions(messages);
-  let latestStatusIndex = -1;
-  let latestStatus: string | undefined;
+
+  type EpisodeRow = { index: number; seq: number; edge: CompactionStatusEdge };
+  type EpisodeGroup = { key: string; rows: EpisodeRow[] };
+  const groups = new Map<string, EpisodeGroup>();
+  const groupOfIndex = new Map<number, EpisodeGroup>();
   for (let index = 0; index < annotatedMessages.length; index++) {
-    const status = readCompactionStatus(annotatedMessages[index]);
-    if (status) {
-      latestStatusIndex = index;
-      latestStatus = status;
+    const message = annotatedMessages[index];
+    const state = readCompactionStatus(message);
+    if (!state || !isCompactionStatusState(state)) continue;
+    const operationId = readCompactionOperationId(message);
+    const entryId = readTranscriptEntryId(message) ?? `idx-${index}`;
+    const key = compactionEpisodeKey(message, index);
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, rows: [] };
+      groups.set(key, group);
     }
+    const completion = readCompactionCompletion(message);
+    group.rows.push({
+      index,
+      seq: message.transcriptSeqs?.[0] ?? Number.MAX_SAFE_INTEGER,
+      edge: {
+        id: entryId,
+        state,
+        ...(operationId ? { operationId } : {}),
+        requestSource: message.system?.data?.requestSource,
+        requestedBy: message.system?.data?.requestedBy,
+        requestedAt: message.system?.data?.requestedAt,
+        reason: message.system?.data?.reason,
+        ...(completion ? { completion } : {}),
+      },
+    });
+    groupOfIndex.set(index, group);
   }
-  if (latestStatusIndex < 0) {
+  if (groups.size === 0) {
     return annotatedMessages;
   }
+  // The runtime's transcript sequence is the episode's real order. A refetch or
+  // a reconnect may hand the edges back in any order, and reading identity and
+  // phase off the delivered order made both of them depend on it: an episode
+  // delivered `running` before `requested` took the running entry's id, which
+  // is the rendered row's React key, and remounted the card mid-episode.
+  for (const group of groups.values()) {
+    group.rows.sort((left, right) => left.seq - right.seq || left.index - right.index);
+  }
 
-  // A later durable row proves that an unclosed running marker is stale (for
-  // example after a process restart). Optimistic queued rows have no sequence
-  // and do not hide a genuinely active compaction.
-  const hasLaterDurableRow = annotatedMessages
-    .slice(latestStatusIndex + 1)
-    .some((message) => (message.transcriptSeqs?.length ?? 0) > 0);
-  const keepLatestRunning = latestStatus === "running" && !hasLaterDurableRow;
+  const isOwnMarker = (message: RawChatMessage, episodeKey: string) =>
+    Boolean(message.compaction && message.compaction.episodeKey === episodeKey);
+
+  // The row each episode keeps, and the episode state it renders.
+  const keptIndex = new Map<number, CompactionEpisode>();
+  // The compaction boundary marker each kept episode produced, folded onto it:
+  // the episode's result state IS the boundary divider, so the marker row
+  // itself is dropped and its entry id travels on the episode instead.
+  const claimedMarkerIndex = new Map<number, number>();
+  for (const group of groups.values()) {
+    const derived = deriveCompactionEpisode(group.rows.map((row) => row.edge));
+    if (!derived) continue;
+    // The row the episode is drawn on is its earliest edge -- the request -- at
+    // whatever position the page delivered it.
+    const anchor = group.rows[0].index;
+    // ... and "after the episode", for the staleness rule, is after every one
+    // of its rows, which is a position and so the greatest index, not the last.
+    const lastIndex = group.rows.reduce((max, row) => Math.max(max, row.index), -1);
+    if (isOpenCompactionState(derived.state)) {
+      // Unclosed. Render it only while nothing proves it stale. The episode's
+      // own boundary marker is not proof: it lands moments before the completed
+      // edge, and retiring the episode for that instant would flash the bare
+      // divider between the working bar and the result.
+      const staleAfter = annotatedMessages
+        .slice(lastIndex + 1)
+        .some((message) =>
+          (message.transcriptSeqs?.length ?? 0) > 0 && !isOwnMarker(message, group.key),
+        );
+      if (staleAfter) continue;
+    }
+    let episode = derived;
+    // Wherever the marker sits: after the running edge in the ordinary
+    // sequence, or just before a completed edge that arrived with no running
+    // edge in the window (attachCompactionCompletions pairs both shapes).
+    const markerIndex = annotatedMessages.findIndex((message) => isOwnMarker(message, group.key));
+    if (markerIndex >= 0) {
+      const markerId = annotatedMessages[markerIndex].compaction?.id;
+      claimedMarkerIndex.set(markerIndex, anchor);
+      if (markerId) episode = { ...episode, compactionEntryId: markerId };
+    }
+    keptIndex.set(anchor, episode);
+  }
+  const claimedMarkerOfAnchor = new Map<number, RawChatMessage>();
+  for (const [markerIndex, anchor] of claimedMarkerIndex) {
+    claimedMarkerOfAnchor.set(anchor, annotatedMessages[markerIndex]);
+  }
+
   const result: RawChatMessage[] = [];
   let coveredSeqs: number[] = [];
 
   for (let index = 0; index < annotatedMessages.length; index++) {
     const message = annotatedMessages[index];
-    const status = readCompactionStatus(message);
-    const keep = index === latestStatusIndex && status === "running" && keepLatestRunning;
-    if (status && !keep) {
+    const episode = keptIndex.get(index);
+    const isStatusRow = groupOfIndex.has(index);
+    if ((isStatusRow && !episode) || claimedMarkerIndex.has(index)) {
       coveredSeqs.push(...(message.coveredSeqs ?? []), ...(message.transcriptSeqs ?? []));
       continue;
     }
 
+    const claimedMarker = claimedMarkerOfAnchor.get(index);
+    const carried = episode
+      ? {
+          ...message,
+          compactionEpisode: episode,
+          // The card now contains the boundary entry too, so a link to it
+          // resolves to this card.
+          ...(claimedMarker?.entryLocators?.length
+            ? { entryLocators: [...(message.entryLocators ?? []), ...claimedMarker.entryLocators] }
+            : {}),
+        }
+      : message;
+
     if (coveredSeqs.length > 0) {
       result.push({
-        ...message,
-        coveredSeqs: [...coveredSeqs, ...(message.coveredSeqs ?? [])],
+        ...carried,
+        coveredSeqs: [...coveredSeqs, ...(carried.coveredSeqs ?? [])],
       });
       coveredSeqs = [];
     } else {
-      result.push(message);
+      result.push(carried);
     }
   }
 

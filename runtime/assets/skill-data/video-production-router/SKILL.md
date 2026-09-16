@@ -1,6 +1,6 @@
 ---
 name: video-production-router
-description: "Router for AI video/image production pipelines (Higgsfield, Seedance, Banana Pro, Nano Banana Pro). Use whenever the user wants to generate a Higgsfield image (character outfit reference, character sheet, scene plate, face-detail portrait via GPT-2), build a Seedance video prompt, write a cinematic shot for an AI video model, mention Banana Pro / Nano Banana / Soul Cinema / Seedance / Higgsfield, or describe a scene/character/wardrobe they want rendered. Picks the right sub-skill (banana-pro-director for images, cinema-worldbuilder for video) and tells you to read its SKILL.md before composing prompts."
+description: "Router for AI video and image production with Higgsfield, Seedance, Banana Pro, Nano Banana and Soul Cinema: a character outfit reference, character sheet, scene plate or GPT-2 portrait, a Seedance video prompt, a cinematic shot, or a scene, character or wardrobe the operator wants rendered. Images go to banana-pro-director, video to cinema-worldbuilder."
 tier: deferred
 tags: [video, image, higgsfield, seedance, banana-pro, nano-banana, soul-cinema, gpt-2, prompt, cinematography, character-sheet, scene-plate, routing]
 ---

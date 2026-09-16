@@ -1,6 +1,6 @@
 ---
 name: ui-active-agents
-description: "The Active agents page (/manage/active-agents/by-project): genuinely live agent conversations grouped by project, with agent and sort selectors, streaming latest-message previews, chat links, run timing, the turn-queue panel (concurrency budget, queued runs with positions, pause reasons, the operator's Pause/Resume control), and the Stop agent control. Load when the operator asks who is working now, why work is queued or paused, wants the live chat behind a running agent, or needs an exact project-scoped link."
+description: "The Active agents page (/manage/active-agents/by-project): genuinely live agent conversations grouped by project, with agent and sort selectors, streaming message previews, chat links, run timing, the turn-queue panel (concurrency budget, queued positions, pause reasons, Pause and Resume) and the Stop agent control. Load when the operator asks who is working now, why work is queued or paused, or wants the chat behind a running agent."
 parent: ui-manage
 metadata:
   easy:

@@ -1,6 +1,6 @@
 ---
 name: image-generation
-description: "How to generate images here with the image_generate tool (and native model output): picking a provider, connecting a provider's key via the `providers` tool (NEVER env/config), the per-provider capability quirks (OpenAI takes size NOT aspectRatio; Google/xai/fal/OpenRouter take aspectRatio + resolution; with no model pinned the tool auto-picks a connected provider that supports your parameters), and the action=\"list\" recovery move. Use whenever asked to generate, draw, make, edit, or compose an image from a prompt."
+description: "Generate, draw, make, edit or compose an image from a prompt with the image_generate tool or native model output: picking a provider, connecting its key through the providers tool rather than env or config, the per-provider parameter quirks (OpenAI takes size, Google, xai, fal and OpenRouter take aspectRatio and resolution), how an unpinned model auto-picks a connected provider, and the list action for recovery."
 metadata:
   {"easy": {"emoji": "🖼️", "always": true}}
 tier: deferred

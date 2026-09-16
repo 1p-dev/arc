@@ -90,6 +90,18 @@ export function indexHealth(
       detail: status.error ?? "The search service did not answer.",
     };
   }
+  // A check that did not come back is not an outage. The runtime hands us the
+  // last reading the indexer gave and how old it is, and the honest line is
+  // that we do not know right now -- reporting it as a dead index is the false
+  // outage of the 0.3.244 shakedown (abnormality 16), on a service that was
+  // answering in a few hundred milliseconds throughout.
+  if (status.stale) {
+    return {
+      tone: "warn",
+      label: "Status unavailable",
+      detail: `The last check did not come back. Showing the reading from ${formatAgo(status.ageMs ?? 0)} ago.`,
+    };
+  }
 
   const run = status.runs?.latest ?? null;
   if (isRunActive(run)) {

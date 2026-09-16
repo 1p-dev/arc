@@ -1,6 +1,7 @@
 ---
 name: main-update
-description: Platform update walkthrough for automatic, manual and explicit version-range runs. Claim one conversation, verify the safe configured model, inspect and dry-run before speaking, explain changes in plain non-technical language, ask only before destructive work or a model switch, apply every safe action across the correct agent scope, and verify each result. Every terminal run writes an indexable report, records unresolved work in main's AGENTS.md, calls site_admin(clear_update) with a truthful complete, partial or operator-deferred outcome, and releases the reduced update site. If the operator asks to use the site, honour that immediately after recording follow-up. Treat short Fold or provider outages after restart as transient for a bounded recovery window, then finish partial rather than trapping the operator.
+description: "Walk the operator through a platform update: automatic when the prompt shows an update pending, a manual check, an explicit version range, or resuming one skipped in the UI. Inspect and dry-run first, apply safe actions to every agent, close the run with a report and clear_update."
+tags: [update, upgrade, version, release-notes, migration, clear_update, platform, walkthrough]
 metadata:
   easy:
     emoji: "\U0001F504"

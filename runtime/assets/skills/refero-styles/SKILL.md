@@ -1,6 +1,7 @@
 ---
 name: refero-styles
-description: Browse, preview, or apply design styles from refero.design. Either show the user a gallery of style screenshots (each thumbnail linking to its refero page) so they can pick one, or take a specific style URL/name and wire its fonts, colours, DESIGN.md, prompt, and hero screenshot into the project under .refero/<brand>/. Trigger on "show me some styles", "design like X", "use the Y style", "match this vibe", "grab fonts/colors from refero", or when the user pastes a styles.refero.design URL.
+tags: [design, style, styles, refero, fonts, colors, colours, palette, theme, gallery, thumbnails, brand, vibe, screenshot]
+description: "Browse, preview or apply a design style from refero.design: show the user a gallery of style screenshots, each linking to its refero page, or take a named style or URL and wire its fonts, colours, DESIGN.md, prompt and hero screenshot into the project under .refero/<brand>/. Triggers: show me some styles, design like X, use the Y style, match this vibe, grab fonts or colours from refero, a pasted styles.refero.design URL."
 metadata:
   source: https://styles.refero.design
   argument-hint: <refero-style-url | brand-name | "browse">

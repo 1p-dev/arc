@@ -157,6 +157,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "excluded_by_design",
   "unknown_tool",
   "unknown_toolset",
+  // `tools_load` answering the same no-op or refusal for the third time in
+  // one run (0.3.245): the load is refused so the loop guards can count it,
+  // and the sentence names the remedy ("call it directly").
+  "tools_load_noop_repeat",
   // ── The Workspace authority guards. `structuralPathRefusal` and its siblings
   // in `workspaces/tools/` are the producer the 0.3.213 probe caught rendering
   // the full banner: the platform refusing a write to a protected structural

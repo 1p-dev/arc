@@ -1,6 +1,7 @@
 ---
 name: background-services
-description: "Install and run long-lived background services (daemons) that survive restarts and autostart on boot -- sync agents, userspace VPNs like Tailscale, watchers, workers. Use when the operator asks for something to 'run in the background', 'start at boot', 'stay running', or asks to install a daemon. Covers what persists on this machine, why there is no systemd, and how to register a supervised service with the hosting tool."
+tags: [daemon, service, background, boot, autostart, supervised, tailscale, vpn, worker, long-running, systemd, hosting]
+description: "Install and run a long-lived background service or daemon that survives restarts and autostarts on boot: sync agents, userspace VPNs such as Tailscale, watchers, workers. Triggers: run this in the background, start it at boot, keep it running, install a daemon. Covers what persists on this machine, why there is no systemd, and registering a supervised service with the hosting tool."
 keywords: ["background service", "daemon", "autostart", "start at boot", "boot persistence", "systemd", "tailscale", "vpn", "keep running", "survive restart", "supervisor", "service"]
 metadata:
   {"easy": {"emoji": "🔁"}}

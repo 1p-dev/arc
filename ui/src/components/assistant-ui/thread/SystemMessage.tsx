@@ -6,7 +6,7 @@
 // modes, notices), drawn by SystemNoticeCard, plus Engram session context in its
 // dedicated card. Model-only and unknown system entries render nothing.
 
-import { memo, useContext, useState } from "react";
+import { memo, useContext, useRef, useState } from "react";
 import { useMessage } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { avatarPopClass } from "@/lib/avatarPop";
@@ -18,10 +18,8 @@ import { SystemNoticeCard } from "./cards";
 import { HiddenSystemNoticesContext } from "./contexts";
 import type { UiCompactionMarker, UiSystemTimelineEntry } from "@/lib/message-converter";
 import { isChatHistoryOmission } from "@/lib/chat-history-omission";
-import {
-  useChatCompactionBannerVisible,
-  useChatIsCompacting,
-} from "@/components/assistant-ui/AgentRuntimeProvider";
+import type { CompactionEpisode } from "@/lib/compaction-episode";
+import { useChatIsCompacting } from "@/components/assistant-ui/AgentRuntimeProvider";
 
 type SystemEntryRendererProps = {
   content: unknown;
@@ -37,8 +35,23 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
   const hiddenNotices = useContext(HiddenSystemNoticesContext);
   const threadIsRunning = useAuiState((state) => state.thread.isRunning);
   const isCompacting = useChatIsCompacting();
-  const compactionBannerVisible = useChatCompactionBannerVisible();
   const [animateEntrance] = useState(() => avatarPopClass(createdAt) !== "");
+  // Latched the first time this row is seen genuinely live. The runtime emits
+  // its end-of-compaction event BEFORE it writes the `completed` entry
+  // (`pi-embedded-runner/run.ts`), so between the two the episode is still
+  // "compacting" with nothing saying a compaction is running -- and the stale
+  // guard below would tear the card down and mount a new one an instant later
+  // in its result state, which is the blink the operator reported. A row that
+  // has been on screen compacting stays on screen until its outcome lands or
+  // the converter retires it. A row that was never live -- a transcript loaded
+  // from history with an abandoned compaction in it -- never latches and still
+  // stands down.
+  const seenLive = useRef(false);
+  if (threadIsRunning || isCompacting) seenLive.current = true;
+  // The whole episode, folded by the converter onto this one row. Present only
+  // on the row that anchors it, which is why the component below keeps one
+  // identity from the request through to the outcome.
+  const episode = custom?.compactionEpisode as CompactionEpisode | undefined;
   const historyOmission = custom?.historyOmission;
 
   if (isChatHistoryOmission(historyOmission)) {
@@ -141,24 +154,18 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
     // the live runtime flag, or a running thread.
     if (
       system.type === "compaction" &&
-      system.data?.state === "running" &&
+      episode &&
+      episode.phase === "compacting" &&
       !threadIsRunning &&
-      !isCompacting
+      !isCompacting &&
+      !seenLive.current
     ) {
       return null;
     }
-    // The live banner above the composer is already saying this, and it says
-    // it where the operator can see it however far the transcript is scrolled.
-    // Two pills for one compaction is what this avoids; the row still renders
-    // whenever the banner cannot (read-only, reconnect, no live event).
-    if (
-      system.type === "compaction" &&
-      system.data?.state === "running" &&
-      compactionBannerVisible
-    ) {
-      return null;
-    }
-    return <SystemNoticeCard system={system} text={text} />;
+    // The free-floating live banner is gone (2026-09-16): one component per
+    // episode, rendered at the request's position, is the whole surface. There
+    // is no second place saying the same thing for this row to stand down for.
+    return <SystemNoticeCard system={system} text={text} {...(episode ? { episode } : {})} />;
   }
   return null;
 });

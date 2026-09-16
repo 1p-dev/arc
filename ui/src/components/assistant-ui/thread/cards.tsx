@@ -21,7 +21,8 @@ import {
 } from "lucide-react";
 import { Fragment, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
+import { CompactionEpisodeCard } from "@/components/chat/CompactionEpisodeCard";
+import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { TelephoneCallEndedCard, TelephoneCallStartedCard } from "@/components/chat/TelephoneCallCard";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { EasyGatewayOkHeader } from "@/components/chat/EasyGatewayOkHeader";
@@ -2032,7 +2033,9 @@ const ModelFallbackNoticeCard = ({
   );
 };
 
-export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; text: string }) {
+export function SystemNoticeCard(
+  { system, text, episode }: { system: SystemNoticeMeta; text: string; episode?: CompactionEpisode },
+) {
   // Voice interruptions already render beside the caller's next message using
   // the authoritative [[e:voice-interrupt]] marker. Hide the duplicate system
   // entry here; the runtime model-context adapter omits that same duplicate.
@@ -2048,8 +2051,8 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   if (system.type === "audio-transcript-ready") {
     return <AudioTranscriptReadyCard data={system.data} />;
   }
-  if (system.type === "compaction" && system.data?.state === "running") {
-    return <CompactionRunningIndicator />;
+  if (system.type === "compaction" && episode) {
+    return <CompactionEpisodeCard episode={episode} />;
   }
   if (system.type === "mode-change") {
     return <ModeChangeNoticeCard text={text} data={system.data} />;

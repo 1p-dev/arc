@@ -1,6 +1,6 @@
 ---
 name: claudeish
-description: "Work a coding task the way Claude Code works, but with Easy's tools and conventions. A craft playbook: plan before non-trivial edits, search Fold before reading, read before you write, make surgical diffs, verify by running, fan out read-heavy work to sub-agents, and report honestly. Load it when the user says: work like Claude Code, code this properly, be careful/surgical with this change, do a proper engineering pass, plan-then-implement a code change. Pairs with coding-router (which decides tier) and claw-code / acp-router (the harnesses)."
+description: "Work a coding task the way Claude Code works, with Easy's tools: plan before non-trivial edits, search Fold before reading, read before you write, keep diffs surgical, verify by running, fan read-heavy work out to sub-agents, and report honestly. Triggers: work like Claude Code, code this properly, be careful or surgical with this change, do a proper engineering pass, plan then implement."
 metadata:
   easy:
     emoji: "🧠"

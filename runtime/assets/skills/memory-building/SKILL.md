@@ -1,6 +1,7 @@
 ---
 name: memory-building
-description: Sit with the operator and help them fill a Memory Space or knowledge base. A guided capture session where you read the target's purpose and contracts, ask useful questions in plain English, accept pasted material or file drops, and capture ordinary knowledge to its inbox. Load when the operator says "let's build out X", "help me fill the Y knowledge base", "let's add some content to Z", "quiz me about W", "I have a bunch of files for V", or when they have just created a fresh Memory Space and want to populate it.
+tags: [memory, knowledge, knowledge-base, populate, fill, capture, quiz, ingest, onboarding, space]
+description: "Sit with the operator and fill a Memory Space or knowledge base: read the target's purpose and contracts, ask useful questions in plain English, take pasted material or file drops, and capture what comes out to its inbox. Load when they say let's build out X, help me fill the Y knowledge base, add some content to Z, quiz me about W, I have a bunch of files for V, or they have just created a fresh Memory Space."
 metadata:
   easy:
     emoji: "📚"

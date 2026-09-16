@@ -1,6 +1,6 @@
 ---
 name: codexish
-description: "Work a coding task the way OpenAI Codex works, but with Easy's tools and conventions. A craft playbook: scope the task tightly, decompose into verifiable steps, lean on durable repo guidance instead of re-prompting, set a measurable done-criteria, verify with platform-tests/lint, and turn repeated work into skills. Load it when the user says: work like Codex, do this Codex-style, decompose and verify this change, set a clear goal and grind it out, automate this repeated coding chore. Pairs with coding-router (which decides tier) and claw-code / acp-router (the harnesses)."
+description: "Work a coding task the way OpenAI Codex works, with Easy's tools: scope it tightly, decompose into verifiable steps, lean on durable repo guidance rather than re-prompting, set measurable done-criteria, verify with platform-tests and lint, and turn repeated work into a skill. Triggers: work like Codex, do this Codex-style, decompose and verify this change, automate this repeated coding chore."
 metadata:
   easy:
     emoji: "⌁"

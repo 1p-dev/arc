@@ -1,5 +1,6 @@
 ---
 name: email-connect
+tags: [email, connect, gmail, imap, smtp, fastmail, icloud, outlook, microsoft-365, proton, inbox, mailbox, app-password]
 description: "Connect the operator's email so the agent can send and receive mail. Supports Gmail, Fastmail, iCloud, Outlook and Microsoft 365 (app password or modern sign-in), Proton Bridge, or any IMAP/SMTP mailbox. Use when the user says any variation of 'connect my email', 'set up my Gmail', 'add my inbox', 'I want the agent to read/send email', 'link my mail', etc."
 metadata:
   easy:

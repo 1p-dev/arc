@@ -1,6 +1,6 @@
 ---
 name: connect-credentials-router
-description: "Routes any 'connect / hook up / authenticate / store a key / add my secret' request to the one skill that owns it. Use whenever the operator says connect / hook up / link / authenticate an account, or add / store / save an API key, secret, token, or password -- 'connect my Gmail', 'add my OpenAI key', 'store this API key', 'hook up Notion', 'connect 1Password', 'connect an MCP server', 'connect my X account'. The key rule: a model-provider key goes through models-providers so the provider tool stores it in the encrypted vault and binds it correctly. Load this first; it names the skill to load next."
+description: "Router for connect, hook up, link or authenticate an account, and for adding, saving or storing an API key, secret, token or password: connect my Gmail, add my OpenAI key, hook up Notion, connect 1Password, connect an MCP server. A model-provider key goes through models-providers so the vault stores and binds it."
 tier: core
 tags: [credentials, connect, secret, api-key, vault, auth, account, oauth, routing, map, password, token, hook-up, authenticate]
 metadata:

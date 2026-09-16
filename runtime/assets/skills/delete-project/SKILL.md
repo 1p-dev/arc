@@ -1,6 +1,7 @@
 ---
 name: delete-project
-description: "Safely decommission an Easy Project through an inspected, itemised and confirmation-gated workflow. Load when the operator asks to delete, remove, merge, retire or clean up a project, including deciding which chats and resources should migrate, be unlinked, be preserved or be permanently deleted. All agents may use it to inspect and prepare a plan; execution requires project-admin-set."
+tags: [project, delete, remove, retire, decommission, merge, clean-up, migrate, unlink, admin]
+description: "Safely decommission an Easy Project through an inspected, itemised, confirmation-gated workflow, including which chats and resources migrate, are unlinked, preserved or permanently deleted. Load when the operator asks to delete, remove, merge, retire or clean up a project. Any agent can inspect and prepare the plan; executing it needs project-admin-set."
 ---
 
 # Delete a project

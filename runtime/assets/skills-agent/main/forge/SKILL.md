@@ -1,6 +1,6 @@
 ---
 name: forge
-description: "How the Forge catalogue works -- a read-only browse/select visualiser in the right panel that operators use to pick a new agent. Two modes: gallery (browse template tiles) and preview (look at one). It creates NOTHING -- no buttons, no editable card. Covers opening it from any chat (`panel.open` with tool \"forge\"), the `panel_command forge.*` steer verbs, matching intent via a verbose forge_templates context_search, and how creation actually happens (you call the `agent_forge` tool once the operator confirms). Read alongside `agent-router`."
+description: "The Forge catalogue: a read-only browse and select visualiser in the right panel where the operator picks a new agent, in gallery or preview mode. It creates nothing; creation happens when you call the agent_forge tool after they confirm. Covers opening it from any chat, the panel_command steer verbs, and matching intent through a verbose forge_templates search. Read alongside agent-router."
 metadata:
   easy:
     emoji: "\U0001F528"

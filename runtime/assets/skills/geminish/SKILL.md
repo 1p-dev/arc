@@ -1,6 +1,6 @@
 ---
 name: geminish
-description: "Work a coding task the way Google's Gemini CLI works, but with Easy's tools and conventions. A craft playbook: run a tight reason-act-observe loop that self-corrects, ground every claim in retrieved current sources (Fold, docs, the web) instead of memory, load real context rather than guessing, and let standing project notes carry conventions. Load it when the user says: work like Gemini, gemini-style, ground this in real sources, check the current docs/repo before changing it, reason-act-observe through this. Pairs with coding-router (which decides tier) and claw-code / acp-router (the harnesses)."
+description: "Work a coding task the way Gemini CLI does, with Easy's tools: a tight reason-act-observe loop that self-corrects and grounds every claim in retrieved current sources (Fold, docs, the web) rather than memory. Triggers: work like Gemini, gemini-style, ground this in real sources, check the current docs or repo before changing it. coding-router decides the tier."
 metadata:
   easy:
     emoji: "✦"

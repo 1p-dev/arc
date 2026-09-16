@@ -1,5 +1,6 @@
 ---
 name: interactive-page
+tags: [interactive, page, html, form, picker, preview, ui, drawing, upload, drag-drop, choice, widget]
 description: "Build an interactive web page (HTML + CSS + JS) that the operator opens in their preview pane, interacts with, and that sends results back into your chat session. Use when chat markdown can't render what you need: pickers, custom forms, drawing pads, file drops, choice grids, drag-drop, audio controls, anything that's a real UI not just text."
 keywords: ["interactive page", "choice page", "custom UI", "form", "picker", "html ui", "page callback", "hosted page", "Easy.message", "Easy.reply"]
 metadata:

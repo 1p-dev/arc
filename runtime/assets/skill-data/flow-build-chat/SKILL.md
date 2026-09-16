@@ -1,6 +1,7 @@
 ---
 name: flow-build-chat
-description: "The shape-agnostic discipline for the BUILD CHAT — the chat session where the operator is PRESENT and the agent is about to build a flow (any shape). Reads the FLOW.md's intent + declared requirements + Setup, executes the Setup steps WITH the operator, closes un-defaultable dependency gaps, and records every decision durably to REVIEW.md. Per-shape build skills (flowdown-compile for state-machine, agent-flow-router for agent, llm-stepped-flow-router for llm-stepped) load this for the pre-flight stage, then add their shape-specific bits (lint, compile dispatch, charter wiring, step validation). Load whenever the operator is in chat about to build/recompile a flow."
+description: "The build chat discipline for any flow shape, when the operator is present and about to build or recompile a flow: read FLOW.md's intent, requirements and Setup, run Setup with the operator, close dependency gaps, record decisions to REVIEW.md. The per-shape build skills (flowdown-compile, agent-flow-router, llm-stepped-flow-router) load this for pre-flight."
+tags: [flow, build, flowdown, recompile, pre-flight, setup, review, operator-present, build-chat]
 color: indigo
 emoji: "🤝"
 disable-model-invocation: true

@@ -1,6 +1,6 @@
 ---
 name: config-routing
-description: "The Model Router -- which models serve which work, at what effort, and in what fallback order. Routing rules, model chains, per-agent / per-surface / per-task routes, per-chat routes, model roles, capability warnings, and global/per-model effort defaults. Routing lives in the runtime's routing store and is changed with the `routing` tool; effort defaults use the `models` tool. Read before designing or changing route plans, setting up routing, auditing old model references, choosing between connected providers, tuning model effort, or tuning Fold passthrough."
+description: "The Model Router: which models serve which work, at what effort, and in what fallback order. Covers routing rules, model chains, per-agent, per-surface, per-task and per-chat routes, model roles, capability warnings, and global and per-model effort defaults. Read before designing or changing a route plan, auditing old model references, choosing between connected providers, or tuning model effort or Fold passthrough."
 parent: config-safety
 metadata:
   easy:

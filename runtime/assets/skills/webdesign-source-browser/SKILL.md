@@ -1,6 +1,7 @@
 ---
 name: webdesign-source-browser
-description: "Find modern web design inspiration, template libraries, landing page references, and motion-first examples from approved external sources. Use when the operator asks for website inspiration, wants examples or templates, wants to browse references together, or needs a shortlist of design directions with source metadata including region, access, preview handling, and confidence."
+tags: [design, inspiration, templates, landing-page, references, examples, web-design, gallery, shortlist, motion]
+description: "Find modern web design inspiration, template libraries, landing page references and motion-first examples from approved external sources. Use when the operator asks for website inspiration, wants examples or templates, wants to browse references together, or needs a shortlist of design directions with source metadata."
 ---
 
 # Web Design Source Browser
