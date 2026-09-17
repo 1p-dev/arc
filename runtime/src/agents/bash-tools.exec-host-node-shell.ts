@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { NODE_SHELL_CLOSE_COMMAND, NODE_SHELL_RUN_COMMAND } from "../infra/node-commands.js";
-import { registerNodeShellRun } from "../infra/node-shell-runs.js";
+import { registerNodeShellRun, type NodeShellRunListener } from "../infra/node-shell-runs.js";
 import { recordNodeUse } from "../infra/node-usage.js";
 import { readRiderModeFromCaps, riderCapsAdmitShell, riderModeRefusalMessage } from "../infra/rider-mode.js";
 import { logInfo } from "../logger.js";
@@ -58,6 +58,13 @@ export type ExecuteNodeShellCommandParams = {
   requestedShell?: string;
   /** True when the exec call asked to background or yield. */
   startRequested: boolean;
+  /**
+   * How long a `yieldMs` call waits for the run before it backgrounds, already
+   * clamped by the exec tool -- the same window the gateway host waits. Zero or
+   * absent is `background: true`, which backgrounds the moment the computer
+   * says the command started.
+   */
+  yieldWindowMs?: number | null;
   timeoutSec?: number;
   defaultTimeoutSec: number;
   /** The `maxOutput` the model asked for, if it asked at all. */
@@ -99,6 +106,76 @@ async function invokeShell(params: {
     },
   );
   return raw?.payload;
+}
+
+type HeldNodeShellRun = {
+  /** Stop holding the id; an exit for it is dropped again, as it was before. */
+  release: () => void;
+  /** Hand the run to the session's listener, replaying what arrived first. */
+  attach: (listener: NodeShellRunListener) => void;
+};
+
+/**
+ * Hold the run id BEFORE the invoke, because the exit can beat the answer.
+ *
+ * The computer streams from a task it spawns and orders nothing between that
+ * task and the acknowledgement it answers the invoke with (the Easy Rider core
+ * emits `shell.exit` from the spawned run), while the gateway drops a
+ * `shell.exit` for a run nobody holds, silently and by design
+ * (`gateway/server-node-events.ts`). Registering after the acknowledgement
+ * therefore loses the whole run whenever a command finishes inside the round
+ * trip: the session never exits, and a finished command reads as running.
+ *
+ * The run id is made here before the invoke, so there is nothing to wait for.
+ * What arrives before there is a session to append to is buffered and replayed
+ * in order, which keeps the registry the routing seam it says it is rather than
+ * giving it a queue.
+ */
+function holdNodeShellRun(runId: string): HeldNodeShellRun {
+  const buffered: Array<(listener: NodeShellRunListener) => void> = [];
+  let live: NodeShellRunListener | null = null;
+  const release = registerNodeShellRun(runId, {
+    onOutput: (stream, chunk) => {
+      if (live) {
+        live.onOutput(stream, chunk);
+        return;
+      }
+      buffered.push((listener) => listener.onOutput(stream, chunk));
+    },
+    onExit: (payload) => {
+      if (live) {
+        live.onExit(payload);
+        return;
+      }
+      buffered.push((listener) => listener.onExit(payload));
+    },
+  });
+  return {
+    release,
+    attach: (listener) => {
+      live = listener;
+      for (const replay of buffered.splice(0)) {
+        replay(listener);
+      }
+    },
+  };
+}
+
+/**
+ * The value if it lands inside `ms`, null if the window closes on it first.
+ *
+ * The timer is unrefed: a yield window is a courtesy to the model, and a
+ * runtime that is shutting down must not be held up waiting one out.
+ */
+function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    timer.unref();
+    void promise.then((value) => {
+      clearTimeout(timer);
+      resolve(value);
+    });
+  });
 }
 
 function createNodeShellSession(params: {
@@ -262,10 +339,15 @@ export async function executeNodeShellCommand(
   // (`infra/node-usage.ts`).
   recordNodeUse({ nodeId, sessionKey: params.sessionKey });
 
+  // Non-null exactly when the run streams, and taken before the invoke so an
+  // exit that beats the acknowledgement is still ours (`holdNodeShellRun`).
+  const held = params.startRequested ? holdNodeShellRun(runId) : null;
+
   let payload: unknown;
   try {
     payload = await invokeShell({ nodeId, command: NODE_SHELL_RUN_COMMAND, invokeParams, timeoutMs: invokeTimeoutMs });
   } catch (error) {
+    held?.release();
     await secrets?.release();
     throw error;
   } finally {
@@ -273,8 +355,18 @@ export async function executeNodeShellCommand(
     secrets?.forget();
   }
 
-  if (params.startRequested) {
-    return await handleStartedRun({ params, runId, payload, secrets, remoteKill, limits, wireClampBytes });
+  if (held) {
+    return await handleStartedRun({
+      params,
+      runId,
+      payload,
+      secrets,
+      remoteKill,
+      limits,
+      shownChars,
+      wireClampBytes,
+      held,
+    });
   }
 
   const result = parseNodeShellRunResult(payload);
@@ -325,6 +417,14 @@ export async function executeNodeShellCommand(
   };
 }
 
+/** What the computer reported when the run ended, and what the chat owes for it. */
+type NodeShellRunEnd = {
+  outcome: ExecProcessOutcome;
+  /** The `shell.exit` payload parsed, or null when it could not be read. */
+  result: NodeShellRunResult | null;
+  scrubbedMatches: number;
+};
+
 async function handleStartedRun(args: {
   params: ExecuteNodeShellCommandParams;
   runId: string;
@@ -332,16 +432,20 @@ async function handleStartedRun(args: {
   secrets: NodeShellSecrets | null;
   remoteKill: ProcessSession["remoteKill"];
   limits: NodeOutputLimits;
+  shownChars: number;
   wireClampBytes: number;
+  held: HeldNodeShellRun;
 }): Promise<AgentToolResult<ExecToolDetails>> {
-  const { params, runId, secrets } = args;
+  const { params, runId, secrets, held } = args;
   const ack = parseNodeShellStartAck(args.payload);
   const refusal = nodeShellRefusal(ack?.error, ack?.started === true ? true : undefined);
   if (refusal) {
+    held.release();
     await secrets?.release();
     throw new Error(refusal);
   }
   if (!ack?.started) {
+    held.release();
     await secrets?.release();
     throw new Error(
       `exec host=node: ${params.node.nodeId} did not start the command` +
@@ -367,16 +471,19 @@ async function handleStartedRun(args: {
     stderr: createStreamScrubber(values),
   } as const;
   let streamed = false;
-  const completion = new Promise<ExecProcessOutcome>((resolve) => {
-    const release = registerNodeShellRun(runId, {
+  const completion = new Promise<NodeShellRunEnd>((resolve) => {
+    held.attach({
       onOutput: (stream, chunk) => {
         streamed = true;
         appendOutput(session, stream, scrubbers[stream].push(chunk));
       },
       onExit: (exitPayload) => {
-        release();
+        held.release();
         void secrets?.release();
         const result = parseNodeShellRunResult(exitPayload);
+        // In place, so the error message a failure reports is scrubbed too and
+        // the streams below are the scrubbed ones.
+        const scrubbedMatches = result ? scrubResultStreams(result, secrets) : 0;
         const failed = !result || result.timedOut || (result.exitCode !== null && result.exitCode !== 0);
         for (const stream of ["stdout", "stderr"] as const) {
           appendOutput(session, stream, scrubbers[stream].flush());
@@ -385,15 +492,16 @@ async function handleStartedRun(args: {
           // A companion that streamed nothing still has to report the run, so
           // the final payload is the only copy of the output there is.
           for (const stream of ["stdout", "stderr"] as const) {
-            const scrubbed = scrubExactValues(result[stream], values);
-            appendOutput(session, stream, scrubbed.text);
+            appendOutput(session, stream, result[stream]);
           }
         }
         markExited(session, result?.exitCode ?? null, null, failed ? "failed" : "completed");
         logInfo(`exec: node shell run ${runId} finished on ${params.node.nodeId} (${failed ? "failed" : "completed"})`);
         const durationMs = Date.now() - session.startedAt;
-        resolve(
-          failed
+        resolve({
+          result,
+          scrubbedMatches,
+          outcome: failed
             ? {
                 status: "failed",
                 exitCode: result?.exitCode ?? null,
@@ -416,12 +524,61 @@ async function handleStartedRun(args: {
                 aggregated: session.aggregated,
                 timedOut: false,
               },
-        );
+        });
       },
     });
   });
+
+  // `yieldMs` means "wait this long for the command, then background it" --
+  // that is what it does on the gateway host, and the window arrives here
+  // already clamped by the same call (`bash-tools.exec.ts`). Without the wait
+  // every yielding call on a paired computer came back "running", a 200ms
+  // command included, and the agent learnt the exit only from the callback
+  // after its turn or by polling the registry.
+  const yieldWindowMs = params.yieldWindowMs ?? 0;
+  const end = yieldWindowMs > 0 ? await settleWithin(completion, yieldWindowMs) : null;
+  if (end) {
+    if (!end.result) {
+      // The run is over and whatever it sent is in the registry, but there is
+      // no readable report to turn into a finished result. The synchronous
+      // path refuses an unreadable result the same way.
+      throw new Error(
+        `exec host=node: ${params.node.nodeId} sent an unreadable shell.exit for run ${runId}. ` +
+          `Whatever output arrived is in process log sessionId=${runId}.`,
+      );
+    }
+    return {
+      content: [
+        {
+          type: "text",
+          text: buildNodeShellResultText({
+            result: end.result,
+            sessionId: runId,
+            substitutedRefs: secrets?.itemIds ?? [],
+            scrubbedMatches: end.scrubbedMatches,
+            limits: {
+              shownChars: args.shownChars,
+              retainChars: args.limits.retainChars,
+              retainMs: args.limits.retainMs,
+              wireClampBytes: args.wireClampBytes,
+            },
+            warningText: params.warnings.join("\n"),
+          }),
+        },
+      ],
+      details: detailsFor({
+        result: end.result,
+        sessionId: runId,
+        startedAt: session.startedAt,
+        shownChars: args.shownChars,
+        // The run may have moved since it started; the computer's own last word
+        // on the working directory is the one the result text quotes.
+        cwd: end.result.session.cwd ?? session.cwd,
+      }),
+    };
+  }
   if (params.notifyOnExit) {
-    registerExecCompletionCallback({ session, completion });
+    registerExecCompletionCallback({ session, completion: completion.then((finished) => finished.outcome) });
   }
 
   return {
