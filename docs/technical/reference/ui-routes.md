@@ -8,7 +8,7 @@ The web UI is a single-page React application. Its route table is `ui/src/App.ts
 
 **Two menus.** The main menu on the left holds the work surfaces: chat, the Dashboard, Automations and Manage. The Admin menu holds everything you configure or supervise about your installation, and every route under it starts `/admin`. The main menu's Manage row is a group with no route of its own, and its Automations row is both a link and a group.
 
-**Gates hide menu rows, not routes.** Every route below is registered unconditionally, so a URL you have been given always resolves -- with one exception, `promptCapture`, noted below. A gate decides whether the menu shows the row for it. There are five:
+**Gates hide menu rows, not routes.** Every route below is registered unconditionally, so a URL you have been given always resolves, with one exception, `promptCapture`, noted below. A gate decides whether the menu shows the row for it. There are five:
 
 - `projects`: Projects is enabled on the runtime.
 - `concreteProject`: one project is selected rather than All projects, or Projects is switched off entirely.

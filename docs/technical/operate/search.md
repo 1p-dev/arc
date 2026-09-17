@@ -152,7 +152,7 @@ Expected result: the item reads Ready with a last-indexed timestamp and a non-ze
 | Indexer, from the runtime | Admin > Chat Index (`/admin/search/index`) | Healthy, or Indexing now while a run works |
 | Indexer runs | Admin > Chat Index: Recent runs (`/admin/search/runs`) | the last fifty runs; older ones are pruned, so an absent run proves nothing |
 
-The indexer has no `/health` route: a request to it returns 404, and the shipped compose declares no health check for the service. `GET /admin/status` is the endpoint to poll, and it is what the runtime, the Admin page and the `search_index_status` tool all read.
+The indexer has no `/health` route: a request to it returns 404, and the shipped compose declares no health check for the service. `GET /admin/status` is the endpoint to poll, and it is what the runtime, the Admin page and the `search_index_status` tool all read. When the runtime's own probe of it times out, `search.index.status` answers with the last reading the indexer actually gave, marked stale with its age and the probe named `timeout`, for up to ten minutes; past that, or when the answer is itself an error, it reports the indexer down. The Admin page shows the stale case as Status unavailable with the reading's age, not Unreachable, so a loaded gateway no longer reads as a dead index.
 
 Both Admin pages poll only while they are open, quickly during a run and slowly otherwise, so the live figures belong to whoever is looking at the screen.
 
