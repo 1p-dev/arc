@@ -37,25 +37,34 @@ import {
   describeRiderVerify,
   describeUiSnapshot,
   dragParams,
+  findElementMatches,
   INPUT_CLICK_COMMAND,
   INPUT_DRAG_COMMAND,
   INPUT_KEY_COMMAND,
   INPUT_SCROLL_COMMAND,
   INPUT_TYPE_COMMAND,
+  isRiderStaleElementRefusal,
   isWindowId,
   keyParams,
   parseRiderActionPayload,
   parseRiderVerifyPayload,
   parseUiSnapshotPayload,
+  pickFoundElement,
   readDragEnd,
   readDragPath,
+  readElementFind,
   readVerifyMatch,
   RIDER_CLICK_BUTTONS,
   RIDER_CONTROL_CAPABILITY_LABEL,
   RIDER_CONTROL_MODE_NEEDED,
   RIDER_CONTROL_UNDECLARED_MESSAGE,
+  RIDER_FIND_MAX_ELEMENTS,
   riderControlMessageFailure,
   riderControlPayloadFailure,
+  type RiderElement,
+  type RiderElementFind,
+  riderFindNoMatchText,
+  riderFindSeveralText,
   type RiderLegTiming,
   riderLegTiming,
   type RiderStep,
@@ -520,9 +529,16 @@ type InputAction = keyof typeof INPUT_ACTION_COMMANDS;
  *
  * Every one of these throws rather than substituting a default, and the caller
  * builds them BEFORE resolving the window, so a malformed call is refused
- * before a `windows.list` has run on somebody's computer.
+ * before a `windows.list` has run on somebody's computer. A `find` is passed in
+ * so the same rules decide it: the element it will resolve to is merged in
+ * afterwards, and every other thing the call has to be right about -- a type
+ * with no text above all -- is still settled here.
  */
-function inputVerbParams(action: InputAction, params: Record<string, unknown>): Record<string, unknown> {
+function inputVerbParams(
+  action: InputAction,
+  params: Record<string, unknown>,
+  find?: RiderElementFind,
+): Record<string, unknown> {
   const foreground = params.foreground === true;
   const element = readStringParam(params, "element");
   const button = readStringParam(params, "button");
@@ -532,7 +548,7 @@ function inputVerbParams(action: InputAction, params: Record<string, unknown>): 
   };
   switch (action) {
     case "input_click":
-      return clickParams({ element, x: number("x"), y: number("y"), button, foreground });
+      return clickParams({ element, x: number("x"), y: number("y"), button, foreground, ...(find ? { find } : {}) });
     case "input_drag":
       return dragParams({
         from: readDragEnd(params, "from"),
@@ -542,7 +558,7 @@ function inputVerbParams(action: InputAction, params: Record<string, unknown>): 
         durationMs: number("durationMs"),
       });
     case "input_type":
-      return typeParams({ text: readStringParam(params, "text"), element, foreground });
+      return typeParams({ text: readStringParam(params, "text"), element, foreground, ...(find ? { find } : {}) });
     case "input_key":
       return keyParams({ keys: readStringParam(params, "keys"), foreground });
     case "input_scroll":
@@ -570,17 +586,112 @@ async function timedRiderCommand(params: {
   return { payload, timing: riderLegTiming(params.leg, Date.now() - startedAt, payload) };
 }
 
-/** What a follow-up leg could not say, in the one form both legs report in. */
-function unrunReason(err: unknown): string {
+/**
+ * What a leg said when it refused, in the one form every reader of one needs:
+ * a sentence for a follow-up that could not be run, and the text a stale-token
+ * retry has to recognise.
+ */
+function refusalText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
 /**
+ * The element a `find` names, resolved against the window as it is right now.
+ *
+ * One scoped snapshot, then the tool's own filtering, because the companion's
+ * `query` returns the matching elements AND their ancestors: the window itself
+ * comes back whenever anything inside it matched, and clicking the window is
+ * not clicking the button in it.
+ *
+ * Nothing is sent unless exactly one row answers. Zero and several are both
+ * refusals that throw, so the action never leaves the gateway -- a guess here
+ * presses a button nobody chose, and the two refusals carry what the lookup saw
+ * so the next call can be right in one turn.
+ */
+async function riderFindElement(params: {
+  gatewayOpts: GatewayCallOptions;
+  computer: RiderComputer;
+  window: string | number;
+  find: RiderElementFind;
+}): Promise<{ element: RiderElement; timing: RiderLegTiming }> {
+  const { gatewayOpts, computer, find } = params;
+  const undeclared = riderUndeclaredMessage(computer.node, UI_SNAPSHOT_COMMAND);
+  if (undeclared) {
+    throw new Error(undeclared);
+  }
+  const { payload, timing } = await timedRiderCommand({
+    gatewayOpts,
+    // The snapshot's own mode, not the action's, as the check leg does: a
+    // refusal here must name what reading a window needs.
+    computer: { ...computer, needs: RIDER_CONTROL_MODE_NEEDED[UI_SNAPSHOT_COMMAND] ?? computer.needs },
+    command: UI_SNAPSHOT_COMMAND,
+    commandParams: {
+      window: params.window,
+      ...uiSnapshotParams({ query: find.label, maxElements: RIDER_FIND_MAX_ELEMENTS }),
+    },
+    leg: "find",
+  });
+  const snapshot = parseUiSnapshotPayload(payload);
+  const matches = findElementMatches(snapshot.elements, find);
+  const element = pickFoundElement(matches, find);
+  if (!element) {
+    throw new Error(
+      matches.length === 0 ? riderFindNoMatchText({ find, snapshot }) : riderFindSeveralText({ find, matches }),
+    );
+  }
+  return { element, timing };
+}
+
+/** One lookup and one action after it, retried once and only for a stale token. */
+const RIDER_FIND_ATTEMPTS = 2;
+
+/**
+ * The action, with its element found by name first.
+ *
+ * The race this retries is real and narrow: between the lookup and the action
+ * the window can redraw, which invalidates every token of the snapshot the
+ * lookup took. That is safe to retry because the companion checks a token for
+ * staleness BEFORE it delivers anything, so `RIDER_STALE_ELEMENT` means nothing
+ * happened and only the handle was wrong. No other refusal is retried -- a
+ * takeover, a paused user or a mode are the computer's answer, and sending the
+ * action again is how one click becomes two orders.
+ */
+async function riderFoundAction(params: {
+  gatewayOpts: GatewayCallOptions;
+  computer: RiderComputer;
+  command: string;
+  window: string | number;
+  verbParams: Record<string, unknown>;
+  find: RiderElementFind;
+}): Promise<{ found: RiderElement; legs: RiderLegTiming[]; payload: unknown }> {
+  const legs: RiderLegTiming[] = [];
+  for (let attempt = 1; ; attempt += 1) {
+    const lookup = await riderFindElement(params);
+    legs.push(lookup.timing);
+    try {
+      const acted = await timedRiderCommand({
+        gatewayOpts: params.gatewayOpts,
+        computer: params.computer,
+        command: params.command,
+        commandParams: { window: params.window, ...params.verbParams, element: lookup.element.token },
+        leg: "action",
+      });
+      legs.push(acted.timing);
+      return { found: lookup.element, legs, payload: acted.payload };
+    } catch (err) {
+      if (attempt >= RIDER_FIND_ATTEMPTS || !isRiderStaleElementRefusal(refusalText(err))) {
+        throw err;
+      }
+    }
+  }
+}
+
+/**
  * One input verb, end to end: refuse what the computer does not offer, build
- * and validate the verb's own params, resolve the window, invoke, then read the
- * action document back as one line -- and, when the call asked for them, run
- * the check and the snapshot that would otherwise have been two more model
- * turns.
+ * and validate the verb's own params, resolve the window, find the element when
+ * it was named rather than held, invoke, then read the action document back as
+ * one line -- and, when the call asked for them, run the check and the snapshot
+ * that would otherwise have been two more model turns.
  *
  * The verb's params AND the check are built BEFORE the window is resolved so a
  * malformed call -- a click with neither an element nor a coordinate, a check
@@ -600,6 +711,7 @@ async function riderInputResult(params: {
   command: string;
   window: string;
   verbParams: Record<string, unknown>;
+  find?: RiderElementFind;
   check?: { predicate: RiderVerifyPredicate; timeoutMs?: number };
   snapshot?: { query?: string; maxElements?: number };
 }): Promise<AgentToolResult<unknown>> {
@@ -609,24 +721,44 @@ async function riderInputResult(params: {
   }
   const { gatewayOpts, computer } = params;
   const window = await resolveControlWindow({ gatewayOpts, computer, window: params.window });
-  const { payload, timing } = await timedRiderCommand({
-    gatewayOpts,
-    computer,
-    command: params.command,
-    commandParams: { window, ...params.verbParams },
-    leg: "action",
-  });
+  const timings: RiderLegTiming[] = [];
+  let found: RiderElement | undefined;
+  let payload: unknown;
+  if (params.find) {
+    const acted = await riderFoundAction({
+      gatewayOpts,
+      computer,
+      command: params.command,
+      window,
+      verbParams: params.verbParams,
+      find: params.find,
+    });
+    found = acted.found;
+    payload = acted.payload;
+    timings.push(...acted.legs);
+  } else {
+    const acted = await timedRiderCommand({
+      gatewayOpts,
+      computer,
+      command: params.command,
+      commandParams: { window, ...params.verbParams },
+      leg: "action",
+    });
+    payload = acted.payload;
+    timings.push(acted.timing);
+  }
   const action = parseRiderActionPayload(payload);
   const undelivered = riderUndeliveredActionText(action);
   if (undelivered) {
     throw new Error(undelivered);
   }
-  const timings: RiderLegTiming[] = [timing];
   const notes: string[] = [];
-  const step: RiderStep = { action };
-  const slowAction = slowLegSentence(timing, { action: action.action });
-  if (slowAction) {
-    notes.push(slowAction);
+  const step: RiderStep = { action, ...(found ? { found } : {}) };
+  for (const timing of timings) {
+    const slow = slowLegSentence(timing, { action: action.action });
+    if (slow) {
+      notes.push(slow);
+    }
   }
   if (params.check) {
     const { predicate, timeoutMs } = params.check;
@@ -652,7 +784,7 @@ async function riderInputResult(params: {
         notes.push(slowCheck);
       }
     } catch (err) {
-      step.checkUnrun = unrunReason(err);
+      step.checkUnrun = refusalText(err);
     }
   }
   if (params.snapshot) {
@@ -676,13 +808,14 @@ async function riderInputResult(params: {
         notes.push(slowSnapshot);
       }
     } catch (err) {
-      step.snapshotUnrun = unrunReason(err);
+      step.snapshotUnrun = refusalText(err);
     }
   }
   step.notes = notes;
   return textResult(describeRiderStep(step), {
     ...action,
     timings,
+    ...(found ? { found } : {}),
     ...(step.check ? { check: { ...step.check.result, predicate: step.check.predicate } } : {}),
     ...(step.checkUnrun ? { checkUnrun: step.checkUnrun } : {}),
     ...(step.snapshot ? { snapshot: step.snapshot } : {}),
@@ -825,7 +958,24 @@ const NodesToolSchema = Type.Object({
     Type.Number({ description: "ui_snapshot and snapshotAfter: how many elements the computer sends back." }),
   ),
   element: Type.Optional(
-    Type.String({ description: "input_*: an element token from the last ui_snapshot of this window." }),
+    Type.String({
+      description:
+        "input_*: an element token from the last ui_snapshot of this window. Without one, input_click and input_type take find instead.",
+    }),
+  ),
+  find: Type.Optional(
+    Type.Object(
+      {
+        role: Type.Optional(
+          Type.String({ description: "The computer's own role name, as the ui_snapshot table spells it." }),
+        ),
+        label: Type.String({ description: "Matched the way ui_snapshot's query is: the label contains it." }),
+      },
+      {
+        description:
+          "input_click and input_type: name the element instead of passing element. Acts only on exactly one match; none or several is refused with what it found.",
+      },
+    ),
   ),
   x: Type.Optional(Type.Number({ description: "input_click: window pixels from its top-left, with y." })),
   y: Type.Optional(Type.Number({ description: "input_click: window pixels from its top-left, with x." })),
@@ -948,6 +1098,7 @@ export function createNodesTool(options?: {
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
       "On an Easy Rider computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
       "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
+      "input_click and input_type also take find ({label, role?}) in place of element, which looks the element up by name and acts only on exactly one match. " +
       "input_drag draws and drags between two points or elements: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
       "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted on the connection page, which the standing line for that computer names. " +
       "devices lists the paired computers and forget removes one pairing.",
@@ -1480,9 +1631,11 @@ export function createNodesTool(options?: {
           case "input_scroll": {
             const command = INPUT_ACTION_COMMANDS[action];
             const computer = await riderComputer(command);
-            // Both of these are read before the action is sent, so a malformed
-            // check is refused with nothing delivered rather than leaving a
-            // click landed and unchecked.
+            // All three are read before the action is sent, so a malformed
+            // check, or an element named two ways at once, is refused with
+            // nothing delivered rather than leaving a click landed and
+            // unchecked.
+            const find = readElementFind(params, command);
             const check = readStepCheck(params);
             const snapshot = params.snapshotAfter === true ? readSnapshotScope(params) : undefined;
             return await riderInputResult({
@@ -1490,7 +1643,8 @@ export function createNodesTool(options?: {
               computer,
               command,
               window: readStringOrNumberParam(params, "window", { required: true }) ?? "",
-              verbParams: inputVerbParams(action, params),
+              verbParams: inputVerbParams(action, params, find),
+              ...(find ? { find } : {}),
               ...(check ? { check } : {}),
               ...(snapshot ? { snapshot } : {}),
             });

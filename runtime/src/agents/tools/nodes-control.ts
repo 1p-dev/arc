@@ -36,6 +36,12 @@
  * check that could not be run leaves the action delivered and unproven -- but
  * the proving no longer costs two more model turns. `describeRiderStep` is the
  * whole of that composition's wording.
+ *
+ * The same day, and for the same reason, an action can name its element rather
+ * than hold a token for it: `find` is a label, the tool looks it up, and the
+ * rule that governs THAT is one match or nothing is sent. A token belongs to
+ * one snapshot, so an agent that has not just looked cannot have one, and the
+ * lookup is the snapshot it would have made anyway.
  */
 
 import { asBoolean, asNumber, asRecord, asString } from "../../cli/nodes-media-utils.js";
@@ -138,6 +144,21 @@ export const RIDER_CLICK_BUTTONS = ["left", "right", "middle"] as const;
 
 /** How many snapshot rows reach the model before the rest are summarised away. */
 export const MAX_SNAPSHOT_ROWS = 60;
+
+/**
+ * How many elements the lookup behind `find` asks the computer for.
+ *
+ * Deliberately far above the two caps a snapshot states, and unrelated to them:
+ * those are about how much a model has to read, and nobody reads this one --
+ * the tool filters it down to a single row. The wrong answer here is "nothing
+ * matched" about a control that was on the screen and arrived past the cap, so
+ * the number sits well above any one window's worth of elements sharing a
+ * label.
+ */
+export const RIDER_FIND_MAX_ELEMENTS = 500;
+
+/** How many candidates a `find` refusal names before it counts the rest. */
+export const MAX_FIND_CANDIDATE_ROWS = 10;
 
 /** Longer than this and a value is counted rather than quoted in the table. */
 const MAX_TABLE_VALUE_CHARS = 40;
@@ -310,6 +331,171 @@ export function describeUiSnapshot(snapshot: RiderUiSnapshot, maxRows: number = 
     ]),
   );
   return `${header}\n\n${table}`;
+}
+
+/**
+ * An element named the way the person at the computer would name it, in place
+ * of a token.
+ *
+ * `label` is the whole of what is usually needed; `role` is there for the
+ * windows where one word labels several controls, and it is the computer's own
+ * role name -- Windows and a Mac do not spell them the same, which is why the
+ * snapshot table carries the spelling rather than this module holding a list.
+ */
+export type RiderElementFind = { role?: string; label: string };
+
+/**
+ * What the three verbs that cannot take `find` take instead.
+ *
+ * `input_key` and `input_scroll` act on the window as a whole, so there is no
+ * element to name, and a drag names two ends at once, which one label cannot
+ * say. Telling a model its parameter was wrong costs a turn to guess again;
+ * telling it what this verb addresses costs none.
+ */
+export const RIDER_FIND_UNSUPPORTED: Record<string, string> = {
+  [INPUT_KEY_COMMAND]: "input_key presses keys at the window, so there is no element to find; pass keys instead",
+  [INPUT_SCROLL_COMMAND]: "input_scroll scrolls the window, so there is no element to find; pass dx or dy instead",
+  [INPUT_DRAG_COMMAND]:
+    "input_drag has two ends, which one label cannot name; pass from and to in window pixels, or fromElement and toElement with tokens from ui_snapshot",
+};
+
+/**
+ * The `find` parameter as it arrives from the model, or nothing.
+ *
+ * Read before the window is resolved, like every other input parameter, so a
+ * verb that does not take it is refused before a `windows.list` has run on
+ * somebody's computer.
+ */
+export function readElementFind(params: Record<string, unknown>, command: string): RiderElementFind | undefined {
+  const raw = params.find;
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  const unsupported = RIDER_FIND_UNSUPPORTED[command];
+  if (unsupported) {
+    throw new Error(unsupported);
+  }
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error('find takes an object, like {role: "Button", label: "Save"}');
+  }
+  const obj = raw as Record<string, unknown>;
+  const label = asString(obj.label)?.trim();
+  if (!label) {
+    throw new Error("find needs label, the words on the element as the window shows them");
+  }
+  const role = asString(obj.role)?.trim();
+  return { label, ...(role ? { role } : {}) };
+}
+
+/** Two names for the same thing, compared the way the accessibility tree is. */
+function sameText(value: string | undefined, wanted: string): boolean {
+  return (value ?? "").trim().toLowerCase() === wanted.trim().toLowerCase();
+}
+
+/**
+ * The rows a `find` means, out of everything the lookup returned.
+ *
+ * The companion's `query` sends the matching elements AND their ancestors, so
+ * the window itself comes back whenever anything inside it matched. Filtering
+ * again here is what keeps a click off the window when it was asked for a
+ * button in it. The role is compared whole rather than as a substring, because
+ * `Button` and `button` are one control type while `Button` and `ButtonBar` are
+ * two.
+ */
+export function findElementMatches(elements: readonly RiderElement[], find: RiderElementFind): RiderElement[] {
+  const wanted = find.label.trim().toLowerCase();
+  return elements.filter((element) => {
+    if (find.role !== undefined && !sameText(element.role, find.role)) {
+      return false;
+    }
+    return (element.label ?? "").trim().toLowerCase().includes(wanted);
+  });
+}
+
+/**
+ * The one row to act on, or nothing.
+ *
+ * An exact label beats a substring, so "Save" lands on Save in a window that
+ * also holds Save as. Anything else with more than one answer is a refusal:
+ * guessing here presses a button nobody chose, on somebody's own computer.
+ */
+export function pickFoundElement(matches: readonly RiderElement[], find: RiderElementFind): RiderElement | undefined {
+  const exact = matches.filter((element) => sameText(element.label, find.label));
+  if (exact.length === 1) {
+    return exact[0];
+  }
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+/** A find in the words a result or a refusal names it in. */
+export function describeElementFind(find: RiderElementFind): string {
+  return [find.role ?? "", `"${find.label}"`].filter(Boolean).join(" ");
+}
+
+/** The element a find resolved to, token and all, so the agent can reuse it. */
+export function describeFoundElement(element: RiderElement): string {
+  const named = [element.role ?? "", element.label ? `"${oneLine(element.label)}"` : ""].filter(Boolean).join(" ");
+  return `found ${named || "the element"} (${element.token})`;
+}
+
+/** Role, label and the token: what `find` takes, plus the handle it wanted. */
+function findRowTable(rows: readonly RiderElement[]): string {
+  return renderTable(
+    ["role", "label", "token"],
+    rows.map((element) => [element.role ?? "", oneLine(element.label ?? ""), element.token]),
+  );
+}
+
+function cappedFindRows(rows: readonly RiderElement[]): { table: string; rest: number } {
+  const shown = rows.slice(0, MAX_FIND_CANDIDATE_ROWS);
+  return { table: findRowTable(shown), rest: rows.length - shown.length };
+}
+
+/**
+ * Nothing matched, so nothing was sent.
+ *
+ * What the lookup DID return is the useful half of this refusal: a label the
+ * model half remembered, or a control the window spells its own way, is one
+ * glance from being right, and another turn spent on a bare "not found" buys
+ * nothing. The cap that may have hidden the row is stated for the same reason
+ * `describeUiSnapshot` states its two -- a silent cap has the model conclude a
+ * control it cannot see is not on the screen.
+ */
+export function riderFindNoMatchText(params: { find: RiderElementFind; snapshot: RiderUiSnapshot }): string {
+  const { find, snapshot } = params;
+  const rows = snapshot.elements;
+  const head = `nothing matched find ${describeElementFind(find)} in ${describeSnapshotWindow(snapshot.window)}, so nothing was sent.`;
+  if (rows.length === 0) {
+    return `${head} The lookup returned no elements at all; ui_snapshot the window to see what it holds.`;
+  }
+  const { table, rest } = cappedFindRows(rows);
+  const more = rest > 0 ? `, of which these ${MAX_FIND_CANDIDATE_ROWS}` : "";
+  const capped =
+    rows.length >= RIDER_FIND_MAX_ELEMENTS
+      ? ` The computer sent the ${RIDER_FIND_MAX_ELEMENTS} elements this lookup asks for and stopped, so there may be more it did not send.`
+      : "";
+  return (
+    `${head} The lookup returned ${rows.length} element${rows.length === 1 ? "" : "s"}${more}:\n\n${table}\n\n` +
+    `Act by element with one of those tokens, or ui_snapshot the window to read the rest.${capped}`
+  );
+}
+
+/**
+ * Several matched, so nothing was sent.
+ *
+ * The candidates come back with their tokens, so the next call names the one it
+ * means exactly rather than paying for another lookup and meeting the same
+ * ambiguity. Narrowing advice comes last because picking a token is the cheaper
+ * of the two moves.
+ */
+export function riderFindSeveralText(params: { find: RiderElementFind; matches: readonly RiderElement[] }): string {
+  const { find, matches } = params;
+  const { table, rest } = cappedFindRows(matches);
+  const more = rest > 0 ? `\n\n${rest} more matched; a longer label, or a role, narrows it.` : "";
+  return (
+    `find ${describeElementFind(find)} matched ${matches.length} elements, so nothing was sent. ` +
+    `Pass element with the token of the one you mean:\n\n${table}${more}`
+  );
 }
 
 export type RiderActionTarget = {
@@ -631,13 +817,13 @@ export function describeRiderVerify(
 }
 
 /**
- * The three node calls one composed step can make, in the order it makes them.
+ * The four node calls one composed step can make, in the order it makes them.
  *
  * Naming them is what lets a timing say which leg was slow: the gateway log of
  * 2026-09-15 had a 7.9 s call with no way to tell a slow computer from a slow
  * link, let alone a slow snapshot from a slow click.
  */
-export const RIDER_STEP_LEGS = ["action", "check", "snapshot"] as const;
+export const RIDER_STEP_LEGS = ["find", "action", "check", "snapshot"] as const;
 export type RiderStepLeg = (typeof RIDER_STEP_LEGS)[number];
 
 /**
@@ -730,6 +916,8 @@ export function slowLegSentence(
   }
   const took = `${describeSeconds(ms)} ${timing.companionMs === undefined ? "end to end" : "on that computer"}`;
   switch (timing.leg) {
+    case "find":
+      return `finding the element took ${took}; a more specific label costs less, and element costs nothing when a token is already in hand.`;
     case "action":
       return `${about?.action ?? "the action"} took ${took}; that computer is slow to act, so carry the check and snapshotAfter on the same call rather than making three.`;
     case "check":
@@ -757,6 +945,11 @@ export type RiderStepCheck = { result: RiderVerifyResult; predicate: RiderVerify
  */
 export type RiderStep = {
   action: RiderActionResult;
+  /**
+   * The element a `find` resolved to. Named on the action's own line, token
+   * included, so the next step can address it directly and pay for no lookup.
+   */
+  found?: RiderElement;
   check?: RiderStepCheck;
   /** Why the check could not be run, when one was asked for. */
   checkUnrun?: string;
@@ -787,12 +980,12 @@ function riderUnrunSentence(step: RiderStep): string | null {
 }
 
 /**
- * The whole step in one result: the action's line carrying its check, then the
- * snapshot's table, then whatever a slow leg had to say.
+ * The whole step in one result: what a `find` found, the action's line carrying
+ * its check, then the snapshot's table, then whatever a slow leg had to say.
  *
- * With no check and no snapshot asked for this is `describeRiderAction` and
- * nothing else, down to the closing hint, because a call that asked for neither
- * is the call this tool has always made.
+ * With no find, no check and no snapshot asked for this is `describeRiderAction`
+ * and nothing else, down to the closing hint, because a call that asked for
+ * none of them is the call this tool has always made.
  */
 export function describeRiderStep(step: RiderStep): string {
   const followUpAsked =
@@ -800,9 +993,10 @@ export function describeRiderStep(step: RiderStep): string {
     step.checkUnrun !== undefined ||
     step.snapshot !== undefined ||
     step.snapshotUnrun !== undefined;
-  const line = step.check
+  const acted = step.check
     ? `${riderActionClauses(step.action)}; check ${describeRiderVerify(step.check.result, step.check.predicate, { snapshotFollows: step.snapshot !== undefined })}`
     : describeRiderAction(step.action, { followUpAsked });
+  const line = step.found ? `${describeFoundElement(step.found)}; ${acted}` : acted;
   const blocks = [line];
   const unrun = riderUnrunSentence(step);
   if (unrun) {
@@ -812,6 +1006,24 @@ export function describeRiderStep(step: RiderStep): string {
     blocks.push(describeUiSnapshot(step.snapshot));
   }
   return appendRiderNotes(blocks.join("\n\n"), step.notes ?? []);
+}
+
+const RIDER_STALE_ELEMENT_CODE = "RIDER_STALE_ELEMENT";
+const RIDER_STALE_ELEMENT_TEXT = "snapshot again, the element token is stale";
+
+/**
+ * Whether a refusal is the stale-token one, whichever way it reached the tool.
+ *
+ * `find` has to tell this refusal from every other, because it is the one where
+ * the companion checked the token BEFORE delivering anything, so nothing
+ * happened (the driver's control tests count the actions to prove it): the
+ * lookup raced a redraw, and a fresh token is the whole fix. Two spellings
+ * arrive here -- the payload path renders the code into its sentence and drops
+ * the code, the gateway-error path keeps the code in the message -- so both are
+ * read, and the sentence is the constant below rather than a second copy of it.
+ */
+export function isRiderStaleElementRefusal(message: string): boolean {
+  return message.includes(RIDER_STALE_ELEMENT_CODE) || message.includes(RIDER_STALE_ELEMENT_TEXT);
 }
 
 /**
@@ -850,8 +1062,8 @@ export function riderControlFailureText(params: {
       return `snapshot the window again before acting${detail}`;
     case "RIDER_ACTION_UNVERIFIED":
       return `Easy Rider could not confirm the action took effect${detail}; take a screenshot or snapshot to check before retrying`;
-    case "RIDER_STALE_ELEMENT":
-      return `snapshot again, the element token is stale${detail}`;
+    case RIDER_STALE_ELEMENT_CODE:
+      return `${RIDER_STALE_ELEMENT_TEXT}${detail}`;
     case "RIDER_BACKGROUND_UNAVAILABLE":
       return `this window does not take background input for that action${detail}; retry with foreground: true, which asks the user to allow it once`;
     case "RIDER_ACTION_FAILED":
@@ -935,25 +1147,42 @@ export function uiSnapshotParams(params: { query?: string; maxElements?: number 
 }
 
 /**
- * A click is by element token or by window pixels, never by both and never by
- * half a coordinate: an `x` with no `y` would otherwise reach the companion as
- * a click at the top of the window.
+ * A click is by element token, by name, or by window pixels -- one of the
+ * three, never two of them, and never half a coordinate: an `x` with no `y`
+ * would otherwise reach the companion as a click at the top of the window.
+ *
+ * A `find` leaves the element out of what comes back, because its token does
+ * not exist yet; the caller merges it in once the lookup has answered. The
+ * params are still built here, before the window is resolved, so a call naming
+ * two ways at once is refused with nothing spent on somebody's computer.
  */
 export function clickParams(
-  params: RiderWindowTarget & { element?: string; x?: number; y?: number; button?: string },
+  params: RiderWindowTarget & {
+    element?: string;
+    find?: RiderElementFind;
+    x?: number;
+    y?: number;
+    button?: string;
+  },
 ): Record<string, unknown> {
   const hasPoint = params.x !== undefined || params.y !== undefined;
+  if (params.find && (params.element || hasPoint)) {
+    throw new Error("pass find, element or x and y: one way of naming what to click");
+  }
   if (params.element && hasPoint) {
     throw new Error("pass element or x and y, not both");
   }
-  if (!params.element && !hasPoint) {
-    throw new Error("input_click needs element (a token from ui_snapshot) or x and y in window pixels");
+  if (!params.element && !params.find && !hasPoint) {
+    throw new Error(
+      "input_click needs element (a token from ui_snapshot) or x and y in window pixels, or find to name the element",
+    );
   }
   if (hasPoint && (params.x === undefined || params.y === undefined)) {
     throw new Error("input_click by coordinates needs both x and y, in window pixels");
   }
+  const target = params.find ? {} : params.element ? { element: params.element } : { x: params.x, y: params.y };
   return {
-    ...(params.element ? { element: params.element } : { x: params.x, y: params.y }),
+    ...target,
     ...(params.button ? { button: params.button } : {}),
     ...foregroundParams(params.foreground),
   };
@@ -1060,10 +1289,16 @@ export function dragParams(params: {
   };
 }
 
-export function typeParams(params: RiderWindowTarget & { text?: string; element?: string }): Record<string, unknown> {
+/** Typing takes the same two ways of naming a field, and one of them at a time. */
+export function typeParams(
+  params: RiderWindowTarget & { text?: string; element?: string; find?: RiderElementFind },
+): Record<string, unknown> {
   const text = params.text ?? "";
   if (!text) {
     throw new Error("input_type needs text");
+  }
+  if (params.find && params.element) {
+    throw new Error("pass find or element: one way of naming what to type into");
   }
   return {
     text,

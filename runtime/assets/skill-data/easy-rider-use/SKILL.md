@@ -100,13 +100,13 @@ Clicking and typing need **Change things** with **Act on the screen** ticked. Re
 Give the action the check that proves it and `snapshotAfter: true`. All three run and one result comes back.
 
 ```
-oc_nodes { action: "input_click", window: 331942, element: "e2", exists: { role: "Button", label: "Saved" }, snapshotAfter: true }
+oc_nodes { action: "input_click", window: 331942, find: { role: "Button", label: "Save" }, exists: { role: "Button", label: "Saved" }, snapshotAfter: true }
 ```
 
 ```
-input.click delivered via accessibility (unverifiable) on window 331942 "Report - Word" (element e2), background; check satisfied: Button "Saved" is there.
+found Button "Save" (s00000002:4); input.click delivered via accessibility (unverifiable) on window 331942 "Report - Word" (element s00000002:4), background; check satisfied: Button "Saved" is there.
 
-window 331942 "Report - Word" (WINWORD.EXE), snapshot snap-9f2: 34 elements.
+window 331942 "Report - Word" (WINWORD.EXE), snapshot s00000003: 34 elements.
 
 index  role    label      value  token
 ...
@@ -114,6 +114,8 @@ index  role    label      value  token
 
 The check is the one `ui_verify` takes (`exists`, `valueEquals`, `enabled` or `selected`, one per call, with `verifyTimeoutMs` for how long it may take to come true), and `snapshotAfter` takes `query` and `maxElements`. Pick the check whose answer decides your next move.
 
+- `find` replaces `element` on `input_click` and `input_type` when you hold no token. The label matches as a case-insensitive substring, an exact label wins over one, and exactly one match is acted on: none or several sends nothing and lists what it found.
+- `role` is the computer's own name for the control and differs between Windows and a Mac, so take it from a table rather than guessing it.
 - The table comes back whatever the check said, with fresh tokens: act on those next, with no snapshot call between steps.
 - An `input_type` that answers `confirmed` has already read the value back, so give it no `valueEquals`. Check what the typing should cause instead.
 - `unknown (untrusted_source)` means the computer will not vouch for that control's value; the new Notepad's editor is one. Waiting does not change it: read the value in the table.

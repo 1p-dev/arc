@@ -67,6 +67,61 @@ const SNAPSHOT_PAYLOAD = {
   totalElementCount: 2,
 };
 
+const WORD_WINDOW = { id: 331_942, title: "Report - Word", process: "WINWORD.EXE", focused: true };
+
+/**
+ * What the lookup behind `find` gets back.
+ *
+ * The window row is there on purpose: the companion's `query` returns the
+ * matching elements AND their ancestors, and this one's title contains "Save"
+ * too, so only the tool's own filtering keeps a click off the window.
+ */
+const SAVE_LOOKUP = {
+  window: WORD_WINDOW,
+  snapshotId: "s00000002",
+  elements: [
+    { token: "s00000002:0", index: 0, role: "Window", label: "Save changes to Report?" },
+    { token: "s00000002:4", index: 4, role: "Button", label: "Save" },
+    { token: "s00000002:7", index: 7, role: "Button", label: "Save as" },
+  ],
+  totalElementCount: 3,
+};
+
+/** The same window after a redraw: same controls, tokens of a newer snapshot. */
+const REDRAWN_LOOKUP = {
+  ...SAVE_LOOKUP,
+  snapshotId: "s00000005",
+  elements: SAVE_LOOKUP.elements.map((element) => ({
+    ...element,
+    token: element.token.replace("s00000002", "s00000005"),
+  })),
+};
+
+/** Two ways of saving and no exact match between them: a refusal, never a guess. */
+const SAVE_MENU = {
+  ...SAVE_LOOKUP,
+  elements: [
+    { token: "s00000002:7", index: 7, role: "Button", label: "Save as" },
+    { token: "s00000002:9", index: 9, role: "MenuItem", label: "Save all" },
+  ],
+  totalElementCount: 2,
+};
+
+const SAVED_SNAPSHOT = {
+  window: WORD_WINDOW,
+  snapshotId: "s00000003",
+  elements: [{ token: "s00000003:4", index: 4, role: "Button", label: "Saved" }],
+  totalElementCount: 1,
+};
+
+const SAVE_CLICK = {
+  action: "input.click",
+  effect: "unverifiable",
+  route: "accessibility",
+  mode: "background",
+  target: { kind: "window", id: 331_942, title: "Report - Word", element: "s00000002:4" },
+};
+
 const CONFIRMED_TYPE = {
   action: "input.type",
   effect: "confirmed",
@@ -89,17 +144,28 @@ let clock = 0;
 /**
  * Answer each verb from one map, so a test says only what it cares about.
  *
+ * A list answers one call at a time and then repeats its last entry, which is
+ * how a test says "stale, then delivered" about one verb, or tells the lookup
+ * snapshot from the snapshot after the action.
+ *
  * The second map is how long the gateway sees each verb take, for the legs
  * whose timing is the thing under test.
  */
 function answerWith(payloads: Record<string, unknown>, gatewayMs: Record<string, number> = {}) {
+  const served: Record<string, number> = {};
   gatewayMocks.callGatewayTool.mockImplementation(async (_method: string, _opts: unknown, args: unknown) => {
     const command = (args as { command?: string } | undefined)?.command ?? "";
     if (!(command in payloads)) {
       throw new Error(`unexpected command ${command}`);
     }
     clock += gatewayMs[command] ?? 0;
-    return { payload: payloads[command] };
+    const answer = payloads[command];
+    if (!Array.isArray(answer)) {
+      return { payload: answer };
+    }
+    const turn = served[command] ?? 0;
+    served[command] = turn + 1;
+    return { payload: answer[Math.min(turn, answer.length - 1)] };
   });
 }
 
@@ -120,6 +186,13 @@ function invokedWith(command: string): Record<string, unknown> | undefined {
     (args) => (args[2] as { command?: string } | undefined)?.command === command,
   );
   return call?.[2] as Record<string, unknown> | undefined;
+}
+
+/** Every call of one verb, for the paths that make the same one twice. */
+function everyInvokeOf(command: string): Record<string, unknown>[] {
+  return gatewayMocks.callGatewayTool.mock.calls
+    .map((args) => args[2] as Record<string, unknown> | undefined)
+    .filter((args): args is Record<string, unknown> => args?.command === command);
 }
 
 describe("createNodesTool Easy Rider control actions", () => {
@@ -950,6 +1023,208 @@ describe("createNodesTool Easy Rider control actions", () => {
     });
 
     expect(resultText(result)).toContain("input.click took 4.2 s on that computer; that computer is slow to act");
+  });
+
+  // Nobody can hold a token for a step they have not taken yet, which is why a
+  // sequence needs this and why step 1 still started every call with a look.
+  it("finds the element by name, acts on it, and names the token it used", async () => {
+    answerWith({
+      "ui.snapshot": [SAVE_LOOKUP, SAVED_SNAPSHOT],
+      "input.click": SAVE_CLICK,
+      "ui.verify": { status: "satisfied" },
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "input_click",
+      window: "331942",
+      find: { role: "Button", label: "Save" },
+      exists: { role: "Button", label: "Saved" },
+      snapshotAfter: true,
+      query: "Saved",
+    });
+
+    // The lookup goes out scoped by the label and with the lookup's own cap,
+    // which is nothing to do with what the table below shows.
+    expect(invokedCommands()).toEqual(["ui.snapshot", "input.click", "ui.verify", "ui.snapshot"]);
+    expect(everyInvokeOf("ui.snapshot")[0]).toMatchObject({
+      params: { window: 331_942, query: "Save", maxElements: 500 },
+    });
+    expect(invokedWith("input.click")).toMatchObject({ params: { window: 331_942, element: "s00000002:4" } });
+    expect(everyInvokeOf("ui.snapshot")[1]).toMatchObject({ params: { window: 331_942, query: "Saved" } });
+    expect(resultText(result)).toBe(
+      [
+        'found Button "Save" (s00000002:4); input.click delivered via accessibility (unverifiable) on window 331942 ' +
+          '"Report - Word" (element s00000002:4), background; check satisfied: Button "Saved" is there.',
+        "",
+        'window 331942 "Report - Word" (WINWORD.EXE), snapshot s00000003: 1 element.',
+        "",
+        "index  role    label  value  token",
+        "4      Button  Saved         s00000003:4",
+      ].join("\n"),
+    );
+    expect(result?.details).toMatchObject({
+      found: { token: "s00000002:4", role: "Button", label: "Save" },
+      timings: [{ leg: "find" }, { leg: "action" }, { leg: "check" }, { leg: "snapshot" }],
+    });
+  });
+
+  // The window the dialog sits in matched the label too, because the
+  // companion's query returns the ancestors of what it found.
+  it("takes the exact label over the substring, and over the ancestor above it", async () => {
+    answerWith({ "ui.snapshot": SAVE_LOOKUP, "input.click": SAVE_CLICK });
+    const tool = createNodesTool();
+
+    await tool.execute("call-1", { action: "input_click", window: "331942", find: { label: "Save" } });
+
+    expect(invokedWith("input.click")).toMatchObject({ params: { element: "s00000002:4" } });
+  });
+
+  it("takes a lone substring match, and filters on the role whatever its case", async () => {
+    answerWith({ "ui.snapshot": SAVE_MENU, "input.type": { ...CONFIRMED_TYPE, action: "input.type" } });
+    const tool = createNodesTool();
+
+    await tool.execute("call-1", {
+      action: "input_type",
+      window: "331942",
+      find: { role: "menuitem", label: "Save" },
+      text: "hi",
+    });
+
+    expect(invokedWith("input.type")).toMatchObject({ params: { element: "s00000002:9", text: "hi" } });
+  });
+
+  // Nothing is sent on a guess, so the refusal has to carry enough for the next
+  // call to be right in one turn: what the lookup saw, with its tokens.
+  it("refuses when nothing matched, and sends no action", async () => {
+    answerWith({ "ui.snapshot": SAVE_LOOKUP });
+    const tool = createNodesTool();
+
+    await expect(
+      tool.execute("call-1", { action: "input_click", window: "331942", find: { label: "Print" } }),
+    ).rejects.toThrow(
+      [
+        'nothing matched find "Print" in window 331942 "Report - Word" (WINWORD.EXE), so nothing was sent.' +
+          " The lookup returned 3 elements:",
+        "",
+        "role    label                    token",
+        "Window  Save changes to Report?  s00000002:0",
+        "Button  Save                     s00000002:4",
+        "Button  Save as                  s00000002:7",
+        "",
+        "Act by element with one of those tokens, or ui_snapshot the window to read the rest.",
+      ].join("\n"),
+    );
+    expect(invokedCommands()).toEqual(["ui.snapshot"]);
+  });
+
+  it("refuses when several matched, lists them with their tokens, and sends no action", async () => {
+    answerWith({ "ui.snapshot": SAVE_MENU });
+    const tool = createNodesTool();
+
+    await expect(
+      tool.execute("call-1", { action: "input_click", window: "331942", find: { label: "Save" } }),
+    ).rejects.toThrow(
+      [
+        'find "Save" matched 2 elements, so nothing was sent. Pass element with the token of the one you mean:',
+        "",
+        "role      label     token",
+        "Button    Save as   s00000002:7",
+        "MenuItem  Save all  s00000002:9",
+      ].join("\n"),
+    );
+    expect(invokedCommands()).toEqual(["ui.snapshot"]);
+  });
+
+  // The window redrew between the lookup and the click. The companion checks a
+  // token before it delivers anything, so nothing happened and only the handle
+  // was wrong: look again once, act again once.
+  it("looks again and acts again once when the token went stale under it", async () => {
+    answerWith({
+      "ui.snapshot": [SAVE_LOOKUP, REDRAWN_LOOKUP],
+      "input.click": [
+        { ok: false, error: { code: "RIDER_STALE_ELEMENT" } },
+        { ...SAVE_CLICK, target: undefined },
+      ],
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "input_click",
+      window: "331942",
+      find: { role: "Button", label: "Save" },
+    });
+
+    expect(invokedCommands()).toEqual(["ui.snapshot", "input.click", "ui.snapshot", "input.click"]);
+    expect(everyInvokeOf("input.click").map((call) => (call.params as { element?: string }).element)).toEqual([
+      "s00000002:4",
+      "s00000005:4",
+    ]);
+    expect(resultText(result)).toContain('found Button "Save" (s00000005:4)');
+    expect(result?.details).toMatchObject({ timings: [{ leg: "find" }, { leg: "find" }, { leg: "action" }] });
+  });
+
+  it("returns a second stale answer as the refusal it is", async () => {
+    answerWith({
+      "ui.snapshot": SAVE_LOOKUP,
+      "input.click": { ok: false, error: { code: "RIDER_STALE_ELEMENT" } },
+    });
+    const tool = createNodesTool();
+
+    await expect(
+      tool.execute("call-1", { action: "input_click", window: "331942", find: { role: "Button", label: "Save" } }),
+    ).rejects.toThrow("snapshot again, the element token is stale");
+    expect(invokedCommands()).toEqual(["ui.snapshot", "input.click", "ui.snapshot", "input.click"]);
+  });
+
+  // Every other refusal is the computer's answer, not a raced token, and
+  // sending the action again is how one click becomes two orders.
+  it("retries nothing else, whatever the refusal", async () => {
+    answerWith({
+      "ui.snapshot": SAVE_LOOKUP,
+      "input.click": { ok: false, error: { code: "RIDER_TAKEOVER_REQUIRED" } },
+    });
+    const tool = createNodesTool();
+
+    await expect(
+      tool.execute("call-1", { action: "input_click", window: "331942", find: { role: "Button", label: "Save" } }),
+    ).rejects.toThrow("this action needs the foreground");
+    expect(invokedCommands()).toEqual(["ui.snapshot", "input.click"]);
+  });
+
+  it("refuses an element named two ways, or named at all to a verb that has none", async () => {
+    const tool = createNodesTool();
+    const find = { label: "Save" };
+
+    await expect(
+      tool.execute("call-1", { action: "input_click", window: "331942", find, element: "e2" }),
+    ).rejects.toThrow("pass find, element or x and y: one way of naming what to click");
+    await expect(tool.execute("call-2", { action: "input_click", window: "331942", find, x: 4, y: 8 })).rejects.toThrow(
+      "pass find, element or x and y",
+    );
+    await expect(
+      tool.execute("call-3", { action: "input_type", window: "331942", find, element: "e1", text: "hi" }),
+    ).rejects.toThrow("pass find or element: one way of naming what to type into");
+    await expect(
+      tool.execute("call-4", { action: "input_key", window: "331942", find, keys: "ctrl+s" }),
+    ).rejects.toThrow("input_key presses keys at the window, so there is no element to find; pass keys instead");
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("names the lookup as its own slow leg, with the two cheaper ways of asking", async () => {
+    answerWith({ "ui.snapshot": SAVE_LOOKUP, "input.click": SAVE_CLICK }, { "ui.snapshot": 4200 });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "input_click",
+      window: "331942",
+      find: { role: "Button", label: "Save" },
+    });
+
+    expect(resultText(result)).toContain(
+      "finding the element took 4.2 s end to end; a more specific label costs less, and element costs nothing when a token is already in hand.",
+    );
+    expect(result?.details).toMatchObject({ timings: [{ leg: "find", gatewayMs: 4200 }, { leg: "action" }] });
   });
 
   // The call that asked for neither is the call this tool has always made, and

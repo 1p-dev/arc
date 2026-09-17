@@ -6,29 +6,40 @@ import {
   describeRiderAction,
   describeRiderStep,
   describeRiderVerify,
+  describeElementFind,
+  describeFoundElement,
   describeUiSnapshot,
   dragParams,
+  findElementMatches,
   INPUT_CLICK_COMMAND,
   INPUT_DRAG_COMMAND,
   INPUT_KEY_COMMAND,
   INPUT_SCROLL_COMMAND,
   INPUT_TYPE_COMMAND,
+  isRiderStaleElementRefusal,
   isWindowId,
   keyParams,
+  MAX_FIND_CANDIDATE_ROWS,
   parseRiderActionPayload,
   parseRiderVerifyPayload,
   parseUiSnapshotPayload,
+  pickFoundElement,
   readDragEnd,
   readDragPath,
+  readElementFind,
   readNodeTookMs,
   readVerifyMatch,
   RIDER_CONTROL_CAPABILITY_LABEL,
   RIDER_CONTROL_MODE_NEEDED,
   RIDER_CONTROL_UNDECLARED_MESSAGE,
+  RIDER_FIND_MAX_ELEMENTS,
   RIDER_SLOW_LEG_MS,
   riderControlFailureText,
   riderControlMessageFailure,
   riderControlPayloadFailure,
+  type RiderElement,
+  riderFindNoMatchText,
+  riderFindSeveralText,
   riderLegTiming,
   riderUndeliveredActionText,
   scrollParams,
@@ -540,6 +551,189 @@ describe("input_drag params", () => {
   });
 });
 
+describe("find an element by name", () => {
+  const row = (token: string, role: string, label: string): RiderElement => ({ token, role, label });
+  const SAVE = row("s2:4", "Button", "Save");
+  const SAVE_AS = row("s2:7", "Button", "Save as");
+  // The companion's `query` sends the matching elements AND their ancestors, so
+  // the window a dialog lives in arrives whenever its title matched too.
+  const DIALOG = row("s2:0", "Window", "Save changes?");
+
+  it("reads the parameter and refuses a shape it cannot act on", () => {
+    expect(readElementFind({ find: { role: " Button ", label: " Save " } }, INPUT_CLICK_COMMAND)).toEqual({
+      role: "Button",
+      label: "Save",
+    });
+    expect(readElementFind({ find: { label: "Save" } }, INPUT_TYPE_COMMAND)).toEqual({ label: "Save" });
+    expect(readElementFind({}, INPUT_CLICK_COMMAND)).toBeUndefined();
+    expect(() => readElementFind({ find: "Save" }, INPUT_CLICK_COMMAND)).toThrow("find takes an object");
+    expect(() => readElementFind({ find: { role: "Button" } }, INPUT_CLICK_COMMAND)).toThrow("find needs label");
+  });
+
+  // Naming the parameter wrong costs a turn to guess again; naming what the
+  // verb addresses costs none.
+  it("tells the three verbs that cannot take it what they take instead", () => {
+    expect(() => readElementFind({ find: { label: "Save" } }, INPUT_KEY_COMMAND)).toThrow(
+      "input_key presses keys at the window, so there is no element to find; pass keys instead",
+    );
+    expect(() => readElementFind({ find: { label: "Save" } }, INPUT_SCROLL_COMMAND)).toThrow(
+      "input_scroll scrolls the window, so there is no element to find; pass dx or dy instead",
+    );
+    expect(() => readElementFind({ find: { label: "Save" } }, INPUT_DRAG_COMMAND)).toThrow(
+      "input_drag has two ends, which one label cannot name; pass from and to in window pixels",
+    );
+  });
+
+  it("matches a label as a case-insensitive substring and a role whole", () => {
+    expect(findElementMatches([SAVE, SAVE_AS], { label: "sav" }).map((e) => e.token)).toEqual(["s2:4", "s2:7"]);
+    expect(findElementMatches([SAVE, row("s2:9", "MenuItem", "Save")], { role: "button", label: "Save" })).toEqual([
+      SAVE,
+    ]);
+    expect(findElementMatches([row("s2:1", "ButtonBar", "Save")], { role: "Button", label: "Save" })).toEqual([]);
+  });
+
+  it("does not mistake the ancestors the query returned for matches", () => {
+    // Every row here contains "Save", so only the exact rule and the role tell
+    // the button from the window it sits in.
+    expect(pickFoundElement(findElementMatches([DIALOG, SAVE_AS, SAVE], { label: "Save" }), { label: "Save" })).toBe(
+      SAVE,
+    );
+    expect(findElementMatches([DIALOG, SAVE], { role: "Button", label: "Save" })).toEqual([SAVE]);
+  });
+
+  it("lets an exact label beat a substring, and takes a lone substring", () => {
+    expect(pickFoundElement([SAVE, SAVE_AS], { label: "save" })).toBe(SAVE);
+    expect(pickFoundElement([SAVE_AS], { label: "Save" })).toBe(SAVE_AS);
+  });
+
+  it("picks nothing when nothing matched, or when several did", () => {
+    expect(pickFoundElement([], { label: "Save" })).toBeUndefined();
+    expect(pickFoundElement([SAVE_AS, row("s2:9", "MenuItem", "Save all")], { label: "Save" })).toBeUndefined();
+    // Two exact matches under different roles is still two, not a coin toss.
+    expect(pickFoundElement([SAVE, row("s2:9", "MenuItem", "Save")], { label: "Save" })).toBeUndefined();
+  });
+
+  it("shows what the lookup did return when nothing matched", () => {
+    const text = riderFindNoMatchText({
+      find: { role: "Button", label: "Save" },
+      snapshot: parseUiSnapshotPayload({ ...SNAPSHOT_PAYLOAD, totalElementCount: 3 }),
+    });
+    expect(text).toBe(
+      [
+        'nothing matched find Button "Save" in window 331942 "Untitled - Notepad" (Notepad.exe), so nothing was sent.' +
+          " The lookup returned 3 elements:",
+        "",
+        "role      label               token",
+        "Window    Untitled - Notepad  e0",
+        "Document  Text editor         e1",
+        "Button    Add New Tab         e2",
+        "",
+        "Act by element with one of those tokens, or ui_snapshot the window to read the rest.",
+      ].join("\n"),
+    );
+  });
+
+  it("says so when the lookup returned nothing at all", () => {
+    const text = riderFindNoMatchText({
+      find: { label: "Save" },
+      snapshot: parseUiSnapshotPayload({ ...SNAPSHOT_PAYLOAD, elements: [], totalElementCount: 0 }),
+    });
+    expect(text).toContain('nothing matched find "Save"');
+    expect(text).toContain("The lookup returned no elements at all");
+  });
+
+  // A control that WAS on the screen and arrived past the cap would otherwise
+  // read as one that is not there, which is the one wrong answer here.
+  it("names the cap when the computer sent as much as the lookup asked for", () => {
+    const capped = {
+      ...SNAPSHOT_PAYLOAD,
+      elements: Array.from({ length: RIDER_FIND_MAX_ELEMENTS }, (_, index) => ({
+        token: `e${index}`,
+        role: "Button",
+        label: `Button ${index}`,
+      })),
+      totalElementCount: RIDER_FIND_MAX_ELEMENTS + 40,
+    };
+    const text = riderFindNoMatchText({ find: { label: "Save" }, snapshot: parseUiSnapshotPayload(capped) });
+    expect(text).toContain(
+      `The computer sent the ${RIDER_FIND_MAX_ELEMENTS} elements this lookup asks for and stopped`,
+    );
+    expect(text).toContain(`of which these ${MAX_FIND_CANDIDATE_ROWS}`);
+    expect(text).not.toContain("Button 10 ");
+  });
+
+  it("lists the candidates with their tokens when several matched", () => {
+    const text = riderFindSeveralText({
+      find: { label: "Save" },
+      matches: [SAVE_AS, row("s2:9", "MenuItem", "Save all")],
+    });
+    expect(text).toBe(
+      [
+        'find "Save" matched 2 elements, so nothing was sent. Pass element with the token of the one you mean:',
+        "",
+        "role      label     token",
+        "Button    Save as   s2:7",
+        "MenuItem  Save all  s2:9",
+      ].join("\n"),
+    );
+  });
+
+  it("counts the candidates past the cap and says how to narrow them", () => {
+    const many = Array.from({ length: MAX_FIND_CANDIDATE_ROWS + 3 }, (_, index) =>
+      row(`s2:${index}`, "Button", `Save ${index}`),
+    );
+    const text = riderFindSeveralText({ find: { label: "Save" }, matches: many });
+    expect(text).toContain(`matched ${many.length} elements`);
+    expect(text).toContain("3 more matched; a longer label, or a role, narrows it.");
+    expect(text).not.toContain("s2:10");
+  });
+
+  it("names the find and the element it resolved to", () => {
+    expect(describeElementFind({ role: "Button", label: "Save" })).toBe('Button "Save"');
+    expect(describeElementFind({ label: "Save" })).toBe('"Save"');
+    expect(describeFoundElement(SAVE)).toBe('found Button "Save" (s2:4)');
+    expect(describeFoundElement({ token: "s2:5" })).toBe("found the element (s2:5)");
+  });
+
+  // The companion checks a token before it delivers anything, so this one
+  // refusal means nothing happened and a fresh token is the whole fix. It
+  // reaches the tool two ways, and both have to read as the same refusal.
+  it("recognises the stale-token refusal from the payload path and the gateway path", () => {
+    expect(isRiderStaleElementRefusal(riderControlFailureText({ code: "RIDER_STALE_ELEMENT" }) ?? "")).toBe(true);
+    expect(isRiderStaleElementRefusal("node.invoke failed: RIDER_STALE_ELEMENT")).toBe(true);
+    expect(isRiderStaleElementRefusal(riderControlFailureText({ code: "RIDER_PAUSED_BY_USER" }) ?? "")).toBe(false);
+    expect(isRiderStaleElementRefusal("this action needs the foreground")).toBe(false);
+  });
+
+  it("refuses a click or a type that names its target two ways", () => {
+    const find = { label: "Save" };
+    expect(() => clickParams({ find, element: "e2" })).toThrow(
+      "pass find, element or x and y: one way of naming what to click",
+    );
+    expect(() => clickParams({ find, x: 40, y: 12 })).toThrow("pass find, element or x and y");
+    expect(() => typeParams({ text: "hi", find, element: "e1" })).toThrow(
+      "pass find or element: one way of naming what to type into",
+    );
+  });
+
+  // The element is merged in once the lookup answers, so the builder leaves it
+  // out; everything else about the call is still settled before anything is
+  // sent, which is why a type with no text is refused here.
+  it("leaves the element to the lookup and still checks the rest", () => {
+    const find = { label: "Save" };
+    expect(clickParams({ find, button: "right" })).toEqual({ button: "right" });
+    expect(clickParams({ find, foreground: true })).toEqual({ background: false, takeover: true });
+    expect(typeParams({ find, text: "March" })).toEqual({ text: "March" });
+    expect(() => typeParams({ find })).toThrow("input_type needs text");
+  });
+
+  it("still names find as a way in when a click addresses nothing at all", () => {
+    expect(() => clickParams({})).toThrow(
+      "input_click needs element (a token from ui_snapshot) or x and y in window pixels, or find to name the element",
+    );
+  });
+});
+
 describe("control refusals", () => {
   it("tells the model to ask for the foreground rather than to retry", () => {
     expect(riderControlFailureText({ code: "RIDER_TAKEOVER_REQUIRED" })).toBe(
@@ -671,6 +865,12 @@ describe("leg timings", () => {
     );
   });
 
+  it("offers the two cheaper ways of addressing when the lookup was slow", () => {
+    expect(slowLegSentence({ leg: "find", gatewayMs: 4300, companionMs: 4200 })).toBe(
+      "finding the element took 4.2 s on that computer; a more specific label costs less, and element costs nothing when a token is already in hand.",
+    );
+  });
+
   it("calls a check that did not come true a wait, not a slowness", () => {
     expect(slowLegSentence({ leg: "check", gatewayMs: 5000 }, { checkSatisfied: false })).toBe(
       "the check waited 5.0 s end to end; lower verifyTimeoutMs when a shorter wait would do.",
@@ -764,6 +964,20 @@ describe("describeRiderStep", () => {
     });
     expect(text).toContain(
       "the check could not be run (this computer does not offer checking what a window shows (ui.verify)) and the snapshot could not be taken (the user has taken control; wait for them to hand back); the action was delivered, so look again rather than sending it a second time.",
+    );
+  });
+
+  // The token is what the next step needs, and it is the one thing a find does
+  // not leave the agent holding unless the line says it.
+  it("names what a find found, with its token, before the action's own line", () => {
+    const text = describeRiderStep({
+      action: CLICK,
+      found: { token: "s00000002:4", role: "Button", label: "Save" },
+      check: { result: { status: "satisfied" }, predicate: SAVED },
+    });
+    expect(text).toBe(
+      'found Button "Save" (s00000002:4); input.click delivered via accessibility (unverifiable) on window 331942 ' +
+        '"Untitled - Notepad" (element e2), background; check satisfied: Button "Save" is there.',
     );
   });
 
