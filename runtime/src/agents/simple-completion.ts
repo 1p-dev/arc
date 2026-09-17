@@ -9,16 +9,17 @@
  * how the model resolution, the transport preparation and the key lookup drift
  * apart.
  *
- * Resolution follows the agent's own default model
- * (`resolveDefaultModelForAgent`), so the completion runs on whatever the agent
- * is configured with and needs nothing else set up. The Model Router is NOT
- * consulted: a routing scope belongs to a run, and this is not one.
+ * Which model: the caller's `modelRef` when it gives one, else the agent's own
+ * default (`resolveDefaultModelForAgent`), so a caller with nothing to say
+ * needs nothing set up. This helper does not consult the Model Router itself,
+ * because only the caller knows whether the operator has a rule for the work
+ * (the chat titler does: the "Chat titles" rule; the topic labeller does not).
  */
 import type { TextContent } from "@earendil-works/pi-ai";
 import type { EasyConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
 import { getApiKeyForModel, requireApiKey } from "./model-auth.js";
-import { resolveDefaultModelForAgent } from "./model-selection.js";
+import { type ModelRef, resolveDefaultModelForAgent } from "./model-selection.js";
 import { completeSimple } from "./pi-api-registry.js";
 import { resolveModelAsync } from "./pi-embedded-runner/model.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
@@ -31,6 +32,8 @@ export type SimpleCompletionParams = {
   agentId?: string;
   /** Routed agent directory for model/auth resolution. */
   agentDir?: string;
+  /** The model to use. Absent, the agent's default model is used. */
+  modelRef?: ModelRef;
   maxTokens: number;
   temperature: number;
   timeoutMs: number;
@@ -50,7 +53,7 @@ function isTextContentBlock(block: { type: string }): block is TextContent {
  */
 export async function completeSimpleText(params: SimpleCompletionParams): Promise<string | null> {
   const { message, cfg, agentId, agentDir, maxTokens, temperature, timeoutMs, logLabel } = params;
-  const modelRef = resolveDefaultModelForAgent({ cfg, agentId });
+  const modelRef = params.modelRef ?? resolveDefaultModelForAgent({ cfg, agentId });
   const resolved = await resolveModelAsync(modelRef.provider, modelRef.model, agentDir, cfg);
   if (!resolved.model) {
     logVerbose(`${logLabel}: failed to resolve model ${modelRef.provider}/${modelRef.model}`);

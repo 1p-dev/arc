@@ -25,6 +25,8 @@
  */
 
 import { resolveAgentDir } from "../../agents/agent-scope.js";
+import type { ModelRef } from "../../agents/model-selection.js";
+import { resolveRoute } from "../../agents/routing/router.js";
 import { completeSimpleText } from "../../agents/simple-completion.js";
 import { loadConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
@@ -61,6 +63,18 @@ const BACKOFF_MS = 60_000;
 
 /** The completion's own ceiling, matching the browser titler it replaces. */
 const COMPLETION_TIMEOUT_MS = 15_000;
+
+/**
+ * The routing scope a title is resolved under.
+ *
+ * The Model Router has a "Chat titles" rule (`scope = auto-title`, see the UI's
+ * routing scenarios), there so an operator can point this one-line task at a
+ * cheap model. The browser titler reached it by running under a session key
+ * whose scope segment was `auto-title`. There is no session here, so the titler
+ * states the scope itself and asks the same decider every run asks. With no
+ * such rule the router answers with the install's ordinary default chain.
+ */
+export const AUTO_TITLE_ROUTING_SCOPE = "auto-title";
 
 const MAX_TOKENS = 64;
 const TEMPERATURE = 0.3;
@@ -215,6 +229,23 @@ function noteFailure(state: SessionAttemptState): void {
   state.nextAttemptAt = Date.now() + BACKOFF_MS * Math.max(1, state.attempts);
 }
 
+/**
+ * The model the Model Router gives a title, or nothing when it cannot say (the
+ * completion then falls back to the agent's own default model). Only the
+ * primary is used: a title is never urgent, and a failed attempt is retried at
+ * a later run end under the attempt ceiling rather than down a fallback chain.
+ */
+function resolveTitleModel(cfg: ReturnType<typeof loadConfig>, agentId: string | undefined): ModelRef | undefined {
+  try {
+    const route = resolveRoute({ cfg, context: { ...(agentId ? { agentId } : {}), scope: AUTO_TITLE_ROUTING_SCOPE } });
+    const { provider, model } = route.primary;
+    return provider && model ? { provider, model } : undefined;
+  } catch (error) {
+    logVerbose(`auto-title: route not resolved: ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
+}
+
 async function titleSession(sessionKey: string, state: SessionAttemptState): Promise<void> {
   const row = readAutoTitleSessionRow(sessionKey);
   if (!row) {
@@ -249,6 +280,7 @@ async function titleSession(sessionKey: string, state: SessionAttemptState): Pro
     cfg,
     agentId,
     agentDir: resolveAgentDir(cfg, agentId),
+    modelRef: resolveTitleModel(cfg, agentId),
     maxTokens: MAX_TOKENS,
     temperature: TEMPERATURE,
     timeoutMs: COMPLETION_TIMEOUT_MS,

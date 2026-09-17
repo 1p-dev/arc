@@ -7,6 +7,9 @@
  * failure, a ceiling on attempts, a config switch, and the guarantee that none
  * of it can throw into the run end that scheduled it.
  */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const loadConfig = vi.hoisted(() => vi.fn());
@@ -26,6 +29,9 @@ vi.mock("../../sessions/session-title-authority.js", () => ({ setAuthoritativeSe
 vi.mock("./session-row.js", () => ({ readAutoTitleSessionRow }));
 vi.mock("./transcript.js", () => ({ readAutoTitleMessages }));
 
+import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { flushRouterCaches } from "../../agents/routing/router.js";
+import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
 import { MIN_WORDS_BEFORE_TITLE } from "./conversation.js";
 import { readAutoTitleStateForTest, resetAutoTitleStateForTest, scheduleAutoTitle } from "./titler.js";
 
@@ -59,6 +65,12 @@ function deferred<T>() {
 
 describe("scheduleAutoTitle", () => {
   beforeEach(() => {
+    // The Model Router is REAL here, not mocked, so its store must be this
+    // test's own: left alone it reads the routing table of whoever runs the test.
+    const routingDir = fs.mkdtempSync(path.join(os.tmpdir(), "auto-title-routing-"));
+    setRoutingDbPathForTests(path.join(routingDir, "routing.db"));
+    setProvidersDbPathForTests(path.join(routingDir, "providers.db"));
+    flushRouterCaches();
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-17T10:00:00Z"));
     resetAutoTitleStateForTest();
@@ -75,6 +87,9 @@ describe("scheduleAutoTitle", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    setRoutingDbPathForTests(null);
+    setProvidersDbPathForTests(null);
+    flushRouterCaches();
   });
 
   it("titles an eligible chat and saves it through the authority as 'auto'", async () => {
@@ -91,6 +106,48 @@ describe("scheduleAutoTitle", () => {
       agentId: "main",
       title: "Exporting invoices",
       source: "auto",
+    });
+  });
+
+  it("uses the model the operator's 'Chat titles' routing rule names", async () => {
+    // The rule the Model Router settings page offers: scope = auto-title.
+    writeRoutingTable({
+      rules: [
+        {
+          id: "chat-titles",
+          when: [{ provider: "scope", value: "auto-title" }],
+          use: { models: ["easy-dev-fake/echo-32k"] },
+        },
+      ],
+    });
+    flushRouterCaches();
+
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(completeSimpleText).toHaveBeenCalledTimes(1);
+    expect(completeSimpleText.mock.calls[0][0].modelRef).toEqual({ provider: "easy-dev-fake", model: "echo-32k" });
+  });
+
+  it("is not captured by a rule written for another kind of run", async () => {
+    writeRoutingTable({
+      rules: [
+        {
+          id: "coding-only",
+          when: [{ provider: "scope", value: "coding" }],
+          use: { models: ["easy-dev-fake/echo-128k"] },
+        },
+      ],
+    });
+    flushRouterCaches();
+
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(completeSimpleText).toHaveBeenCalledTimes(1);
+    expect(completeSimpleText.mock.calls[0][0].modelRef).not.toEqual({
+      provider: "easy-dev-fake",
+      model: "echo-128k",
     });
   });
 
