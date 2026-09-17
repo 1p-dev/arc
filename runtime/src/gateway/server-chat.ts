@@ -18,6 +18,7 @@ import { normalizeTeamChatMessageDescriptor, type TeamChatMessageDescriptor } fr
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { clearAcceptPending, peekAcceptPending } from "./accept-pending.js";
 import { markRunActive, markRunEnded, noteGatewayInterruptedRun } from "./active-runs.js";
+import { AGENT_TEXT_WINDOW_MS, createAgentTextCoalescer, isAgentTextStream } from "./agent-text-coalescer.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
@@ -626,6 +627,10 @@ export function createAgentEventHandler({
   onMalformedToolCallFailure,
 }: AgentEventHandlerOptions) {
   const lifecycleSnapshots = new Map<string, ReturnType<typeof deriveGatewaySessionLifecycleSnapshot>>();
+  // One coalescer per handler (one per gateway). Its state is per run and is
+  // dropped at the run's terminal frame, or one idle window after the last
+  // chunk of a run that never sends one.
+  const agentTextCoalescer = createAgentTextCoalescer();
 
   const buildSessionEventSnapshot = (sessionKey: string, evt: AgentEventPayload) => {
     const phase = evt?.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : undefined;
@@ -747,7 +752,9 @@ export function createAgentEventHandler({
     }
     const now = Date.now();
     const last = chatRunState.deltaSentAt.get(clientRunId) ?? 0;
-    if (now - last < 150) {
+    // The same window the `agent` text streams are coalesced on, so a client
+    // reading either path sees text arrive at one cadence.
+    if (now - last < AGENT_TEXT_WINDOW_MS) {
       return;
     }
     chatRunState.deltaSentAt.set(clientRunId, now);
@@ -960,6 +967,22 @@ export function createAgentEventHandler({
     const agentPayload = sessionKey ? { ...eventForClients, sessionKey } : eventForClients;
     const last = agentRunSeq.get(evt.runId) ?? 0;
     const isToolEvent = evt.stream === "tool";
+    const isTextStreamEvent = isAgentTextStream(evt.stream);
+    // Order per run is sacred. Anything that is NOT a coalesced text frame --
+    // a tool frame, any lifecycle phase, an error, the seq-gap notice below --
+    // goes out behind the text that preceded it, so a client never renders a
+    // tool card above the text that introduced it.
+    if (!isTextStreamEvent) {
+      // Held text is keyed by the run id on the FRAME, which for a chat-linked
+      // run is the client's id, not the runner's. Flushing the runner's id
+      // alone found nothing on every real chat and let the tool card out ahead
+      // of the text that introduced it. Both are flushed: a run can also gain
+      // its link after its first chunks.
+      agentTextCoalescer.flush(eventRunId);
+      if (evt.runId !== eventRunId) {
+        agentTextCoalescer.flush(evt.runId);
+      }
+    }
     const toolVerbose = isToolEvent ? resolveToolVerboseLevel(evt.runId, sessionKey) : "off";
     const teamChatMessages = isToolEvent ? readTeamChatToolMessages(evt.data) : [];
     const toolsLoaded = isToolEvent ? readToolsLoadedSummary(evt.data) : null;
@@ -1023,6 +1046,23 @@ export function createAgentEventHandler({
         if (sessionSubscribers.size > 0) {
           broadcastToConnIds("session.tool", toolPayload, sessionSubscribers, { dropIfSlow: true });
         }
+      }
+    } else if (isTextStreamEvent) {
+      // WS clients and node subscribers are fed from the SAME coalesced output,
+      // so a node sees exactly the frames a browser does. Both gates are read
+      // here rather than at the two old call sites, because the frame that
+      // finally goes out may belong to a later event than this one.
+      const wantsBroadcast = !isPassthroughRun;
+      const wantsNodeSend = isControlUiVisible && Boolean(sessionKey);
+      if (wantsBroadcast || wantsNodeSend) {
+        agentTextCoalescer.push(agentPayload, (payload) => {
+          if (wantsBroadcast) {
+            broadcast("agent", payload);
+          }
+          if (wantsNodeSend && sessionKey) {
+            nodeSendToSession(sessionKey, "agent", payload);
+          }
+        });
       }
     } else if (!isPassthroughRun) {
       broadcast("agent", agentPayload);
@@ -1159,7 +1199,9 @@ export function createAgentEventHandler({
     if (isControlUiVisible && sessionKey) {
       // Send tool events to node/channel subscribers only when verbose is enabled;
       // WS clients already received the event above via broadcastToConnIds.
-      if (!isToolEvent || toolVerbose !== "off") {
+      // Text streams are delivered by the coalescer above, which feeds this
+      // same node send from the merged frame.
+      if (!isTextStreamEvent && (!isToolEvent || toolVerbose !== "off")) {
         nodeSendToSession(sessionKey, "agent", isToolEvent ? toolPayload : agentPayload);
       }
       // Before the terminal chain, because both of its cleanup branches delete
@@ -1233,6 +1275,10 @@ export function createAgentEventHandler({
 
     if (lifecyclePhase === "end" || lifecyclePhase === "error") {
       toolEventRecipients.markFinal(evt.runId);
+      // Already flushed at the top of this pass, because a lifecycle frame is
+      // not a text frame. This only forgets the run.
+      agentTextCoalescer.drop(evt.runId);
+      agentTextCoalescer.drop(clientRunId);
       clearAgentRunContext(evt.runId);
       agentRunSeq.delete(evt.runId);
       agentRunSeq.delete(clientRunId);
