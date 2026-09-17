@@ -275,6 +275,69 @@ describe("createAgentTextCoalescer", () => {
     expect(delivered.map((event) => event.data.delta).join("")).toBe(text);
   });
 
+  it("measures what one watching tab still pays with eight runs streaming at once", () => {
+    // The global `agent` text broadcast reaches every socket whatever chat the
+    // client has open, so a tab watching one chat pays for every run in flight.
+    // Coalescing cuts the per-run cost; it cannot cut the fan-out.
+    const RUN_COUNT = 8;
+    const REPLY_CHARS = 8_000;
+    const CHUNK_CHARS = 16;
+    const REPLY_MS = 20_000;
+    const chunkCount = REPLY_CHARS / CHUNK_CHARS;
+    const gapMs = REPLY_MS / chunkCount;
+
+    const bytesOf = (payloads: AgentTextEventPayload[]): number =>
+      payloads.reduce((total, payload) => total + Buffer.byteLength(JSON.stringify(payload), "utf8"), 0);
+
+    const runIds = Array.from({ length: RUN_COUNT }, (_, index) => `run-${index}`);
+    const watched = runIds[0];
+    const texts = new Map(runIds.map((runId) => [runId, ""]));
+    const raw: AgentTextEventPayload[] = [];
+
+    const coalescer = createAgentTextCoalescer();
+    const { delivered, deliver } = createRecorder();
+    for (let index = 0; index < chunkCount; index += 1) {
+      for (const runId of runIds) {
+        const chunk = "x".repeat(CHUNK_CHARS);
+        const text = `${texts.get(runId) ?? ""}${chunk}`;
+        texts.set(runId, text);
+        const event = textEvent({
+          runId,
+          seq: index + 1,
+          ts: Math.round(index * gapMs),
+          text,
+          delta: chunk,
+          sessionKey: `session-${runId}`,
+        });
+        raw.push(event);
+        coalescer.push(event, deliver);
+      }
+      vi.advanceTimersByTime(gapMs);
+    }
+    for (const runId of runIds) {
+      coalescer.flush(runId);
+    }
+
+    const before = { events: raw.length, bytes: bytesOf(raw) };
+    const after = { events: delivered.length, bytes: bytesOf(delivered) };
+    const watchedOnly = delivered.filter((event) => event.runId === watched);
+    const useful = { events: watchedOnly.length, bytes: bytesOf(watchedOnly) };
+    console.log(
+      `[wire] ${RUN_COUNT} runs x 8,000-char reply, one tab watching one of them: ` +
+        `before ${before.events} events / ${before.bytes} bytes; ` +
+        `after coalescing ${after.events} events / ${after.bytes} bytes; ` +
+        `of which the watched chat ${useful.events} events / ${useful.bytes} bytes ` +
+        `(${(((after.bytes - useful.bytes) / after.bytes) * 100).toFixed(1)}% of what remains is for chats the tab is not looking at)`,
+    );
+
+    expect(before.events).toBe(RUN_COUNT * chunkCount);
+    expect(after.bytes).toBeLessThan(before.bytes / 3);
+    // Every run is coalesced on its own window, so the surviving traffic is
+    // still shared out evenly and the watched chat is a small part of it.
+    expect(useful.bytes).toBeLessThan(after.bytes / 4);
+    expect(delivered.filter((event) => event.runId === watched).at(-1)?.data.text).toBe(texts.get(watched));
+  });
+
   it("measures the wire cost of an 8,000-character reply", () => {
     const REPLY_CHARS = 8_000;
     const CHUNK_CHARS = 16;
