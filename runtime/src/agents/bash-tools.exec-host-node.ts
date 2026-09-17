@@ -48,6 +48,11 @@ export type ExecuteNodeHostCommandParams = {
   /** `tools.exec.nodeOutput`: shown, retained and wire limits for a Rider computer. */
   nodeOutput?: NodeOutputConfig;
   startRequested: boolean;
+  /**
+   * The clamped `yieldMs` window, for the Easy Rider shell path that waits it
+   * out before backgrounding. Zero or absent is `background: true`.
+   */
+  yieldWindowMs?: number | null;
   notifyOnExit: boolean;
   scopeKey?: string;
   /** Set when the env parameter carries a Vault reference; only a Rider node may. */
@@ -122,6 +127,7 @@ export async function executeNodeHostCommand(
       env: params.requestedEnv,
       requestedShell: params.requestedShell,
       startRequested: params.startRequested,
+      yieldWindowMs: params.yieldWindowMs,
       timeoutSec: params.timeoutSec,
       defaultTimeoutSec: params.defaultTimeoutSec,
       requestedOutputChars: params.requestedOutputChars,

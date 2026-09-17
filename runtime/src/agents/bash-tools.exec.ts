@@ -815,6 +815,10 @@ export function createExecTool(
           requestedOutputChars,
           nodeOutput: defaults?.nodeOutput,
           startRequested: backgroundRequested || yieldRequested,
+          // The same window this call would wait on the gateway host, so a
+          // command that finishes inside it is reported as finished wherever
+          // it ran. Zero for `background: true`, which never waits.
+          yieldWindowMs: yieldWindow,
           notifyOnExit: allowCompletionCallback,
           scopeKey: defaults?.scopeKey,
           envVaultRefusal,

@@ -7,6 +7,9 @@
 // separate repository. These assertions are the gateway half of that agreement,
 // so a change here that is not agreed there breaks a real integration.
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -29,6 +32,11 @@ import {
 import { getFinishedSession, getSession, resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { executeNodeShellCommand } from "./bash-tools.exec-host-node-shell.js";
 import { createProcessTool } from "./bash-tools.process.js";
+import {
+  listDurableWakes,
+  resetDurableWakeLedgerForTests,
+  setDurableWakeLedgerPathForTests,
+} from "./durable-wake-ledger.js";
 
 const RIDER: NodeListNode = {
   nodeId: "rider-1",
@@ -76,22 +84,41 @@ function runResult(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** The run id both a running and a finished result carry. */
+function sessionIdOf(result: Awaited<ReturnType<typeof executeNodeShellCommand>>): string {
+  const details = result.details;
+  if (details?.status === "running" || details?.status === "completed" || details?.status === "failed") {
+    return details.sessionId ?? "";
+  }
+  return "";
+}
+
 function lastInvoke() {
   const call = mocks.callGatewayTool.mock.calls.at(-1);
   return call?.[2] as { nodeId: string; command: string; params: Record<string, unknown> };
 }
+
+// A yielding run that overruns its window arms a real completion callback, and
+// that registration is durable: it gets its own directory rather than the
+// machine's state dir.
+let ledgerDir: string;
 
 beforeEach(() => {
   mocks.callGatewayTool.mockReset();
   resetProcessRegistryForTests();
   resetNodeShellRunsForTests();
   resetAgentExecVaultUseHandlerForTests();
+  ledgerDir = fs.mkdtempSync(path.join(os.tmpdir(), "node-shell-wake-"));
+  resetDurableWakeLedgerForTests();
+  setDurableWakeLedgerPathForTests(path.join(ledgerDir, "wake-ledger.json"));
 });
 
 afterEach(() => {
   resetProcessRegistryForTests();
   resetNodeShellRunsForTests();
   resetAgentExecVaultUseHandlerForTests();
+  resetDurableWakeLedgerForTests();
+  fs.rmSync(ledgerDir, { recursive: true, force: true });
 });
 
 describe("shell.run parameters", () => {
@@ -471,6 +498,119 @@ describe("a backgrounded run", () => {
     });
     expect(outcome?.ok).toBe(true);
     expect(outcome?.message).toContain("ends the whole shell");
+  });
+});
+
+// A command that finishes reads as finished, whoever it ran for. Two things
+// used to stop that on a paired computer: the exit could arrive before anything
+// was holding the run, and a `yieldMs` call backgrounded the moment the computer
+// said "started" instead of waiting its window out. A beta tester saw both as
+// one symptom -- "completed successfully, but the UI continued showing it as
+// active until manually checked with process poll".
+describe("a run that ends before the chat is told", () => {
+  const started = {
+    payload: { runId: "r", started: true, session: { state: "new", idleTimeoutMs: 1_800_000, cwd: "C:\\" } },
+  };
+
+  function exitPayload(runId: string, overrides: Record<string, unknown> = {}) {
+    return {
+      runId,
+      ok: true,
+      exitCode: 0,
+      timedOut: false,
+      stdout: "hello\n",
+      stderr: "",
+      truncated: { stdout: false, stderr: false },
+      totalBytes: { stdout: 6, stderr: 0 },
+      computer: { name: "Frank's PC", platform: "windows", osVersion: "11" },
+      shell: { name: "pwsh", version: "7.4.2" },
+      session: { state: "new", idleTimeoutMs: 1_800_000, cwd: "<home>" },
+      substitutedRefs: [],
+      ...overrides,
+    };
+  }
+
+  /** The exit lands while the start acknowledgement is still on its way back. */
+  function answerAfterExit(overrides: Record<string, unknown> = {}) {
+    const delivered: boolean[] = [];
+    mocks.callGatewayTool.mockImplementation(async (_method: string, _opts: unknown, args: unknown) => {
+      const runId = (args as { params: { runId: string } }).params.runId;
+      delivered.push(deliverNodeShellExit(runId, exitPayload(runId, overrides)));
+      return started;
+    });
+    return delivered;
+  }
+
+  /** The ordinary order: the run answers, then ends a moment later. */
+  function answerThenExit(afterMs: number, overrides: Record<string, unknown> = {}) {
+    mocks.callGatewayTool.mockImplementation(async (_method: string, _opts: unknown, args: unknown) => {
+      const runId = (args as { params: { runId: string } }).params.runId;
+      setTimeout(() => deliverNodeShellExit(runId, exitPayload(runId, overrides)), afterMs);
+      return started;
+    });
+  }
+
+  // The gateway drops a `shell.exit` for a run nobody holds, by design, and the
+  // computer emits it from the task it spawned rather than from the call that
+  // answers -- so nothing orders it after the acknowledgement.
+  it("records an exit that arrives before the acknowledgement resolves", async () => {
+    const delivered = answerAfterExit();
+    const result = await executeNodeShellCommand(baseParams({ startRequested: true }));
+    const sessionId = sessionIdOf(result);
+    expect(delivered).toEqual([true]);
+    const finished = getFinishedSession(sessionId);
+    expect(finished?.status).toBe("completed");
+    expect(finished?.exitCode).toBe(0);
+    expect(finished?.aggregated).toContain("hello");
+  });
+
+  it("returns the finished run when it ends inside the yield window, and arms nothing", async () => {
+    answerThenExit(5);
+    const result = await executeNodeShellCommand(
+      baseParams({ startRequested: true, yieldWindowMs: 10_000, notifyOnExit: true }),
+    );
+    expect(result.details?.status).toBe("completed");
+    expect(result.details?.status === "completed" && result.details.exitCode).toBe(0);
+    const text = result.content[0].type === "text" ? result.content[0].text : "";
+    expect(text).toContain("computer: Frank's PC (windows 11)");
+    expect(text).toContain("stdout:\nhello");
+    expect(text).toContain("exit code: 0");
+    expect(text).not.toContain("Started on");
+    expect(getFinishedSession(sessionIdOf(result))?.aggregated).toContain("hello");
+    // Nothing is owed: the result the model just read is the whole answer, so a
+    // completion callback would say it a second time in its own turn, and the
+    // ledger would hold an exit to replay after a restart.
+    expect(listDurableWakes()).toEqual([]);
+  });
+
+  it("carries a non-zero exit back as a result rather than a refusal", async () => {
+    answerThenExit(5, { exitCode: 1, stdout: "", stderr: "no such file\n" });
+    const result = await executeNodeShellCommand(baseParams({ startRequested: true, yieldWindowMs: 10_000 }));
+    expect(result.details?.status).toBe("failed");
+    expect(result.content[0].type === "text" && result.content[0].text).toContain("exit code: 1");
+  });
+
+  it("backgrounds a run that outlasts the window, with the callback armed", async () => {
+    mocks.callGatewayTool.mockResolvedValue(started);
+    const result = await executeNodeShellCommand(
+      baseParams({ startRequested: true, yieldWindowMs: 20, notifyOnExit: true }),
+    );
+    expect(result.details?.status).toBe("running");
+    const text = result.content[0].type === "text" ? result.content[0].text : "";
+    expect(text.startsWith("Started on Frank's PC")).toBe(true);
+    expect(getSession(sessionIdOf(result))?.completionCallbackRegistered).toBe(true);
+    expect(listDurableWakes().map((wake) => wake.payload.processId)).toEqual([sessionIdOf(result)]);
+  });
+
+  // `background: true` is a promise to hand the run over, not to wait for it.
+  it("hands a background run over at once even when it has already finished", async () => {
+    const delivered = answerAfterExit();
+    const result = await executeNodeShellCommand(
+      baseParams({ startRequested: true, yieldWindowMs: 0, notifyOnExit: true }),
+    );
+    expect(result.details?.status).toBe("running");
+    expect(delivered).toEqual([true]);
+    expect(getFinishedSession(sessionIdOf(result))?.status).toBe("completed");
   });
 });
 
