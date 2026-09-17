@@ -598,6 +598,18 @@ describe("createNodesTool Easy Rider control actions", () => {
     await expect(refused).rejects.not.toThrow("retry with foreground");
   });
 
+  it("keeps that rule when the refusal arrives as a thrown gateway error, which is how it arrives live", async () => {
+    gatewayMocks.callGatewayTool.mockRejectedValue(
+      new Error("node.invoke failed: RIDER_BACKGROUND_UNAVAILABLE (this app exposes no accelerator for that hotkey)"),
+    );
+    const tool = createNodesTool();
+
+    const refused = tool.execute("call-1", { action: "input_key", window: "331942", keys: "ctrl+a", foreground: true });
+
+    await expect(refused).rejects.toThrow("did not take that input even in the foreground");
+    await expect(refused).rejects.not.toThrow("retry with foreground");
+  });
+
   it("reads a control refusal out of a thrown gateway error too", async () => {
     gatewayMocks.callGatewayTool.mockRejectedValue(new Error("node.invoke failed: RIDER_PAUSED_BY_USER"));
     const tool = createNodesTool();

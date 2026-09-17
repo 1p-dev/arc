@@ -1963,14 +1963,17 @@ export function createNodesTool(options?: {
         // A refusal the companion sent as a gateway error rather than a payload
         // reads the same as one that came back in the payload.
         if (riderCall) {
+          // The same foreground rule as `invokeRiderCommand`: a refusal on a
+          // request that already asked for the foreground must not offer it
+          // again, and a drag is foreground by construction rather than by
+          // choice. The live path arrives here, as a gateway error.
+          const riderForeground = params.foreground === true && action !== "input_drag";
           message =
             (riderFilesCall
               ? riderFilesMessageFailure(message, riderMode, riderNeeds, riderRoots)
-              : (riderControlCall ? riderControlMessageFailure : riderMessageFailure)(
-                  message,
-                  riderMode,
-                  riderNeeds,
-                )) ?? message;
+              : riderControlCall
+                ? riderControlMessageFailure(message, riderMode, riderNeeds, riderForeground)
+                : riderMessageFailure(message, riderMode, riderNeeds)) ?? message;
         }
         if (action === "invoke" && isPairingRequiredMessage(message)) {
           const requestId = extractPairingRequestId(message);

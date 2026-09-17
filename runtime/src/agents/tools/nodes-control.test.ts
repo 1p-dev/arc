@@ -813,6 +813,15 @@ describe("control refusals", () => {
     expect(riderControlMessageFailure("node.invoke failed: RIDER_STALE_ELEMENT")).toContain(
       "the element token is stale",
     );
+    const foregroundKey = riderControlMessageFailure(
+      "node.invoke failed: RIDER_BACKGROUND_UNAVAILABLE: no accelerator",
+      "control",
+      undefined,
+      true,
+    );
+    expect(foregroundKey).toContain("did not take that input even in the foreground");
+    expect(foregroundKey).toContain("no accelerator");
+    expect(foregroundKey).not.toContain("retry with foreground");
     expect(riderControlMessageFailure("connection closed")).toBeNull();
   });
 });

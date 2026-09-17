@@ -1110,7 +1110,12 @@ export function riderControlPayloadFailure(
   });
 }
 
-export function riderControlMessageFailure(message: string, mode?: string, needs?: string): string | null {
+export function riderControlMessageFailure(
+  message: string,
+  mode?: string,
+  needs?: string,
+  foreground?: boolean,
+): string | null {
   const match = message.match(/RIDER_[A-Z_]+/);
   if (!match) {
     return null;
@@ -1119,7 +1124,13 @@ export function riderControlMessageFailure(message: string, mode?: string, needs
   // See `riderDetailInMessage`: the gateway flattens a node's refusal into one
   // string, and reading only the code out of it threw away what the computer
   // actually said.
-  return riderControlFailureText({ code: match[0], message: riderDetailInMessage(message, match), mode, needs });
+  return riderControlFailureText({
+    code: match[0],
+    message: riderDetailInMessage(message, match),
+    mode,
+    needs,
+    foreground,
+  });
 }
 
 /** A bare number is a window id already; anything else is a title to look up. */
