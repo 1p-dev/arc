@@ -3391,6 +3391,11 @@ function runReportRepairWorkerSlice(): boolean {
   if (result.status === "idle") {
     return false;
   }
+  if (result.status === "scanned") {
+    // A page with nothing to repair is still progress through the lap: keep
+    // the base cadence until the lap ends, then back off on idle as before.
+    return true;
+  }
   const stats = locatorCatchupRuntime().stats;
   if (result.status === "failed") {
     stats.reportFailed += 1;

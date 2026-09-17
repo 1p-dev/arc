@@ -10,6 +10,14 @@ const DEFAULT_REPORT_PAGE_SIZE = 50;
 const MAX_REPORT_PAGE_SIZE = 200;
 const REPORT_REPAIR_FAILED_RETRY_MS = 5 * 60 * 1000;
 const REPORT_REPAIR_SWEEP_CURSOR_META_KEY = "compaction_report_repair_sweep_cursor";
+// One background slice reads at most this many live sessions. The sweep used
+// to walk EVERY live session per slice once the install had converged (the
+// candidate query returned nothing and reset its cursor), which on a 6,900
+// session tenant is a 2.4 to 3.6 s synchronous read of a cold easy.db at every
+// boot, and 50 ms warm on every idle tick after it. A page bounds the slice;
+// the lap still visits every session, one page per slice.
+const REPORT_SWEEP_PAGE_ROWS = 256;
+export const REPORT_SWEEP_PAGE_ROWS_FOR_TESTS = REPORT_SWEEP_PAGE_ROWS;
 // Bounds mirror the catalog's header lookup (chat-history-index.ts): the caller
 // is one catalog page, so these ceilings are headroom, not a working limit.
 const MAX_REPORT_REV_KEY_LOOKUP = 4096;
@@ -58,6 +66,8 @@ export type CompactionReportsPage = {
 
 export type CompactionReportRepairSliceResult =
   | { status: "idle" }
+  /** One page of the sweep held nothing to repair; the cursor moved past it. */
+  | { status: "scanned"; through: string }
   | { status: "ready"; sessionKey: string; bytesRead: number; reports: number }
   | { status: "failed"; sessionKey: string; reason: string };
 
@@ -808,7 +818,24 @@ function writeReportRepairSweepCursor(cursor: string): void {
 
 type ReportSweepCandidate = { sessionKey: string; transcriptPath: string };
 
-function nextReportSweepCandidate(afterSessionKey: string): ReportSweepCandidate | null {
+/** The next page of live session keys after the cursor: its last key, and
+ *  whether it was a full page (so another page may follow). */
+function readReportSweepPage(afterSessionKey: string): { lastKey: string | null; full: boolean } {
+  const row = getEasyDb()
+    .prepare(
+      `SELECT max(sessionKey) AS lastKey, count(*) AS rows
+         FROM (SELECT sessionKey FROM session_index
+                WHERE deletedAt IS NULL AND sessionKey > ?
+                ORDER BY sessionKey ASC
+                LIMIT ?)`,
+    )
+    .get(afterSessionKey, REPORT_SWEEP_PAGE_ROWS) as { lastKey?: unknown; rows?: unknown } | undefined;
+  const lastKey = typeof row?.lastKey === "string" ? row.lastKey : null;
+  const rows = typeof row?.rows === "number" ? row.rows : 0;
+  return { lastKey, full: rows >= REPORT_SWEEP_PAGE_ROWS };
+}
+
+function nextReportSweepCandidate(afterSessionKey: string, throughSessionKey: string): ReportSweepCandidate | null {
   const retryFailedBefore = new Date(Date.now() - REPORT_REPAIR_FAILED_RETRY_MS).toISOString();
   const row = getEasyDb()
     .prepare(
@@ -818,6 +845,7 @@ function nextReportSweepCandidate(afterSessionKey: string): ReportSweepCandidate
          LEFT JOIN session_locator_state sl ON sl.sessionKey = si.sessionKey
         WHERE si.deletedAt IS NULL
           AND si.sessionKey > ?
+          AND si.sessionKey <= ?
           AND NOT EXISTS (
             SELECT 1 FROM trash_index ti
              WHERE ti.entityType = 'chat' AND ti.entityKey = si.sessionKey
@@ -830,23 +858,42 @@ function nextReportSweepCandidate(afterSessionKey: string): ReportSweepCandidate
         ORDER BY si.sessionKey ASC
         LIMIT 1`,
     )
-    .get(afterSessionKey, retryFailedBefore) as { sessionKey?: unknown; transcriptPath?: unknown } | undefined;
+    .get(afterSessionKey, throughSessionKey, retryFailedBefore) as
+    | { sessionKey?: unknown; transcriptPath?: unknown }
+    | undefined;
   const sessionKey = requiredText(row?.sessionKey);
   const transcriptPath = requiredText(row?.transcriptPath);
   return sessionKey && transcriptPath ? { sessionKey, transcriptPath } : null;
 }
 
-function selectNextReportSweepCandidate(): ReportSweepCandidate | null {
+type ReportSweepPick = { candidate: ReportSweepCandidate } | { scannedThrough: string } | null;
+
+/** One page of the sweep: the first session in it that needs repair, or, when
+ *  the page holds none, the cursor moved past it (`scannedThrough`) so the next
+ *  slice reads the next page. The lap ends, and the cursor resets, when the
+ *  page after the cursor is short or empty. */
+function selectNextReportSweepCandidate(): ReportSweepPick {
   try {
     const cursor = readReportRepairSweepCursor();
-    const candidate = nextReportSweepCandidate(cursor);
+    const page = readReportSweepPage(cursor);
+    if (!page.lastKey) {
+      if (cursor) {
+        writeReportRepairSweepCursor("");
+      }
+      return null;
+    }
+    const candidate = nextReportSweepCandidate(cursor, page.lastKey);
     if (candidate) {
-      return candidate;
+      return { candidate };
     }
-    if (cursor) {
-      writeReportRepairSweepCursor("");
+    if (!page.full) {
+      if (cursor) {
+        writeReportRepairSweepCursor("");
+      }
+      return null;
     }
-    return null;
+    writeReportRepairSweepCursor(page.lastKey);
+    return { scannedThrough: page.lastKey };
   } catch {
     return null;
   }
@@ -855,7 +902,8 @@ function selectNextReportSweepCandidate(): ReportSweepCandidate | null {
 function advanceReportSweepCursorIfNext(sessionKey: string): void {
   try {
     const cursor = readReportRepairSweepCursor();
-    if (nextReportSweepCandidate(cursor)?.sessionKey === sessionKey) {
+    const page = readReportSweepPage(cursor);
+    if (page.lastKey && nextReportSweepCandidate(cursor, page.lastKey)?.sessionKey === sessionKey) {
       writeReportRepairSweepCursor(sessionKey);
     }
   } catch {
@@ -887,10 +935,14 @@ function markReportSweepState(sessionKey: string, state: "ready" | "failed", rea
  *  revisited -- later compactions for them arrive through the write-through
  *  upsert at index-parse time instead. */
 export function runSessionCompactionReportRepairSlice(): CompactionReportRepairSliceResult {
-  const candidate = selectNextReportSweepCandidate();
-  if (!candidate) {
+  const pick = selectNextReportSweepCandidate();
+  if (!pick) {
     return { status: "idle" };
   }
+  if ("scannedThrough" in pick) {
+    return { status: "scanned", through: pick.scannedThrough };
+  }
+  const candidate = pick.candidate;
   try {
     const outcome = deriveSessionCompactionReports(candidate.sessionKey, path.resolve(candidate.transcriptPath));
     markReportSweepState(candidate.sessionKey, "ready");

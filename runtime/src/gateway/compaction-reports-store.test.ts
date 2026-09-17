@@ -12,6 +12,7 @@ import {
   parseCompactionReportEntry,
   repairSessionReports,
   resetCompactionReportsStoreForTest,
+  REPORT_SWEEP_PAGE_ROWS_FOR_TESTS,
   runSessionCompactionReportRepairSliceForTests,
   upsertCompactionReport,
   upsertCompactionReportFromEntry,
@@ -520,5 +521,54 @@ describe("compaction reports store", () => {
 
   it("returns idle immediately when no session needs a sweep", () => {
     expect(runSessionCompactionReportRepairSliceForTests()).toEqual({ status: "idle" });
+  });
+
+  it("reads one bounded page of converged sessions per slice, then resets the cursor at the end of the lap", () => {
+    // A converged install used to cost every idle slice a walk of EVERY live
+    // session (2.4 s cold on a 6,900 session tenant, at every boot). Seed one
+    // page plus one of converged sessions: the first slice must scan exactly
+    // one page and move the cursor past it, the second must find the short
+    // last page, reset the cursor and go idle.
+    const db = getEasyDb();
+    const now = "2026-08-02T10:00:00.000Z";
+    const insertSession = db.prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, lastTextAt, createdAt, updatedAt)
+       VALUES (?, ?, 'main', ?, ?, ?)`,
+    );
+    const insertHeader = db.prepare(
+      `INSERT INTO chat_history_index (sessionId, transcriptPath, schemaVersion, fileSize, mtimeMs, updatedAt)
+       VALUES (?, ?, 7, 0, 0, ?)`,
+    );
+    const insertConverged = db.prepare(
+      `INSERT INTO session_locator_state (sessionKey, reportState, reportUpdatedAt) VALUES (?, 'ready', ?)`,
+    );
+    const total = REPORT_SWEEP_PAGE_ROWS_FOR_TESTS + 1;
+    const keys: string[] = [];
+    for (let i = 0; i < total; i += 1) {
+      const key = `agent:main:page-${String(i).padStart(4, "0")}`;
+      keys.push(key);
+      insertSession.run(key, `page-session-${i}`, now, now, now);
+      insertHeader.run(`page-session-${i}`, path.join(tempDir, `page-${i}.jsonl`), now);
+      insertConverged.run(key, now);
+    }
+    const readCursor = () =>
+      (
+        db.prepare("SELECT value FROM easy_meta WHERE key = 'compaction_report_repair_sweep_cursor'").get() as
+          | { value?: unknown }
+          | undefined
+      )?.value ?? "";
+
+    const lastOfPage = keys[REPORT_SWEEP_PAGE_ROWS_FOR_TESTS - 1];
+    expect(runSessionCompactionReportRepairSliceForTests()).toEqual({ status: "scanned", through: lastOfPage });
+    expect(readCursor()).toBe(lastOfPage);
+    // The last page is one row: short, nothing to repair, the lap is over.
+    expect(runSessionCompactionReportRepairSliceForTests()).toEqual({ status: "idle" });
+    expect(readCursor()).toBe("");
+
+    // A session that still needs repair inside a page is found before the page
+    // is skipped, so paging never hides work.
+    db.prepare("UPDATE session_locator_state SET reportState = 'unindexed' WHERE sessionKey = ?").run(keys[10]);
+    fs.writeFileSync(path.join(tempDir, "page-10.jsonl"), "");
+    expect(runSessionCompactionReportRepairSliceForTests()).toMatchObject({ status: "ready", sessionKey: keys[10] });
   });
 });
