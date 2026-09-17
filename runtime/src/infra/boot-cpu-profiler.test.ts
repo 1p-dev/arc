@@ -186,11 +186,13 @@ const NODES = [
   {
     id: 2,
     callFrame: { functionName: "loadSkillIndex", url: "file:///a/src/skills/sync.ts", lineNumber: 41 },
-    children: [3],
+    children: [3, 6],
   },
   { id: 3, callFrame: { functionName: "readFileSync", url: "node:fs", lineNumber: 440 } },
   { id: 4, callFrame: { functionName: "somethingElse", url: "file:///a/src/other.ts", lineNumber: 9 } },
   { id: 5, callFrame: { functionName: "(idle)", url: "", lineNumber: -1 } },
+  // A native builtin: node:sqlite's `StatementSync.all`, an fs binding, JSON.parse.
+  { id: 6, callFrame: { functionName: "all", url: "", lineNumber: -1 } },
 ];
 
 /** A profile of consecutive 10 ms samples, in the order the segments are given. */
@@ -216,6 +218,17 @@ describe("summarising a window", () => {
     expect(summary.app[0]).toEqual({ label: "loadSkillIndex src/skills/sync.ts:42", ms: 1000 });
     expect(summary.other[0]).toEqual({ label: "readFileSync node:fs:441", ms: 1000 });
     expect(summary.otherMs).toBe(1000);
+  });
+
+  it("charges a native builtin to the application frame that called it", () => {
+    // `all (native)` is node:sqlite reading rows; the code that asked for
+    // them is one frame up. Naming the builtin named nobody: on ai.host.example.com at
+    // 0.3.249 a 19 s block read `all (native) 17642ms` and the store method
+    // that paged every namespace was left off the line.
+    const summary = summariseSampleWindow(profileOf([{ node: 6, samples: 100 }]), 0, 1_000_000);
+
+    expect(summary.app[0]).toEqual({ label: "loadSkillIndex src/skills/sync.ts:42", ms: 1000 });
+    expect(summary.other[0]).toEqual({ label: "all (native)", ms: 1000 });
   });
 
   it("reads only its own window, offset back from the profile's end", () => {
