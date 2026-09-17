@@ -426,7 +426,7 @@ describe("a long screenshot reply keeps its settled images mounted", () => {
       if (row.role !== "assistant") return clone;
       clone.content = (clone.content as Record<string, unknown>[]).filter(
         (block) => block.path !== "media/generated/shot-2.png",
-      );
+      ) as RawChatMessage["content"];
       return clone;
     });
     rerender(<MiniThread rows={withoutSecond} />);
