@@ -3,10 +3,10 @@ import type { EasyConfig } from "../../config/config.js";
 
 const hoisted = vi.hoisted(() => {
   const resolveAllAgentSessionStoreTargetsMock = vi.fn();
-  const forEachMock = vi.fn();
+  const listWithAcpMock = vi.fn();
   return {
     resolveAllAgentSessionStoreTargetsMock,
-    forEachMock,
+    listWithAcpMock,
   };
 });
 
@@ -16,11 +16,9 @@ vi.mock("../../config/sessions.js", async () => {
     ...actual,
     resolveAllAgentSessionStoreTargets: (cfg: EasyConfig, opts: unknown) =>
       hoisted.resolveAllAgentSessionStoreTargetsMock(cfg, opts),
-    SessionStore: {
-      ...actual.SessionStore,
-      forEach: (storePath: string, fn: (row: { sessionKey: string; entry: unknown }) => void) =>
-        hoisted.forEachMock(storePath, fn),
-    },
+    // The boot scan reads through the partial index, never a page walk of the
+    // namespace: the test pins the indexed listing as the only store read.
+    listSessionEntriesWithAcp: (storePath: string) => hoisted.listWithAcpMock(storePath),
   };
 });
 
@@ -45,34 +43,51 @@ describe("listAcpSessionEntries", () => {
         storePath: "/custom/sessions/ops.json",
       },
     ]);
-    hoisted.forEachMock.mockImplementation(
-      (_storePath: string, fn: (row: { sessionKey: string; entry: unknown }) => void) => {
-        fn({
-          sessionKey: "agent:ops:acp:s1",
-          entry: {
-            updatedAt: 123,
-            acp: {
-              backend: "acpx",
-              agent: "ops",
-              mode: "persistent",
-              state: "idle",
-            },
+    hoisted.listWithAcpMock.mockReturnValue([
+      {
+        sessionKey: "agent:ops:acp:s1",
+        entry: {
+          updatedAt: 123,
+          acp: {
+            backend: "acpx",
+            agent: "ops",
+            mode: "persistent",
+            state: "idle",
           },
-        });
+        },
       },
-    );
+      // A row the index answered whose blob no longer carries acp is skipped,
+      // not listed with an empty acp.
+      { sessionKey: "agent:ops:plain", entry: { updatedAt: 124 } },
+    ]);
 
     const entries = await listAcpSessionEntries({ cfg });
 
     expect(hoisted.resolveAllAgentSessionStoreTargetsMock).toHaveBeenCalledWith(cfg, undefined);
-    expect(hoisted.forEachMock).toHaveBeenCalledWith("/custom/sessions/ops.json", expect.any(Function));
+    expect(hoisted.listWithAcpMock).toHaveBeenCalledWith("/custom/sessions/ops.json");
+    expect(hoisted.listWithAcpMock).toHaveBeenCalledTimes(1);
     expect(entries).toEqual([
       expect.objectContaining({
         cfg,
         storePath: "/custom/sessions/ops.json",
         sessionKey: "agent:ops:acp:s1",
         storeSessionKey: "agent:ops:acp:s1",
+        acp: expect.objectContaining({ backend: "acpx" }),
       }),
     ]);
+  });
+
+  it("asks each resolved store once and only through the indexed listing", async () => {
+    const cfg = {} as EasyConfig;
+    hoisted.resolveAllAgentSessionStoreTargetsMock.mockResolvedValue([
+      { agentId: "main", storePath: "/s/main.json" },
+      { agentId: "retired", storePath: "/s/retired.json" },
+    ]);
+    hoisted.listWithAcpMock.mockReturnValue([]);
+
+    const entries = await listAcpSessionEntries({ cfg });
+
+    expect(entries).toEqual([]);
+    expect(hoisted.listWithAcpMock.mock.calls.map((call) => call[0])).toEqual(["/s/main.json", "/s/retired.json"]);
   });
 });
