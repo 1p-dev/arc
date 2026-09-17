@@ -193,7 +193,13 @@ const NODES = [
   { id: 5, callFrame: { functionName: "(idle)", url: "", lineNumber: -1 } },
   // A native builtin: node:sqlite's `StatementSync.all`, an fs binding, JSON.parse.
   { id: 6, callFrame: { functionName: "all", url: "", lineNumber: -1 } },
+  // A dependency frame under our own: chokidar's walk, asked for by somethingElse.
+  {
+    id: 7,
+    callFrame: { functionName: "_addToNodeFs", url: "file:///a/node_modules/chokidar/handler.js", lineNumber: 566 },
+  },
 ];
+NODES[3].children = [7];
 
 /** A profile of consecutive 10 ms samples, in the order the segments are given. */
 function profileOf(segments: Array<{ node: number; samples: number }>): CpuProfile {
@@ -209,6 +215,35 @@ function profileOf(segments: Array<{ node: number; samples: number }>): CpuProfi
 }
 
 describe("summarising a window", () => {
+  it("names the repository frame above a dependency as the owner, and skips the owners line when ours already heads the self line", () => {
+    // The tenant's chokidar walk read `_addToNodeFs nm:chokidar/handler.js`
+    // for 3.9 s and jiti's resolver for 2.2 s: the dependency that ran, with
+    // no line saying which of our functions asked. Owners charge every
+    // repository frame on the stack.
+    const summary = summariseSampleWindow(profileOf([{ node: 7, samples: 100 }]), 0, 1_000_000);
+    expect(summary.app[0]).toEqual({ label: "_addToNodeFs nm:chokidar/handler.js:567", ms: 1000 });
+    expect(summary.owners).toEqual([{ label: "somethingElse src/other.ts:10", ms: 1000 }]);
+    const lines = describeRecordedBlock(profileOf([{ node: 7, samples: 100 }]), 1_000, {
+      index: 1,
+      lagMs: 1_000,
+      endedAtMs: 1_000,
+      endedAtUptimeS: 1,
+      openSteps: [],
+    });
+    expect(lines[1]).toBe(
+      "[event-loop] boot cpu block #1: on the stack for the longest, of our own code -- somethingElse src/other.ts:10 1000ms",
+    );
+    // Our own frame at the head of the self line: no owners line, it would repeat it.
+    const ours = describeRecordedBlock(profileOf([{ node: 3, samples: 100 }]), 1_000, {
+      index: 2,
+      lagMs: 1_000,
+      endedAtMs: 1_000,
+      endedAtUptimeS: 1,
+      openSteps: [],
+    });
+    expect(ours.some((line) => line.includes("of our own code"))).toBe(false);
+  });
+
   it("charges self time to the nearest application frame above a node: leaf", () => {
     // A block's leaf sample is nearly always `node:fs`, `node:internal/modules`
     // or the collector. A line that names the syscall names nobody, which is

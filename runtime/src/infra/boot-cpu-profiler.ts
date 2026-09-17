@@ -375,6 +375,14 @@ export type BootBlockFrame = { label: string; ms: number };
 export type BootBlockSummary = {
   /** Application frames, by self time charged to the nearest one above each sample. */
   app: BootBlockFrame[];
+  /**
+   * This repository's own frames (dist/ or src/, never a dependency), by the
+   * time they had ON THE STACK: a sample charges every distinct one above it.
+   * The self-time line names what was running (a dependency's resolver, a
+   * watcher's directory walk); this names the code of ours that asked for it,
+   * which is the line a fix is made on.
+   */
+  owners: BootBlockFrame[];
   /** The leaf categories that were skipped to get there: node internals, GC, the VM. */
   other: BootBlockFrame[];
   otherMs: number;
@@ -405,6 +413,20 @@ const PSEUDO_FRAMES = new Set(["(root)", "(program)", "(idle)", "(garbage collec
  * store method and the caller that paged the whole session store one and two
  * frames above, unnamed.
  */
+/**
+ * A frame from this repository's own code: a dist/ chunk or a src/ file, not a
+ * dependency under node_modules and not a builtin. The owners line is built
+ * from these alone, because a dependency frame (jiti's resolver, chokidar's
+ * walk) says what ran and never who asked.
+ */
+export function isRepositoryFrame(frame: CallFrame): boolean {
+  if (!isApplicationFrame(frame)) {
+    return false;
+  }
+  const where = shortenScriptUrl(frame.url);
+  return where.startsWith("dist/") || where.startsWith("src/");
+}
+
 function isApplicationFrame(frame: CallFrame): boolean {
   if (PSEUDO_FRAMES.has(frame.functionName)) {
     return false;
@@ -530,7 +552,36 @@ export function summariseSampleWindow(profile: CpuProfile, fromEndUs: number, to
     return answer;
   };
 
+  // The repository frames above a node, nearest first and each once, so a
+  // recursive stack charges a frame a single time per sample.
+  const ownerChains = new Map<number, string[]>();
+  const resolveOwners = (leafId: number): string[] => {
+    const cached = ownerChains.get(leafId);
+    if (cached) {
+      return cached;
+    }
+    const owners: string[] = [];
+    const seen = new Set<string>();
+    const guard = new Set<number>();
+    let cursor: number | undefined = leafId;
+    while (cursor !== undefined && !guard.has(cursor)) {
+      guard.add(cursor);
+      const node = byId.get(cursor);
+      if (node && isRepositoryFrame(node.callFrame)) {
+        const label = describeCallFrame(node.callFrame);
+        if (!seen.has(label)) {
+          seen.add(label);
+          owners.push(label);
+        }
+      }
+      cursor = parentOf.get(cursor);
+    }
+    ownerChains.set(leafId, owners);
+    return owners;
+  };
+
   const appTotals = new Map<string, number>();
+  const ownerTotals = new Map<string, number>();
   const otherTotals = new Map<string, number>();
   let coveredUs = 0;
   let counted = 0;
@@ -562,6 +613,9 @@ export function summariseSampleWindow(profile: CpuProfile, fromEndUs: number, to
       }
       const applicationLabel = resolveNearest(leafId) ?? "(no application frame on the stack)";
       appTotals.set(applicationLabel, (appTotals.get(applicationLabel) ?? 0) + deltaUs);
+      for (const owner of resolveOwners(leafId)) {
+        ownerTotals.set(owner, (ownerTotals.get(owner) ?? 0) + deltaUs);
+      }
     }
     offsetUs += deltaUs;
   }
@@ -569,6 +623,7 @@ export function summariseSampleWindow(profile: CpuProfile, fromEndUs: number, to
   const other = rank(otherTotals);
   return {
     app: rank(appTotals),
+    owners: rank(ownerTotals),
     other,
     otherMs: other.reduce((sum, frame) => sum + frame.ms, 0),
     coveredMs: Math.round(coveredUs / 1000),
@@ -603,6 +658,18 @@ export function describeRecordedBlock(profile: CpuProfile, stoppedAtMs: number, 
     block.lagMs - summary.coveredMs <= COVERAGE_TOLERANCE_MS ? "" : ` (only ${summary.coveredMs}ms of it sampled)`;
   const named = summary.app.length > 0 ? joinFrames(summary.app, TOP_FRAMES) : joinFrames(summary.other, TOP_FRAMES);
   const lines = [`${head}${covered} -- ${named}`];
+  // Owners are worth a line when they add a name: when the heaviest self frame
+  // is a dependency or nothing of ours, the owners say which of our functions
+  // was on the stack for the longest. When our own frame already heads the
+  // self line the owners would repeat it.
+  const heaviest = summary.app[0]?.label ?? "";
+  const heaviestIsOurs = heaviest.includes(" dist/") || heaviest.includes(" src/");
+  if (summary.owners.length > 0 && !heaviestIsOurs) {
+    lines.push(
+      `[event-loop] boot cpu block #${block.index}: on the stack for the longest, of our own code` +
+        ` -- ${joinFrames(summary.owners, TOP_FRAMES)}`,
+    );
+  }
   if (summary.otherMs > 0) {
     lines.push(
       `[event-loop] boot cpu block #${block.index}: ${summary.otherMs}ms of it inside node internals, the VM or GC` +
