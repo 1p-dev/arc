@@ -65,6 +65,9 @@ type AgentFrame = {
   data?: Record<string, unknown>;
 };
 
+/** A frame field as text for an order assertion; anything that is not a string reads as empty. */
+const asText = (value: unknown): string => (typeof value === "string" ? value : "");
+
 describe("agent text coalescing at the delivery boundary", () => {
   beforeEach(() => {
     // Only the timer the coalescer arms is faked: setImmediate carries the
@@ -271,7 +274,7 @@ describe("agent text coalescing at the delivery boundary", () => {
     });
 
     const agentWire = harness.wire.filter((frame) => frame.event === "agent");
-    expect(agentWire.map((frame) => `${frame.payload.stream}:${String(frame.payload.data?.text ?? "")}`)).toEqual([
+    expect(agentWire.map((frame) => `${asText(frame.payload.stream)}:${asText(frame.payload.data?.text)}`)).toEqual([
       "assistant:Hello",
       "assistant:Hello world.",
       "thinking:Let me check",
@@ -298,7 +301,7 @@ describe("agent text coalescing at the delivery boundary", () => {
     emitLifecycle(harness, { seq: 9, phase: "end" });
 
     const frames = harness.agentFrames();
-    expect(frames.map((frame) => `${frame.stream}:${frame.data?.phase ?? frame.data?.text}`)).toEqual([
+    expect(frames.map((frame) => `${asText(frame.stream)}:${asText(frame.data?.phase ?? frame.data?.text)}`)).toEqual([
       "assistant:a",
       "assistant:ab",
       "lifecycle:fallback",
@@ -350,7 +353,7 @@ describe("agent text coalescing at the delivery boundary", () => {
     emitLifecycle(harness, { runId: "run-1", seq: 3, phase: "end" });
 
     const frames = harness.agentFrames();
-    expect(frames.map((frame) => `${frame.runId}:${frame.data?.phase ?? frame.data?.text}`)).toEqual([
+    expect(frames.map((frame) => `${asText(frame.runId)}:${asText(frame.data?.phase ?? frame.data?.text)}`)).toEqual([
       "run-1:a",
       "run-2:x",
       "run-1:ab",
