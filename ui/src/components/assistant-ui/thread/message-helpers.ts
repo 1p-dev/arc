@@ -82,6 +82,48 @@ export type UserImageContentPart = {
 
 export type FileCardShape = "standalone" | "top" | "middle" | "bottom";
 
+/**
+ * What a media part OWNS, for use as its React identity.
+ *
+ * A picture's ordinal in the message is not its own: a reply that drives a
+ * browser grows an assistant row and a tool result per step, and anything added,
+ * dropped or regrouped ahead of a settled screenshot shifts every ordinal after
+ * it. Keyed on the ordinal, the picture unmounts and remounts, reloads and
+ * replays its fade-in -- the blink the operator reported on 2026-09-17.
+ *
+ * The workspace reference comes first because it survives re-signing: the same
+ * capture is served under a fresh `expires`/`sig` after the signing window
+ * rolls, and only the reference stays put. A long source (a base64 data URL) is
+ * reduced to a stable digest so the key stays cheap to compare.
+ */
+export function mediaPartIdentity(part: UserContentPart): string {
+  if (part.workspaceId && part.path) return `ws:${part.workspaceId}:${part.path}`;
+  const source =
+    (typeof part.image === "string" && part.image) ||
+    (typeof part.data === "string" && part.data) ||
+    (typeof part.url === "string" && part.url) ||
+    "";
+  if (source) {
+    return source.length <= 128
+      ? `src:${source}`
+      : `src:${source.length}:${source.slice(0, 48)}:${source.slice(-16)}`;
+  }
+  return part.filename ? `name:${part.filename}` : "";
+}
+
+/** Numbers repeats of the same identity so two copies of one picture in a
+ *  message still get distinct keys, the way generated audio players do. */
+export function makeMediaKeyer(): (part: UserContentPart, fallback: string) => string {
+  const occurrences = new Map<string, number>();
+  return (part, fallback) => {
+    const identity = mediaPartIdentity(part);
+    if (!identity) return fallback;
+    const occurrence = occurrences.get(identity) ?? 0;
+    occurrences.set(identity, occurrence + 1);
+    return occurrence === 0 ? identity : `${identity}#${occurrence}`;
+  };
+}
+
 export function extractFileParts(content: readonly UserContentPart[]): UserFileContentPart[] {
   return content.filter((part): part is UserFileContentPart =>
     part.type === "file" &&
