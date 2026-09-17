@@ -7,6 +7,7 @@ import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { isChannelConfigured } from "../config/channel-configured.js";
 import type { EasyConfig } from "../config/config.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
+import { isCoreBootTraceEnabled } from "../gateway/core-boot-trace.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isGatewayProcess } from "../infra/gateway-process-context.js";
@@ -1023,7 +1024,9 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
   // nothing. Validate and test loads stay quiet. The `loading <id>` line lands
   // BEFORE the heavy module load, so a plugin that blocks the boot is named by
   // the last line before the log gap.
-  const traceBoot = !validateOnly && (shouldActivate || !firstBuildTraced);
+  // The first-build trace is part of the boot instrument and prints only with
+  // `EASY_BOOT_MARKS=1`; the activating boot's lines are as they always were.
+  const traceBoot = !validateOnly && (shouldActivate || (!firstBuildTraced && isCoreBootTraceEnabled()));
   if (!validateOnly) {
     firstBuildTraced = true;
   }

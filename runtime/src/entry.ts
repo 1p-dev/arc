@@ -22,6 +22,12 @@ import { isMainModule } from "./infra/is-main.js";
 import { installProcessWarningFilter } from "./infra/warning-filter.js";
 import { attachChildProcessBridge } from "./process/child-process-bridge.js";
 
+// The boot marks' switch, read once: `EASY_BOOT_MARKS=1` (also true, yes, on)
+// prints the `[core-boot]` marks; unset, a boot prints none of them. Its own
+// variable, not EASY_BOOT_TRACE (the per-module load firehose). Inline here
+// rather than imported from the tracer so the entry stays a small chunk.
+const BOOT_MARKS = /^(1|true|yes|on)$/i.test((process.env.EASY_BOOT_MARKS ?? "").trim());
+
 function shouldForceReadOnlyAuthStore(argv: string[]): boolean {
   const tokens = argv.slice(2).filter((token) => token.length > 0 && !token.startsWith("-"));
   for (let index = 0; index < tokens.length - 1; index += 1) {
@@ -60,8 +66,11 @@ if (
   // it sits after the whole CLI bundle has loaded. This line and the two around
   // the bundle import below split it into node start, bundle load and the
   // rest, in the same `[core-boot]` shape. Inline on purpose: importing the
-  // tracer here would pull its chunk into the entry.
-  console.log(`[core-boot] +${Math.round(process.uptime() * 1000)}ms entry`);
+  // tracer here would pull its chunk into the entry. Behind the same switch as
+  // the tracer (`EASY_BOOT_MARKS=1`, read once at the top): off, none print.
+  if (BOOT_MARKS) {
+    console.log(`[core-boot] +${Math.round(process.uptime() * 1000)}ms entry`);
+  }
   if (!isTruthyEnvValue(process.env.NODE_DISABLE_COMPILE_CACHE)) {
     try {
       enableCompileCache();
@@ -193,10 +202,14 @@ function runMainOrRootHelp(argv: string[]): void {
   if (tryHandleRootHelpFastPath(argv)) {
     return;
   }
-  console.log(`[core-boot] +${Math.round(process.uptime() * 1000)}ms cli-import`);
+  if (BOOT_MARKS) {
+    console.log(`[core-boot] +${Math.round(process.uptime() * 1000)}ms cli-import`);
+  }
   import("./cli/run-main.js")
     .then(({ runCli }) => {
-      console.log(`[core-boot] +${Math.round(process.uptime() * 1000)}ms cli-loaded`);
+      if (BOOT_MARKS) {
+        console.log(`[core-boot] +${Math.round(process.uptime() * 1000)}ms cli-loaded`);
+      }
       return runCli(argv);
     })
     .catch((error) => {

@@ -1,5 +1,6 @@
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { coreBootMark } from "../gateway/core-boot-trace.js";
 import { normalizeEnv } from "../infra/env.js";
 import { isMainModule } from "../infra/is-main.js";
 import { ensureEasyCliOnPath } from "../infra/path-env.js";
@@ -104,11 +105,18 @@ export async function runCli(argv: string[] = process.argv) {
       return;
     }
 
+    // The marks below split the pre-main window (`cli-loaded` to `cli-entry`,
+    // 14.5 s on ai.host.example.com at 0.3.251 with nothing logged inside it) into
+    // the steps it is made of: the program build, the core CLI, the primary
+    // sub-CLI's module graph (for `gateway`, the whole server), plugin command
+    // registration when it runs, and the parse that lands in the command.
+    coreBootMark("cli-preamble");
     // Capture all console output into structured logs while keeping stdout/stderr behavior.
     enableConsoleCapture();
 
     const { buildProgram } = await import("./program.js");
     const program = buildProgram();
+    coreBootMark("cli-program");
     const { installUnhandledRejectionHandler, installUncaughtExceptionHandler } =
       await import("../infra/unhandled-rejections.js");
 
@@ -129,9 +137,11 @@ export async function runCli(argv: string[] = process.argv) {
       if (ctx) {
         const { registerCoreCliByName } = await import("./program/command-registry.js");
         await registerCoreCliByName(program, ctx, primary, parseArgv);
+        coreBootMark(`cli-core(${primary})`);
       }
       const { registerSubCliByName } = await import("./program/register.subclis.js");
       await registerSubCliByName(program, primary);
+      coreBootMark(`cli-subcli(${primary})`);
     }
 
     const hasBuiltinPrimary = primary !== null && program.commands.some((command) => command.name() === primary);
@@ -148,8 +158,10 @@ export async function runCli(argv: string[] = process.argv) {
       if (config) {
         registerPluginCliCommands(program, config);
       }
+      coreBootMark("cli-plugin-commands");
     }
 
+    coreBootMark("cli-parse");
     await program.parseAsync(parseArgv);
   } finally {
     await closeCliMemoryManagers();
