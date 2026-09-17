@@ -139,6 +139,16 @@ export type SessionConfig = {
   threadBindings?: SessionThreadBindingsConfig;
   /** Diagnostic session store maintenance thresholds. Persistent chat deletion uses typed Trash. */
   maintenance?: SessionMaintenanceConfig;
+  /** LLM naming of new chats at the end of a run. */
+  autoTitle?: SessionAutoTitleConfig;
+};
+
+export type SessionAutoTitleConfig = {
+  /**
+   * Whether the gateway names a new chat from its first turns. Default: true.
+   * Turning it off leaves chats with the title they were created with.
+   */
+  enabled?: boolean;
 };
 
 export type SessionMaintenanceMode = "enforce" | "warn";

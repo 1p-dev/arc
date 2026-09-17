@@ -56,7 +56,6 @@ const mocks = vi.hoisted(() => ({
     onVoiceCall: vi.fn(),
     onVoiceEnd: vi.fn(),
   },
-  autoTitle: vi.fn(),
   threadProps: [] as Record<string, unknown>[],
 }));
 
@@ -100,9 +99,6 @@ vi.mock("@/contexts/VoiceSessionContext", () => ({
 }));
 vi.mock("@/contexts/SidebarCollapseContext", () => ({
   useSidebarCollapse: () => mocks.sidebar,
-}));
-vi.mock("@/hooks/useAutoTitle", () => ({
-  useAutoTitle: () => mocks.autoTitle,
 }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/components/right-panel", () => ({

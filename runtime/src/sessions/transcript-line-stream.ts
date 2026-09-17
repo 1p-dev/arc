@@ -90,3 +90,86 @@ export async function readTranscriptLinesOffLoop(
     await handle.close().catch(() => undefined);
   }
 }
+
+/** What a bounded head read stopped on, so the caller can say what it has. */
+export type TranscriptHeadScan = {
+  /** Lines handed to `onLine`. */
+  lines: number;
+  /** Bytes read from the head of the file. */
+  bytesRead: number;
+  /** True when a limit stopped the read before the end of the file. */
+  truncated: boolean;
+};
+
+/**
+ * Read the FIRST `maxLines` lines of a transcript, or the first `maxBytes`,
+ * whichever comes first.
+ *
+ * `readTranscriptLinesOffLoop` above is off-loop but still linear in the file:
+ * it reads every byte. Some questions do not need every byte. A chat's title is
+ * one -- it summarizes how the conversation opened, and the opening is at the
+ * head -- so the cost of answering it must be bounded by the limits here rather
+ * than by how long the chat has since become. That is the whole difference
+ * between a read a run end can afford on every chat and one that grows into the
+ * incidents `scripts/check-turn-path-whole-reads.mjs` exists to refuse.
+ *
+ * The final chunk is read whole and then cut at the line the limit falls on, so
+ * `bytesRead` is the bytes pulled from disk and not the bytes delivered. Both
+ * limits are honoured exactly at the line, never mid-line: a caller parsing
+ * JSONL never sees half a record.
+ */
+export async function readTranscriptHeadLinesOffLoop(
+  transcriptPath: string,
+  limits: { maxLines: number; maxBytes: number },
+  onLine: (line: string) => void,
+): Promise<TranscriptHeadScan> {
+  const maxLines = Math.max(0, Math.floor(limits.maxLines));
+  const maxBytes = Math.max(0, Math.floor(limits.maxBytes));
+  if (maxLines === 0 || maxBytes === 0) {
+    return { lines: 0, bytesRead: 0, truncated: true };
+  }
+  const handle = await fs.open(transcriptPath, "r");
+  try {
+    const size = (await handle.stat()).size;
+    const decoder = new StringDecoder("utf8");
+    const buffer = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, maxBytes));
+    let pending = "";
+    let lines = 0;
+    let bytesRead = 0;
+    let hitLineLimit = false;
+    while (bytesRead < maxBytes && !hitLineLimit) {
+      const want = Math.min(buffer.length, maxBytes - bytesRead);
+      const { bytesRead: chunk } = await handle.read(buffer, 0, want, null);
+      if (chunk === 0) {
+        break;
+      }
+      bytesRead += chunk;
+      pending += decoder.write(buffer.subarray(0, chunk));
+      let lineStart = 0;
+      let newlineIndex = pending.indexOf("\n", lineStart);
+      while (newlineIndex !== -1) {
+        onLine(pending.slice(lineStart, newlineIndex));
+        lineStart = newlineIndex + 1;
+        lines += 1;
+        if (lines >= maxLines) {
+          hitLineLimit = true;
+          break;
+        }
+        newlineIndex = pending.indexOf("\n", lineStart);
+      }
+      pending = pending.slice(lineStart);
+    }
+    // A trailing partial line is only a whole line when the file ended inside
+    // the budget. Under either limit it is a record cut in half, and handing
+    // that to a JSONL parser is how a bounded reader invents corruption.
+    const complete = !hitLineLimit && bytesRead >= size;
+    pending += decoder.end();
+    if (complete && pending.length > 0 && lines < maxLines) {
+      onLine(pending);
+      lines += 1;
+    }
+    return { lines, bytesRead, truncated: !complete };
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}

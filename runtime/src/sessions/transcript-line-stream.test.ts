@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readTranscriptLinesOffLoop } from "./transcript-line-stream.js";
+import { readTranscriptHeadLinesOffLoop, readTranscriptLinesOffLoop } from "./transcript-line-stream.js";
 
 /**
  * The shared primitive under `sessions/session-manager-open.ts` and
@@ -86,5 +86,109 @@ describe("readTranscriptLinesOffLoop", () => {
     await expect(readTranscriptLinesOffLoop(path.join(root, "absent.jsonl"), () => {})).rejects.toMatchObject({
       code: "ENOENT",
     });
+  });
+});
+
+/**
+ * The bounded half, added for the server-side auto-titler. Its whole reason to
+ * exist is that its cost does not grow with the transcript, so the properties
+ * pinned here are the limits and the promise that a caller parsing JSONL never
+ * receives half a record.
+ */
+describe("readTranscriptHeadLinesOffLoop", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "head-stream-"));
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  function write(name: string, body: string | Buffer): string {
+    const file = path.join(root, name);
+    fs.writeFileSync(file, body);
+    return file;
+  }
+
+  it("reads a short file whole and says so", async () => {
+    const file = write("short.jsonl", "a\nb\nc\n");
+    const lines: string[] = [];
+    const scan = await readTranscriptHeadLinesOffLoop(file, { maxLines: 100, maxBytes: 1024 }, (l) => lines.push(l));
+    expect(lines).toEqual(["a", "b", "c"]);
+    expect(scan.truncated).toBe(false);
+    expect(scan.lines).toBe(3);
+  });
+
+  it("keeps a final line that has no newline after it", async () => {
+    const file = write("tail.jsonl", "a\nb");
+    const lines: string[] = [];
+    const scan = await readTranscriptHeadLinesOffLoop(file, { maxLines: 100, maxBytes: 1024 }, (l) => lines.push(l));
+    expect(lines).toEqual(["a", "b"]);
+    expect(scan.truncated).toBe(false);
+  });
+
+  it("stops at the line limit and reports the read as truncated", async () => {
+    const file = write("many.jsonl", Array.from({ length: 500 }, (_, i) => `line${i}`).join("\n") + "\n");
+    const lines: string[] = [];
+    const scan = await readTranscriptHeadLinesOffLoop(file, { maxLines: 5, maxBytes: 1 << 20 }, (l) => lines.push(l));
+    expect(lines).toEqual(["line0", "line1", "line2", "line3", "line4"]);
+    expect(scan.truncated).toBe(true);
+  });
+
+  /**
+   * The point of the whole function: a ninety-megabyte transcript must cost the
+   * same as a small one. Bytes read, not lines delivered, is the measure.
+   */
+  it("stops at the byte limit without reading the rest of the file", async () => {
+    const big = Buffer.from(`${"x".repeat(200_000)}\n${"y".repeat(200_000)}\n`);
+    const file = write("big.jsonl", big);
+    const lines: string[] = [];
+    const scan = await readTranscriptHeadLinesOffLoop(file, { maxLines: 100, maxBytes: 4096 }, (l) => lines.push(l));
+    expect(scan.bytesRead).toBeLessThanOrEqual(4096);
+    expect(scan.truncated).toBe(true);
+    // The budget fell inside the first line, so no whole line came out of it.
+    expect(lines).toEqual([]);
+  });
+
+  it("never hands out a record cut in half by a limit", async () => {
+    const file = write("cut.jsonl", '{"a":1}\n{"b":2}\n{"c":3}\n');
+    const lines: string[] = [];
+    await readTranscriptHeadLinesOffLoop(file, { maxLines: 100, maxBytes: 12 }, (l) => lines.push(l));
+    expect(lines).toEqual(['{"a":1}']);
+    for (const line of lines) {
+      expect(() => JSON.parse(line)).not.toThrow();
+    }
+  });
+
+  /**
+   * A read boundary landing INSIDE a two-byte character must not produce two
+   * replacement characters, which is what a naive `toString()` per chunk gives
+   * and what a fixture of pure ASCII never catches. The boundary is the 1 MB
+   * chunk, so the fixture has to be that big to reach it.
+   */
+  it("carries the decoder across a chunk boundary inside a character", async () => {
+    const chunkBytes = 1024 * 1024;
+    const head = "a".repeat(chunkBytes - 1);
+    const file = write("utf8.jsonl", `${head}\u00e9\nsecond\n`);
+    const lines: string[] = [];
+    await readTranscriptHeadLinesOffLoop(file, { maxLines: 10, maxBytes: 4 * chunkBytes }, (l) => lines.push(l));
+    expect(lines).toEqual([`${head}\u00e9`, "second"]);
+    expect(lines[0]).not.toContain("\ufffd");
+  });
+
+  it("refuses to read anything for a zero limit", async () => {
+    const file = write("zero.jsonl", "a\nb\n");
+    const lines: string[] = [];
+    const scan = await readTranscriptHeadLinesOffLoop(file, { maxLines: 0, maxBytes: 1024 }, (l) => lines.push(l));
+    expect(lines).toEqual([]);
+    expect(scan.truncated).toBe(true);
+  });
+
+  it("propagates the fs error for a file that is not there", async () => {
+    await expect(
+      readTranscriptHeadLinesOffLoop(path.join(root, "absent.jsonl"), { maxLines: 10, maxBytes: 10 }, () => {}),
+    ).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

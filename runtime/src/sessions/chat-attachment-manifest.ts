@@ -18,23 +18,16 @@ import { transcribeAudioFileWithProvider } from "../media-understanding/runtime.
 import { requireWorkspaceFileAccess } from "../workspaces/access.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { APPENDED_WITHOUT_RUN_FIELD } from "./appended-without-run.js";
+import type { ChatAttachmentManifestRef } from "./chat-attachment-manifest-codec.js";
 
 /** The session-file half, kept in its own module for the seam's sake; see there. */
 export { ensureAppendableSession } from "./chat-append-session.js";
 
+/** The pure text codec, kept out of this module's Workspace and media graph; see there. */
+export { appendAttachmentManifestToText, extractAttachmentManifestFromText } from "./chat-attachment-manifest-codec.js";
+export type { ChatAttachmentManifestRef };
+
 export type ChatAppendRole = "user" | "assistant";
-
-export type ChatAttachmentManifestRef = {
-  workspaceId: string;
-  path: string;
-  fileName: string;
-  mimeType: string;
-  size: number;
-  origin?: "voice-recorder";
-};
-
-const CHAT_ATTACHMENT_MANIFEST_START = "<chat-attachments>";
-const CHAT_ATTACHMENT_MANIFEST_END = "</chat-attachments>";
 
 /**
  * Build the transcript row for the append-only half of `chat.appendMessage`
@@ -60,66 +53,6 @@ export function buildAppendedTranscriptMessage(params: {
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
     ...(params.role === "user" ? { [APPENDED_WITHOUT_RUN_FIELD]: true } : {}),
   };
-}
-
-export function appendAttachmentManifestToText(text: string, refs: readonly ChatAttachmentManifestRef[]): string {
-  if (refs.length === 0) {
-    return text;
-  }
-  const manifest = `${CHAT_ATTACHMENT_MANIFEST_START}${JSON.stringify(refs)}${CHAT_ATTACHMENT_MANIFEST_END}`;
-  return text.trim().length > 0 ? `${text}\n\n${manifest}` : manifest;
-}
-
-export function extractAttachmentManifestFromText(text: string): {
-  text: string;
-  attachments: ChatAttachmentManifestRef[];
-} {
-  const attachments: ChatAttachmentManifestRef[] = [];
-  let remaining = text;
-
-  while (true) {
-    const start = remaining.indexOf(CHAT_ATTACHMENT_MANIFEST_START);
-    const end = remaining.indexOf(CHAT_ATTACHMENT_MANIFEST_END);
-    if (start === -1 || end === -1 || end < start) {
-      break;
-    }
-
-    const before = remaining.slice(0, start).replace(/\s+$/, "");
-    const after = remaining.slice(end + CHAT_ATTACHMENT_MANIFEST_END.length).replace(/^\s+/, "");
-    const body = remaining.slice(start + CHAT_ATTACHMENT_MANIFEST_START.length, end).trim();
-    try {
-      const parsed = JSON.parse(body);
-      if (Array.isArray(parsed)) {
-        for (const item of parsed) {
-          const ref = item as Partial<ChatAttachmentManifestRef>;
-          if (
-            typeof ref.workspaceId === "string" &&
-            typeof ref.path === "string" &&
-            typeof ref.fileName === "string" &&
-            typeof ref.mimeType === "string" &&
-            typeof ref.size === "number"
-          ) {
-            attachments.push({
-              workspaceId: ref.workspaceId,
-              path: ref.path,
-              fileName: ref.fileName,
-              mimeType: ref.mimeType,
-              size: ref.size,
-              ...(ref.origin === "voice-recorder" ? { origin: ref.origin } : {}),
-            });
-          }
-        }
-      }
-    } catch {
-      // Ignore malformed manifests and keep parsing remaining text.
-    }
-    remaining = [before, after].filter(Boolean).join("\n\n");
-  }
-
-  if (attachments.length === 0) {
-    return { text, attachments: [] };
-  }
-  return { text: remaining, attachments };
 }
 
 export async function requireChatAttachmentRefsAccess(

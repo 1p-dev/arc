@@ -1145,6 +1145,10 @@ export const FIELD_HELP: Record<string, string> = {
     "Default inactivity window in hours for thread-bound sessions across providers/channels (0 disables idle auto-unfocus). Default: 24.",
   "session.threadBindings.maxAgeHours":
     "Optional hard max age in hours for thread-bound sessions across providers/channels (0 disables hard cap). Default: 0.",
+  "session.autoTitle":
+    "Controls whether the gateway names a new chat from its opening turns. Titling happens once per chat, after a run ends, and never replaces a name you gave it yourself.",
+  "session.autoTitle.enabled":
+    "Enables LLM naming of new chats. Default: true. Disable it to leave every chat with the title it was created with; an existing auto-generated title is kept either way, and a chat you renamed is never touched.",
   "session.maintenance":
     "Diagnostic session-store maintenance thresholds. Use them to report storage pressure; persistent chat deletion must use typed Trash.",
   "session.maintenance.mode":
