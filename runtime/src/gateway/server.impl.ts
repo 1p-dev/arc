@@ -527,6 +527,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     vaultInstallation = getVaultInstallationProfile();
   }
   log.info(`gateway: vault installation profile ${vaultInstallation.profile} (${vaultInstallation.source})`);
+  coreBootMark("vault-profile");
 
   // Recovery is the first config writer at boot. The agent-file structural
   // migration must then run before any ordinary writer can project a
@@ -541,6 +542,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   } catch (err) {
     log.warn(`gateway: agent-files migration failed: ${String(err)}`);
   }
+  coreBootMark("agent-files-migration");
 
   const initialConfigRead = await readConfigFileSnapshotForWrite();
   configSnapshot = initialConfigRead.snapshot;
@@ -568,7 +570,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // CAS boundary before plugin discovery, so an old PVC copy cannot shadow the
   // plugin version shipped in this image.
   if (!isNixMode) {
+    coreBootMark("config-migrations");
     await reconcileContainerConfigBeforePluginDiscovery({ env: process.env, logger: log });
+    coreBootMark("container-config");
   }
 
   configSnapshot = await readGatewayBootConfigSnapshot();
@@ -629,6 +633,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       log.warn(`gateway: managed Groq credential synchronization deferred: ${String(err)}`);
     }
   }
+  coreBootMark("credentials-synced");
 
   let secretsDegradedMode: "last-known-good" | "disabled-consumers" | null = null;
   const emitSecretsStateEvent = (
@@ -677,7 +682,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           // consumers. A Vault outage must not turn this repair into a crash loop.
           logSecrets.warn(`[VAULT_CONFIG_GRANTS_DEFERRED] ${String(error)}`);
         }
+        if (params.reason === "startup") {
+          coreBootMark("vault-grants-reconciled");
+        }
         const prepared = await prepareSecretsRuntimeSnapshot({ config });
+        if (params.reason === "startup") {
+          coreBootMark("secrets-resolved");
+        }
         if (params.activate) {
           activateSecretsRuntimeSnapshot(prepared);
           logGatewayAuthSurfaceDiagnostics(prepared);
@@ -803,6 +814,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // baseline to the startup-auth persist made every token-less boot whose
   // reconcile wrote die once with ConfigWriteConflictError (the 1.1 matrix's
   // F2: "Runtime failed to start" on the first boot of every token-less jump).
+  coreBootMark("secrets-wiring");
   const startupAuthConfigRead = await readConfigFileSnapshotForWrite({
     writerLabel: "gateway-startup-auth",
   });
@@ -815,6 +827,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     activateRuntimeSecrets,
   });
   cfgAtStart = authBootstrap.cfg;
+  coreBootMark("startup-auth");
   if (authBootstrap.generatedToken) {
     if (authBootstrap.persistedGeneratedToken) {
       log.info("Gateway auth token was missing. Generated a new token and saved it to config (gateway.auth.token).");
@@ -843,6 +856,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Keep the source snapshot that matches cfgAtStart. Later startup work can
   // write channel config before the reloader exists; the coordinator flushes
   // that delta after channels have started.
+  coreBootMark("control-ui-origins");
   const channelStartupSourceConfig = getActiveSecretsRuntimeSnapshot()?.sourceConfig ?? configSnapshot.config;
   await runStartupMatrixMigration({
     cfg: cfgAtStart,
@@ -867,6 +881,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // The canonical key is the reserved "Easy Internal Network" device shown
   // in Settings. Reconcile it on every boot so fresh and upgraded tenants are
   // ready before plugin registration can start coordinator work.
+  coreBootMark("matrix-migration");
   const canonicalGatewayPairing = await ensureCanonicalGatewayDevicePairing();
   if (canonicalGatewayPairing.changed) {
     log.info(
@@ -884,6 +899,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     evaluateBootSafeMode({ cfg: cfgAtStart });
   }
 
+  coreBootMark("gateway-pairing");
   initSubagentRegistry();
   const defaultAgentId = resolveDefaultAgentId(cfgAtStart);
   const defaultWorkspaceDir = resolveAgentWorkspaceDir(cfgAtStart, defaultAgentId);
@@ -936,6 +952,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // sees the seeded store rather than an empty one. One-shot, fail-open,
   // behaviour-neutral (the overlay does config-wins, and nothing removes the
   // config copy).
+  coreBootMark("session-input-wiring");
   migrateProvidersStore(cfgAtStart);
   // Every registered one-time migration, here and nowhere else, before hooks,
   // RPCs and tools exist. This is the slot the chat-catalogue v2 migration
@@ -944,6 +961,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // state. Runtime process only and fail-closed; a no-op while the registry is
   // empty. See src/migrations/README.md.
   runEasyMigrations();
+  coreBootMark("migrations");
   // The four vault migration entry points, registered by NAME before anything
   // can ask for them. `oc_vault_manage` reaches them through
   // `vault/migration/registry.ts` rather than importing them, which is what
