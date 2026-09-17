@@ -26,6 +26,8 @@ It answers three questions in order, and that order is deliberate: what is it do
 
 **Alive or wedged is a question about the last progress report, never about elapsed time.** A full rebuild on a real instance can legitimately run for seven minutes or more, so "it has been going a while" says nothing. The page says *Working, but quiet* only when the run itself has stopped reporting. If the operator asks whether a run is stuck, ask what the "updated Ns ago" figure says: seconds means healthy however long the run has lasted, minutes means genuinely quiet. A run started before the indexer gained progress reporting shows *this run does not report progress*; that is a missing instrument, not a stall, and nothing can be concluded from it either way.
 
+**Status unavailable**, with the age of the last good reading, means the instance's own check of the indexer timed out, usually because the instance was busy: the figures shown are that last reading, and the index is not down. **Unreachable** is the indexer genuinely not answering, or quiet for more than ten minutes. The `search_index_status` tool marks the same case as stale rather than down.
+
 **What is searchable** breaks the index down by type, largest first, so a missing category (no workspace files, no chats) is visible at a glance.
 
 **Service** is last on purpose: run tallies, watched roots, index name, version and address. It matters when something is broken and is noise the rest of the time.
