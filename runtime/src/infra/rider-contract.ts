@@ -233,6 +233,30 @@ export const RIDER_SHELL_CAP_PREFIX = "rider.shell:";
  * refusal is the authoritative answer when the caps and reality disagree.
  */
 export const RIDER_FILES_CAP_PREFIX = "rider.files:";
+
+/**
+ * Full access's whole-machine reach, as `rider.files.all:rw` and no folder
+ * token at all.
+ *
+ * Full access is every folder the person's account can open, read-write, and
+ * that is a state rather than a list: on Windows it is several drive letters
+ * plus whatever UNC paths the account reaches, and it changes while the
+ * connection is open. The companion's saved grants are a view it puts back on
+ * the way out, never a limit while Full access is chosen
+ * (`planning/easy-rider/FULL-ACCESS.md`, settled 2026-09-17 on a beta tester's
+ * Mac; Rider 0b070fe).
+ *
+ * A SIBLING of `RIDER_FILES_CAP_PREFIX` rather than a value under it, and the
+ * `.` where the older prefix has a `:` is the whole mechanism:
+ * `"rider.files.all:rw".startsWith("rider.files:")` is false, so a gateway that
+ * knows only the older prefix ignores this outright instead of rendering a
+ * folder called "everything" that an agent would then plan paths inside.
+ *
+ * Informational like the grants: the companion resolves every path and its own
+ * refusal is the authoritative answer. `rw` is the only value sent today, and
+ * `r` parses for the same reason `RIDER_FILE_ACCESS` has two members.
+ */
+export const RIDER_FILES_ALL_CAP_PREFIX = "rider.files.all:";
 export const RIDER_FILE_ACCESS = ["r", "rw"] as const;
 export type RiderFileAccess = (typeof RIDER_FILE_ACCESS)[number];
 

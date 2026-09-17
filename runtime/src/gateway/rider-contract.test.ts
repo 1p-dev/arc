@@ -24,6 +24,7 @@ import {
   RIDER_DESKTOP_PLATFORM_WIRE_NAMES,
   RIDER_DESKTOP_PLATFORMS,
   RIDER_FILE_ACCESS,
+  RIDER_FILES_ALL_CAP_PREFIX,
   RIDER_FILES_CAP_PREFIX,
   RIDER_GATEWAY_METHODS,
   RIDER_LEGACY_MODE_ALIASES,
@@ -43,6 +44,8 @@ import {
 } from "../infra/rider-contract.js";
 import {
   parseRiderMode,
+  readRiderAllFilesAccessFromCaps,
+  readRiderFileGrantsFromCaps,
   readRiderModeFromCaps,
   readRiderToolsFromCaps,
   riderCapsAdmitShell,
@@ -247,6 +250,20 @@ describe("the Easy Rider contract", () => {
     expect(RIDER_TOOL_CAP_PREFIX).toBe("rider.tool:");
     expect([...RIDER_TOOLS]).toEqual(["screen", "act", "shell", "files"]);
     expect([...RIDER_FILE_ACCESS]).toEqual(["r", "rw"]);
+  });
+
+  it("puts Full access's whole-machine reach in a sibling prefix, not under the folder one", () => {
+    // The `.` where the folder prefix has a `:` is the entire compatibility
+    // mechanism, so it is pinned rather than left to a reading of the string.
+    // A gateway that knows only `rider.files:` must ignore `rider.files.all:rw`
+    // outright: reading it as a grant would render a folder called
+    // "everything", and an agent would plan paths inside it.
+    expect(RIDER_FILES_ALL_CAP_PREFIX).toBe("rider.files.all:");
+    expect(`${RIDER_FILES_ALL_CAP_PREFIX}rw`.startsWith(RIDER_FILES_CAP_PREFIX)).toBe(false);
+    expect(RIDER_FILES_ALL_CAP_PREFIX.startsWith(RIDER_FILES_CAP_PREFIX)).toBe(false);
+    expect(readRiderFileGrantsFromCaps([`${RIDER_FILES_ALL_CAP_PREFIX}rw`]), "it is not a folder").toEqual([]);
+    // And the reverse, so neither reader can grow into the other's caps.
+    expect(readRiderAllFilesAccessFromCaps([`${RIDER_FILES_CAP_PREFIX}rw:Documents`])).toBeUndefined();
   });
 
   it("is the source the node command constants read from", () => {
