@@ -3,6 +3,7 @@ import type { RuntimeEnv } from "../../runtime.js";
 
 const loadAndMaybeMigrateDoctorConfigMock = vi.hoisted(() => vi.fn());
 const readConfigFileSnapshotMock = vi.hoisted(() => vi.fn());
+const pendingContainerLoadPathRepairMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../../commands/doctor-config-preflight.js", () => ({
   runDoctorConfigPreflight: loadAndMaybeMigrateDoctorConfigMock,
@@ -12,7 +13,15 @@ vi.mock("../../config/config.js", () => ({
   readConfigFileSnapshot: readConfigFileSnapshotMock,
 }));
 
-const mockedModuleIds = ["../../commands/doctor-config-preflight.js", "../../config/config.js"];
+vi.mock("../../config/container-bootstrap.js", () => ({
+  pendingContainerLoadPathRepair: pendingContainerLoadPathRepairMock,
+}));
+
+const mockedModuleIds = [
+  "../../commands/doctor-config-preflight.js",
+  "../../config/config.js",
+  "../../config/container-bootstrap.js",
+];
 
 function makeSnapshot() {
   return {
@@ -92,6 +101,7 @@ describe("ensureConfigReady", () => {
     vi.clearAllMocks();
     resetConfigGuardStateForTests();
     readConfigFileSnapshotMock.mockResolvedValue(makeSnapshot());
+    pendingContainerLoadPathRepairMock.mockReturnValue(null);
     loadAndMaybeMigrateDoctorConfigMock.mockImplementation(async () => ({
       snapshot: makeSnapshot(),
       baseConfig: {},
@@ -156,6 +166,58 @@ describe("ensureConfigReady", () => {
     // exception on the subcommand crash-looped ai.host.example.com on 0.3.177.
     const containerGatewayRuntime = await runEnsureConfigReady(["gateway", "lan"]);
     expect(containerGatewayRuntime.exit).not.toHaveBeenCalled();
+  });
+
+  it("names the paths the gateway is about to remove instead of calling the config invalid", async () => {
+    // Three tenants arriving from the 0.3.176 layout printed the red banner on
+    // the very boot whose reconcile removed these paths (2026-09-17). The guard
+    // asks the bootstrap what it will repair; it writes nothing itself.
+    const stale = ["/app/team-orchestration", "/app/email", "/app/easy-models"];
+    const parsed = { plugins: { load: { paths: stale } } };
+    const issues = stale.map((entry) => ({
+      path: "plugins.load.paths",
+      message: `plugin: plugin path not found: ${entry}`,
+    }));
+    setInvalidSnapshot({ issues, parsed } as never);
+    pendingContainerLoadPathRepairMock.mockReturnValue(stale);
+
+    const runtime = await runEnsureConfigReady(["gateway", "lan"]);
+
+    expect(pendingContainerLoadPathRepairMock).toHaveBeenCalledWith({ parsed, issues });
+    expect(runtime.error).toHaveBeenCalledTimes(1);
+    expect(runtime.error).not.toHaveBeenCalledWith(expect.stringContaining("Config invalid"));
+    for (const entry of stale) {
+      expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining(entry));
+    }
+    expect(runtime.exit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the full banner when the gateway's repair is not the whole story, and for every other command", async () => {
+    // The bootstrap answers null for any issue it does not repair: the banner stands.
+    setInvalidSnapshot();
+    pendingContainerLoadPathRepairMock.mockReturnValue(null);
+    const gatewayRuntime = await runEnsureConfigReady(["gateway", "lan"]);
+    expect(gatewayRuntime.error).toHaveBeenCalledWith(expect.stringContaining("Config invalid"));
+
+    // Another command never asks, even when the repair would cover it: it does
+    // not run the repair, so for it the config IS invalid, and it still exits.
+    resetConfigGuardStateForTests();
+    pendingContainerLoadPathRepairMock.mockClear();
+    pendingContainerLoadPathRepairMock.mockReturnValue(["/app/email"]);
+    const messageRuntime = await runEnsureConfigReady(["message"]);
+    expect(pendingContainerLoadPathRepairMock).not.toHaveBeenCalled();
+    expect(messageRuntime.error).toHaveBeenCalledWith(expect.stringContaining("Config invalid"));
+    expect(messageRuntime.exit).toHaveBeenCalledWith(1);
+  });
+
+  it("keeps the full banner when legacy keys are present beside a repairable path", async () => {
+    setInvalidSnapshot({
+      issues: [{ path: "plugins.load.paths", message: "plugin: plugin path not found: /app/email" }],
+      legacyIssues: [{ path: "gateway.token", message: "legacy key" }],
+    } as never);
+    pendingContainerLoadPathRepairMock.mockReturnValue(["/app/email"]);
+    const runtime = await runEnsureConfigReady(["gateway"]);
+    expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining("Config invalid"));
   });
 
   it("runs doctor migration flow only once per module instance", async () => {

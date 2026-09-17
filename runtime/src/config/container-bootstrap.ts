@@ -808,6 +808,55 @@ export function applyContainerConfigBootstrap(
   return { config, changes };
 }
 
+const MISSING_LOAD_PATH_ISSUE = /plugin path not found: (.+)$/;
+
+/**
+ * The load paths a config names that no longer exist AND that this boot's own
+ * repair (`applyContainerConfigBootstrap`) removes, or null when that is not
+ * the whole story.
+ *
+ * The CLI's config guard runs inside the `gateway` process before the gateway
+ * reconciles the config, so a tenant arriving from the 0.3.176 layout printed
+ * a red "Config invalid" banner naming /app/team-orchestration, /app/email and
+ * /app/easy-models on the very boot that removed them (three tenants,
+ * 2026-09-17). The guard asks this instead of guessing.
+ *
+ * Read-only by construction: the bootstrap works on a clone and nothing here
+ * writes. It answers only when EVERY issue is a missing load path and the
+ * repair drops every one of them; one issue of any other kind, one missing
+ * path the repair keeps, or a host that is not a container, and the answer is
+ * null and the guard prints what it always printed.
+ */
+export function pendingContainerLoadPathRepair(params: {
+  parsed: unknown;
+  issues: ReadonlyArray<{ path: string; message: string }>;
+  env?: NodeJS.ProcessEnv;
+}): string[] | null {
+  if (params.issues.length === 0 || !params.parsed || typeof params.parsed !== "object") {
+    return null;
+  }
+  const missing: string[] = [];
+  for (const issue of params.issues) {
+    const match = issue.path === "plugins.load.paths" ? MISSING_LOAD_PATH_ISSUE.exec(issue.message) : null;
+    if (!match?.[1]) {
+      return null;
+    }
+    missing.push(match[1].trim());
+  }
+  let applied: ReturnType<typeof applyContainerConfigBootstrap>;
+  try {
+    applied = applyContainerConfigBootstrap(params.parsed as MutableConfig, params.env ?? process.env);
+  } catch {
+    return null;
+  }
+  if (!applied) {
+    return null;
+  }
+  const paths: unknown = applied.config?.plugins?.load?.paths;
+  const kept = new Set(Array.isArray(paths) ? paths.filter((entry) => typeof entry === "string") : []);
+  return missing.every((entry) => !kept.has(entry)) ? missing : null;
+}
+
 export async function reconcileContainerConfigBeforePluginDiscovery(params: {
   env?: NodeJS.ProcessEnv;
   logger: { info: (message: string) => void; warn: (message: string) => void };

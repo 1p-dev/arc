@@ -83,6 +83,25 @@ export async function ensureConfigReady(params: {
     return;
   }
 
+  // The gateway repairs some of what this guard would call invalid, in the same
+  // process, a moment from now. When that repair is the WHOLE of the problem
+  // (every issue is a load path that no longer exists, and the gateway's own
+  // bootstrap removes every one), say so in a line rather than printing a red
+  // banner over a boot that is about to be clean. Anything else, any other
+  // command, prints exactly what it always did. Nothing is written here.
+  if (commandName === "gateway") {
+    const { pendingContainerLoadPathRepair } = await import("../../config/container-bootstrap.js");
+    const pending = pendingContainerLoadPathRepair({ parsed: snapshot.parsed, issues: snapshot.issues });
+    if (pending && legacyIssues.length === 0) {
+      params.runtime.error(
+        "Config: plugin paths left by an earlier image layout are no longer in the image; " +
+          "the gateway removes them from the config as it starts:\n" +
+          pending.map((entry) => `  - ${entry}`).join("\n"),
+      );
+      return;
+    }
+  }
+
   const [{ colorize, isRich, theme }, { shortenHomePath }] = await Promise.all([
     import("../../terminal/theme.js"),
     import("../../utils.js"),

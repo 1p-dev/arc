@@ -6,7 +6,11 @@ import { resetFileLockStateForTest } from "../plugin-sdk/file-lock.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { AGENTS_BACKUP_BASENAME, migrateAgentsListToFiles } from "./agent-files-migrate.js";
 import { agentFilePath } from "./agent-files.js";
-import { applyContainerConfigBootstrap, reconcileContainerConfigBeforePluginDiscovery } from "./container-bootstrap.js";
+import {
+  applyContainerConfigBootstrap,
+  pendingContainerLoadPathRepair,
+  reconcileContainerConfigBeforePluginDiscovery,
+} from "./container-bootstrap.js";
 import { clearConfigRecoveryAttempted } from "./io-recovery.js";
 import { clearConfigCache, clearConfigSnapshotCache, readGatewayBootConfigSnapshot } from "./io.js";
 import type { EasyConfig } from "./types.js";
@@ -184,6 +188,55 @@ describe("container config bootstrap", () => {
     const again = applyContainerConfigBootstrap(applied!.config, env);
     expect(again?.changes).toEqual([]);
     expect(again?.config).toEqual(applied?.config);
+  });
+
+  it("tells the CLI guard which missing load paths this boot's repair removes, and only when that is everything", () => {
+    // The 0.3.176 layout's three roots, as three tenants still named them on
+    // 2026-09-17. The image carries email and easy-models as bundled extensions
+    // and none of the old roots.
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
+    const stale = ["team-orchestration", "email", "easy-models"].map((id) => path.join(bundledRoot, id));
+    const parsed = { plugins: { load: { paths: [...stale] }, allow: ["email", "team-orchestration"] } };
+    const missing = (entry: string) => ({
+      path: "plugins.load.paths",
+      message: `plugin: plugin path not found: ${entry}`,
+    });
+    const before = structuredClone(parsed);
+
+    expect(pendingContainerLoadPathRepair({ parsed, issues: stale.map(missing), env })).toEqual(stale);
+    // Read-only: the config it was handed is untouched.
+    expect(parsed).toEqual(before);
+
+    // One issue of any other kind and it does not answer.
+    expect(
+      pendingContainerLoadPathRepair({
+        parsed,
+        issues: [...stale.map(missing), { path: "channels.whatsapp", message: "invalid" }],
+        env,
+      }),
+    ).toBeNull();
+
+    // A missing path the repair does NOT remove (an operator's own plugin) stays a real problem.
+    const operatorPath = path.join(root, "operator-plugin-gone");
+    expect(
+      pendingContainerLoadPathRepair({
+        parsed: { plugins: { load: { paths: [...stale, operatorPath] } } },
+        issues: [...stale, operatorPath].map(missing),
+        env,
+      }),
+    ).toBeNull();
+
+    // No issues, no config, or a host the bootstrap does not treat as a container: null.
+    expect(pendingContainerLoadPathRepair({ parsed, issues: [], env })).toBeNull();
+    expect(pendingContainerLoadPathRepair({ parsed: undefined, issues: stale.map(missing), env })).toBeNull();
+    expect(
+      pendingContainerLoadPathRepair({
+        parsed: { plugins: { load: { paths: [operatorPath] } } },
+        issues: [missing(operatorPath)],
+        env: env2NoArtefacts(),
+      }),
+    ).toBeNull();
   });
 
   it("drops every other load path that carries the email manifest, as the image root used to absorb them", () => {
