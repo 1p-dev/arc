@@ -13,13 +13,15 @@
  *
  * Together these give live updates to any open chat window.
  *
- * Text animation: the runtime throttles streaming events to ~150ms intervals.
- * To avoid visible text "jumps", new characters are revealed progressively
- * using requestAnimationFrame between runtime events.
+ * Text animation: reply text arrives in steps, not per character. To avoid
+ * visible text "jumps", new characters are revealed progressively using
+ * requestAnimationFrame between runtime events, at a pace that follows the
+ * backlog (lib/stream-reveal) so the screen never falls behind a fast model.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { REVEAL_DEFAULT_FRAME_MS, nextRevealLength } from "@/lib/stream-reveal";
 import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
 import { readTranscriptSeed, storeTranscriptSeed } from "@/gateway/transcriptSeedCache";
@@ -467,8 +469,6 @@ const OLDER_PAGE_SIZE = 100;
  *  scroll buffer while keeping the exceptional reset bounded. */
 const HISTORY_FETCH_LIMIT = CHAT_OPEN_HISTORY_LIMIT;
 
-/** Characters revealed per animation frame (~60fps = ~16ms per frame). */
-const CHARS_PER_FRAME = 3;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -2730,6 +2730,8 @@ export function useChatSync(
   const sessionKeyRef = useRef(sessionKey);
   sessionKeyRef.current = sessionKey;
   const animFrameRef = useRef<number | null>(null);
+  // When the last reveal frame ran; null between bursts (see animateText).
+  const lastRevealFrameAtRef = useRef<number | null>(null);
 
   // Polling state
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -4539,25 +4541,40 @@ export function useChatSync(
   }, []);
 
   // Animation loop: progressively reveal characters from streamTextRef
-  // toward the full target text, CHARS_PER_FRAME at a time.
-  const animateText = useCallback(() => {
+  // toward the full target text. The pace follows the backlog and the time
+  // each frame took (lib/stream-reveal), so a fast model cannot leave the
+  // screen behind and the end of a run has almost nothing left to jump.
+  const animateText = useCallback((frameAt?: number) => {
     animFrameRef.current = null;
     const target = streamTextRef.current;
     const current = displayedTextRef.current;
 
-    if (current.length >= target.length) return; // caught up
+    if (current.length >= target.length) {
+      lastRevealFrameAtRef.current = null;
+      return; // caught up
+    }
 
-    const nextLen = Math.min(current.length + CHARS_PER_FRAME, target.length);
+    const now = typeof frameAt === "number" ? frameAt : performance.now();
+    const previous = lastRevealFrameAtRef.current;
+    const elapsedMs = previous === null ? REVEAL_DEFAULT_FRAME_MS : now - previous;
+    lastRevealFrameAtRef.current = now;
+
+    const nextLen = nextRevealLength(current.length, target.length, elapsedMs);
     displayedTextRef.current = target.slice(0, nextLen);
     emitStreamingMsg(displayedTextRef.current);
 
     if (nextLen < target.length) {
       animFrameRef.current = requestAnimationFrame(animateText);
+    } else {
+      lastRevealFrameAtRef.current = null;
     }
   }, [emitStreamingMsg]);
 
   const startAnimation = useCallback(() => {
     if (!animFrameRef.current) {
+      // A new burst has no previous frame to measure from; a stale stamp from
+      // a cancelled loop would read as one very long frame.
+      lastRevealFrameAtRef.current = null;
       animFrameRef.current = requestAnimationFrame(animateText);
     }
   }, [animateText]);
