@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Judge recipes
 
-Each pattern has the same three parts: a small battery of questions asked in one call, your own rule over the answers, and an uncertain path that goes to you or to the person. Load `judge-questions` for wording and thresholds. Every one of these starts in shadow: log the verdict beside what you would have done without it, and let it decide only once the customer has seen it agree.
+Each pattern has the same three parts: a small battery of questions asked in one call, your own rule over the answers, and an uncertain path that goes to you or to the person. Load `judge-questions` for wording and thresholds. Every one of these starts in shadow: log the verdict beside what you would have done without it, and let it decide only once the customer has seen it agree. Shadow covers `judge`'s verdicts only. Whatever the task or flow already did with the customer's approval keeps happening.
 
 ## Triage what arrives
 

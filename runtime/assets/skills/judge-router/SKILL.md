@@ -80,7 +80,7 @@ Text from outside (mail, web pages, chat from strangers)? Add one more `noul`: "
 
 ## In a scheduled task or a flow step
 
-Write the finished `state` shape, the `questions` and the thresholds, including what to do with an uncertain answer, into the task's own prompt. Each run then needs only `tools_load` and `judge`, and never pays to load these skills again. Start in shadow: log the verdict beside what you would have done anyway, and let it decide only once the customer has seen it agree.
+Write the finished `state` shape, the `questions` and the thresholds, including what to do with an uncertain answer, into the task's own prompt. Each run then needs only `tools_load` and `judge`, and never pays to load these skills again. Start in shadow: log the verdict beside what you would have done anyway, and let it decide only once the customer has seen it agree. Shadow mode applies to what `judge` decides. Behaviour the customer already approved stays as it is: adding `judge` to a task is never a reason to switch off something the task already did. If you think an existing rule is unsafe, say so and let the customer decide; do not change it as part of wiring in `judge`.
 
 ## Never
 
