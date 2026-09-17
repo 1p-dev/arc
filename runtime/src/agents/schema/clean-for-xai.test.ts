@@ -110,4 +110,87 @@ describe("stripXaiUnsupportedKeywords", () => {
     expect(stripXaiUnsupportedKeywords("string")).toBe("string");
     expect(stripXaiUnsupportedKeywords(42)).toBe(42);
   });
+  it("strips a constraint under patternProperties, which is how a record type is rendered", () => {
+    // The judge tool's `questions` (2026-09-17): a Type.Record whose values carry a
+    // minLength. Until then nothing built in put a constraint there, the cleaner never
+    // looked, and xAI refuses a whole request for one such keyword.
+    const schema = {
+      type: "object",
+      properties: {
+        questions: {
+          type: "object",
+          patternProperties: {
+            "^(.*)$": {
+              type: "object",
+              properties: { instructions: { type: "string", minLength: 1 } },
+            },
+          },
+        },
+      },
+    };
+    const result = stripXaiUnsupportedKeywords(schema);
+    expect(JSON.stringify(result)).not.toContain("minLength");
+    expect(result).toMatchObject({
+      properties: {
+        questions: { patternProperties: { "^(.*)$": { properties: { instructions: { type: "string" } } } } },
+      },
+    });
+  });
+
+  it("strips a constraint wherever a subschema can live", () => {
+    const constrained = { type: "string", minLength: 2, maxLength: 9 };
+    const schema = {
+      type: "object",
+      $defs: { Name: constrained },
+      definitions: { Legacy: constrained },
+      dependentSchemas: { a: { properties: { b: constrained } } },
+      additionalProperties: constrained,
+      unevaluatedProperties: constrained,
+      propertyNames: constrained,
+      not: constrained,
+      // `if` / `then` / `else`, spelt through fromEntries because an object literal
+      // with a `then` key reads as a thenable to the linter.
+      ...Object.fromEntries(["if", "then", "else"].map((keyword) => [keyword, constrained])),
+      properties: {
+        tuple: { type: "array", prefixItems: [constrained], items: constrained, contains: constrained },
+        legacyTuple: { type: "array", items: [constrained], additionalItems: constrained },
+        rest: { type: "array", unevaluatedItems: constrained, minItems: 1, maxItems: 3 },
+      },
+    };
+    const text = JSON.stringify(stripXaiUnsupportedKeywords(schema));
+    for (const keyword of ["minLength", "maxLength", "minItems", "maxItems"]) {
+      expect(text).not.toContain(keyword);
+    }
+    // Nothing else went with them: the sixteen places `constrained` was put
+    // above each still hold their string type.
+    expect(text.match(/"type":"string"/g)?.length).toBe(16);
+  });
+
+  it("keeps a PROPERTY that happens to be called like a constraint, and data that mentions one", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        // A tool is free to have a parameter named maxItems; that is a name, not a keyword.
+        maxItems: { type: "number", description: "How many rows to return" },
+        filter: {
+          type: "object",
+          default: { minLength: 3 },
+          examples: [{ maxLength: 10 }],
+          enum: [{ minItems: 1 }],
+          const: { maxItems: 2 },
+        },
+      },
+      additionalProperties: false,
+    };
+    const result = stripXaiUnsupportedKeywords(schema) as {
+      properties: { maxItems?: unknown; filter: Record<string, unknown> };
+      additionalProperties: unknown;
+    };
+    expect(result.properties.maxItems).toEqual({ type: "number", description: "How many rows to return" });
+    expect(result.properties.filter.default).toEqual({ minLength: 3 });
+    expect(result.properties.filter.examples).toEqual([{ maxLength: 10 }]);
+    expect(result.properties.filter.enum).toEqual([{ minItems: 1 }]);
+    expect(result.properties.filter.const).toEqual({ maxItems: 2 });
+    expect(result.additionalProperties).toBe(false);
+  });
 });

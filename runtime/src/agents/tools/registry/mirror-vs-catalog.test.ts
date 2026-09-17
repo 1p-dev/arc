@@ -24,6 +24,10 @@ import { listTools } from "./catalog.js";
  * Re-measured 2026-09-03 for `phone_line` (#523), added to both tables at
  * once: one more in each count and one more shared, with the only-mirror,
  * only-core and same-description lists unchanged.
+ *
+ * Re-measured 2026-09-17 for `judge` (97d6b8f7b), added to both tables at once
+ * in the same way: 34, 34 and 28 shared, every list unchanged. The commit that
+ * added it did not run this lane, so the full battery before 0.3.248 found it.
  */
 
 function measure() {
@@ -50,11 +54,11 @@ function measure() {
 describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", () => {
   it("differs exactly as measured", () => {
     expect(measure()).toEqual({
-      mirrorCount: 33,
-      coreCount: 33,
+      mirrorCount: 34,
+      coreCount: 34,
       onlyMirror: ["channel_inbound", "channel_pairing", "connections", "oc_pdf", "oc_resource_status", "teammate"],
       onlyCore: ["apply_patch", "memory_search", "memory_get", "sessions_send", "agent_chat", "sessions_yield"],
-      sharedCount: 27,
+      sharedCount: 28,
       sameDescription: ["read", "write"],
       registeredUnderOcPrefix: [
         "oc_sessions_list->sessions_list",
