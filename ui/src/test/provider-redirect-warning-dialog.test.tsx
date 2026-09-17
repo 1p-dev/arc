@@ -50,7 +50,13 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  window.localStorage.clear();
 });
+
+/** Every connect action waits for the provider data terms tick (provider-data-terms.test.tsx owns that rule). */
+async function confirmDataTerms() {
+  fireEvent.click(await screen.findByRole("checkbox"));
+}
 
 describe("provider redirect warning dialog", () => {
   it("portals outside the provider dialog and stays within the viewport", async () => {
@@ -69,6 +75,7 @@ describe("provider redirect warning dialog", () => {
     );
 
     const providerDialog = screen.getByRole("dialog", { name: "Manage Provider" });
+    await confirmDataTerms();
     const signInButton = await screen.findByRole("button", { name: "Sign in with ChatGPT" });
 
     vi.useFakeTimers();
@@ -107,6 +114,7 @@ describe("provider redirect warning dialog", () => {
       ),
     ).toBeVisible();
     expect(screen.queryByText(/can't connect/i)).not.toBeInTheDocument();
+    await confirmDataTerms();
     expect(screen.getByRole("link", { name: "Sign in with xAI" })).toBeVisible();
     expect(screen.getByText("Your Authorization Code")).toBeVisible();
     expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "Paste code here");
@@ -210,6 +218,7 @@ describe("Kimi product guidance", () => {
     render(<ProviderSetupScreen embedded initialProviderId="kimi" recheck={() => {}} />);
     const input = await screen.findByPlaceholderText("Kimi Code API key");
     fireEvent.change(input, { target: { value: "wrong-surface-key" } });
+    await confirmDataTerms();
     fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
 
     expect(await screen.findByText("This key belongs under Kimi API instead.")).toBeVisible();
@@ -248,6 +257,7 @@ describe("Kimi product guidance", () => {
     fireEvent.change(await screen.findByPlaceholderText("Kimi Code API key"), {
       target: { value: "possibly-connected-key" },
     });
+    await confirmDataTerms();
     fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
 
     expect(await screen.findByText("Provider store unavailable.")).toBeVisible();

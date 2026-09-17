@@ -43,6 +43,20 @@ Removing the card drops the connection but leaves the browser session signed in 
 
 Choose the custom option, give it a name and a base URL, and pick the API type (OpenAI-compatible or Ollama). Discover the models first to see what the endpoint serves, then save. The connection is stored with discovery on, so its list stays live.
 
+## The data terms confirmation
+
+A model provider handles the customer's data under its own terms, not Easy's, so every connect screen asks the customer to confirm that they have checked them. The box names the provider, and the wording differs a little by kind of connection: a subscription sign-in notes that consumer plans may use chats for training unless that is turned off with the provider, an API key notes that API accounts usually have their own commercial terms, and a custom endpoint speaks of whoever runs it. The wording is general on purpose. Easy does not state another company's terms as fact.
+
+| Behaviour | Detail |
+|---|---|
+| Gate | Save provider, Save and connect, Sign in with ... and Complete setup stay disabled until the box is ticked. A provider that signs in from the command line shows the statement as a note instead. |
+| Memory | `localStorage`, key `easy.providerDataTerms.v1`, one entry per provider AND per kind (`anthropic-api:api_key`, `codex:subscription`, `<host>:custom_endpoint`), holding the time of the tick. |
+| Next time | The box arrives ticked for that provider and kind and can be unticked, which forgets it. Another provider, or the other kind with the same company, arrives unticked. |
+| Scope | One browser. A new browser or cleared site data asks again, and nothing is recorded on the server. |
+| Rewording | Bump the key's version suffix when the wording changes materially and everyone is asked again. |
+
+The words live in `ui/src/lib/provider-data-terms.ts`. An assistant that connects a provider in chat asks for the same confirmation, once per provider and kind in a conversation; the `models-providers` skill carries the statement and the rule for what counts as a yes.
+
 ## Move a key off an environment variable
 
 Environment variables are the older route and remain supported for hosts that must come up with a credential already present. They cannot be removed from the UI and do not hot-swap, which is why the migration below exists.

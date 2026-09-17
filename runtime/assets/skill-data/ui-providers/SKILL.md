@@ -20,6 +20,14 @@ The `providers` tool's list also reports whether an account is switched off, and
 
 The operator already sees the cards, so lead with what they do not show: a plan tier, an expiring sign-in, a provider configured by environment only. The `providers_info` tool has that detail.
 
+## The data terms box on Add provider
+
+Every connect screen (API key, subscription sign-in, custom endpoint) carries a tick box: the customer confirms that the provider handles their data under the provider's own terms, not Easy's, and that they have checked how it uses their data. The connect button (Save provider, Save and connect, Sign in with ..., Complete setup) stays greyed out until it is ticked. That is the usual reason a customer says the button "does nothing".
+
+The tick is remembered in that browser, once per provider AND per kind of account: an API account and a subscription with the same company are asked separately, and a custom endpoint is remembered by the host it points at. The box arrives ticked the next time and can be unticked. A new browser asks again. A provider that signs in from the command line shows the same statement as a note, because there is no button to hold back.
+
+You cannot tick it for them, and you do not say what a provider's terms are. When YOU connect a provider through the `providers` tool, the `models-providers` skill has the same statement to say in chat and the rule for what counts as a yes.
+
 ## What is the operator's to do, not yours (partial coverage)
 
 Sign-in, ordering and the account on/off switch happen in the browser, and you cannot do them for the operator:

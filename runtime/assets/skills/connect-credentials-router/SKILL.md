@@ -35,7 +35,8 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 | Read a secret from the operator's external 1Password vault | `1password` |
 | Bind an existing vault item or an operator-managed external secret source into config | `config-secrets` / `config-auth` (via `config-safety`) |
 
-## Two things to get right
+## Three things to get right
 
 - **One durable store** (see `nano-agent-security`): new long-lived credentials and secure notes live in the encrypted vault. A catalogue adapter returns a stable connection reference while Vault retains the credential material and exact use grants. Render the adapter's staged forms unchanged. Use a `user_prompt` secret field with `persist` for a bare secret. Load `vault-router` for agent use or an existing legacy source.
+- **A model provider has its own data terms.** Before you connect one, the customer confirms they have checked them: `models-providers` has the statement to say and what counts as a yes.
 - **"Provider" is overloaded.** Model-provider keys -> `models-providers`. Flowdown *trigger* sources -> `provider-setup` (an event source, **not** a credential). Config credential sources -> `config-secrets`. Never send a model key into trigger setup.

@@ -28,6 +28,15 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { createVaultApi, type VaultItemKind, type VaultRef } from "@/gateway/vaultApi";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
+import { ProviderDataTermsConsent } from "@/components/setup/ProviderDataTermsConsent";
+import {
+  connectionKindForAuthMethod,
+  customEndpointProviderId,
+  isProviderDataTermsConfirmed,
+  providerDataTermsCopy,
+  providerDataTermsId,
+  setProviderDataTermsConfirmed,
+} from "@/lib/provider-data-terms";
 import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 
 // ---------------------------------------------------------------------------
@@ -415,8 +424,33 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   // before saving (the "discover, then confirm" step). Display-only.
   const [cpDiscovered, setCpDiscovered] = useState<string[] | null>(null);
 
-  const canSaveKey = Boolean(selected?.connect) && apiKey.trim().length > 0;
-  const canSaveToken = tokenValue.trim().length > 0;
+  // The provider's own data terms (lib/provider-data-terms.ts). Every connect
+  // action below waits for this tick; it is remembered in this browser per
+  // provider AND per kind of connection, so an API account and a subscription
+  // with the same company are each confirmed once. A custom endpoint's
+  // "provider" is the host it points at, so editing the URL asks again.
+  const dataTermsKind = phase === "custom-provider" ? "custom_endpoint" : selected ? connectionKindForAuthMethod(selected.auth) : null;
+  const dataTermsId = useMemo(() => {
+    if (phase === "custom-provider") {
+      const host = customEndpointProviderId(cpBaseUrl);
+      return host ? providerDataTermsId(host, "custom_endpoint") : null;
+    }
+    return selected ? providerDataTermsId(selected.id, connectionKindForAuthMethod(selected.auth)) : null;
+  }, [cpBaseUrl, phase, selected]);
+  const [dataTermsConfirmed, setDataTermsConfirmed] = useState(false);
+  useEffect(() => {
+    setDataTermsConfirmed(isProviderDataTermsConfirmed(dataTermsId));
+  }, [dataTermsId]);
+  const handleDataTermsChange = useCallback(
+    (checked: boolean) => {
+      setDataTermsConfirmed(checked);
+      setProviderDataTermsConfirmed(dataTermsId, checked);
+    },
+    [dataTermsId],
+  );
+
+  const canSaveKey = Boolean(selected?.connect) && apiKey.trim().length > 0 && dataTermsConfirmed;
+  const canSaveToken = tokenValue.trim().length > 0 && dataTermsConfirmed;
 
   const captureProviderCredential = useCallback(async (input: {
     value: string;
@@ -555,7 +589,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   }, [apiKey, canSaveKey, captureProviderCredential, gw, projectGuard.disabled, projectId, selected, vault]);
 
   // Save a custom provider connection and link only its captured vault ref.
-  const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0;
+  const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0 && dataTermsConfirmed;
   const canTestCustom = cpBaseUrl.trim().length > 0;
 
   const handleTestCustomProvider = useCallback(async () => {
@@ -926,6 +960,15 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 )}
               </div>
 
+              {dataTermsKind && (
+                <ProviderDataTermsConsent
+                  providerName={selected.name}
+                  kind={dataTermsKind}
+                  checked={dataTermsConfirmed}
+                  onChange={handleDataTermsChange}
+                />
+              )}
+
               <div className="flex gap-3">
                 <button
                   onClick={handleBack}
@@ -970,7 +1013,25 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 </p>
               )}
 
-              {oauthFlowType === "redirect" ? (
+              {dataTermsKind && (
+                <ProviderDataTermsConsent
+                  providerName={oauthProviderName}
+                  kind={dataTermsKind}
+                  checked={dataTermsConfirmed}
+                  onChange={handleDataTermsChange}
+                />
+              )}
+
+              {!dataTermsConfirmed ? (
+                <button
+                  type="button"
+                  disabled
+                  className="flex items-center justify-center gap-2 w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold opacity-40 cursor-not-allowed"
+                >
+                  {`Sign in with ${oauthProviderName}`}
+                  <ExternalLink aria-hidden="true" className="w-4 h-4" />
+                </button>
+              ) : oauthFlowType === "redirect" ? (
                 <button
                   ref={redirectWarningTriggerRef}
                   type="button"
@@ -1137,7 +1198,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 </button>
                 <button
                   onClick={() => void handleOAuthComplete()}
-                  disabled={!callbackUrl.trim()}
+                  disabled={!callbackUrl.trim() || !dataTermsConfirmed}
                   className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
                 >
                   Complete setup
@@ -1164,6 +1225,11 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
               <p className="text-xs text-muted-foreground">
                 After the command completes, this screen will update
                 automatically.
+              </p>
+              <p className="text-xs text-muted-foreground leading-relaxed" data-provider-data-terms-note>
+                {selected.name} handles your data under its own terms, not Easy's. Check how it uses your data,
+                including whether it trains on it, before you sign in.{" "}
+                {providerDataTermsCopy(selected.name, "subscription").detail}
               </p>
               <button
                 onClick={handleBack}
@@ -1230,6 +1296,15 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   Sent directly to the encrypted vault. Provider setup receives only a reference.
                 </p>
               </div>
+
+              {dataTermsKind && (
+                <ProviderDataTermsConsent
+                  providerName={selected.name}
+                  kind={dataTermsKind}
+                  checked={dataTermsConfirmed}
+                  onChange={handleDataTermsChange}
+                />
+              )}
 
               <div className="flex gap-3">
                 <button
@@ -1405,6 +1480,15 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   </div>
                 )}
               </div>
+
+              {dataTermsKind && (
+                <ProviderDataTermsConsent
+                  providerName={cpName}
+                  kind={dataTermsKind}
+                  checked={dataTermsConfirmed}
+                  onChange={handleDataTermsChange}
+                />
+              )}
 
               <div className="flex gap-3">
                 <button

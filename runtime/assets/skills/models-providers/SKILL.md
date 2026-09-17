@@ -69,6 +69,36 @@ it with the **`providers`** tool (main/owner only). This is the ONLY path:
 **never** hand-write `models.providers` via `config-models` / `site_admin` to add
 a provider — that restarts the runtime and is exactly the path this replaces.
 
+### First: the customer confirms the provider's own data terms
+
+A model provider handles the customer's data under ITS terms, not Easy's. Before
+you connect any provider for someone (an API key, a subscription sign-in or a
+custom endpoint), say so and get a clear yes in the chat. Use this, with the
+provider's name in it:
+
+> "[Provider] handles your data under its own terms, not Easy's. Everything we
+> send it (messages, files, tool results) leaves your Easy and is processed by
+> [Provider]. API accounts and subscription plans often have different data
+> terms, and consumer plans may use your chats for training unless you turn that
+> off in the provider's own settings. Have you checked how [Provider] uses your
+> data, and are you happy with that?"
+
+For a custom endpoint, say "whoever runs this endpoint" in place of the name.
+
+- **Ask once per provider AND per kind of account.** An API account and a
+  subscription with the same company are separate confirmations. Once they have
+  said yes for one in this conversation, do not ask again for that one.
+- **Only a clear yes counts.** "Yes", "I have", "go ahead, I've checked" count.
+  Silence, a change of subject, or "I haven't looked" do not: stop, do not
+  connect, and offer to help them find the provider's data usage page and the
+  data controls in their account.
+- **Never state what a provider's terms ARE as fact.** They change, and they
+  differ by plan. You may find the provider's own page, give the link and quote
+  it. The decision is the customer's.
+- The Add provider screen asks the same thing with a tick box and remembers the
+  tick in that browser only. If the customer tells you they have already
+  confirmed it there for this provider and kind of account, that is a yes.
+
 **If they don't know the base URL, find it — don't make them hunt.** You carry
 the technical knowledge here (same rule as `provider-setup`). Almost every
 OpenAI-compatible service publishes a stable `/v1` base URL; pull it from what you
