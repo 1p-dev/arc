@@ -204,6 +204,9 @@ const LAZY_RUNTIME_REFLECTION_KEYS = [
   "modelAuth",
 ] as const satisfies readonly (keyof PluginRuntime)[];
 
+/** The first generation build of the process has been traced (see traceBoot). */
+let firstBuildTraced = false;
+
 export function clearPluginLoaderCache(): void {
   generationCache.clear();
   openAllowlistWarningCache.clear();
@@ -1011,13 +1014,19 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
   const seenIds = generation.seenIds;
   const memorySlot = normalized.slots.memory;
 
-  // [boot trace] Per-plugin load/register timing — emit only for the real
-  // activating runtime boot (skip snapshot/validate/test loads, which are quiet
-  // and would otherwise spam). The registry cache makes this fire once, on the
-  // cold load, so each plugin's `loading`/`loaded`/`activated` line appears
-  // exactly once. The `loading <id>` line lands BEFORE the heavy jiti load, so a
-  // plugin that blocks the boot is named by the last line before the log gap.
-  const traceBoot = shouldActivate && !validateOnly;
+  // [boot trace] Per-plugin load/register timing, for the activating runtime
+  // boot AND for the first build of the process, whoever asks for it. The old
+  // rule traced the activating boot only, on the assumption that it was the
+  // cold load; on a tenant with web search configured the cold load is the
+  // secrets preflight's provider snapshot, which ran quiet, and the activating
+  // boot then printed `load=2ms` for every plugin: 13.7 s on mai attributed to
+  // nothing. Validate and test loads stay quiet. The `loading <id>` line lands
+  // BEFORE the heavy module load, so a plugin that blocks the boot is named by
+  // the last line before the log gap.
+  const traceBoot = !validateOnly && (shouldActivate || !firstBuildTraced);
+  if (!validateOnly) {
+    firstBuildTraced = true;
+  }
 
   for (const candidate of orderedCandidates) {
     const manifestRecord = manifestByRoot.get(candidate.rootDir);
