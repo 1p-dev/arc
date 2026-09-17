@@ -92,6 +92,10 @@ Confirm the response reports `migrated` and `configEnvRemoved`. `bakedEnvRemains
 
 A media-only provider has nothing chat-capable to probe, so no call is made and the card reads configured rather than connected. Today that is `fal`, whose single catalogue row is `chat: "unsupported"`. Verify it by generating an image.
 
+A judgement provider is the same shape with one difference. `typesafe` (TypeSafe's Jev, graded `judgement: "native", chat: "unsupported"`) has no chat model to probe either, but its key is proven at connect time: `providers.connect` calls `validateTypeSafeProviderCredential` (`runtime/src/agents/providers/typesafe-credential-validation.ts`), one free `GET /v1/models`, before it links the credential. A key TypeSafe refuses is never linked, the error carries `safeToDiscardCredentialRef`, and the browser deletes the vault item it captured. So the card's Test reads "Key verified when it was connected" rather than "configured". An outage during that check is reported as unavailable, never as a bad key. Only the official origin is probed, so a connection pointed at a private proxy never discloses its key to TypeSafe.
+
+TypeSafe is in private preview: the setup card says a key needs an invitation, and the catalogue row says the same. It has no provider plugin, so it declares `agentConnectableAuth: "api_key"` in `known-providers.ts`; that is what lists it in `providers.available`, which the agent `providers` tool requires before it will connect a brand by id. Once connected, the `judge` tool answers through it (`runtime/src/judge/`), and the row appears under the Judgement capability in the model picker, never among chat models.
+
 Three tags answer "why is this account not working", and they are three different kinds of answer.
 
 | Tag | Meaning | What clears it |

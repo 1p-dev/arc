@@ -1,0 +1,60 @@
+import type {
+  JudgementAnswer,
+  JudgementPrimitive,
+  JudgementQuestions,
+  JudgementState,
+} from "../canon/judgement-contract.js";
+
+/**
+ * One vendor's execution layer. The catalogue owns which judgment models exist
+ * and which provider leads (curatedJudgementChain); an adapter only knows how
+ * to put the contract on its vendor's wire and read the answer back. Mirrors
+ * the image-generation split: catalogue owns identity, adapter owns execution.
+ */
+export interface JudgementAdapter {
+  /** Catalogue provider id this adapter serves. */
+  provider: string;
+  /** Primitives this backend can answer. The service refuses the rest before any call. */
+  supports: readonly JudgementPrimitive[];
+  judge(request: JudgementAdapterRequest): Promise<JudgementAdapterResponse>;
+}
+
+export interface JudgementAdapterRequest {
+  model: string;
+  apiKey: string;
+  baseUrl?: string;
+  state: JudgementState;
+  questions: JudgementQuestions;
+  signal: AbortSignal;
+  fetchFn?: typeof fetch;
+}
+
+export interface JudgementAdapterResponse {
+  /** The model that actually served the request (a vendor may resolve an alias). */
+  model: string;
+  answers: Record<string, JudgementAnswer>;
+  usage?: { inputTokens: number; outputTokens: number };
+}
+
+export type JudgementFailureKind =
+  /** No judgment provider is connected. Setup, not a retry. */
+  | "not_connected"
+  /** The request breaks the contract, or the vendor refused it as malformed or too large. */
+  | "invalid_request"
+  /** The vendor refused the credential. */
+  | "auth"
+  /** Rate limit, overload, timeout, network. Safe to retry later. */
+  | "transient"
+  /** The vendor answered with something this adapter cannot read. */
+  | "bad_response";
+
+export class JudgementError extends Error {
+  readonly kind: JudgementFailureKind;
+  readonly status?: number;
+  constructor(kind: JudgementFailureKind, message: string, status?: number) {
+    super(message);
+    this.name = "JudgementError";
+    this.kind = kind;
+    this.status = status;
+  }
+}

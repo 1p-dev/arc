@@ -1,0 +1,42 @@
+---
+name: judge-typesafe
+description: "TypeSafe as a judgement provider: private preview status, connecting a key from chat or from Admin, what leaves the customer's Easy, price, limits, and pinning a Jev version."
+parent: judge-router
+tier: deferred
+metadata:
+  easy:
+    emoji: "⚖️"
+disable-model-invocation: true
+---
+
+# TypeSafe
+
+TypeSafe makes Jev, a judgement model: it answers typed questions with probabilities and generates no text. In Easy it is a provider with no chat models. It never appears in the chat model picker, it cannot be routed to, and its one job is to answer `judge`.
+
+## Private preview
+
+TypeSafe is not open to the public yet. A key needs an invitation from TypeSafe, and the API may still change. Tell the customer this before they go looking for a key, and treat anything built on it as beta.
+
+## Connecting
+
+Either route ends in the same place, and both refuse a bad key on the spot: Easy checks the key with TypeSafe before it saves it, so "connected" means the key works.
+
+- **The customer does it**: Admin > Providers > Add provider > More providers (API key) > TypeSafe (judgement). Keys are created at `https://console.typesafe.ai/settings/keys`.
+- **You do it in chat**: collect the key with a `user_prompt` secret field with `persist`, then `providers` `connect` with provider `typesafe` and the returned vault reference. Load `models-providers` first: it carries the data-terms confirmation every provider connect needs, and the rule that only a clear yes counts.
+
+Once connected, `providers_info` lists `typesafe` and `judge` answers. There is nothing else to configure.
+
+## What leaves the customer's Easy
+
+Every `judge` call sends its `state` and its questions to TypeSafe, under the customer's own account and TypeSafe's own terms, not Easy's. For inbox triage that is the content of their mail. Say this plainly when you propose a recipe, and send only the fields the questions need. The customer checks TypeSafe's terms for retention and training; do not state them as fact.
+
+## Price and limits
+
+- $0.042 per million input tokens, output free. A triage call of about 800 tokens costs three thousandths of a cent.
+- 64k tokens across state and all questions; 32k for state plus the longest question. An oversized call is refused, not truncated.
+- Text only. Transcribe or extract images, audio and PDFs first.
+- About 1,200 requests a minute per account. Several calls side by side are fine; thousands at once are not.
+
+## Pinning
+
+The curated model is `jev-1.13.0`, and `judge` uses it when no model is given. `jev-latest` and `jev-preview` are aliases that move when TypeSafe ships. Thresholds are tuned against one version, so an automation that acts on a threshold leaves the model unset (and gets the pinned one) or names a version. Never pin an alias.

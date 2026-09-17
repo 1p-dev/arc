@@ -84,14 +84,19 @@ describe("the shipped catalogue", () => {
     }
   });
 
-  it("grades every display-only image and translation specialist tool-less", () => {
+  it("grades every display-only image, translation and judgment specialist tool-less", () => {
     // These rows carry no `api`, so they cannot serve chat dispatch at all --
-    // they exist to be selectable in the Images and translation surfaces. An
-    // image-generation or realtime-translate endpoint takes a prompt, never a
-    // tool schema, and explicit operator fallbacks are deliberately NOT filtered
-    // by the model allowlist, so one could otherwise be routed to as a fallback.
+    // they exist to be selectable in the Images, translation and judgment
+    // surfaces. An image-generation, realtime-translate or judgment endpoint
+    // takes a prompt or typed questions, never a tool schema, and explicit
+    // operator fallbacks are deliberately NOT filtered by the model allowlist,
+    // so one could otherwise be routed to as a fallback.
     const specialists = all.filter(
-      (m) => !m.api && (m.capabilities?.image === "native" || m.capabilities?.translate === "native"),
+      (m) =>
+        !m.api &&
+        (m.capabilities?.image === "native" ||
+          m.capabilities?.translate === "native" ||
+          m.capabilities?.judgement === "native"),
     );
     expect(specialists.length).toBeGreaterThan(0);
     for (const model of specialists) {

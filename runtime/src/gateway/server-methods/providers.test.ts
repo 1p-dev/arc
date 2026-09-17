@@ -7,6 +7,10 @@ import {
   KimiCredentialValidationUnavailableError,
 } from "../../agents/providers/kimi-credential-validation.js";
 import {
+  ProviderCredentialValidationError,
+  ProviderCredentialValidationUnavailableError,
+} from "../../agents/providers/provider-credential-validation.js";
+import {
   closeProvidersStore,
   getProvider,
   readProviders,
@@ -337,6 +341,23 @@ describe("providers.* handlers", () => {
     expect(providerConnectErrorShape(new Error("post-link failure"))).toEqual({
       code: ErrorCodes.UNAVAILABLE,
       message: "post-link failure",
+    });
+  });
+
+  // The shared pair a provider validated by one free GET uses (TypeSafe is the
+  // first). A refused key is the customer's to fix; an unreachable provider is
+  // not. Both happen before the profile is linked, so the captured vault item
+  // authenticates nothing and the browser may discard it.
+  it("marks shared pre-link credential validation failures as safe to discard", () => {
+    expect(providerConnectErrorShape(new ProviderCredentialValidationError("key refused"))).toEqual({
+      code: ErrorCodes.INVALID_REQUEST,
+      message: "key refused",
+      details: { safeToDiscardCredentialRef: true },
+    });
+    expect(providerConnectErrorShape(new ProviderCredentialValidationUnavailableError("probe unavailable"))).toEqual({
+      code: ErrorCodes.UNAVAILABLE,
+      message: "probe unavailable",
+      details: { safeToDiscardCredentialRef: true },
     });
   });
 });

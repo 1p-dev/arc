@@ -27,6 +27,13 @@ export const MODEL_ROLES = [
   // (nano-banana-style models that should never drive chat or agent loops).
   "translate",
   "image",
+  // Judgment models (TypeSafe's Jev, and whatever follows it): they answer typed
+  // questions -- choice, score, noul -- with probabilities and generate no text.
+  // Like image generators they never drive chat or an agent loop; the `judge`
+  // tool and the Flowdown judge verb are their only consumers. The id keeps the
+  // British spelling by operator ruling (2026-09-17); it is a catalogue fact the
+  // UI and the skills share, so do not respell it.
+  "judgement",
 ] as const;
 
 export type ModelRole = (typeof MODEL_ROLES)[number];

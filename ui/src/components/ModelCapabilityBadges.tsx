@@ -65,6 +65,11 @@ const ROLE_TAGS: Record<string, { label: string; className: string; info: string
     className: "bg-fuchsia-600/10 text-fuchsia-600 dark:text-fuchsia-400 hover:bg-fuchsia-600/20",
     info: "An image-generation model. It creates and edits images; it does not chat and cannot drive agent loops.",
   },
+  judgement: {
+    label: "Judgement",
+    className: "bg-emerald-600/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600/20",
+    info: "A judgement model. It answers narrow typed questions about a piece of text with probabilities, for the judge tool and for flows; it writes no text, does not chat and cannot drive agent loops.",
+  },
 };
 
 const USAGE_INFO: Record<string, string> = {

@@ -51,6 +51,12 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
+    "description": "Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. Needs a judgment provider connected under Admin > Providers",
+    "label": null,
+    "name": "judge",
+    "parameters": null,
+  },
+  {
     "description": "Authoritative roster of Easy agents for teammate and task dispatch, each with role, domain and a one-line description. Supports agentId / detail / all",
     "label": null,
     "name": "oc_agents_list",

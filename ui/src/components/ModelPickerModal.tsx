@@ -319,8 +319,8 @@ export function ModelPickerModal({
    */
   onCompactRequest?: () => void;
   /** This is the CHAT / agent-model picker (routing, cron, voice). It excludes
-   *  image/translate specialists (capabilities.chat === "unsupported") by
-   *  default; pass false only for a context that should list them. */
+   *  image/translate/judgement specialists (capabilities.chat === "unsupported")
+   *  by default; pass false only for a context that should list them. */
   excludeNonChat?: boolean;
   onClose: () => void;
 }) {
@@ -370,6 +370,7 @@ export function ModelPickerModal({
       if (key === "tools" && m.capabilities?.["tool-use"] !== "native") return false;
       if (key === "translate" && m.capabilities?.translate !== "native") return false;
       if (key === "image" && m.capabilities?.image !== "native") return false;
+      if (key === "judgement" && m.capabilities?.judgement !== "native") return false;
       if (key === "reasoning" && m.reasoning !== true) return false;
       if (key === "recommended" && m.recommended !== true) return false;
     }
@@ -603,9 +604,12 @@ export function ModelPickerModal({
             { key: "vision", label: "Vision" },
             { key: "translate", label: "Translate" },
             { key: "image", label: "Image" },
+            { key: "judgement", label: "Judgement" },
           ] as const
         )
-          .filter((f) => !excludeNonChat || (f.key !== "image" && f.key !== "translate"))
+          .filter(
+            (f) => !excludeNonChat || (f.key !== "image" && f.key !== "translate" && f.key !== "judgement"),
+          )
           .map((f) => (
           <button
             key={f.key}
@@ -831,7 +835,7 @@ export function ModelPickerModal({
                             }}
                             title={
                               notChat
-                                ? `${displayModelName(m)} is a specialist (image/translate) — it cannot run chats or agents, so it can't be selected here.`
+                                ? `${displayModelName(m)} is a specialist (image, translate or judgement) — it cannot run chats or agents, so it can't be selected here.`
                                 : crossFamily
                                   ? `${displayModelName(m)} counts tokens differently from your current model, so this thread's size can't be checked in advance — it may need compacting on the next turn.${armed ? " Click again to switch." : " Click to continue."}`
                                   : tooSmall && effectiveTokens

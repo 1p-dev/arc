@@ -68,6 +68,11 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
     description: "Generate images with the configured image-generation model",
   },
   {
+    name: "judge",
+    description:
+      "Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. Needs a judgment provider connected under Admin > Providers",
+  },
+  {
     name: "connections",
     description: "Set up and manage tenant-owned external connections through Easy, including Google Workspace OAuth",
   },

@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, UserX, SlidersHorizontal, Ban, Power } from "lucide-react";
+import { GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, Scale, UserX, SlidersHorizontal, Ban, Power } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -92,10 +92,12 @@ type ProviderInfo = {
 };
 
 type TestResult = {
-  // "media" => a media-only provider (no chat model to probe) -- e.g. fal's
-  // image generation. The credential test does not apply; the API is NOT
-  // called. `verifyHint` names the honest next step (generate media to verify).
+  // "media" => a specialist provider with no chat model to probe -- fal's image
+  // generation, TypeSafe's judgement models. The chat credential test does not
+  // apply; the API is NOT called. `verifyHint` names the honest next step, and
+  // `specialist` says which kind so the icon and tooltip match.
   status: "idle" | "testing" | "ok" | "fail" | "media";
+  specialist?: "media" | "judgement";
   model?: string;
   reply?: string;
   latencyMs?: number;
@@ -166,6 +168,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   xai: { name: "xAI Subscription", color: "bg-neutral-500/10 text-neutral-600" },
   "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
   fal: { name: "fal (image generation)", color: "bg-sky-500/10 text-sky-600" },
+  typesafe: { name: "TypeSafe (judgement)", color: "bg-emerald-500/10 text-emerald-600" },
   kimi: { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
   "kimi-code": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
   "kimi-coding": { name: "Kimi Code", color: "bg-teal-500/10 text-teal-600" },
@@ -182,6 +185,7 @@ const PROVIDER_TO_SETUP_ID: Record<string, string> = {
   google: "google-api",
   xai: "xai-api",
   fal: "fal",
+  typesafe: "typesafe",
   kimi: "kimi",
   "kimi-code": "kimi",
   "kimi-coding": "kimi",
@@ -839,11 +843,23 @@ export function ProvidersSection({
         const mediaOnly =
           providerModels.length > 0 &&
           providerModels.every((m) => m.capabilities?.chat === "unsupported");
+        // A judgement provider's key is proven with the provider at connect time
+        // (the runtime refuses to link one it rejects), so "verified" is honest
+        // here in a way it is not for a media provider, whose key is first
+        // exercised by generating something.
+        const judgementOnly =
+          mediaOnly && providerModels.some((m) => m.capabilities?.judgement === "native");
         setTestResults(prev => ({
           ...prev,
-          [p.id]: mediaOnly
-            ? { status: "media", verifyHint: "Configured: generate media to verify" }
-            : { status: "fail", error: `No models found for ${providerDisplayName(p.provider)}` },
+          [p.id]: judgementOnly
+            ? {
+                status: "media",
+                specialist: "judgement",
+                verifyHint: "Key verified when it was connected: ask an agent to judge something to try it",
+              }
+            : mediaOnly
+              ? { status: "media", specialist: "media", verifyHint: "Configured: generate media to verify" }
+              : { status: "fail", error: `No models found for ${providerDisplayName(p.provider)}` },
         }));
         return;
       }
@@ -1715,7 +1731,9 @@ export function ProvidersSection({
                           disabled={test.status === "testing"}
                           className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
                           title={test.status === "media"
-                            ? "Media-only provider -- the chat credential test doesn't apply. The API was not called; verify by generating media."
+                            ? test.specialist === "judgement"
+                              ? "Judgement-only provider -- there is no chat model to test. The key was checked with the provider when it was connected."
+                              : "Media-only provider -- the chat credential test doesn't apply. The API was not called; verify by generating media."
                             : "Test credential"}
                         >
                           {test.status === "testing" ? (
@@ -1725,7 +1743,11 @@ export function ProvidersSection({
                           ) : test.status === "fail" ? (
                             <X className="w-4 h-4 text-destructive" />
                           ) : test.status === "media" ? (
-                            <ImageIcon className="w-4 h-4 text-sky-500" />
+                            test.specialist === "judgement" ? (
+                              <Scale className="w-4 h-4 text-emerald-500" />
+                            ) : (
+                              <ImageIcon className="w-4 h-4 text-sky-500" />
+                            )
                           ) : (
                             <Zap className="w-4 h-4" />
                           )}
@@ -1887,8 +1909,14 @@ export function ProvidersSection({
                             implying the credential is verified. */}
                         {test.status === "media" && (
                           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                            <ImageIcon className="h-3 w-3 shrink-0 text-sky-500" />
-                            <span className={`${TEST_RESULT_LINE_CLASSES} text-sky-600`}>
+                            {test.specialist === "judgement" ? (
+                              <Scale className="h-3 w-3 shrink-0 text-emerald-500" />
+                            ) : (
+                              <ImageIcon className="h-3 w-3 shrink-0 text-sky-500" />
+                            )}
+                            <span
+                              className={`${TEST_RESULT_LINE_CLASSES} ${test.specialist === "judgement" ? "text-emerald-600" : "text-sky-600"}`}
+                            >
                               {test.verifyHint ?? "Configured: generate media to verify"}
                             </span>
                           </div>

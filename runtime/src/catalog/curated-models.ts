@@ -113,7 +113,10 @@ export type ModelRole =
   | "passthrough"
   | "vision"
   | "translate"
-  | "image";
+  | "image"
+  // Judgment models (TypeSafe's Jev): typed questions in, probabilities out.
+  // British spelling by operator ruling; agents/routing/roles.ts owns the id.
+  | "judgement";
 export type CapabilityGrade = "native" | "limited" | "unsupported";
 
 export type CuratedModelApi =
@@ -2515,6 +2518,46 @@ const FAL: CuratedModel[] = [
   },
 ];
 
+// TypeSafe is a JUDGMENT-ONLY provider (no chat models), connected with an API
+// key. Jev answers typed questions (choice / score / noul) with calibrated
+// probabilities and generates no text, so its rows are display-only specialists
+// exactly like fal's: no chat `api`, never chat-dispatched, surfaced through
+// loadModelCatalog's curated specialist emission once a TypeSafe credential
+// exists, and executed by the judge service's TypeSafe adapter (src/judge).
+//
+// PIN THE VERSIONED ID. `jev-latest` and `jev-preview` are moving aliases, and
+// customers tune thresholds against one model; a row per pinned version is the
+// only honest shape. TypeSafe's own GET /v1/models lists the aliases only, so
+// this row is the single place a version is named (verified live 2026-09-17).
+//
+// `cost` is the published per-token price (input only; output is free). It is
+// display and accounting data: with no `api` the row can never reach the chat
+// registry, which is what "never grades a dispatchable chat model tool-less"
+// keys on. `contextWindow` is the documented 64k total across state and every
+// question; the adapter also enforces the 32k state-plus-longest-question limit.
+const TYPESAFE: CuratedModel[] = [
+  {
+    id: "jev-1.13.0",
+    name: "Jev 1.13",
+    provider: "typesafe",
+    reasoning: false,
+    input: ["text"],
+    releasedAt: "2026-09-10",
+    tokenUsage: "low",
+    contextWindow: 64_000,
+    cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 },
+    tagline: "Typed judgments with probabilities, in private preview",
+    description:
+      "Jev 1.13 from TypeSafe answers narrow typed questions about a piece of text -- pick one option, rate against a rubric, or yes/no -- and returns probabilities in a fraction of a second. A judgment specialist: it writes no text, calls no tools, and cannot chat or drive agent loops. TypeSafe is in private preview, so a key needs an invitation.",
+    capabilities: {
+      agentic: "limited",
+      judgement: "native",
+      chat: "unsupported",
+      "tool-use": "unsupported",
+    },
+  },
+];
+
 /** Curated rows keyed by catalogue group; `recommended` owns defaults, not order. */
 export const CURATED = {
   anthropic: ANTHROPIC,
@@ -2527,6 +2570,7 @@ export const CURATED = {
   moonshot: MOONSHOT,
   kimi: KIMI,
   fal: FAL,
+  typesafe: TYPESAFE,
 } as const;
 
 /**
@@ -2694,6 +2738,50 @@ export function curatedImageModelIdsForProvider(provider: string): string[] {
       (m) =>
         m.provider === provider &&
         effectiveCapabilities(m).image === "native" &&
+        !isDisabledModel(`${m.provider}/${m.id}`),
+    )
+    .map((m) => m.id);
+}
+
+/**
+ * FIRST-CLASS PROVIDER CHAIN for judgment models: the leading
+ * `judgement: "native"` row per provider, in CURATED group order. The judgment
+ * equivalent of curatedImageGenerationChain, and it exists for the same reason:
+ * no judge code anywhere names a provider or a model. The judge service walks
+ * this chain and takes the first provider that has a credential, so a second
+ * judgment vendor is a catalogue group plus an adapter and nothing else.
+ *
+ * Like the image chain it does NOT exclude `chat: "unsupported"` rows (judgment
+ * models are exactly that) and does not require `api` (they are display-only;
+ * dispatch runs through the judge adapters, not the chat registry).
+ */
+export function curatedJudgementChain(): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const rows of Object.values(CURATED)) {
+    const eligible = rows.filter(
+      (m) => effectiveCapabilities(m).judgement === "native" && !isDisabledModel(`${m.provider}/${m.id}`),
+    );
+    eligible.sort((a, b) => Number(b.recommended === true) - Number(a.recommended === true));
+    for (const m of eligible) {
+      if (seen.has(m.provider)) {
+        continue;
+      }
+      seen.add(m.provider);
+      out.push(`${m.provider}/${m.id}`);
+    }
+  }
+  return out;
+}
+
+/** The judgment model ids the catalogue offers for one provider, in catalogue order. */
+export function curatedJudgementModelIdsForProvider(provider: string): string[] {
+  return Object.values(CURATED)
+    .flat()
+    .filter(
+      (m) =>
+        m.provider === provider &&
+        effectiveCapabilities(m).judgement === "native" &&
         !isDisabledModel(`${m.provider}/${m.id}`),
     )
     .map((m) => m.id);

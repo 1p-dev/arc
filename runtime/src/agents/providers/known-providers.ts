@@ -35,6 +35,16 @@ export interface KnownProvider {
   curated: boolean;
   /** Env var(s) that also carry this provider's key (display/help only). */
   envVars?: readonly string[];
+  /**
+   * Set when this provider connects with an API key and has NO provider plugin
+   * to say so. `providers.available` is built from plugin registrations, and the
+   * agent `providers` tool refuses any id missing from it, so a runtime-native
+   * provider (no extension, no chat models) would be connectable from the
+   * Providers page yet "unknown" to an agent. Declaring the auth kind here is
+   * what lists it. A provider that has a plugin leaves this unset: the plugin's
+   * own auth methods are the truth.
+   */
+  agentConnectableAuth?: "api_key";
 }
 
 export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
@@ -151,7 +161,49 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     curated: true,
     envVars: ["FAL_KEY"],
   },
+  // TypeSafe -- JUDGMENT models only (Jev). Like fal it has no chat models, so
+  // it connects as a curated built-in (discovery off: its GET /v1/models lists
+  // moving aliases only, never the pinned version the catalogue names) and
+  // never appears in the chat model picker. `type`/`api` follow fal's
+  // convention for a non-chat provider: they are the store's connection tags,
+  // and nothing chat-dispatches a row that carries no `api` of its own. The
+  // judge service's TypeSafe adapter owns the real wire format. No `envVars`:
+  // the key arrives through the vault (Providers page or the `providers` tool),
+  // and naming an env var the runtime does not resolve would be a false hint.
+  typesafe: {
+    id: "typesafe",
+    displayName: "TypeSafe",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.typesafe.ai/v1",
+    curated: true,
+    agentConnectableAuth: "api_key",
+  },
 };
+
+/**
+ * The `providers.available` rows for known providers that no plugin registered:
+ * runtime-native providers that declare `agentConnectableAuth`. `seen` holds the
+ * ids the plugin pass already listed, so a provider is never listed twice and a
+ * plugin's own auth methods always win.
+ */
+export function knownProvidersWithoutPlugin(seen: ReadonlySet<string>): Array<{
+  id: string;
+  label: string;
+  authKinds: string[];
+  connectableByAgent: boolean;
+  baseUrl: string;
+}> {
+  return Object.values(KNOWN_PROVIDERS)
+    .filter((known) => known.agentConnectableAuth !== undefined && !seen.has(known.id))
+    .map((known) => ({
+      id: known.id,
+      label: known.displayName,
+      authKinds: [known.agentConnectableAuth as string],
+      connectableByAgent: true,
+      baseUrl: known.baseUrl,
+    }));
+}
 
 /** Look up a known built-in provider by id (case-insensitive). */
 export function getKnownProvider(id: string): KnownProvider | undefined {

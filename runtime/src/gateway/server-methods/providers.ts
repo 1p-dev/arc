@@ -26,8 +26,12 @@ import {
   KimiCredentialValidationUnavailableError,
   validateKimiProviderCredential,
 } from "../../agents/providers/kimi-credential-validation.js";
-import { getKnownProvider } from "../../agents/providers/known-providers.js";
+import { getKnownProvider, knownProvidersWithoutPlugin } from "../../agents/providers/known-providers.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
+import {
+  ProviderCredentialValidationError,
+  ProviderCredentialValidationUnavailableError,
+} from "../../agents/providers/provider-credential-validation.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import {
   deleteProvider,
@@ -37,6 +41,7 @@ import {
   setProviderOrder,
   upsertProvider,
 } from "../../agents/providers/store.js";
+import { validateTypeSafeProviderCredential } from "../../agents/providers/typesafe-credential-validation.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
 import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.js";
@@ -74,10 +79,17 @@ import {
 import type { GatewayRequestHandlers } from "./types.js";
 
 export function providerConnectErrorShape(error: unknown): ErrorShape {
+  // A credential refused (or not verifiable) BEFORE the profile was linked: the
+  // captured vault item authenticates nothing, so the browser may discard it.
   const safeToDiscardCredentialRef =
-    error instanceof KimiCredentialValidationError || error instanceof KimiCredentialValidationUnavailableError;
+    error instanceof KimiCredentialValidationError ||
+    error instanceof KimiCredentialValidationUnavailableError ||
+    error instanceof ProviderCredentialValidationError ||
+    error instanceof ProviderCredentialValidationUnavailableError;
   return errorShape(
-    error instanceof ProviderVaultCredentialInputError || error instanceof KimiCredentialValidationError
+    error instanceof ProviderVaultCredentialInputError ||
+      error instanceof KimiCredentialValidationError ||
+      error instanceof ProviderCredentialValidationError
       ? ErrorCodes.INVALID_REQUEST
       : ErrorCodes.UNAVAILABLE,
     error instanceof Error ? error.message : String(error),
@@ -767,7 +779,16 @@ export const providersHandlers: GatewayRequestHandlers = {
                 baseUrl: parsed.value.baseUrl ?? known?.baseUrl,
               });
             })
-          : await linkProviderVaultCredential(vaultInput);
+          : providerId === "typesafe"
+            ? // Judgment-only: no chat model exists for the Test button to
+              // probe, so the key is proven here or not linked at all.
+              await validateAndLinkProviderVaultCredential(vaultInput, async (apiKey) => {
+                await validateTypeSafeProviderCredential({
+                  apiKey,
+                  baseUrl: parsed.value.baseUrl ?? known?.baseUrl,
+                });
+              })
+            : await linkProviderVaultCredential(vaultInput);
       // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
       //    The cutover marker deliberately suppresses ENV/config fallback for
       //    this account after a successful connect.
@@ -878,6 +899,11 @@ export const providersHandlers: GatewayRequestHandlers = {
           ...(known?.baseUrl ? { baseUrl: known.baseUrl } : {}),
         });
       }
+      // Runtime-native providers have no plugin to register them (TypeSafe: a
+      // judgment provider with no chat models). Without this the agent
+      // `providers` tool answers "unknown_provider" for a brand the Providers
+      // page connects happily.
+      available.push(...knownProvidersWithoutPlugin(seen));
       available.sort((a, b) => String(a.label).localeCompare(String(b.label)));
       // The catch-all: any OpenAI-compatible or Ollama endpoint by URL + captured ref.
       available.push({

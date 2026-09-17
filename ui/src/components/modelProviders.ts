@@ -47,6 +47,9 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "deepseek", label: "DeepSeek", providers: ["deepseek"] },
   { id: "groq", label: "Groq", providers: ["groq"] },
   { id: "mistral", label: "Mistral", providers: ["mistral"] },
+  // Judgement-only (no chat models): listed for its label; its rows only ever
+  // show in a picker that includes non-chat specialists.
+  { id: "typesafe", label: "TypeSafe", providers: ["typesafe"] },
   // Dev fake-provider (echo models, only present when EASY_DEV_FAKE_PROVIDER=1).
   // Listed here only to give it a friendlier label than the auto-derived
   // "Easy Dev Fake"; the open fallback below would show it regardless.

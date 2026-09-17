@@ -55,6 +55,7 @@ export const PROVIDER_CONSUMER_LABELS: Record<string, string> = {
   "openai-codex": "ChatGPT subscription",
   openrouter: "OpenRouter",
   together: "Together",
+  typesafe: "TypeSafe",
   xai: "xAI",
   xiaomi: "Xiaomi",
   zai: "z.ai",

@@ -1,0 +1,121 @@
+import { describe, expect, it, vi } from "vitest";
+import type { JudgementQuestions } from "../canon/judgement-contract.js";
+import { judge, resolveJudgementTarget, type JudgeServiceDeps } from "./service.js";
+import { JudgementError, type JudgementAdapter } from "./types.js";
+
+const questions: JudgementQuestions = { refund: { type: "noul", instructions: "Refund asked?" } };
+const state = { text: "I want my money back." };
+
+function adapter(overrides: Partial<JudgementAdapter> = {}): JudgementAdapter {
+  return {
+    provider: "typesafe",
+    supports: ["choice", "score", "noul"],
+    judge: vi.fn(async ({ model }) => ({ model, answers: { refund: { type: "noul" as const, noul: 0.97 } } })),
+    ...overrides,
+  };
+}
+
+function deps(overrides: Partial<JudgeServiceDeps> = {}): JudgeServiceDeps {
+  let clock = 0;
+  return {
+    chain: () => ["typesafe/jev-1.13.0"],
+    adapters: [adapter()],
+    isConnected: () => true,
+    isSwitchedOff: () => false,
+    resolveApiKey: async () => "k",
+    resolveBaseUrl: () => "https://api.typesafe.ai/v1",
+    sleep: async (ms) => {
+      clock += ms;
+    },
+    now: () => clock,
+    ...overrides,
+  };
+}
+
+describe("resolving which judgment model answers", () => {
+  it("takes the catalogue's lead for the first connected provider", () => {
+    expect(resolveJudgementTarget({}, deps())).toEqual({ provider: "typesafe", model: "jev-1.13.0" });
+  });
+
+  it("answers nobody when no judgment provider is connected", () => {
+    expect(resolveJudgementTarget({}, deps({ isConnected: () => false }))).toBeNull();
+  });
+
+  it("honours the operator switching the provider off", () => {
+    expect(resolveJudgementTarget({}, deps({ isSwitchedOff: () => true }))).toBeNull();
+  });
+
+  it("ignores a catalogue provider that has no adapter yet", () => {
+    expect(resolveJudgementTarget({}, deps({ chain: () => ["acme/judge-1"] }))).toBeNull();
+  });
+
+  it("lets a caller pin a version the catalogue does not list yet, on a connected provider only", () => {
+    expect(resolveJudgementTarget({ model: "typesafe/jev-1.14.0" }, deps())).toEqual({
+      provider: "typesafe",
+      model: "jev-1.14.0",
+    });
+    expect(resolveJudgementTarget({ model: "jev-1.14.0" }, deps())).toEqual({
+      provider: "typesafe",
+      model: "jev-1.14.0",
+    });
+    expect(resolveJudgementTarget({ model: "acme/judge-1" }, deps())).toBeNull();
+  });
+});
+
+describe("judge", () => {
+  it("names the provider and model that answered, so a threshold is never applied to another backend", async () => {
+    const result = await judge({ state, questions }, deps());
+    expect(result).toMatchObject({ provider: "typesafe", model: "jev-1.13.0", answers: { refund: { noul: 0.97 } } });
+    expect(typeof result.latencyMs).toBe("number");
+  });
+
+  it("refuses a malformed request before spending a call", async () => {
+    const a = adapter();
+    await expect(judge({ state, questions: {} }, deps({ adapters: [a] }))).rejects.toMatchObject({
+      kind: "invalid_request",
+    });
+    expect(a.judge).not.toHaveBeenCalled();
+  });
+
+  it("says not_connected when nothing can answer, which is what the tool turns into 'use your own reasoning'", async () => {
+    await expect(judge({ state, questions }, deps({ isConnected: () => false }))).rejects.toMatchObject({
+      kind: "not_connected",
+    });
+    await expect(judge({ state, questions }, deps({ resolveApiKey: async () => undefined }))).rejects.toMatchObject({
+      kind: "not_connected",
+    });
+  });
+
+  it("refuses a primitive the connected backend cannot answer, by question id", async () => {
+    const limited = adapter({ supports: ["choice"] });
+    const error = await judge({ state, questions }, deps({ adapters: [limited] })).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(JudgementError);
+    expect((error as JudgementError).message).toContain("refund (noul)");
+    expect(limited.judge).not.toHaveBeenCalled();
+  });
+
+  it("retries a transient failure inside the deadline, then succeeds", async () => {
+    const flaky = vi
+      .fn()
+      .mockRejectedValueOnce(new JudgementError("transient", "TypeSafe: HTTP 529", 529))
+      .mockResolvedValueOnce({ model: "jev-1.13.0", answers: { refund: { type: "noul", noul: 0.9 } } });
+    const result = await judge({ state, questions }, deps({ adapters: [adapter({ judge: flaky })] }));
+    expect(flaky).toHaveBeenCalledTimes(2);
+    expect(result.answers.refund).toEqual({ type: "noul", noul: 0.9 });
+  });
+
+  it("never retries a refusal, and never retries past the overall deadline", async () => {
+    const refused = vi.fn().mockRejectedValue(new JudgementError("auth", "TypeSafe: bad key", 401));
+    await expect(judge({ state, questions }, deps({ adapters: [adapter({ judge: refused })] }))).rejects.toMatchObject({
+      kind: "auth",
+    });
+    expect(refused).toHaveBeenCalledTimes(1);
+
+    const down = vi.fn().mockRejectedValue(new JudgementError("transient", "TypeSafe: HTTP 529", 529));
+    await expect(
+      judge({ state, questions, deadlineMs: 200 }, deps({ adapters: [adapter({ judge: down })] })),
+    ).rejects.toMatchObject({ kind: "transient" });
+    // The first back-off (300 ms) would cross a 200 ms deadline, so there is no second attempt.
+    expect(down).toHaveBeenCalledTimes(1);
+  });
+});

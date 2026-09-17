@@ -472,18 +472,18 @@ export async function loadModelCatalog(params?: {
         });
       }
       // The curated catalogue is the single list of sanctioned models, but the
-      // discovery loop above can only surface CHAT-dispatchable rows. Media-only
-      // curated rows (image-generation specialists like fal, plus chat
-      // providers' image models) are never chat-discovered, so emit them
-      // straight from the catalogue here -- gated, like every other curated
-      // provider, on the provider being connected (env key or auth-profile), so
-      // e.g. fal appears only once FAL_KEY is set. Dedup against rows the
-      // discovery loop already produced.
+      // discovery loop above can only surface CHAT-dispatchable rows. Specialist
+      // curated rows (image-generation specialists like fal, chat providers'
+      // image models, and judgment models like TypeSafe's Jev) are never
+      // chat-discovered, so emit them straight from the catalogue here --
+      // gated, like every other curated provider, on the provider being
+      // connected (env key or auth-profile), so e.g. fal appears only once
+      // FAL_KEY is set. Dedup against rows the discovery loop already produced.
       const emittedKeys = new Set(models.map((m) => `${m.provider.toLowerCase()}::${m.id.toLowerCase()}`));
       for (const [key, meta] of metaByKey) {
         if (
           emittedKeys.has(key) ||
-          meta.capabilities?.image !== "native" ||
+          (meta.capabilities?.image !== "native" && meta.capabilities?.judgement !== "native") ||
           !hasAuthForProvider({ provider: meta.provider, agentDir })
         ) {
           continue;

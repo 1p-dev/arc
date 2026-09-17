@@ -274,6 +274,29 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
       hint: "create an API-scope key, copy it immediately (it is shown once), then paste it here.",
     },
   },
+  {
+    // TypeSafe -- JUDGEMENT models only (Jev): typed questions in, probabilities
+    // out, no text generated. Like fal it has no chat models, so it never
+    // appears in the chat model picker; its row sits under the Judgement
+    // capability. Base URL / api / discovery come from KNOWN_PROVIDERS.typesafe.
+    // The runtime proves the key with TypeSafe (a free GET) before it links it,
+    // so a wrong key is refused in this modal rather than sitting "configured"
+    // until the first judge call fails.
+    id: "typesafe",
+    name: "TypeSafe (judgement)",
+    description: "Built-in TypeSafe -- fast typed judgements for flows, watchers and triage (private preview)",
+    color: "bg-emerald-500/10 text-emerald-600",
+    auth: "api-key",
+    placeholder: "TypeSafe API key",
+    connect: { type: "openai_compat" },
+    apiKeyWarning:
+      "TypeSafe is in private preview and is not open to the public yet. You need an invitation from TypeSafe to get a key, and its API may still change. Easy treats it as a beta feature.",
+    apiKeyHelp: {
+      url: "https://console.typesafe.ai/settings/keys",
+      linkText: "Open your TypeSafe API keys",
+      hint: "create a key in the TypeSafe console, then paste it here. Easy checks it with TypeSafe before saving. Once connected, your agents gain a judge tool and your flows can ask for a judgement by name.",
+    },
+  },
 ];
 
 // ---------------------------------------------------------------------------
