@@ -1046,6 +1046,8 @@ export function riderControlFailureText(params: {
   mode?: string;
   needs?: string;
   tool?: string;
+  /** The request already asked for the foreground, so offering it again is a loop. */
+  foreground?: boolean;
 }): string | null {
   const code = params.code?.trim();
   if (!code?.startsWith("RIDER_")) {
@@ -1065,7 +1067,12 @@ export function riderControlFailureText(params: {
     case RIDER_STALE_ELEMENT_CODE:
       return `${RIDER_STALE_ELEMENT_TEXT}${detail}`;
     case "RIDER_BACKGROUND_UNAVAILABLE":
-      return `this window does not take background input for that action${detail}; retry with foreground: true, which asks the user to allow it once`;
+      // A modern Windows app takes a hotkey only through an accelerator it
+      // exposes, foreground or not, so once the foreground was asked for the
+      // way round is the element or the menu, never the same key again.
+      return params.foreground
+        ? `this window did not take that input even in the foreground${detail}; click the element or open the menu it lives in instead`
+        : `this window does not take background input for that action${detail}; retry with foreground: true, which asks the user to allow it once`;
     case "RIDER_ACTION_FAILED":
       return `the action failed before anything was delivered${detail}; snapshot the window again and check the target before retrying`;
     default:
@@ -1078,7 +1085,12 @@ export function riderControlFailureText(params: {
  * `shell.run` reports one, or as a thrown gateway error carrying the code in
  * its message. Both are the same refusal and must read the same.
  */
-export function riderControlPayloadFailure(payload: unknown, mode?: string, needs?: string): string | null {
+export function riderControlPayloadFailure(
+  payload: unknown,
+  mode?: string,
+  needs?: string,
+  foreground?: boolean,
+): string | null {
   const obj = asRecord(payload);
   if (obj.ok === true) {
     return null;
@@ -1094,6 +1106,7 @@ export function riderControlPayloadFailure(payload: unknown, mode?: string, need
     mode,
     needs,
     tool: riderRefusalTool(error),
+    foreground,
   });
 }
 

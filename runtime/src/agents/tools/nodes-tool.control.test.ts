@@ -327,6 +327,15 @@ describe("createNodesTool Easy Rider control actions", () => {
     ]);
   });
 
+  it("types the spaces at the edges of the text, since that is how a word is appended", async () => {
+    answerWith({ "input.type": CONFIRMED_TYPE });
+    const tool = createNodesTool();
+
+    await tool.execute("call-1", { action: "input_type", window: "331942", element: "e1", text: " twice " });
+
+    expect(invokedWith("input.type")).toMatchObject({ params: { text: " twice " } });
+  });
+
   it("presses a hotkey and scrolls one axis", async () => {
     answerWith({
       "input.key": { action: "input.key", effect: "unverifiable", route: "synthetic_events" },
@@ -572,6 +581,21 @@ describe("createNodesTool Easy Rider control actions", () => {
     await expect(tool.execute("call-1", { action: "input_scroll", window: "331942", dy: 3 })).rejects.toThrow(
       "retry with foreground: true, which asks the user to allow it once",
     );
+  });
+
+  it("does not offer the foreground again when a foreground key was the thing refused", async () => {
+    answerWith({
+      "input.key": {
+        ok: false,
+        error: { code: "RIDER_BACKGROUND_UNAVAILABLE", message: "this app exposes no accelerator for that hotkey" },
+      },
+    });
+    const tool = createNodesTool();
+
+    const refused = tool.execute("call-1", { action: "input_key", window: "331942", keys: "ctrl+a", foreground: true });
+
+    await expect(refused).rejects.toThrow("did not take that input even in the foreground");
+    await expect(refused).rejects.not.toThrow("retry with foreground");
   });
 
   it("reads a control refusal out of a thrown gateway error too", async () => {

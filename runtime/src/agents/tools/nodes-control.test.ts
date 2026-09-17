@@ -767,6 +767,10 @@ describe("control refusals", () => {
     expect(riderControlFailureText({ code: "RIDER_BACKGROUND_UNAVAILABLE" })).toContain(
       "retry with foreground: true, which asks the user to allow it once",
     );
+    // Already in the foreground: the same offer again would be a loop.
+    expect(riderControlFailureText({ code: "RIDER_BACKGROUND_UNAVAILABLE", foreground: true })).toBe(
+      "this window did not take that input even in the foreground; click the element or open the menu it lives in instead",
+    );
     expect(riderControlFailureText({ code: "RIDER_ACTION_FAILED", message: "no accelerator" })).toBe(
       "the action failed before anything was delivered (no accelerator); snapshot the window again and check the target before retrying",
     );

@@ -314,9 +314,16 @@ async function invokeRiderCommand(params: {
     commandParams: params.commandParams,
   });
   const { computer } = params;
+  // An input verb asked for the foreground as `background: false`, and a
+  // refusal worded for the background must not offer it a second time. A drag
+  // is foreground by construction rather than by choice, so it keeps the
+  // general wording.
+  const foreground = params.command !== INPUT_DRAG_COMMAND && params.commandParams?.background === false;
   const refusal = computer.files
     ? riderFilesPayloadFailure(payload, computer.mode, computer.needs, computer.roots)
-    : (computer.control ? riderControlPayloadFailure : riderPayloadFailure)(payload, computer.mode, computer.needs);
+    : computer.control
+      ? riderControlPayloadFailure(payload, computer.mode, computer.needs, foreground)
+      : riderPayloadFailure(payload, computer.mode, computer.needs);
   if (refusal) {
     throw new Error(refusal);
   }
@@ -557,7 +564,14 @@ function inputVerbParams(
         durationMs: number("durationMs"),
       });
     case "input_type":
-      return typeParams({ text: readStringParam(params, "text"), element, foreground, ...(find ? { find } : {}) });
+      // The text is typed as given: a leading space is how " twice" gets
+      // appended to "find proof" as a second word, so nothing trims it here.
+      return typeParams({
+        text: readStringParam(params, "text", { trim: false }),
+        element,
+        foreground,
+        ...(find ? { find } : {}),
+      });
     case "input_key":
       return keyParams({ keys: readStringParam(params, "keys"), foreground });
     case "input_scroll":
