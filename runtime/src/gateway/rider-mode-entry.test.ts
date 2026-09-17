@@ -516,3 +516,76 @@ describe("rider connect and disconnect entries", () => {
     expect(new Set(calls.map((call) => call?.modelContextLimit))).toEqual(new Set([1]));
   });
 });
+
+// The browser extension reports its own two boxes. Read against a computer's
+// four, the first live change dropped `page`, and the standing line then
+// offered acting on a page the agent could not see: #740 one surface over.
+describe("rider.mode.changed from a browser", () => {
+  const BROWSER = "Brave on Windows";
+  const BROWSER_CAPS = ["rider.surface:browser", "rider.mode:control", "rider.tool:page", "rider.tool:act"];
+
+  beforeEach(() => {
+    resetNodeUsageForTests();
+    setRiderPromptNodeSource(null);
+    appendSystemEntryMock.mockClear();
+  });
+
+  function installBrowser() {
+    const { nodes } = installNode({ nodeId: NODE_ID, displayName: BROWSER, caps: [...BROWSER_CAPS] });
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main" });
+    const warnings: string[] = [];
+    const ctx: NodeEventContext = {
+      ...buildCtx(nodes),
+      logGateway: { warn: (msg: string) => void warnings.push(msg) },
+    };
+    return { nodes, ctx, warnings };
+  }
+
+  it("keeps the page tick when the person unticks acting, and says so in the panel's words", async () => {
+    const { nodes, ctx, warnings } = installBrowser();
+
+    await handleNodeEvent(ctx, NODE_ID, {
+      event: "rider.mode.changed",
+      payloadJSON: JSON.stringify({
+        mode: "control",
+        tools: ["page"],
+        previousMode: "control",
+        previousTools: ["page", "act"],
+      }),
+    });
+
+    const caps = nodes[0]?.caps ?? [];
+    expect(caps).toContain("rider.surface:browser");
+    expect(readRiderToolsFromCaps(caps)).toEqual(["page"]);
+    expect(buildRiderNodeContext()).toBe(`[Easy Rider in ${BROWSER}: Change things: page]`);
+    expect(warnings.join("\n")).toContain("ticks now page (was page, act)");
+    const entry = String(appendSystemEntryMock.mock.calls[0]?.[0]?.text ?? "");
+    expect(entry).toContain(`Easy Rider in ${BROWSER} is still in Change things; Act on the page is now unticked`);
+  });
+
+  it("writes nothing when a browser re-sends the ticks it already has", async () => {
+    const { nodes, ctx } = installBrowser();
+
+    await handleNodeEvent(ctx, NODE_ID, {
+      event: "rider.mode.changed",
+      payloadJSON: JSON.stringify({ mode: "control", tools: ["act", "page"] }),
+    });
+
+    expect(readRiderToolsFromCaps(nodes[0]?.caps)).toEqual(["page", "act"]);
+    expect(appendSystemEntryMock).not.toHaveBeenCalled();
+  });
+
+  it("never lets a mode change hand a browser a computer's tick", async () => {
+    const { nodes, ctx } = installBrowser();
+
+    await handleNodeEvent(ctx, NODE_ID, {
+      event: "rider.mode.changed",
+      payloadJSON: JSON.stringify({ mode: "control", tools: ["page", "act", "shell", "files"] }),
+    });
+
+    const caps = nodes[0]?.caps ?? [];
+    expect(caps).not.toContain("rider.tool:shell");
+    expect(caps).not.toContain("rider.tool:files");
+    expect(riderCapsAdmitShell(caps)).toBe(false);
+  });
+});

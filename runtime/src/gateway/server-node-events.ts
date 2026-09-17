@@ -13,6 +13,7 @@ import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { resolveOutboundTarget } from "../infra/outbound/targets.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
+import { RIDER_DEFAULT_SURFACE, readRiderSurfaceFromCaps, type RiderSurface } from "../infra/rider-contract.js";
 import {
   parseRiderMode,
   parseRiderTools,
@@ -607,7 +608,6 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       // standing line on the connect frame's set until the next reconnect
       // (#740). A companion older than the `tools` field says nothing, and its
       // ticks are left where the connect frame put them.
-      const tools = parseRiderTools(obj?.tools);
       // The registry's own capabilities are what the gateway last told the
       // agent, so they -- not the companion's claim -- decide whether anything
       // changed. Read them inside the update, which is the one place that sees
@@ -617,14 +617,22 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       // dropped would have the model plan against folders nobody opened.
       let registryMode: RiderMode | undefined;
       let registryTools: RiderSurfaceTool[] | undefined;
+      // The surface is the registry's as well, for the same reason: it says
+      // which ticks the payload can name at all. A browser's `page` read
+      // against a computer's boxes is dropped, and the standing line would then
+      // offer acting on a page the agent cannot see. A node the registry does
+      // not have is read as a desktop, which is what silence has always meant.
+      let surface: RiderSurface = RIDER_DEFAULT_SURFACE;
       const updated =
         ctx.updateNodeCaps?.(nodeId, (caps) => {
           registryMode = readRiderModeFromCaps(caps);
           registryTools = readRiderToolsFromCaps(caps);
-          return withRiderAccessCaps(caps, mode, tools);
+          surface = readRiderSurfaceFromCaps(caps);
+          return withRiderAccessCaps(caps, mode, parseRiderTools(obj?.tools, surface));
         }) ?? false;
+      const tools = parseRiderTools(obj?.tools, surface);
       const previousMode = updated ? registryMode : parseRiderMode(obj?.previousMode);
-      const previousTools = updated ? registryTools : parseRiderTools(obj?.previousTools);
+      const previousTools = updated ? registryTools : parseRiderTools(obj?.previousTools, surface);
       const closed = typeof obj?.closedShellSessions === "number" ? obj.closedShellSessions : undefined;
       // A repeated mode word with a different set of boxes is the case this log
       // line read as a no-op five times in the customer's timeline, so it names
@@ -646,6 +654,7 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       announceRiderModeChange({
         nodeId,
         mode,
+        surface,
         ...(previousMode ? { previousMode } : {}),
         ...(tools ? { tools } : {}),
         ...(previousTools ? { previousTools } : {}),

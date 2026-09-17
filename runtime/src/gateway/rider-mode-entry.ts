@@ -4,6 +4,7 @@ import {
   riderToolLabel,
   sameRiderTools,
   type RiderMode,
+  type RiderSurface,
   type RiderSurfaceTool,
 } from "../infra/rider-mode.js";
 import { riderComputerNameForNodeId } from "../infra/rider-node-prompt.js";
@@ -35,8 +36,8 @@ export function riderModeRollupKey(nodeId: string): string {
 }
 
 /** `See the screen, Run commands and Files`: boxes named as the person sees them. */
-function tickNames(tools: readonly RiderSurfaceTool[]): string {
-  const labels = tools.map((tool) => riderToolLabel(tool));
+function tickNames(tools: readonly RiderSurfaceTool[], surface?: RiderSurface): string {
+  const labels = tools.map((tool) => riderToolLabel(tool, surface));
   if (labels.length <= 1) {
     return labels.join("");
   }
@@ -44,11 +45,11 @@ function tickNames(tools: readonly RiderSurfaceTool[]): string {
 }
 
 /** `Run commands is now ticked` / `Run commands and Files are now unticked`. */
-function tickClause(tools: readonly RiderSurfaceTool[], ticked: boolean): string {
+function tickClause(tools: readonly RiderSurfaceTool[], ticked: boolean, surface?: RiderSurface): string {
   if (tools.length === 0) {
     return "";
   }
-  return `${tickNames(tools)} ${tools.length === 1 ? "is" : "are"} now ${ticked ? "ticked" : "unticked"}`;
+  return `${tickNames(tools, surface)} ${tools.length === 1 ? "is" : "are"} now ${ticked ? "ticked" : "unticked"}`;
 }
 
 /**
@@ -67,6 +68,7 @@ function riderTickChangeClause(params: {
   previousMode?: RiderMode;
   tools?: readonly RiderSurfaceTool[];
   previousTools?: readonly RiderSurfaceTool[];
+  surface?: RiderSurface;
 }): string {
   const { tools, previousTools } = params;
   if (!tools || !previousTools || params.previousMode !== params.mode) {
@@ -79,10 +81,12 @@ function riderTickChangeClause(params: {
     tickClause(
       tools.filter((tool) => !previousTools.includes(tool)),
       true,
+      params.surface,
     ),
     tickClause(
       previousTools.filter((tool) => !tools.includes(tool)),
       false,
+      params.surface,
     ),
   ].filter((clause) => clause.length > 0);
   return clauses.join(", ");
@@ -92,6 +96,10 @@ function riderTickChangeClause(params: {
  * `Easy Rider on <computer> switched to <Mode>`, or, when only the ticks moved,
  * `Easy Rider on <computer> is still in <Mode>; Run commands is now ticked`.
  * The shell note follows either when one is due.
+ *
+ * A browser reads `Easy Rider in <browser> ...`, the standing line's own
+ * preposition, and names the panel's boxes (See the page, Act on the page)
+ * rather than the connection page's.
  */
 export function riderModeChangeText(params: {
   computer: string;
@@ -100,14 +108,15 @@ export function riderModeChangeText(params: {
   tools?: readonly RiderSurfaceTool[];
   previousTools?: readonly RiderSurfaceTool[];
   closedShellSessions?: number;
+  surface?: RiderSurface;
 }): string {
   const closed = typeof params.closedShellSessions === "number" ? params.closedShellSessions : 0;
   const ticks = riderTickChangeClause(params);
   const label = riderModeLabel(params.mode);
+  const where = `${params.surface === "browser" ? "in" : "on"} ${params.computer}`;
   return (
-    (ticks
-      ? `Easy Rider on ${params.computer} is still in ${label}; ${ticks}`
-      : `Easy Rider on ${params.computer} switched to ${label}`) + (closed > 0 ? "; shell sessions closed" : "")
+    (ticks ? `Easy Rider ${where} is still in ${label}; ${ticks}` : `Easy Rider ${where} switched to ${label}`) +
+    (closed > 0 ? "; shell sessions closed" : "")
   );
 }
 
@@ -137,6 +146,7 @@ export function announceRiderModeChange(params: {
   tools?: readonly RiderSurfaceTool[];
   previousTools?: readonly RiderSurfaceTool[];
   closedShellSessions?: number;
+  surface?: RiderSurface;
   computer?: string;
   withinMs?: number;
   now?: number;
@@ -165,6 +175,7 @@ export function announceRiderModeChange(params: {
     ...(params.tools ? { tools: params.tools } : {}),
     ...(params.previousTools ? { previousTools: params.previousTools } : {}),
     ...(params.closedShellSessions !== undefined ? { closedShellSessions: params.closedShellSessions } : {}),
+    ...(params.surface ? { surface: params.surface } : {}),
   });
   // One second of resolution is enough to swallow a doubly delivered event
   // while never suppressing a genuine switch back to an earlier mode. The ticks

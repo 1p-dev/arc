@@ -26,12 +26,15 @@ import {
   RIDER_MODES,
   RIDER_TOOL_CAP_PREFIX,
   RIDER_TOOLS,
+  RIDER_DEFAULT_SURFACE,
   RIDER_TOOLS_BY_SURFACE,
   readRiderSurfaceFromCaps,
   riderLowestModeForVerb,
   riderModeOffersTool,
   type RiderFileAccess,
+  type RiderBrowserTool,
   type RiderMode,
+  type RiderSurface,
   type RiderSurfaceTool,
   type RiderTool,
 } from "./rider-contract.js";
@@ -41,6 +44,7 @@ export {
   RIDER_MODES,
   type RiderFileAccess,
   type RiderMode,
+  type RiderSurface,
   type RiderSurfaceTool,
   type RiderTool,
 };
@@ -133,15 +137,25 @@ export function withRiderAccessCaps(
  * refused over one unknown word would leave the registry stale -- which is the
  * defect this reading exists to fix. Undefined and `[]` are different answers:
  * nothing said versus nothing ticked.
+ *
+ * Read against the ticks of the surface that sent it, in that surface's own
+ * order. A browser reports `page` and `act`; read against the desktop list the
+ * first live mode change would drop `page` and leave the standing line saying
+ * the agent can act on a page it cannot see, which is #740 again one surface
+ * over. The order matters as much as the membership: `sameRiderTools` compares
+ * by position against what `readRiderToolsFromCaps` returned.
  */
-export function parseRiderTools(value: unknown): RiderTool[] | undefined {
+export function parseRiderTools(
+  value: unknown,
+  surface: RiderSurface = RIDER_DEFAULT_SURFACE,
+): RiderSurfaceTool[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
   }
   const named = new Set(
     value.filter((entry): entry is string => typeof entry === "string").map((entry) => entry.trim().toLowerCase()),
   );
-  return RIDER_TOOLS.filter((tool) => named.has(tool));
+  return RIDER_TOOLS_BY_SURFACE[surface].filter((tool) => named.has(tool));
 }
 
 /** `screen, files`, or `none` -- the ticked set as a log line names it. */
@@ -192,8 +206,19 @@ const TOOL_LABELS: Record<RiderTool, string> = {
   files: "Files",
 };
 
-export function riderToolLabel(tool: string): string {
-  const known = RIDER_TOOLS.find((candidate) => candidate === tool.trim().toLowerCase());
+/** The browser panel's two boxes, as the person sees them there. */
+const BROWSER_TOOL_LABELS: Record<RiderBrowserTool, string> = {
+  page: "See the page",
+  act: "Act on the page",
+};
+
+export function riderToolLabel(tool: string, surface: RiderSurface = RIDER_DEFAULT_SURFACE): string {
+  const named = tool.trim().toLowerCase();
+  if (surface === "browser") {
+    const known = RIDER_TOOLS_BY_SURFACE.browser.find((candidate) => candidate === named);
+    return known ? BROWSER_TOOL_LABELS[known] : tool.trim();
+  }
+  const known = RIDER_TOOLS.find((candidate) => candidate === named);
   return known ? TOOL_LABELS[known] : tool.trim();
 }
 
