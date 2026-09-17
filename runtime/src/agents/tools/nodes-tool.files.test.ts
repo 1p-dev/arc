@@ -238,6 +238,20 @@ describe("createNodesTool Easy Rider file actions", () => {
     );
   });
 
+  it("says everything rw, not none advertised, for a computer in Full access", async () => {
+    // Full access advertises `rider.files.all:rw` and no folder token at all,
+    // so reading only the grants left this refusal telling somebody to add a
+    // folder on a connection page that shows no list to add it to
+    // (planning/easy-rider/FULL-ACCESS.md, settled 2026-09-17).
+    nodeUtilsMocks.listNodes.mockResolvedValue([riderPc(["rider.mode:full-access", "rider.files.all:rw"])]);
+    answerWith({ "fs.list": { ok: false, error: { code: "RIDER_FS_OUTSIDE_ROOTS" } } });
+    const tool = createNodesTool();
+
+    await expect(tool.execute("call-1", { action: "fs_list", path: "/etc" })).rejects.toThrow(
+      "that path is outside the folders the user granted (everything rw); ask the user to add it on the connection page",
+    );
+  });
+
   it("asks for the grant to change rather than for a shell, on a read-only root", async () => {
     answerWith({ "fs.write": { ok: false, error: { code: "RIDER_FS_READ_ONLY", details: { root: "Projects" } } } });
     const tool = createNodesTool();

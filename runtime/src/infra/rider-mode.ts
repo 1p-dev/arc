@@ -20,6 +20,7 @@
 
 import {
   RIDER_FILE_ACCESS,
+  RIDER_FILES_ALL_CAP_PREFIX,
   RIDER_FILES_CAP_PREFIX,
   RIDER_LEGACY_MODE_ALIASES,
   RIDER_MODE_CAP_PREFIX,
@@ -305,6 +306,57 @@ export function readRiderFileGrantsFromCaps(caps: readonly string[] | undefined)
 /** `Documents rw, Projects r` -- the granted folders as one clause. */
 export function riderFileGrantList(grants: readonly RiderFileGrant[]): string {
   return grants.map((grant) => `${grant.name} ${grant.access}`).join(", ");
+}
+
+/**
+ * Does this computer reach everything, and with what access?
+ *
+ * Full access advertises `rider.files.all:rw` and no folder token, so the
+ * folder list is empty there and means "not limited" -- the opposite of what
+ * the same empty list means under every other mode, where it means nothing was
+ * granted. Undefined is the ordinary answer and says the grants are the reach.
+ *
+ * `rw` is the only value a companion sends today. `r` is read because the
+ * access vocabulary has two members and a read-only whole machine is a
+ * coherent thing for a later mode to advertise. Anything else is dropped, on
+ * the same reasoning as a malformed grant: a reach the gateway invented has
+ * the model plan work the computer will refuse.
+ */
+export function readRiderAllFilesAccessFromCaps(caps: readonly string[] | undefined): RiderFileAccess | undefined {
+  if (!Array.isArray(caps)) {
+    return undefined;
+  }
+  for (const cap of caps) {
+    if (typeof cap !== "string" || !cap.startsWith(RIDER_FILES_ALL_CAP_PREFIX)) {
+      continue;
+    }
+    const access = RIDER_FILE_ACCESS.find(
+      (candidate) => candidate === cap.slice(RIDER_FILES_ALL_CAP_PREFIX.length).trim().toLowerCase(),
+    );
+    if (access) {
+      return access;
+    }
+  }
+  return undefined;
+}
+
+/** `everything rw` -- the whole-machine reach, where a folder list would go. */
+export function riderAllFilesList(access: RiderFileAccess): string {
+  return `everything ${access}`;
+}
+
+/**
+ * How far the file verbs reach on this computer, as the one clause a refusal
+ * or a listing names: `everything rw`, else the granted folders, else "".
+ *
+ * One function rather than each caller reading the grants, because the empty
+ * string is the right answer for a computer that granted nothing and the wrong
+ * one for a computer that reaches everything, and a caller holding only the
+ * grants cannot tell those apart.
+ */
+export function riderFileReachFromCaps(caps: readonly string[] | undefined): string {
+  const all = readRiderAllFilesAccessFromCaps(caps);
+  return all ? riderAllFilesList(all) : riderFileGrantList(readRiderFileGrantsFromCaps(caps));
 }
 
 /**
