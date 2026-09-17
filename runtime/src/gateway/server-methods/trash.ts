@@ -265,7 +265,8 @@ export const trashHandlers: GatewayRequestHandlers = {
         // Items-only: the root is the tree's own root, which the authoritative
         // group names for any member. It has to be LISTED, not inferred: a
         // caller who named only a child must not find the root gone as well.
-        const rootKey = loadGroup({ sessionKey: listedItems[0]!.key })?.rootKey ?? listedItems[0]!.key;
+        const first = listedItems[0];
+        const rootKey = loadGroup({ sessionKey: first.key })?.rootKey ?? first.key;
         const rootListed = listedItems.some((item) => item.key.toLowerCase() === rootKey.toLowerCase());
         if (!rootListed) {
           respond(false, {
@@ -279,12 +280,10 @@ export const trashHandlers: GatewayRequestHandlers = {
         sessionKey = rootKey;
       }
       if (!sessionKey) {
-        respond(false, {
-          error: "missing key",
-          message:
-            `key is required: call trash.move with {type:"${CHAT_TRASH_TYPE}", key, sessionId}, ` +
-            `or list the whole tree in items[] (each {type:"${CHAT_TRASH_TYPE}", key, sessionId}).`,
-        });
+        // Byte-identical to session_index's missing-key answer (the parity
+        // test pins it): callers already parse this one, and the items-only
+        // form is documented on the tree refusal above, not here.
+        respond(false, { error: "missing key", message: "key is required." });
         return;
       }
       const treeItems = [...rootTrashSeed(lifted, sessionKey), ...listedItems];
