@@ -94,7 +94,7 @@ type JitiCacheSnapshot = { dirs: string[]; files: Set<string> };
 /**
  * Snapshot every plausible jiti fs-cache directory. Jiti writes to
  * node_modules/.cache/jiti when that directory exists, else {TMP}/jiti;
- * deployments differ (k8s symlinks /tmp/jiti into the image layer), so
+ * deployments differ (start.sh symlinked /tmp/jiti into the image layer until 0.3.247), so
  * scan all candidates and dedupe through realpath.
  */
 export function snapshotJitiCache(distDir?: string): JitiCacheSnapshot {
@@ -409,7 +409,7 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
       const jitiCache = diffJitiCache(cacheBefore, snapshotJitiCache(distDir));
       const compileSummary =
         jitiCache.compiledDuringWarmup.length === 0
-          ? "no runtime compile, cache warm"
+          ? "no runtime compile"
           : `jiti compiled ${jitiCache.compiledDuringWarmup.length} modules at runtime: ${jitiCache.compiledDuringWarmup.join(", ")}`;
       api.logger.info(`[warm-up] model catalog loaded in ${elapsed}ms (${compileSummary})`);
       recordWarmupSpan(elapsed, cpu0, rss0, "ok");

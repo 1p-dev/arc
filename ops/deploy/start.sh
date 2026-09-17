@@ -719,14 +719,13 @@ if ! ownership_markers_present; then
     reclaim_gateway_files /home/node/.openclaw "$VAULT_STATE_DIR" || true
 fi
 
-# ── Jiti cache: symlink /tmp/jiti to the image-layer cache ─────────
-# The build-time warm-up bakes compiled TypeScript into
-# /app/node_modules/.cache/jiti/. Jiti at runtime writes to /tmp/jiti
-# by default. Symlink so runtime reads the pre-warmed cache.
-if [ -d /app/node_modules/.cache/jiti ] && [ ! -e /tmp/jiti ]; then
-    ln -s /app/node_modules/.cache/jiti /tmp/jiti
-    log "Jiti cache: symlinked /tmp/jiti -> image-layer cache ($(ls /app/node_modules/.cache/jiti/ | wc -l) files)"
-fi
+# ── Jiti cache: nothing to do here ─────────────────────────────────
+# This used to symlink /tmp/jiti onto a cache the image build had primed.
+# The image primes none now: every extension ships compiled and loads through
+# Node's native loader, and the plugin loader names its own cache directory
+# (/app/node_modules/.cache/jiti, created in the Dockerfile) for the one case
+# left, a tenant-added TypeScript extension. The symlink pointed at an empty
+# directory on every tenant and logged "(0 files)" on every boot.
 
 # ── Start easy-vault under its dedicated identity ──────────────────
 # Credential use is an optional local capability. The broker has its own

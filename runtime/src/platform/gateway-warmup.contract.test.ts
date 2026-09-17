@@ -155,8 +155,9 @@ describe("the jiti cache instrument", () => {
 
   it("dedupes candidates that realpath to the same directory", () => {
     // Not a hypothetical: on Linux `os.tmpdir()` IS `/tmp`, so two of the four
-    // candidates are literally the same string on every boot, and k8s symlinks
-    // /tmp/jiti into the image layer so a third can realpath onto it too. A
+    // candidates are literally the same string on every boot, and start.sh
+    // symlinked /tmp/jiti into the image layer until 0.3.247, so a third could
+    // realpath onto it too. A
     // double count would make `preExisting` -- the denominator the blockage is
     // read against -- a lie.
     const snap = snapshotJitiCache(distDir());

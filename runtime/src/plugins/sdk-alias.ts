@@ -338,9 +338,10 @@ export function buildPluginLoaderJitiOptions(aliasMap: Record<string, string>) {
     // bundled plugins and plugin-sdk subpaths stay on the canonical module graph.
     tryNative: true,
     extensions: [".ts", ".tsx", ".mts", ".cts", ".mtsx", ".ctsx", ".js", ".mjs", ".cjs", ".json"],
-    // [G1 patch] Write Jiti compiled output to node_modules/.cache/jiti so
-    // the Docker build-time warm-up bakes the cache into the image layer.
-    // Without this, Jiti defaults to /tmp/jiti which is ephemeral.
+    // [G1 patch] Jiti's compiled output goes to node_modules/.cache/jiti, the
+    // one directory the warm-up instrument watches. Nothing primes it any more:
+    // bundled extensions ship compiled and load natively (tryNative above), so
+    // it fills only when a tenant adds a TypeScript extension of their own.
     fsCache: path.join(path.dirname(import.meta.url.replace("file://", "")), "..", "node_modules", ".cache", "jiti"),
     ...(Object.keys(aliasMap).length > 0
       ? {
