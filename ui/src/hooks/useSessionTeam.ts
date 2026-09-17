@@ -92,8 +92,17 @@ const STRUCTURAL_ACTIONS: ReadonlySet<string> = new Set([
  * the sidebar show by default, and everything under the lead once "More
  * helpers" is clicked. Same key prefix, so one invalidation refreshes both.
  */
-export function sessionTeamQueryKey(sessionKey: string, allHelpers = false, minHelpers = 0): string[] {
-  if (allHelpers) return ["session-team", sessionKey, "all"];
+export function sessionTeamQueryKey(
+  sessionKey: string,
+  allHelpers = false,
+  minHelpers = 0,
+  helperLimit = ALL_HELPERS_LIMIT,
+): string[] {
+  if (allHelpers) {
+    return helperLimit === ALL_HELPERS_LIMIT
+      ? ["session-team", sessionKey, "all"]
+      : ["session-team", sessionKey, "all", String(helperLimit)];
+  }
   return minHelpers > 0 ? ["session-team", sessionKey, "min", String(minHelpers)] : ["session-team", sessionKey];
 }
 
@@ -232,6 +241,10 @@ export function useSessionTeam(
     /** At least this many helpers, the active window first and then the most
      *  recent older ones (the sidebar's list). Absent is the window alone. */
     minHelpers?: number;
+    /** With `allHelpers`: the most recent this many rather than the largest
+     *  page (the strip's read, which retires day-old faces to its "+N" list
+     *  and so must receive them, but has no use for hundreds). */
+    helperLimit?: number;
   },
 ): {
   team: SessionTeam | null;
@@ -243,9 +256,13 @@ export function useSessionTeam(
   const sessionKey = selectedSessionKey?.trim() || "";
   const allHelpers = options?.allHelpers === true;
   const minHelpers = options?.minHelpers && options.minHelpers > 0 ? Math.floor(options.minHelpers) : 0;
+  const helperLimit =
+    allHelpers && options?.helperLimit && options.helperLimit > 0
+      ? Math.min(Math.floor(options.helperLimit), ALL_HELPERS_LIMIT)
+      : ALL_HELPERS_LIMIT;
 
   const { data, isFetching } = useQuery({
-    queryKey: sessionTeamQueryKey(sessionKey, allHelpers, minHelpers),
+    queryKey: sessionTeamQueryKey(sessionKey, allHelpers, minHelpers, helperLimit),
     queryFn: async (): Promise<SessionTeam | null> => {
       // `gw.request` resolves to the RPC envelope, `{ ok, payload, error }`,
       // never to the payload itself. Reading `team` off the envelope answered
@@ -256,7 +273,7 @@ export function useSessionTeam(
       const response = await gw.request(
         "session_team.get",
         allHelpers
-          ? { sessionKey, activeWithinMs: ALL_HELPERS_WINDOW_MS, helperLimit: ALL_HELPERS_LIMIT }
+          ? { sessionKey, activeWithinMs: ALL_HELPERS_WINDOW_MS, helperLimit }
           : minHelpers > 0
             ? { sessionKey, minHelpers }
             : { sessionKey },

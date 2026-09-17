@@ -18,6 +18,8 @@ const state = vi.hoisted(() => ({
     activeKey: string;
     members: SessionGroupMemberRow[];
   },
+  /** What the strip asked the team hook for, on its last render. */
+  lastRead: undefined as undefined | { allHelpers?: boolean; minHelpers?: number; helperLimit?: number },
 }));
 
 vi.mock("@/monitors/hooks", () => ({
@@ -35,7 +37,8 @@ vi.mock("@/monitors/hooks", () => ({
  */
 vi.mock("@/hooks/useSessionTeam", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useSessionTeam")>()),
-  useSessionTeam: () => {
+  useSessionTeam: (_key: unknown, options?: typeof state.lastRead) => {
+    state.lastRead = options;
     const group = state.group;
     if (!group) return { team: null, loading: false, invalidate: () => {} };
     const current = group.members.find((m) => m.key === group.activeKey) ?? null;
@@ -61,6 +64,7 @@ import {
   ACTIVE_LINGER_MS,
   AgentSlider,
   STALE_AFTER_MS,
+  STRIP_HELPER_LIMIT,
   TIDY_INTERVAL_MS,
   arrangeStrip,
   isRecentlyActive,
@@ -438,6 +442,25 @@ describe("AgentSlider active-agent spacing", () => {
 
     fireEvent.mouseLeave(row());
     expect(keys()).toEqual(["agent:writer:aa:c1", "agent:writer:aa:c2"]);
+  });
+
+  it("asks for every helper, not the day's window, so a day-old team is its +N list and not an empty strip", () => {
+    // The gateway's default team read is the same day. The strip's rule below
+    // retires a day-old face to the "+N" list, which only holds if the read
+    // brings the day-old faces at all: at 0.3.246 it did not, and a chat with
+    // twenty-seven helpers, none from that day, showed nothing (ai.host.example.com,
+    // 2026-09-17). The strip's read is pinned here, by name.
+    state.group = {
+      rootKey: ROOT_KEY,
+      activeKey: ROOT_KEY,
+      members: [
+        member({ key: ROOT_KEY, role: "root", depth: 0 }),
+        member({ key: "agent:designer:subagent:old", agentId: "designer", parentKey: ROOT_KEY, startedAt: 1, endedAt: 2 }),
+      ],
+    };
+    renderStrip();
+    expect(state.lastRead).toEqual({ allHelpers: true, helperLimit: STRIP_HELPER_LIMIT });
+    expect(STRIP_HELPER_LIMIT).toBeGreaterThanOrEqual(8);
   });
 
   it("retires a day-old agent to the +N list and stops the tidy clock when the strip empties", () => {

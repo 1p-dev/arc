@@ -38,6 +38,16 @@ const OVERHANG_PX = 7;
 const STRIP_H = 0;
 /** Avatars shown before the rest collapse into a "+N" overflow button. */
 const MAX_VISIBLE = 8;
+/**
+ * How many helpers the strip asks the gateway for, most recent first. The
+ * strip's own rule (arrangeStrip) is that a face older than STALE_AFTER_MS
+ * retires to the "+N" list; it does not vanish. So the read must not be the
+ * gateway's default window, which is the same day and hands the strip nothing
+ * once a chat's last helper is a day old: the strip then stood empty above a
+ * chat with twenty-seven helpers (ai.host.example.com, 2026-09-17). Sixty-four is the
+ * gateway's own page size, and past it the tree modal is the surface.
+ */
+export const STRIP_HELPER_LIMIT = 64;
 /** The overlap between neighbouring faces at rest, and the gap a face keeps
  *  on each side while it is active. Per item, not `-space-x`, because the
  *  overlap has to change per member and animate: a member's own class beats
@@ -516,7 +526,9 @@ function useFlipRow(rowRef: React.RefObject<HTMLElement>, deps: unknown[]) {
 export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefined }) {
   // One hook for the strip, the sidebar's team view and the tree modal. Two
   // fetch paths is exactly how three surfaces drift about who is in a team.
-  const { team } = useSessionTeam(sessionKey);
+  // Every helper, not the day's window: the stale ones are this strip's "+N"
+  // list (see STRIP_HELPER_LIMIT).
+  const { team } = useSessionTeam(sessionKey, { allHelpers: true, helperLimit: STRIP_HELPER_LIMIT });
   const agents = useAgentList();
   // On a phone, and in any Rider window (compact chat, side panel), the row
   // sits 5 px lower on the composer edge (operator rulings 2026-09-15); the
