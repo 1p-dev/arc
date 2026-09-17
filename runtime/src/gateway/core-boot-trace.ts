@@ -13,9 +13,15 @@
 // startup so these still carry a wall-clock time. Wrapped so a trace can never
 // throw during boot.
 
+let lastMarkMs: number | null = null;
+
 export function coreBootMark(phase: string): void {
   try {
     const ms = Math.round(process.uptime() * 1000);
+    // The delta since the previous mark is the span's own cost, printed so a
+    // reader of one boot log does not have to subtract by hand across lines.
+    const since = lastMarkMs === null ? "" : ` (+${ms - lastMarkMs}ms)`;
+    lastMarkMs = ms;
     const m = process.memoryUsage();
     const mb = (n: number) => Math.round(n / (1024 * 1024));
     // Log rss AND heapUsed/external, not rss alone. The gap (rss minus
@@ -26,7 +32,7 @@ export function coreBootMark(phase: string): void {
     // is <~12MB, so the step is allocator high-water (see MALLOC_ARENA_MAX in the
     // Dockerfile). Keep this split so the next such regression is attributable.
     console.log(
-      `[core-boot] +${ms}ms ${phase} rss=${mb(m.rss)}M heapUsed=${mb(m.heapUsed)}M external=${mb(m.external)}M`,
+      `[core-boot] +${ms}ms ${phase}${since} rss=${mb(m.rss)}M heapUsed=${mb(m.heapUsed)}M external=${mb(m.external)}M`,
     );
   } catch {
     /* never throw from a trace */
