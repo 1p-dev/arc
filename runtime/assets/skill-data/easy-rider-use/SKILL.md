@@ -97,7 +97,7 @@ Clicking and typing need **Change things** with **Act on the screen** ticked. Re
 
 ### One call per step
 
-Give the action the check that proves it and `snapshotAfter: true`. The computer runs all three and one result comes back.
+Give the action the check that proves it and `snapshotAfter: true`. All three run and one result comes back.
 
 ```
 oc_nodes { action: "input_click", window: 331942, element: "e2", exists: { role: "Button", label: "Saved" }, snapshotAfter: true }
@@ -112,7 +112,12 @@ index  role    label      value  token
 ...
 ```
 
-The check is the one `ui_verify` takes -- `exists`, `valueEquals`, `enabled` or `selected`, one per call, with `verifyTimeoutMs` for how long it may take to come true -- and `snapshotAfter` reuses `query` and `maxElements`. Ask for the check whose answer decides your next move. The snapshot comes back whatever the check said, because an unsatisfied answer is when you most need to see the screen, and it carries fresh tokens. When a check or a snapshot cannot be run the result says so and the action still stands: look again, and send it once. A leg slow enough to matter adds a sentence saying what was slow and what is cheaper.
+The check is the one `ui_verify` takes (`exists`, `valueEquals`, `enabled` or `selected`, one per call, with `verifyTimeoutMs` for how long it may take to come true), and `snapshotAfter` takes `query` and `maxElements`. Pick the check whose answer decides your next move.
+
+- The table comes back whatever the check said, with fresh tokens: act on those next, with no snapshot call between steps.
+- An `input_type` that answers `confirmed` has already read the value back, so give it no `valueEquals`. Check what the typing should cause instead.
+- `unknown (untrusted_source)` means the computer will not vouch for that control's value; the new Notepad's editor is one. Waiting does not change it: read the value in the table.
+- When the check or the table could not be run, the result says so and the action still stands: look again, never send it a second time.
 
 ### The verbs
 
