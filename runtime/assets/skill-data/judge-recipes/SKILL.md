@@ -25,6 +25,8 @@ For a mailbox or a channel. State: sender, subject, body after quote stripping. 
 
 Then your rule: archive, notify in one line, draft a reply for approval, or handle it fully. Anything uncertain, and anything that trips the last question, is handled as if `judge` had not been asked.
 
+When this runs as a scheduled task, put these questions into the task's prompt as finished JSON. An isolated run starts with nothing loaded, so a prompt that says "use judge to triage" makes every run rediscover the tool and reload the skills, while a prompt that carries the questions needs one `tools_load` and one call per message. Report agreement and disagreement with the task's existing rules for the first week before it changes anything in the mailbox.
+
 ## A watcher that fires on meaning
 
 A durable watcher is a scheduled task that fetches a value and compares it with `watch-state` (load `watchers`). `watch-state` compares bytes, so a page that reflows fires it and a page that finally says "in stock" in new words may not. Fetch the page, extract the text, ask one `noul` with both sides of the boundary spelt out, and pass the verdict band (`yes`, `uncertain`, `no`) to `watch-state` as the value. It then fires when the meaning changes. Keep numeric conditions ("price below 400") in code.

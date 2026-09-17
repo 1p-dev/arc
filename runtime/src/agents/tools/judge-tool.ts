@@ -81,7 +81,7 @@ export function createJudgeTool(options?: { config?: EasyConfig; agentDir?: stri
     label: "Judge",
     name: "judge",
     description:
-      "Ask a connected judgment model typed questions about a piece of text and get probabilities back in well under a second, for a fraction of a cent. Use it to classify, route, rank, detect or verify across many items or on every run of an automation, instead of reasoning through them one at a time. It returns numbers and option ids only: it writes no text, does no arithmetic or date comparison, and its answers never grant a permission. Requires a connected judgment provider; without one it says so. Load the judge-router skill before designing questions.",
+      "Ask a connected judgment model typed questions about a piece of text and get probabilities back in well under a second, for a fraction of a cent. Use it to classify, route, rank, detect or verify across many items or on every run of an automation, instead of reasoning through them one at a time. It returns numbers and option ids only: it writes no text, does no arithmetic or date comparison, and its answers never grant a permission. Requires a connected judgment provider; without one it says so. The judge-router skill has a worked call to copy and the threshold rules.",
     parameters: JudgeInput,
     execute: async (_toolCallId, args, signal) => {
       const params = args as { state: JudgementState; questions: JudgementQuestions; model?: string };
