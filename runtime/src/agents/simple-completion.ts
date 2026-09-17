@@ -38,6 +38,12 @@ export type SimpleCompletionParams = {
   /** Left out, none is sent: some models refuse the whole request over it. */
   temperature?: number;
   timeoutMs: number;
+  /**
+   * Throw when the provider answers with an error instead of text. Some
+   * providers resolve with `stopReason: "error"` and an empty body, which
+   * otherwise reads as "the model said nothing" and hides the reason.
+   */
+  throwOnProviderError?: boolean;
   /** Prefix for the verbose log line, so a silent failure names its caller. */
   logLabel: string;
 };
@@ -85,6 +91,10 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
         signal: controller.signal,
       },
     );
+
+    if (params.throwOnProviderError && (result.stopReason === "error" || result.stopReason === "aborted")) {
+      throw new Error(result.errorMessage || `the provider answered with ${result.stopReason} and no text`);
+    }
 
     const text = result.content
       .filter(isTextContentBlock)

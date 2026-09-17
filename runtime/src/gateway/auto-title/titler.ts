@@ -348,6 +348,7 @@ async function titleSession(sessionKey: string, state: SessionAttemptState): Pro
         ...(modelRef ? { modelRef } : {}),
         maxTokens: MAX_TOKENS,
         timeoutMs: COMPLETION_TIMEOUT_MS,
+        throwOnProviderError: true,
         logLabel: "auto-title",
       });
       title = generated ? cleanAutoTitle(generated) : null;
@@ -367,9 +368,10 @@ async function titleSession(sessionKey: string, state: SessionAttemptState): Pro
     return;
   }
   if (outcomes.length > 0) {
-    // Titled, but not by the model the rule leads with: worth one quiet line,
-    // because a rule whose first model never serves is a rule to reorder.
-    logVerbose(`auto-title: ${sessionKey} titled after ${outcomes.join("; ")}`);
+    // Titled, but not by the model the rule leads with. Said where an operator
+    // reads, once per titled chat: the rule's order is their choice, and a
+    // first model that never serves is something only this line can tell them.
+    log.warn(`${sessionKey} titled by a fallback after ${outcomes.join("; ")}`);
   }
 
   // The one title authority. Its own provenance guard is what makes this safe
