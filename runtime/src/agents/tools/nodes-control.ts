@@ -28,6 +28,14 @@
  * name the next move (`ui.verify`, or another snapshot); only `suspected_noop`
  * and `refused` are refusals. An action reported as done when nothing happened
  * is the failure this module exists to stop.
+ *
+ * Since 2026-09-17 an action can carry its own next move: a check and a
+ * snapshot, run on the computer and returned in one result, the way
+ * Playwright's MCP server and computer-use hand back the new state with every
+ * action. The rule above is unchanged -- the check is what proves it, and a
+ * check that could not be run leaves the action delivered and unproven -- but
+ * the proving no longer costs two more model turns. `describeRiderStep` is the
+ * whole of that composition's wording.
  */
 
 import { asBoolean, asNumber, asRecord, asString } from "../../cli/nodes-media-utils.js";
@@ -381,21 +389,13 @@ export const RIDER_CONFIRMED_EFFECT = "confirmed";
 export const RIDER_DELIVERED_EFFECTS = [RIDER_CONFIRMED_EFFECT, "unverifiable", "partial"] as const;
 
 /**
- * The one line an action comes back as: what was done, over which route,
- * whether the person watching saw the pointer jump, and -- when the computer
- * could not prove the action landed -- what to do about that.
- *
- * `unverifiable` is the ordinary answer on Windows, not a failure: Cua only
- * confirms a value written through an element, so a click, a key and a scroll
- * are delivered and unproven by contract, and the next snapshot is what
- * decides. The line says "delivered", never "done", and names the two verbs
- * that can settle it, because an agent that reads an unverifiable click as a
- * click carries on down a branch that never happened.
+ * What an action did, with no terminator, so a step can carry on the same line
+ * with the check that followed it.
  *
  * `pointerMoved` is omitted rather than read as false when the computer did not
  * send it: whether somebody's mouse moved is not a thing to guess at.
  */
-export function describeRiderAction(result: RiderActionResult): string {
+function riderActionClauses(result: RiderActionResult): string {
   const proven = result.effect.toLowerCase() === RIDER_CONFIRMED_EFFECT;
   const route = result.route ? ` via ${result.route}` : "";
   const head = proven ? `${result.action} confirmed${route}` : `${result.action} delivered${route} (${result.effect})`;
@@ -412,8 +412,32 @@ export function describeRiderAction(result: RiderActionResult): string {
   if (result.acquired) {
     clauses.push("took the foreground");
   }
-  const line = clauses.join(", ");
-  return proven ? `${line}.` : `${line}; verify with ui_verify or ui_snapshot before relying on it.`;
+  return clauses.join(", ");
+}
+
+/**
+ * The one line an action comes back as: what was done, over which route,
+ * whether the person watching saw the pointer jump, and -- when the computer
+ * could not prove the action landed -- what to do about that.
+ *
+ * `unverifiable` is the ordinary answer on Windows, not a failure: Cua only
+ * confirms a value written through an element, so a click, a key and a scroll
+ * are delivered and unproven by contract, and the next snapshot is what
+ * decides. The line says "delivered", never "done", and names the two verbs
+ * that can settle it, because an agent that reads an unverifiable click as a
+ * click carries on down a branch that never happened.
+ *
+ * `followUpAsked` drops that closing hint, and only that: the call asked for
+ * the looking, so telling it to go and look is telling it to repeat the round
+ * trip it just paid for. Whether the looking happened is the step's own
+ * sentences to say.
+ */
+export function describeRiderAction(result: RiderActionResult, options?: { followUpAsked?: boolean }): string {
+  const proven = result.effect.toLowerCase() === RIDER_CONFIRMED_EFFECT;
+  const line = riderActionClauses(result);
+  return proven || options?.followUpAsked
+    ? `${line}.`
+    : `${line}; verify with ui_verify or ui_snapshot before relying on it.`;
 }
 
 /**
@@ -578,18 +602,216 @@ export function describeVerifyPredicate(predicate: RiderVerifyPredicate): string
  * action worked. `unsatisfied` and `unknown` both end in "look", never in
  * "try again": pressing the same button twice is how an agent doubles an
  * action that did land.
+ *
+ * `snapshotFollows` says the looking is already in this result, so the line
+ * points at the table below instead of sending the agent off for a snapshot it
+ * is holding -- which would cost the model turn the composed step exists to
+ * save.
  */
-export function describeRiderVerify(result: RiderVerifyResult, predicate: RiderVerifyPredicate): string {
+export function describeRiderVerify(
+  result: RiderVerifyResult,
+  predicate: RiderVerifyPredicate,
+  options?: { snapshotFollows?: boolean },
+): string {
   const asked = describeVerifyPredicate(predicate);
   const reason = result.reason ? ` (${result.reason})` : "";
+  const look = options?.snapshotFollows
+    ? "the snapshot below is what is there"
+    : "snapshot the window to see what is there";
   switch (result.status) {
     case "satisfied":
       return `satisfied: ${asked}${reason}.`;
     case "unsatisfied":
-      return `not satisfied: ${asked}${reason}; the action has not taken effect, snapshot the window to see what is there.`;
+      return `not satisfied: ${asked}${reason}; the action has not taken effect, ${look}.`;
     case "unknown":
-      return `could not tell whether ${asked}${reason}; snapshot the window and read it yourself.`;
+      return options?.snapshotFollows
+        ? `could not tell whether ${asked}${reason}; read the snapshot below.`
+        : `could not tell whether ${asked}${reason}; snapshot the window and read it yourself.`;
   }
+}
+
+/**
+ * The three node calls one composed step can make, in the order it makes them.
+ *
+ * Naming them is what lets a timing say which leg was slow: the gateway log of
+ * 2026-09-15 had a 7.9 s call with no way to tell a slow computer from a slow
+ * link, let alone a slow snapshot from a slow click.
+ */
+export const RIDER_STEP_LEGS = ["action", "check", "snapshot"] as const;
+export type RiderStepLeg = (typeof RIDER_STEP_LEGS)[number];
+
+/**
+ * What one leg cost: the gateway's wall clock around the call, the computer's
+ * own figure when it sends one, and the part of that figure the person spent
+ * deciding on a takeover prompt.
+ *
+ * `companionMs` is optional everywhere because it is: the companion started
+ * reporting `tookMs` after these verbs shipped, so every Rider in the field
+ * today answers without it. `waitedForPersonMs` comes with it, on the verbs
+ * that put a prompt up.
+ */
+export type RiderLegTiming = {
+  leg: RiderStepLeg;
+  gatewayMs: number;
+  companionMs?: number;
+  waitedForPersonMs?: number;
+};
+
+/** Long enough that the leg, not the work, is what the agent should act on. */
+export const RIDER_SLOW_LEG_MS = 3000;
+
+function readNonNegativeMs(payload: unknown, key: string): number | undefined {
+  const ms = asNumber(asRecord(payload)[key]);
+  return ms !== undefined && ms >= 0 ? ms : undefined;
+}
+
+/** The companion's own time for a call, when that companion reports one. */
+export function readNodeTookMs(payload: unknown): number | undefined {
+  return readNonNegativeMs(payload, "tookMs");
+}
+
+/**
+ * How much of that the person spent answering a takeover prompt.
+ *
+ * `tookMs` is the whole call, the prompt included, so the two subtract to the
+ * part the computer is answerable for -- which is the only part worth calling
+ * slow. A prompt somebody left standing for twenty seconds is not a slow
+ * computer, and saying so would have the agent work round a problem the
+ * computer does not have.
+ */
+export function readNodeWaitedForPersonMs(payload: unknown): number | undefined {
+  return readNonNegativeMs(payload, "waitedForPersonMs");
+}
+
+export function riderLegTiming(leg: RiderStepLeg, gatewayMs: number, payload: unknown): RiderLegTiming {
+  const companionMs = readNodeTookMs(payload);
+  const waitedForPersonMs = readNodeWaitedForPersonMs(payload);
+  return {
+    leg,
+    gatewayMs,
+    ...(companionMs === undefined ? {} : { companionMs }),
+    ...(waitedForPersonMs === undefined ? {} : { waitedForPersonMs }),
+  };
+}
+
+/** Seconds to one decimal, which is the precision a next move turns on. */
+function describeSeconds(ms: number): string {
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
+/**
+ * The one sentence a slow leg earns, and the only place milliseconds reach the
+ * model.
+ *
+ * Numbers in a result are read as instructions, so a figure that does not
+ * change the next move is noise: everything else goes in the structured
+ * details, for us. What reaches the agent is what was slow and what is cheaper.
+ *
+ * The companion's own figure is the one quoted when it sent one, because "on
+ * that computer" is a different problem from a slow link and has a different
+ * answer. Without it the honest number is the gateway's, end to end.
+ *
+ * A check that did not come true is not slow, however long it took: waiting is
+ * what `verifyTimeoutMs` asked for, and calling that "slow" would have an agent
+ * shorten the wait its own check needed. It gets the wait named instead.
+ *
+ * Nor is a person slow. `waitedForPersonMs` comes off the number before the
+ * threshold sees it, so a takeover prompt somebody left standing does not read
+ * as a slow computer; a companion that reports no wait is one whose wait cannot
+ * be known, and nothing is subtracted.
+ */
+export function slowLegSentence(
+  timing: RiderLegTiming,
+  about?: { action?: string; hadQuery?: boolean; checkSatisfied?: boolean },
+): string | null {
+  const ms = Math.max(0, (timing.companionMs ?? timing.gatewayMs) - (timing.waitedForPersonMs ?? 0));
+  if (ms < RIDER_SLOW_LEG_MS) {
+    return null;
+  }
+  const took = `${describeSeconds(ms)} ${timing.companionMs === undefined ? "end to end" : "on that computer"}`;
+  switch (timing.leg) {
+    case "action":
+      return `${about?.action ?? "the action"} took ${took}; that computer is slow to act, so carry the check and snapshotAfter on the same call rather than making three.`;
+    case "check":
+      return about?.checkSatisfied === false
+        ? `the check waited ${took}; lower verifyTimeoutMs when a shorter wait would do.`
+        : `the check took ${took}; allow for that in verifyTimeoutMs when you ask again.`;
+    case "snapshot":
+      return about?.hadQuery
+        ? `the snapshot took ${took}; narrow query further.`
+        : `the snapshot took ${took}; pass query to narrow it.`;
+  }
+}
+
+/** A result and the sentences a slow leg added to it, as one block of text. */
+export function appendRiderNotes(text: string, notes: readonly string[]): string {
+  return [text, ...notes].join("\n\n");
+}
+
+/** The check an action carried: what was asked, and what the computer said. */
+export type RiderStepCheck = { result: RiderVerifyResult; predicate: RiderVerifyPredicate };
+
+/**
+ * One step as the agent reads it: the action, the check it carried, the
+ * snapshot that followed, and anything that could not be run.
+ */
+export type RiderStep = {
+  action: RiderActionResult;
+  check?: RiderStepCheck;
+  /** Why the check could not be run, when one was asked for. */
+  checkUnrun?: string;
+  snapshot?: RiderUiSnapshot;
+  snapshotUnrun?: string;
+  notes?: readonly string[];
+};
+
+/**
+ * A follow-up that could not be run never fails the call, and this sentence is
+ * why the difference is safe to state.
+ *
+ * The action WAS delivered. An error result reads as "that did not happen" and
+ * invites a second press, which is how one click becomes two orders -- and the
+ * window closing because Save worked is one of the ordinary ways a follow-up
+ * dies. So the sentence names what could not be run and why, then says the
+ * answer is to look, in the one form that covers both legs failing.
+ */
+function riderUnrunSentence(step: RiderStep): string | null {
+  const unrun = [
+    step.checkUnrun ? `the check could not be run (${step.checkUnrun})` : "",
+    step.snapshotUnrun ? `the snapshot could not be taken (${step.snapshotUnrun})` : "",
+  ].filter(Boolean);
+  if (unrun.length === 0) {
+    return null;
+  }
+  return `${unrun.join(" and ")}; the action was delivered, so look again rather than sending it a second time.`;
+}
+
+/**
+ * The whole step in one result: the action's line carrying its check, then the
+ * snapshot's table, then whatever a slow leg had to say.
+ *
+ * With no check and no snapshot asked for this is `describeRiderAction` and
+ * nothing else, down to the closing hint, because a call that asked for neither
+ * is the call this tool has always made.
+ */
+export function describeRiderStep(step: RiderStep): string {
+  const followUpAsked =
+    step.check !== undefined ||
+    step.checkUnrun !== undefined ||
+    step.snapshot !== undefined ||
+    step.snapshotUnrun !== undefined;
+  const line = step.check
+    ? `${riderActionClauses(step.action)}; check ${describeRiderVerify(step.check.result, step.check.predicate, { snapshotFollows: step.snapshot !== undefined })}`
+    : describeRiderAction(step.action, { followUpAsked });
+  const blocks = [line];
+  const unrun = riderUnrunSentence(step);
+  if (unrun) {
+    blocks.push(unrun);
+  }
+  if (step.snapshot) {
+    blocks.push(describeUiSnapshot(step.snapshot));
+  }
+  return appendRiderNotes(blocks.join("\n\n"), step.notes ?? []);
 }
 
 /**

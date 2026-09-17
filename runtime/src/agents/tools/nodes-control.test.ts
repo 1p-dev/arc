@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { RIDER_VERBS_BY_TOOL } from "../../infra/rider-contract.js";
 import {
+  appendRiderNotes,
   clickParams,
   describeRiderAction,
+  describeRiderStep,
   describeRiderVerify,
   describeUiSnapshot,
   dragParams,
@@ -18,15 +20,19 @@ import {
   parseUiSnapshotPayload,
   readDragEnd,
   readDragPath,
+  readNodeTookMs,
   readVerifyMatch,
   RIDER_CONTROL_CAPABILITY_LABEL,
   RIDER_CONTROL_MODE_NEEDED,
   RIDER_CONTROL_UNDECLARED_MESSAGE,
+  RIDER_SLOW_LEG_MS,
   riderControlFailureText,
   riderControlMessageFailure,
   riderControlPayloadFailure,
+  riderLegTiming,
   riderUndeliveredActionText,
   scrollParams,
+  slowLegSentence,
   typeParams,
   UI_SNAPSHOT_COMMAND,
   UI_VERIFY_COMMAND,
@@ -592,5 +598,181 @@ describe("control refusals", () => {
       "the element token is stale",
     );
     expect(riderControlMessageFailure("connection closed")).toBeNull();
+  });
+});
+
+describe("leg timings", () => {
+  it("reads the computer's own numbers and treats an absent one as absent", () => {
+    expect(readNodeTookMs({ tookMs: 180 })).toBe(180);
+    expect(readNodeTookMs({})).toBeUndefined();
+    expect(readNodeTookMs({ tookMs: "180" })).toBeUndefined();
+    expect(readNodeTookMs({ tookMs: -1 })).toBeUndefined();
+    expect(riderLegTiming("action", 412, { tookMs: 180 })).toEqual({
+      leg: "action",
+      gatewayMs: 412,
+      companionMs: 180,
+    });
+    // Every companion in the field today answers without it, which is why the
+    // timing carries the gateway's number alone rather than a substituted zero.
+    expect(riderLegTiming("action", 412, {})).toEqual({ leg: "action", gatewayMs: 412 });
+    expect(riderLegTiming("action", 21_400, { tookMs: 21_200, waitedForPersonMs: 20_000 })).toEqual({
+      leg: "action",
+      gatewayMs: 21_400,
+      companionMs: 21_200,
+      waitedForPersonMs: 20_000,
+    });
+  });
+
+  it("says nothing below the threshold and one sentence at it", () => {
+    expect(slowLegSentence({ leg: "snapshot", gatewayMs: RIDER_SLOW_LEG_MS - 1 })).toBeNull();
+    expect(slowLegSentence({ leg: "snapshot", gatewayMs: RIDER_SLOW_LEG_MS })).toBe(
+      "the snapshot took 3.0 s end to end; pass query to narrow it.",
+    );
+  });
+
+  it("quotes the computer's own number when it sent one, and the gateway's when it did not", () => {
+    expect(slowLegSentence({ leg: "snapshot", gatewayMs: 6400, companionMs: 6200 })).toBe(
+      "the snapshot took 6.2 s on that computer; pass query to narrow it.",
+    );
+    expect(slowLegSentence({ leg: "snapshot", gatewayMs: 6400 })).toBe(
+      "the snapshot took 6.4 s end to end; pass query to narrow it.",
+    );
+    // A quick computer on a slow link is the network's problem, and narrowing
+    // the query is not the answer to it.
+    expect(slowLegSentence({ leg: "snapshot", gatewayMs: 6400, companionMs: 200 })).toBeNull();
+  });
+
+  it("asks for a narrower query when there already was one", () => {
+    expect(slowLegSentence({ leg: "snapshot", gatewayMs: 4000 }, { hadQuery: true })).toBe(
+      "the snapshot took 4.0 s end to end; narrow query further.",
+    );
+  });
+
+  it("names the verb that was slow to act", () => {
+    expect(slowLegSentence({ leg: "action", gatewayMs: 4100, companionMs: 4000 }, { action: "input.click" })).toBe(
+      "input.click took 4.0 s on that computer; that computer is slow to act, so carry the check and snapshotAfter on the same call rather than making three.",
+    );
+  });
+
+  // The takeover prompt on mai stood while somebody read it. That is the
+  // person's time, not the computer's, and calling it slow would send an agent
+  // working round a machine that answered in a fifth of a second.
+  it("takes the person's own wait off before deciding an action was slow", () => {
+    expect(
+      slowLegSentence({ leg: "action", gatewayMs: 20_400, companionMs: 20_200, waitedForPersonMs: 20_000 }),
+    ).toBeNull();
+    expect(
+      slowLegSentence(
+        { leg: "action", gatewayMs: 24_400, companionMs: 24_200, waitedForPersonMs: 20_000 },
+        { action: "input.click" },
+      ),
+    ).toBe(
+      "input.click took 4.2 s on that computer; that computer is slow to act, so carry the check and snapshotAfter on the same call rather than making three.",
+    );
+  });
+
+  it("calls a check that did not come true a wait, not a slowness", () => {
+    expect(slowLegSentence({ leg: "check", gatewayMs: 5000 }, { checkSatisfied: false })).toBe(
+      "the check waited 5.0 s end to end; lower verifyTimeoutMs when a shorter wait would do.",
+    );
+    expect(slowLegSentence({ leg: "check", gatewayMs: 5000 }, { checkSatisfied: true })).toBe(
+      "the check took 5.0 s end to end; allow for that in verifyTimeoutMs when you ask again.",
+    );
+  });
+
+  it("leaves a result alone when no leg had anything to say", () => {
+    expect(appendRiderNotes("the table", [])).toBe("the table");
+    expect(appendRiderNotes("the table", ["the snapshot took 6.2 s on that computer; pass query to narrow it."])).toBe(
+      "the table\n\nthe snapshot took 6.2 s on that computer; pass query to narrow it.",
+    );
+  });
+});
+
+describe("describeRiderStep", () => {
+  const CLICK = parseRiderActionPayload({
+    action: "input.click",
+    effect: "unverifiable",
+    route: "accessibility",
+    mode: "background",
+    target: { kind: "window", id: 331_942, title: "Untitled - Notepad", element: "e2" },
+  });
+  const SAVED = { kind: "element_exists", role: "Button", label: "Save" } as const;
+  const snapshot = () => parseUiSnapshotPayload(SNAPSHOT_PAYLOAD);
+
+  it("is the action's own line, hint included, when neither was asked for", () => {
+    expect(describeRiderStep({ action: CLICK })).toBe(describeRiderAction(CLICK));
+    expect(describeRiderStep({ action: CLICK })).toContain("verify with ui_verify or ui_snapshot before relying on it");
+  });
+
+  it("carries a satisfied check on the action's own line and drops the hint", () => {
+    const text = describeRiderStep({ action: CLICK, check: { result: { status: "satisfied" }, predicate: SAVED } });
+    expect(text).toBe(
+      'input.click delivered via accessibility (unverifiable) on window 331942 "Untitled - Notepad" (element e2), background; check satisfied: Button "Save" is there.',
+    );
+    // The looking is what just happened, so telling it to go and look is
+    // telling it to pay for the round trip twice.
+    expect(text).not.toContain("verify with ui_verify");
+  });
+
+  it("points an unsatisfied check at the table it is already holding", () => {
+    const text = describeRiderStep({
+      action: CLICK,
+      check: { result: { status: "unsatisfied" }, predicate: SAVED },
+      snapshot: snapshot(),
+    });
+    expect(text).toContain(
+      'check not satisfied: Button "Save" is there; the action has not taken effect, the snapshot below is what is there.',
+    );
+    expect(text).toContain("index  role      label");
+    expect(text).not.toContain("try again");
+  });
+
+  it("keeps unknown a third answer, and sends it to look rather than to press", () => {
+    const text = describeRiderStep({
+      action: CLICK,
+      check: { result: { status: "unknown", reason: "the window went away" }, predicate: SAVED },
+    });
+    expect(text).toContain(
+      'check could not tell whether Button "Save" is there (the window went away); snapshot the window and read it yourself.',
+    );
+    expect(text).not.toContain("try again");
+  });
+
+  // Save closed the window, so the snapshot after it had nothing to read. The
+  // action landed; an error here would invite a second press on a button that
+  // already worked.
+  it("never fails the call for a follow-up that could not be run", () => {
+    const text = describeRiderStep({
+      action: CLICK,
+      snapshotUnrun: "that display or window is not there any more; list displays or windows again",
+    });
+    expect(text).toBe(
+      [
+        'input.click delivered via accessibility (unverifiable) on window 331942 "Untitled - Notepad" (element e2), background.',
+        "",
+        "the snapshot could not be taken (that display or window is not there any more; list displays or windows again); the action was delivered, so look again rather than sending it a second time.",
+      ].join("\n"),
+    );
+    expect(text).not.toContain("try again");
+  });
+
+  it("says both legs when both could not be run", () => {
+    const text = describeRiderStep({
+      action: CLICK,
+      checkUnrun: "this computer does not offer checking what a window shows (ui.verify)",
+      snapshotUnrun: "the user has taken control; wait for them to hand back",
+    });
+    expect(text).toContain(
+      "the check could not be run (this computer does not offer checking what a window shows (ui.verify)) and the snapshot could not be taken (the user has taken control; wait for them to hand back); the action was delivered, so look again rather than sending it a second time.",
+    );
+  });
+
+  it("puts what was slow at the end, after the table", () => {
+    const text = describeRiderStep({
+      action: CLICK,
+      snapshot: snapshot(),
+      notes: ["the snapshot took 6.2 s on that computer; pass query to narrow it."],
+    });
+    expect(text.endsWith("the snapshot took 6.2 s on that computer; pass query to narrow it.")).toBe(true);
   });
 });

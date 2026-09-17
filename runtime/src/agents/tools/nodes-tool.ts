@@ -31,8 +31,9 @@ import { sanitizeToolResultImages } from "../tool-images.js";
 import { type AnyAgentTool, jsonResult, readStringOrNumberParam, readStringParam, textResult } from "./common.js";
 import { callGatewayTool, readGatewayCallOptions } from "./gateway.js";
 import {
+  appendRiderNotes,
   clickParams,
-  describeRiderAction,
+  describeRiderStep,
   describeRiderVerify,
   describeUiSnapshot,
   dragParams,
@@ -55,8 +56,14 @@ import {
   RIDER_CONTROL_UNDECLARED_MESSAGE,
   riderControlMessageFailure,
   riderControlPayloadFailure,
+  type RiderLegTiming,
+  riderLegTiming,
+  type RiderStep,
+  type RiderStepLeg,
   riderUndeliveredActionText,
+  type RiderVerifyPredicate,
   scrollParams,
+  slowLegSentence,
   typeParams,
   UI_SNAPSHOT_COMMAND,
   UI_VERIFY_COMMAND,
@@ -544,13 +551,48 @@ function inputVerbParams(action: InputAction, params: Record<string, unknown>): 
 }
 
 /**
+ * A node call with a clock around it.
+ *
+ * The gateway log times the whole call, network included, so a slow computer
+ * and a slow link read the same -- a customer log on 2026-09-15 had one at
+ * 7.9 s with no way to split it. Timing each leg here, beside the companion's
+ * own `tookMs` when it sends one, is what separates them.
+ */
+async function timedRiderCommand(params: {
+  gatewayOpts: GatewayCallOptions;
+  computer: RiderComputer;
+  command: string;
+  commandParams?: Record<string, unknown>;
+  leg: RiderStepLeg;
+}): Promise<{ payload: unknown; timing: RiderLegTiming }> {
+  const startedAt = Date.now();
+  const payload = await invokeRiderCommand(params);
+  return { payload, timing: riderLegTiming(params.leg, Date.now() - startedAt, payload) };
+}
+
+/** What a follow-up leg could not say, in the one form both legs report in. */
+function unrunReason(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
  * One input verb, end to end: refuse what the computer does not offer, build
  * and validate the verb's own params, resolve the window, invoke, then read the
- * action document back as one line.
+ * action document back as one line -- and, when the call asked for them, run
+ * the check and the snapshot that would otherwise have been two more model
+ * turns.
  *
- * The verb's params are built BEFORE the window is resolved so a malformed call
- * -- a click with neither an element nor a coordinate -- is refused here rather
- * than after a listing has already run on the person's machine.
+ * The verb's params AND the check are built BEFORE the window is resolved so a
+ * malformed call -- a click with neither an element nor a coordinate, a check
+ * naming no element -- is refused here rather than after a listing has already
+ * run on the person's machine, and never after a click has landed.
+ *
+ * The order past that is the point of the feature. A refused or failed action
+ * returns exactly what it returned before, with no follow-ups: there is nothing
+ * to check. A delivered one runs the check, and then the snapshot WHATEVER the
+ * check said, because the state matters most when the answer is unsatisfied or
+ * unknown. And a follow-up that fails does not fail the call: the window may
+ * have closed because Save worked, and an error there invites a second press.
  */
 async function riderInputResult(params: {
   gatewayOpts: GatewayCallOptions;
@@ -558,28 +600,134 @@ async function riderInputResult(params: {
   command: string;
   window: string;
   verbParams: Record<string, unknown>;
+  check?: { predicate: RiderVerifyPredicate; timeoutMs?: number };
+  snapshot?: { query?: string; maxElements?: number };
 }): Promise<AgentToolResult<unknown>> {
   const unsupported = unsupportedResult(params.computer, params.command);
   if (unsupported) {
     return unsupported;
   }
-  const window = await resolveControlWindow({
-    gatewayOpts: params.gatewayOpts,
-    computer: params.computer,
-    window: params.window,
-  });
-  const payload = await invokeRiderCommand({
-    gatewayOpts: params.gatewayOpts,
-    computer: params.computer,
+  const { gatewayOpts, computer } = params;
+  const window = await resolveControlWindow({ gatewayOpts, computer, window: params.window });
+  const { payload, timing } = await timedRiderCommand({
+    gatewayOpts,
+    computer,
     command: params.command,
     commandParams: { window, ...params.verbParams },
+    leg: "action",
   });
   const action = parseRiderActionPayload(payload);
   const undelivered = riderUndeliveredActionText(action);
   if (undelivered) {
     throw new Error(undelivered);
   }
-  return textResult(describeRiderAction(action), action);
+  const timings: RiderLegTiming[] = [timing];
+  const notes: string[] = [];
+  const step: RiderStep = { action };
+  const slowAction = slowLegSentence(timing, { action: action.action });
+  if (slowAction) {
+    notes.push(slowAction);
+  }
+  if (params.check) {
+    const { predicate, timeoutMs } = params.check;
+    try {
+      const undeclared = riderUndeclaredMessage(computer.node, UI_VERIFY_COMMAND);
+      if (undeclared) {
+        throw new Error(undeclared);
+      }
+      const checked = await timedRiderCommand({
+        gatewayOpts,
+        // The verb's own mode, not the action's: a refusal on this leg must
+        // name what reading a window needs, not what clicking in it needs.
+        computer: { ...computer, needs: RIDER_CONTROL_MODE_NEEDED[UI_VERIFY_COMMAND] ?? computer.needs },
+        command: UI_VERIFY_COMMAND,
+        commandParams: { window, ...verifyParams({ predicate, timeoutMs }) },
+        leg: "check",
+      });
+      timings.push(checked.timing);
+      const result = parseRiderVerifyPayload(checked.payload);
+      step.check = { result, predicate };
+      const slowCheck = slowLegSentence(checked.timing, { checkSatisfied: result.status === "satisfied" });
+      if (slowCheck) {
+        notes.push(slowCheck);
+      }
+    } catch (err) {
+      step.checkUnrun = unrunReason(err);
+    }
+  }
+  if (params.snapshot) {
+    const { query, maxElements } = params.snapshot;
+    try {
+      const undeclared = riderUndeclaredMessage(computer.node, UI_SNAPSHOT_COMMAND);
+      if (undeclared) {
+        throw new Error(undeclared);
+      }
+      const shot = await timedRiderCommand({
+        gatewayOpts,
+        computer: { ...computer, needs: RIDER_CONTROL_MODE_NEEDED[UI_SNAPSHOT_COMMAND] ?? computer.needs },
+        command: UI_SNAPSHOT_COMMAND,
+        commandParams: { window, ...uiSnapshotParams({ query, maxElements }) },
+        leg: "snapshot",
+      });
+      timings.push(shot.timing);
+      step.snapshot = parseUiSnapshotPayload(shot.payload);
+      const slowSnapshot = slowLegSentence(shot.timing, { hadQuery: query !== undefined });
+      if (slowSnapshot) {
+        notes.push(slowSnapshot);
+      }
+    } catch (err) {
+      step.snapshotUnrun = unrunReason(err);
+    }
+  }
+  step.notes = notes;
+  return textResult(describeRiderStep(step), {
+    ...action,
+    timings,
+    ...(step.check ? { check: { ...step.check.result, predicate: step.check.predicate } } : {}),
+    ...(step.checkUnrun ? { checkUnrun: step.checkUnrun } : {}),
+    ...(step.snapshot ? { snapshot: step.snapshot } : {}),
+    ...(step.snapshotUnrun ? { snapshotUnrun: step.snapshotUnrun } : {}),
+  });
+}
+
+/** The four flattened predicate params, as an input action may carry them. */
+const STEP_CHECK_PARAMS = ["exists", "valueEquals", "enabled", "selected"] as const;
+
+/**
+ * The check an input action carries, in the same params `ui_verify` takes.
+ *
+ * One difference, and it is deliberate: with none of them there is no check,
+ * where `ui_verify` with none asks whether the window is open. An action that
+ * asked nothing should not spend a round trip on somebody's computer proving
+ * the window it just clicked in is still there.
+ */
+function readStepCheck(
+  params: Record<string, unknown>,
+): { predicate: RiderVerifyPredicate; timeoutMs?: number } | undefined {
+  if (!STEP_CHECK_PARAMS.some((key) => params[key] !== undefined && params[key] !== null)) {
+    return undefined;
+  }
+  const predicate = verifyPredicate({
+    exists: readVerifyMatch(params, "exists"),
+    valueEquals: readVerifyMatch(params, "valueEquals"),
+    enabled: readVerifyMatch(params, "enabled"),
+    selected: readVerifyMatch(params, "selected"),
+  });
+  const timeoutMs = params.verifyTimeoutMs;
+  return {
+    predicate,
+    ...(typeof timeoutMs === "number" && Number.isFinite(timeoutMs) ? { timeoutMs } : {}),
+  };
+}
+
+/** `ui_snapshot`'s two scoping params, which `snapshotAfter` reuses as they are. */
+function readSnapshotScope(params: Record<string, unknown>): { query?: string; maxElements?: number } {
+  const query = readStringParam(params, "query");
+  const maxElements = params.maxElements;
+  return {
+    ...(query === undefined ? {} : { query }),
+    ...(typeof maxElements === "number" && Number.isFinite(maxElements) ? { maxElements } : {}),
+  };
 }
 
 function isPairingRequiredMessage(message: string): boolean {
@@ -596,11 +744,23 @@ function extractPairingRequestId(message: string): string | null {
   return value.length > 0 ? value : null;
 }
 
-/** Which element a `ui_verify` predicate means: its role, its label, or both. */
-const VERIFY_ELEMENT_SCHEMA = Type.Object({
-  role: Type.Optional(Type.String()),
-  label: Type.Optional(Type.String({ description: "Matched the way ui_snapshot's query is: the label contains it." })),
-});
+/**
+ * Which element a check means: its role, its label, or both.
+ *
+ * The same four params serve `ui_verify` and the check an input action carries,
+ * so the description says both and a model learns one spelling of "the check".
+ */
+function verifyElementSchema(description: string) {
+  return Type.Object(
+    {
+      role: Type.Optional(Type.String()),
+      label: Type.Optional(
+        Type.String({ description: "Matched the way ui_snapshot's query is: the label contains it." }),
+      ),
+    },
+    { description },
+  );
+}
 
 // Flattened schema: runtime validates per-action requirements.
 const NodesToolSchema = Type.Object({
@@ -656,9 +816,14 @@ const NodesToolSchema = Type.Object({
   ),
   // ui_snapshot / ui_verify / input_* (Easy Rider Control)
   query: Type.Optional(
-    Type.String({ description: "ui_snapshot: keep only the elements whose label contains this, plus their parents." }),
+    Type.String({
+      description:
+        "ui_snapshot and snapshotAfter: keep only the elements whose label contains this, plus their parents.",
+    }),
   ),
-  maxElements: Type.Optional(Type.Number({ description: "ui_snapshot: how many elements the computer sends back." })),
+  maxElements: Type.Optional(
+    Type.Number({ description: "ui_snapshot and snapshotAfter: how many elements the computer sends back." }),
+  ),
   element: Type.Optional(
     Type.String({ description: "input_*: an element token from the last ui_snapshot of this window." }),
   ),
@@ -698,18 +863,29 @@ const NodesToolSchema = Type.Object({
         "input_click/type/key/scroll: take the real pointer and keyboard. Needs the user's Allow once in Easy Rider, or auto takeover. input_drag always takes it.",
     }),
   ),
-  exists: Type.Optional(VERIFY_ELEMENT_SCHEMA),
-  valueEquals: Type.Optional(
-    Type.Object({
-      role: Type.Optional(Type.String()),
-      label: Type.Optional(Type.String()),
-      value: Type.String(),
+  snapshotAfter: Type.Optional(
+    Type.Boolean({
+      description:
+        "input_*: snapshot the same window after the action and return the element table with it, scoped by query and maxElements. Saves a second call.",
     }),
   ),
-  enabled: Type.Optional(VERIFY_ELEMENT_SCHEMA),
-  selected: Type.Optional(VERIFY_ELEMENT_SCHEMA),
+  exists: Type.Optional(
+    verifyElementSchema("ui_verify, or an input_* check: this element is there. One check per call."),
+  ),
+  valueEquals: Type.Optional(
+    Type.Object(
+      {
+        role: Type.Optional(Type.String()),
+        label: Type.Optional(Type.String()),
+        value: Type.String(),
+      },
+      { description: "ui_verify, or an input_* check: this element reads exactly this. One check per call." },
+    ),
+  ),
+  enabled: Type.Optional(verifyElementSchema("ui_verify, or an input_* check: this element is enabled.")),
+  selected: Type.Optional(verifyElementSchema("ui_verify, or an input_* check: this element is selected.")),
   verifyTimeoutMs: Type.Optional(
-    Type.Number({ description: "ui_verify: how long the computer waits for the predicate to come true." }),
+    Type.Number({ description: "ui_verify and an input_* check: how long the computer waits for it to come true." }),
   ),
   // fs_* (Easy Rider Files, inside the folders the user granted)
   path: Type.Optional(
@@ -771,7 +947,7 @@ export function createNodesTool(options?: {
     description:
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
       "On an Easy Rider computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
-      "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so ui_verify or another ui_snapshot is what settles whether they landed. " +
+      "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
       "input_drag draws and drags between two points or elements: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
       "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted on the connection page, which the standing line for that computer names. " +
       "devices lists the paired computers and forget removes one pairing.",
@@ -1241,23 +1417,20 @@ export function createNodesTool(options?: {
               computer,
               window: readStringOrNumberParam(params, "window", { required: true }) ?? "",
             });
-            const payload = await invokeRiderCommand({
+            const scope = readSnapshotScope(params);
+            const { payload, timing } = await timedRiderCommand({
               gatewayOpts,
               computer,
               command: UI_SNAPSHOT_COMMAND,
-              commandParams: {
-                window,
-                ...uiSnapshotParams({
-                  query: readStringParam(params, "query"),
-                  maxElements:
-                    typeof params.maxElements === "number" && Number.isFinite(params.maxElements)
-                      ? params.maxElements
-                      : undefined,
-                }),
-              },
+              commandParams: { window, ...uiSnapshotParams(scope) },
+              leg: "snapshot",
             });
             const snapshot = parseUiSnapshotPayload(payload);
-            return textResult(describeUiSnapshot(snapshot), snapshot);
+            const slow = slowLegSentence(timing, { hadQuery: scope.query !== undefined });
+            return textResult(appendRiderNotes(describeUiSnapshot(snapshot), slow ? [slow] : []), {
+              ...snapshot,
+              timings: [timing],
+            });
           }
           case "ui_verify": {
             const computer = await riderComputer(UI_VERIFY_COMMAND);
@@ -1276,7 +1449,7 @@ export function createNodesTool(options?: {
               computer,
               window: readStringOrNumberParam(params, "window", { required: true }) ?? "",
             });
-            const payload = await invokeRiderCommand({
+            const { payload, timing } = await timedRiderCommand({
               gatewayOpts,
               computer,
               command: UI_VERIFY_COMMAND,
@@ -1290,9 +1463,15 @@ export function createNodesTool(options?: {
                       : undefined,
                 }),
               },
+              leg: "check",
             });
             const verified = parseRiderVerifyPayload(payload);
-            return textResult(describeRiderVerify(verified, predicate), { ...verified, predicate });
+            const slow = slowLegSentence(timing, { checkSatisfied: verified.status === "satisfied" });
+            return textResult(appendRiderNotes(describeRiderVerify(verified, predicate), slow ? [slow] : []), {
+              ...verified,
+              predicate,
+              timings: [timing],
+            });
           }
           case "input_click":
           case "input_drag":
@@ -1301,12 +1480,19 @@ export function createNodesTool(options?: {
           case "input_scroll": {
             const command = INPUT_ACTION_COMMANDS[action];
             const computer = await riderComputer(command);
+            // Both of these are read before the action is sent, so a malformed
+            // check is refused with nothing delivered rather than leaving a
+            // click landed and unchecked.
+            const check = readStepCheck(params);
+            const snapshot = params.snapshotAfter === true ? readSnapshotScope(params) : undefined;
             return await riderInputResult({
               gatewayOpts,
               computer,
               command,
               window: readStringOrNumberParam(params, "window", { required: true }) ?? "",
               verbParams: inputVerbParams(action, params),
+              ...(check ? { check } : {}),
+              ...(snapshot ? { snapshot } : {}),
             });
           }
           case "fs_list":

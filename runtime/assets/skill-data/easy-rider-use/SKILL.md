@@ -95,6 +95,27 @@ What you are looking at is somebody's own desktop, their private mail and open d
 
 Clicking and typing need **Change things** with **Act on the screen** ticked. Reading the window does not: `ui_snapshot` and `ui_verify` belong to See the screen, so they answer in Observe only too. Elements come first: `ui_snapshot` lists what a window holds, and every input verb acts on a `token` from it.
 
+### One call per step
+
+Give the action the check that proves it and `snapshotAfter: true`. The computer runs all three and one result comes back.
+
+```
+oc_nodes { action: "input_click", window: 331942, element: "e2", exists: { role: "Button", label: "Saved" }, snapshotAfter: true }
+```
+
+```
+input.click delivered via accessibility (unverifiable) on window 331942 "Report - Word" (element e2), background; check satisfied: Button "Saved" is there.
+
+window 331942 "Report - Word" (WINWORD.EXE), snapshot snap-9f2: 34 elements.
+
+index  role    label      value  token
+...
+```
+
+The check is the one `ui_verify` takes -- `exists`, `valueEquals`, `enabled` or `selected`, one per call, with `verifyTimeoutMs` for how long it may take to come true -- and `snapshotAfter` reuses `query` and `maxElements`. Ask for the check whose answer decides your next move. The snapshot comes back whatever the check said, because an unsatisfied answer is when you most need to see the screen, and it carries fresh tokens. When a check or a snapshot cannot be run the result says so and the action still stands: look again, and send it once. A leg slow enough to matter adds a sentence saying what was slow and what is cheaper.
+
+### The verbs
+
 - `oc_nodes { action: "ui_snapshot", window: "notepad", query: "save" }` -- the window's elements as a table of index, role, label, value and token. `query` keeps the ones whose label contains it, which is how you avoid reading a whole window to find one button. Sixty rows reach you and the header line says when there were more.
 - `oc_nodes { action: "input_click", window: 331942, element: "e2" }` -- or `x` and `y`, in the window's own pixels from its top-left, the same pixels a `screen_capture` of that window is in. `button` is left, right or middle.
 - `oc_nodes { action: "input_type", window: 331942, element: "e1", text: "March invoice" }`
@@ -108,18 +129,18 @@ Drawing, dragging and anything on a canvas has no accessibility route: use `inpu
 
 ### Delivered is not done
 
-The one thing a Windows computer can prove is a value written into an element and read straight back. A click, a key, a scroll and a drag are delivered and unproven, and the result says exactly that:
+The one thing a Windows computer can prove is a value written into an element and read straight back. A click, a key, a scroll and a drag are delivered and unproven, and an action that carried no check says exactly that:
 
 ```
 input.click delivered via accessibility (unverifiable) on window 331942 "Untitled - Notepad" (element e2), background, the pointer did not move; verify with ui_verify or ui_snapshot before relying on it.
 ```
 
-That is an ordinary result, not a failure. What settles it is looking:
+That is an ordinary result, not a failure. A `satisfied` check or a snapshot showing the change is what proves it landed. `unsatisfied` and `unknown` both mean look again, never press again: pressing again is how one click becomes two orders, two emails or two deletions.
 
-- `oc_nodes { action: "ui_verify", window: 331942, exists: { role: "Button", label: "Save" } }` -- one question, one word back: `satisfied`, `unsatisfied` or `unknown`. The other predicates are `valueEquals: { label, value }`, `enabled: { label }` and `selected: { label }`, one per call; with none of them it asks whether the window is still open. `verifyTimeoutMs` gives the answer time to come true.
-- another `ui_snapshot`, when you want to see what changed rather than check one thing.
+The two verbs stand alone as well, for a look that belongs to no action:
 
-Only a `satisfied` verify or a snapshot showing the change proves an action landed. `unsatisfied` and `unknown` both mean look again, never press again: pressing again is how one click becomes two orders, two emails or two deletions.
+- `oc_nodes { action: "ui_verify", window: 331942, exists: { role: "Button", label: "Save" } }` -- one question, one word back: `satisfied`, `unsatisfied` or `unknown`. With none of the four predicates it asks whether the window is still open.
+- `oc_nodes { action: "ui_snapshot", window: 331942 }`, to see what changed rather than check one thing.
 
 ### The foreground
 

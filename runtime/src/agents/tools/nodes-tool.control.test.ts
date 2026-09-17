@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const gatewayMocks = vi.hoisted(() => ({
   callGatewayTool: vi.fn(),
@@ -77,15 +77,42 @@ const CONFIRMED_TYPE = {
   pointerMoved: false,
 };
 
-/** Answer each verb from one map, so a test says only what it cares about. */
-function answerWith(payloads: Record<string, unknown>) {
+/**
+ * A clock the gateway mock moves, so how long a leg took is a test input.
+ *
+ * It stands still unless a test says otherwise, which is what keeps every
+ * expectation below free of milliseconds: a leg that took no time is never
+ * slow, and the result reads exactly as it did before there were timings.
+ */
+let clock = 0;
+
+/**
+ * Answer each verb from one map, so a test says only what it cares about.
+ *
+ * The second map is how long the gateway sees each verb take, for the legs
+ * whose timing is the thing under test.
+ */
+function answerWith(payloads: Record<string, unknown>, gatewayMs: Record<string, number> = {}) {
   gatewayMocks.callGatewayTool.mockImplementation(async (_method: string, _opts: unknown, args: unknown) => {
     const command = (args as { command?: string } | undefined)?.command ?? "";
     if (!(command in payloads)) {
       throw new Error(`unexpected command ${command}`);
     }
+    clock += gatewayMs[command] ?? 0;
     return { payload: payloads[command] };
   });
+}
+
+/** The commands a verb sent, in order, so a test can prove what never ran. */
+function invokedCommands(): string[] {
+  return gatewayMocks.callGatewayTool.mock.calls.map(
+    (args) => (args[2] as { command?: string } | undefined)?.command ?? "",
+  );
+}
+
+function resultText(result: { content?: Array<{ type: string; text?: string }> } | undefined): string {
+  const first = result?.content?.[0];
+  return first && "text" in first ? (first.text ?? "") : "";
 }
 
 function invokedWith(command: string): Record<string, unknown> | undefined {
@@ -104,6 +131,12 @@ describe("createNodesTool Easy Rider control actions", () => {
     nodeUtilsMocks.listNodes.mockResolvedValue([riderPc()]);
     nodeUtilsMocks.resolveNode.mockReset();
     nodeUtilsMocks.resolveNode.mockResolvedValue({ nodeId: "pc-1", commands: CONTROL_COMMANDS });
+    clock = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("snapshots a window by id and hands back the element table", async () => {
@@ -617,5 +650,333 @@ describe("createNodesTool Easy Rider control actions", () => {
     await expect(tool.execute("call-1", { action: "ui_snapshot", window: "331942" })).rejects.toThrow(
       /2 computers can run ui\.snapshot \(Frank's PC, Ada's Mac\); pass node/,
     );
+  });
+
+  // Three calls on one step is three model turns, and the model turns are the
+  // seconds. The tool makes the other two itself and hands back one result.
+  it("clicks, checks and snapshots in one call", async () => {
+    answerWith({
+      "input.click": {
+        action: "input.click",
+        effect: "unverifiable",
+        route: "accessibility",
+        mode: "background",
+        target: { kind: "window", id: 331_942, title: "Untitled - Notepad", element: "e2" },
+      },
+      "ui.verify": { status: "satisfied" },
+      "ui.snapshot": SNAPSHOT_PAYLOAD,
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "input_click",
+      window: "331942",
+      element: "e2",
+      exists: { role: "Button", label: "Save" },
+      verifyTimeoutMs: 1500,
+      snapshotAfter: true,
+      query: "Save",
+    });
+
+    expect(invokedCommands()).toEqual(["input.click", "ui.verify", "ui.snapshot"]);
+    expect(invokedWith("ui.verify")).toMatchObject({
+      params: {
+        window: 331_942,
+        predicate: { kind: "element_exists", role: "Button", label: "Save" },
+        timeoutMs: 1500,
+      },
+    });
+    expect(invokedWith("ui.snapshot")).toMatchObject({ params: { window: 331_942, query: "Save" } });
+    expect(resultText(result)).toBe(
+      [
+        'input.click delivered via accessibility (unverifiable) on window 331942 "Untitled - Notepad" (element e2), background; check satisfied: Button "Save" is there.',
+        "",
+        'window 331942 "Untitled - Notepad" (Notepad.exe), snapshot snap-9f2: 2 elements.',
+        "",
+        "index  role      label        value  token",
+        "1      Document  Text editor  hello  e1",
+        "4      Button    Add New Tab         e2",
+      ].join("\n"),
+    );
+    expect(result?.details).toMatchObject({
+      action: "input.click",
+      check: { status: "satisfied", predicate: { kind: "element_exists", label: "Save" } },
+      snapshot: { snapshotId: "snap-9f2" },
+      timings: [{ leg: "action" }, { leg: "check" }, { leg: "snapshot" }],
+    });
+  });
+
+  // The state matters MOST when the check says no: that is the call where the
+  // agent has to decide what happened, and it should not need another turn.
+  it("snapshots whatever the check said, and points the check at that table", async () => {
+    answerWith({
+      "input.click": { action: "input.click", effect: "unverifiable", route: "accessibility" },
+      "ui.verify": { status: "unsatisfied", reason: 'reads ""' },
+      "ui.snapshot": SNAPSHOT_PAYLOAD,
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "input_click",
+      window: "331942",
+      element: "e2",
+      valueEquals: { label: "Text editor", value: "hello" },
+      snapshotAfter: true,
+    });
+
+    expect(invokedCommands()).toEqual(["input.click", "ui.verify", "ui.snapshot"]);
+    expect(resultText(result)).toContain(
+      'check not satisfied: "Text editor" reads "hello" (reads ""); the action has not taken effect, the snapshot below is what is there.',
+    );
+    expect(resultText(result)).toContain("index  role      label");
+    expect(resultText(result)).not.toContain("try again");
+  });
+
+  it("keeps unknown a third answer rather than folding it into no", async () => {
+    answerWith({
+      "input.key": { action: "input.key", effect: "unverifiable", route: "synthetic_events" },
+      "ui.verify": { status: "unknown", reason: "the window went away" },
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "input_key",
+      window: "331942",
+      keys: "ctrl+s",
+      exists: { role: "Button", label: "Save" },
+    });
+
+    expect(resultText(result)).toBe(
+      "input.key delivered via synthetic_events (unverifiable) on the window; " +
+        'check could not tell whether Button "Save" is there (the window went away); snapshot the window and read it yourself.',
+    );
+    expect(resultText(result)).not.toContain("try again");
+  });
+
+  it("sends no follow-up when the action itself was refused or undelivered", async () => {
+    answerWith({ "input.click": { ok: false, error: { code: "RIDER_STALE_ELEMENT" } } });
+    const tool = createNodesTool();
+    const click = {
+      action: "input_click",
+      window: "331942",
+      element: "e2",
+      exists: { role: "Button", label: "Save" },
+      snapshotAfter: true,
+    };
+
+    await expect(tool.execute("call-1", click)).rejects.toThrow("snapshot again, the element token is stale");
+    expect(invokedCommands()).toEqual(["input.click"]);
+
+    answerWith({ "input.click": { action: "input.click", effect: "suspected_noop", route: "synthetic_events" } });
+    await expect(tool.execute("call-2", click)).rejects.toThrow("could not confirm the action took effect");
+    expect(invokedCommands()).toEqual(["input.click", "input.click"]);
+  });
+
+  // The whole point of building the check first: a check the tool cannot make
+  // sense of must never leave a click delivered and unchecked.
+  it("refuses a malformed check before anything reaches the computer", async () => {
+    const tool = createNodesTool();
+    const click = { action: "input_click", window: "331942", element: "e2" };
+
+    await expect(
+      tool.execute("call-1", { ...click, exists: { role: "Button" }, enabled: { label: "Save" } }),
+    ).rejects.toThrow("ui_verify takes one of exists, valueEquals, enabled or selected, not several");
+    await expect(tool.execute("call-2", { ...click, exists: {} })).rejects.toThrow("ui_verify needs role or label");
+    await expect(tool.execute("call-3", { ...click, exists: "Save" })).rejects.toThrow(
+      "ui_verify exists takes an object",
+    );
+    expect(gatewayMocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  // Save closed the window, so the snapshot after it had nothing to read. The
+  // click landed; an error here would invite a second press on a button that
+  // already worked, which is how one click becomes two orders.
+  it("does not fail the call when a follow-up fails, and never says press again", async () => {
+    answerWith({
+      "input.click": {
+        action: "input.click",
+        effect: "unverifiable",
+        route: "accessibility",
+        target: { kind: "window", id: 331_942, element: "e7" },
+      },
+      "ui.snapshot": { ok: false, error: { code: "RIDER_TARGET_NOT_FOUND", message: "window 331942 is gone" } },
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "input_click",
+      window: "331942",
+      element: "e7",
+      snapshotAfter: true,
+    });
+
+    expect(resultText(result)).toBe(
+      [
+        "input.click delivered via accessibility (unverifiable) on window 331942 (element e7).",
+        "",
+        "the snapshot could not be taken (that display or window is not there any more (window 331942 is gone); " +
+          "list displays or windows again and pick from what comes back); the action was delivered, so look again " +
+          "rather than sending it a second time.",
+      ].join("\n"),
+    );
+    expect(resultText(result)).not.toContain("try again");
+    expect(result?.details).toMatchObject({ action: "input.click", snapshotUnrun: expect.any(String) });
+  });
+
+  // The companion this shipped against may have no ui.verify at all: it is the
+  // one verb an older Easy Rider lacks while everything round it works. The
+  // check is lost, the click is not, and the snapshot still runs.
+  it("carries on when the computer is too old to run the check", async () => {
+    const olderRider = { ...riderPc(), commands: CONTROL_COMMANDS.filter((command) => command !== "ui.verify") };
+    nodeUtilsMocks.resolveNode.mockResolvedValue(olderRider);
+    nodeUtilsMocks.listNodes.mockResolvedValue([olderRider]);
+    answerWith({
+      "input.click": { action: "input.click", effect: "unverifiable", route: "accessibility" },
+      "ui.snapshot": SNAPSHOT_PAYLOAD,
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "input_click",
+      window: "331942",
+      element: "e2",
+      exists: { role: "Button", label: "Save" },
+      snapshotAfter: true,
+    });
+
+    expect(invokedCommands()).toEqual(["input.click", "ui.snapshot"]);
+    expect(resultText(result)).toContain(
+      "the check could not be run (this computer does not offer checking what a window shows (ui.verify); " +
+        "it may be an older Easy Rider; confirm with ui_snapshot or screen_capture instead); the action was delivered, " +
+        "so look again rather than sending it a second time.",
+    );
+    expect(resultText(result)).toContain("index  role      label");
+  });
+
+  it("says nothing about milliseconds below the threshold and one sentence at it", async () => {
+    answerWith({ "ui.snapshot": SNAPSHOT_PAYLOAD }, { "ui.snapshot": 2999 });
+    const tool = createNodesTool();
+
+    const quick = await tool.execute("call-1", { action: "ui_snapshot", window: "331942" });
+    expect(resultText(quick)).not.toContain(" s;");
+    expect(quick?.details).toMatchObject({ timings: [{ leg: "snapshot", gatewayMs: 2999 }] });
+
+    clock = 0;
+    answerWith({ "ui.snapshot": SNAPSHOT_PAYLOAD }, { "ui.snapshot": 3000 });
+    const slow = await tool.execute("call-2", { action: "ui_snapshot", window: "331942" });
+    expect(resultText(slow).endsWith("the snapshot took 3.0 s end to end; pass query to narrow it.")).toBe(true);
+  });
+
+  it("quotes the computer's own number when it reports one", async () => {
+    answerWith({ "ui.snapshot": { ...SNAPSHOT_PAYLOAD, tookMs: 6200 } }, { "ui.snapshot": 6400 });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "ui_snapshot", window: "331942" });
+
+    expect(resultText(result).endsWith("the snapshot took 6.2 s on that computer; pass query to narrow it.")).toBe(
+      true,
+    );
+    expect(result?.details).toMatchObject({ timings: [{ leg: "snapshot", gatewayMs: 6400, companionMs: 6200 }] });
+  });
+
+  it("calls a plain verify that ran out its wait a wait, not a slowness", async () => {
+    answerWith({ "ui.verify": { status: "unsatisfied" } }, { "ui.verify": 5000 });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "ui_verify",
+      window: "331942",
+      exists: { role: "Button", label: "Save" },
+      verifyTimeoutMs: 5000,
+    });
+
+    expect(resultText(result)).toContain("the check waited 5.0 s end to end; lower verifyTimeoutMs when a shorter");
+    expect(resultText(result)).not.toContain("slow");
+  });
+
+  // A takeover prompt somebody left standing is their time, not the computer's,
+  // and calling it slow would send an agent working round a machine that
+  // answered in a fifth of a second.
+  it("takes the person's wait off the action before deciding it was slow", async () => {
+    answerWith(
+      {
+        "input.click": {
+          action: "input.click",
+          effect: "unverifiable",
+          route: "global_input",
+          mode: "foreground",
+          acquired: true,
+          tookMs: 21_200,
+          waitedForPersonMs: 20_000,
+        },
+      },
+      { "input.click": 21_400 },
+    );
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "input_click",
+      window: "331942",
+      element: "e2",
+      foreground: true,
+    });
+
+    expect(resultText(result)).not.toContain("slow to act");
+    expect(result?.details).toMatchObject({
+      timings: [{ leg: "action", gatewayMs: 21_400, companionMs: 21_200, waitedForPersonMs: 20_000 }],
+    });
+  });
+
+  it("still calls the computer slow once the person's wait is taken off", async () => {
+    answerWith(
+      {
+        "input.click": {
+          action: "input.click",
+          effect: "unverifiable",
+          route: "global_input",
+          tookMs: 24_200,
+          waitedForPersonMs: 20_000,
+        },
+      },
+      { "input.click": 24_400 },
+    );
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "input_click",
+      window: "331942",
+      element: "e2",
+      foreground: true,
+    });
+
+    expect(resultText(result)).toContain("input.click took 4.2 s on that computer; that computer is slow to act");
+  });
+
+  // The call that asked for neither is the call this tool has always made, and
+  // its result is unchanged down to the closing hint.
+  it("leaves a plain click's result exactly as it was, with the timings beside it", async () => {
+    answerWith({
+      "input.click": {
+        action: "input.click",
+        effect: "unverifiable",
+        route: "accessibility",
+        mode: "background",
+        target: { kind: "window", id: 331_942, title: "Untitled - Notepad", element: "e2" },
+        evidence: "Performed UIA Invoke on [4]",
+        pointerMoved: false,
+      },
+    });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", { action: "input_click", window: "331942", element: "e2" });
+
+    expect(invokedCommands()).toEqual(["input.click"]);
+    expect(result?.content).toEqual([
+      {
+        type: "text",
+        text: 'input.click delivered via accessibility (unverifiable) on window 331942 "Untitled - Notepad" (element e2), background, the pointer did not move, evidence Performed UIA Invoke on [4]; verify with ui_verify or ui_snapshot before relying on it.',
+      },
+    ]);
+    expect(result?.details).toMatchObject({ action: "input.click", timings: [{ leg: "action", gatewayMs: 0 }] });
   });
 });
