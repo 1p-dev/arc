@@ -394,15 +394,22 @@ const PSEUDO_FRAMES = new Set(["(root)", "(program)", "(idle)", "(garbage collec
  * it) owns. `node:` internals and V8's pseudo-frames are not: they are what the
  * application was doing, not the code that did it.
  *
- * A native builtin (`JSON.parse`) carries an empty url and a real function
- * name, and it IS worth naming on the primary line -- it is the work, and its
- * caller is one frame further up than a profiler can tell you anyway.
+ * A native builtin carries an empty url and a real function name: `parse`
+ * for JSON.parse, and `all`, `get` and `run` for node:sqlite's statement
+ * methods, `lstat` and `readFileUtf8` for the fs bindings. It is what the
+ * application was doing, not the code that did it, so it is NOT an
+ * application frame either: the sample walks up to the caller, and the
+ * builtin goes on the second line with the internals. Until 0.3.250 a builtin
+ * was named on the primary line, which is how a 19 s block on ai.host.example.com
+ * read `all (native) 17642ms` and a 3 s one `get (native) 3098ms`, with the
+ * store method and the caller that paged the whole session store one and two
+ * frames above, unnamed.
  */
 function isApplicationFrame(frame: CallFrame): boolean {
   if (PSEUDO_FRAMES.has(frame.functionName)) {
     return false;
   }
-  return !frame.url.startsWith("node:");
+  return frame.url !== "" && !frame.url.startsWith("node:");
 }
 
 /**
