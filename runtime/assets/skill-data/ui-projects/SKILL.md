@@ -1,6 +1,7 @@
 ---
 name: ui-projects
-description: "The Manage Project page (/project): a project groups one initiative's work, including agents, workspaces, memories, jobs, flows, scheduled tasks, contact lists, project-owned skills and context connections. The global header selector chooses one concrete project or All projects; this page is available only for a concrete project. It has Overview, Agents, Automations, Resources, Knowledge, Instructions and Advanced tabs. Feature-gated: it may be off on a runtime."
+description: "The Manage Project page (/project): one project's agents, workspaces, memories, automations, contacts, skills and context connections, with its Knowledge, Instructions and Advanced tabs. Load when the operator asks what a project holds or wants to change its members, knowledge or instructions."
+tags: [project, projects, manage-project, initiative, groups, members, agents, workspaces, memories, jobs, flows, scheduled-tasks, contact-lists, project-owned, knowledge, instructions, advanced, resources, overview, all-projects, concrete, selector, header, feature-gated, global, tabs]
 parent: ui-assistant
 metadata:
   easy:

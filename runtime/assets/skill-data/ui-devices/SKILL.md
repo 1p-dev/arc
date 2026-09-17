@@ -1,7 +1,8 @@
 ---
 name: ui-devices
 parent: ui-admin
-description: "The Devices page (/admin/devices, under Security): every device paired to this installation -- signed-in browsers and Easy Rider computers -- with pairing requests waiting for approval at the top, and per device Rename, Forget and Revoke, plus Forget stale devices, Revoke all others and Sign out this browser. The oc_nodes tool's devices and forget actions are the agent's half for Easy Rider computers; approving, revoking and renaming are the operator's, on the page."
+description: "The Devices page (/admin/devices): every browser and Easy Rider computer paired to this installation, pairing requests waiting for approval, and per device Rename, Forget and Revoke. Load when the operator asks about a pairing request, an unknown or lost device, signing a browser out, or clearing old devices."
+tags: [devices, device, paired, pairing, approve, approval, reject, rename, forget, revoke, stale, sign-out, signed-in, browser, easy-rider, computer, security, lost, replace, oc-nodes, revoke-all-others]
 metadata:
   easy:
     emoji: "💻"

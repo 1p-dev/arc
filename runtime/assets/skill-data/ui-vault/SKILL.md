@@ -1,6 +1,7 @@
 ---
 name: ui-vault
-description: "Page skill for the Easy Vault UI at /admin/vault. Use for its tabbed secure-item inventory (Items), pending operator access requests (Requests), sharing history and audit (Activity), per-item sharing with projects and agents including global scopes, creation, value replacement, deletion, lock status and legacy migration import. Routes migration failures to the hidden heal-vault-migration skill."
+description: "The Vault page (/admin/vault): the secure-item inventory (Items), pending access requests (Requests), the sharing audit (Activity), per-item sharing with projects and agents, and lock status. Load when the operator asks about a stored secret, an access request, who can use an item, or a locked vault."
+tags: [vault, secrets, secret, credentials, password, api-key, items, inventory, tabbed, requests, approve, deny, activity, history, audit, sharing, share, global-scopes, creation, value-replacement, deletion, lock, locked, unlock, legacy, migration, import, capability-grant]
 parent: ui-admin
 metadata:
   easy:

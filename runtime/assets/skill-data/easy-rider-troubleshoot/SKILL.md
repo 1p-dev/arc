@@ -1,9 +1,9 @@
 ---
 name: easy-rider-troubleshoot
 parent: rider-router
-description: "What every Easy Rider refusal and failure means and what fixes it: a command or capture refused for the access or a missing tick, a computer that is paired but not connected or that went away mid-work, a device removed on the instance, a missing Screen Recording or Accessibility grant on a Mac, the SmartScreen warning on Windows, a stale or duplicate pairing, and node commands turned off by the operator. Load when something on a paired computer does not work."
+description: "What each Easy Rider refusal and failure means and what fixes it: a command or capture refused for the access or a missing tick, a paired computer not connected, a device removed on the instance, a missing Mac grant, an installer that will not open. Load when something on a paired computer does not work."
 tier: deferred
-tags: [easy-rider, troubleshoot, refused, not-connected, disconnected, revoked, permissions, screen-recording, accessibility, smartscreen, pairing, devices]
+tags: [easy-rider, troubleshoot, refused, not-connected, disconnected, revoked, permissions, screen-recording, accessibility, smartscreen, pairing, devices, failure, fix, gatekeeper, keychain, stale, duplicate, node-commands, went-away, offline, tick, windows, mac, warning, turned-off, paired-computer]
 metadata:
   easy:
     emoji: "🩺"

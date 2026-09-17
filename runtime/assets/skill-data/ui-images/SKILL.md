@@ -1,6 +1,7 @@
 ---
 name: ui-images
-description: "The Admin → Images tab (labelled 'Image Models'; route /admin/images): choose the default model the image-generation tool uses. Generating images is the image_generate tool; the image-generation skill covers it and the per-provider differences. The models tool lists the catalogue (image-capable rows)."
+description: "The Admin Image Models page (/admin/images): choose the default model the image-generation tool uses. Load when the operator asks which model makes images or wants to change it; generating is the image_generate tool and the image-generation skill."
+tags: [images, image-models, image-generation, default-model, picture, generate, catalogue, models, per-provider, image-capable, tab]
 parent: ui-admin
 metadata:
   easy:

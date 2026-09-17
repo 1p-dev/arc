@@ -1,8 +1,8 @@
 ---
 name: rider-router
-description: "Router for any computer that has Easy Rider installed and paired to this instance, the user's own or another they name: its desktop, screen, files, apps, PC or Mac. Use when they say on my machine, on my computer, on the office PC, on the NAS, my desktop, my screen, run this locally, look at my screen, install Easy Rider, connect my computer. Carries the basics for a connected computer and names the child skills for the manual, setup and troubleshooting."
+description: "Router for any computer with Easy Rider installed and paired to this instance, the user's own or another they name: its desktop, screen, files and apps, PC or Mac. Use when they say on my machine, on my computer, on the office PC, on the NAS, my desktop, my screen, run this locally, look at my screen, install Easy Rider, connect my computer."
 tier: core
-tags: [easy-rider, rider, desktop, computer, my-machine, my-computer, pc, mac, laptop, screen, local, install, connect, node]
+tags: [easy-rider, rider, desktop, computer, my-machine, my-computer, pc, mac, laptop, screen, local, install, connect, node, nas, office-pc, locally, apps, files, side-panel, setup, troubleshooting, manual]
 metadata:
   easy:
     emoji: "🖥️"

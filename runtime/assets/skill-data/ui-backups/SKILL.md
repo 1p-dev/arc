@@ -1,6 +1,7 @@
 ---
 name: ui-backups
-description: "The Backups page (/admin/backups), a project-aware Export / Import workbench for moving coherent project bundles or selected resources between instances as zip archives. Covers project scope, Memory Spaces, scheduled tasks, contacts, global skills, merge-by-default import planning and the audit log. Informational: there is no agent tool for it; the assistant explains what travels and how import behaves, while the operator drives it."
+description: "The Backups page (/admin/backups): the Export and Import workbench that moves project bundles or selected resources between instances as zip archives. Load when the operator asks how to back up, export, import, restore or move a project or chats; there is no agent tool, the operator drives it."
+tags: [backups, backup, export, import, zip, archive, bundle, project-bundle, migrate, move, restore, memory-spaces, contacts, scheduled-tasks, global-skills, merge, planning, audit-log, chats, project-aware, informational]
 parent: ui-admin
 metadata:
   easy:

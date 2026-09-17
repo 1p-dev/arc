@@ -1,6 +1,7 @@
 ---
 name: ui-jobs
-description: "The Jobs area (/jobs and a job's detail): background multi-agent work -- a coordinator plans, dispatches workers, and reports back. What the page shows (the job list, and a job's Team / Tasks / Plan / Files / Messages / Activity tabs) and how to start and follow a job. The work-router skill decides when something should be a job; the job tools start and inspect them."
+description: "The Jobs area (/jobs and a job's detail): background multi-agent work where a coordinator plans, dispatches workers and reports back, with a job's Team, Tasks, Plan, Files, Messages and Activity tabs. Load when the operator asks about a job's progress, why it stalled, or wants to start, stop or resume one."
+tags: [jobs, job, background, multi-agent, coordinator, workers, team, tasks, plan, files, messages, activity, follow, stop, resume, close, archive, stalled, needs-input, paused, job-list, inspect]
 parent: ui-assistant
 metadata:
   easy:

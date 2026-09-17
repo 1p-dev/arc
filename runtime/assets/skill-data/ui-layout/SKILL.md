@@ -1,6 +1,7 @@
 ---
 name: ui-layout
-description: "The chrome around every page -- the persistent shell the web UI keeps on screen no matter which page is open: the top bar, the left sidebar, the Admin menu, and the mobile bar. A small index: it orients you to each region and points to the leaf skill that holds the detail (the ui-header skill for the top bar, the ui-admin skill for the Admin menu). Reach for it when the operator asks about something that is on screen everywhere, not part of the page itself."
+description: "The chrome around every page: the top bar, the left sidebar with its chat list, folders, pins, filter cog and helper chats, the Admin menu, and the phone's bottom bar. Load when the operator asks about something on screen everywhere, not part of a page; ui-header has the top bar, ui-admin the Admin menu."
+tags: [layout, chrome, shell, persistent, sidebar, top-bar, topbar, chat-list, recent-chats, folders, pinned, pin, cog, filter, unread, mark-all-read, helpers, lead, scheduled-runs, flow-runs, api-chats, hide, select, multi-select, agent-switcher, mobile, mobile-bar, bottom-bar, drawer, search-box, trash, index, region, orient]
 parent: ui-assistant
 metadata:
   easy:

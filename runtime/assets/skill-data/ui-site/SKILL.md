@@ -1,6 +1,7 @@
 ---
 name: ui-site
-description: "Two Admin pages: Branding (/admin/branding -- the instance name and description, display logo and app icon, topbar/accent/topbar-icon colours) and User (/admin/user -- the operator's own name, role and avatar, plus the browser-local theme). The config-safety skill governs any branding/name write. Toggles, cache flush, restart and versions live on Admin → Runtime, which the ui-gateway skill covers."
+description: "Two Admin pages: Branding (/admin/branding), the instance name, description, logo, app icon and colours, and User (/admin/user), the operator's own name, role, avatar and theme. Load when the operator wants to rename the installation, change its logo or colours, or edit their profile."
+tags: [branding, brand, logo, display-logo, icon, app-icon, colours, colors, accent, topbar, topbar-icon, instance-name, description, user, profile, avatar, role, theme, browser-local, dark-mode]
 parent: ui-admin
 metadata:
   easy:

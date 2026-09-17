@@ -1,6 +1,7 @@
 ---
 name: ui-models
-description: "The Admin Agent Models page (route /admin/models), the Model Router UI for the models agents run on: what the Default chain, Effort, Advanced Routing and Simulate tabs show, how they map to the routing and models tools, and live-update and draft behaviour. Image-generation models are a separate tab with their own skill, and the routing semantics (precedence, predicates, capability grades, recipes) live in config-routing."
+description: "The Admin Agent Models page (/admin/models), the Model Router: the Default chain, Effort, Advanced Routing and Simulate tabs. Load when the operator asks which model agents run on, or wants to change a default, an effort level or a routing rule; rule semantics live in config-routing."
+tags: [models, agent-models, model-router, routing, route, default-chain, fallback, effort, thinking, advanced-routing, simulate, draft, live-update, rules, precedence, predicates, capability-grades, recipes]
 parent: ui-admin
 metadata:
   easy:

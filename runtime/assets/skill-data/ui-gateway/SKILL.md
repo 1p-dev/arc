@@ -1,6 +1,7 @@
 ---
 name: ui-gateway
-description: "The Admin → Runtime page (/admin/gateway): the running runtime's connection details and live status, the Advanced and Development toggles, Flush Caches, the single Restart Runtime in the app, and read-only component versions. Branding lives on Admin → Branding; the heal-models-providers skill fixes stale model lists."
+description: "The Admin Runtime page (/admin/gateway): the running runtime's connection details and live status, the Advanced and Development toggles, Prompt capture, Flush Caches, Restart Runtime and component versions. Load when the operator asks about restarting, versions, advanced mode or clearing caches."
+tags: [runtime, gateway, restart, versions, version, advanced, development, toggles, prompt-capture, flush, caches, connection, session-key, language, status, read-only]
 parent: ui-admin
 metadata:
   easy:

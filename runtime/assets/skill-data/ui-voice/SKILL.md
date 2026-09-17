@@ -1,6 +1,7 @@
 ---
 name: ui-voice
-description: "The Admin → Voice tab: the browser-local default speech settings and the Voice Health diagnostics. The actionable voice config (which voice an agent speaks with) is NOT here -- it is per-agent on the agent's detail page. The easy-voice skill is the consumer picture; the channel-voice skill is in-call speech style."
+description: "The Admin Voice page (/admin/voice): the browser-local default speech settings and the Voice Health diagnostics. Load when the operator asks why voice is not working or where speech settings are; which voice an agent speaks with is on the agent's detail page, and easy-voice is the consumer picture."
+tags: [voice, speech, tts, stt, microphone, voice-health, diagnostics, speak-back, call, in-call, per-agent, style, config, tab]
 parent: ui-admin
 metadata:
   easy:

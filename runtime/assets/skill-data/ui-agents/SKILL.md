@@ -1,6 +1,7 @@
 ---
 name: ui-agents
-description: "The Agents gallery (/agents) and All agents page (/agents/all): project-scoped and all-project views of the default and forged team, how the operator finds and organises agents by tag, how a new one is built, and the site-wide ALL-AGENTS.md instruction file. Building runs through Forge; per-agent editing lives on the agent's own detail page, and chatting with an agent happens on the main chat surface."
+description: "The Agents gallery (/agents) and All agents page (/agents/all): the default and forged team, organising agents by tag, building a new one through Forge, and the site-wide ALL-AGENTS.md instruction file. Load when the operator asks which agents they have, wants a new agent, or where an agent's settings are."
+tags: [agents, gallery, team, tags, tag, forge, forged, new-agent, build, all-agents, all-projects, project-scoped, instructions, detail-page, editing, tools-tab, roster, chatting]
 parent: ui-assistant
 metadata:
   easy:

@@ -1,6 +1,7 @@
 ---
 name: ui-engram
-description: "Page layer for the Engram coordinator (/admin/engram): global Memory Space sleep status, durable queue, run history, scheduling, health checks, safety cooldown and operator-only circuit recovery. Names the memory_system_sleep_trigger tool for queueing one run and points to the memory-system and heal skills for deeper material."
+description: "The Engram page (/admin/engram): Memory Space sleep status, the durable queue, run history, scheduling, health checks, the safety cooldown and operator-only circuit recovery. Load when the operator asks whether memory consolidation ran, why it is paused, or wants a sleep run queued."
+tags: [engram, coordinator, sleep, consolidation, memory-space, global, queue, run-history, schedule, health, cooldown, circuit, recovery, memory-system-sleep-trigger]
 parent: ui-admin
 metadata:
   easy:

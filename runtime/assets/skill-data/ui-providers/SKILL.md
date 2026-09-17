@@ -1,6 +1,7 @@
 ---
 name: ui-providers
-description: "The Admin → Providers tab: the connected AI services (sign-in status, which account/plan each is on, provider order that picks the default model), and what you can and cannot do for the operator. The models-providers skill covers the runtime model/provider surface, the config-routing skill covers how provider order sets the default, the heal-models-providers skill fixes stale model lists, the who-am-i skill reads accounts."
+description: "The Providers page (/admin/providers): the connected AI accounts with their sign-in, plan and usage, turning one off, and the drag order that sets the default model and failover. Load when the operator asks which AI services are connected, why an account is signed out, cooling or off, or wants to add or reorder one."
+tags: [providers, provider, accounts, account, sign-in, signed-out, status, oauth, api-key, subscription, plan, usage, extra-usage, cooldown, cooling, off, failover, order, default-model, connect, disconnect, remove, claude, chatgpt, xai]
 parent: ui-admin
 metadata:
   easy:

@@ -1,6 +1,7 @@
 ---
 name: ui-system
-description: "The read-only Resources page (/admin/resources), the machine's live monitor: memory, CPU, pressure and history, a storage breakdown per mount showing what is filling each disk, managed browser profiles, tabs, live agent browser use, processes with their private-memory total and recent automatic releases, and the top processes by memory. Covers the pressure states, the low-disk safeguard and out-of-memory safe mode."
+description: "The Resources page (/admin/resources), the machine's live monitor: memory, CPU, pressure and history, what is filling each disk, managed browsers and the top processes. Load when the operator asks whether the machine is overloaded, out of memory or out of disk, or what safe mode and the low-disk safeguard mean."
+tags: [resources, monitor, machine, memory, ram, cpu, disk, storage, mount, breakdown, pressure, states, history, browsers, browser-profiles, chrome, tabs, processes, private-memory, automatic-releases, oom, out-of-memory, safe-mode, low-disk, overloaded, read-only, releases]
 parent: ui-admin
 metadata:
   easy:

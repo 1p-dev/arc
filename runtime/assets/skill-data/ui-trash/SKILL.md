@@ -1,6 +1,7 @@
 ---
 name: ui-trash
-description: "The Trash page (/trash): deleted chats grouped by project, project scope, preview, individual and bulk restore, permanent deletion, linked child-chat handling and immutable generation safety. The session recovery tools can restore or delete an exact known chat; selection and bulk controls stay on the page."
+description: "The Trash page (/trash): deleted chats grouped by project, with preview, individual and bulk restore, and permanent deletion, linked child chats included. Load when the operator wants a deleted chat back or wants Trash emptied; the session recovery tools restore or delete one exact known chat."
+tags: [trash, deleted, delete, restore, recover, undelete, empty-trash, permanent, bulk, selection, child-chats, preview, project-scope, generation, safety]
 parent: ui-assistant
 metadata:
   easy:

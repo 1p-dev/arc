@@ -1,6 +1,7 @@
 ---
 name: ui-messaging
-description: "The Messaging page (/admin/channels): every registered messaging and email connection, live status, secure assistant-led setup, refresh, test and disconnect controls. The config-channels skill covers shared setup; slack-connect, email-connect and channel-specific skills carry each connection's details."
+description: "The Messaging page (/admin/channels): every messaging and email connection with its live status, setup, test and disconnect. Load when the operator wants to connect, check or remove Telegram, Slack, WhatsApp, email or another channel; config-channels and the channel skills hold each connection's details."
+tags: [messaging, channels, channel, registered, secure, telegram, slack, whatsapp, email, discord, signal, connect, disconnect, refresh, test, status, controls, shared, assistant-led, specific]
 parent: ui-admin
 metadata:
   easy:
