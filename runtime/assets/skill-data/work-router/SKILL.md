@@ -1,6 +1,6 @@
 ---
 name: work-router
-description: "Detailed execution-shape classifier for choosing between focused inline work, one delegated slice, a scheduled task, a coordinated background job, or a reusable auditable flow. Load after the nano layer detects a job, flow, routine, workflow, automation, recurring or repeatable process, stateful or approval-based work, multiple stages or agents, background execution, or genuine mechanism ambiguity."
+description: "Detailed execution-shape classifier for choosing between focused inline work, one delegated slice, orchestrating several helpers yourself from this chat, a scheduled task, a background job run by a coordinator, or a reusable auditable flow. Load after the nano layer detects a job, flow, routine, workflow, automation, recurring or repeatable process, stateful or approval-based work, multiple stages or agents, background execution, or genuine mechanism ambiguity."
 metadata:
   easy:
     emoji: "\U0001F6E4"
@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 ## Objective
 
-The always-on nano layer has identified a request whose execution shape needs a deliberate choice. Your job now is to choose between focused inline work, a delegated slice, a scheduled task, a coordinated background job, or a strict auditable flow.
+The always-on nano layer has identified a request whose execution shape needs a deliberate choice. Your job now is to choose between focused inline work, a delegated slice, orchestrating helpers yourself, a scheduled task, a coordinated background job, or a strict auditable flow.
 
 This is the detailed reference after that initial gate. Routine questions and focused one-off work do not pass through it. They go directly to the relevant domain router and are handled there. Use this skill when repeatability, state, approvals, coordination, background execution, or genuine inline-versus-job ambiguity makes the mechanism itself part of the decision.
 
@@ -49,7 +49,7 @@ If this is an older session and previous tool results contain loaded skill text,
    - If a specialist agent exists and the work fits their domain, delegate it -- load `delegate`, then call `teammate(action: "start", title)` with their `agentId`; you stay in the conversation and fold in their explicit reply.
    - If a specialist exists but the slice is trivial, suggest the operator swaps via the sidebar.
    - If no agent exists but a matching catalogue template does, offer to create one from the Forge.
-   - If the work needs coordination across multiple agents, that is a JOB -- do not delegate piecemeal, classify it in Step 1.
+   - If the work needs coordination across multiple agents, do not delegate piecemeal: classify it in Step 1. With the operator here it is ORCHESTRATE and you lead it; left to run without them it is a JOB.
 
 5. **Check for operator preferences.** If you have context about the operator's preferred working style (from memory, USER.md, or prior conversation), factor it in. Some operators prefer to be consulted on anything beyond trivial; others want you to get on with it.
 
@@ -71,7 +71,8 @@ Most requests resolve in this **decision test** -- take the first branch that ap
 4. **One-off:**
    - One agent can finish it now -- roughly 1-3 files, a clear deliverable, no coordination -> **INLINE**.
      - ...but one self-contained slice of it is slow, token-heavy, or runs in parallel, and doing it here would bloat this session -> keep the task INLINE and **DELEGATE** that slice to a background helper. Still you, still no coordinator -- a helper just does the heavy part off your context. See DELEGATE below.
-   - Multi-part, needs exploration or several agents, or the scope is unclear -> **JOB**.
+   - Multi-part, needs exploration or several agents, or the scope is unclear, and the operator is HERE -- or they asked you to orchestrate, coordinate, lead it or "get a few agents on this" -> **ORCHESTRATE**. You are the orchestrator, in this chat. Nobody else is.
+   - The same multi-part work, but it is meant to run WITHOUT them -- "in the background", "I'm going out", "tell me when it's done", hours of unattended work, a durable plan with approval gates -> **JOB**.
 
 **Two tiers genuinely fit and you cannot pick?** Do not guess and do not silently default -- ask the operator with `user_prompt`, framed in plain language (see Step 3). This is different from the mid-work escape hatch: if you start in a light tier and discover the work is bigger, re-classify upward immediately (INLINE -> JOB, CRON -> FLOW) without asking.
 
@@ -86,8 +87,10 @@ Most requests resolve in this **decision test** -- take the first branch that ap
 | "I'd like to make a daily routine to scan my emails" | CRON | recurring substantive work; one low-frequency prompt can scan and summarise |
 | "Check my inbox every 5 min and flag anything urgent" | FLOW | recurs + used a lot; mostly a no-op, deterministic watch |
 | "When an expense arrives, classify it and get my approval" | FLOW | ordering + approval gate + resume on reply |
-| "Research competitor pricing and write me a report" | JOB | one-off, exploratory, multi-part |
-| "Build login across API, DB, and UI" | JOB | many subsystems, several agents |
+| "Orchestrate this" / "get a few agents on it" / "coordinate them" | ORCHESTRATE | they asked YOU to lead; helpers do the pieces, this chat integrates |
+| "Wrap this site into our world: find where it's hosted, rebrand it, fix the copy" (operator present, answering as you go) | ORCHESTRATE | multi-part and steered live; a job would put a stranger in charge of a conversation they are having with you |
+| "Research competitor pricing and write me a report, I'll check back tonight" | JOB | one-off, exploratory, multi-part, and unattended |
+| "Build login across API, DB, and UI over the weekend" | JOB | many subsystems, several agents, nobody steering |
 | "Make our onboarding run the same way every time" | FLOW | repeatable, auditable process |
 | "Set up an agent that answers support questions" | META | creating a platform primitive |
 
@@ -170,9 +173,27 @@ A focused piece of work you can handle in this conversation. One agent, no coord
 
 INLINE, but with one heavy slice sent to another agent chat so it does not bloat this session. You keep the conversation and stay in charge; the helper explicitly sends its result back. No coordinator, no plan, no team -- one helper. The rung between INLINE and JOB.
 
-**Make it a first-class default.** Whenever a self-contained slice would pollute your context if run here, offshoot it and keep your own thread clean. One or two helpers is DELEGATE; the moment it needs a plan, sequencing or several coordinated agents, it is a JOB. `nano-delegate` covers choosing the target agent.
+**Make it a first-class default.** Whenever a self-contained slice would pollute your context if run here, offshoot it and keep your own thread clean. One or two helpers is DELEGATE; the moment it needs a plan, sequencing or several coordinated agents, it is ORCHESTRATE while the operator is here and a JOB when it is to run without them. `nano-delegate` covers choosing the target agent.
 
 **Action:** read **`delegate`** for the method: start with `teammate`, brief a helper that cannot see this chat, inspect it with `oc_sessions_history`, and fold in the explicit message it sends back.
+
+---
+
+### ORCHESTRATE -- you lead several helpers from this chat
+
+The work has several parts and the operator is in the conversation, or they have asked you in so many words to orchestrate it. **You are the orchestrator.** You plan, you hand the pieces to helpers, you hold the roster, you integrate what comes back, and the operator steers all of it through this chat.
+
+**Do not pass the orchestrating itself to anyone else.** That is the mistake this tier exists to stop (ai.host.example.com, 2026-09-17: asked to orchestrate, an agent created a job, which put a background coordinator in charge, and the operator found themselves addressing "your subagents" through a middleman).
+
+- Not a job. `job_create` starts a coordinator, a different agent in a session the operator is not in. It is right for unattended work (JOB below) and wrong as an answer to "orchestrate this".
+- Not a helper whose task is to coordinate other helpers. Helpers do pieces; the coordination stays with you.
+- If you judge a job genuinely better, say so and ask before creating it: "I can run this from here with helpers, or set it up as a background job that reports back. Which do you want?"
+
+**Signals:** the operator says orchestrate, coordinate, lead, manage or "put a few agents on this"; they are answering questions and supplying credentials as the work goes; the parts depend on decisions they are still making; they refer to "your helpers" or "your subagents".
+
+**Action:** read **`orchestrating-parallel-agents`** and follow it: tell the operator once that you are running this from here, start helpers with `teammate`, give each one the roster, keep your own context for deciding. One helper on one slice is still DELEGATE.
+
+**It can become a job later.** If the operator says they are leaving, or the work settles into hours of unattended execution, move it: tell them, create the job with a brief that carries every decision made so far, and say that the coordinator has it now.
 
 ---
 
@@ -206,7 +227,7 @@ A scheduled *flow* fires from a cron trigger, and wiring that trigger is META.
 
 ### JOB -- coordinated multi-agent work (background)
 
-The work has multiple distinct parts, benefits from planning, or needs more than one agent. A coordinator will manage it.
+The work has multiple distinct parts, benefits from planning, or needs more than one agent, AND it is meant to run without the operator watching. A coordinator will manage it: a different agent, in its own session. If the operator is here steering, or asked you to orchestrate, this is the wrong tier: see ORCHESTRATE.
 
 **A job is a background task.** The work happens off the main thread -- you hand it to a coordinator, control returns to the operator, and progress flows back through the inbox / activity feed. INLINE is the opposite: the operator stays in the loop turn by turn, can steer mid-stream, and sees the work as it happens. That difference matters more to the operator than the technical classification, so frame the choice that way when you're not sure (see Step 3).
 
@@ -437,6 +458,8 @@ Operator says "do X"
   [Step 3] Ask operator if needed
 ```
 
+ORCHESTRATE is not drawn: it sits between DELEGATE and JOB. Several helpers, led by you from this chat, while the operator is here (`orchestrating-parallel-agents`). JOB is the same work handed to a background coordinator because nobody will be watching.
+
 ---
 
 ## Linked skills
@@ -465,6 +488,7 @@ Operator says "do X"
 ## Do not
 
 - **Skip Step 0.** Checking for existing processes is mandatory. Reinventing a codified flow is a waste.
+- **Hand the orchestrating to someone else when the operator asked you to orchestrate.** No job, no helper whose task is to coordinate. You lead; see ORCHESTRATE.
 - **Default to JOB for everything.** Jobs have overhead -- coordinator sessions, worker sessions, context burn. Most work is INLINE.
 - **Default to INLINE for everything.** Under-orchestrating complex work leads to missed steps, lost context, and bad results. Be honest about complexity.
 - **Create a flow for a one-off task.** Flows are for repeatable processes. A one-off is INLINE or JOB.

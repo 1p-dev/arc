@@ -34,7 +34,7 @@ Load **`delegate`**, then `teammate({ action: "start", agentId, title, message }
 
 `delegate` also covers standing a helper down before you take its slice back (its brief is frozen at spawn, so a quiet one wakes and finishes the old plan over your work) and checking every helper you are waiting on after a restart notice (a cut-off helper does not always resume by itself). Job coordinators recover through `job-coordinator` instead.
 
-**Several helpers, or shared files, pages or systems?** Load `orchestrating-parallel-agents` before you spawn: helpers cannot see each other, so each needs the roster or they collide. Point each helper at `working-alongside-other-agents` in its brief.
+**Asked to orchestrate, coordinate or lead it?** That means you, from this chat: never a job's coordinator, never a helper set to coordinate. **Several helpers, or shared files, pages or systems?** Load `orchestrating-parallel-agents` before you spawn: helpers cannot see each other, so each needs the roster or they collide. Point each helper at `working-alongside-other-agents` in its brief.
 
 ## When you are the helper
 

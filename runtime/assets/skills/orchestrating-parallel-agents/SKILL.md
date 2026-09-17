@@ -16,6 +16,16 @@ You are the orchestrator: the thread the operator is talking to. Helpers work in
 
 That single fact causes every failure in this skill. A helper that does not know another helper exists will treat its changes as unexplained, rebuild a decision already made, or quietly overwrite work it never knew was there.
 
+## The orchestrating is yours: never hand it on
+
+When the operator asks you to orchestrate, coordinate or lead something, they are asking YOU. Do it from this chat.
+
+- Do not create a job to get a coordinator. A job puts a different agent in charge, in a session the operator is not in. It is for work that runs without them, not an answer to "orchestrate this".
+- Do not start a helper whose task is to coordinate the other helpers. Helpers do pieces. The plan, the roster, the decisions and the integration stay here.
+- If a background job really is the better shape (they are leaving, or it is hours of unattended work), say so and ask before you create it. If the work moves to a job later, tell them that the coordinator has it now.
+
+This went wrong once in the plainest way (ai.host.example.com, 2026-09-17): asked to orchestrate, an agent set up a background job, and the operator ended up steering "your subagents" through a coordinator they had never asked for.
+
 ## Say that you are orchestrating
 
 Tell the operator once, early, in one plain line: this thread is coordinating the work, specialists are doing it, and results come back here. Something like *"I'll run this from here and put specialists on the pieces - you'll get everything through this thread."*
