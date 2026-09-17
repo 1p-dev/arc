@@ -9811,6 +9811,15 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          autoTitle: {
+            type: "object",
+            properties: {
+              enabled: {
+                type: "boolean",
+              },
+            },
+            additionalProperties: false,
+          },
           maintenance: {
             type: "object",
             properties: {
@@ -15829,6 +15838,16 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Thread Binding Max Age (hours)",
       help: "Optional hard max age in hours for thread-bound sessions across providers/channels (0 disables hard cap). Default: 0.",
       tags: ["performance", "storage"],
+    },
+    "session.autoTitle": {
+      label: "Chat Auto-titling",
+      help: "Controls whether the gateway names a new chat from its opening turns. Titling happens once per chat, after a run ends, and never replaces a name you gave it yourself.",
+      tags: ["storage"],
+    },
+    "session.autoTitle.enabled": {
+      label: "Auto-title New Chats",
+      help: "Enables LLM naming of new chats. Default: true. Disable it to leave every chat with the title it was created with; an existing auto-generated title is kept either way, and a chat you renamed is never touched.",
+      tags: ["storage"],
     },
     "session.maintenance": {
       label: "Session Maintenance",

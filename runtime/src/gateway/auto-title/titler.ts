@@ -1,0 +1,274 @@
+/**
+ * The gateway names a new chat itself, once, at the end of a run.
+ *
+ * WHY THIS EXISTS. Auto-titling used to happen in the browser: the chat page
+ * started a whole agent run on a throwaway `agent:passthrough:auto-title:<uuid>`
+ * key and listened to the global `agent` websocket stream for that run's text.
+ * The 2026-08-21 broadcast-leak fix stopped publishing passthrough runs to
+ * operator sockets, so from that day the hook heard nothing, timed out after
+ * fifteen seconds and saved nothing. On ai.host.example.com, of the last two hundred
+ * chats not one operator chat carried an `auto` title.
+ *
+ * It was fragile before it was broken, and that is the part worth not
+ * rebuilding: it needed a tab open on the chat, every open tab raced to do it,
+ * and it spent a whole agent run -- session, tools, transcript, reaper -- to get
+ * eight words. The gateway already knows when a run ended and already owns the
+ * title. So it titles the chat: one direct completion, no session, no tools, no
+ * transcript row, no websocket frame.
+ *
+ * WHAT IT COSTS. Everything here is off the turn path. `scheduleAutoTitle` is
+ * called after the terminal frame has gone out and does only synchronous
+ * bookkeeping before returning; the transcript read is bounded at the head (see
+ * `./transcript.ts`) and the model call is capped, queued and counted. A failure
+ * is logged at verbose and never reaches the operator: a chat keeping the name
+ * it already had is not an error worth a notice.
+ */
+
+import { resolveAgentDir } from "../../agents/agent-scope.js";
+import { completeSimpleText } from "../../agents/simple-completion.js";
+import { loadConfig } from "../../config/config.js";
+import { logVerbose } from "../../globals.js";
+import { setAuthoritativeSessionTitle } from "../../sessions/session-title-authority.js";
+import {
+  AUTO_TITLE_PROMPT,
+  cleanAutoTitle,
+  gatherAutoTitleConversation,
+  isAutoTitleScope,
+  isConversationTitleable,
+  isTitleEligibleForAutoTitle,
+} from "./conversation.js";
+import { readAutoTitleSessionRow } from "./session-row.js";
+import { readAutoTitleMessages } from "./transcript.js";
+
+/**
+ * How many titles may be in flight across the whole gateway.
+ *
+ * Ten helpers finishing together must not become ten provider calls at once, so
+ * the rest queue. Two, because a title is never urgent and the queue drains in
+ * seconds.
+ */
+const MAX_IN_FLIGHT = 2;
+
+/**
+ * How many times one chat may spend a model call before the gateway stops
+ * trying. A provider that refuses this chat will refuse it again, and a chat
+ * that quietly retried forever is a bill nobody can see.
+ */
+const MAX_ATTEMPTS_PER_SESSION = 3;
+
+/** The wait after a failed attempt, multiplied by the attempt number. */
+const BACKOFF_MS = 60_000;
+
+/** The completion's own ceiling, matching the browser titler it replaces. */
+const COMPLETION_TIMEOUT_MS = 15_000;
+
+const MAX_TOKENS = 64;
+const TEMPERATURE = 0.3;
+
+type SessionAttemptState = {
+  /** Model calls spent on this chat in this process. */
+  attempts: number;
+  /** Epoch ms before which no further attempt is made. */
+  nextAttemptAt: number;
+  /** At most one attempt at a time per chat. */
+  inFlight: boolean;
+  /** Titled, or found permanently ineligible: never look again. */
+  settled: boolean;
+};
+
+/**
+ * How many chats this remembers before it forgets the finished ones.
+ *
+ * The record of a settled chat is only an optimization: forgetting it costs one
+ * indexed point read at that chat's next run end, which then re-settles it. A
+ * map that only ever grows is the part a gateway running for weeks cannot
+ * afford, and tenants here carry thousands of sessions.
+ */
+const MAX_REMEMBERED_SESSIONS = 512;
+
+const sessions = new Map<string, SessionAttemptState>();
+const queue: string[] = [];
+const queued = new Set<string>();
+let inFlight = 0;
+
+/** Test seam: the module's bounds are process-wide, so a test must be able to clear them. */
+export function resetAutoTitleStateForTest(): void {
+  sessions.clear();
+  queue.length = 0;
+  queued.clear();
+  inFlight = 0;
+}
+
+/** Test seam: what the bounds currently hold, for assertions about queueing. */
+export function readAutoTitleStateForTest(): {
+  inFlight: number;
+  queued: readonly string[];
+  sessions: ReadonlyMap<string, SessionAttemptState>;
+} {
+  return { inFlight, queued: [...queue], sessions: new Map(sessions) };
+}
+
+function stateFor(sessionKey: string): SessionAttemptState {
+  const existing = sessions.get(sessionKey);
+  if (existing) {
+    return existing;
+  }
+  if (sessions.size >= MAX_REMEMBERED_SESSIONS) {
+    forgetSettledSessions();
+  }
+  const created: SessionAttemptState = { attempts: 0, nextAttemptAt: 0, inFlight: false, settled: false };
+  sessions.set(sessionKey, created);
+  return created;
+}
+
+/** Drop the chats that are done with. Never drops one mid-attempt. */
+function forgetSettledSessions(): void {
+  for (const [sessionKey, state] of sessions) {
+    if (state.settled && !state.inFlight) {
+      sessions.delete(sessionKey);
+    }
+  }
+}
+
+function isEnabled(): boolean {
+  try {
+    // Default on: a chat nobody named is worse than a title nobody asked for.
+    return loadConfig().session?.autoTitle?.enabled !== false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Consider titling a chat, and return immediately.
+ *
+ * Everything decided here is decided from memory: the config, the key's shape
+ * and this chat's own attempt record. The disk and the provider are only
+ * reached once a slot is free, so the caller pays nothing but a map lookup.
+ */
+export function scheduleAutoTitle(params: { sessionKey: string | undefined }): void {
+  const sessionKey = params.sessionKey?.trim();
+  if (!sessionKey || !isAutoTitleScope(sessionKey) || !isEnabled()) {
+    return;
+  }
+  const state = sessions.get(sessionKey);
+  if (state?.settled || state?.inFlight) {
+    return;
+  }
+  if (state && (state.attempts >= MAX_ATTEMPTS_PER_SESSION || Date.now() < state.nextAttemptAt)) {
+    return;
+  }
+  if (queued.has(sessionKey)) {
+    return;
+  }
+  queued.add(sessionKey);
+  queue.push(sessionKey);
+  pump();
+}
+
+function pump(): void {
+  while (inFlight < MAX_IN_FLIGHT && queue.length > 0) {
+    const sessionKey = queue.shift();
+    if (!sessionKey) {
+      break;
+    }
+    queued.delete(sessionKey);
+    const state = stateFor(sessionKey);
+    if (state.settled || state.inFlight) {
+      continue;
+    }
+    state.inFlight = true;
+    inFlight += 1;
+    // A microtask, so NOTHING here -- not even the row's point read, which is
+    // synchronous SQLite -- runs inside the run-end pass that scheduled it.
+    // `scheduleAutoTitle` really does return after a map lookup.
+    void Promise.resolve()
+      .then(() => titleSession(sessionKey, state))
+      .catch((error) => {
+        // Never throws into a run end. A chat keeps its old name and says so
+        // only to a verbose log.
+        logVerbose(`auto-title: ${sessionKey} failed: ${error instanceof Error ? error.message : String(error)}`);
+        noteFailure(state);
+      })
+      .finally(() => {
+        state.inFlight = false;
+        inFlight -= 1;
+        // A chat that spent nothing and settled nothing -- the ordinary "still
+        // too thin to name" outcome -- has a record identical to having none, so
+        // it keeps none. Only chats that spent an attempt or reached an answer
+        // are remembered, which is what keeps this map from tracking every chat
+        // on the tenant.
+        if (!state.settled && state.attempts === 0 && sessions.get(sessionKey) === state) {
+          sessions.delete(sessionKey);
+        }
+        pump();
+      });
+  }
+}
+
+/**
+ * Back off after a SPENT attempt, growing with the count so a provider that is
+ * down is asked less often rather than on every run end. Only reached once
+ * `attempts` has been incremented, so the wait is never zero.
+ */
+function noteFailure(state: SessionAttemptState): void {
+  state.nextAttemptAt = Date.now() + BACKOFF_MS * Math.max(1, state.attempts);
+}
+
+async function titleSession(sessionKey: string, state: SessionAttemptState): Promise<void> {
+  const row = readAutoTitleSessionRow(sessionKey);
+  if (!row) {
+    // No row yet. Nothing was spent and nothing is wrong: the chat may be
+    // mid-creation, and the next run end asks again.
+    return;
+  }
+  if (!isTitleEligibleForAutoTitle(row)) {
+    // A person named it, or a machine already did. Nothing here will ever
+    // change that, so stop looking at this chat.
+    state.settled = true;
+    return;
+  }
+  if (!row.transcriptPath) {
+    // A row without a session id has no transcript to read yet. Same as above.
+    return;
+  }
+
+  const conversation = gatherAutoTitleConversation(await readAutoTitleMessages(row.transcriptPath));
+  if (!isConversationTitleable(conversation)) {
+    // Too thin to summarize YET. Not an attempt: a chat that is three words old
+    // at this run end may be a hundred at the next, and spending the ceiling on
+    // waiting is how a chat ends up permanently unnamed.
+    return;
+  }
+
+  state.attempts += 1;
+  const cfg = loadConfig();
+  const agentId = row.agentId;
+  const generated = await completeSimpleText({
+    message: `${AUTO_TITLE_PROMPT}\n\n${conversation.prompt}`,
+    cfg,
+    agentId,
+    agentDir: resolveAgentDir(cfg, agentId),
+    maxTokens: MAX_TOKENS,
+    temperature: TEMPERATURE,
+    timeoutMs: COMPLETION_TIMEOUT_MS,
+    logLabel: "auto-title",
+  });
+  const title = generated ? cleanAutoTitle(generated) : null;
+  if (!title) {
+    logVerbose(`auto-title: ${sessionKey} produced no title`);
+    noteFailure(state);
+    return;
+  }
+
+  // The one title authority. Its own provenance guard is what makes this safe
+  // to run against a chat a person renamed a millisecond ago: a write onto a
+  // `user` or `auto` title is refused there, not here.
+  const result = await setAuthoritativeSessionTitle({ sessionKey, agentId, title, source: "auto" });
+  if (result.state === "missing") {
+    // No row to title. The chat may be mid-creation; let a later run end retry.
+    noteFailure(state);
+    return;
+  }
+  state.settled = true;
+}

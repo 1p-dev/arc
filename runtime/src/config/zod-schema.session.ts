@@ -72,6 +72,12 @@ export const SessionSchema = z
       })
       .strict()
       .optional(),
+    autoTitle: z
+      .object({
+        enabled: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
     maintenance: z
       .object({
         mode: z.enum(["enforce", "warn"]).optional(),

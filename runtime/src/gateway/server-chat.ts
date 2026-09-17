@@ -20,6 +20,7 @@ import { clearAcceptPending, peekAcceptPending } from "./accept-pending.js";
 import { markRunActive, markRunEnded, noteGatewayInterruptedRun } from "./active-runs.js";
 import { AGENT_TEXT_WINDOW_MS, createAgentTextCoalescer, isAgentTextStream } from "./agent-text-coalescer.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
+import { scheduleAutoTitle } from "./auto-title/titler.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
 import { appendSystemEntry, appendSystemEntryInSessionLane, type AppendSystemEntryParams } from "./system-entry.js";
@@ -1327,6 +1328,16 @@ export function createAgentEventHandler({
           { dropIfSlow: true },
         );
       }
+    }
+
+    // LAST, and only on a clean end. The chat's name is the one thing here that
+    // may talk to a provider, so it goes behind every frame this pass emits and
+    // never in front of one: `scheduleAutoTitle` returns after a map lookup and
+    // does its reading and its model call on its own, so a run end is never
+    // waiting on a title. An error inside it can never reach this handler --
+    // see the titler's own catch.
+    if (sessionKey && lifecyclePhase === "end" && !runWasAborted) {
+      scheduleAutoTitle({ sessionKey });
     }
   };
 }

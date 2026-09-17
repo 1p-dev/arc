@@ -39,7 +39,6 @@ const mocks = vi.hoisted(() => ({
     setPreviewActive: vi.fn(),
   },
   voice: { voiceMode: false, onVoiceCall: vi.fn(), onVoiceEnd: vi.fn() },
-  autoTitle: vi.fn(),
   folders: {
     folders: [],
     pinnedOrder: [] as string[],
@@ -87,7 +86,6 @@ vi.mock("@/contexts/VoiceSessionContext", () => ({
 vi.mock("@/contexts/SidebarCollapseContext", () => ({
   useSidebarCollapse: () => mocks.sidebar,
 }));
-vi.mock("@/hooks/useAutoTitle", () => ({ useAutoTitle: () => mocks.autoTitle }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mocks.isMobile }));
 vi.mock("@/lib/mobile-preview-store", () => ({ setMobilePreviewActive: vi.fn() }));
 vi.mock("@/components/ui/resizable", () => ({

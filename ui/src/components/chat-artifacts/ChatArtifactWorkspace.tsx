@@ -15,7 +15,6 @@ import {
 } from "@/components/assistant-ui/AgentRuntimeProvider";
 import type { ToolEventInfo, RunCompleteInfo } from "@/hooks/useChatSync";
 import type { EntryNavigationTarget } from "@/components/assistant-ui/entry-navigation";
-import { useAutoTitle } from "@/hooks/useAutoTitle";
 import { useSession, type SessionMessage } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -678,13 +677,11 @@ function ChatArtifactWorkspaceView({
       }
     };
   }, []);
-  const autoTitleRunComplete = useAutoTitle();
   const externalOnRunCompleteRef = useRef(onRunComplete);
   externalOnRunCompleteRef.current = onRunComplete;
   const handleRunComplete = useCallback((info: RunCompleteInfo) => {
-    if (!readOnly) autoTitleRunComplete(info);
     externalOnRunCompleteRef.current?.(info);
-  }, [autoTitleRunComplete, readOnly]);
+  }, []);
 
   useEffect(() => {
     if (readOnly || !forgeGallery || !sessionKey || forgeBootstrapRequestedRef.current) return;

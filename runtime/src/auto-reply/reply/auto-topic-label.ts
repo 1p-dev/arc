@@ -4,15 +4,13 @@
  * This module provides LLM-based label generation.
  * Config resolution is in auto-topic-label-config.ts (lightweight, testable).
  * The actual topic rename call is channel-specific and handled by the caller.
+ *
+ * The completion itself lives in `agents/simple-completion.ts`, shared with the
+ * gateway's chat auto-titler: both want one answer out of a model with no agent
+ * session behind it, and only the prompt and the length cap differ.
  */
-import type { TextContent } from "@earendil-works/pi-ai";
-import { getApiKeyForModel, requireApiKey } from "../../agents/model-auth.js";
-import { resolveDefaultModelForAgent } from "../../agents/model-selection.js";
-import { completeSimple } from "../../agents/pi-api-registry.js";
-import { resolveModelAsync } from "../../agents/pi-embedded-runner/model.js";
-import { prepareModelForSimpleCompletion } from "../../agents/simple-completion-transport.js";
+import { completeSimpleText } from "../../agents/simple-completion.js";
 import type { EasyConfig } from "../../config/config.js";
-import { logVerbose } from "../../globals.js";
 
 export { resolveAutoTopicLabelConfig } from "./auto-topic-label-config.js";
 export type { AutoTopicLabelConfig } from "../../config/types.telegram.js";
@@ -33,10 +31,6 @@ export type AutoTopicLabelParams = {
   agentDir?: string;
 };
 
-function isTextContentBlock(block: { type: string }): block is TextContent {
-  return block.type === "text";
-}
-
 /**
  * Generate a topic label using LLM.
  * Returns the generated label or null on failure.
@@ -49,51 +43,19 @@ export async function generateTopicLabel(params: {
   agentDir?: string;
 }): Promise<string | null> {
   const { userMessage, prompt, cfg, agentId, agentDir } = params;
-  const modelRef = resolveDefaultModelForAgent({ cfg, agentId });
-  const resolved = await resolveModelAsync(modelRef.provider, modelRef.model, agentDir, cfg);
-  if (!resolved.model) {
-    logVerbose(`auto-topic-label: failed to resolve model ${modelRef.provider}/${modelRef.model}`);
+  const text = await completeSimpleText({
+    message: `${prompt}\n\n${userMessage}`,
+    cfg,
+    agentId,
+    agentDir,
+    maxTokens: 100,
+    temperature: 0.3,
+    timeoutMs: TIMEOUT_MS,
+    logLabel: "auto-topic-label",
+  });
+  if (!text) {
     return null;
   }
-  const completionModel = prepareModelForSimpleCompletion({ model: resolved.model, cfg });
-
-  const apiKey = requireApiKey(await getApiKeyForModel({ model: completionModel, cfg, agentDir }), modelRef.provider);
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
-    const result = await completeSimple(
-      completionModel,
-      {
-        messages: [
-          {
-            role: "user",
-            content: `${prompt}\n\n${userMessage}`,
-            timestamp: Date.now(),
-          },
-        ],
-      },
-      {
-        apiKey,
-        maxTokens: 100,
-        temperature: 0.3,
-        signal: controller.signal,
-      },
-    );
-
-    const text = result.content
-      .filter(isTextContentBlock)
-      .map((b) => b.text)
-      .join("")
-      .trim();
-
-    if (!text) {
-      return null;
-    }
-
-    // Enforce max length for Telegram topic names.
-    return text.slice(0, MAX_LABEL_LENGTH);
-  } finally {
-    clearTimeout(timeout);
-  }
+  // Enforce max length for Telegram topic names.
+  return text.slice(0, MAX_LABEL_LENGTH);
 }

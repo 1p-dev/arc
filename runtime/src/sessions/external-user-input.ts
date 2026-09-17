@@ -8,7 +8,14 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
-function readTextContent(content: unknown): string {
+/**
+ * The prose a persisted message carries: a bare string, or the text blocks of a
+ * block array joined by newlines. Exported because the classifiers here and any
+ * caller that wants the same text (the server-side auto-titler reads both user
+ * and assistant rows) must agree on what a message says, or one of them will
+ * judge a row the other cannot read.
+ */
+export function readMessageTextContent(content: unknown): string {
   if (typeof content === "string") {
     return content;
   }
@@ -54,7 +61,7 @@ export function isExternalUserConversationalMessage(message: unknown): boolean {
   if (asRecord(record.openclawSystem) || hasToolResultContent(record.content)) {
     return false;
   }
-  const text = readTextContent(record.content);
+  const text = readMessageTextContent(record.content);
   return Boolean(text.trim()) && !isSyntheticRuntimeText(text);
 }
 

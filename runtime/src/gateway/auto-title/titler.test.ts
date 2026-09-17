@@ -1,0 +1,260 @@
+/**
+ * The bounds on the server-side titler.
+ *
+ * The eligibility rules are pinned next door in conversation.test.ts. What is
+ * pinned here is everything that stops a helpful feature becoming a bill: one
+ * attempt in flight per chat, two across the gateway, a back-off after a
+ * failure, a ceiling on attempts, a config switch, and the guarantee that none
+ * of it can throw into the run end that scheduled it.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const loadConfig = vi.hoisted(() => vi.fn());
+const completeSimpleText = vi.hoisted(() => vi.fn());
+const setAuthoritativeSessionTitle = vi.hoisted(() => vi.fn());
+const readAutoTitleSessionRow = vi.hoisted(() => vi.fn());
+const readAutoTitleMessages = vi.hoisted(() => vi.fn());
+const resolveAgentDir = vi.hoisted(() => vi.fn());
+
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
+  loadConfig,
+}));
+vi.mock("../../agents/simple-completion.js", () => ({ completeSimpleText }));
+vi.mock("../../agents/agent-scope.js", () => ({ resolveAgentDir }));
+vi.mock("../../sessions/session-title-authority.js", () => ({ setAuthoritativeSessionTitle }));
+vi.mock("./session-row.js", () => ({ readAutoTitleSessionRow }));
+vi.mock("./transcript.js", () => ({ readAutoTitleMessages }));
+
+import { MIN_WORDS_BEFORE_TITLE } from "./conversation.js";
+import { readAutoTitleStateForTest, resetAutoTitleStateForTest, scheduleAutoTitle } from "./titler.js";
+
+const CHAT = "agent:main:aa:0d1f2e3a";
+
+/** Enough real conversation to be titleable, with an exact word count. */
+function titleableMessages() {
+  const filler = Array.from({ length: MIN_WORDS_BEFORE_TITLE }, (_, i) => `word${i}`).join(" ");
+  return [
+    { role: "user" as const, text: "how do I export invoices" },
+    { role: "assistant" as const, text: filler },
+  ];
+}
+
+/** Let every already-resolved promise in the titler settle. */
+async function flush(): Promise<void> {
+  for (let i = 0; i < 20; i++) {
+    await Promise.resolve();
+  }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("scheduleAutoTitle", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-17T10:00:00Z"));
+    resetAutoTitleStateForTest();
+    loadConfig.mockReset().mockReturnValue({});
+    resolveAgentDir.mockReset().mockReturnValue("/state/agents/main/agent");
+    completeSimpleText.mockReset().mockResolvedValue("Exporting invoices");
+    setAuthoritativeSessionTitle.mockReset().mockResolvedValue({ state: "changed", current: null });
+    readAutoTitleSessionRow
+      .mockReset()
+      .mockReturnValue({ agentId: "main", transcriptPath: "/state/x.jsonl", title: null, titleSource: null });
+    readAutoTitleMessages.mockReset().mockResolvedValue(titleableMessages());
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("titles an eligible chat and saves it through the authority as 'auto'", async () => {
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(completeSimpleText).toHaveBeenCalledTimes(1);
+    const call = completeSimpleText.mock.calls[0][0];
+    expect(call.message).toContain("Generate a short title (max 8 words)");
+    expect(call.message).toContain("how do I export invoices");
+    expect(call.agentId).toBe("main");
+    expect(setAuthoritativeSessionTitle).toHaveBeenCalledWith({
+      sessionKey: CHAT,
+      agentId: "main",
+      title: "Exporting invoices",
+      source: "auto",
+    });
+  });
+
+  it("does nothing when the config switch is off", async () => {
+    loadConfig.mockReturnValue({ session: { autoTitle: { enabled: false } } });
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(readAutoTitleSessionRow).not.toHaveBeenCalled();
+    expect(completeSimpleText).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for a chat outside the titled scopes", async () => {
+    scheduleAutoTitle({ sessionKey: "agent:general:subagent:job-9f" });
+    scheduleAutoTitle({ sessionKey: "agent:passthrough:openai:probe" });
+    scheduleAutoTitle({ sessionKey: undefined });
+    await flush();
+
+    expect(readAutoTitleSessionRow).not.toHaveBeenCalled();
+  });
+
+  it("never spends a model call on a chat the operator named", async () => {
+    readAutoTitleSessionRow.mockReturnValue({
+      agentId: "main",
+      transcriptPath: "/state/x.jsonl",
+      title: "Tax 2026",
+      titleSource: "user",
+    });
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(completeSimpleText).not.toHaveBeenCalled();
+    // And it stops looking: a second run end re-reads nothing.
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+    expect(readAutoTitleSessionRow).toHaveBeenCalledTimes(1);
+  });
+
+  it("never re-titles a chat a machine already named", async () => {
+    readAutoTitleSessionRow.mockReturnValue({
+      agentId: "main",
+      transcriptPath: "/state/x.jsonl",
+      title: "Invoice export",
+      titleSource: "auto",
+    });
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(completeSimpleText).not.toHaveBeenCalled();
+  });
+
+  it("keeps waiting on a chat that is still too thin, without spending an attempt", async () => {
+    readAutoTitleMessages.mockResolvedValue([
+      { role: "user", text: "hi" },
+      { role: "assistant", text: "hello" },
+    ]);
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+    expect(completeSimpleText).not.toHaveBeenCalled();
+    // And it leaves no record: that record would say nothing a missing one
+    // does not, and a gateway must not track every chat on the tenant.
+    expect(readAutoTitleStateForTest().sessions.has(CHAT)).toBe(false);
+
+    // The next run end asks again, with no back-off in the way.
+    readAutoTitleMessages.mockResolvedValue(titleableMessages());
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+    expect(completeSimpleText).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs one attempt per chat at a time", async () => {
+    const gate = deferred<string>();
+    completeSimpleText.mockReturnValue(gate.promise);
+
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+    scheduleAutoTitle({ sessionKey: CHAT });
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(completeSimpleText).toHaveBeenCalledTimes(1);
+    gate.resolve("Exporting invoices");
+    await flush();
+    expect(setAuthoritativeSessionTitle).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs at most two across the gateway and queues the rest", async () => {
+    const gates = [deferred<string>(), deferred<string>(), deferred<string>(), deferred<string>()];
+    let next = 0;
+    completeSimpleText.mockImplementation(() => gates[next++].promise);
+
+    const keys = ["agent:main:aa:one", "agent:main:aa:two", "agent:main:aa:three", "agent:main:aa:four"];
+    for (const sessionKey of keys) {
+      scheduleAutoTitle({ sessionKey });
+    }
+    await flush();
+
+    expect(completeSimpleText).toHaveBeenCalledTimes(2);
+    expect(readAutoTitleStateForTest().queued).toEqual(["agent:main:aa:three", "agent:main:aa:four"]);
+
+    gates[0].resolve("First title");
+    await flush();
+    expect(completeSimpleText).toHaveBeenCalledTimes(3);
+
+    gates[1].resolve("Second title");
+    await flush();
+    expect(completeSimpleText).toHaveBeenCalledTimes(4);
+    expect(readAutoTitleStateForTest().queued).toEqual([]);
+  });
+
+  it("backs off after a failure instead of retrying on the next run end", async () => {
+    completeSimpleText.mockRejectedValueOnce(new Error("no api key"));
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+    expect(completeSimpleText).toHaveBeenCalledTimes(1);
+
+    // Straight away: refused.
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+    expect(completeSimpleText).toHaveBeenCalledTimes(1);
+
+    // A minute later: tried again.
+    vi.setSystemTime(Date.now() + 61_000);
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+    expect(completeSimpleText).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up on a chat after three spent attempts", async () => {
+    completeSimpleText.mockRejectedValue(new Error("provider down"));
+    for (let attempt = 0; attempt < 5; attempt++) {
+      // Well past the growing back-off each time, so only the ceiling can stop it.
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      scheduleAutoTitle({ sessionKey: CHAT });
+      await flush();
+    }
+    expect(completeSimpleText).toHaveBeenCalledTimes(3);
+  });
+
+  it("treats a model that answered with nothing as a failure, not a title", async () => {
+    completeSimpleText.mockResolvedValueOnce("   ");
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(setAuthoritativeSessionTitle).not.toHaveBeenCalled();
+    expect(readAutoTitleStateForTest().sessions.get(CHAT)?.attempts).toBe(1);
+  });
+
+  it("forgets finished chats rather than growing a record per chat forever", async () => {
+    for (let i = 0; i < 600; i++) {
+      scheduleAutoTitle({ sessionKey: `agent:main:aa:chat-${i}` });
+      await flush();
+    }
+    expect(setAuthoritativeSessionTitle).toHaveBeenCalledTimes(600);
+    // Each of those settled, so the map holds a bounded tail rather than 600.
+    expect(readAutoTitleStateForTest().sessions.size).toBeLessThanOrEqual(512);
+  });
+
+  it("never throws out of the run end that scheduled it", async () => {
+    readAutoTitleSessionRow.mockImplementation(() => {
+      throw new Error("sessions.db is locked");
+    });
+    expect(() => scheduleAutoTitle({ sessionKey: CHAT })).not.toThrow();
+    await flush();
+    expect(readAutoTitleStateForTest().inFlight).toBe(0);
+  });
+});
