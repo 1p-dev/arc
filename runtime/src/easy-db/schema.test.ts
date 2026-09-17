@@ -59,11 +59,29 @@ describe("easy.db schema", () => {
         .prepare(
           `SELECT name FROM sqlite_master
             WHERE type = 'index'
-              AND name IN ('idx_chat_history_offsets_entry_id', 'idx_compaction_reports_created_at')
+              AND name IN (
+                'idx_chat_history_offsets_entry_id',
+                'idx_compaction_reports_created_at',
+                'idx_chat_history_index_schema_version',
+                'idx_session_locator_state_state'
+              )
             ORDER BY name`,
         )
         .all(),
-    ).toEqual([{ name: "idx_chat_history_offsets_entry_id" }, { name: "idx_compaction_reports_created_at" }]);
+    ).toEqual([
+      { name: "idx_chat_history_index_schema_version" },
+      { name: "idx_chat_history_offsets_entry_id" },
+      { name: "idx_compaction_reports_created_at" },
+      { name: "idx_session_locator_state_state" },
+    ]);
+    // The cold catch-up's guard must be an index probe, never a table scan:
+    // on a converged install this question is asked on every locator tick.
+    expect(
+      db
+        .prepare("EXPLAIN QUERY PLAN SELECT 1 FROM chat_history_index WHERE schemaVersion < ? LIMIT 1")
+        .all(7)
+        .map((row) => String((row as { detail?: unknown }).detail)),
+    ).toEqual([expect.stringContaining("idx_chat_history_index_schema_version")]);
     expect(db.prepare("PRAGMA table_info(session_index)").all()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: "lastExternalUserAt" }),

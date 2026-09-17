@@ -3071,6 +3071,18 @@ function selectPersistedCatchupCandidate(): SessionLocatorCatchupCandidate | nul
  */
 function selectColdCatchupCandidate(): SessionLocatorCatchupCandidate | null {
   try {
+    // The planner drives the pick below from session_index whatever the
+    // indexes say, so on a converged install (no header below the current
+    // version, the common case) the pick was a scan of every session: 1.8 to
+    // 2.1 s of cold reads at boot on a 6,900 session tenant, the block the
+    // profiler named as a bare SQLite get. Ask the cheap question first, on
+    // the covering index: is there any header to catch up at all?
+    const pending = getEasyDb()
+      .prepare(`SELECT 1 FROM chat_history_index WHERE schemaVersion < ? LIMIT 1`)
+      .get(SCHEMA_VERSION);
+    if (!pending) {
+      return null;
+    }
     return (
       (getEasyDb()
         .prepare(

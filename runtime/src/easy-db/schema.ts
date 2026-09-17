@@ -1188,6 +1188,13 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_chat_history_index_path
       ON chat_history_index(transcriptPath);
+    -- The locator's cold catch-up asks for headers below the current schema
+    -- version. On a converged install that is no row at all, and without this
+    -- index the question cost a scan of every session (1.8 to 2.1 s of cold
+    -- easy.db reads on a 6,900 session tenant, at every boot, then on every
+    -- idle locator tick). With it the guard is one covering-index probe.
+    CREATE INDEX IF NOT EXISTS idx_chat_history_index_schema_version
+      ON chat_history_index(schemaVersion);
 
     CREATE TABLE IF NOT EXISTS entry_aliases (
       sessionId  TEXT NOT NULL,
@@ -1222,6 +1229,11 @@ export function migrateEasyDb(db: DatabaseSync): void {
       reportPruneSessionId TEXT,
       reportPruneThroughRowId INTEGER
     );
+
+    -- The persisted catch-up picks rows by state; this turns its scan of the
+    -- whole table into an index probe per wanted state.
+    CREATE INDEX IF NOT EXISTS idx_session_locator_state_state
+      ON session_locator_state(state);
 
     CREATE TABLE IF NOT EXISTS compaction_reports (
       sessionKey        TEXT NOT NULL,
