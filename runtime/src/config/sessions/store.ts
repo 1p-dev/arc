@@ -38,6 +38,7 @@ import {
   dbIsLabelTaken,
   dbListEntries,
   dbListEntriesPage,
+  dbListEntriesWithAcp,
   dbListKeys,
   dbListKeysMatching,
   dbListTitlesAfterCursor,
@@ -1284,6 +1285,17 @@ export function listSessionEntries(storePath: string, opts: SessionListOptions =
 export function listSessionEntriesPage(storePath: string, opts: SessionListOptions = {}): SessionDbListPage {
   dbActiveFor(storePath);
   return dbListEntriesPage(storePath, opts);
+}
+
+/**
+ * The entries of one namespace that carry ACP metadata, through the partial
+ * index: the rows with `acp` are read and no others, whatever the namespace
+ * holds. For the ACP startup identity scan, which must not page a tenant's
+ * whole store on every boot.
+ */
+export function listSessionEntriesWithAcp(storePath: string): SessionDbRow[] {
+  dbActiveFor(storePath);
+  return dbListEntriesWithAcp(storePath);
 }
 
 /**

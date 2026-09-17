@@ -34,7 +34,7 @@ import type { SessionEntry, SessionTitleSource } from "./types.js";
 
 const log = createSubsystemLogger("sessions/db");
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 /**
  * A single whole-store read above this many milliseconds is logged with its
@@ -451,6 +451,48 @@ function migrate(db: DatabaseSync): void {
           `preserved in sessions_quarantine`,
       );
       createLineageIndexes();
+    }
+  }
+  // v7: a partial index over the rows that carry ACP metadata (`$.acp`), so
+  // the ACP startup identity scan reads those rows and nothing else. Until now
+  // that scan paged every row of every agent namespace at boot, JSON and all,
+  // to find the handful with `acp`: on ai.host.example.com at 0.3.249 that was 8,127
+  // rows and 30 MB of blobs for 22 hits, one synchronous 19 s block while the
+  // volume was cold, and it grew with every chat. Gated on the index being
+  // absent, like v6, and quarantine-and-retry like the other expression
+  // indexes: `json_extract` runs over every existing row once when it is
+  // built, and one malformed blob must not fail `open()` on every boot. Without
+  // the index the query still answers; it just scans the namespace as before.
+  const acpIndexPresent = db
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_acp'`)
+    .get();
+  if (!acpIndexPresent) {
+    const createAcpIndex = () =>
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_sessions_acp
+          ON sessions(agent_id, session_key)
+          WHERE json_extract(data_json, '$.acp') IS NOT NULL;
+      `);
+    try {
+      createAcpIndex();
+    } catch (err) {
+      const quarantined = quarantineMalformedSessionRows(db);
+      if (quarantined === 0) {
+        log.warn(
+          `idx_sessions_acp not created: ${err instanceof Error ? err.message : String(err)}; ` +
+            `the ACP startup scan stays a namespace scan`,
+        );
+      } else {
+        log.warn(
+          `quarantined ${quarantined} session row(s) with malformed data_json during schema migration; ` +
+            `preserved in sessions_quarantine`,
+        );
+        try {
+          createAcpIndex();
+        } catch {
+          // Degrade, do not crash-loop: the scan keeps working without the index.
+        }
+      }
     }
   }
   if (current < SCHEMA_VERSION) {
@@ -2491,6 +2533,36 @@ export function dbReadEntriesBySessionIds(
 
 export function dbListEntries(storePath: string, opts: SessionListOptions = {}): SessionDbRow[] {
   return dbListEntriesPage(storePath, opts).rows;
+}
+
+/**
+ * Every entry of one namespace that carries ACP metadata (`entry.acp`), read
+ * through the partial index `idx_sessions_acp` (v7), so the cost is the ACP
+ * rows and not the namespace. The ACP startup identity scan is the caller; it
+ * paged whole namespaces for these until 0.3.250. The `IS NOT NULL` term is
+ * spelled exactly as the index's WHERE clause, which is what lets SQLite use
+ * a partial index at all.
+ */
+export function dbListEntriesWithAcp(storePath: string): SessionDbRow[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const rawRows = stmt(
+    s,
+    `SELECT session_key, data_json, title, titleSource, titleUpdatedAt
+       FROM sessions
+      WHERE agent_id = ? AND json_extract(data_json, '$.acp') IS NOT NULL
+      ORDER BY session_key ASC`,
+  ).all(sessionStoreNamespace(storePath)) as Array<RawSessionDataRow & { session_key: string }>;
+  const out: SessionDbRow[] = [];
+  for (const row of rawRows) {
+    const entry = deserializeSessionRow(row);
+    if (entry?.acp) {
+      out.push({ sessionKey: row.session_key, entry });
+    }
+  }
+  return out;
 }
 
 /**

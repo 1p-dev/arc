@@ -1,6 +1,7 @@
 import type { EasyConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import {
+  listSessionEntriesWithAcp,
   normalizeStoreSessionKey,
   resolveAllAgentSessionStoreTargets,
   resolveStorePath,
@@ -65,11 +66,14 @@ export async function listAcpSessionEntries(params: {
   const storeTargets = await resolveAllAgentSessionStoreTargets(cfg, params.env ? { env: params.env } : undefined);
   const entries: AcpSessionStoreEntry[] = [];
 
+  // Through the partial index, not a page walk: this runs at every boot for
+  // every agent directory, and on a tenant it read the whole store (8,127
+  // rows, 30 MB, 19 s on a cold volume at 0.3.249) to find 22 rows.
   for (const target of storeTargets) {
     const storePath = target.storePath;
-    SessionStore.forEach(storePath, ({ sessionKey, entry }) => {
-      if (!entry?.acp) {
-        return;
+    for (const { sessionKey, entry } of listSessionEntriesWithAcp(storePath)) {
+      if (!entry.acp) {
+        continue;
       }
       entries.push({
         cfg,
@@ -79,7 +83,7 @@ export async function listAcpSessionEntries(params: {
         entry,
         acp: entry.acp,
       });
-    });
+    }
   }
 
   return entries;

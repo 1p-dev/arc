@@ -7,6 +7,7 @@ import {
   closeSessionsDb,
   dbCountEntries,
   dbGetMeta,
+  dbListEntriesWithAcp,
   dbReadEntriesByParent,
   dbReadEntry,
   dbUpsertEntry,
@@ -319,11 +320,64 @@ describe("sessions sqlite store", () => {
     expect(sessionFileIndex?.name).toBe("idx_sessions_session_file_json");
     expect(sessionFileIndex?.sql).toContain("json_extract");
 
+    // v7: the partial index the ACP startup scan reads through. Expression
+    // index, so it takes the quarantine-and-retry too.
+    const acpIndex = check
+      .prepare(
+        `SELECT name, sql FROM sqlite_master
+         WHERE type = 'index' AND name = 'idx_sessions_acp'`,
+      )
+      .get() as { name: string; sql: string } | undefined;
+    expect(acpIndex?.name).toBe("idx_sessions_acp");
+    expect(acpIndex?.sql).toContain("json_extract(data_json, '$.acp') IS NOT NULL");
+
     const ver = check.prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`).get() as {
       value_json: string;
     };
-    expect(Number(JSON.parse(ver.value_json))).toBe(6);
+    expect(Number(JSON.parse(ver.value_json))).toBe(7);
     check.close();
+  });
+
+  it("lists the rows that carry acp through the partial index, per namespace", async () => {
+    const opsStore = agentStorePath(root, "ops");
+    const otherStore = agentStorePath(root, "other");
+    const acp: NonNullable<SessionEntry["acp"]> = {
+      backend: "acpx",
+      agent: "ops",
+      runtimeSessionName: "ops-1",
+      mode: "persistent",
+      state: "idle",
+      lastActivityAt: 100,
+    };
+    await saveSessionStore(opsStore, {
+      "agent:ops:acp:s3": entry("s3", 300, { acp }),
+      "agent:ops:plain": entry("s2", 200),
+      "agent:ops:acp:s1": entry("s1", 100, { acp }),
+    });
+    await saveSessionStore(otherStore, { "agent:other:acp:o1": entry("o1", 50, { acp }) });
+
+    expect(dbListEntriesWithAcp(opsStore).map((row) => row.sessionKey)).toEqual([
+      "agent:ops:acp:s1",
+      "agent:ops:acp:s3",
+    ]);
+    expect(dbListEntriesWithAcp(opsStore)[0]?.entry.acp?.runtimeSessionName).toBe("ops-1");
+    expect(dbListEntriesWithAcp(otherStore).map((row) => row.sessionKey)).toEqual(["agent:other:acp:o1"]);
+
+    // The plan is pinned: on a tenant the partial index is the whole point,
+    // the alternative being a page walk of every row in the namespace.
+    closeSessionsDb();
+    const { DatabaseSync } = requireNodeSqlite();
+    const check = new DatabaseSync(path.join(root, "sessions.db"));
+    const plan = check
+      .prepare(
+        `EXPLAIN QUERY PLAN
+         SELECT session_key FROM sessions
+          WHERE agent_id = ? AND json_extract(data_json, '$.acp') IS NOT NULL
+          ORDER BY session_key ASC`,
+      )
+      .all("ops") as Array<{ detail: string }>;
+    check.close();
+    expect(plan.map((row) => row.detail).join("\n")).toContain("idx_sessions_acp");
   });
 
   it("self-heals a stale 0-byte sessions.db (the k8s root-placeholder case)", async () => {
