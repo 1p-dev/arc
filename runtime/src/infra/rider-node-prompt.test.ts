@@ -439,3 +439,106 @@ describe("the name the model reads", () => {
     ).toBe("[Easy Rider on Studio PC (MacBook Air (Mac15,12), Apple M3, 16 GB): Full access]");
   });
 });
+
+describe("the standing line for a person's browser", () => {
+  // `[Easy Rider in Brave on Windows: Change things: page, act]` (operator
+  // ruling 2026-09-17, planning/easy-rider/EXTENSION.md). The name is what the
+  // extension's sign-in already uses; `in` rather than `on`, and none of the
+  // computer's clauses, because a browser is not a machine.
+  const BROWSER = "rider.surface:browser";
+
+  function browser(caps: string[], displayName = "Brave on Windows") {
+    return buildRiderNodeFragment({ nodeId: "ext-1", displayName, caps: [BROWSER, ...caps] });
+  }
+
+  it("renders the browser the ruling asked for", () => {
+    expect(browser(["rider.mode:control", "rider.tool:page", "rider.tool:act"])).toBe(
+      "[Easy Rider in Brave on Windows: Change things: page, act]",
+    );
+  });
+
+  it("says only the name when a browser is Off", () => {
+    expect(browser(["rider.mode:off"])).toBe("[Easy Rider in Brave on Windows: Off]");
+    expect(browser(["rider.mode:off", "rider.tool:page", "rider.tool:act"]), "Off admits nothing").toBe(
+      "[Easy Rider in Brave on Windows: Off]",
+    );
+  });
+
+  it("renders every tick combination a browser can be in", () => {
+    expect(browser(["rider.mode:observe", "rider.tool:page"])).toBe(
+      "[Easy Rider in Brave on Windows: Observe only: page]",
+    );
+    expect(browser(["rider.mode:observe"]), "nothing ticked renders the bare label").toBe(
+      "[Easy Rider in Brave on Windows: Observe only]",
+    );
+    expect(browser(["rider.mode:control", "rider.tool:page"])).toBe(
+      "[Easy Rider in Brave on Windows: Change things: page]",
+    );
+    // Acting without seeing is not a choice the panel offers, but a reading that
+    // invented the other tick would tell the model about access nobody granted.
+    expect(browser(["rider.mode:control", "rider.tool:act"])).toBe(
+      "[Easy Rider in Brave on Windows: Change things: act]",
+    );
+    expect(browser(["rider.mode:control"])).toBe("[Easy Rider in Brave on Windows: Change things]");
+  });
+
+  it("renders the ticks in the contract's order whatever order they arrived in", () => {
+    expect(browser(["rider.mode:control", "rider.tool:act", "rider.tool:page"])).toBe(
+      "[Easy Rider in Brave on Windows: Change things: page, act]",
+    );
+  });
+
+  it("drops a shell, a folder grant and a computer's ticks, because a browser has none", () => {
+    expect(
+      browser([
+        "rider.mode:control",
+        "rider.tool:page",
+        "rider.tool:act",
+        "rider.tool:shell",
+        "rider.tool:files",
+        "rider.files:rw:Documents",
+        "rider.shell:PowerShell 7",
+      ]),
+    ).toBe("[Easy Rider in Brave on Windows: Change things: page, act]");
+  });
+
+  it("takes the operator's label over the browser's own name", () => {
+    expect(
+      buildRiderNodeFragment({
+        nodeId: "ext-1",
+        displayName: "Brave on Windows",
+        label: "Frank's browser",
+        caps: [BROWSER, "rider.mode:observe", "rider.tool:page"],
+      }),
+    ).toBe("[Easy Rider in Frank's browser: Observe only: page]");
+  });
+
+  it("keeps a computer's line byte-identical beside it", () => {
+    const nodes = [
+      {
+        nodeId: "ext-1",
+        displayName: "Brave on Windows",
+        caps: [BROWSER, "rider.mode:control", "rider.tool:page", "rider.tool:act"],
+      },
+      {
+        nodeId: "n-1",
+        displayName: "Frank's PC",
+        hardware: "Dell XPS 15 9530, Intel Core i7-13700H, 32 GB",
+        caps: ["rider.mode:full-access", "rider.shell:PowerShell 7"],
+      },
+    ];
+    setRiderPromptNodeSource({ listConnected: () => nodes });
+    expect(buildRiderNodeContext()).toBe(
+      "[Easy Rider in Brave on Windows: Change things: page, act]\n" +
+        "[Easy Rider on Frank's PC (Dell XPS 15 9530, Intel Core i7-13700H, 32 GB): Full access, PowerShell 7]",
+    );
+  });
+
+  it("reads the same access text into the devices listing", () => {
+    // One describer serves the standing line and `nodes devices` both, so a
+    // browser cannot tell the prompt one thing and the listing another.
+    expect(describeRiderAccessFromCaps([BROWSER, "rider.mode:control", "rider.tool:page", "rider.tool:act"])).toBe(
+      "Change things: page, act",
+    );
+  });
+});

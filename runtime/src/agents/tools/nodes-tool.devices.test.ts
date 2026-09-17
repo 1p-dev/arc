@@ -511,3 +511,56 @@ describe("the devices action end to end", () => {
     expect(payloadOf(result).devices).toEqual([expect.objectContaining({ device: "rider-1", mode: "Change things" })]);
   });
 });
+
+describe("a person's browser in the devices listing", () => {
+  // The extension pairs as a node like a companion does, so it appears in this
+  // listing (operator ruling 2026-09-17, planning/easy-rider/EXTENSION.md). It
+  // reports the same kind of access text through the same describer, cut to
+  // what a browser has.
+  const BROWSER_CAPS = ["rider.surface:browser", "rider.mode:control", "rider.tool:page", "rider.tool:act"];
+
+  function browserListing(caps: string[] = BROWSER_CAPS) {
+    return buildRiderDeviceList({
+      paired: { paired: [pairedRow({ deviceId: "ext-1", displayName: "Brave on Windows" })] },
+      nodes: [liveNode({ nodeId: "ext-1", displayName: "Brave on Windows", caps })],
+    });
+  }
+
+  it("lists a connected browser with its ticks", () => {
+    expect(browserListing().devices[0]).toMatchObject({
+      device: "ext-1",
+      name: "Brave on Windows",
+      kind: "easy-rider",
+      connected: true,
+      mode: "Change things: page, act",
+    });
+  });
+
+  it("reports Off and Observe only the same way a computer does", () => {
+    expect(browserListing(["rider.surface:browser", "rider.mode:off"]).devices[0]?.mode).toBe("Off");
+    expect(browserListing(["rider.surface:browser", "rider.mode:observe", "rider.tool:page"]).devices[0]?.mode).toBe(
+      "Observe only: page",
+    );
+  });
+
+  it("never reports a tick a browser does not have", () => {
+    expect(
+      browserListing([
+        "rider.surface:browser",
+        "rider.mode:control",
+        "rider.tool:page",
+        "rider.tool:shell",
+        "rider.tool:files",
+        "rider.files:rw:Documents",
+      ]).devices[0]?.mode,
+    ).toBe("Change things: page");
+  });
+
+  it("says exactly what the standing line says about the same browser", () => {
+    // The same pin as for a computer, one surface along: one describer, two
+    // surfaces, and `in` rather than `on` is the only thing that differs.
+    expect(buildRiderNodeFragment({ nodeId: "ext-1", displayName: "Brave on Windows", caps: BROWSER_CAPS })).toBe(
+      `[Easy Rider in Brave on Windows: ${browserListing().devices[0]?.mode}]`,
+    );
+  });
+});

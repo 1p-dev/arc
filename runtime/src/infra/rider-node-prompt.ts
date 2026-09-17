@@ -1,6 +1,6 @@
 import { DEVICE_HARDWARE_MAX_CHARS } from "../gateway/device-metadata-normalization.js";
 import { resolveShownDeviceName } from "../shared/device-name.js";
-import { RIDER_SHELL_CAP_PREFIX } from "./rider-contract.js";
+import { isRiderBrowserSurfaceNode, RIDER_SHELL_CAP_PREFIX } from "./rider-contract.js";
 import {
   readRiderFileGrantsFromCaps,
   readRiderModeFromCaps,
@@ -236,11 +236,20 @@ export function riderComputerNameForNodeId(nodeId: string): string {
  * none: Off reaches nothing, and in Full access every file the account can
  * reach is open, so naming the folders somebody once granted would read as a
  * limit that is not there.
+ *
+ * A browser reads `[Easy Rider in Brave on Windows: Change things: page, act]`.
+ * `in` rather than `on` because it is a place the agent works inside rather
+ * than a machine it works on, and it carries neither of the computer's two
+ * extra clauses: an extension can read no hardware, and a browser has no shell
+ * to land a command in.
  */
 export function buildRiderNodeFragment(node: RiderPromptNode): string {
   const access = describeRiderAccessFromCaps(node.caps);
   if (!access) {
     return "";
+  }
+  if (isRiderBrowserSurfaceNode(node)) {
+    return `[Easy Rider in ${riderComputerName(node)}: ${access}]`;
   }
   const computer = riderComputerWithHardware(node);
   const clauses = [access];
