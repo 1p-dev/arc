@@ -17,7 +17,9 @@
  *   order and the `mediaUrls` unioned in order, so a consumer that appends
  *   deltas ends with the same string as one that replaces with `text`;
  * - an event that carries media or audio is not deferred: it merges into what
- *   is held and the merged event goes out immediately.
+ *   is held and the merged event goes out immediately;
+ * - the two streams (`assistant`, `thinking`) are never merged into each other:
+ *   a change of stream sends what is held first, then the new chunk at once.
  *
  * It belongs at the WS/node delivery boundary ONLY. In-process consumers
  * (`onAgentEvent`, `onPartialReply`, the channels, voice, the chat delta buffer
@@ -87,7 +89,9 @@ export function mergeAgentTextEventPayloads(
   held: AgentTextEventPayload | null,
   next: AgentTextEventPayload,
 ): AgentTextEventPayload {
-  if (!held) {
+  if (!held || held.stream !== next.stream) {
+    // Text and thinking are different strings. Nothing of one may be carried
+    // into the other: a delta would be corrupted and a text lost.
     return next;
   }
   const heldData = held.data;
@@ -193,6 +197,18 @@ export function createAgentTextCoalescer(options?: { windowMs?: number }): Agent
       if (!entry) {
         // Leading edge: a quiet run's first chunk is never delayed.
         entries.set(payload.runId, { timer: arm(payload.runId), held: null, deliver: null });
+        deliver(payload);
+        return;
+      }
+      if (entry.held && entry.held.stream !== payload.stream) {
+        // A change of stream inside a window (reply text, then thinking, or
+        // back) is a boundary. What is held goes out first and whole, so the
+        // last sentence of the text is never swallowed by the thinking that
+        // follows it, and the new stream's first chunk is not delayed either.
+        // It happens a few times in a reply, so it costs the wire nothing.
+        disarm(entry);
+        emitHeld(entry);
+        entry.timer = arm(payload.runId);
         deliver(payload);
         return;
       }

@@ -178,6 +178,55 @@ describe("createAgentTextCoalescer", () => {
     expect(delivered[1]?.data.audioAsVoice).toBe(true);
   });
 
+  it("a change of stream sends the held text first and whole, then the new stream's chunk at once", () => {
+    const coalescer = createAgentTextCoalescer();
+    const out: AgentTextEventPayload[] = [];
+    const deliver = (payload: AgentTextEventPayload) => out.push(payload);
+    const frame = (stream: string, seq: number, text: string, delta: string): AgentTextEventPayload => ({
+      runId: "run-1",
+      seq,
+      stream,
+      ts: seq,
+      data: { text, delta },
+    });
+    coalescer.push(frame("assistant", 1, "Hello", "Hello"), deliver);
+    coalescer.push(frame("assistant", 2, "Hello world.", " world."), deliver);
+    coalescer.push(frame("thinking", 3, "Let me check", "Let me check"), deliver);
+    expect(out.map((p) => `${p.stream}:${String(p.data.text)}:${String(p.data.delta)}`)).toEqual([
+      "assistant:Hello:Hello",
+      "assistant:Hello world.: world.",
+      "thinking:Let me check:Let me check",
+    ]);
+
+    // And back again: held thinking is not swallowed by the text that follows.
+    coalescer.push(frame("thinking", 4, "Let me check it", " it"), deliver);
+    coalescer.push(frame("assistant", 5, "Hello world. Done.", " Done."), deliver);
+    expect(out.slice(3).map((p) => `${p.stream}:${String(p.data.text)}:${String(p.data.delta)}`)).toEqual([
+      "thinking:Let me check it: it",
+      "assistant:Hello world. Done.: Done.",
+    ]);
+    coalescer.flush("run-1");
+    expect(out).toHaveLength(5);
+  });
+
+  it("never carries one stream's delta or media into the other", () => {
+    const held: AgentTextEventPayload = {
+      runId: "r",
+      seq: 1,
+      stream: "assistant",
+      ts: 1,
+      data: { text: "a", delta: "a" },
+    };
+    const next: AgentTextEventPayload = {
+      runId: "r",
+      seq: 2,
+      stream: "thinking",
+      ts: 2,
+      data: { text: "t", delta: "t" },
+    };
+    expect(mergeAgentTextEventPayloads(held, next)).toBe(next);
+  });
+
   it("flush sends what is held right away", () => {
     const coalescer = createAgentTextCoalescer();
     const { delivered, deliver } = createRecorder();

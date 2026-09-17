@@ -973,7 +973,15 @@ export function createAgentEventHandler({
     // goes out behind the text that preceded it, so a client never renders a
     // tool card above the text that introduced it.
     if (!isTextStreamEvent) {
-      agentTextCoalescer.flush(evt.runId);
+      // Held text is keyed by the run id on the FRAME, which for a chat-linked
+      // run is the client's id, not the runner's. Flushing the runner's id
+      // alone found nothing on every real chat and let the tool card out ahead
+      // of the text that introduced it. Both are flushed: a run can also gain
+      // its link after its first chunks.
+      agentTextCoalescer.flush(eventRunId);
+      if (evt.runId !== eventRunId) {
+        agentTextCoalescer.flush(evt.runId);
+      }
     }
     const toolVerbose = isToolEvent ? resolveToolVerboseLevel(evt.runId, sessionKey) : "off";
     const teamChatMessages = isToolEvent ? readTeamChatToolMessages(evt.data) : [];

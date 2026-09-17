@@ -228,6 +228,63 @@ describe("agent text coalescing at the delivery boundary", () => {
     expect(agentWire[1]?.payload.data?.text).toBe("Let me look it up.");
   });
 
+  it("flushes the held text before a tool event of a chat-linked run, whose frames carry the client run id", () => {
+    const harness = createHarness();
+    // What a real chat.send looks like: the runner's run id is not the id the
+    // client sees. Frames go out under the client id; the runner emits under its own.
+    harness.chatRunState.registry.add("run-1", { sessionKey: SESSION_KEY, clientRunId: "client-1" });
+    harness.toolEventRecipients.add("run-1", "conn-1");
+    emitText(harness, { seq: 1, text: "Let me look", delta: "Let me look" });
+    emitText(harness, { seq: 2, text: "Let me look it", delta: " it" });
+    emitText(harness, { seq: 3, text: "Let me look it up.", delta: " up." });
+    harness.handler({
+      runId: "run-1",
+      seq: 4,
+      stream: "tool",
+      ts: 40,
+      data: { phase: "start", name: "read", toolCallId: "call-1" },
+    });
+
+    const agentWire = harness.wire.filter((frame) => frame.event === "agent");
+    expect(agentWire.map((frame) => `${frame.via}:${frame.payload.stream}`)).toEqual([
+      "broadcast:assistant",
+      "broadcast:assistant",
+      "connIds:tool",
+    ]);
+    expect(agentWire[1]?.payload.data?.text).toBe("Let me look it up.");
+  });
+
+  it("sends the whole reply text before the thinking that follows it, and both before the tool card", () => {
+    const harness = createHarness();
+    harness.chatRunState.registry.add("run-1", { sessionKey: SESSION_KEY, clientRunId: "client-1" });
+    harness.toolEventRecipients.add("run-1", "conn-1");
+    emitText(harness, { seq: 1, text: "Hello", delta: "Hello" });
+    emitText(harness, { seq: 2, text: "Hello world.", delta: " world." });
+    emitText(harness, { seq: 3, text: "Let me check", delta: "Let me check", stream: "thinking" });
+    emitText(harness, { seq: 4, text: "Let me check the file", delta: " the file", stream: "thinking" });
+    harness.handler({
+      runId: "run-1",
+      seq: 5,
+      stream: "tool",
+      ts: 50,
+      data: { phase: "start", name: "read", toolCallId: "call-1" },
+    });
+
+    const agentWire = harness.wire.filter((frame) => frame.event === "agent");
+    expect(agentWire.map((frame) => `${frame.payload.stream}:${String(frame.payload.data?.text ?? "")}`)).toEqual([
+      "assistant:Hello",
+      "assistant:Hello world.",
+      "thinking:Let me check",
+      "thinking:Let me check the file",
+      "tool:",
+    ]);
+    // No thinking frame carries reply text in its delta, and the reverse.
+    expect(agentWire[2]?.payload.data?.delta).toBe("Let me check");
+    expect(agentWire[3]?.payload.data?.delta).toBe(" the file");
+    // Every frame of the run leaves under the id the client knows.
+    expect(new Set(agentWire.map((frame) => frame.payload.runId))).toEqual(new Set(["client-1"]));
+  });
+
   it("flushes the held text before each lifecycle phase", () => {
     const harness = createHarness();
     emitText(harness, { seq: 1, text: "a", delta: "a" });
