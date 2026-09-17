@@ -3,14 +3,24 @@ import { resolveExecHostRouting } from "../agents/bash-tools.exec-host-routing.j
 import { declaresVaultSubstitute, prepareNodeShellSecrets } from "../agents/bash-tools.exec-node-shell-vault.js";
 import type { EasyConfig } from "../config/config.js";
 import {
+  NODE_BROWSER_PROXY_COMMAND,
   NODE_OBSERVE_COMMANDS,
   NODE_SHELL_CLOSE_COMMAND,
   NODE_SHELL_COMMANDS,
   NODE_SHELL_RUN_COMMAND,
 } from "../infra/node-commands.js";
 import {
+  isRiderBrowserSurfaceNode,
+  readRiderSurfaceFromCaps,
+  RIDER_BROWSER_ABSENT_CLIENT_FIELDS,
+  RIDER_BROWSER_LOWEST_MODE_BY_TOOL,
+  RIDER_BROWSER_MODES,
+  RIDER_BROWSER_TOOLS,
+  RIDER_BROWSER_TOOLS_BY_MODE,
+  RIDER_BROWSER_VERBS,
   RIDER_CLIENT,
   RIDER_DEFAULT_NODE_HOST_POLICY,
+  RIDER_DEFAULT_SURFACE,
   RIDER_DESKTOP_PLATFORM_WIRE_NAMES,
   RIDER_DESKTOP_PLATFORMS,
   RIDER_FILE_ACCESS,
@@ -19,9 +29,13 @@ import {
   RIDER_LEGACY_MODE_ALIASES,
   RIDER_MODE_CAP_PREFIX,
   RIDER_MODES,
+  RIDER_MODES_BY_SURFACE,
+  RIDER_SURFACE_CAP_PREFIX,
+  RIDER_SURFACES,
   RIDER_TOOL_CAP_PREFIX,
   RIDER_TOOLS,
   RIDER_TOOLS_BY_MODE,
+  RIDER_TOOLS_BY_SURFACE,
   RIDER_VAULT_SUBSTITUTE_CAP,
   RIDER_VERBS,
   RIDER_VERBS_BY_TOOL,
@@ -613,5 +627,218 @@ describe(GATE_VAULT, () => {
       }),
       `${GATE_VAULT}: no reference, no Vault work`,
     ).resolves.toBeNull();
+  });
+});
+
+/**
+ * The browser surface: the same five gates, for a companion whose computer is a
+ * browser (operator ruling 2026-09-17, `planning/easy-rider/EXTENSION.md`).
+ *
+ * Every assertion here has a twin above holding the desktop, because the point
+ * of a second surface is that neither loosens the other: a browser offering
+ * `shell` and a desktop offering `page` are refused by the same reading.
+ */
+
+/** The shape the extension's own `ClientConfig` produces, field for field. */
+function connectParamsFromRiderBrowser(overrides: Record<string, unknown> = {}) {
+  return {
+    minProtocol: 3,
+    maxProtocol: 3,
+    client: {
+      id: RIDER_CLIENT.id,
+      displayName: "Brave on Windows",
+      version: "0.1.0",
+      platform: RIDER_DESKTOP_PLATFORM_WIRE_NAMES.windows,
+      mode: RIDER_CLIENT.mode,
+    },
+    caps: [
+      `${RIDER_SURFACE_CAP_PREFIX}browser`,
+      `${RIDER_MODE_CAP_PREFIX}control`,
+      `${RIDER_TOOL_CAP_PREFIX}page`,
+      `${RIDER_TOOL_CAP_PREFIX}act`,
+    ],
+    commands: [...RIDER_BROWSER_VERBS],
+    role: RIDER_CLIENT.role,
+    scopes: [],
+    device: {
+      id: "device-browser-1",
+      publicKey: "cHVibGlj",
+      signature: "c2ln",
+      signedAt: 1_757_000_000_000,
+      nonce: "nonce-1",
+    },
+    auth: { bootstrapToken: "boot-1" },
+    ...overrides,
+  };
+}
+
+const BROWSER_CAPS = [
+  `${RIDER_SURFACE_CAP_PREFIX}browser`,
+  `${RIDER_MODE_CAP_PREFIX}control`,
+  `${RIDER_TOOL_CAP_PREFIX}page`,
+  `${RIDER_TOOL_CAP_PREFIX}act`,
+];
+
+describe("the Easy Rider browser surface", () => {
+  it("names the capability that says a node is a person's own browser", () => {
+    expect(RIDER_SURFACE_CAP_PREFIX).toBe("rider.surface:");
+    expect([...RIDER_SURFACES]).toEqual(["desktop", "browser"]);
+    expect(readRiderSurfaceFromCaps(BROWSER_CAPS)).toBe("browser");
+    expect(isRiderBrowserSurfaceNode({ caps: BROWSER_CAPS })).toBe(true);
+  });
+
+  it("reads a companion that says nothing as a desktop, which is what it is", () => {
+    // Every Rider node until now sent no surface at all, so silence has to keep
+    // meaning what it has always meant, or installing this gateway would move
+    // the whole installed fleet onto a surface it has never heard of.
+    for (const caps of [undefined, [], [`${RIDER_MODE_CAP_PREFIX}full-access`], ["rider.surface:"]]) {
+      expect(readRiderSurfaceFromCaps(caps), `caps ${JSON.stringify(caps)}`).toBe("desktop");
+      expect(isRiderBrowserSurfaceNode({ caps })).toBe(false);
+    }
+    expect(RIDER_DEFAULT_SURFACE).toBe("desktop");
+  });
+
+  it("offers three access choices, because a browser has no Full access", () => {
+    // A browser has no shell and no files, so the mode that means "everything
+    // is on and there is nothing to tick" has nothing to turn on.
+    expect([...RIDER_BROWSER_MODES]).toEqual(["off", "observe", "control"]);
+    expect(RIDER_BROWSER_MODES, "a browser has no Full access").not.toContain("full-access");
+    expect([...RIDER_MODES_BY_SURFACE.browser]).toEqual(["off", "observe", "control"]);
+    expect([...RIDER_MODES_BY_SURFACE.desktop], "the desktop ladder is untouched").toEqual([...RIDER_MODES]);
+  });
+
+  it("has two ticks: see the page, and act on it", () => {
+    expect([...RIDER_BROWSER_TOOLS]).toEqual(["page", "act"]);
+    expect([...RIDER_TOOLS_BY_SURFACE.browser]).toEqual(["page", "act"]);
+    expect([...RIDER_TOOLS_BY_SURFACE.desktop], "the desktop ticks are untouched").toEqual([...RIDER_TOOLS]);
+    expect(RIDER_BROWSER_LOWEST_MODE_BY_TOOL.page, "seeing the page reads and changes nothing").toBe("observe");
+    expect(RIDER_BROWSER_LOWEST_MODE_BY_TOOL.act).toBe("control");
+  });
+
+  it("says which ticks each browser mode may offer, and acting implies seeing", () => {
+    expect(RIDER_BROWSER_TOOLS_BY_MODE.off, "Off admits nothing").toEqual([]);
+    expect(RIDER_BROWSER_TOOLS_BY_MODE.observe).toEqual(["page"]);
+    expect(RIDER_BROWSER_TOOLS_BY_MODE.control, "acting implies seeing").toEqual(["page", "act"]);
+  });
+
+  it("refuses a browser offering shell and a desktop offering page, by the same reading", () => {
+    // The surface decides which ticks exist, so neither surface can be talked
+    // into the other's: a tick that does not belong is dropped when the caps
+    // are read, and nothing downstream ever sees it.
+    expect(
+      readRiderToolsFromCaps([
+        `${RIDER_SURFACE_CAP_PREFIX}browser`,
+        `${RIDER_MODE_CAP_PREFIX}control`,
+        `${RIDER_TOOL_CAP_PREFIX}page`,
+        `${RIDER_TOOL_CAP_PREFIX}shell`,
+        `${RIDER_TOOL_CAP_PREFIX}files`,
+      ]),
+      "a browser has no shell and no files",
+    ).toEqual(["page"]);
+    expect(
+      readRiderToolsFromCaps([
+        `${RIDER_MODE_CAP_PREFIX}control`,
+        `${RIDER_TOOL_CAP_PREFIX}screen`,
+        `${RIDER_TOOL_CAP_PREFIX}page`,
+      ]),
+      "a desktop has no page",
+    ).toEqual(["screen"]);
+  });
+
+  it("never admits a shell, whatever a browser ticks", () => {
+    expect(riderCapsAdmitShell(BROWSER_CAPS)).toBe(false);
+    expect(
+      riderCapsAdmitShell([...BROWSER_CAPS, `${RIDER_TOOL_CAP_PREFIX}shell`]),
+      "a browser claiming the shell tick still has no shell",
+    ).toBe(false);
+  });
+
+  it("serves one verb, and it is not a partition of the ticks", () => {
+    // One verb carries the runtime's whole browser route contract, and it is
+    // the ROUTE that says which tick applies, so the tick gate runs in the
+    // extension's dispatcher rather than here. That is the one place the two
+    // surfaces are shaped differently, and it is deliberate.
+    expect([...RIDER_BROWSER_VERBS]).toEqual(["browser.proxy"]);
+    expect(RIDER_BROWSER_VERBS[0], "the node command constant reads from here").toBe(NODE_BROWSER_PROXY_COMMAND);
+    for (const verb of RIDER_BROWSER_VERBS) {
+      expect(RIDER_VERBS, `${verb} is not a desktop companion verb`).not.toContain(verb);
+    }
+  });
+
+  it("declares itself with the companions' own identity", () => {
+    const ok = validateConnectParams(connectParamsFromRiderBrowser());
+    expect(validateConnectParams.errors ?? [], `${GATE_CONNECT}: the extension's connect frame must validate`).toEqual(
+      [],
+    );
+    expect(ok, `${GATE_CONNECT}: the extension's connect frame must validate`).toBe(true);
+    expect(RIDER_CLIENT.id, `${GATE_CONNECT}: client id`).toBe(GATEWAY_CLIENT_IDS.NODE_HOST);
+    expect(RIDER_CLIENT.mode, `${GATE_CONNECT}: client mode`).toBe(GATEWAY_CLIENT_MODES.NODE);
+    expect(parseGatewayRole(RIDER_CLIENT.role), `${GATE_CONNECT}: role`).toBe("node");
+  });
+
+  it("connects on each desktop platform, in process.platform's spelling", () => {
+    for (const platform of RIDER_DESKTOP_PLATFORMS) {
+      const wire = RIDER_DESKTOP_PLATFORM_WIRE_NAMES[platform];
+      const base = connectParamsFromRiderBrowser();
+      const ok = validateConnectParams({ ...base, client: { ...base.client, platform: wire } });
+      expect(validateConnectParams.errors ?? [], `${GATE_CONNECT}: ${wire}`).toEqual([]);
+      expect(ok, `${GATE_CONNECT}: ${wire}`).toBe(true);
+    }
+  });
+
+  it("sends no machineId and no hardware, and is admitted without them", () => {
+    // An extension can read neither, and a value every install would share is
+    // worse than none: machineId exists to say two rows are one machine, and a
+    // constant would say every browser in the fleet is the same one.
+    const frame = connectParamsFromRiderBrowser();
+    expect([...RIDER_BROWSER_ABSENT_CLIENT_FIELDS]).toEqual(["machineId", "hardware"]);
+    for (const field of RIDER_BROWSER_ABSENT_CLIENT_FIELDS) {
+      expect(frame.client, `${GATE_CONNECT}: the extension sends no ${field}`).not.toHaveProperty(field);
+    }
+    expect(validateConnectParams(frame), `${GATE_CONNECT}: neither field may be required`).toBe(true);
+  });
+
+  it("carries the surface in caps, because the frame has no field for it", () => {
+    expect(
+      validateConnectParams(connectParamsFromRiderBrowser({ riderSurface: "browser" })),
+      `${GATE_CONNECT}: the frame is closed, so the surface must travel in caps`,
+    ).toBe(false);
+  });
+
+  it("is allowlisted the browser proxy on every desktop, and nowhere else", () => {
+    for (const node of DESKTOP_NODES) {
+      const allowlist = resolveNodeCommandAllowlist(EMPTY_CONFIG, node);
+      for (const command of RIDER_BROWSER_VERBS) {
+        expect(allowlist.has(command), `${GATE_COMMANDS}: ${command} on ${node.id} (${node.platform})`).toBe(true);
+        expect(
+          isNodeCommandAllowed({ command, declaredCommands: [...RIDER_BROWSER_VERBS], allowlist }),
+          `${GATE_COMMANDS}: ${command} on ${node.id} (${node.platform})`,
+        ).toEqual({ ok: true });
+      }
+    }
+    // A browser the gateway cannot place as a desktop -- ChromeOS is the live
+    // case -- is refused here by name rather than left to fail at the far end.
+    for (const node of [...NOT_DESKTOP, { id: "chromeos", platform: "chromeos", deviceFamily: "" }]) {
+      const allowlist = resolveNodeCommandAllowlist(EMPTY_CONFIG, {
+        platform: node.platform,
+        deviceFamily: node.deviceFamily,
+      });
+      for (const command of RIDER_BROWSER_VERBS) {
+        expect(allowlist.has(command), `${GATE_COMMANDS}: ${command} must not reach ${node.id}`).toBe(false);
+      }
+    }
+  });
+
+  it("gets no desktop verb it did not declare", () => {
+    // The allowlist says a desktop platform MAY be sent every Rider verb, and
+    // the extension's platform is a desktop platform. What keeps a shell off a
+    // browser at this gate is that the extension declares one command.
+    const allowlist = resolveNodeCommandAllowlist(EMPTY_CONFIG, DESKTOP_NODES[0]);
+    for (const verb of RIDER_VERBS) {
+      expect(
+        isNodeCommandAllowed({ command: verb, declaredCommands: [...RIDER_BROWSER_VERBS], allowlist }),
+        `${GATE_COMMANDS}: ${verb} is not declared by a browser`,
+      ).toEqual({ ok: false, reason: "command not declared by node" });
+    }
   });
 });

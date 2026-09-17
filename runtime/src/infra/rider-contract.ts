@@ -379,3 +379,107 @@ export function readRiderSurfaceFromCaps(caps: readonly string[] | undefined): R
 export function isRiderBrowserSurfaceNode(node: { caps?: readonly string[] } | undefined): boolean {
   return readRiderSurfaceFromCaps(node?.caps) === "browser";
 }
+
+/**
+ * The browser's access ladder: the companions' ladder cut to what a browser has.
+ *
+ * Three choices, not four. There is no Full access, because a browser has no
+ * shell and no files, so the mode that means "everything is on and there is
+ * nothing to tick" has nothing to turn on. The wire spellings are the
+ * companions' own -- `control` is still what Change things sends -- so one
+ * reader serves both surfaces and a refusal reads the same on either.
+ */
+export const RIDER_BROWSER_MODES = ["off", "observe", "control"] as const;
+export type RiderBrowserMode = (typeof RIDER_BROWSER_MODES)[number];
+
+export const RIDER_MODES_BY_SURFACE = {
+  desktop: RIDER_MODES,
+  browser: RIDER_BROWSER_MODES,
+} as const satisfies Record<RiderSurface, readonly RiderMode[]>;
+
+/**
+ * The browser's two ticks, in the order the panel and the standing line render
+ * them: **See the page** and **Act on the page**.
+ *
+ * `page` is the browser's `screen`: the outline of the page, a screenshot, and
+ * which tab it is. `act` is the same word the desktop uses and means the same
+ * kind of thing one surface further in -- click, type, keys, navigate -- so it
+ * is deliberately not renamed. Running script in the page is the browser's
+ * nearest thing to a shell and is not served at all; if it ever is, it is a tick
+ * of its own, off by default, the way Run commands is.
+ */
+export const RIDER_BROWSER_TOOLS = ["page", "act"] as const;
+export type RiderBrowserTool = (typeof RIDER_BROWSER_TOOLS)[number];
+
+/** Every tick either surface has. A cap may name one; the surface says which. */
+export type RiderSurfaceTool = RiderTool | RiderBrowserTool;
+
+/**
+ * Which ticks belong to which surface, and the reason `rider.tool:` caps are
+ * read through the surface rather than against one flat list.
+ *
+ * It is what refuses a browser node offering `shell` and a desktop node
+ * offering `page`, in one place and in both directions: a tick a surface does
+ * not have is dropped when its caps are read, so nothing downstream -- the
+ * standing line, `nodes devices`, the shell pre-check -- ever sees it.
+ */
+export const RIDER_TOOLS_BY_SURFACE = {
+  desktop: RIDER_TOOLS,
+  browser: RIDER_BROWSER_TOOLS,
+} as const satisfies Record<RiderSurface, readonly RiderSurfaceTool[]>;
+
+/**
+ * The lowest mode that may offer each browser tick.
+ *
+ * Seeing the page reads and changes nothing, so Observe only offers it; acting
+ * needs Change things. Acting implies seeing, which falls out of the ladder
+ * rather than being written down twice.
+ */
+export const RIDER_BROWSER_LOWEST_MODE_BY_TOOL = {
+  page: "observe",
+  act: "control",
+} as const satisfies Record<RiderBrowserTool, RiderMode>;
+
+function browserToolsOfferedBy(mode: RiderMode): readonly RiderBrowserTool[] {
+  return RIDER_BROWSER_TOOLS.filter(
+    (tool) => riderModeRank(mode) >= riderModeRank(RIDER_BROWSER_LOWEST_MODE_BY_TOOL[tool]),
+  );
+}
+
+/** The browser panel's own table, derived so the ladder above decides it. */
+export const RIDER_BROWSER_TOOLS_BY_MODE: Record<RiderBrowserMode, readonly RiderBrowserTool[]> = {
+  off: browserToolsOfferedBy("off"),
+  observe: browserToolsOfferedBy("observe"),
+  control: browserToolsOfferedBy("control"),
+};
+
+/**
+ * Every verb a browser surface serves, which is one: `browser.proxy`.
+ *
+ * Unlike the desktop's verbs these are not a partition of the ticks, and they
+ * cannot be: one verb carries the runtime's whole browser route contract
+ * (`browser/routes/`), and it is the ROUTE -- a snapshot or a click -- that says
+ * which tick applies. So the tick gate for a browser runs in the extension's
+ * own dispatcher, on routes, exactly as the companion's gate runs on verbs, and
+ * the gateway's per-platform allowlist only ever says that `browser.proxy` may
+ * be sent at all. `NODE_BROWSER_PROXY_COMMAND` in `infra/node-commands.ts` is
+ * this same verb, read from here.
+ */
+export const RIDER_BROWSER_VERBS = ["browser.proxy"] as const;
+
+/**
+ * What the browser declares itself to be, and what it does not.
+ *
+ * The identity is the companions' own: `RIDER_CLIENT` (client id `node-host`,
+ * mode and role `node`) and `RIDER_DESKTOP_PLATFORM_WIRE_NAMES` for the
+ * platform, taken from the user-agent hints in `process.platform`'s spelling.
+ * Reusing the desktop platform table is the point rather than an accident: the
+ * gateway allowlists `browser.proxy` for desktop platforms only, so a browser
+ * on ChromeOS is refused at that gate and told why.
+ *
+ * It sends no `machineId` and no `hardware`. An extension can read neither, and
+ * a value every install of it would share is worse than none: `machineId` exists
+ * to say two rows are one machine, and a constant would say every browser in the
+ * fleet is the same one.
+ */
+export const RIDER_BROWSER_ABSENT_CLIENT_FIELDS = ["machineId", "hardware"] as const;

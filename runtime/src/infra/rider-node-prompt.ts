@@ -10,7 +10,7 @@ import {
   riderModeLabel,
   type RiderFileGrant,
   type RiderMode,
-  type RiderTool,
+  type RiderSurfaceTool,
 } from "./rider-mode.js";
 
 /**
@@ -153,7 +153,7 @@ function modeShowsTicks(mode: RiderMode): boolean {
  */
 export function describeRiderAccess(
   mode: RiderMode,
-  tools: readonly RiderTool[],
+  tools: readonly RiderSurfaceTool[],
   grants: readonly RiderFileGrant[],
 ): string {
   const label = riderModeLabel(mode);

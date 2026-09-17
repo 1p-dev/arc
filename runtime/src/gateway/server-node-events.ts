@@ -22,7 +22,7 @@ import {
   sameRiderTools,
   withRiderAccessCaps,
   type RiderMode,
-  type RiderTool,
+  type RiderSurfaceTool,
 } from "../infra/rider-mode.js";
 import { normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
@@ -616,7 +616,7 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       // touched: this payload carries none, and a grant the gateway invented or
       // dropped would have the model plan against folders nobody opened.
       let registryMode: RiderMode | undefined;
-      let registryTools: RiderTool[] | undefined;
+      let registryTools: RiderSurfaceTool[] | undefined;
       const updated =
         ctx.updateNodeCaps?.(nodeId, (caps) => {
           registryMode = readRiderModeFromCaps(caps);

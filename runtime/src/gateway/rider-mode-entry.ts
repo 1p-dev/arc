@@ -1,5 +1,11 @@
 import { listRecentNodeSessions, NODE_USE_RECENT_MS } from "../infra/node-usage.js";
-import { riderModeLabel, riderToolLabel, sameRiderTools, type RiderMode, type RiderTool } from "../infra/rider-mode.js";
+import {
+  riderModeLabel,
+  riderToolLabel,
+  sameRiderTools,
+  type RiderMode,
+  type RiderSurfaceTool,
+} from "../infra/rider-mode.js";
 import { riderComputerNameForNodeId } from "../infra/rider-node-prompt.js";
 import { appendSystemEntry } from "./system-entry.js";
 
@@ -29,7 +35,7 @@ export function riderModeRollupKey(nodeId: string): string {
 }
 
 /** `See the screen, Run commands and Files`: boxes named as the person sees them. */
-function tickNames(tools: readonly RiderTool[]): string {
+function tickNames(tools: readonly RiderSurfaceTool[]): string {
   const labels = tools.map((tool) => riderToolLabel(tool));
   if (labels.length <= 1) {
     return labels.join("");
@@ -38,7 +44,7 @@ function tickNames(tools: readonly RiderTool[]): string {
 }
 
 /** `Run commands is now ticked` / `Run commands and Files are now unticked`. */
-function tickClause(tools: readonly RiderTool[], ticked: boolean): string {
+function tickClause(tools: readonly RiderSurfaceTool[], ticked: boolean): string {
   if (tools.length === 0) {
     return "";
   }
@@ -59,8 +65,8 @@ function tickClause(tools: readonly RiderTool[], ticked: boolean): string {
 function riderTickChangeClause(params: {
   mode: RiderMode;
   previousMode?: RiderMode;
-  tools?: readonly RiderTool[];
-  previousTools?: readonly RiderTool[];
+  tools?: readonly RiderSurfaceTool[];
+  previousTools?: readonly RiderSurfaceTool[];
 }): string {
   const { tools, previousTools } = params;
   if (!tools || !previousTools || params.previousMode !== params.mode) {
@@ -91,8 +97,8 @@ export function riderModeChangeText(params: {
   computer: string;
   mode: RiderMode;
   previousMode?: RiderMode;
-  tools?: readonly RiderTool[];
-  previousTools?: readonly RiderTool[];
+  tools?: readonly RiderSurfaceTool[];
+  previousTools?: readonly RiderSurfaceTool[];
   closedShellSessions?: number;
 }): string {
   const closed = typeof params.closedShellSessions === "number" ? params.closedShellSessions : 0;
@@ -128,8 +134,8 @@ export function announceRiderModeChange(params: {
   nodeId: string;
   mode: RiderMode;
   previousMode?: RiderMode;
-  tools?: readonly RiderTool[];
-  previousTools?: readonly RiderTool[];
+  tools?: readonly RiderSurfaceTool[];
+  previousTools?: readonly RiderSurfaceTool[];
   closedShellSessions?: number;
   computer?: string;
   withinMs?: number;

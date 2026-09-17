@@ -26,14 +26,24 @@ import {
   RIDER_MODES,
   RIDER_TOOL_CAP_PREFIX,
   RIDER_TOOLS,
+  RIDER_TOOLS_BY_SURFACE,
+  readRiderSurfaceFromCaps,
   riderLowestModeForVerb,
   riderModeOffersTool,
   type RiderFileAccess,
   type RiderMode,
+  type RiderSurfaceTool,
   type RiderTool,
 } from "./rider-contract.js";
 
-export { RIDER_MODE_CAP_PREFIX, RIDER_MODES, type RiderFileAccess, type RiderMode, type RiderTool };
+export {
+  RIDER_MODE_CAP_PREFIX,
+  RIDER_MODES,
+  type RiderFileAccess,
+  type RiderMode,
+  type RiderSurfaceTool,
+  type RiderTool,
+};
 
 export const RIDER_FULL_ACCESS: RiderMode = "full-access";
 
@@ -99,14 +109,17 @@ export function withRiderModeCap(caps: readonly string[] | undefined, mode: Ride
 export function withRiderAccessCaps(
   caps: readonly string[] | undefined,
   mode: RiderMode,
-  tools?: readonly RiderTool[],
+  tools?: readonly RiderSurfaceTool[],
 ): string[] {
   const withMode = withRiderModeCap(caps, mode);
   if (!tools) {
     return withMode;
   }
   const rest = withMode.filter((cap) => !cap.startsWith(RIDER_TOOL_CAP_PREFIX));
-  const ticked = RIDER_TOOLS.filter((tool) => tools.includes(tool));
+  // The surface decides which ticks exist, so a tick this connection's surface
+  // does not have is dropped here as well as when caps are read: a browser
+  // cannot come to carry `rider.tool:shell` by way of a mode-change event.
+  const ticked = RIDER_TOOLS_BY_SURFACE[readRiderSurfaceFromCaps(caps)].filter((tool) => tools.includes(tool));
   return [...rest, ...ticked.map((tool) => `${RIDER_TOOL_CAP_PREFIX}${tool}`)];
 }
 
@@ -132,12 +145,12 @@ export function parseRiderTools(value: unknown): RiderTool[] | undefined {
 }
 
 /** `screen, files`, or `none` -- the ticked set as a log line names it. */
-export function riderToolList(tools: readonly RiderTool[]): string {
+export function riderToolList(tools: readonly RiderSurfaceTool[]): string {
   return tools.length > 0 ? tools.join(", ") : "none";
 }
 
 /** Do two tick sets say the same thing? Both are in the contract's order. */
-export function sameRiderTools(a: readonly RiderTool[], b: readonly RiderTool[]): boolean {
+export function sameRiderTools(a: readonly RiderSurfaceTool[], b: readonly RiderSurfaceTool[]): boolean {
   return a.length === b.length && a.every((tool, index) => tool === b[index]);
 }
 
@@ -276,7 +289,7 @@ export function riderFileGrantList(grants: readonly RiderFileGrant[]): string {
  * rebuilds its capability list cannot rewrite every session's cached prompt
  * prefix by sending the same ticks in a different sequence.
  */
-export function readRiderToolsFromCaps(caps: readonly string[] | undefined): RiderTool[] {
+export function readRiderToolsFromCaps(caps: readonly string[] | undefined): RiderSurfaceTool[] {
   if (!Array.isArray(caps)) {
     return [];
   }
@@ -286,7 +299,11 @@ export function readRiderToolsFromCaps(caps: readonly string[] | undefined): Rid
       ticked.add(cap.slice(RIDER_TOOL_CAP_PREFIX.length).trim().toLowerCase());
     }
   }
-  return RIDER_TOOLS.filter((tool) => ticked.has(tool));
+  // Read against the ticks THIS surface has, taken from the same caps: a
+  // browser offering `shell` and a desktop offering `page` are both dropped,
+  // and a companion that reports no surface is a desktop, which is what every
+  // Rider node has been until the browser existed.
+  return RIDER_TOOLS_BY_SURFACE[readRiderSurfaceFromCaps(caps)].filter((tool) => ticked.has(tool));
 }
 
 /**
