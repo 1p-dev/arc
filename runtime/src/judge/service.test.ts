@@ -70,11 +70,15 @@ describe("judge", () => {
   });
 
   it("refuses a malformed request before spending a call", async () => {
-    const a = adapter();
-    await expect(judge({ state, questions: {} }, deps({ adapters: [a] }))).rejects.toMatchObject({
+    // The spy is held on its own: reading `adapter.judge` back off the object
+    // is an unbound method reference, which the type-aware linter refuses.
+    const judgeSpy = vi.fn();
+    await expect(
+      judge({ state, questions: {} }, deps({ adapters: [adapter({ judge: judgeSpy })] })),
+    ).rejects.toMatchObject({
       kind: "invalid_request",
     });
-    expect(a.judge).not.toHaveBeenCalled();
+    expect(judgeSpy).not.toHaveBeenCalled();
   });
 
   it("says not_connected when nothing can answer, which is what the tool turns into 'use your own reasoning'", async () => {
@@ -87,11 +91,12 @@ describe("judge", () => {
   });
 
   it("refuses a primitive the connected backend cannot answer, by question id", async () => {
-    const limited = adapter({ supports: ["choice"] });
+    const judgeSpy = vi.fn();
+    const limited = adapter({ supports: ["choice"], judge: judgeSpy });
     const error = await judge({ state, questions }, deps({ adapters: [limited] })).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(JudgementError);
     expect((error as JudgementError).message).toContain("refund (noul)");
-    expect(limited.judge).not.toHaveBeenCalled();
+    expect(judgeSpy).not.toHaveBeenCalled();
   });
 
   it("retries a transient failure inside the deadline, then succeeds", async () => {

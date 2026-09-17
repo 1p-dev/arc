@@ -13,7 +13,7 @@ const args = {
 
 async function run() {
   const tool = createJudgeTool();
-  const result = await tool.execute!("call-1", args, new AbortController().signal, undefined as never);
+  const result = await tool.execute("call-1", args, new AbortController().signal, undefined as never);
   return result.details as Record<string, unknown>;
 }
 
