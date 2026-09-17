@@ -1425,7 +1425,14 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
         if (!useId) break;
         const matchingCall = toolCallMap.get(useId);
         if (!matchingCall) break;
-        // Mutate the tool-call part to attach the result
+        // Mutate the tool-call part to attach the result.
+        // Text only, on purpose. An image inside a tool result (a Rider
+        // screenshot, a camera snap) is the MODEL'S copy: a base64 block the
+        // runtime adds for a vision model. The chat never renders it. The same
+        // picture is saved as a workspace file and reaches the card through the
+        // row's attachment manifest as a signed URL (rebuildManifestRowContent),
+        // which keeps megabytes of base64 out of the DOM and out of the
+        // converter's fingerprints.
         const resultText =
           typeof block.content === "string"
             ? block.content

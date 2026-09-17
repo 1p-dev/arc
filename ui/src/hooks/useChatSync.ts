@@ -51,6 +51,7 @@ import {
   type ChatAttachmentRef,
   type ChatAttachmentUploadCheckpoint,
 } from "@/lib/chat-attachment-store";
+import { rebuildManifestRowContent } from "@/lib/chat-attachment-row";
 import { chatDebug } from "@/lib/chat-debug";
 import { toGatewayAttachment } from "@/lib/gateway-attachment";
 import { getVoiceMediaStore } from "@/lib/voice-media-store";
@@ -1925,11 +1926,10 @@ async function injectPersistedAttachments(
       }
     }
 
-    const nextContent: ChatContentBlock[] = [];
-    if (text.trim().length > 0) {
-      nextContent.push({ type: "text", text });
-    }
-    nextContent.push(...mediaBlocks);
+    // Every block of the row survives except the manifest's own markup and
+    // any inline media it replaces: a screenshot step keeps its tool call and
+    // its thinking (see rebuildManifestRowContent).
+    const nextContent = rebuildManifestRowContent(msg.content, mediaBlocks);
 
     result.push({
       ...msg,
