@@ -51,6 +51,7 @@ import {
   extractFileParts,
   extractImageParts,
   extractMessageText,
+  makeMediaKeyer,
   type UserContentPart,
 } from "./message-helpers";
 import { MessageCopyButton, MessageOverflowMenu, MessageTime, UserFilePart, UserImagePart } from "./message-parts";
@@ -124,6 +125,7 @@ function useMessageSegments(message: MessageState) {
   let promptIndex = 0;
   let dividerIndex = 0;
   const audioSourceOccurrences = new Map<string, number>();
+  const mediaSegmentKey = makeMediaKeyer();
   // A further message of the same reply is separated from what is already
   // on screen by a light rule, drawn before its first visible content (a
   // message of steps alone puts nothing on screen and draws none).
@@ -170,9 +172,15 @@ function useMessageSegments(message: MessageState) {
       if (last?.kind === "media" && !dividerPending) {
         last.parts.push(part as UserContentPart);
       } else {
+        // Keyed on what the media OWNS, never on its ordinal. A browser-driving
+        // reply grows a row per step, and anything added, dropped or regrouped
+        // ahead of a settled screenshot moves every ordinal after it; the
+        // pictures then remounted and replayed their fade-in on every step
+        // (operator, 2026-09-17). The ordinal survives only as the fallback for
+        // media with no source of its own.
         push({
           kind: "media",
-          key: `media:${mediaIndex}`,
+          key: `media:${mediaSegmentKey(part as UserContentPart, String(mediaIndex))}`,
           parts: [part as UserContentPart],
         });
         mediaIndex += 1;
@@ -520,11 +528,15 @@ export const AssistantMessage = memo(function AssistantMessage() {
       const fileParts = extractFileParts(seg.parts);
       const imageParts = extractImageParts(seg.parts);
       const audioUrls = extractAudioParts(seg.parts);
+      // One keyer for the whole group: each card is keyed on its own workspace
+      // reference or source, so a settled picture keeps its element when a
+      // sibling joins or leaves the group.
+      const keyOf = makeMediaKeyer();
       return (
         <div className="my-2 space-y-2">
           {fileParts.map((part, index) => (
             <UserFilePart
-              key={`file-${seg.key}-${index}-${part.filename ?? "attachment"}`}
+              key={`file-${keyOf(part, `${seg.key}-${index}`)}`}
               data={part.data}
               filename={part.filename}
               mimeType={part.mimeType}
@@ -534,7 +546,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
           ))}
           {imageParts.map((part, index) => (
             <UserImagePart
-              key={`image-${seg.key}-${index}-${part.filename ?? "image"}`}
+              key={`image-${keyOf(part, `${seg.key}-${index}`)}`}
               image={part.image}
               filename={part.filename}
               mimeType={part.mimeType}
@@ -543,7 +555,10 @@ export const AssistantMessage = memo(function AssistantMessage() {
             />
           ))}
           {audioUrls.map((url, index) => (
-            <AudioMessagePart key={`audio-${seg.key}-${index}`} url={url} />
+            <AudioMessagePart
+              key={`audio-${keyOf({ type: "audio", url }, `${seg.key}-${index}`)}`}
+              url={url}
+            />
           ))}
         </div>
       );

@@ -23,6 +23,7 @@ import {
   type SendMessageOptions,
 } from "@/hooks/useChatSync";
 import { convertToThreadMessages } from "@/lib/message-converter";
+import { INITIAL_WINDOW, WINDOW_STEP, sliceTailWindow } from "@/lib/message-window";
 import { indexTelephonyCalls } from "@/lib/telephony-calls";
 import { clearTelephonyCalls, publishTelephonyCalls } from "@/lib/telephony-call-store";
 import { TelephonyCallsContext, type TelephonyCallsContextValue } from "@/components/assistant-ui/thread/contexts";
@@ -101,10 +102,8 @@ const RUNTIME_ADAPTERS = { attachments: attachmentAdapter };
 
 // ---------------------------------------------------------------------------
 // Message window context -- allows Thread to trigger "load older messages"
+// (its size and slicing live in @/lib/message-window)
 // ---------------------------------------------------------------------------
-
-const INITIAL_WINDOW = 50;
-const WINDOW_STEP = 50;
 
 interface MessageWindowCtx {
   hasOlder: boolean;
@@ -845,8 +844,7 @@ export function AgentRuntimeProvider({
       const start = Math.min(desiredStart, totalMessages - navigationWindowSize);
       return messages.slice(start, start + navigationWindowSize);
     }
-    if (totalMessages <= windowSize) return messages;
-    return messages.slice(totalMessages - windowSize);
+    return sliceTailWindow(messages, windowSize);
   }, [messages, navigationMessageIndex, navigationOwnsWindow, totalMessages, windowSize]);
 
   // "Older" exists either locally (within the loaded set, beyond the window) or
