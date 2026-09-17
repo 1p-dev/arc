@@ -52,7 +52,7 @@ import {
   verifyPredicate,
   windowParam,
 } from "./nodes-control.js";
-import { nameUndeclaredComputers, UNDECLARED_COMPUTER_PREFIX } from "./nodes-screen-capture.js";
+import { nameUndeclaredComputers, riderScreenFailureText, UNDECLARED_COMPUTER_PREFIX } from "./nodes-screen-capture.js";
 
 const NOTEPAD = { id: "331942", title: "Untitled - Notepad", process: "Notepad.exe", focused: true };
 
@@ -775,6 +775,24 @@ describe("control refusals", () => {
   it("names Change things in a mode refusal, in the seeing half's own words", () => {
     expect(riderControlFailureText({ code: "RIDER_MODE_REFUSED", mode: "Observe only", needs: "Change things" })).toBe(
       "the user's Easy Rider is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
+    );
+  });
+
+  it("reads a missing operating-system permission in the seeing half's words", () => {
+    // The element verbs are where AXIsProcessTrusted() answers no, and an
+    // input_* on the same untrusted process meets it too, so the refusal falls
+    // through rather than being written twice. Two spellings of one refusal is
+    // how an agent learns to retry one of them.
+    const said =
+      "Easy Rider needs the Accessibility permission to read this window. Grant it in System Settings > Privacy & Security > Accessibility, then try again.";
+    expect(riderControlFailureText({ code: "RIDER_PERMISSION_REQUIRED", message: said })).toBe(
+      riderScreenFailureText({ code: "RIDER_PERMISSION_REQUIRED", message: said }),
+    );
+    expect(riderControlFailureText({ code: "RIDER_PERMISSION_REQUIRED", message: said })).toContain(
+      "do not retry until the user says they have granted it",
+    );
+    expect(riderControlFailureText({ code: "RIDER_PERMISSION_REQUIRED" })).toBe(
+      riderScreenFailureText({ code: "RIDER_PERMISSION_REQUIRED" }),
     );
   });
 

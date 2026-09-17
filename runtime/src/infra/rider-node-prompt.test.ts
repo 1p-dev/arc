@@ -10,6 +10,7 @@ import { readRiderFileGrantsFromCaps, readRiderToolsFromCaps } from "./rider-mod
 import {
   buildRiderNodeContext,
   buildRiderNodeFragment,
+  describeRiderAccess,
   describeRiderAccessFromCaps,
   describeRiderFileGrants,
   readRiderShellFromCaps,
@@ -216,6 +217,23 @@ describe("the ticked access line", () => {
     ).toBe("[Easy Rider on host.example.com: Full access, PowerShell 7]");
   });
 
+  it("stays the bare label when Full access advertises the whole machine", () => {
+    // A companion at Rider 0b070fe or later sends `rider.files.all:rw` and no
+    // folder token. The line still says only the mode: everything after the
+    // colon is a limit the agent plans around, so `Full access: files
+    // (everything rw)` would name the one tool that reported its reach and read
+    // as a mode that admits files and not the screen, the input or the shell.
+    // The reach belongs to the mode rather than to this computer, and the nodes
+    // tool's description carries it once. See describeRiderAccess.
+    expect(
+      buildRiderNodeFragment({
+        nodeId: "n-1",
+        displayName: "host.example.com",
+        caps: ["rider.mode:full-access", "rider.files.all:rw", "rider.shell:PowerShell 7"],
+      }),
+    ).toBe("[Easy Rider on host.example.com: Full access, PowerShell 7]");
+  });
+
   it("reads a companion from before the four-choice picker as Change things", () => {
     // `rider.mode:advanced` is what an installed app still sends, and the ticks
     // it carries are what it always meant.
@@ -238,6 +256,20 @@ describe("describeRiderAccessFromCaps", () => {
     expect(
       describeRiderAccessFromCaps(["rider.mode:control", "rider.tool:screen", "rider.tool:act", "rider.files:r:Docs"]),
     ).toBe("Change things: screen, act");
+  });
+
+  it("says everything rw where a tick would carry its folders", () => {
+    // Nothing sends this today -- Full access is the only mode that advertises
+    // the whole machine, and it renders the bare label. It is pinned because
+    // the renderer is what a later mode with a whole-machine tick would reach,
+    // and a folder list quietly winning over "everything" is the failure that
+    // would go unnoticed.
+    expect(describeRiderAccess("control", ["screen", "files"], [{ name: "Documents", access: "r" }], "rw")).toBe(
+      "Change things: screen, files (everything rw)",
+    );
+    expect(describeRiderAccess("full-access", ["files"], [], "rw"), "Full access shows no ticks at all").toBe(
+      "Full access",
+    );
   });
 
   it("has nothing to say about a node that reports no mode", () => {
@@ -290,6 +322,16 @@ describe("describeRiderFileGrants", () => {
 
   it("is empty when nothing is granted", () => {
     expect(describeRiderFileGrants([])).toBe("");
+  });
+
+  it("says everything rather than nothing when the reach is the whole machine", () => {
+    // An empty folder list means "nothing granted" under every mode but Full
+    // access, where it means "not limited". The two must not render alike.
+    expect(describeRiderFileGrants([], "rw")).toBe("files (everything rw)");
+    expect(describeRiderFileGrants([], "r")).toBe("files (everything r)");
+    // The saved grants are the view a person gets back on leaving Full access,
+    // not a limit while they are in it, so everything supersedes them.
+    expect(describeRiderFileGrants([{ name: "Documents", access: "r" }], "rw")).toBe("files (everything rw)");
   });
 });
 

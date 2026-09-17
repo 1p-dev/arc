@@ -2,12 +2,15 @@ import { DEVICE_HARDWARE_MAX_CHARS } from "../gateway/device-metadata-normalizat
 import { resolveShownDeviceName } from "../shared/device-name.js";
 import { isRiderBrowserSurfaceNode, RIDER_SHELL_CAP_PREFIX } from "./rider-contract.js";
 import {
+  readRiderAllFilesAccessFromCaps,
   readRiderFileGrantsFromCaps,
   readRiderModeFromCaps,
   readRiderToolsFromCaps,
   RIDER_FULL_ACCESS,
+  riderAllFilesList,
   riderFileGrantList,
   riderModeLabel,
+  type RiderFileAccess,
   type RiderFileGrant,
   type RiderMode,
   type RiderSurfaceTool,
@@ -116,8 +119,18 @@ export function readRiderShellFromCaps(caps: readonly string[] | undefined): str
   return undefined;
 }
 
-/** `files (Documents rw, Projects r)`, or "" when no folder is granted. */
-export function describeRiderFileGrants(grants: readonly RiderFileGrant[]): string {
+/**
+ * `files (Documents rw, Projects r)`, `files (everything rw)`, or "" when no
+ * folder is granted.
+ *
+ * A whole-machine reach supersedes the saved list rather than joining it: the
+ * grants are the view the person gets back on leaving Full access, not a limit
+ * on what the verbs reach while they are in it.
+ */
+export function describeRiderFileGrants(grants: readonly RiderFileGrant[], all?: RiderFileAccess): string {
+  if (all) {
+    return `files (${riderAllFilesList(all)})`;
+  }
   if (grants.length === 0) {
     return "";
   }
@@ -150,17 +163,31 @@ function modeShowsTicks(mode: RiderMode): boolean {
  * A companion that reports no ticks at all renders the bare label. Nothing
  * ticked and nothing said are different answers, and only the computer's own
  * refusal can tell them apart.
+ *
+ * Full access stays the bare label whether or not the connection advertises
+ * `rider.files.all:rw`, and that is a deliberate departure from
+ * `planning/easy-rider/FULL-ACCESS.md`, which asks for `files (everything rw)`
+ * here. Everything after the colon on this line is a limit the agent has to
+ * plan around, and Full access has none: writing `Full access: files
+ * (everything rw)` would put the one tool that reported its reach on a line
+ * whose grammar says "these and no others", and so read as a mode that admits
+ * files and not the screen, the input or the shell. The reach itself is not
+ * lost -- it is a fact about the mode rather than about this computer, so the
+ * nodes tool's own description carries it once instead of every standing line
+ * carrying it again. What must never understate is the `roots` clause an fs
+ * refusal names, and that reads `everything rw` (`riderFileReachFromCaps`).
  */
 export function describeRiderAccess(
   mode: RiderMode,
   tools: readonly RiderSurfaceTool[],
   grants: readonly RiderFileGrant[],
+  all?: RiderFileAccess,
 ): string {
   const label = riderModeLabel(mode);
   if (!modeShowsTicks(mode) || tools.length === 0) {
     return label;
   }
-  const rendered = tools.map((tool) => (tool === "files" ? describeRiderFileGrants(grants) || "files" : tool));
+  const rendered = tools.map((tool) => (tool === "files" ? describeRiderFileGrants(grants, all) || "files" : tool));
   return `${label}: ${rendered.join(", ")}`;
 }
 
@@ -185,7 +212,12 @@ export function describeRiderAccessFromCaps(caps: readonly string[] | undefined)
   if (!mode) {
     return undefined;
   }
-  return describeRiderAccess(mode, readRiderToolsFromCaps(caps), readRiderFileGrantsFromCaps(caps));
+  return describeRiderAccess(
+    mode,
+    readRiderToolsFromCaps(caps),
+    readRiderFileGrantsFromCaps(caps),
+    readRiderAllFilesAccessFromCaps(caps),
+  );
 }
 
 /**

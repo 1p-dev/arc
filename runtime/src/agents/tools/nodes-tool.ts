@@ -14,12 +14,7 @@ import { parseScreenRecordPayload, screenRecordTempPath, writeScreenRecordToFile
 import { parseDurationMs } from "../../cli/parse-duration.js";
 import type { EasyConfig } from "../../config/config.js";
 import { recordNodeUse } from "../../infra/node-usage.js";
-import {
-  readRiderFileGrantsFromCaps,
-  readRiderModeFromCaps,
-  riderFileGrantList,
-  riderModeLabel,
-} from "../../infra/rider-mode.js";
+import { readRiderModeFromCaps, riderFileReachFromCaps, riderModeLabel } from "../../infra/rider-mode.js";
 import { parsePreparedSystemRunPayload } from "../../infra/system-run-approval-context.js";
 import { imageMimeFromFormat } from "../../media/mime.js";
 import { describeOfflineNodes } from "../../shared/node-offline-note.js";
@@ -241,7 +236,7 @@ type RiderComputer = {
   needs: string;
   control: boolean;
   files: boolean;
-  /** The granted folders it advertises, so a refusal can name them. */
+  /** How far its file verbs reach, so a refusal can name it rather than guess. */
   roots: string;
 };
 
@@ -266,7 +261,11 @@ async function resolveRiderComputer(
     // is what a path outside the granted folders needs to say.
     control: control !== undefined,
     files: files !== undefined,
-    roots: riderFileGrantList(readRiderFileGrantsFromCaps(resolved.caps)),
+    // The granted folders, or `everything rw` when the connection reaches the
+    // whole machine. Never the empty string in that case: a refusal that says
+    // the granted folders are "none advertised" sends somebody to add a folder
+    // on a connection page that offers no list to add it to.
+    roots: riderFileReachFromCaps(resolved.caps),
   };
 }
 
@@ -1100,7 +1099,7 @@ export function createNodesTool(options?: {
       "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
       "input_click and input_type also take find ({label, role?}) in place of element, which looks the element up by name and acts only on exactly one match. " +
       "input_drag draws and drags between two points or elements: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
-      "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted on the connection page, which the standing line for that computer names. " +
+      "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted on the connection page, which the standing line for that computer names; a computer in Full access grants no list and every file its owner can open is reachable. " +
       "devices lists the paired computers and forget removes one pairing.",
     parameters: NodesToolSchema,
     execute: async (_toolCallId, args) => {

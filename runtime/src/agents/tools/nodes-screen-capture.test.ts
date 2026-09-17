@@ -430,6 +430,31 @@ describe("rider refusals", () => {
     );
   });
 
+  it("passes a missing operating-system permission on in the computer's own words", () => {
+    // The Mac driver now asks AXIsProcessTrusted() once a walk of an untrusted
+    // process has come back empty, and answers RIDER_PERMISSION_REQUIRED naming
+    // the permission and where it is granted (Rider 0b070fe). The sentence goes
+    // through whole: only the companion knows which permission and which
+    // settings page, and rewording it here could only make it less exact.
+    const said =
+      "Easy Rider needs the Accessibility permission to read this window. Grant it in System Settings > Privacy & Security > Accessibility, then try again.";
+    const refused = riderScreenFailureText({ code: "RIDER_PERMISSION_REQUIRED", message: said });
+    expect(refused).toBe(`${said}; do not retry until the user says they have granted it`);
+    expect(refused).toContain("Accessibility");
+    // Not the driver's installation wording: a permission is exactly what that
+    // sentence exists to deny, and sending somebody to reinstall over a
+    // checkbox is the loop this code was added to end.
+    expect(refused).not.toContain("installation problem");
+    expect(refused).not.toContain("Screen Recording");
+  });
+
+  it("still refuses to invent the permission when the computer named none", () => {
+    const quiet = riderScreenFailureText({ code: "RIDER_PERMISSION_REQUIRED" });
+    expect(quiet).toContain("did not say which");
+    expect(quiet).toContain("do not retry until they say they have granted it");
+    expect(quiet, "no permission the gateway guessed at").not.toContain("Accessibility");
+  });
+
   it("keeps what the computer said as detail", () => {
     expect(riderScreenFailureText({ code: "RIDER_TARGET_NOT_FOUND", message: "window 44 closed" })).toContain(
       "(window 44 closed)",
