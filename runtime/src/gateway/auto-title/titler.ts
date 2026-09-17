@@ -30,6 +30,7 @@ import { resolveRoute } from "../../agents/routing/router.js";
 import { completeSimpleText } from "../../agents/simple-completion.js";
 import { loadConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { setAuthoritativeSessionTitle } from "../../sessions/session-title-authority.js";
 import {
   AUTO_TITLE_PROMPT,
@@ -76,8 +77,31 @@ const COMPLETION_TIMEOUT_MS = 15_000;
  */
 export const AUTO_TITLE_ROUTING_SCOPE = "auto-title";
 
-const MAX_TOKENS = 64;
-const TEMPERATURE = 0.3;
+/**
+ * Room for a title and for whatever a model spends before its first visible
+ * word. A title is a dozen tokens and a plain model stops there whatever the
+ * ceiling is, so the headroom costs nothing; a ceiling sized to the title alone
+ * is how a model that reasons first comes back with no text at all.
+ *
+ * No temperature is sent. It bought a title nothing, and a parameter a model
+ * does not take is a refusal of the whole request: the runner sends none by
+ * default for the same reason.
+ */
+const MAX_TOKENS = 512;
+
+/**
+ * How far down the router's chain one attempt goes.
+ *
+ * The "Chat titles" rule is a list because its first model may not be able to
+ * serve this install, and a title that only ever asked the first one failed the
+ * same way on every attempt until the ceiling, in silence (ai.host.example.com at
+ * 0.3.248: the rule led with a model that produced nothing, its second would
+ * have served). Three, so a broken rule costs three small calls and not the
+ * whole catalogue.
+ */
+const MAX_MODELS_PER_ATTEMPT = 3;
+
+const log = createSubsystemLogger("auto-title");
 
 type SessionAttemptState = {
   /** Model calls spent on this chat in this process. */
@@ -199,9 +223,11 @@ function pump(): void {
     void Promise.resolve()
       .then(() => titleSession(sessionKey, state))
       .catch((error) => {
-        // Never throws into a run end. A chat keeps its old name and says so
-        // only to a verbose log.
-        logVerbose(`auto-title: ${sessionKey} failed: ${error instanceof Error ? error.message : String(error)}`);
+        // Never throws into a run end. A chat keeps its old name, and says so
+        // where an operator reads: bounded by the attempt ceiling, so at most
+        // three lines a chat. The browser titler this replaced was dead for
+        // four weeks because its failures went nowhere anybody looked.
+        log.warn(`${sessionKey} failed: ${errorText(error)}`);
         noteFailure(state);
       })
       .finally(() => {
@@ -229,20 +255,49 @@ function noteFailure(state: SessionAttemptState): void {
   state.nextAttemptAt = Date.now() + BACKOFF_MS * Math.max(1, state.attempts);
 }
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** `provider/model`, split at the first slash: a model id may carry more. */
+function parseModelKey(key: string): ModelRef | undefined {
+  const slash = key.indexOf("/");
+  if (slash <= 0 || slash === key.length - 1) {
+    return undefined;
+  }
+  return { provider: key.slice(0, slash).trim(), model: key.slice(slash + 1).trim() };
+}
+
 /**
- * The model the Model Router gives a title, or nothing when it cannot say (the
- * completion then falls back to the agent's own default model). Only the
- * primary is used: a title is never urgent, and a failed attempt is retried at
- * a later run end under the attempt ceiling rather than down a fallback chain.
+ * The models the Model Router gives a title, in its order: the primary, then
+ * the rule's fallbacks, without repeats, up to `MAX_MODELS_PER_ATTEMPT`.
+ *
+ * `undefined` stands for "the agent's own default model", and is the whole list
+ * when the router cannot say.
  */
-function resolveTitleModel(cfg: ReturnType<typeof loadConfig>, agentId: string | undefined): ModelRef | undefined {
+function resolveTitleModels(cfg: ReturnType<typeof loadConfig>, agentId: string | undefined): (ModelRef | undefined)[] {
   try {
     const route = resolveRoute({ cfg, context: { ...(agentId ? { agentId } : {}), scope: AUTO_TITLE_ROUTING_SCOPE } });
-    const { provider, model } = route.primary;
-    return provider && model ? { provider, model } : undefined;
+    const refs: ModelRef[] = [];
+    const seen = new Set<string>();
+    for (const candidate of [route.primary, ...route.fallbacks.map(parseModelKey)]) {
+      if (!candidate?.provider || !candidate.model) {
+        continue;
+      }
+      const key = `${candidate.provider}/${candidate.model}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      refs.push({ provider: candidate.provider, model: candidate.model });
+      if (refs.length >= MAX_MODELS_PER_ATTEMPT) {
+        break;
+      }
+    }
+    return refs.length > 0 ? refs : [undefined];
   } catch (error) {
-    logVerbose(`auto-title: route not resolved: ${error instanceof Error ? error.message : String(error)}`);
-    return undefined;
+    logVerbose(`auto-title: route not resolved: ${errorText(error)}`);
+    return [undefined];
   }
 }
 
@@ -275,22 +330,46 @@ async function titleSession(sessionKey: string, state: SessionAttemptState): Pro
   state.attempts += 1;
   const cfg = loadConfig();
   const agentId = row.agentId;
-  const generated = await completeSimpleText({
-    message: `${AUTO_TITLE_PROMPT}\n\n${conversation.prompt}`,
-    cfg,
-    agentId,
-    agentDir: resolveAgentDir(cfg, agentId),
-    modelRef: resolveTitleModel(cfg, agentId),
-    maxTokens: MAX_TOKENS,
-    temperature: TEMPERATURE,
-    timeoutMs: COMPLETION_TIMEOUT_MS,
-    logLabel: "auto-title",
-  });
-  const title = generated ? cleanAutoTitle(generated) : null;
+  // One attempt walks the router's chain: a model that refuses the request or
+  // answers with nothing hands over to the next, and only a chain with no
+  // title at all is a failed attempt.
+  const message = `${AUTO_TITLE_PROMPT}\n\n${conversation.prompt}`;
+  const agentDir = resolveAgentDir(cfg, agentId);
+  const outcomes: string[] = [];
+  let title: string | null = null;
+  for (const modelRef of resolveTitleModels(cfg, agentId)) {
+    const named = modelRef ? `${modelRef.provider}/${modelRef.model}` : "the agent's default model";
+    try {
+      const generated = await completeSimpleText({
+        message,
+        cfg,
+        agentId,
+        agentDir,
+        ...(modelRef ? { modelRef } : {}),
+        maxTokens: MAX_TOKENS,
+        timeoutMs: COMPLETION_TIMEOUT_MS,
+        logLabel: "auto-title",
+      });
+      title = generated ? cleanAutoTitle(generated) : null;
+      if (title) {
+        break;
+      }
+      outcomes.push(`${named}: no usable text`);
+    } catch (error) {
+      outcomes.push(`${named}: ${errorText(error)}`);
+    }
+  }
   if (!title) {
-    logVerbose(`auto-title: ${sessionKey} produced no title`);
+    log.warn(
+      `${sessionKey} got no title (attempt ${state.attempts} of ${MAX_ATTEMPTS_PER_SESSION}): ${outcomes.join("; ")}`,
+    );
     noteFailure(state);
     return;
+  }
+  if (outcomes.length > 0) {
+    // Titled, but not by the model the rule leads with: worth one quiet line,
+    // because a rule whose first model never serves is a rule to reorder.
+    logVerbose(`auto-title: ${sessionKey} titled after ${outcomes.join("; ")}`);
   }
 
   // The one title authority. Its own provenance guard is what makes this safe

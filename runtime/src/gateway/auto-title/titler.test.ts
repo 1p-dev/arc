@@ -129,6 +129,68 @@ describe("scheduleAutoTitle", () => {
     expect(completeSimpleText.mock.calls[0][0].modelRef).toEqual({ provider: "easy-dev-fake", model: "echo-32k" });
   });
 
+  // ai.host.example.com at 0.3.248: the rule led with a model that produced no title,
+  // its second would have served, and only the first was ever asked.
+  describe("a rule with more than one model", () => {
+    beforeEach(() => {
+      writeRoutingTable({
+        rules: [
+          {
+            id: "chat-titles",
+            when: [{ provider: "scope", value: "auto-title" }],
+            use: { models: ["easy-dev-fake/echo-32k", "easy-dev-fake/echo-128k"] },
+          },
+        ],
+      });
+      flushRouterCaches();
+    });
+
+    it("asks the next model when the first refuses the request", async () => {
+      completeSimpleText.mockRejectedValueOnce(new Error("Unsupported parameter"));
+      scheduleAutoTitle({ sessionKey: CHAT });
+      await flush();
+
+      expect(completeSimpleText.mock.calls.map((call) => call[0].modelRef?.model)).toEqual(["echo-32k", "echo-128k"]);
+      expect(setAuthoritativeSessionTitle).toHaveBeenCalledTimes(1);
+      // Titled, so nothing is owed: no attempt left to back off from.
+      expect(readAutoTitleStateForTest().sessions.get(CHAT)?.settled).toBe(true);
+    });
+
+    it("asks the next model when the first answers with nothing", async () => {
+      completeSimpleText.mockResolvedValueOnce("  ");
+      scheduleAutoTitle({ sessionKey: CHAT });
+      await flush();
+
+      expect(completeSimpleText).toHaveBeenCalledTimes(2);
+      expect(setAuthoritativeSessionTitle).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops at the first model that gives a title", async () => {
+      scheduleAutoTitle({ sessionKey: CHAT });
+      await flush();
+
+      expect(completeSimpleText).toHaveBeenCalledTimes(1);
+      expect(completeSimpleText.mock.calls[0][0].modelRef?.model).toBe("echo-32k");
+    });
+
+    it("spends one attempt, not one per model, when the whole chain fails", async () => {
+      completeSimpleText.mockRejectedValue(new Error("down"));
+      scheduleAutoTitle({ sessionKey: CHAT });
+      await flush();
+
+      expect(completeSimpleText).toHaveBeenCalledTimes(2);
+      expect(setAuthoritativeSessionTitle).not.toHaveBeenCalled();
+      expect(readAutoTitleStateForTest().sessions.get(CHAT)?.attempts).toBe(1);
+    });
+  });
+
+  it("sends no temperature, which some models refuse the whole request over", async () => {
+    scheduleAutoTitle({ sessionKey: CHAT });
+    await flush();
+
+    expect(completeSimpleText.mock.calls[0][0]).not.toHaveProperty("temperature");
+  });
+
   it("is not captured by a rule written for another kind of run", async () => {
     writeRoutingTable({
       rules: [

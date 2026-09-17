@@ -35,7 +35,8 @@ export type SimpleCompletionParams = {
   /** The model to use. Absent, the agent's default model is used. */
   modelRef?: ModelRef;
   maxTokens: number;
-  temperature: number;
+  /** Left out, none is sent: some models refuse the whole request over it. */
+  temperature?: number;
   timeoutMs: number;
   /** Prefix for the verbose log line, so a silent failure names its caller. */
   logLabel: string;
@@ -80,7 +81,7 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
       {
         apiKey,
         maxTokens,
-        temperature,
+        ...(temperature !== undefined ? { temperature } : {}),
         signal: controller.signal,
       },
     );
