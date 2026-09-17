@@ -311,6 +311,10 @@ function screenRecordingRefused(reason: string | undefined): boolean {
  * because every family can meet it: the person ticks the tools one at a time
  * under whichever mode they chose, so a screenshot, a click and a file read are
  * each refused by an unticked box, and all three need the same sentence.
+ * `RIDER_PERMISSION_REQUIRED` is shared the same way and for the same reason:
+ * the element verbs raise it today, the acting verbs reach it through
+ * `riderControlFailureText`'s fall-through, and a permission the operating
+ * system is withholding reads identically whichever verb met it.
  */
 export function riderScreenFailureText(params: {
   code?: string;
@@ -345,6 +349,17 @@ export function riderScreenFailureText(params: {
       return noDesktopDriver(said)
         ? `that computer's Easy Rider build has no desktop driver in it${detail}, so it cannot see a screen at all; this is an installation problem and not a permission, and no setting the user changes will help. Tell them to reinstall Easy Rider from a build that carries the driver helper, and do not retry`
         : `the computer's desktop driver is not answering${detail}; it is not a permission, so nothing the user grants will help; tell them rather than retrying`;
+    case "RIDER_PERMISSION_REQUIRED":
+      // The companion's own sentence, whole. It is the only thing that knows
+      // which permission is missing and where the person grants it -- on a Mac
+      // without Accessibility the element verbs used to just come back empty,
+      // so the driver now asks the operating system and says so in the words
+      // of that operating system's own settings (Rider 0b070fe). Rewording it
+      // here could only make it less exact, and a gateway that has never heard
+      // of the code already passes it through unchanged.
+      return said
+        ? `${said}; do not retry until the user says they have granted it`
+        : `Easy Rider needs a permission on that computer's operating system that it has not been granted, and it did not say which; ask the user to check Easy Rider's permissions in their system settings, and do not retry until they say they have granted it`;
     case "RIDER_CAPTURE_FAILED":
       return screenRecordingRefused(said)
         ? `the computer's operating system refused the capture${detail}; on macOS the owner grants Screen Recording to Easy Rider in System Settings > Privacy & Security and restarts it; do not retry until they say they have`
