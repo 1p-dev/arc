@@ -616,6 +616,10 @@ function refusalText(err: unknown): string {
  * comes back whenever anything inside it matched, and clicking the window is
  * not clicking the button in it.
  *
+ * A find naming only a role has no label to scope by, so it asks for the whole
+ * window -- `uiSnapshotParams` drops an absent `query` -- and the role filter
+ * below does all of the narrowing. The cap is what keeps that affordable.
+ *
  * Nothing is sent unless exactly one row answers. Zero and several are both
  * refusals that throw, so the action never leaves the gateway -- a guess here
  * presses a button nobody chose, and the two refusals carry what the lookup saw
@@ -982,11 +986,14 @@ const NodesToolSchema = Type.Object({
         role: Type.Optional(
           Type.String({ description: "The computer's own role name, as the ui_snapshot table spells it." }),
         ),
-        label: Type.String({ description: "Matched the way ui_snapshot's query is: the label contains it." }),
+        label: Type.Optional(
+          Type.String({ description: "Matched the way ui_snapshot's query is: the label contains it." }),
+        ),
       },
       {
         description:
-          "input_click and input_type: name the element instead of passing element. Acts only on exactly one match; none or several is refused with what it found.",
+          "input_click and input_type: name the element instead of passing element. Acts only on exactly one match; none or several is refused with what it found. " +
+          "A role on its own works when the window holds one element of that role, which is how to name a Mac text area, whose label is its own text.",
       },
     ),
   ),
@@ -1111,7 +1118,7 @@ export function createNodesTool(options?: {
       "Discover and control paired nodes and the user's own computers (status/describe/devices/forget/screen_capture/displays/windows/pairing/notify/camera/photos/location/notifications). " +
       "On an Easy Rider computer: displays and windows list what is on screen, screen_capture takes a screenshot of a display or a window and ui_snapshot lists a window's elements (all of them need Observe only or higher), screen_record records the screen (needs Change things or higher); a computer that does not offer the verb says so. " +
       "input_click/input_type/input_key/input_scroll act on a window's elements by token (needs Change things or higher); most actions come back delivered but unproven, so give the action the check that proves it (exists/valueEquals/enabled/selected) and snapshotAfter: true, and the computer runs all three in one call. " +
-      "input_click and input_type also take find ({label, role?}) in place of element, which looks the element up by name and acts only on exactly one match. " +
+      "input_click and input_type also take find ({label?, role?}) in place of element, which looks the element up by name and acts only on exactly one match. " +
       "input_drag draws and drags between two points or elements: it has no accessibility route, so it always takes the real pointer, which asks the user to allow a takeover once unless they have turned auto takeover on. " +
       "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted on the connection page, which the standing line for that computer names; a computer in Full access grants no list and every file its owner can open is reachable. " +
       "devices lists the paired computers and forget removes one pairing.",

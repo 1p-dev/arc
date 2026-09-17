@@ -341,8 +341,14 @@ export function describeUiSnapshot(snapshot: RiderUiSnapshot, maxRows: number = 
  * windows where one word labels several controls, and it is the computer's own
  * role name -- Windows and a Mac do not spell them the same, which is why the
  * snapshot table carries the spelling rather than this module holding a list.
+ *
+ * Either one alone is a whole find. A Mac text area has no stable label to name
+ * it by, because its label IS its text (TextEdit's AXTextArea reports label and
+ * value both "finding two", so the name changes as the typing does), while its
+ * role is the only one of its kind in the window. `readElementFind` is what
+ * keeps a find from arriving empty.
  */
-export type RiderElementFind = { role?: string; label: string };
+export type RiderElementFind = { role?: string; label?: string };
 
 /**
  * What the three verbs that cannot take `find` take instead.
@@ -380,11 +386,13 @@ export function readElementFind(params: Record<string, unknown>, command: string
   }
   const obj = raw as Record<string, unknown>;
   const label = asString(obj.label)?.trim();
-  if (!label) {
-    throw new Error("find needs label, the words on the element as the window shows them");
-  }
   const role = asString(obj.role)?.trim();
-  return { label, ...(role ? { role } : {}) };
+  if (!label && !role) {
+    throw new Error(
+      "find needs a label, a role, or both: the words on the element as the window shows them, or its kind",
+    );
+  }
+  return { ...(label ? { label } : {}), ...(role ? { role } : {}) };
 }
 
 /** Two names for the same thing, compared the way the accessibility tree is. */
@@ -401,14 +409,18 @@ function sameText(value: string | undefined, wanted: string): boolean {
  * button in it. The role is compared whole rather than as a substring, because
  * `Button` and `button` are one control type while `Button` and `ButtonBar` are
  * two.
+ *
+ * A find with no label asks about the role alone, so every row of that role
+ * matches and the one-match rule below decides whether the role was unique
+ * enough to act on.
  */
 export function findElementMatches(elements: readonly RiderElement[], find: RiderElementFind): RiderElement[] {
-  const wanted = find.label.trim().toLowerCase();
+  const wanted = find.label?.trim().toLowerCase();
   return elements.filter((element) => {
     if (find.role !== undefined && !sameText(element.role, find.role)) {
       return false;
     }
-    return (element.label ?? "").trim().toLowerCase().includes(wanted);
+    return wanted === undefined || (element.label ?? "").trim().toLowerCase().includes(wanted);
   });
 }
 
@@ -418,18 +430,25 @@ export function findElementMatches(elements: readonly RiderElement[], find: Ride
  * An exact label beats a substring, so "Save" lands on Save in a window that
  * also holds Save as. Anything else with more than one answer is a refusal:
  * guessing here presses a button nobody chose, on somebody's own computer.
+ *
+ * A find naming only a role has nothing to be exact about, so it comes down to
+ * the one rule that is always true: one row of that role is the element, and
+ * several are the ambiguity the caller is shown.
  */
 export function pickFoundElement(matches: readonly RiderElement[], find: RiderElementFind): RiderElement | undefined {
-  const exact = matches.filter((element) => sameText(element.label, find.label));
-  if (exact.length === 1) {
-    return exact[0];
+  const label = find.label;
+  if (label !== undefined) {
+    const exact = matches.filter((element) => sameText(element.label, label));
+    if (exact.length === 1) {
+      return exact[0];
+    }
   }
   return matches.length === 1 ? matches[0] : undefined;
 }
 
 /** A find in the words a result or a refusal names it in. */
 export function describeElementFind(find: RiderElementFind): string {
-  return [find.role ?? "", `"${find.label}"`].filter(Boolean).join(" ");
+  return [find.role ?? "", find.label === undefined ? "" : `"${find.label}"`].filter(Boolean).join(" ");
 }
 
 /** The element a find resolved to, token and all, so the agent can reuse it. */
@@ -486,12 +505,14 @@ export function riderFindNoMatchText(params: { find: RiderElementFind; snapshot:
  * The candidates come back with their tokens, so the next call names the one it
  * means exactly rather than paying for another lookup and meeting the same
  * ambiguity. Narrowing advice comes last because picking a token is the cheaper
- * of the two moves.
+ * of the two moves, and it names what this find is missing: a role-only find
+ * cannot be given a longer label it never had.
  */
 export function riderFindSeveralText(params: { find: RiderElementFind; matches: readonly RiderElement[] }): string {
   const { find, matches } = params;
   const { table, rest } = cappedFindRows(matches);
-  const more = rest > 0 ? `\n\n${rest} more matched; a longer label, or a role, narrows it.` : "";
+  const narrower = find.label === undefined ? "a label narrows it." : "a longer label, or a role, narrows it.";
+  const more = rest > 0 ? `\n\n${rest} more matched; ${narrower}` : "";
   return (
     `find ${describeElementFind(find)} matched ${matches.length} elements, so nothing was sent. ` +
     `Pass element with the token of the one you mean:\n\n${table}${more}`

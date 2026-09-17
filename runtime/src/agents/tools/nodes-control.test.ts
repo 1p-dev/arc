@@ -567,7 +567,22 @@ describe("find an element by name", () => {
     expect(readElementFind({ find: { label: "Save" } }, INPUT_TYPE_COMMAND)).toEqual({ label: "Save" });
     expect(readElementFind({}, INPUT_CLICK_COMMAND)).toBeUndefined();
     expect(() => readElementFind({ find: "Save" }, INPUT_CLICK_COMMAND)).toThrow("find takes an object");
-    expect(() => readElementFind({ find: { role: "Button" } }, INPUT_CLICK_COMMAND)).toThrow("find needs label");
+  });
+
+  // A Mac text area's label IS its text -- TextEdit's AXTextArea reports label
+  // and value both "finding two" -- so there is nothing stable to name it by,
+  // and the role, which is the only one of its kind in that window, is the
+  // whole find. Only a find naming neither is refused.
+  it("takes a role on its own, and refuses the find that names neither", () => {
+    expect(readElementFind({ find: { role: " AXTextArea " } }, INPUT_CLICK_COMMAND)).toEqual({ role: "AXTextArea" });
+    expect(readElementFind({ find: { role: "AXTextArea", label: "  " } }, INPUT_TYPE_COMMAND)).toEqual({
+      role: "AXTextArea",
+    });
+    for (const find of [{}, { label: "  " }]) {
+      expect(() => readElementFind({ find }, INPUT_CLICK_COMMAND)).toThrow(
+        "find needs a label, a role, or both: the words on the element as the window shows them, or its kind",
+      );
+    }
   });
 
   // Naming the parameter wrong costs a turn to guess again; naming what the
@@ -611,6 +626,18 @@ describe("find an element by name", () => {
     expect(pickFoundElement([SAVE_AS, row("s2:9", "MenuItem", "Save all")], { label: "Save" })).toBeUndefined();
     // Two exact matches under different roles is still two, not a coin toss.
     expect(pickFoundElement([SAVE, row("s2:9", "MenuItem", "Save")], { label: "Save" })).toBeUndefined();
+  });
+
+  // The Mac text area again: the label moves with the typing, so the role is
+  // all there is to ask by, and whether it is unique is the whole answer.
+  it("matches every row of the role when the find carries no label", () => {
+    const EDITOR = row("s2:2", "AXTextArea", "finding two");
+    const SECOND_EDITOR = row("s2:3", "AXTextArea", "finding three");
+    const matches = findElementMatches([DIALOG, SAVE, EDITOR], { role: "axtextarea" });
+    expect(matches).toEqual([EDITOR]);
+    expect(pickFoundElement(matches, { role: "axtextarea" })).toBe(EDITOR);
+    // No label is nothing to be exact about, so two of the role stay two.
+    expect(pickFoundElement([EDITOR, SECOND_EDITOR], { role: "AXTextArea" })).toBeUndefined();
   });
 
   it("shows what the lookup did return when nothing matched", () => {
@@ -678,6 +705,26 @@ describe("find an element by name", () => {
     );
   });
 
+  // Both refusals name the find the way the caller wrote it, and the advice
+  // cannot ask for a longer label where there was never a label at all.
+  it("reads as itself when the find named only a role", () => {
+    const rows = Array.from({ length: MAX_FIND_CANDIDATE_ROWS + 2 }, (_, index) =>
+      row(`s2:${index}`, "AXTextArea", `finding ${index}`),
+    );
+    expect(riderFindSeveralText({ find: { role: "AXTextArea" }, matches: rows })).toContain(
+      "find AXTextArea matched 12 elements, so nothing was sent.",
+    );
+    expect(riderFindSeveralText({ find: { role: "AXTextArea" }, matches: rows })).toContain(
+      "2 more matched; a label narrows it.",
+    );
+    expect(
+      riderFindNoMatchText({
+        find: { role: "AXTextArea" },
+        snapshot: parseUiSnapshotPayload({ ...SNAPSHOT_PAYLOAD, totalElementCount: 3 }),
+      }),
+    ).toContain('nothing matched find AXTextArea in window 331942 "Untitled - Notepad" (Notepad.exe)');
+  });
+
   it("counts the candidates past the cap and says how to narrow them", () => {
     const many = Array.from({ length: MAX_FIND_CANDIDATE_ROWS + 3 }, (_, index) =>
       row(`s2:${index}`, "Button", `Save ${index}`),
@@ -691,6 +738,7 @@ describe("find an element by name", () => {
   it("names the find and the element it resolved to", () => {
     expect(describeElementFind({ role: "Button", label: "Save" })).toBe('Button "Save"');
     expect(describeElementFind({ label: "Save" })).toBe('"Save"');
+    expect(describeElementFind({ role: "AXTextArea" })).toBe("AXTextArea");
     expect(describeFoundElement(SAVE)).toBe('found Button "Save" (s2:4)');
     expect(describeFoundElement({ token: "s2:5" })).toBe("found the element (s2:5)");
   });

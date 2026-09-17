@@ -107,6 +107,44 @@ const SAVE_MENU = {
   totalElementCount: 2,
 };
 
+/**
+ * A Mac window as the lookup sees it when nothing scoped the snapshot.
+ *
+ * TextEdit's text area reports its own text as its label, so there is no stable
+ * label to name it by and no `query` to send; its role is the only one of its
+ * kind here, which is what makes the find answer.
+ */
+const TEXTEDIT_LOOKUP = {
+  window: { id: 77, title: "finding two", process: "TextEdit", focused: true },
+  snapshotId: "s00000008",
+  elements: [
+    { token: "s00000008:0", index: 0, role: "AXWindow", label: "finding two" },
+    { token: "s00000008:3", index: 3, role: "AXTextArea", label: "finding two", value: "finding two" },
+    { token: "s00000008:6", index: 6, role: "AXButton", label: "Close" },
+  ],
+  totalElementCount: 3,
+};
+
+/** The same window split in two, where the role no longer names one element. */
+const TWO_TEXT_AREAS = {
+  ...TEXTEDIT_LOOKUP,
+  elements: [
+    { token: "s00000008:3", index: 3, role: "AXTextArea", label: "finding two" },
+    { token: "s00000008:4", index: 4, role: "AXTextArea", label: "finding three" },
+  ],
+  totalElementCount: 2,
+};
+
+const TEXTEDIT_TYPE = {
+  action: "input.type",
+  effect: "confirmed",
+  route: "accessibility",
+  mode: "background",
+  target: { kind: "window", id: 77, title: "finding two", element: "s00000008:3" },
+  evidence: "value_readback",
+  pointerMoved: false,
+};
+
 const SAVED_SNAPSHOT = {
   window: WORD_WINDOW,
   snapshotId: "s00000003",
@@ -1128,6 +1166,51 @@ describe("createNodesTool Easy Rider control actions", () => {
     });
 
     expect(invokedWith("input.type")).toMatchObject({ params: { element: "s00000002:9", text: "hi" } });
+  });
+
+  // A Mac text area's label IS its text, so a label read before the typing
+  // matches nothing after it. The role names it instead, and with no label
+  // there is nothing to scope the lookup by: the whole window comes back,
+  // capped, and the tool's own role filter is what finds the one editor.
+  it("finds by role alone, and sends the lookup without a query", async () => {
+    answerWith({ "ui.snapshot": TEXTEDIT_LOOKUP, "input.type": TEXTEDIT_TYPE });
+    const tool = createNodesTool();
+
+    const result = await tool.execute("call-1", {
+      action: "input_type",
+      window: "77",
+      find: { role: "AXTextArea" },
+      text: "finding three",
+    });
+
+    expect(invokedCommands()).toEqual(["ui.snapshot", "input.type"]);
+    expect(invokedWith("ui.snapshot")?.params).toEqual({ window: 77, maxElements: 500 });
+    expect(invokedWith("input.type")).toMatchObject({
+      params: { window: 77, element: "s00000008:3", text: "finding three" },
+    });
+    expect(resultText(result)).toContain('found AXTextArea "finding two" (s00000008:3)');
+    expect(result?.details).toMatchObject({
+      found: { token: "s00000008:3", role: "AXTextArea" },
+      timings: [{ leg: "find" }, { leg: "action" }],
+    });
+  });
+
+  it("refuses a role that names two elements, and sends no action", async () => {
+    answerWith({ "ui.snapshot": TWO_TEXT_AREAS });
+    const tool = createNodesTool();
+
+    await expect(
+      tool.execute("call-1", { action: "input_click", window: "77", find: { role: "AXTextArea" } }),
+    ).rejects.toThrow(
+      [
+        "find AXTextArea matched 2 elements, so nothing was sent. Pass element with the token of the one you mean:",
+        "",
+        "role        label          token",
+        "AXTextArea  finding two    s00000008:3",
+        "AXTextArea  finding three  s00000008:4",
+      ].join("\n"),
+    );
+    expect(invokedCommands()).toEqual(["ui.snapshot"]);
   });
 
   // Nothing is sent on a guess, so the refusal has to carry enough for the next

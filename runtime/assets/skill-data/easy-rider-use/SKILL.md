@@ -115,7 +115,7 @@ index  role    label      value  token
 The check is the one `ui_verify` takes (`exists`, `valueEquals`, `enabled` or `selected`, one per call, with `verifyTimeoutMs` for how long it may take to come true), and `snapshotAfter` takes `query` and `maxElements`. Pick the check whose answer decides your next move.
 
 - `find` replaces `element` on `input_click` and `input_type` when you hold no token. The label matches as a case-insensitive substring, an exact label wins over one, and exactly one match is acted on: none or several sends nothing and lists what it found.
-- `role` is the computer's own name for the control and differs between Windows and a Mac, so take it from a table rather than guessing it.
+- `role` is the computer's own name for the control and differs between Windows and a Mac, so take it from a table rather than guessing it. A role on its own is a whole `find` when the window holds one element of that role, which is how you reach a Mac text area, whose label is its own text.
 - The table comes back whatever the check said, with fresh tokens: act on those next, with no snapshot call between steps.
 - An `input_type` that answers `confirmed` has already read the value back, so give it no `valueEquals`. Check what the typing should cause instead.
 - `unknown (untrusted_source)` means the computer will not vouch for that control's value; the new Notepad's editor is one. Waiting does not change it: read the value in the table.
