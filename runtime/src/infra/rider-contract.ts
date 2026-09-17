@@ -297,3 +297,85 @@ export const RIDER_DESKTOP_PLATFORM_WIRE_NAMES = {
   macos: "darwin",
   linux: "linux",
 } as const satisfies Record<RiderDesktopPlatform, string>;
+
+/* ------------------------------------------------------------------------- *
+ * The browser surface.
+ *
+ * Everything below belongs to the Easy Rider browser extension, which is a
+ * Rider companion whose computer is a browser (operator ruling 2026-09-17,
+ * `planning/easy-rider/EXTENSION.md`, "Ruling and design for stage 4"). It is
+ * kept in one block rather than threaded through the tables above so that the
+ * desktop contract stays readable as the single thing it has always been, and
+ * so a change to one surface does not land in the middle of the other's.
+ * ------------------------------------------------------------------------- */
+
+/**
+ * What kind of thing a Rider connection is driving.
+ *
+ * A desktop companion drives a computer; the browser extension drives the
+ * person's own signed-in browser. They share the connection, the ladder and the
+ * refusals, and differ in what they can offer -- a browser has no shell and no
+ * files -- so every table below is read through one of these.
+ */
+export const RIDER_SURFACES = ["desktop", "browser"] as const;
+export type RiderSurface = (typeof RIDER_SURFACES)[number];
+
+/**
+ * `rider.surface:browser`, the capability that says a node is a person's own
+ * browser rather than a computer.
+ *
+ * It rides in `caps` for the reason the mode does: the connect frame is closed
+ * to extra fields. Only the browser announces itself. A companion built before
+ * this capability existed sends nothing, and silence is a desktop -- which is
+ * what every Rider node has been until now, so reading it that way keeps every
+ * installed companion exactly where it was.
+ */
+export const RIDER_SURFACE_CAP_PREFIX = "rider.surface:";
+export const RIDER_DEFAULT_SURFACE: RiderSurface = "desktop";
+
+/**
+ * The surface a node declares, defaulting to a desktop.
+ *
+ * This reader sits with the vocabulary rather than in `rider-mode.ts` because
+ * it is what the two browser-node resolvers import, and they must not each grow
+ * their own copy: they are already two hand-kept copies of the same selection
+ * rule, which is the class of bug this file exists to end.
+ */
+export function readRiderSurfaceFromCaps(caps: readonly string[] | undefined): RiderSurface {
+  if (!Array.isArray(caps)) {
+    return RIDER_DEFAULT_SURFACE;
+  }
+  for (const cap of caps) {
+    if (typeof cap !== "string" || !cap.startsWith(RIDER_SURFACE_CAP_PREFIX)) {
+      continue;
+    }
+    const named = cap.slice(RIDER_SURFACE_CAP_PREFIX.length).trim().toLowerCase();
+    const surface = RIDER_SURFACES.find((candidate) => candidate === named);
+    if (surface) {
+      return surface;
+    }
+  }
+  return RIDER_DEFAULT_SURFACE;
+}
+
+/**
+ * Is this node a person's own browser?
+ *
+ * The one question both browser-node resolvers ask before they choose a node
+ * for an untargeted browser call: `agents/tools/browser-tool.ts` for the agent's
+ * `browser` tool, and `gateway/server-methods/browser.ts` for `browser.request`
+ * (which is what the CLI's browser commands call). The answer comes from the
+ * capability alone, never from the display name or the platform, because the
+ * extension reports `win32`/`darwin`/`linux` exactly as a companion does and a
+ * name is whatever the person's browser calls itself.
+ *
+ * The rule it serves: `gateway.nodes.browser.mode` defaults to `auto`, and both
+ * resolvers hand every untargeted call to the one browser-capable node when
+ * there is exactly one. Left alone, installing the extension would silently
+ * move every agent's browsing into the person's signed-in browser. So a browser
+ * surface is skipped by the automatic choice and reached only when it is named
+ * or when the call asks for a node.
+ */
+export function isRiderBrowserSurfaceNode(node: { caps?: readonly string[] } | undefined): boolean {
+  return readRiderSurfaceFromCaps(node?.caps) === "browser";
+}

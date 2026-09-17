@@ -1380,3 +1380,132 @@ describe("browser tool act stale target recovery", () => {
     await expect(tool.execute?.("call-1", { action: "claim", targetId: "tab-xyz" })).rejects.toThrow(/needs a chat/i);
   });
 });
+
+/**
+ * The agent tool's half of "a person's browser is never chosen by default".
+ *
+ * The gateway's copy of this resolver (`gateway/server-methods/browser.ts`) is
+ * held against the same table in `gateway/server-methods/browser.node-target.test.ts`,
+ * because the two are hand-kept copies of one selection rule and the predicate
+ * they share is the only thing stopping them drifting apart again.
+ */
+const HEADLESS_NODE = {
+  nodeId: "node-host-1",
+  displayName: "Headless Host",
+  connected: true,
+  caps: ["system", "browser"],
+  commands: ["system.run", "browser.proxy"],
+};
+
+const EXTENSION_NODE = {
+  nodeId: "rider-browser-1",
+  displayName: "Brave on Windows",
+  connected: true,
+  caps: ["rider.surface:browser", "rider.mode:control", "rider.tool:page", "rider.tool:act"],
+  commands: ["browser.proxy"],
+};
+
+describe("browser tool node selection skips a person's own browser", () => {
+  registerBrowserToolAfterEachReset();
+
+  function withNodes(nodes: Array<Record<string, unknown>>, browserPolicy?: Record<string, unknown>) {
+    nodesUtilsMocks.listNodes.mockResolvedValue(nodes);
+    configMocks.loadConfig.mockReturnValue({
+      browser: {},
+      ...(browserPolicy ? { gateway: { nodes: { browser: browserPolicy } } } : {}),
+    });
+  }
+
+  it("does not choose the extension for an untargeted call", async () => {
+    withNodes([EXTENSION_NODE]);
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toBeNull();
+  });
+
+  it("chooses the extension when the call asks for a node", async () => {
+    withNodes([EXTENSION_NODE]);
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "node" })).resolves.toEqual({
+      nodeId: "rider-browser-1",
+      label: "Brave on Windows",
+    });
+  });
+
+  it("chooses the extension when it is named", async () => {
+    withNodes([EXTENSION_NODE]);
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows" })).resolves.toEqual({
+      nodeId: "rider-browser-1",
+      label: "Brave on Windows",
+    });
+  });
+
+  it("chooses the extension when the config names it", async () => {
+    withNodes([EXTENSION_NODE], { mode: "auto", node: "rider-browser-1" });
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toEqual({
+      nodeId: "rider-browser-1",
+      label: "Brave on Windows",
+    });
+  });
+
+  it("still chooses a headless node host for an untargeted call, exactly as before", async () => {
+    withNodes([HEADLESS_NODE]);
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toEqual({
+      nodeId: "node-host-1",
+      label: "Headless Host",
+    });
+  });
+
+  it("takes the headless host over the extension, with no ambiguity refusal", async () => {
+    withNodes([HEADLESS_NODE, EXTENSION_NODE]);
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toEqual({
+      nodeId: "node-host-1",
+      label: "Headless Host",
+    });
+    // `target="node"` reads the same way: asking for "a node" is not asking for
+    // the person's browser while something impersonal can serve the call.
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "node" })).resolves.toEqual({
+      nodeId: "node-host-1",
+      label: "Headless Host",
+    });
+  });
+
+  it("keeps the two-host refusal, and counts only the nodes it would have chosen", async () => {
+    withNodes([HEADLESS_NODE, { ...HEADLESS_NODE, nodeId: "node-host-2", displayName: "Other Host" }]);
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "node" })).rejects.toThrow(
+      "Multiple browser-capable nodes connected (2).",
+    );
+    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toBeNull();
+
+    // The same two hosts with an extension beside them: the extension is not in
+    // the count, so the refusal does not send anybody looking for a third node.
+    withNodes([HEADLESS_NODE, { ...HEADLESS_NODE, nodeId: "node-host-2", displayName: "Other Host" }, EXTENSION_NODE]);
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "node" })).rejects.toThrow(
+      "Multiple browser-capable nodes connected (2).",
+    );
+  });
+
+  it("leaves mode=off alone", async () => {
+    withNodes([EXTENSION_NODE], { mode: "off" });
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toBeNull();
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ target: "node" })).rejects.toThrow(
+      "Node browser proxy is disabled",
+    );
+  });
+
+  it("decides from the capability, not from the browser's name", async () => {
+    // A headless host somebody called "Brave on Windows" is still a headless
+    // host: the name is a label and the capability is the fact.
+    withNodes([{ ...HEADLESS_NODE, displayName: "Brave on Windows" }]);
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({})).resolves.toEqual({
+      nodeId: "node-host-1",
+      label: "Brave on Windows",
+    });
+  });
+});

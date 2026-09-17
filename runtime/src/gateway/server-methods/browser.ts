@@ -4,6 +4,7 @@ import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/
 import { isPersistentBrowserProfileMutation, resolveRequestedBrowserProfile } from "../../browser/request-policy.js";
 import { createBrowserRouteDispatcher } from "../../browser/routes/dispatcher.js";
 import { loadConfig } from "../../config/config.js";
+import { isRiderBrowserSurfaceNode } from "../../infra/rider-contract.js";
 import { isNodeCommandAllowed, resolveNodeCommandAllowlist } from "../node-command-policy.js";
 import type { NodeSession } from "../node-registry.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -93,6 +94,8 @@ function resolveBrowserNodeTarget(params: {
     }
     return null;
   }
+  // A configured node is a named node, so it reaches a person's own browser:
+  // an operator who set `gateway.nodes.browser.node` to it asked for it.
   const requested = policy?.node?.trim() || "";
   if (requested) {
     const resolved = resolveBrowserNode(browserNodes, requested);
@@ -104,11 +107,19 @@ function resolveBrowserNodeTarget(params: {
   if (mode === "manual") {
     return null;
   }
-  if (browserNodes.length === 1) {
-    return browserNodes[0] ?? null;
+  // Nobody named a node, so this is the automatic choice, and a person's own
+  // browser is never it (`infra/rider-contract.ts`). `browser.request` has no
+  // per-call target, so there is nothing here that can ask for a node the way
+  // the agent tool's `target="node"` does: an extension is reachable from this
+  // method only by being configured above.
+  const candidates = browserNodes.filter((node) => !isRiderBrowserSurfaceNode(node));
+  if (candidates.length === 1) {
+    return candidates[0] ?? null;
   }
   return null;
 }
+
+export const __testing = { resolveBrowserNodeTarget };
 
 async function persistProxyFiles(files: BrowserProxyFile[] | undefined) {
   return await persistBrowserProxyFiles(files);

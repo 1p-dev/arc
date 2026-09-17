@@ -46,6 +46,7 @@ import {
 } from "../../browser/session-tab-registry.js";
 import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS, resolveBrowserTransportTimeoutMs } from "../../browser/timeouts.js";
 import { loadConfig } from "../../config/config.js";
+import { isRiderBrowserSurfaceNode } from "../../infra/rider-contract.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   getProjectDefaultBrowserProfile,
@@ -250,6 +251,14 @@ export const __testing = {
     browserToolDeps.trackSessionBrowserTab = overrides?.trackSessionBrowserTab ?? trackSessionBrowserTab;
     browserToolDeps.untrackSessionBrowserTab = overrides?.untrackSessionBrowserTab ?? untrackSessionBrowserTab;
   },
+  /**
+   * Which node an untargeted or targeted browser call lands on. Exposed so the
+   * rule that a person's own browser is never the automatic choice can be held
+   * against the same table as the gateway's copy of this resolver, rather than
+   * inferred from whichever action happens to route through it.
+   */
+  resolveBrowserNodeTarget: (params: Parameters<typeof resolveBrowserNodeTarget>[0]) =>
+    resolveBrowserNodeTarget(params),
 };
 
 function readOptionalTargetAndTimeout(params: Record<string, unknown>) {
@@ -368,6 +377,9 @@ async function resolveBrowserNodeTarget(params: {
     return null;
   }
 
+  // Naming a node reaches it whatever surface it is, so the whole set answers
+  // here: a person who writes `node=brave-on-windows`, or an operator who sets
+  // `gateway.nodes.browser.node` to it, has asked for their own browser.
   const requested = params.requestedNode?.trim() || policy?.node?.trim();
   if (requested) {
     const nodeId = resolveNodeIdFromList(browserNodes, requested, false);
@@ -375,7 +387,15 @@ async function resolveBrowserNodeTarget(params: {
     return { nodeId, label: node?.displayName ?? node?.remoteIp ?? nodeId };
   }
 
-  const selected = selectDefaultNodeFromList(browserNodes, {
+  // Nobody named a node, so this is the automatic choice, and a person's own
+  // browser is never it (`infra/rider-contract.ts`). `target="node"` still
+  // reaches one, but only when no headless browser node could serve the call
+  // instead: an instance that had a node host yesterday must keep being routed
+  // to it the day somebody installs the extension.
+  const candidates = browserNodes.filter((node) => !isRiderBrowserSurfaceNode(node));
+  const pool = candidates.length > 0 ? candidates : params.target === "node" ? browserNodes : [];
+
+  const selected = selectDefaultNodeFromList(pool, {
     preferLocalMac: false,
     fallback: "none",
   });
@@ -387,8 +407,11 @@ async function resolveBrowserNodeTarget(params: {
         label: selected.displayName ?? selected.remoteIp ?? selected.nodeId,
       };
     }
+    // The count is the pool's, not every browser-capable node's: a refusal that
+    // counted the browsers it would never have chosen would send the caller
+    // looking for an ambiguity that is not there.
     throw new Error(
-      `Multiple browser-capable nodes connected (${browserNodes.length}). Set gateway.nodes.browser.node or pass node=<id>.`,
+      `Multiple browser-capable nodes connected (${pool.length}). Set gateway.nodes.browser.node or pass node=<id>.`,
     );
   }
 
