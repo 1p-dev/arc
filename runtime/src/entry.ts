@@ -56,6 +56,12 @@ if (
   // here -- before the gateway runtime and team-orchestration plugin are
   // dynamically imported -- so it captures the whole boot graph from our loader.
   installBootModuleTrace();
+  // Pre-main is otherwise one silent number: `cli-entry` is the first mark and
+  // it sits after the whole CLI bundle has loaded. This line and the two around
+  // the bundle import below split it into node start, bundle load and the
+  // rest, in the same `[core-boot]` shape. Inline on purpose: importing the
+  // tracer here would pull its chunk into the entry.
+  console.log(`[core-boot] +${Math.round(process.uptime() * 1000)}ms entry`);
   if (!isTruthyEnvValue(process.env.NODE_DISABLE_COMPILE_CACHE)) {
     try {
       enableCompileCache();
@@ -187,8 +193,12 @@ function runMainOrRootHelp(argv: string[]): void {
   if (tryHandleRootHelpFastPath(argv)) {
     return;
   }
+  console.log(`[core-boot] +${Math.round(process.uptime() * 1000)}ms cli-import`);
   import("./cli/run-main.js")
-    .then(({ runCli }) => runCli(argv))
+    .then(({ runCli }) => {
+      console.log(`[core-boot] +${Math.round(process.uptime() * 1000)}ms cli-loaded`);
+      return runCli(argv);
+    })
     .catch((error) => {
       console.error("[openclaw] Failed to start CLI:", error instanceof Error ? (error.stack ?? error.message) : error);
       process.exitCode = 1;

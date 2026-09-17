@@ -14,6 +14,7 @@ import {
   setRuntimeConfigSnapshot,
   type EasyConfig,
 } from "../config/config.js";
+import { coreBootMark } from "../gateway/core-boot-trace.js";
 import { resolveUserPath } from "../utils.js";
 import { collectCommandSecretAssignmentsFromSnapshot, type CommandSecretAssignment } from "./command-config.js";
 import { describeSafeSecretResolutionError, resolveSecretRefValue } from "./resolve.js";
@@ -190,12 +191,24 @@ async function resolveAssignmentOrDisable(params: {
   }
 }
 
+// The first preflight of a process is the boot's; the marks inside it split
+// what was one 14 s span on mai (auth stores, assignments, web tools). Later
+// calls are reloads and stay quiet.
+let firstPreflightMarked = false;
+
 export async function prepareSecretsRuntimeSnapshot(params: {
   config: EasyConfig;
   env?: NodeJS.ProcessEnv;
   agentDirs?: string[];
   loadAuthStore?: (agentDir?: string) => AuthProfileStore;
 }): Promise<PreparedSecretsRuntimeSnapshot> {
+  const markBoot = !firstPreflightMarked;
+  firstPreflightMarked = true;
+  const mark = (phase: string) => {
+    if (markBoot) {
+      coreBootMark(phase);
+    }
+  };
   const runtimeEnv = mergeSecretsRuntimeEnv(params.env);
   const sourceConfig = structuredClone(params.config);
   // Compose per-agent files into the RESOLVED side before anything derives
@@ -231,12 +244,14 @@ export async function prepareSecretsRuntimeSnapshot(params: {
     });
     authStores.push({ agentDir, store });
   }
+  mark(`secrets:auth-stores(${candidateDirs.length})`);
 
   // Every configured credential resolves independently. A missing or unreadable
   // credential disables only its runtime consumer and must never brick boot.
   for (const assignment of context.assignments) {
     await resolveAssignmentOrDisable({ assignment, sourceConfig, context });
   }
+  mark(`secrets:assignments(${context.assignments.length})`);
 
   const snapshot = {
     sourceConfig,
@@ -249,6 +264,7 @@ export async function prepareSecretsRuntimeSnapshot(params: {
       context,
     }),
   };
+  mark("secrets:web-tools");
   preparedSnapshotRefreshContext.set(snapshot, {
     env: runtimeEnv,
     explicitAgentDirs: params.agentDirs?.length ? [...candidateDirs] : null,
