@@ -1295,6 +1295,44 @@
   .chat-thread-reveal { animation: none; }
 }
 
+/* Popups keep their sharp text, and their rounded corners.
+
+   Chrome renders subpixel text (ClearType on Windows) on a non-root layer only
+   when that layer's own background is fully opaque and square. Radix portals
+   every menu, popover, select and tooltip through this wrapper, and the wrapper
+   is the layer, so the fill has to live here. A radius on the WRAPPER breaks it
+   at any size, even 6px -- but the content's own radius does not, so popups
+   look exactly as they did. Twenty-five other candidates were measured against
+   a real Windows browser on 2026-09-18: an opaque background on the content
+   instead, the content made its own layer, the wrapper's will-change removed,
+   the content's animation fill mode changed, square items, no shadow, no
+   border, no transform, no animation. None of them works.
+
+   The fill waits for the popup to settle, and that matters twice over. The
+   entrance and exit animations scale and fade the CONTENT while the wrapper
+   stays where it is, so a fill that was always on stood still as a hard
+   rectangle behind a popup that was still moving -- the "huge white box" of the
+   operator's report, and the reason the first version of this was reverted.
+   Mid-animation the wrapper is also up to 25px larger than the content, so the
+   fill would have shown around its edges too; settled, the two match exactly.
+   Closed means gone at once, open means opaque once the 150ms entrance is over,
+   and in between the text is briefly greyscale, which nobody reads
+   mid-animation anyway.
+
+   The fill is never visible in its own right: the content covers it and paints
+   its own face, so a popup with a darker face still looks like itself. */
+[data-radix-popper-content-wrapper] {
+  background-color: transparent;
+}
+[data-radix-popper-content-wrapper]:has(> [data-state="open"]) {
+  background-color: hsl(var(--popover));
+  transition: background-color 0s 200ms;
+}
+[data-radix-popper-content-wrapper]:has(> [data-state="closed"]) {
+  background-color: transparent;
+  transition: none;
+}
+
 /* ClearType backing for rounded surfaces that end up on a compositor layer.
    On a layer that is not fully opaque, Chrome keeps ClearType only for text
    that sits on a square-cornered opaque box painted in that same layer; a
