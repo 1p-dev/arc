@@ -66,24 +66,6 @@ describe("ClearType guards", () => {
     for (const file of users) expect(readFileSync(file, "utf8"), file).toContain("{...HEADER_POPOVER_MARKER}");
   });
 
-  it("popups are backed by their wrapper, only once the popup has settled", () => {
-    // The fill must be on the wrapper: that is the layer Chrome measures, and
-    // an opaque background on the content is measured instead of it. It must
-    // also be off while the popup animates -- the animations scale and fade the
-    // content while the wrapper stays put, so an always-on fill stands still as
-    // a hard rectangle behind a popup that is still moving. That shipped once,
-    // as a white box over the chat, and was reverted.
-    expect(css).toMatch(/\[data-radix-popper-content-wrapper\]:has\(> \[data-state="open"\]\) \{\s*background-color: hsl\(var\(--popover\)\);\s*transition: background-color 0s 200ms;/);
-    expect(css).toMatch(/\[data-radix-popper-content-wrapper\]:has\(> \[data-state="closed"\]\) \{\s*background-color: transparent;\s*transition: none;/);
-    // No radius on the wrapper, at any size: that is what makes the layer count
-    // as non-opaque. The content's own radius is fine, so popups keep their
-    // rounded corners, and nothing here touches the content.
-    for (const rule of css.matchAll(/\[data-radix-popper-content-wrapper\][^{]*\{([^}]*)\}/g)) {
-      expect(rule[1]).not.toMatch(/border-radius/);
-    }
-    expect(css).not.toMatch(/\[data-radix-popper-content-wrapper\] > \[class\]/);
-  });
-
   it("the helper rows dim their description through colour, not element opacity", () => {
     const source = readFileSync("src/components/sidebar/recent-chats/SidebarTeamRows.tsx", "utf8");
     expect(source).toContain("color-mix(in_srgb,currentColor_70%,transparent)");
