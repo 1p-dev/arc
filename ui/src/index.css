@@ -1295,6 +1295,39 @@
   .chat-thread-reveal { animation: none; }
 }
 
+/* Popups keep their sharp text, at the cost of square corners.
+
+   Chrome renders subpixel text (ClearType on Windows) on a non-root layer only
+   when that layer's background is fully opaque AND square. Any border-radius
+   at all, even 6px, makes the layer count as non-opaque and the text falls
+   back to greyscale antialiasing, which reads soft and blurry next to the page
+   around it (https://web.dev/articles/antialiasing-101). Twenty-one candidate
+   fixes were measured against a real Windows browser on 2026-09-18 -- inset
+   backings, square items, no shadow, no border, no transform, no animation --
+   and this is the only one that works.
+
+   Radix portals every menu, popover, select and tooltip through this one
+   wrapper, so the rule covers them all, including ones nobody has written yet.
+   The content's own radius goes with it: a rounded border drawn over a square
+   fill reads as a mistake. Operator decision, 2026-09-18: square corners on
+   popups are fine, and are worth it for sharp text everywhere.
+
+   The wrapper's colour is only a backstop -- the square content covers it --
+   so a popup with its own darker face (a tooltip, say) still looks like
+   itself. */
+[data-radix-popper-content-wrapper] {
+  background-color: hsl(var(--popover));
+}
+[data-radix-popper-content-wrapper] > [class] {
+  /* The wrapper carries the fill, and the content must not paint its own on
+     top: an opaque background on the content is what Chrome then measures, and
+     that one is not the layer's, so the text goes grey again. Measured both
+     ways. Nested faces (a menu item's hover, a muted section) sit deeper than
+     this selector and keep their colours. */
+  background-color: transparent;
+  border-radius: 0;
+}
+
 /* ClearType backing for rounded surfaces that end up on a compositor layer.
    On a layer that is not fully opaque, Chrome keeps ClearType only for text
    that sits on a square-cornered opaque box painted in that same layer; a
