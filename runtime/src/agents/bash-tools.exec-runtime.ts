@@ -4,7 +4,7 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { requireEasyEnvAlias } from "../canon/env-names.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
-import { type ExecHost } from "../infra/exec-approvals.js";
+import { DEFAULT_EXEC_APPROVAL_TIMEOUT_MS, type ExecHost } from "../infra/exec-approvals.js";
 import type { ExecMemoryClass } from "../infra/exec-memory-class.js";
 import { isDangerousHostEnvVarName } from "../infra/host-env-security.js";
 import { findPathKey, mergePathPrepend } from "../infra/path-prepend.js";
@@ -87,8 +87,10 @@ export const DEFAULT_PENDING_MAX_OUTPUT = clampWithDefault(
 export const DEFAULT_PATH = process.env.PATH ?? "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 export const DEFAULT_NOTIFY_TAIL_CHARS = 400;
 const DEFAULT_NOTIFY_SNIPPET_CHARS = 180;
-export const DEFAULT_APPROVAL_TIMEOUT_MS = 120_000;
-export const DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS = 130_000;
+// One window, named once in infra/exec-approvals.ts; the wait on the RPC has
+// to outlast the card it is waiting for, so it is the window plus a margin.
+export const DEFAULT_APPROVAL_TIMEOUT_MS = DEFAULT_EXEC_APPROVAL_TIMEOUT_MS;
+export const DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS = DEFAULT_APPROVAL_TIMEOUT_MS + 10_000;
 const DEFAULT_APPROVAL_RUNNING_NOTICE_MS = 10_000;
 const APPROVAL_SLUG_LENGTH = 8;
 export const EXEC_HOST_VALUES = ["sandbox", "gateway", "node"] as const;

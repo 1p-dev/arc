@@ -143,7 +143,12 @@ export type ExecApprovalsResolved = {
 };
 
 // Keep CLI + runtime defaults in sync.
-export const DEFAULT_EXEC_APPROVAL_TIMEOUT_MS = 120_000;
+// How long an approval card can be answered. Two minutes was shorter than the
+// walk back to the desk: on mai five cards went up in three minutes and ten of
+// an earlier day's fifteen expired unanswered at 120 s. Five minutes (operator
+// ruling 2026-09-18). This is THE number: the agent-side window and the RPC
+// wait that must outlast it are derived from it in bash-tools.exec-runtime.ts.
+export const DEFAULT_EXEC_APPROVAL_TIMEOUT_MS = 300_000;
 
 const DEFAULT_SECURITY: ExecSecurity = "deny";
 const DEFAULT_ASK: ExecAsk = "on-miss";

@@ -97,7 +97,7 @@ describe("nodes run: approval transport timeout (#12098)", () => {
     // parseTimeoutMs returns undefined for garbage input, ?? 0 ensures
     // Math.max picks the approval floor instead of producing NaN
     const transportTimeoutMs = Math.max(parseTimeoutMs("foo") ?? 0, approvalTimeoutMs + 10_000);
-    expect(transportTimeoutMs).toBe(130_000);
+    expect(transportTimeoutMs).toBe(approvalTimeoutMs + 10_000);
 
     await callGatewayCli(
       "exec.approval.request",
@@ -107,6 +107,12 @@ describe("nodes run: approval transport timeout (#12098)", () => {
     );
 
     const callOpts = callGatewaySpy.mock.calls[0][0];
-    expect(callOpts.timeoutMs).toBe(130_000);
+    expect(callOpts.timeoutMs).toBe(approvalTimeoutMs + 10_000);
+  });
+
+  it("gives the operator five minutes to answer a card", () => {
+    // Operator ruling 2026-09-18: two minutes expired cards before they could
+    // be answered. The window is named once and everything else derives from it.
+    expect(DEFAULT_EXEC_APPROVAL_TIMEOUT_MS).toBe(300_000);
   });
 });
