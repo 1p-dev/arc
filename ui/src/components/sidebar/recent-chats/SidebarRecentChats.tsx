@@ -125,6 +125,7 @@ export function inheritTeam(
   previous: SessionTeam | null,
   lastRoot: SessionTeam | null,
   activeKey: string | undefined,
+  lastLead: SessionTeam | null = null,
 ): SessionTeam | null {
   const wanted = activeKey?.toLowerCase();
   if (!wanted) return null;
@@ -149,6 +150,13 @@ export function inheritTeam(
     // Across: a sibling under the same root.
     const sibling = lastRoot.helpers.active.find(is);
     if (sibling) return build([lastRoot.current], sibling, lastRoot);
+  }
+  if (lastLead?.current) {
+    // Across, deeper down: a sibling under the same lead, which is where a
+    // click in the open chat's own level lands now that the level is shown
+    // whole. Its chain is the lead's chain plus the lead.
+    const sibling = lastLead.helpers.active.find(is);
+    if (sibling) return build([...lastLead.leads, lastLead.current], sibling, lastLead);
   }
   return null;
 }
@@ -249,7 +257,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const lastTeamRef = useRef<SessionTeam | null>(null);
   if (fetchedTeam) lastTeamRef.current = fetchedTeam;
   const lastRootTeamRef = useRef<SessionTeam | null>(null);
-  const activeTeam = fetchedTeam ?? inheritTeam(lastTeamRef.current, lastRootTeamRef.current, activeKey);
+  const lastLeadTeamRef = useRef<SessionTeam | null>(null);
+  const activeTeam = fetchedTeam
+    ?? inheritTeam(lastTeamRef.current, lastRootTeamRef.current, activeKey, lastLeadTeamRef.current);
   // While a helper is open, its root lead's team as well: the root's helper
   // list is what stays open under the root's row, with the open helper
   // highlighted in it. The key is empty for a root chat, so this asks for
@@ -261,6 +271,20 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     minHelpers: SIDEBAR_MIN_HELPERS,
   });
   if (activeRootTeam) lastRootTeamRef.current = activeRootTeam;
+  // And, for a chat deeper than level one, its immediate lead's team: that
+  // lead's helper list is the open chat's own level, which stays open around
+  // it. Without it the root's team names only the level-one helpers, so the
+  // open chat stood alone on its level and its siblings vanished the moment
+  // it was selected (operator, 2026-09-18). At level one the lead IS the root
+  // and the key is empty here, so nothing more is asked for.
+  const activeLeadKey = activeTeam && activeTeam.leads.length > 1
+    ? activeTeam.leads[activeTeam.leads.length - 1]?.key ?? ""
+    : "";
+  const { team: activeLeadTeam } = useSessionTeam(activeLeadKey || null, {
+    allHelpers: helperCollapse.isRevealed(activeLeadKey),
+    minHelpers: SIDEBAR_MIN_HELPERS,
+  });
+  if (activeLeadTeam) lastLeadTeamRef.current = activeLeadTeam;
 
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
@@ -1392,6 +1416,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       <SidebarTeamRows
         team={activeTeam}
         rootTeam={teamParentKey ? activeRootTeam : undefined}
+        leadTeam={teamParentKey ? activeLeadTeam : undefined}
         currentKey={teamParentKey ? activeKey ?? undefined : undefined}
         position={position}
         agents={sidebarAgents}
