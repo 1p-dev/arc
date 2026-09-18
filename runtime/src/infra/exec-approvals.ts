@@ -74,6 +74,12 @@ export type ExecApprovalRequestPayload = {
   ask?: string | null;
   agentId?: string | null;
   resolvedPath?: string | null;
+  /**
+   * Whether an "always allow" answer would leave a standing allowlist entry.
+   * The gateway decides it once, here, so a card can never offer a standing
+   * answer the approval path then declines to write.
+   */
+  alwaysAllowPersists?: boolean | null;
   sessionKey?: string | null;
   turnSourceChannel?: string | null;
   turnSourceTo?: string | null;

@@ -13,7 +13,11 @@ import {
   requiresExecApproval,
   resolveAllowAlwaysPatterns,
 } from "../infra/exec-approvals.js";
-import { describeInterpreterInlineEval, detectInterpreterInlineEvalArgv } from "../infra/exec-inline-eval.js";
+import {
+  describeInterpreterInlineEval,
+  detectInterpreterInlineEvalArgv,
+  splitAllowAlwaysPatterns,
+} from "../infra/exec-inline-eval.js";
 import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
 import { detectProcessInspection } from "../infra/exec-process-inspection-detect.js";
 import type { SafeBinProfile } from "../infra/exec-safe-bin-policy.js";
@@ -861,16 +865,22 @@ export async function processGatewayAllowlist(
       } else if (decision === "allow-always") {
         approvedByAsk = true;
         if (hostSecurity === "allowlist" && !requiresInlineEvalApproval) {
-          const patterns = resolveAllowAlwaysPatterns({
-            segments: allowlistEval.segments,
-            cwd: params.workdir,
-            env: params.env,
-            platform: process.platform,
-          });
-          for (const pattern of patterns) {
-            if (pattern) {
-              addAllowlistEntry(approvals.file, params.agentId, pattern);
-            }
+          const { persist, interpreters } = splitAllowAlwaysPatterns(
+            resolveAllowAlwaysPatterns({
+              segments: allowlistEval.segments,
+              cwd: params.workdir,
+              env: params.env,
+              platform: process.platform,
+            }),
+          );
+          for (const pattern of persist) {
+            addAllowlistEntry(approvals.file, params.agentId, pattern);
+          }
+          if (interpreters.length > 0) {
+            logInfo(`exec: allow-always ran once, no standing entry for ${interpreters.join(", ")} (gateway)`);
+            params.warnings.push(
+              `${interpreters.join(", ")} runs whatever code it is given, so this approval covers this run alone.`,
+            );
           }
         }
       }

@@ -14,7 +14,11 @@ import {
   type ExecSecurity,
 } from "../infra/exec-approvals.js";
 import type { ExecHostRequest, ExecHostResponse, ExecHostRunResult } from "../infra/exec-host.js";
-import { describeInterpreterInlineEval, detectInterpreterInlineEvalArgv } from "../infra/exec-inline-eval.js";
+import {
+  describeInterpreterInlineEval,
+  detectInterpreterInlineEvalArgv,
+  splitAllowAlwaysPatterns,
+} from "../infra/exec-inline-eval.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
 import { inspectHostExecEnvOverrides, sanitizeSystemRunEnvOverrides } from "../infra/host-env-security.js";
 import { normalizeSystemRunApprovalPlan } from "../infra/system-run-approval-binding.js";
@@ -520,16 +524,19 @@ async function executeSystemRunPhase(opts: HandleSystemRunInvokeOptions, phase: 
     phase.inlineEvalHit === null
   ) {
     if (phase.policy.analysisOk) {
-      const patterns = resolveAllowAlwaysPatterns({
-        segments: phase.segments,
-        cwd: phase.cwd,
-        env: phase.env,
-        platform: process.platform,
-      });
-      for (const pattern of patterns) {
-        if (pattern) {
-          addAllowlistEntry(phase.approvals.file, phase.agentId, pattern);
-        }
+      const { persist, interpreters } = splitAllowAlwaysPatterns(
+        resolveAllowAlwaysPatterns({
+          segments: phase.segments,
+          cwd: phase.cwd,
+          env: phase.env,
+          platform: process.platform,
+        }),
+      );
+      for (const pattern of persist) {
+        addAllowlistEntry(phase.approvals.file, phase.agentId, pattern);
+      }
+      if (interpreters.length > 0) {
+        logWarn(`system-run: allow-always ran once, no standing entry for ${interpreters.join(", ")}`);
       }
     }
   }

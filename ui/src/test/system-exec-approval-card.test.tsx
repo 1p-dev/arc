@@ -115,6 +115,39 @@ describe("SystemNoticeCard exec approval", () => {
     expect(screen.queryByRole("button", { name: "Always allow" })).not.toBeInTheDocument();
   });
 
+  /**
+   * The 0.3.254 tenant shakedown found that answering Always on
+   * `python3 -c 'print(1)'` wrote `/usr/bin/python3` to the allowlist, and the
+   * allowlist matches on the program alone: every later `python3 -c
+   * '<anything>'` then ran with no card. The runtime no longer writes that
+   * entry and says so on the request, and the card must not offer what the
+   * runtime will not keep.
+   */
+  it("does not offer a standing answer for a program that runs whatever it is given", () => {
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "exec-approval",
+          severity: "warn",
+          data: {
+            source: "exec-approval",
+            event: "requested",
+            approvalId: "hidden-approval-id",
+            command: "python3 -c 'print(1)'",
+            security: "allowlist",
+            resolvedPath: "/usr/bin/python3",
+            alwaysAllowPersists: false,
+            expiresAtMs: Date.now() + 60_000,
+          },
+        }}
+        text="Internal approval instructions"
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Deny" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Always allow" })).not.toBeInTheDocument();
+  });
+
   it("renders a completed command as a compact status", () => {
     render(
       <SystemNoticeCard

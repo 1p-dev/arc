@@ -2,6 +2,7 @@ import { renderExecApprovalRequestForClients } from "../../infra/exec-approval-c
 import { renderExecApprovalCommandText } from "../../infra/exec-approval-command-display.js";
 import type { ExecApprovalForwarder } from "../../infra/exec-approval-forwarder.js";
 import { DEFAULT_EXEC_APPROVAL_TIMEOUT_MS, type ExecApprovalDecision } from "../../infra/exec-approvals.js";
+import { allowAlwaysPersistsFor } from "../../infra/exec-inline-eval.js";
 import {
   buildSystemRunApprovalBinding,
   buildSystemRunApprovalEnvBinding,
@@ -211,6 +212,7 @@ export function createExecApprovalHandlers(
         ask: p.ask ?? null,
         agentId: effectiveAgentId ?? null,
         resolvedPath: p.resolvedPath ?? null,
+        alwaysAllowPersists: allowAlwaysPersistsFor({ security: p.security, resolvedPath: p.resolvedPath }),
         sessionKey: effectiveSessionKey ?? null,
         turnSourceChannel: typeof p.turnSourceChannel === "string" ? p.turnSourceChannel.trim() || null : null,
         turnSourceTo: typeof p.turnSourceTo === "string" ? p.turnSourceTo.trim() || null : null,
@@ -266,6 +268,14 @@ export function createExecApprovalHandlers(
             // program the allow-always would add to the agent's allowed list.
             security: request.security,
             resolvedPath: request.resolvedPath,
+            // ...and whether that write would happen at all. The gateway owns
+            // the rule so the button can never promise a standing answer the
+            // approval path then declines to write (an interpreter's entry
+            // would admit any code it is given, so none is ever written).
+            alwaysAllowPersists: allowAlwaysPersistsFor({
+              security: request.security,
+              resolvedPath: request.resolvedPath,
+            }),
             expiresAtMs: record.expiresAtMs,
           },
           idempotencyKey: `exec-approval:${record.id}:requested`,

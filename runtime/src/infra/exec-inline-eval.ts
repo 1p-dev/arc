@@ -83,6 +83,46 @@ export function describeInterpreterInlineEval(hit: InterpreterInlineEvalHit): st
   return `${hit.normalizedExecutable} ${hit.flag}`;
 }
 
+/**
+ * Keep the patterns an "always allow" answer may persist, and name the ones it
+ * may not.
+ *
+ * An always-allow answer persists the PROGRAM, and the allowlist matches on the
+ * program alone, so a standing entry for an interpreter is a standing grant to
+ * run whatever that interpreter will evaluate. Nobody answering one
+ * `python3 -c 'print(1)'` card agreed to that, and `security audit` already
+ * reports such an entry as a finding. So the entry is never written, and the
+ * answer stands for that run alone.
+ */
+export function splitAllowAlwaysPatterns(patterns: readonly (string | undefined | null)[]): {
+  persist: string[];
+  interpreters: string[];
+} {
+  const persist: string[] = [];
+  const interpreters: string[] = [];
+  for (const pattern of patterns) {
+    const trimmed = pattern?.trim();
+    if (!trimmed) {
+      continue;
+    }
+    (isInterpreterLikeAllowlistPattern(trimmed) ? interpreters : persist).push(trimmed);
+  }
+  return { persist, interpreters };
+}
+
+/**
+ * Whether an "always allow" answer to this request would leave anything behind.
+ * The card asks the gateway rather than repeating the rule, so the button and
+ * the write it promises can never disagree.
+ */
+export function allowAlwaysPersistsFor(params: { security?: string | null; resolvedPath?: string | null }): boolean {
+  const security = typeof params.security === "string" ? params.security.trim() : "";
+  if (security && security !== "allowlist") {
+    return false;
+  }
+  return !isInterpreterLikeAllowlistPattern(params.resolvedPath);
+}
+
 export function isInterpreterLikeAllowlistPattern(pattern: string | undefined | null): boolean {
   const trimmed = pattern?.trim().toLowerCase() ?? "";
   if (!trimmed) {

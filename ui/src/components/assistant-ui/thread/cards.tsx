@@ -882,6 +882,8 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const alwaysAllow = describeAlwaysAllow({
     security: typeof system.data?.security === "string" ? system.data.security : null,
     resolvedPath: typeof system.data?.resolvedPath === "string" ? system.data.resolvedPath : null,
+    alwaysAllowPersists:
+      typeof system.data?.alwaysAllowPersists === "boolean" ? system.data.alwaysAllowPersists : null,
   });
   // Set by this card's own click, or read off the resolved follow-up after a
   // reload: either way the operator is told the answer was the standing one.

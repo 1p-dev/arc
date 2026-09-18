@@ -16,11 +16,19 @@ export type ExecApprovalDecision = "allow-once" | "allow-always" | "deny";
  * is not offered. A request that does not say its policy (an older runtime) is
  * offered it: the runtime is the authority and treats it as Run if it cannot
  * keep it.
+ *
+ * `alwaysAllowPersists` is that authority answering for itself, and it decides
+ * the question outright. It is false for a program that runs whatever code it
+ * is given -- a standing entry for `python3` admits `python3 -c '<anything>'`,
+ * which is not what answering one card agreed to -- so the runtime writes no
+ * entry and the button is not offered.
  */
 export function describeAlwaysAllow(request: {
   security?: string | null;
   resolvedPath?: string | null;
+  alwaysAllowPersists?: boolean | null;
 }): { offered: boolean; program?: string } {
+  if (request.alwaysAllowPersists === false) return { offered: false };
   const security = typeof request.security === "string" ? request.security.trim() : "";
   if (security && security !== "allowlist") return { offered: false };
   const resolved = typeof request.resolvedPath === "string" ? request.resolvedPath.trim() : "";
@@ -54,6 +62,8 @@ export type ExecApprovalRequest = {
   security?: string | null;
   /** The program the command runs, which an allow-always adds to the allowed list. */
   resolvedPath?: string | null;
+  /** Whether the runtime would keep an allow-always answer; see describeAlwaysAllow. */
+  alwaysAllowPersists?: boolean | null;
 };
 
 export type PendingExecApproval = {
@@ -104,6 +114,8 @@ function readPendingApproval(value: unknown): PendingExecApproval | undefined {
       security: typeof requestRecord.security === "string" ? requestRecord.security : null,
       resolvedPath:
         typeof requestRecord.resolvedPath === "string" ? requestRecord.resolvedPath : null,
+      alwaysAllowPersists:
+        typeof requestRecord.alwaysAllowPersists === "boolean" ? requestRecord.alwaysAllowPersists : null,
     },
   };
 }
