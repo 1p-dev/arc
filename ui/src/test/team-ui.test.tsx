@@ -204,6 +204,129 @@ describe("the sidebar slide-open", () => {
       expect(screen.getByTestId("sidebar-team-more-helpers").textContent).toContain("3");
     });
 
+    // The operator's own family (mai, 2026-09-18): their chat, a job chat
+    // under it (HELPER here), and the four helpers that job spawned. Selecting
+    // one of the four used to leave it alone on its level: the root's team
+    // names the job chat, not its children, so the siblings had nowhere to
+    // come from ("when i click a child of a parent item, all the other
+    // children disappear - they should remain").
+    const HAIKU = [1, 2, 3, 4].map((n) => row({
+      key: `agent:main:subagent:a:haiku-${n}`,
+      displayName: `Haiku ${n}`,
+      depth: 2,
+      role: "child",
+      parentKey: HELPER.key,
+    }));
+    const leadTeam = team({
+      leads: [ROOT],
+      current: HELPER,
+      depthMax: 2,
+      helpers: { active: HAIKU, moreCount: 0 },
+      totalHelpers: 4,
+    });
+    const haikuTeam = team({ leads: [ROOT, HELPER], current: HAIKU[1], depthMax: 2 });
+
+    it("keeps a deeper helper's whole level open, the selected one highlighted in it", () => {
+      const { rows, moreCount } = rootAnchoredRows(haikuTeam, rootTeam, HAIKU[1]!.key.toUpperCase(), leadTeam);
+      expect(rows.map((r) => [r.row.key, r.current])).toEqual([
+        [HELPER.key, false],
+        [HAIKU[0]!.key, false],
+        [HAIKU[1]!.key, true],
+        [HAIKU[2]!.key, false],
+        [HAIKU[3]!.key, false],
+        [SIBLING.key, false],
+      ]);
+      // The root's own tail is untouched by the level below it.
+      expect(moreCount).toBe(3);
+    });
+
+    it("renders that level as rows under the lead, with the open one marked", () => {
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows
+            team={haikuTeam}
+            rootTeam={rootTeam}
+            leadTeam={leadTeam}
+            currentKey={HAIKU[1]!.key}
+            position="below"
+          />
+        </MemoryRouter>,
+      );
+      const rendered = screen.getAllByTestId("team-row-helper").map((el) => el.textContent);
+      for (const name of ["Haiku 1", "Haiku 2", "Haiku 3", "Haiku 4"]) {
+        expect(rendered.some((text) => text?.includes(name))).toBe(true);
+      }
+      const current = screen.getAllByTestId("team-row-helper")
+        .filter((el) => el.getAttribute("aria-current") === "page");
+      expect(current).toHaveLength(1);
+      expect(current[0]?.textContent).toContain("Haiku 2");
+    });
+
+    it("keeps the selected helper's own helpers under it, inside its level", () => {
+      const deeper = row({
+        key: "agent:main:subagent:a:haiku-2:1",
+        displayName: "Deeper",
+        depth: 3,
+        role: "child",
+        parentKey: HAIKU[1]!.key,
+      });
+      const withOwn = team({
+        leads: [ROOT, HELPER],
+        current: HAIKU[1],
+        depthMax: 3,
+        helpers: { active: [deeper], moreCount: 0 },
+      });
+      const { rows } = rootAnchoredRows(withOwn, rootTeam, HAIKU[1]!.key, leadTeam);
+      expect(rows.map((r) => r.row.key)).toEqual([
+        HELPER.key,
+        HAIKU[0]!.key,
+        HAIKU[1]!.key,
+        deeper.key,
+        HAIKU[2]!.key,
+        HAIKU[3]!.key,
+        SIBLING.key,
+      ]);
+    });
+
+    it("puts a selection its lead's active window has lost at the end of the level", () => {
+      const quiet = row({
+        key: "agent:main:subagent:a:haiku-old",
+        displayName: "Haiku 0",
+        depth: 2,
+        role: "child",
+        parentKey: HELPER.key,
+      });
+      const quietTeam = team({ leads: [ROOT, HELPER], current: quiet, depthMax: 2 });
+      const { rows } = rootAnchoredRows(quietTeam, rootTeam, quiet.key, leadTeam);
+      expect(rows.map((r) => [r.row.key, r.current])).toEqual([
+        [HELPER.key, false],
+        [HAIKU[0]!.key, false],
+        [HAIKU[1]!.key, false],
+        [HAIKU[2]!.key, false],
+        [HAIKU[3]!.key, false],
+        [quiet.key, true],
+        [SIBLING.key, false],
+      ]);
+    });
+
+    it("ignores a team that is not the selection's lead, and shows the path alone", () => {
+      // The hook still holds the last lead's answer while a new one is in
+      // flight; another family's helpers under this lead would be worse than
+      // none.
+      const otherTeam = team({ leads: [ROOT], current: SIBLING, helpers: { active: [GRANDCHILD], moreCount: 0 } });
+      const { rows } = rootAnchoredRows(haikuTeam, rootTeam, HAIKU[1]!.key, otherTeam);
+      expect(rows.map((r) => r.row.key)).toEqual([HELPER.key, HAIKU[1]!.key, SIBLING.key]);
+    });
+
+    it("hands a sibling one level down its team before its own answer lands", () => {
+      // Clicking a sibling in that level is a move the list only allows now
+      // that the level is whole; without the lead's team in hand it would
+      // blank the family for a frame and paint it back.
+      const across = inheritTeam(haikuTeam, rootTeam, HAIKU[2]!.key, leadTeam);
+      expect(across?.leads.map((r) => r.key)).toEqual([ROOT.key, HELPER.key]);
+      expect(across?.current?.key).toBe(HAIKU[2]!.key);
+    });
+
     it("shows the path alone while the root's team is still loading", () => {
       const helperTeam = team({ leads: [ROOT], current: HELPER, helpers: { active: [GRANDCHILD], moreCount: 0 } });
       render(

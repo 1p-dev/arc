@@ -19,12 +19,17 @@ import type { AgentEntry } from "@/monitors/agents";
  * the root's helper list stays open under the root, as it was when the root
  * was selected, the selected helper is highlighted in it, and the list is
  * expanded along the path to the selection: a deeper selection shows its own
- * chain under the level-one helper it hangs off, and its own helpers under
- * itself (operator, 2026-09-16: "the row of the sub helper selected and the
- * parent chat too, so it stays visible"). The siblings come from the root's
- * team, the path and the selection's helpers from the selection's own team:
- * two `session_team.get` answers, both cached and event-refreshed, no tree
- * request.
+ * chain under the level-one helper it hangs off, its own LEVEL around it, and
+ * its own helpers under itself (operator, 2026-09-16: "the row of the sub
+ * helper selected and the parent chat too, so it stays visible"). The level is
+ * every helper under the selection's lead, so selecting one of them leaves its
+ * siblings exactly where they were (operator, 2026-09-18: "when i click a
+ * child of a parent item, all the other children disappear - they should
+ * remain"). The root's children come from the root's team, the level from the
+ * lead's own team, the path and the selection's helpers from the selection's:
+ * three `session_team.get` answers, all cached and event-refreshed, no tree
+ * request. At level one the lead IS the root, so the root's team answers for
+ * both and nothing more is read.
  *
  * Same rows, same words and same data as the chat-input strip and the tree
  * modal, because all three read one hook.
@@ -143,6 +148,31 @@ function MoreHelpers({ count, onClick }: { count: number; onClick?: () => void }
 }
 
 /**
+ * The selected chat's own level: every helper under its lead, the selection
+ * among them. Empty for a selection the root's own list already holds (a
+ * level-one helper), and empty until the lead's team is in hand, which leaves
+ * the path standing alone as it did before.
+ *
+ * The team offered must be the lead's own: while the answer for a new lead is
+ * in flight the hook still holds the last one, and another family's helpers
+ * under this lead would be worse than none.
+ */
+function selectionLevel(
+  team: SessionTeam,
+  leadTeam: SessionTeam | null,
+  wanted: string,
+): SessionTeamRow[] {
+  const current = team.current;
+  const lead = team.leads[team.leads.length - 1];
+  if (!current || !lead || team.leads.length < 2 || !leadTeam) return [];
+  if (leadTeam.current?.key.toLowerCase() !== lead.key.toLowerCase()) return [];
+  const helpers = leadTeam.helpers.active;
+  // A selection that has gone quiet is not in its lead's active window; it
+  // still belongs on its own level, at the end of it.
+  return helpers.some((row) => row.key.toLowerCase() === wanted) ? helpers : [...helpers, current];
+}
+
+/**
  * The rows under the root while a helper is selected: the root's active
  * helpers with the path to the selection expanded, in list order. Exported
  * for the test; the row keys and which one is current are what matter.
@@ -151,6 +181,7 @@ export function rootAnchoredRows(
   team: SessionTeam,
   rootTeam: SessionTeam | null,
   currentKey: string,
+  leadTeam?: SessionTeam | null,
 ): { rows: Array<{ row: SessionTeamRow; current: boolean }>; moreCount: number } {
   const wanted = currentKey.toLowerCase();
   const isCurrent = (row: SessionTeamRow) => row.key.toLowerCase() === wanted;
@@ -161,12 +192,25 @@ export function rootAnchoredRows(
   const below = path.slice(1);
   const own = team.helpers.active;
   const siblings = rootTeam?.helpers.active ?? [];
+  const level = selectionLevel(team, leadTeam ?? null, wanted);
   const rows: Array<{ row: SessionTeamRow; current: boolean }> = [];
   let moreCount = rootTeam?.helpers.moreCount ?? 0;
   let placed = false;
   const expand = () => {
-    for (const row of below) rows.push({ row, current: isCurrent(row) });
-    for (const row of own) rows.push({ row, current: false });
+    if (level.length === 0) {
+      for (const row of below) rows.push({ row, current: isCurrent(row) });
+      for (const row of own) rows.push({ row, current: false });
+      return;
+    }
+    // The chain down to the selection's lead -- `below` ends with the
+    // selection, which the level places itself -- then the whole level, with
+    // the selection's own helpers under the selection.
+    for (const row of below.slice(0, -1)) rows.push({ row, current: isCurrent(row) });
+    for (const row of level) {
+      rows.push({ row, current: isCurrent(row) });
+      if (!isCurrent(row)) continue;
+      for (const child of own) rows.push({ row: child, current: false });
+    }
   };
   for (const row of siblings) {
     rows.push({ row, current: isCurrent(row) });
@@ -189,6 +233,7 @@ export function rootAnchoredRows(
 export function SidebarTeamRows({
   team,
   rootTeam,
+  leadTeam,
   currentKey,
   position,
   agents,
@@ -200,6 +245,9 @@ export function SidebarTeamRows({
   /** The root's team, given when these rows hang off the root's row while a
    *  helper is selected. Null while it loads: the path still shows. */
   rootTeam?: SessionTeam | null;
+  /** The selection's immediate lead's team, when that lead is not the root:
+   *  its helper list is the selection's own level. Null while it loads. */
+  leadTeam?: SessionTeam | null;
   /** The selected chat's key (any case), highlighted when it appears here. */
   currentKey?: string;
   /** "above" renders the lead chain, "below" the helpers. */
@@ -217,7 +265,7 @@ export function SidebarTeamRows({
   if (anchoredOnRoot) {
     // The root has nothing above it, and everything below it is one list.
     if (position === "above") return null;
-    const { rows, moreCount } = rootAnchoredRows(team, rootTeam ?? null, currentKey);
+    const { rows, moreCount } = rootAnchoredRows(team, rootTeam ?? null, currentKey, leadTeam ?? null);
     if (rows.length === 0 && moreCount === 0) return null;
     return (
       <div className="flex flex-col" data-testid="sidebar-team-helpers">
