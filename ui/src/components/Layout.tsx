@@ -68,7 +68,7 @@ import { ResponsiveTab } from "./ui/responsive-tab-header";
 import { useProject } from "@/contexts/ProjectContext";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
 import { getHiddenHorizontalItemValues, getHorizontalScrollState } from "@/lib/horizontal-scroll";
-import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
+import { HEADER_POPOVER_MARKER, HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
 import {
   firstDegradedProviderTabValue,
   providerStatusTabClassName,
@@ -1509,6 +1509,7 @@ function HeaderStatusIndicator() {
         <PopoverContent
           align="end"
           sideOffset={HEADER_POPOVER_SIDE_OFFSET}
+          {...HEADER_POPOVER_MARKER}
           style={{ width: `min(${statusPanelWidth}px, calc(100vw - 2rem))` }}
           className="z-[600] flex max-h-[calc(100vh-5rem)] w-auto max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-t-none p-0"
         >

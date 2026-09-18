@@ -1172,13 +1172,15 @@
 
 /* Generic soft fade-in for content that resolves asynchronously (preview panes,
    late-rendering cards, etc.) so it doesn't hard-pop into view after a spinner.
-   Reusable -- attach to a wrapper that mounts the moment the content is ready. */
+   Reusable -- attach to a wrapper that mounts the moment the content is ready.
+   Fill is `backwards` for the reason given at chat-thread-reveal: `both` would
+   pin the wrapper to a compositor layer and cost its text ClearType. */
 @keyframes fade-in-soft {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 .fade-in-soft {
-  animation: fade-in-soft 200ms ease-out both;
+  animation: fade-in-soft 200ms ease-out backwards;
 }
 @media (prefers-reduced-motion: reduce) {
   .fade-in-soft { animation: none; }
@@ -1274,16 +1276,55 @@
    is opened/switched (the Thread remounts per session). Applied to the shared
    messages container in Thread.tsx, so every chat surface and every message /
    card type inherits it. Latched on first non-empty render so it never replays
-   on streaming chunks, polls, or in-place reconciles -- only the open reveal. */
+   on streaming chunks, polls, or in-place reconciles -- only the open reveal.
+
+   Fill is `backwards`, never `both`: a fill-forwards opacity animation keeps
+   its element on a compositor layer for good (Chrome reports it as
+   ActiveOpacityAnimation long after the 120ms), and text on a transparent
+   layer loses ClearType on Windows and falls back to greyscale. The end state
+   is the natural opacity, so dropping the forwards fill changes nothing on
+   screen and hands the transcript back to the opaque root layer. */
 @keyframes chat-thread-reveal {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 .chat-thread-reveal {
-  animation: chat-thread-reveal 120ms ease-out both;
+  animation: chat-thread-reveal 120ms ease-out backwards;
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-thread-reveal { animation: none; }
+}
+
+/* ClearType backing for rounded surfaces that end up on a compositor layer.
+   On a layer that is not fully opaque, Chrome keeps ClearType only for text
+   that sits on a square-cornered opaque box painted in that same layer; a
+   rounded background never counts, however solid its colour. Measured on
+   Windows and Linux on 2026-09-18 (dev-skills/ui-design, "Text that must look
+   like the page's text").
+
+   The floating composer is a 40px pill. On a chat page the transcript's native
+   scrollbar is a layer, the full-width strips above the composer cross it, and
+   the composer overlaps those, so it is layered whenever the chat scrolls. The
+   backing is inset 12px, which is just inside where the pill's corners curve
+   (0.29 x 40px), and takes the form's own colour so no state can show it. */
+.composer-root[data-composer-active-frame] {
+  isolation: isolate;
+}
+.composer-root[data-composer-active-frame]::before {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  z-index: -1;
+  background-color: inherit;
+  pointer-events: none;
+}
+/* Header popovers open over HeaderMenuScrim, a translucent full-viewport
+   layer, so each is layered for as long as it is open. Their content scrolls
+   or clips, which puts it in a paint chunk of its own, so the backing has to be
+   on the content: the direct children take the popover colour. `:where` keeps
+   the rule at zero specificity, so a child's own background still wins. */
+:where([data-header-popover]) > * {
+  background-color: hsl(var(--popover));
 }
 
 /* Voice-note recorder: begin at the toolbar mic position, reveal across the

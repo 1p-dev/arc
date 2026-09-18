@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useSystemResources } from "@/monitors/hooks";
 import { isStale, pressureTone } from "@/monitors/system-resources";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
+import { HEADER_POPOVER_MARKER, HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
 import { useAlertAttention } from "@/hooks/use-alert-attention";
 import { RollingNumber } from "./RollingNumber";
 import { SystemResourcesPanel } from "./SystemResourcesPanel";
@@ -136,6 +136,7 @@ export function SystemResourcesChip({
         <PopoverContent
           align="end"
           sideOffset={HEADER_POPOVER_SIDE_OFFSET}
+          {...HEADER_POPOVER_MARKER}
           className="z-[600] max-h-[calc(100vh-5rem)] w-72 overflow-y-auto overscroll-contain rounded-t-none p-0"
         >
           <SystemResourcesPanel

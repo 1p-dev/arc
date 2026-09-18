@@ -32,7 +32,7 @@ import {
 } from "@/gateway/execApprovals";
 import { createChatKickoffSessionKey, navigateToChatKickoff } from "@/lib/chatKickoff";
 import { cn } from "@/lib/utils";
-import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
+import { HEADER_POPOVER_MARKER, HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
 import { groupNotificationsByProject } from "@/lib/notification-groups";
 import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
 import {
@@ -800,6 +800,7 @@ export default function OperatorInbox() {
       <PopoverContent
         align="end"
         sideOffset={HEADER_POPOVER_SIDE_OFFSET}
+        {...HEADER_POPOVER_MARKER}
         className="w-[min(24rem,calc(100vw-1rem))] p-0 rounded-t-none"
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">

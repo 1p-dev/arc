@@ -170,7 +170,9 @@ export default function AdminSidebar({
           )}
         </Link>
       </div>
-      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none">
+      {/* Solid sidebar colour on the scroller itself, as in SidebarRecentChats:
+          text in a transparent scroller loses ClearType on Windows. */}
+      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none bg-sidebar">
         <nav className={`pb-3 space-y-1 ${railed ? "px-0" : "pl-3"}`}>
           <NavMenu
             tree={tree}

@@ -109,7 +109,17 @@ function TeamRow({
       <span className="min-w-0 flex-1">
         <span className="block truncate">{teamRowTitle(row)}</span>
         {description ? (
-          <span className={cn("block truncate text-[11px] leading-4", current ? "opacity-80" : "opacity-70")}>
+          // Dimmed through the colour, not `opacity`: an element with opacity
+          // below 1 is drawn through an offscreen group, and text in one loses
+          // ClearType on Windows. color-mix keeps following the row's colour.
+          <span
+            className={cn(
+              "block truncate text-[11px] leading-4",
+              current
+                ? "[color:color-mix(in_srgb,currentColor_80%,transparent)]"
+                : "[color:color-mix(in_srgb,currentColor_70%,transparent)]",
+            )}
+          >
             {description}
           </span>
         ) : null}

@@ -1195,7 +1195,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     // flight -- only the list area below it stays blank.
     return (
       <div className="flex-1 min-h-0 flex flex-col">
-        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none">{topContent}</div>
+        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none bg-sidebar">{topContent}</div>
       </div>
     );
   }
@@ -1435,10 +1435,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           together, so every row shares the same right edge. The native
           scrollbar is hidden (scrollbar-none) so it reserves no horizontal
           space; the floating OverlayScrollbar fades in while scrolling
-          (and is draggable) in its place. */}
+          (and is draggable) in its place. The scroller carries the sidebar's
+          own solid colour: Chrome on Windows only keeps ClearType for text in
+          a scroller whose background is an opaque colour, and drops to
+          greyscale antialiasing over a transparent one (operator, 2026-09-18). */}
       <div
         ref={scrollRef}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none bg-sidebar"
         onScroll={(e) => {
           updateHeaderPushFade();
           const el = e.currentTarget;
