@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import {
   describeInstant,
   formatDurationSpan,
+  formatLocalDayTime,
   formatLocalInstant,
   formatTimeSince,
   formatTimeUntil,
@@ -140,5 +141,19 @@ describe("the local hover title", () => {
     const described = describeInstant(NOW + 2 * HOUR, NOW, "countdown");
     expect(described.label).toBe("2h");
     expect(described.title).toBe(formatLocalInstant(NOW + 2 * HOUR));
+  });
+});
+
+describe("formatLocalDayTime", () => {
+  it("is the weekday and the clock time, in the viewer's locale, with no date or zone", () => {
+    const label = formatLocalDayTime(NOW);
+    const date = new Date(NOW);
+    expect(label).toContain(date.toLocaleDateString(undefined, { weekday: "short" }));
+    expect(label).toMatch(/\d{1,2}:\d{2}/);
+    expect(label).toBe(
+      `${date.toLocaleDateString(undefined, { weekday: "short" })} ${date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`,
+    );
+    // Shorter than the hover title, which keeps the date and the zone.
+    expect(label.length).toBeLessThan(formatLocalInstant(NOW).length);
   });
 });

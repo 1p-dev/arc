@@ -13,7 +13,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { UsageBar, formatResetTime } from "@/components/UsageBar";
-import { formatLocalInstant } from "@/lib/duration";
+import { formatLocalDayTime, formatLocalInstant } from "@/lib/duration";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -68,5 +68,33 @@ describe("the hover reaches the whole meter", () => {
     render(<UsageBar label="Week" percent={40} />);
 
     expect(screen.getByRole("meter")).not.toHaveAttribute("title");
+  });
+});
+
+describe("the reset line says when, and never moves the layout", () => {
+  it("puts the renewal day and time after the countdown", () => {
+    // Operator, 2026-09-18: "where it says the time till expire also put
+    // (Thu 8.00am) etc after it ... the day/time when it renews".
+    const resetAt = Date.now() + 32 * HOUR;
+    const { container } = render(<UsageBar label="Week" percent={40} resetAt={resetAt} />);
+    const line = container.querySelector("[data-usage-reset-line]") as HTMLElement;
+    expect(line.textContent).toMatch(/^Resets in 1d 8h \(/);
+    expect(line.textContent).toContain(`(${formatLocalDayTime(resetAt)})`);
+  });
+
+  it("says Now without a day once the window has rolled", () => {
+    const { container } = render(<UsageBar label="Week" percent={40} resetAt={Date.now() - 1000} />);
+    expect((container.querySelector("[data-usage-reset-line]") as HTMLElement).textContent).toBe("Now");
+  });
+
+  it("keeps the line's height when there is nothing to put on it", () => {
+    // A meter with no reset instant used to be a line shorter than its
+    // neighbours, so the rows below it jumped when the payload filled in.
+    const { container } = render(<UsageBar label="Week" percent={40} />);
+    const line = container.querySelector("[data-usage-reset-line]") as HTMLElement;
+    expect(line).not.toBeNull();
+    expect(line.textContent).toBe("");
+    expect(line.className).toContain("min-h-4");
+    expect(line).not.toHaveAttribute("title");
   });
 });

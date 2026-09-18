@@ -38,6 +38,7 @@ import {
   shouldOpenProjectDashboardAfterSwitch,
 } from "@/lib/project-routes";
 import { ALL_PROJECTS_TRIGGER_CLASS } from "@/lib/all-projects-tone";
+import { HEADER_POPOVER_MARKER } from "@/lib/header-popover";
 import { cn } from "@/lib/utils";
 
 const PROJECT_PAGE_SIZE = 20;
@@ -492,6 +493,13 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
         <PopoverContent
           side="bottom"
           align="start"
+          // Flush with the bar's bottom edge rather than four pixels up inside
+          // it. The other header dropdowns hang off 40px icon buttons and need
+          // 12 to reach the same line; this trigger is a taller pill that ends
+          // 4px short of it, so it needs 4. The marker squares the top, where
+          // the panel meets the bar.
+          sideOffset={4}
+          {...HEADER_POPOVER_MARKER}
           arrow
           collisionPadding={8}
           onOpenAutoFocus={() => setContentReady(true)}

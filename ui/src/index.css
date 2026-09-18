@@ -1295,6 +1295,66 @@
   .chat-thread-reveal { animation: none; }
 }
 
+/* Popups keep their text sharp, and their animation exactly as it was.
+
+   Chrome renders subpixel text (ClearType on Windows) on a non-root layer only
+   when that layer's own background is opaque. Radix portals every menu,
+   popover and select through this wrapper, and the wrapper IS the layer, so
+   the fill belongs here: nothing painted inside the content counts, and no
+   radius, clip-path or inset on the wrapper survives the test. Measured on
+   2026-09-18 against a real Windows browser, thirty-odd candidates in all.
+
+   The fill is a plain static colour, held off for the length of the entrance
+   by an animation that simply ends. Every other way of delaying it failed:
+   a transition does not run on a freshly inserted element, so the fill was on
+   from the first frame, standing still at full size behind a panel that was
+   still zooming in -- the "box"; an animation that fills forwards never
+   finishes in Chrome's eyes and costs the text its sharpness; and moving the
+   zoom on to the wrapper scales Radix's positioning offset along with it, so
+   the further right a popup sits the further it drifts. Here the content's own
+   entrance is untouched, the wrapper is bare while it runs, and when both end
+   the fill is simply there. On the way out the fill goes the moment the state
+   flips, so the exit plays over nothing.
+
+   The content keeps its own face and its rounded corners. The fill shows only
+   in the sliver between a rounded corner and the wrapper's square one, and
+   only where the surface behind is not the popover's colour. */
+@keyframes popup-fill-hold {
+  from,
+  to {
+    background-color: transparent;
+  }
+}
+[data-radix-popper-content-wrapper] {
+  background-color: transparent;
+}
+[data-radix-popper-content-wrapper]:has(> [data-state="open"]) {
+  background-color: hsl(var(--popover));
+  animation: popup-fill-hold 200ms linear;
+}
+/* Popups over the header overlay are square. The overlay dims the page and the
+   bar is indigo, so that sliver of fill would show at every corner; square
+   corners leave no sliver. Everything else opens over the page and keeps its
+   rounding (operator, 2026-09-18). */
+[data-radix-popper-content-wrapper]:has(> [data-header-popover]) > [class] {
+  border-radius: 0;
+}
+/* Their nub stands on the indigo bar, where its outline -- drawn in the page's
+   pale border colour so that it continues the panel's edge over a white page --
+   reads as a stray line instead (operator, 2026-09-18). */
+[data-header-popover] [data-popup-arrow] polyline {
+  display: none;
+}
+/* And their content is backed as well as their wrapper. The wrapper's fill is
+   enough for every popup but one: the Notes panel measures greyscale without
+   this and sharp with it, for a reason not yet traced. `div` children only --
+   Radix wraps the nub in a span, and backing that painted a white rectangle
+   around the nub. `:where` keeps it at zero specificity, so a child's own
+   background still wins. */
+:where([data-header-popover]) > div {
+  background-color: hsl(var(--popover));
+}
+
 /* ClearType backing for rounded surfaces that end up on a compositor layer.
    On a layer that is not fully opaque, Chrome keeps ClearType only for text
    that sits on a square-cornered opaque box painted in that same layer; a
@@ -1318,15 +1378,6 @@
   background-color: inherit;
   pointer-events: none;
 }
-/* Header popovers open over HeaderMenuScrim, a translucent full-viewport
-   layer, so each is layered for as long as it is open. Their content scrolls
-   or clips, which puts it in a paint chunk of its own, so the backing has to be
-   on the content: the direct children take the popover colour. `:where` keeps
-   the rule at zero specificity, so a child's own background still wins. */
-:where([data-header-popover]) > * {
-  background-color: hsl(var(--popover));
-}
-
 /* Voice-note recorder: begin at the toolbar mic position, reveal across the
    existing controls row towards the left, then let the draft row collapse.
    The voice-call variant starts one action-button farther from the edge. */

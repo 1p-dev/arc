@@ -13,14 +13,16 @@ const PopoverTrigger = PopoverPrimitive.Trigger;
 const PopoverContent = React.forwardRef<
   React.ElementRef<typeof PopoverPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> & { arrow?: boolean }
->(({ className, align = "center", sideOffset = 4, arrow, children, ...props }, ref) => (
+>(({ className, align = "center", sideOffset, arrow, children, ...props }, ref) => (
   <PopoverPrimitive.Portal>
     <PopoverPrimitive.Content
       ref={ref}
       align={align}
-      // With an arrow the content sits flush against the trigger so the nub
-      // bridges the gap (mirrors DropdownMenuContent).
-      sideOffset={arrow ? 0 : sideOffset}
+      // With an arrow the content sits flush against the trigger by default so
+      // the nub bridges the gap (mirrors DropdownMenuContent). A caller that
+      // passes its own offset gets it either way -- the header dropdowns need
+      // one to land on the bar's bottom edge rather than inside it.
+      sideOffset={sideOffset ?? (arrow ? 0 : 4)}
       arrowPadding={arrow ? 16 : undefined}
       // The side panel's column, where that is what this document is
       // (lib/popup-boundary.ts); Radix's own default elsewhere.
@@ -38,7 +40,7 @@ const PopoverContent = React.forwardRef<
               points out of a dark pressed trigger should be that dark colour,
               not the panel's. Portalled content cannot inherit a scope class
               from the header, so the variable travels on the content itself. */}
-          <svg viewBox="0 -2 20 12" className="relative z-10 block !-my-px">
+          <svg data-popup-arrow viewBox="0 -2 20 12" className="relative z-10 block !-my-px">
             <polygon points="0,-2 10,10 20,-2" fill="hsl(var(--popover-arrow, var(--popover)))" />
             <polyline
               points="0,0 10,10 20,0"

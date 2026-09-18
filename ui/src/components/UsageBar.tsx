@@ -1,4 +1,4 @@
-import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
+import { formatLocalDayTime, formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
 /**
  * The usage meter: one provider quota window rendered as a labelled bar.
@@ -61,6 +61,9 @@ export function UsageBar({
   // ask when deciding whether to wait up for it, and it is the one a relative
   // label cannot answer.
   const resetTitle = resetAt != null && resetAt > 0 ? formatLocalInstant(resetAt) : undefined;
+  // And "when" on the face too, in short: the day and time the window renews.
+  // Only while there is something left to count down to.
+  const resetWhen = resetAt != null && resetAt > now ? formatLocalDayTime(resetAt) : undefined;
 
   return (
     /* The title sits on the WHOLE meter, not just the relative-time line --
@@ -70,11 +73,11 @@ export function UsageBar({
        already on is the bar. It is repeated on the label rather than inherited,
        because a nested element with its own title would otherwise shadow it. */
     <div title={resetTitle}>
-      <div className="flex items-center justify-between mb-1">
-        <span className="text-xs font-medium text-foreground" title={resetTitle}>
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-[13px] font-medium text-foreground" title={resetTitle}>
           {label}
         </span>
-        <span className="text-xs tabular-nums text-muted-foreground">{clamped}%</span>
+        <span className="text-[13px] tabular-nums text-muted-foreground">{clamped}%</span>
       </div>
       {/* A bare div whose width encodes the number is invisible to a screen
           reader -- it reads as nothing at all, so the figure would exist only
@@ -93,11 +96,20 @@ export function UsageBar({
           style={{ width: `${clamped}%` }}
         />
       </div>
-      {reset && (
-        <div className="text-[10px] text-muted-foreground/60 mt-0.5" title={resetTitle}>
-          {reset}
-        </div>
-      )}
+      {/* The line is always there, at its full height, whether or not there is
+          anything to say on it. A window with no reset instant used to drop it,
+          which made that meter a line shorter than its neighbours and moved
+          everything below it when the payload filled in (operator, 2026-09-18:
+          "a fixed size height for each row - so when some info is missing the
+          layout doesn't change"). */}
+      <div
+        data-usage-reset-line
+        className="mt-1.5 min-h-4 text-xs text-muted-foreground/60"
+        title={resetTitle}
+      >
+        {reset}
+        {reset && resetWhen ? ` (${resetWhen})` : null}
+      </div>
     </div>
   );
 }

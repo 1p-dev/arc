@@ -56,14 +56,50 @@ describe("ClearType guards", () => {
     expect(css).toMatch(/\.composer-root\[data-composer-active-frame\] \{\s*isolation: isolate;/);
   });
 
-  it("every header popover is marked, and the mark backs its content", () => {
-    expect(css).toMatch(/:where\(\[data-header-popover\]\) > \* \{\s*background-color: hsl\(var\(--popover\)\);/);
-    const users = sourceFiles("src").filter((file) => {
-      const source = readFileSync(file, "utf8");
-      return source.includes("sideOffset={HEADER_POPOVER_SIDE_OFFSET}");
-    });
+  it("popups are backed from their wrapper by a static fill that waits out the entrance", () => {
+    // The wrapper is the layer Chrome measures, so the fill lives there, and it
+    // has to be a plain static colour held off by an animation that simply
+    // ends. The three ways this went wrong before, each of which shipped or
+    // nearly did: a transition (does not run on a freshly inserted element, so
+    // the fill stood still behind a zooming panel), a forwards-filling
+    // animation (never finishes in Chrome's eyes, text goes grey), and a zoom on
+    // the wrapper (scales Radix's positioning offset, popups drift sideways).
+    const hold = css.match(/@keyframes popup-fill-hold \{([\s\S]*?)\n\}/);
+    expect(hold).not.toBeNull();
+    expect(hold![1]).toContain("background-color: transparent");
+    const open = css.match(/\[data-radix-popper-content-wrapper\]:has\(> \[data-state="open"\]\) \{([^}]*)\}/);
+    expect(open).not.toBeNull();
+    expect(open![1]).toContain("background-color: hsl(var(--popover))");
+    expect(open![1]).toMatch(/animation: popup-fill-hold \d+ms linear;/);
+    for (const rule of css.matchAll(/\[data-radix-popper-content-wrapper\][^{]*\{([^}]*)\}/g)) {
+      expect(rule[1]).not.toMatch(/transition|forwards|border-radius: [1-9]|\bscale\b|clip-path/);
+    }
+  });
+
+  it("the content's own entrance and face are left alone", () => {
+    // Nothing may retarget the content's animation or blank its background:
+    // the first silently changed how every popup opens, the second made popups
+    // see-through while they animated.
+    expect(css).not.toMatch(/\[data-radix-popper-content-wrapper\][^{]*> \[[^{]*\{[^}]*(animation-name|--tw-enter-scale|background-color: transparent)/);
+  });
+
+  it("popups over the header overlay are marked and square; the nub is not painted over", () => {
+    expect(css).toMatch(/\[data-radix-popper-content-wrapper\]:has\(> \[data-header-popover\]\) > \[class\] \{\s*border-radius: 0;/);
+    // A rule that backed every direct child of a marked popup painted the nub's
+    // wrapper span as a white rectangle. The wrapper fill made it redundant.
+    expect(css).not.toMatch(/\[data-header-popover\]\) > \*/);
+    const users = sourceFiles("src").filter((file) => /sideOffset=\{HEADER_POPOVER_SIDE_OFFSET\}/.test(readFileSync(file, "utf8")));
     expect(users.length).toBeGreaterThanOrEqual(4);
-    for (const file of users) expect(readFileSync(file, "utf8"), file).toContain("{...HEADER_POPOVER_MARKER}");
+    for (const file of [...users, "src/components/ProjectSelector.tsx"]) {
+      expect(readFileSync(file, "utf8"), file).toContain("{...HEADER_POPOVER_MARKER}");
+    }
+  });
+
+  it("a popover with an arrow still honours the offset its caller passes", () => {
+    // It used to force 0 whenever `arrow` was set, which silently discarded the
+    // project dropdown's offset and left it four pixels up inside the header.
+    const source = readFileSync("src/components/ui/popover.tsx", "utf8");
+    expect(source).toContain("sideOffset={sideOffset ?? (arrow ? 0 : 4)}");
   });
 
   it("the helper rows dim their description through colour, not element opacity", () => {

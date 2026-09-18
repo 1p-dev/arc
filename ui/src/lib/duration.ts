@@ -136,6 +136,24 @@ export function formatLocalInstant(instant: number): string {
   return `${day}, ${time}`;
 }
 
+/**
+ * The same instant as a short local day and time, e.g. "Thu 08:00", for the
+ * face of a label rather than its hover title.
+ *
+ * Operator, 2026-09-18, on the usage meters: "where it says the time till
+ * expire also put (Thu 8.00am) etc after it ... the day/time when it renews".
+ * A countdown answers "how long"; with a day or more to run, "when" is the
+ * more useful half and should not need a hover to find. Locale-driven like its
+ * long sibling, so the clock reads 8:00 AM or 08:00 as the viewer expects, and
+ * without the date or the zone, which the hover title still carries.
+ */
+export function formatLocalDayTime(instant: number): string {
+  const date = new Date(instant);
+  const day = date.toLocaleDateString(undefined, { weekday: "short" });
+  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `${day} ${time}`;
+}
+
 /** Label plus hover title for one instant, so a meter cannot show one and
  *  forget the other. `title` is always the absolute local time; `label` is
  *  empty once a countdown has passed, which the caller words itself. */
