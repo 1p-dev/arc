@@ -261,6 +261,11 @@ export function createExecApprovalHandlers(
             cwd: request.cwd,
             agentId: request.agentId,
             host: request.host,
+            // What an "Always allow" answer needs to be honest on the card: the
+            // policy (only `allowlist` has anything durable to write) and the
+            // program the allow-always would add to the agent's allowed list.
+            security: request.security,
+            resolvedPath: request.resolvedPath,
             expiresAtMs: record.expiresAtMs,
           },
           idempotencyKey: `exec-approval:${record.id}:requested`,

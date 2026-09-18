@@ -2,7 +2,31 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { GatewayClient } from "./client";
 import { useGateway } from "./hooks";
 
-export type ExecApprovalDecision = "allow-once" | "deny";
+export type ExecApprovalDecision = "allow-once" | "allow-always" | "deny";
+
+/**
+ * What an "Always allow" answer will do, which decides whether the button is
+ * offered and what it names.
+ *
+ * The runtime makes an allow-always durable only under `allowlist` security:
+ * it adds the command's program to the agent's allowed list, so every later
+ * command of that program runs without a card (one answer on an `ssh ...`
+ * covers every later `ssh ...`). Under any other policy there is nothing
+ * durable to write and the answer would be a Run with a misleading name, so it
+ * is not offered. A request that does not say its policy (an older runtime) is
+ * offered it: the runtime is the authority and treats it as Run if it cannot
+ * keep it.
+ */
+export function describeAlwaysAllow(request: {
+  security?: string | null;
+  resolvedPath?: string | null;
+}): { offered: boolean; program?: string } {
+  const security = typeof request.security === "string" ? request.security.trim() : "";
+  if (security && security !== "allowlist") return { offered: false };
+  const resolved = typeof request.resolvedPath === "string" ? request.resolvedPath.trim() : "";
+  const program = resolved ? resolved.split(/[\\/]/).filter(Boolean).pop() : undefined;
+  return { offered: true, ...(program ? { program } : {}) };
+}
 
 /**
  * How long an approval that nobody answered stays on the operator's list.
@@ -26,6 +50,10 @@ export type ExecApprovalRequest = {
   host?: string | null;
   agentId?: string | null;
   sessionKey?: string | null;
+  /** The exec policy the request was raised under; see describeAlwaysAllow. */
+  security?: string | null;
+  /** The program the command runs, which an allow-always adds to the allowed list. */
+  resolvedPath?: string | null;
 };
 
 export type PendingExecApproval = {
@@ -73,6 +101,9 @@ function readPendingApproval(value: unknown): PendingExecApproval | undefined {
       host: typeof requestRecord.host === "string" ? requestRecord.host : null,
       agentId: typeof requestRecord.agentId === "string" ? requestRecord.agentId : null,
       sessionKey: typeof requestRecord.sessionKey === "string" ? requestRecord.sessionKey : null,
+      security: typeof requestRecord.security === "string" ? requestRecord.security : null,
+      resolvedPath:
+        typeof requestRecord.resolvedPath === "string" ? requestRecord.resolvedPath : null,
     },
   };
 }

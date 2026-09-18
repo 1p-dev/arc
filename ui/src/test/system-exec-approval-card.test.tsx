@@ -56,6 +56,65 @@ describe("SystemNoticeCard exec approval", () => {
     expect(screen.getByText("Command approved")).toBeInTheDocument();
   });
 
+  it("offers one standing answer, names the program, and says what it did", async () => {
+    // The operator's ssh session asked before every command because the card
+    // had no standing answer to give: Run and Deny only, while the runtime has
+    // always honoured allow-always by adding the program to the agent's allowed
+    // list. One click here covers every later command of that program.
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "exec-approval",
+          severity: "warn",
+          data: {
+            source: "exec-approval",
+            event: "requested",
+            approvalId: "hidden-approval-id",
+            command: "ssh lena@192.168.100.11 'diskutil info disk2'",
+            security: "allowlist",
+            resolvedPath: "/usr/bin/ssh",
+            expiresAtMs: Date.now() + 60_000,
+          },
+        }}
+        text="Internal approval instructions"
+      />,
+    );
+
+    const always = screen.getByRole("button", { name: "Always allow" });
+    expect(always).toHaveAttribute("title", expect.stringContaining("before ssh runs"));
+    fireEvent.click(always);
+    await waitFor(() => {
+      expect(mocks.request).toHaveBeenCalledWith("exec.approval.resolve", {
+        id: "hidden-approval-id",
+        decision: "allow-always",
+      });
+    });
+    expect(screen.getByText("Command approved")).toBeInTheDocument();
+    expect(screen.getByText("ssh now runs for this agent without asking.")).toBeInTheDocument();
+  });
+
+  it("does not offer a standing answer where the policy has nothing durable to write", () => {
+    render(
+      <SystemNoticeCard
+        system={{
+          type: "exec-approval",
+          severity: "warn",
+          data: {
+            source: "exec-approval",
+            event: "requested",
+            approvalId: "hidden-approval-id",
+            command: "echo ready",
+            security: "full",
+            expiresAtMs: Date.now() + 60_000,
+          },
+        }}
+        text="Internal approval instructions"
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Always allow" })).not.toBeInTheDocument();
+  });
+
   it("renders a completed command as a compact status", () => {
     render(
       <SystemNoticeCard

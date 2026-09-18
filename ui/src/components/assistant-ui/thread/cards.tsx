@@ -39,7 +39,9 @@ import { resolveModelRow } from "@/lib/resolveModelRow";
 import {
   expiredApprovalMessage,
   formatApprovalCountdown,
+  describeAlwaysAllow,
   resolveExecApproval,
+  type ExecApprovalDecision,
 } from "@/gateway/execApprovals";
 import { createVaultApi } from "@/gateway/vaultApi";
 import { useGateway } from "@/gateway/hooks";
@@ -877,6 +879,13 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const approvalId = typeof system.data?.approvalId === "string" ? system.data.approvalId : "";
   const command = typeof system.data?.command === "string" ? system.data.command : "Command";
   const decision = typeof system.data?.decision === "string" ? system.data.decision : "";
+  const alwaysAllow = describeAlwaysAllow({
+    security: typeof system.data?.security === "string" ? system.data.security : null,
+    resolvedPath: typeof system.data?.resolvedPath === "string" ? system.data.resolvedPath : null,
+  });
+  // Set by this card's own click, or read off the resolved follow-up after a
+  // reload: either way the operator is told the answer was the standing one.
+  const [answeredAlways, setAnsweredAlways] = useState(decision === "allow-always");
   const expiresAtMs =
     typeof system.data?.expiresAtMs === "number" ? system.data.expiresAtMs : undefined;
   // The follow-up entry rolls up over the request, so after a reload this is
@@ -907,12 +916,13 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     return () => window.clearInterval(timer);
   }, [counting, expiresAtMs]);
 
-  const decide = async (next: "allow-once" | "deny") => {
+  const decide = async (next: ExecApprovalDecision) => {
     if (!approvalId) return;
     setState("running");
     try {
       const result = await resolveExecApproval(gateway, approvalId, next);
       if (result.ok) {
+        setAnsweredAlways(next === "allow-always");
         setState(next === "deny" ? "denied" : "approved");
         return;
       }
@@ -992,6 +1002,13 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
               Expires in {formatApprovalCountdown(expiresAtMs - nowMs)}
             </p>
           ) : null}
+          {answeredAlways && !denied && !expired ? (
+            <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-always>
+              {alwaysAllow.program
+                ? `${alwaysAllow.program} now runs for this agent without asking.`
+                : "This program now runs for this agent without asking."}
+            </p>
+          ) : null}
           {expired && expiredAt !== undefined ? (
             <p className="mt-1 text-[11px] text-muted-foreground" data-exec-approval-expiry>
               {expiredApprovalMessage(expiredAt)}
@@ -1016,6 +1033,17 @@ function ExecApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
                 <Terminal className="h-3 w-3" />
                 Run
               </button>
+              {alwaysAllow.offered ? (
+                <button
+                  type="button"
+                  disabled={expired}
+                  onClick={() => void decide("allow-always")}
+                  title={`Run it now, and stop asking before ${alwaysAllow.program ?? "this program"} runs for this agent`}
+                  className="rounded-xl border border-primary/40 bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-card"
+                >
+                  Always allow
+                </button>
+              ) : null}
               <button
                 type="button"
                 disabled={expired}

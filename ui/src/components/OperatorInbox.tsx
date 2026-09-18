@@ -26,6 +26,7 @@ import {
 } from "@/gateway/jobsApi";
 import { useGateway } from "@/gateway/hooks";
 import {
+  describeAlwaysAllow,
   expiredApprovalMessage,
   useExecApprovals,
   type ExecApprovalResolveResult,
@@ -856,6 +857,7 @@ export default function OperatorInbox() {
                   approval.request.commandPreview?.trim() || approval.request.command.trim();
                 const resolving = resolvingExecApprovalId === approval.id;
                 const sessionKey = approval.request.sessionKey?.trim();
+                const alwaysAllow = describeAlwaysAllow(approval.request);
                 return (
                   <div
                     key={approval.id}
@@ -900,6 +902,23 @@ export default function OperatorInbox() {
                             <Play className="h-3 w-3" />
                             Run
                           </button>
+                          {alwaysAllow.offered ? (
+                            <button
+                              type="button"
+                              disabled={resolving}
+                              title={`Run it now, and stop asking before ${alwaysAllow.program ?? "this program"} runs for this agent`}
+                              onClick={() => {
+                                void resolveExecApproval(approval.id, "allow-always").then(
+                                  (result) => {
+                                    if (!result.ok) toast.error(resolveFailureText(result));
+                                  },
+                                );
+                              }}
+                              className="rounded-xl border border-primary/40 bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                            >
+                              Always allow
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             disabled={resolving}
