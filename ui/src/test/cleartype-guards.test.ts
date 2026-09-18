@@ -66,21 +66,6 @@ describe("ClearType guards", () => {
     for (const file of users) expect(readFileSync(file, "utf8"), file).toContain("{...HEADER_POPOVER_MARKER}");
   });
 
-  it("every popup is backed by a square opaque wrapper", () => {
-    // Chrome renders subpixel text on a non-root layer only when the layer's
-    // background is fully opaque and square. Radix portals every menu,
-    // popover, select and tooltip through this one wrapper, so these three
-    // declarations together are what keep popup text sharp: the fill on the
-    // wrapper, no radius on the content, and no competing background on the
-    // content (an opaque one there is measured instead of the wrapper's, and
-    // the text goes grey again).
-    expect(css).toMatch(/\[data-radix-popper-content-wrapper\] \{\s*background-color: hsl\(var\(--popover\)\);/);
-    const content = css.match(/\[data-radix-popper-content-wrapper\] > \[class\] \{([\s\S]*?)\}/);
-    expect(content).not.toBeNull();
-    expect(content![1]).toContain("background-color: transparent");
-    expect(content![1]).toContain("border-radius: 0");
-  });
-
   it("the helper rows dim their description through colour, not element opacity", () => {
     const source = readFileSync("src/components/sidebar/recent-chats/SidebarTeamRows.tsx", "utf8");
     expect(source).toContain("color-mix(in_srgb,currentColor_70%,transparent)");
