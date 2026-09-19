@@ -6,6 +6,34 @@ fail() { echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') [start] FATAL: $*" >&2; exit 1; 
 
 log "Starting Easy..."
 
+# ── No core dumps anywhere in this container ───────────────────────
+# The image ships with the core limit unlimited and core_pattern "core", so a
+# crash writes a `core` file into the crashing process's working directory. For
+# the gateway's descendants that directory is a customer workspace: on
+# 2026-09-19 a sweep of the Linode fleet found 28 dumps across 16 tenants
+# holding 3.7 GB, most of them chromium and chrome-headless-shell from the
+# managed browser, the rest curl, node and dotnet from sandboxed exec. They are
+# written by the per-session sandbox uid at mode 0600, which the gateway (uid
+# node) cannot read, so each one also trips a workspace-watcher EACCES at boot.
+#
+# Two reasons to refuse them, not just the disk: a dump of any process here is
+# a verbatim copy of its memory, which is why the vault broker below already
+# sets this for itself, and a file the gateway cannot read is a permanent hole
+# in the workspace the customer cannot see the cause of.
+#
+# Set here, before anything is spawned, because a process cannot lower its
+# children's limits after the fact -- rlimits are inherited at fork, so the
+# earliest shell owns every descendant. systemd installs (mai, host.example.com) already
+# get this from LimitCORE, which is why no bare-metal host has ever produced
+# one; this is the container's equivalent.
+if [ "${EASY_ALLOW_CORE_DUMPS:-0}" = "1" ]; then
+    log "EASY_ALLOW_CORE_DUMPS=1: leaving the core limit alone (debugging)."
+elif ulimit -c 0 2>/dev/null; then
+    log "Core dumps disabled for this container (ulimit -c 0)."
+else
+    log "WARNING: could not set the core limit; a crash may leave a core file in a workspace."
+fi
+
 SSHD_SUPERVISOR_PID=""
 BROKER_SUPERVISOR_PID=""
 OPENCLAW_PID=""
