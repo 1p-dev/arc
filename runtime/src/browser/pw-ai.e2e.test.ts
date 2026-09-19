@@ -11,7 +11,7 @@ type FakeSession = {
   detach: ReturnType<typeof vi.fn>;
 };
 
-function createPage(opts: { targetId: string; snapshotFull?: string; hasSnapshotForAI?: boolean }) {
+function createPage(opts: { targetId: string; snapshotFull?: string; hasAriaSnapshot?: boolean }) {
   const session: FakeSession = {
     send: vi.fn().mockResolvedValue({
       targetInfo: { targetId: opts.targetId },
@@ -32,10 +32,11 @@ function createPage(opts: { targetId: string; snapshotFull?: string; hasSnapshot
     context: () => context,
     locator,
     on: vi.fn(),
-    ...(opts.hasSnapshotForAI === false
+    // `page.ariaSnapshot({ mode: "ai" })` answers with the snapshot text itself.
+    ...(opts.hasAriaSnapshot === false
       ? {}
       : {
-          _snapshotForAI: vi.fn().mockResolvedValue({ full: opts.snapshotFull ?? "SNAP" }),
+          ariaSnapshot: vi.fn().mockResolvedValue(opts.snapshotFull ?? "SNAP"),
         }),
   };
 
@@ -150,8 +151,8 @@ describe("pw-ai", () => {
     expect(p1.click).toHaveBeenCalledTimes(1);
   });
 
-  it("fails with a clear error when _snapshotForAI is missing", async () => {
-    const p1 = createPage({ targetId: "T1", hasSnapshotForAI: false });
+  it("fails with a clear error when ariaSnapshot is missing", async () => {
+    const p1 = createPage({ targetId: "T1", hasAriaSnapshot: false });
     const browser = createBrowser([p1.page]);
     (chromiumMock.connectOverCDP as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(browser);
 
@@ -160,7 +161,7 @@ describe("pw-ai", () => {
         cdpUrl: "http://127.0.0.1:18792",
         targetId: "T1",
       }),
-    ).rejects.toThrow(/_snapshotForAI/i);
+    ).rejects.toThrow(/ariaSnapshot/i);
   });
 
   it("reuses the CDP connection for repeated calls", async () => {
