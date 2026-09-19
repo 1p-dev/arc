@@ -37,6 +37,7 @@ import {
   assertBrowserNavigationResultAllowed,
   withBrowserNavigationPolicy,
 } from "./navigation-guard.js";
+import { isSnapshotRef } from "./pw-role-snapshot.js";
 import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
 import { getVisualBrowserBackendForCdpUrl, type VisualBrowserBackend } from "./visual-browser-registry.js";
 
@@ -804,7 +805,7 @@ export function refLocator(page: Page, ref: string) {
     );
   }
 
-  if (/^e\d+$/.test(normalized)) {
+  if (isSnapshotRef(normalized)) {
     const state = pageStates.get(page);
     if (state?.roleRefsMode === "aria") {
       const scope = state.roleRefsFrameSelector ? page.frameLocator(state.roleRefsFrameSelector) : page;
