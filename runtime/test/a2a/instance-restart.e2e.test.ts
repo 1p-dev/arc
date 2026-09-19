@@ -1,0 +1,105 @@
+/**
+ * An instance goes away and comes back, and the other one does not notice.
+ *
+ * Section 07 chunk A needs both instances restarted mid-scenario, and every
+ * durability claim A2A sharing makes -- a grant that outlives a redeploy, a
+ * conversation that resumes -- is worth nothing if the harness cannot restart
+ * an instance onto the state it already wrote. This file is that hook and its
+ * proof.
+ *
+ * It restarts once, in `beforeAll`, and asserts about the aftermath: a restart
+ * costs a boot, and four tests do not need four of them.
+ */
+
+import fs from "node:fs/promises";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { easyWorkspaceDir, resolveEasyAgentDir } from "../../src/canon/paths.js";
+import { type EasyInstancePair, startEasyInstancePair } from "./easy-instance.js";
+
+const BOOT_AND_RESTART_TIMEOUT_MS = 300_000;
+
+type AgentsList = { agents?: Array<{ id?: string }> };
+type CreatedSession = { key: string; sessionId: string };
+
+const exists = async (target: string): Promise<boolean> =>
+  await fs
+    .stat(target)
+    .then(() => true)
+    .catch(() => false);
+
+const transcriptsOf = async (agentDir: string): Promise<string[]> =>
+  (await fs.readdir(path.join(agentDir, "sessions")).catch(() => [] as string[])).sort();
+
+describe("restarting one instance of a pair", () => {
+  let pair: EasyInstancePair;
+  let agentId: string;
+  let session: CreatedSession;
+  let transcriptsBefore: string[];
+  let alphaPidBefore: number | undefined;
+  let betaPidBefore: number | undefined;
+
+  beforeAll(async () => {
+    pair = await startEasyInstancePair({ names: ["restart-alpha", "restart-beta"] });
+    const { alpha, beta } = pair;
+
+    agentId = `a2a-restart-${Date.now().toString(36)}`;
+    await alpha.rpc("agents.create", { name: agentId, workspace: easyWorkspaceDir(agentId, alpha.env) });
+    // `runStarted: false`, so this writes a session and its transcript without
+    // asking a model for anything.
+    session = await alpha.rpc<CreatedSession>("sessions.create", { agentId });
+    transcriptsBefore = await transcriptsOf(resolveEasyAgentDir(agentId, alpha.env));
+
+    alphaPidBefore = alpha.child.pid;
+    betaPidBefore = beta.child.pid;
+    await alpha.restart();
+  }, BOOT_AND_RESTART_TIMEOUT_MS);
+
+  afterAll(async () => {
+    await pair?.stop();
+  }, 60_000);
+
+  it("comes back as a new process on the same port, ready to serve", async () => {
+    const { alpha } = pair;
+    expect(alpha.child.pid).toBeDefined();
+    expect(alpha.child.pid).not.toBe(alphaPidBefore);
+    expect(alpha.child.exitCode).toBeNull();
+    await expect(fetch(`${alpha.httpUrl}/healthz`).then((r) => r.status)).resolves.toBe(200);
+  });
+
+  it("still has the agent created before the restart, in the registry and both canon roots", async () => {
+    const { alpha } = pair;
+    const listed = await alpha.rpc<AgentsList>("agents.list");
+    expect(listed.agents?.map((agent) => agent.id)).toContain(agentId);
+    expect(await fs.readFile(alpha.configPath, "utf8")).toContain(agentId);
+    expect(await exists(resolveEasyAgentDir(agentId, alpha.env))).toBe(true);
+    expect(await exists(easyWorkspaceDir(agentId, alpha.env))).toBe(true);
+  });
+
+  it("still has the transcript the session wrote before the restart", async () => {
+    const { alpha } = pair;
+    expect(session.sessionId).toBeTruthy();
+    expect(transcriptsBefore.length).toBeGreaterThan(0);
+    expect(await transcriptsOf(resolveEasyAgentDir(agentId, alpha.env))).toEqual(transcriptsBefore);
+    // Deliberately no assertion on `sessions.list` here. It counts the session
+    // before the restart and does not after, while the transcript above is
+    // plainly still on disk. Whether an empty dashboard session is meant to be
+    // re-indexed on boot belongs to whoever owns the session index, and pinning
+    // a behaviour this file does not understand would only make their change
+    // look like a regression. Recorded in the lane's report instead.
+  });
+
+  it("leaves the other instance of the pair running and unaware", async () => {
+    const { alpha, beta } = pair;
+    expect(beta.child.pid).toBe(betaPidBefore);
+    expect(beta.child.exitCode).toBeNull();
+    await expect(fetch(`${beta.httpUrl}/healthz`).then((r) => r.status)).resolves.toBe(200);
+
+    // Still answering on its own auth, and still knowing nothing about the
+    // agent its neighbour created and kept through a restart.
+    const listed = await beta.rpc<AgentsList>("agents.list");
+    expect(listed.agents?.map((agent) => agent.id)).not.toContain(agentId);
+    expect(await exists(resolveEasyAgentDir(agentId, beta.env))).toBe(false);
+    expect(beta.port).not.toBe(alpha.port);
+  });
+});

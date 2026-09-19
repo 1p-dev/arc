@@ -6,7 +6,13 @@
  * peer's protocol behaviour proves is settled by the SDK proof
  * (`planning/a2a-agent-sharing/sdk-proof/sdk.test.mjs`, which runs the same
  * `peer.mjs`); this file only proves the harness can start it, read what it was
- * sent, and stop it.
+ * sent, restart it and stop it.
+ *
+ * The restart test here is about the ADDRESS, not the conversation: asserting
+ * what a restart does to a task or a context needs a real A2A client, and
+ * `@a2a-js/sdk` is deliberately not resolvable from `runtime/`. That assertion
+ * lives beside the SDK, in `sdk.test.mjs`, under the name
+ * "a peer restarted at the same URL keeps its address and loses every task".
  */
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -36,6 +42,28 @@ describe("the deterministic A2A peer fixture", () => {
     expect(card.capabilities?.streaming).toBe(true);
     expect(card.supportedInterfaces?.[0]?.url).toBe(`${peer.url}/a2a`);
 
+    expect(await peer.received()).toEqual([]);
+  });
+
+  it("comes back at the same URL as a new process, with nothing it was sent before", async () => {
+    peer = await startDeterministicPeer({ script: [{ text: "before" }] });
+    const url = peer.url;
+    const { port } = peer;
+    const pidBefore = peer.child.pid;
+
+    await peer.restart({ script: [{ text: "after" }] });
+
+    expect(peer.url).toBe(url);
+    expect(peer.port).toBe(port);
+    expect(peer.child.pid).toBeDefined();
+    expect(peer.child.pid).not.toBe(pidBefore);
+    expect(peer.child.exitCode).toBeNull();
+
+    // Serving again at the same address, and remembering nothing: the task
+    // store is in memory and went with the old process.
+    await expect(
+      fetch(`${peer.url}/.well-known/agent-card.json`).then((response) => response.status),
+    ).resolves.toBe(200);
     expect(await peer.received()).toEqual([]);
   });
 

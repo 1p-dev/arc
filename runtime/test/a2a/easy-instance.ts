@@ -61,8 +61,11 @@ import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../../src/utils/mess
 const runtimeRoot = path.resolve(fileURLToPath(import.meta.url), "..", "..", "..");
 
 const START_TIMEOUT_MS = 180_000;
-const STOP_TIMEOUT_MS = 5_000;
+const STOP_TIMEOUT_MS = 15_000;
 const PORT_POLL_MS = 100;
+const PORT_RELEASE_TIMEOUT_MS = 10_000;
+const CONNECT_TIMEOUT_MS = 20_000;
+const CONNECT_ATTEMPTS = 3;
 
 export type EasyInstanceOptions = {
   /** Short label; it names the temp home and the device identity files. */
@@ -97,7 +100,14 @@ export type EasyInstance = {
   connect: (label?: string) => Promise<GatewayClient>;
   /** One lazily connected operator client, reused across calls. */
   rpc: <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>;
-  stop: () => Promise<void>;
+  /**
+   * Stop the gateway and bring it back on the same home, port, config and
+   * token. Everything under the state dir and the config home survives; the
+   * clients do not, and `rpc` reconnects on its next call.
+   */
+  restart: (options?: { startTimeoutMs?: number }) => Promise<void>;
+  /** `keepHome` leaves the temp roots on disk, which is what a restart needs. */
+  stop: (options?: { keepHome?: boolean }) => Promise<void>;
 };
 
 /** Every instance this process started, so a crash cannot leave a gateway behind. */
@@ -111,7 +121,7 @@ function installExitHook(): void {
   exitHookInstalled = true;
   process.on("exit", () => {
     for (const instance of live) {
-      if (instance.child.exitCode === null && !instance.child.killed) {
+      if (instance.child.exitCode === null) {
         try {
           instance.child.kill("SIGKILL");
         } catch {
@@ -149,8 +159,112 @@ async function isPortOpen(port: number): Promise<boolean> {
   });
 }
 
+async function isHealthy(port: number): Promise<boolean> {
+  return await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(2_000) })
+    .then((response) => response.ok)
+    .catch(() => false);
+}
+
 function describeChild(instance: { stdout: string[]; stderr: string[] }): string {
   return `--- stdout ---\n${instance.stdout.join("")}\n--- stderr ---\n${instance.stderr.join("")}`;
+}
+
+/**
+ * Spawn the gateway and wait until it is READY, which is not the same as
+ * listening: a restart binds the port noticeably before it will serve, and a
+ * fixture that returns on the bind hands the caller a connect that times out.
+ * `/healthz` is the liveness endpoint, so ask it.
+ *
+ * Separate from `startEasyInstance` because a restart does exactly this again,
+ * on the same home, the same port and the same config, and must not prepare a
+ * second one of any of them.
+ */
+async function spawnGateway(params: {
+  name: string;
+  port: number;
+  env: NodeJS.ProcessEnv;
+  stdout: string[];
+  stderr: string[];
+  startTimeoutMs: number;
+}): Promise<ChildProcessWithoutNullStreams> {
+  const { name, port, env, stdout, stderr } = params;
+  const child = spawn(
+    process.execPath,
+    ["--import", "tsx", "src/index.ts", "gateway", "--port", String(port), "--bind", "loopback", "--allow-unconfigured"],
+    { cwd: runtimeRoot, env, stdio: ["ignore", "pipe", "pipe"] },
+  ) as ChildProcessWithoutNullStreams;
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => stdout.push(chunk));
+  child.stderr.on("data", (chunk: string) => stderr.push(chunk));
+
+  try {
+    const deadline = Date.now() + params.startTimeoutMs;
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null) {
+        throw new Error(
+          `instance "${name}" exited before listening (code=${String(child.exitCode)} signal=${String(child.signalCode)})\n${describeChild({ stdout, stderr })}`,
+        );
+      }
+      if ((await isPortOpen(port)) && (await isHealthy(port))) {
+        return child;
+      }
+      await sleep(PORT_POLL_MS);
+    }
+    throw new Error(`instance "${name}" was not ready on ${port} in time\n${describeChild({ stdout, stderr })}`);
+  } catch (error) {
+    // Never guarded on `killed`; see stopGatewayProcess.
+    if (child.exitCode === null) {
+      child.kill("SIGKILL");
+    }
+    throw error;
+  }
+}
+
+/**
+ * Stop a child and wait until the port it held is free again.
+ *
+ * A restart rebinds the same port, and the listener is only released when the
+ * process is really gone, so waiting on the exit alone leaves a race that shows
+ * up as an occasional refused boot.
+ */
+/**
+ * `child.killed` means "a signal was sent", NOT "the process is dead", so a
+ * SIGKILL fallback guarded on `!child.killed` can never fire: the SIGTERM above
+ * has already set it. Only `exitCode` answers the question being asked. This is
+ * how a gateway that takes longer than the grace period to shut down survives
+ * its own teardown and holds the port against the restart -- the failure reads
+ * as `another gateway instance is already listening on ws://127.0.0.1:<port>`,
+ * naming a pid the fixture believes it killed.
+ */
+async function stopGatewayProcess(child: ChildProcessWithoutNullStreams, port: number): Promise<void> {
+  if (child.exitCode === null && !child.killed) {
+    child.kill("SIGTERM");
+  }
+  const exited = await Promise.race([
+    new Promise<boolean>((resolve) => {
+      if (child.exitCode !== null) {
+        resolve(true);
+        return;
+      }
+      child.once("exit", () => resolve(true));
+    }),
+    sleep(STOP_TIMEOUT_MS).then(() => false),
+  ]);
+  if (!exited && child.exitCode === null) {
+    child.kill("SIGKILL");
+    await Promise.race([
+      new Promise<void>((resolve) => child.once("exit", () => resolve())),
+      sleep(STOP_TIMEOUT_MS),
+    ]);
+  }
+  const deadline = Date.now() + PORT_RELEASE_TIMEOUT_MS;
+  while (Date.now() < deadline && (await isPortOpen(port))) {
+    await sleep(PORT_POLL_MS);
+  }
+  if (await isPortOpen(port)) {
+    throw new Error(`port ${port} is still held after stopping pid ${String(child.pid)}`);
+  }
 }
 
 /**
@@ -225,50 +339,11 @@ export async function startEasyInstance(options: EasyInstanceOptions): Promise<E
 
   const stdout: string[] = [];
   const stderr: string[] = [];
-  let child: ChildProcessWithoutNullStreams | null = null;
-
+  const startTimeoutMs = options.startTimeoutMs ?? START_TIMEOUT_MS;
+  let child: ChildProcessWithoutNullStreams;
   try {
-    child = spawn(
-      process.execPath,
-      [
-        "--import",
-        "tsx",
-        "src/index.ts",
-        "gateway",
-        "--port",
-        String(port),
-        "--bind",
-        "loopback",
-        "--allow-unconfigured",
-      ],
-      { cwd: runtimeRoot, env, stdio: ["ignore", "pipe", "pipe"] },
-    ) as ChildProcessWithoutNullStreams;
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => stdout.push(chunk));
-    child.stderr.on("data", (chunk: string) => stderr.push(chunk));
-
-    const deadline = Date.now() + (options.startTimeoutMs ?? START_TIMEOUT_MS);
-    let listening = false;
-    while (Date.now() < deadline) {
-      if (child.exitCode !== null) {
-        throw new Error(
-          `instance "${name}" exited before listening (code=${String(child.exitCode)} signal=${String(child.signalCode)})\n${describeChild({ stdout, stderr })}`,
-        );
-      }
-      if (await isPortOpen(port)) {
-        listening = true;
-        break;
-      }
-      await sleep(PORT_POLL_MS);
-    }
-    if (!listening) {
-      throw new Error(`instance "${name}" did not listen on ${port} in time\n${describeChild({ stdout, stderr })}`);
-    }
+    child = await spawnGateway({ name, port, env, stdout, stderr, startTimeoutMs });
   } catch (error) {
-    if (child && child.exitCode === null && !child.killed) {
-      child.kill("SIGKILL");
-    }
     await fs.rm(homeDir, { recursive: true, force: true });
     throw error;
   }
@@ -281,20 +356,32 @@ export async function startEasyInstance(options: EasyInstanceOptions): Promise<E
     // otherwise derives one path from the TEST process's environment, and both
     // instances would then be talked to by the same device.
     const deviceIdentity = loadOrCreateDeviceIdentity(path.join(homeDir, `client-${label}.json`));
-    const client = await connectGatewayClient({
-      url: `ws://127.0.0.1:${port}`,
-      token: gatewayToken,
-      clientName: GATEWAY_CLIENT_NAMES.CLI,
-      clientDisplayName: `${name}-${label}`,
-      clientVersion: "1.0.0",
-      platform: "test",
-      mode: GATEWAY_CLIENT_MODES.CLI,
-      role: "operator",
-      deviceIdentity,
-      timeoutMessage: `timeout connecting ${label} to instance "${name}"`,
-    });
-    clients.push(client);
-    return client;
+    let lastError: unknown;
+    // Retried, because a gateway that has just come back can answer `/healthz`
+    // a moment before it will complete a connect handshake.
+    for (let attempt = 0; attempt < CONNECT_ATTEMPTS; attempt++) {
+      try {
+        const client = await connectGatewayClient({
+          url: `ws://127.0.0.1:${port}`,
+          token: gatewayToken,
+          clientName: GATEWAY_CLIENT_NAMES.CLI,
+          clientDisplayName: `${name}-${label}`,
+          clientVersion: "1.0.0",
+          platform: "test",
+          mode: GATEWAY_CLIENT_MODES.CLI,
+          role: "operator",
+          deviceIdentity,
+          timeoutMs: CONNECT_TIMEOUT_MS,
+          timeoutMessage: `timeout connecting ${label} to instance "${name}"`,
+        });
+        clients.push(client);
+        return client;
+      } catch (error) {
+        lastError = error;
+        await sleep(PORT_POLL_MS);
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
   };
 
   const instance: EasyInstance = {
@@ -319,31 +406,32 @@ export async function startEasyInstance(options: EasyInstanceOptions): Promise<E
       shared ??= await connect("rpc");
       return await shared.request<T>(method, params);
     },
-    stop: async () => {
+    restart: async (restartOptions) => {
+      await instance.stop({ keepHome: true });
+      live.add(instance);
+      instance.child = await spawnGateway({
+        name,
+        port,
+        env,
+        stdout,
+        stderr,
+        startTimeoutMs: restartOptions?.startTimeoutMs ?? startTimeoutMs,
+      });
+    },
+    stop: async (stopOptions) => {
       live.delete(instance);
-      for (const client of clients) {
-        client.stop();
-      }
+      // Wait for each client's socket to actually close before the gateway
+      // dies. `client.stop()` alone returns while the socket is still open, and
+      // the RST from the killed server then lands on a `ws` instance that has
+      // already dropped its error handler -- an uncaught `read ECONNRESET` that
+      // takes the whole test process down, seen on the first restart written.
+      await Promise.allSettled(clients.map(async (client) => client.stopAndWait()));
       clients.length = 0;
       shared = undefined;
-      const process_ = instance.child;
-      if (process_.exitCode === null && !process_.killed) {
-        process_.kill("SIGTERM");
+      await stopGatewayProcess(instance.child, port);
+      if (!stopOptions?.keepHome) {
+        await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
       }
-      const exited = await Promise.race([
-        new Promise<boolean>((resolve) => {
-          if (process_.exitCode !== null) {
-            resolve(true);
-            return;
-          }
-          process_.once("exit", () => resolve(true));
-        }),
-        sleep(STOP_TIMEOUT_MS).then(() => false),
-      ]);
-      if (!exited && process_.exitCode === null && !process_.killed) {
-        process_.kill("SIGKILL");
-      }
-      await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     },
   };
   live.add(instance);
