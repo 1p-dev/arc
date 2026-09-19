@@ -2,9 +2,11 @@
  * The browser half of Easy Rider's sign-in.
  *
  * Rider opens `/connect-device` in the user's own browser with the state
- * nonce, the PKCE challenge and the loopback address it is listening on. This
- * module reads that request back and decides whether the browser may be sent
- * to the address it names.
+ * nonce, the PKCE challenge and the address it will collect the answer at:
+ * the loopback port a desktop companion is listening on, or the
+ * `chromiumapp.org` address the browser reserves for the extension's own id.
+ * This module reads that request back and decides whether the browser may be
+ * sent to the address it names.
  *
  * The runtime validates all of this again on `POST /api/auth/device-code`
  * (`parseDeviceCodeRequest` in `runtime/src/gateway/easy-auth-http.ts`), and
@@ -19,7 +21,16 @@ export const DEVICE_CONNECT_ROUTE = "/connect-device";
 /** The only hosts an approval may be handed back to. Mirrors the runtime's DEVICE_CODE_REDIRECT_HOSTS. */
 export const DEVICE_CONNECT_REDIRECT_HOSTS = ["127.0.0.1", "localhost"];
 
-export const DEVICE_CONNECT_PLATFORMS = ["windows", "macos", "linux"] as const;
+/**
+ * The extension's address instead of a loopback port, mirroring the runtime's
+ * DEVICE_CODE_EXTENSION_REDIRECT_HOST and DEVICE_CODE_EXTENSION_ID_PATTERN.
+ * The browser owns this name: it hands `<id>.chromiumapp.org` to the extension
+ * whose id it spells and never puts the request on the network.
+ */
+export const DEVICE_CONNECT_EXTENSION_HOST = "chromiumapp.org";
+export const DEVICE_CONNECT_EXTENSION_ID = /^[a-p]{32}$/;
+
+export const DEVICE_CONNECT_PLATFORMS = ["windows", "macos", "linux", "browser"] as const;
 export type DeviceConnectPlatform = (typeof DEVICE_CONNECT_PLATFORMS)[number];
 
 const STATE_MIN_LENGTH = 16;
@@ -53,6 +64,7 @@ export interface DeviceConnectParse {
 export function platformLabel(platform: DeviceConnectPlatform): string {
   if (platform === "windows") return "Windows";
   if (platform === "macos") return "macOS";
+  if (platform === "browser") return "Browser extension";
   return "Linux";
 }
 
@@ -61,9 +73,9 @@ function isBase64Url(value: string, min: number, max: number): boolean {
 }
 
 /**
- * A redirect this page may navigate to, or null. Anything but plain `http` on
- * the two loopback names is refused, including a host that merely starts with
- * one of them (`127.0.0.1.example.com`).
+ * A companion's loopback redirect, or null. Anything but plain `http` on the
+ * two loopback names is refused, including a host that merely starts with one
+ * of them (`127.0.0.1.example.com`).
  */
 export function parseLoopbackRedirect(raw: string): URL | null {
   let url: URL;
@@ -78,12 +90,48 @@ export function parseLoopbackRedirect(raw: string): URL | null {
 }
 
 /**
- * The URL Rider's loopback listener is sent to, with the outcome attached.
- * Returns null for a redirect the guard above refuses, so a caller cannot
- * navigate to one by forgetting to check.
+ * An extension's own redirect, or null. The shape is pinned exactly: `https`
+ * on `<32 characters of a-p>.chromiumapp.org`, no port, no credentials, no
+ * query and no fragment. A host that merely resembles it
+ * (`chromiumapp.org.evil.test`) is a stranger being handed the sign-in this
+ * page is about to approve.
+ */
+export function parseExtensionRedirect(raw: string): URL | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.port || url.username || url.password) return null;
+  if (url.search || url.hash) return null;
+  const [id, ...domain] = url.hostname.split(".");
+  if (domain.join(".") !== DEVICE_CONNECT_EXTENSION_HOST) return null;
+  return DEVICE_CONNECT_EXTENSION_ID.test(id) ? url : null;
+}
+
+/** Either address this page may navigate to, or null. */
+export function parseDeviceRedirect(raw: string): URL | null {
+  return parseLoopbackRedirect(raw) ?? parseExtensionRedirect(raw);
+}
+
+/**
+ * The extension an approval is for, as the browser knows it, or null when the
+ * request is a computer's. It is the one part of the request the person can
+ * check against their own list of installed extensions, since the name beside
+ * it is only what the caller chose to say.
+ */
+export function extensionIdFromRedirect(raw: string): string | null {
+  return parseExtensionRedirect(raw)?.hostname.split(".")[0] ?? null;
+}
+
+/**
+ * The URL Rider is sent back to, with the outcome attached. Returns null for a
+ * redirect the guards above refuse, so a caller cannot navigate to one by
+ * forgetting to check.
  */
 export function buildDeviceRedirect(raw: string, params: Record<string, string>): string | null {
-  const url = parseLoopbackRedirect(raw);
+  const url = parseDeviceRedirect(raw);
   if (!url) return null;
   for (const [name, value] of Object.entries(params)) {
     url.searchParams.set(name, value);
@@ -104,11 +152,11 @@ export function parseDeviceConnectQuery(search: URLSearchParams): DeviceConnectP
   if (!isBase64Url(codeChallenge, CHALLENGE_LENGTH, CHALLENGE_LENGTH)) {
     return { reason: "This request is missing a valid code challenge." };
   }
-  if (!parseLoopbackRedirect(redirectUri)) {
-    return { reason: "This request asks to send you somewhere that is not this computer." };
+  if (!parseDeviceRedirect(redirectUri)) {
+    return { reason: "This request asks to send you somewhere that is neither this computer nor this browser." };
   }
   if (deviceName.length === 0 || deviceName.length > DEVICE_NAME_MAX_LENGTH) {
-    return { reason: "This request does not name the computer asking to connect." };
+    return { reason: "This request does not name what is asking to connect." };
   }
   if (!(DEVICE_CONNECT_PLATFORMS as readonly string[]).includes(platform)) {
     return { reason: "This request names a platform Easy Rider does not run on." };
@@ -119,8 +167,9 @@ export function parseDeviceConnectQuery(search: URLSearchParams): DeviceConnectP
 }
 
 /**
- * Leaving the single-page app for Rider's loopback listener. Its own function
- * so a test can watch the hand-off without a real navigation.
+ * Leaving the single-page app for Rider, on its loopback port or at the
+ * address its browser holds for it. Its own function so a test can watch the
+ * hand-off without a real navigation.
  */
 export function navigateToRedirect(url: string): void {
   window.location.assign(url);

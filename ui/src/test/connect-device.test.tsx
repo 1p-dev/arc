@@ -35,11 +35,19 @@ vi.mock("@/lib/device-connect", async (importOriginal) => ({
 }));
 
 import ConnectDevice from "@/pages/ConnectDevice";
-import { buildDeviceRedirect, parseDeviceConnectQuery, parseLoopbackRedirect } from "@/lib/device-connect";
+import {
+  buildDeviceRedirect,
+  parseDeviceConnectQuery,
+  parseDeviceRedirect,
+  parseLoopbackRedirect,
+  platformLabel,
+} from "@/lib/device-connect";
 
 const STATE = "state-nonce-value-from-rider";
 const CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const REDIRECT = "http://127.0.0.1:53125/callback";
+const EXTENSION_ID = "nkjfmhcjdnbakpgkhlmldcgkhbanjfpo";
+const EXTENSION_REDIRECT = `https://${EXTENSION_ID}.chromiumapp.org/`;
 
 function connectQuery(overrides: Record<string, string> = {}): string {
   const params = new URLSearchParams({
@@ -51,6 +59,15 @@ function connectQuery(overrides: Record<string, string> = {}): string {
     ...overrides,
   });
   return `/connect-device?${params.toString()}`;
+}
+
+function extensionQuery(overrides: Record<string, string> = {}): string {
+  return connectQuery({
+    redirect_uri: EXTENSION_REDIRECT,
+    device: "Easy Rider in Brave on Windows",
+    platform: "browser",
+    ...overrides,
+  });
 }
 
 function renderPage(url: string) {
@@ -88,6 +105,32 @@ describe("the redirect guard", () => {
       "",
     ]) {
       expect(parseLoopbackRedirect(refused), refused).toBeNull();
+      // Making room for the extension widened nothing here.
+      expect(parseDeviceRedirect(refused), refused).toBeNull();
+    }
+  });
+
+  it("accepts the extension's own address and nothing that merely resembles it", () => {
+    expect(parseDeviceRedirect(EXTENSION_REDIRECT)?.hostname).toBe(`${EXTENSION_ID}.chromiumapp.org`);
+    expect(parseDeviceRedirect(`https://${EXTENSION_ID}.chromiumapp.org/callback`)?.hostname).toBe(
+      `${EXTENSION_ID}.chromiumapp.org`,
+    );
+
+    for (const refused of [
+      // Chromium ids are 32 characters of a to p: `q` is not one of them.
+      `https://${"a".repeat(31)}q.chromiumapp.org/`,
+      `https://${"a".repeat(31)}.chromiumapp.org/`,
+      `https://${"a".repeat(33)}.chromiumapp.org/`,
+      `https://${EXTENSION_ID}.chromiumapp.org:8443/`,
+      `https://${EXTENSION_ID}.chromiumapp.org/?code=stolen`,
+      `https://${EXTENSION_ID}.chromiumapp.org/#fragment`,
+      `http://${EXTENSION_ID}.chromiumapp.org/`,
+      `https://sub.${EXTENSION_ID}.chromiumapp.org/`,
+      "https://chromiumapp.org/",
+      `https://${EXTENSION_ID}.chromiumapp.org.evil.test/`,
+      `https://user:secret@${EXTENSION_ID}.chromiumapp.org/`,
+    ]) {
+      expect(parseDeviceRedirect(refused), refused).toBeNull();
     }
   });
 
@@ -100,6 +143,16 @@ describe("the redirect guard", () => {
       "http://localhost:53125/callback?keep=1&error=access_denied",
     );
     expect(buildDeviceRedirect("https://evil.example.test/callback", { code: "abc" })).toBeNull();
+    expect(buildDeviceRedirect(EXTENSION_REDIRECT, { code: "abc", state: STATE })).toBe(
+      `${EXTENSION_REDIRECT}?code=abc&state=${STATE}`,
+    );
+  });
+
+  it("names each platform, the extension included", () => {
+    expect(platformLabel("windows")).toBe("Windows");
+    expect(platformLabel("macos")).toBe("macOS");
+    expect(platformLabel("linux")).toBe("Linux");
+    expect(platformLabel("browser")).toBe("Browser extension");
   });
 
   it("refuses a request that is missing or malformed", () => {
@@ -177,6 +230,59 @@ describe("the consent page", () => {
     expect(state.navigate).not.toHaveBeenCalled();
     // Still answerable: the user can try again or cancel.
     expect(screen.getByRole("button", { name: /Approve/ })).toBeEnabled();
+  });
+
+  it("says a browser extension is what it is, and names the id the browser holds", async () => {
+    state.createDeviceCode.mockResolvedValue({ code: "one-time-code" });
+    renderPage(extensionQuery());
+
+    expect(
+      screen.getByRole("heading", { name: "Connect Easy Rider in Brave on Windows?" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/lets agents on this instance reach this browser/i)).toBeInTheDocument();
+    expect(screen.getByText("Browser extension")).toBeInTheDocument();
+    // The name above it is only what the caller said; this is the browser's own.
+    expect(screen.getByText(`Extension ${EXTENSION_ID}`)).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+    });
+
+    expect(state.createDeviceCode).toHaveBeenCalledWith({
+      state: STATE,
+      codeChallenge: CHALLENGE,
+      redirectUri: EXTENSION_REDIRECT,
+      deviceName: "Easy Rider in Brave on Windows",
+      platform: "browser",
+    });
+    expect(state.navigate).toHaveBeenCalledWith(`${EXTENSION_REDIRECT}?code=one-time-code&state=${STATE}`);
+  });
+
+  it("returns access_denied to the extension's own address on Cancel", async () => {
+    renderPage(extensionQuery());
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+
+    expect(state.createDeviceCode).not.toHaveBeenCalled();
+    expect(state.navigate).toHaveBeenCalledWith(`${EXTENSION_REDIRECT}?error=access_denied&state=${STATE}`);
+  });
+
+  it("refuses an extension request whose address is a look-alike host", () => {
+    renderPage(extensionQuery({ redirect_uri: `https://${EXTENSION_ID}.chromiumapp.org.evil.test/` }));
+
+    expect(screen.getByRole("heading", { name: /not valid/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+
+  it("keeps the computer's words for a computer, whatever the extension is shown", () => {
+    renderPage(connectQuery());
+
+    expect(screen.getByRole("heading", { name: "Connect Easy Rider on Frank's PC?" })).toBeInTheDocument();
+    expect(screen.getByText(/reach this computer/i)).toBeInTheDocument();
+    expect(screen.queryByText(/^Extension /)).not.toBeInTheDocument();
   });
 
   it("refuses a request whose redirect is not this computer, and offers no Approve", () => {
