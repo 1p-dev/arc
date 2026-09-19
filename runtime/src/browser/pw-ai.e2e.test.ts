@@ -118,6 +118,38 @@ describe("pw-ai", () => {
     expect(p1.click).toHaveBeenCalledTimes(1);
   });
 
+  it("registers refs for elements inside frames and clicks them", async () => {
+    const snapshot = [
+      "- iframe [ref=e3]:",
+      '  - button "Frame one button" [ref=f1e2]',
+      "  - iframe [ref=f1e4]:",
+      '    - button "Nested button" [ref=f3e2]',
+    ].join("\n");
+    const p1 = createPage({ targetId: "T1", snapshotFull: snapshot });
+    const browser = createBrowser([p1.page]);
+
+    (chromiumMock.connectOverCDP as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(browser);
+
+    const res = await snapshotAiViaPlaywright({
+      cdpUrl: "http://127.0.0.1:18792",
+      targetId: "T1",
+    });
+
+    expect(res.refs).toMatchObject({
+      f1e2: { role: "button", name: "Frame one button" },
+      f3e2: { role: "button", name: "Nested button" },
+    });
+
+    await clickViaPlaywright({
+      cdpUrl: "http://127.0.0.1:18792",
+      targetId: "T1",
+      ref: "f3e2",
+    });
+
+    expect(p1.locator).toHaveBeenCalledWith("aria-ref=f3e2");
+    expect(p1.click).toHaveBeenCalledTimes(1);
+  });
+
   it("truncates oversized snapshots", async () => {
     const longSnapshot = "A".repeat(20);
     const p1 = createPage({ targetId: "T1", snapshotFull: longSnapshot });

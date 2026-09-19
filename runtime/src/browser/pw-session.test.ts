@@ -67,6 +67,27 @@ describe("pw-session refLocator", () => {
     expect(mocks.locator).toHaveBeenCalledWith("aria-ref=e1");
   });
 
+  it("resolves a frame ref through aria-ref, which carries its own frame", () => {
+    const { page, mocks } = fakePage();
+    const state = ensurePageState(page);
+    state.roleRefsMode = "aria";
+
+    refLocator(page, "f1e3");
+
+    expect(mocks.locator).toHaveBeenCalledWith("aria-ref=f1e3");
+    // The `f1` names the frame, so the ref must not also be scoped by a frameLocator.
+    expect(mocks.frameLocator).not.toHaveBeenCalled();
+  });
+
+  it("says a frame ref is unknown in role mode rather than building a locator that cannot resolve", () => {
+    const { page, mocks } = fakePage();
+    const state = ensurePageState(page);
+    state.roleRefs = { e1: { role: "button", name: "OK" } };
+
+    expect(() => refLocator(page, "f1e3")).toThrow(/Unknown ref "f1e3"/);
+    expect(mocks.locator).not.toHaveBeenCalled();
+  });
+
   it("rejects raw accessibility node ids without waiting for a locator timeout", () => {
     const { page, mocks } = fakePage();
 
