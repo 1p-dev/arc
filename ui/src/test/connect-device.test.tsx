@@ -41,6 +41,7 @@ import {
   parseDeviceRedirect,
   parseLoopbackRedirect,
   platformLabel,
+  parseSelfReturnRedirect,
 } from "@/lib/device-connect";
 
 const STATE = "state-nonce-value-from-rider";
@@ -291,5 +292,47 @@ describe("the consent page", () => {
     expect(screen.getByRole("heading", { name: /not valid/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
     expect(state.navigate).not.toHaveBeenCalled();
+  });
+});
+
+// The extension is sent back to this page rather than to a loopback port it
+// cannot open or an extension address Chromium will not navigate to. The tab
+// it opened is read and closed by the extension; this page owes the person a
+// line, and nothing else.
+describe("the browser coming back from its own approval", () => {
+  it("says the sign in is finishing, and asks for no second approval", () => {
+    renderPage("/connect-device?code=abc123&state=xyz");
+    expect(screen.getByRole("heading", { name: "Easy Rider is signing in" })).toBeTruthy();
+    expect(screen.getByText(/You can close this tab/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+  });
+
+  it("says plainly when nothing was granted", () => {
+    renderPage("/connect-device?error=access_denied&state=xyz");
+    expect(screen.getByRole("heading", { name: "This sign in was not finished" })).toBeTruthy();
+    expect(screen.getByText(/Nothing was granted/)).toBeTruthy();
+  });
+});
+
+describe("the instance's own page as a return address", () => {
+  const own = "https://instance.example";
+
+  it("takes its own connect-device page and nothing else", () => {
+    expect(parseSelfReturnRedirect(`${own}/connect-device`, own)?.toString()).toBe(`${own}/connect-device`);
+    for (const raw of [
+      "https://other.example/connect-device",
+      `http://instance.example/connect-device`,
+      `${own}/connect-device?code=stolen`,
+      `${own}/connect-device#fragment`,
+      `${own}/`,
+      `${own}/connect-device/extra`,
+      "not-a-url",
+    ]) {
+      expect(parseSelfReturnRedirect(raw, own), raw).toBeNull();
+    }
+  });
+
+  it("is not offered when the page does not know its own origin", () => {
+    expect(parseDeviceRedirect(`${own}/connect-device`, "")).toBeNull();
   });
 });

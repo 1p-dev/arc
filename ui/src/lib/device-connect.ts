@@ -110,9 +110,39 @@ export function parseExtensionRedirect(raw: string): URL | null {
   return DEVICE_CONNECT_EXTENSION_ID.test(id) ? url : null;
 }
 
+/** Where this instance sends a browser back to, when it sends it to itself. */
+export const DEVICE_CONNECT_RETURN_PATH = "/connect-device";
+
+/**
+ * This instance's own page, or null. A browser extension cannot listen on a
+ * loopback port, and Chromium refuses a page's navigation to an extension's
+ * own page whatever its manifest says, so the extension asks to be sent back
+ * here: same origin, this one path, nothing else. The code then lands on the
+ * origin that issued it and never leaves the instance, and the extension reads
+ * it from the tab it opened.
+ *
+ * The runtime is the authority (`isSelfReturnUri` in `easy-auth-http.ts`); this
+ * is the page's own guard on the address it is about to navigate to.
+ */
+export function parseSelfReturnRedirect(raw: string, ownOrigin: string): URL | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.origin !== ownOrigin) return null;
+  if (url.pathname !== DEVICE_CONNECT_RETURN_PATH || url.search || url.hash) return null;
+  return url;
+}
+
 /** Either address this page may navigate to, or null. */
-export function parseDeviceRedirect(raw: string): URL | null {
-  return parseLoopbackRedirect(raw) ?? parseExtensionRedirect(raw);
+export function parseDeviceRedirect(raw: string, ownOrigin?: string): URL | null {
+  return (
+    parseLoopbackRedirect(raw) ??
+    parseExtensionRedirect(raw) ??
+    (ownOrigin ? parseSelfReturnRedirect(raw, ownOrigin) : null)
+  );
 }
 
 /**
@@ -130,8 +160,12 @@ export function extensionIdFromRedirect(raw: string): string | null {
  * redirect the guards above refuse, so a caller cannot navigate to one by
  * forgetting to check.
  */
-export function buildDeviceRedirect(raw: string, params: Record<string, string>): string | null {
-  const url = parseDeviceRedirect(raw);
+export function buildDeviceRedirect(
+  raw: string,
+  params: Record<string, string>,
+  ownOrigin: string = typeof location === "undefined" ? "" : location.origin,
+): string | null {
+  const url = parseDeviceRedirect(raw, ownOrigin);
   if (!url) return null;
   for (const [name, value] of Object.entries(params)) {
     url.searchParams.set(name, value);
@@ -139,7 +173,10 @@ export function buildDeviceRedirect(raw: string, params: Record<string, string>)
   return url.toString();
 }
 
-export function parseDeviceConnectQuery(search: URLSearchParams): DeviceConnectParse {
+export function parseDeviceConnectQuery(
+  search: URLSearchParams,
+  ownOrigin: string = typeof location === "undefined" ? "" : location.origin,
+): DeviceConnectParse {
   const state = search.get("state") ?? "";
   const codeChallenge = search.get("code_challenge") ?? "";
   const redirectUri = search.get("redirect_uri") ?? "";
@@ -152,7 +189,7 @@ export function parseDeviceConnectQuery(search: URLSearchParams): DeviceConnectP
   if (!isBase64Url(codeChallenge, CHALLENGE_LENGTH, CHALLENGE_LENGTH)) {
     return { reason: "This request is missing a valid code challenge." };
   }
-  if (!parseDeviceRedirect(redirectUri)) {
+  if (!parseDeviceRedirect(redirectUri, ownOrigin)) {
     return { reason: "This request asks to send you somewhere that is neither this computer nor this browser." };
   }
   if (deviceName.length === 0 || deviceName.length > DEVICE_NAME_MAX_LENGTH) {

@@ -879,6 +879,56 @@ describe("device sign-in endpoints", () => {
     expect(parseJson(expired)).toEqual({ error: "Invalid or expired code" });
   });
 
+  // A browser extension cannot listen on a loopback port, and Chromium refuses
+  // a page's navigation to an extension's own page, so the instance may send
+  // the browser back to its own /connect-device with the code in the query.
+  // Same origin, that one path, and nothing else.
+  it("mints a code for its own connect-device page, and only for that exact address", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const headers = { authorization: `Bearer ${sessionToken}`, origin: "https://instance.example" };
+
+    const ok = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers,
+      body: { ...approval, platform: "browser", redirectUri: "https://instance.example/connect-device" },
+    });
+    expect(ok.status).toBe(200);
+
+    for (const redirectUri of [
+      "https://other.example/connect-device",
+      "http://instance.example/connect-device",
+      "https://instance.example/connect-device?code=stolen",
+      "https://instance.example/connect-device#fragment",
+      "https://instance.example/",
+      "https://instance.example/connect-device/extra",
+      "https://instance.example:8443/connect-device",
+    ]) {
+      const refused = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-code",
+        headers,
+        body: { ...approval, platform: "browser", redirectUri },
+      });
+      expect(refused.status, redirectUri).toBe(400);
+    }
+  });
+
+  it("will not take its own page as a return address when nothing says which host it is", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const refused = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers: { authorization: `Bearer ${sessionToken}` },
+      body: { ...approval, platform: "browser", redirectUri: "https://instance.example/connect-device" },
+    });
+    expect(refused.status).toBe(400);
+  });
+
   it("mints nothing for a redirect that is not the companion's own loopback", async () => {
     const service = await createDeviceCodeService();
     const handler = createEasyAuthHttpHandler({ service });

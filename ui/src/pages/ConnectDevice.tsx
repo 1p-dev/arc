@@ -34,6 +34,24 @@ export default function ConnectDevice() {
   const [busy, setBusy] = useState<"approve" | "cancel" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // The browser is back from its own approval: the extension that opened this
+  // tab reads the code from the address bar and closes the tab, so all this
+  // page owes the person is a line saying they may close it themselves. It is
+  // shown before anything is parsed, because a return carries no request.
+  const returnedCode = search.get("code");
+  const returnedError = search.get("error");
+  if (returnedCode || returnedError) {
+    return (
+      <ConsentCard title={returnedCode ? "Easy Rider is signing in" : "This sign in was not finished"}>
+        <p className="text-sm text-muted-foreground">
+          {returnedCode
+            ? "You can close this tab. If Easy Rider does not come back, open its panel and sign in again."
+            : "Nothing was granted. Open the Easy Rider panel and sign in again when you are ready."}
+        </p>
+      </ConsentCard>
+    );
+  }
+
   if (!parsed.request) {
     return (
       <ConsentCard title="This connection request is not valid">

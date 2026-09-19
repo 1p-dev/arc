@@ -106,6 +106,34 @@ const INTERNAL_METHODS: Record<Extract<EasyAuthRoute["kind"], `internal-${string
 
 const READ_JSON_FAILED = Symbol("read-json-failed");
 
+/**
+ * The origin this request was made to, as the browser named it. The page that
+ * calls the device-code route is served by this instance and carries the
+ * person's own session, so its `Origin` header, or failing that the `Host` it
+ * asked for, is what "this instance" means here. A proxy that rewrites neither
+ * leaves it null, and only the loopback and extension shapes are then accepted.
+ */
+function requestOrigin(req: IncomingMessage): string | null {
+  const origin = getSingleHeader(req, "origin");
+  if (origin) {
+    try {
+      return new URL(origin).origin;
+    } catch {
+      return null;
+    }
+  }
+  const host = getSingleHeader(req, "host");
+  if (!host) {
+    return null;
+  }
+  const proto = getSingleHeader(req, "x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+  try {
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return null;
+  }
+}
+
 function getSingleHeader(req: IncomingMessage, name: string): string | undefined {
   const value = req.headers[name.toLowerCase()];
   return Array.isArray(value) ? value[0] : value;
@@ -387,11 +415,54 @@ function isExtensionRedirectUri(value: unknown): value is string {
 }
 
 /** Either destination, and nothing else; the two above say why each is safe. */
-function isDeviceCodeRedirectUri(value: unknown): value is string {
-  return isLoopbackRedirectUri(value) || isExtensionRedirectUri(value);
+/**
+ * The third shape, and the one a browser extension really uses: this instance's
+ * own `/connect-device` page, with the code in its query.
+ *
+ * An extension cannot listen on a loopback port, and Chromium refuses a web
+ * page's navigation to an extension's own page however web-accessible it is
+ * (measured 2026-09-20: "This page has been blocked by Chromium"), which is
+ * what the `chromiumapp.org` address above is for. But that address resolves
+ * nowhere, so the person is left looking at a network error while the
+ * extension reads the code off the address bar, and only
+ * `chrome.identity.launchWebAuthFlow` makes it pleasant, in a window with none
+ * of their extensions, cookies or password manager in it (operator,
+ * 2026-09-20).
+ *
+ * So the page may send the browser back to itself in an ordinary tab. It is
+ * the same origin that served the page and took the approval, so there is no
+ * redirect out of this instance to be open about, and the code lands on the
+ * one origin that issued it. The extension reads it from the tab it opened,
+ * which it may do because the person granted it host access to this instance
+ * at sign in, and closes the tab.
+ */
+function isSelfReturnUri(value: unknown, ownOrigin: string | null): value is string {
+  if (typeof value !== "string" || value.length === 0 || !ownOrigin) {
+    return false;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.origin !== ownOrigin) {
+    return false;
+  }
+  return url.pathname === DEVICE_CODE_RETURN_PATH && url.search === "" && url.hash === "";
 }
 
-function parseDeviceCodeRequest(body: JsonObject): Omit<EasyAuthDeviceCodeRequest, "userId"> | null {
+/** Where this instance sends a browser back to, when it sends it to itself. */
+export const DEVICE_CODE_RETURN_PATH = "/connect-device";
+
+function isDeviceCodeRedirectUri(value: unknown, ownOrigin: string | null): value is string {
+  return isLoopbackRedirectUri(value) || isExtensionRedirectUri(value) || isSelfReturnUri(value, ownOrigin);
+}
+
+function parseDeviceCodeRequest(
+  body: JsonObject,
+  ownOrigin: string | null,
+): Omit<EasyAuthDeviceCodeRequest, "userId"> | null {
   const state = getJsonValue(body, "state");
   const challenge = getJsonValue(body, "codeChallenge");
   const redirectUri = getJsonValue(body, "redirectUri");
@@ -403,7 +474,7 @@ function parseDeviceCodeRequest(body: JsonObject): Omit<EasyAuthDeviceCodeReques
   if (!isBase64UrlOfLength(challenge, DEVICE_CODE_CHALLENGE_LENGTH, DEVICE_CODE_CHALLENGE_LENGTH)) {
     return null;
   }
-  if (!isDeviceCodeRedirectUri(redirectUri)) {
+  if (!isDeviceCodeRedirectUri(redirectUri, ownOrigin)) {
     return null;
   }
   if (typeof deviceNameValue !== "string") {
@@ -665,7 +736,7 @@ async function handleAuthRoute(params: {
     if (body === READ_JSON_FAILED) {
       return;
     }
-    const request = parseDeviceCodeRequest(body);
+    const request = parseDeviceCodeRequest(body, requestOrigin(req));
     if (!request) {
       sendJson(res, 400, { error: "Invalid request" });
       return;
