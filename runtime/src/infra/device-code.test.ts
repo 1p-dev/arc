@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   DEVICE_CODE_MAX_ATTEMPTS,
+  DEVICE_CODE_PLATFORMS,
   DEVICE_CODE_TTL_MS,
   deriveCodeChallenge,
   issueDeviceCode,
@@ -123,6 +124,25 @@ describe("device sign-in codes", () => {
     const redeemed = await redeemDeviceCode({ baseDir, now, code: theirs.code, codeVerifier: VERIFIER });
     expect(redeemed.ok && redeemed.record.userId).toBe("user-b");
     expect(storedRecords().map((record) => record.code)).toEqual([mine.code]);
+  });
+
+  it("stores a browser extension's sign-in as its own platform", async () => {
+    // The four things that may sign in: three computers and the extension.
+    expect(DEVICE_CODE_PLATFORMS).toEqual(["windows", "macos", "linux", "browser"]);
+
+    const issued = await issue({
+      platform: "browser",
+      deviceName: "Easy Rider in Brave on Windows",
+      redirectUri: "https://nkjfmhcjdnbakpgkhlmldcgkhbanjfpo.chromiumapp.org/",
+    });
+    expect(storedRecords()[0]).toMatchObject({
+      platform: "browser",
+      deviceName: "Easy Rider in Brave on Windows",
+      redirectUri: "https://nkjfmhcjdnbakpgkhlmldcgkhbanjfpo.chromiumapp.org/",
+    });
+
+    const redeemed = await redeemDeviceCode({ baseDir, now, code: issued.code, codeVerifier: VERIFIER });
+    expect(redeemed.ok && redeemed.record.platform).toBe("browser");
   });
 
   it("answers an empty or unknown code without touching the store", async () => {

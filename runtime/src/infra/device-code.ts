@@ -11,12 +11,12 @@ import {
 import { generatePairingToken, verifyPairingToken } from "./pairing-token.js";
 
 /**
- * One-time authorisation codes for the browser sign-in a desktop companion
- * uses (Easy Rider). The companion opens the instance's `/connect-device` page
- * in the user's own browser; on approval the page asks the auth API for a code
- * bound to the PKCE challenge, the loopback redirect and the state nonce the
- * companion generated, and the companion redeems that code for its bootstrap
- * tokens without ever seeing a password.
+ * One-time authorisation codes for the browser sign-in Easy Rider uses, on the
+ * desktop and in the browser extension alike. The companion opens the
+ * instance's `/connect-device` page in the user's own browser; on approval the
+ * page asks the auth API for a code bound to the PKCE challenge, the redirect
+ * the companion named and the state nonce it generated, and the companion
+ * redeems that code for its bootstrap tokens without ever seeing a password.
  *
  * The records live in the same store family as the device bootstrap tokens
  * (`devices/` under the state directory, atomic JSON writes, one async lock)
@@ -33,7 +33,13 @@ export const DEVICE_CODE_TTL_MS = 5 * 60 * 1000;
  */
 export const DEVICE_CODE_MAX_ATTEMPTS = 3;
 
-export const DEVICE_CODE_PLATFORMS = ["windows", "macos", "linux"] as const;
+/**
+ * What is signing in. The first three are computers running the desktop
+ * companion; `browser` is the Chromium extension, which is not a computer of
+ * its own and collects its code at an address the browser reserves for it
+ * rather than on a loopback port it cannot open.
+ */
+export const DEVICE_CODE_PLATFORMS = ["windows", "macos", "linux", "browser"] as const;
 export type DeviceCodePlatform = (typeof DEVICE_CODE_PLATFORMS)[number];
 
 export type DeviceCodeRecord = {
@@ -43,6 +49,13 @@ export type DeviceCodeRecord = {
   userId: string;
   state: string;
   challenge: string;
+  /**
+   * Where the approval was sent. Redemption never takes it back and compares
+   * it: the code only ever travels to this address, because the page performs
+   * that navigation itself and the browser hands a `chromiumapp.org` redirect
+   * to the one extension whose id it spells. It is what the code was bound to
+   * when it was issued, kept on the record rather than re-checked.
+   */
   redirectUri: string;
   deviceName: string;
   platform: DeviceCodePlatform;
