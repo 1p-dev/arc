@@ -202,6 +202,9 @@ describe("the generated policy is the one the gateway sends", () => {
   it("sends the rest of what the gateway sends", () => {
     expect(OUT.headers).toContain('add_header X-Content-Type-Options "nosniff" always;');
     expect(OUT.headers).toContain('add_header Referrer-Policy "no-referrer" always;');
+    // The control UI is never meant to be found in search. It rides the same
+    // included file, so every location sends it, not only the server block.
+    expect(OUT.headers).toContain('add_header X-Robots-Tag "noindex, nofollow" always;');
     expect(OUT.headers).toContain("add_header Content-Security-Policy $easy_content_security_policy always;");
     expect(OUT.headers).toContain("add_header X-Frame-Options $easy_x_frame_options always;");
   });

@@ -1,14 +1,8 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
-
+# The control UI is an application, not a site. Every response also carries
+# X-Robots-Tag: noindex, nofollow, which is what actually keeps it out of search.
+#
+# Crawling stays allowed on purpose: a crawler that is refused cannot read the
+# noindex, so an address already in the index would stay there as a bare link.
+# Switch to "Disallow: /" only once the tenant addresses have dropped out.
 User-agent: *
 Allow: /
