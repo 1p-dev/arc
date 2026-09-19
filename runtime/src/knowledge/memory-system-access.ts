@@ -1,3 +1,4 @@
+import { isImportedAgentId } from "../agents/policy/imported-agents.js";
 import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
 import type { AccessJson } from "./memory-systems.js";
 export type MemorySystemScopePolicy = {
@@ -95,18 +96,32 @@ export function validateLegacyMemoryAccessUpdate(input: {
  * legacy owners retain read/search compatibility, but never gain implicit
  * write. The wildcard row does not create scope.
  */
+const NO_MEMORY_SYSTEM_ACCESS: EffectiveMemorySystemAccess = {
+  read: false,
+  write: false,
+  search: false,
+  primaryOwner: false,
+  legacyNamedOverlay: false,
+  legacyOwnerOverlay: false,
+  scope: "none",
+};
+
 export function resolveMemorySystemAccess(input: ResolveMemorySystemAccessInput): EffectiveMemorySystemAccess {
   const agentId = input.agentId?.trim();
   if (!agentId) {
-    return {
-      read: false,
-      write: false,
-      search: false,
-      primaryOwner: false,
-      legacyNamedOverlay: false,
-      legacyOwnerOverlay: false,
-      scope: "none",
-    };
+    return { ...NO_MEMORY_SYSTEM_ACCESS };
+  }
+
+  // IMPORTED CLAMP, and it is harder than the sandbox clamp below. A jailed
+  // agent still keeps its own primary Memory, because it is ours and it runs
+  // here. An agent registered with the `a2a` execution kind runs on ANOTHER
+  // instance: it has no primary Memory of ours to keep, and a Memory Space that
+  // happens to carry its id as `ownerAgentId` is not evidence that it does --
+  // that would hand a remote peer a local memory by naming one. So this denies
+  // everything, primary included, and it comes before `primaryOwner` is even
+  // computed. Project membership cannot reopen it, because nothing below runs.
+  if (isImportedAgentId(agentId)) {
+    return { ...NO_MEMORY_SYSTEM_ACCESS };
   }
 
   const primaryOwner = input.spaceKind === "agent" && input.ownerAgentId === agentId;
