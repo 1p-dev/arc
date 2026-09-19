@@ -801,6 +801,7 @@
     "typecheck": "pnpm tsgo -p tsconfig.json"
   },
   "dependencies": {
+    "@a2a-js/sdk": "1.1.0",
     "@agentclientprotocol/sdk": "0.16.1",
     "@anthropic-ai/vertex-sdk": "^0.14.4",
     "@aws-sdk/client-bedrock": "^3.1066.0",
@@ -827,6 +828,7 @@
     "file-type": "21.3.4",
     "gaxios": "7.1.5",
     "hono": "4.12.25",
+    "http-message-signatures": "1.0.6",
     "ipaddr.js": "^2.4.0",
     "jiti": "^2.7.0",
     "json5": "^2.2.3",

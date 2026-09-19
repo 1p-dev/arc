@@ -4,6 +4,71 @@ import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 import { migrateEasyDb } from "./schema.js";
 
 describe("easy.db schema", () => {
+  it("creates the A2A sharing tables and keeps the live-grant uniqueness", () => {
+    // Five facts with five lifecycles. The live-grant index is the load-bearing
+    // part: it must refuse a second live grant for the same triple while still
+    // allowing a fresh approval after a revocation, so revoke stays terminal
+    // and the audit trail keeps every past grant.
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+
+    migrateEasyDb(db);
+    migrateEasyDb(db);
+
+    const tables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'a2a_%' ORDER BY name")
+      .all();
+    expect(tables).toEqual([
+      { name: "a2a_grants" },
+      { name: "a2a_imported_agents" },
+      { name: "a2a_pairing_requests" },
+      { name: "a2a_peers" },
+      { name: "a2a_published_agents" },
+      { name: "a2a_seen_nonces" },
+    ]);
+
+    const insertGrant = db.prepare(
+      `INSERT INTO a2a_grants
+         (grant_id, direction, grantee_peer_id, publication_id, state, created_at, updated_at)
+       VALUES (?, ?, 'peer-1', 'pub-1', ?, 0, 0)`,
+    );
+    insertGrant.run("g1", "export", "active");
+    expect(() => insertGrant.run("g2", "export", "pending")).toThrow();
+    // The other direction is a different grant and is allowed alongside it.
+    insertGrant.run("g3", "import", "active");
+
+    db.prepare("UPDATE a2a_grants SET state = 'revoked' WHERE grant_id = 'g1'").run();
+    insertGrant.run("g4", "export", "pending");
+    expect(db.prepare("SELECT count(*) AS n FROM a2a_grants").get()).toEqual({ n: 3 });
+
+    // One registration per grant, and one grant per registration.
+    db.prepare("INSERT INTO a2a_imported_agents (local_agent_id, grant_id, created_at) VALUES ('a', 'g3', 0)").run();
+    expect(() =>
+      db.prepare("INSERT INTO a2a_imported_agents (local_agent_id, grant_id, created_at) VALUES ('b', 'g3', 0)").run(),
+    ).toThrow();
+
+    // A peer is its key. Two rows cannot claim one key.
+    const insertPeer = db.prepare(
+      "INSERT INTO a2a_peers (peer_id, key_id, public_key, is_self, created_at, updated_at) VALUES (?, ?, 'pk', 0, 0, 0)",
+    );
+    insertPeer.run("p1", "key-a");
+    expect(() => insertPeer.run("p2", "key-a")).toThrow();
+
+    // Host ids are namespaced by peer: the same name on two hosts is two rows.
+    const insertPublication = db.prepare(
+      `INSERT INTO a2a_published_agents (publication_id, host_peer_id, host_agent_id, created_at, updated_at)
+       VALUES (?, ?, 'researcher', 0, 0)`,
+    );
+    insertPublication.run("pub-a", "p1");
+    insertPublication.run("pub-b", "p2");
+    expect(() => insertPublication.run("pub-c", "p1")).toThrow();
+
+    expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
+      value: "37",
+    });
+    db.close();
+  });
+
   it("creates the disposable gateway chat-history cache", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");
@@ -16,7 +81,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "36",
+      value: "37",
     });
     expect(db.prepare("PRAGMA table_info(chat_history_offsets)").all()).toEqual(
       expect.arrayContaining([
@@ -131,7 +196,7 @@ describe("easy.db schema", () => {
       ]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "36",
+      value: "37",
     });
     db.close();
   });
@@ -149,7 +214,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "lastExternalUserAt" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "36",
+      value: "37",
     });
     db.close();
   });
@@ -167,7 +232,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "isArchived", dflt_value: "0" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "36",
+      value: "37",
     });
     db.close();
   });
@@ -185,7 +250,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "contextProjectionSource", dflt_value: null })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "36",
+      value: "37",
     });
     db.close();
   });
@@ -542,7 +607,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "36",
+      value: "37",
     });
     db.close();
   });
@@ -1128,7 +1193,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "36",
+      value: "37",
     });
     db.close();
   });

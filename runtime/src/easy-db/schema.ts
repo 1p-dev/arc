@@ -24,7 +24,8 @@ const SESSION_REPORT_REPAIR_SCHEMA_VERSION = SESSION_LOCATOR_SCHEMA_VERSION + 1;
 const SESSION_REPORT_PRUNE_SCHEMA_VERSION = SESSION_REPORT_REPAIR_SCHEMA_VERSION + 1;
 const SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION = SESSION_REPORT_PRUNE_SCHEMA_VERSION + 1;
 const AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION = SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION;
+const A2A_SHARING_SCHEMA_VERSION = AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = A2A_SHARING_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -1370,6 +1371,109 @@ export function migrateEasyDb(db: DatabaseSync): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_api_key_usage_day ON api_key_usage(day);
+
+    -- A2A agent sharing. Five facts with five lifecycles, deliberately not
+    -- merged: a peer, an agent somebody published, one human approval pointing
+    -- one way, the pending request that produced it, and the local registration
+    -- an approved import gets. A name, a profile URL or an Agent Card refresh
+    -- changes none of them.
+
+    -- One authenticated instance, identified by its Ed25519 key and nothing
+    -- else. is_self marks this instance's own row: a public URL grants no
+    -- access even to its owner, so a request signed by our own key is refused
+    -- rather than treated as trusted. label is operator-facing and mutable.
+    CREATE TABLE IF NOT EXISTS a2a_peers (
+      peer_id     TEXT PRIMARY KEY,
+      key_id      TEXT NOT NULL UNIQUE,
+      public_key  TEXT NOT NULL,
+      label       TEXT,
+      is_self     INTEGER NOT NULL DEFAULT 0 CHECK (is_self IN (0, 1)),
+      created_at  INTEGER NOT NULL,
+      updated_at  INTEGER NOT NULL
+    );
+
+    -- An agent offered at an A2A endpoint, by us or by a peer. host_peer_id
+    -- is who runs it, so host_agent_id is namespaced by authenticated peer
+    -- and two peers may publish the same id without colliding. Card URL and
+    -- display name are mutable metadata, never identity.
+    CREATE TABLE IF NOT EXISTS a2a_published_agents (
+      publication_id TEXT PRIMARY KEY,
+      host_peer_id   TEXT NOT NULL,
+      host_agent_id  TEXT NOT NULL,
+      card_url       TEXT,
+      display_name   TEXT,
+      created_at     INTEGER NOT NULL,
+      updated_at     INTEGER NOT NULL,
+      UNIQUE (host_peer_id, host_agent_id)
+    );
+
+    -- One human approval. direction is the AUTHORIZATION direction, never the
+    -- transport direction: export means the grantee peer may call one of our
+    -- publications, import means we may call one of theirs. A reply travelling
+    -- back down an export grant's connection is still that grant's traffic.
+    -- Reciprocal imports are two rows with two ids, so revoking one leaves the
+    -- other. revoked is terminal; a second approval mints a new grant_id.
+    CREATE TABLE IF NOT EXISTS a2a_grants (
+      grant_id         TEXT PRIMARY KEY,
+      direction        TEXT NOT NULL CHECK (direction IN ('import', 'export')),
+      grantee_peer_id  TEXT NOT NULL,
+      publication_id   TEXT NOT NULL,
+      state            TEXT NOT NULL CHECK (state IN ('pending', 'active', 'revoked')),
+      approved_at      INTEGER,
+      revoked_at       INTEGER,
+      created_at       INTEGER NOT NULL,
+      updated_at       INTEGER NOT NULL
+    );
+
+    -- At most one LIVE grant per direction per grantee per publication. Revoked
+    -- rows are excluded so the audit trail keeps every past grant while a fresh
+    -- approval is still refused a duplicate.
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_a2a_grants_live
+      ON a2a_grants(direction, grantee_peer_id, publication_id)
+      WHERE state <> 'revoked';
+    CREATE INDEX IF NOT EXISTS idx_a2a_grants_publication
+      ON a2a_grants(publication_id, direction, state);
+
+    -- The local canonical agent id an approved import registers under. Local
+    -- and stable for life: the peer's ids never enter this instance's agent
+    -- namespace, and a profile refresh or a reconnect cannot mint a second row.
+    CREATE TABLE IF NOT EXISTS a2a_imported_agents (
+      local_agent_id TEXT PRIMARY KEY,
+      grant_id       TEXT NOT NULL UNIQUE,
+      created_at     INTEGER NOT NULL
+    );
+
+    -- A pairing request awaiting human confirmation. Only the code's hash is
+    -- stored; the code itself is shown once through the authenticated UI and
+    -- never enters a transcript or a model path. Bound to the exact peer,
+    -- publication and direction, so two simultaneous opposite-direction
+    -- requests cannot confirm one another.
+    CREATE TABLE IF NOT EXISTS a2a_pairing_requests (
+      request_id      TEXT PRIMARY KEY,
+      direction       TEXT NOT NULL CHECK (direction IN ('import', 'export')),
+      grantee_peer_id TEXT NOT NULL,
+      publication_id  TEXT NOT NULL,
+      code_hash       TEXT NOT NULL,
+      attempts        INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+      created_at      INTEGER NOT NULL,
+      expires_at      INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_a2a_pairing_requests_expiry
+      ON a2a_pairing_requests(expires_at);
+
+    -- Signature nonces already spent. The freshness window alone leaves a
+    -- replay hole as wide as the window, and an in-memory set reopens it on
+    -- every restart, so this is a table rather than a cache.
+    CREATE TABLE IF NOT EXISTS a2a_seen_nonces (
+      key_id     TEXT NOT NULL,
+      nonce      TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      PRIMARY KEY (key_id, nonce)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_a2a_seen_nonces_expiry
+      ON a2a_seen_nonces(expires_at);
   `);
 
   ensureApiKeyStorePreviewColumn(db);

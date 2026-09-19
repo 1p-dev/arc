@@ -1,0 +1,327 @@
+/**
+ * The A2A authorization surface. Sections 02, 03, 04, 05 and 06 consume these
+ * four contracts and nothing else from this directory:
+ *
+ *   authorizeA2aRequest        an incoming HTTP request -> authenticated peer + active grant
+ *   lookupA2aGrantForTarget    which grant covers this peer and this publication
+ *   revokeA2aGrantById         end a grant, immediately, in both directions of travel
+ *   resolveImportedA2aTarget   a local agent id -> peer, publication, grant, dispatchable
+ *
+ * FAIL CLOSED is the whole contract. Every path that cannot prove admission
+ * returns a denial with a reason; none returns a partial result, a default
+ * agent, or a local fallback. An imported agent whose store mapping is missing
+ * does NOT run locally and does NOT fall back to main -- it fails, visibly,
+ * which is what `docs/architecture.md` requires of every incomplete execution
+ * surface.
+ *
+ * THE CALLER'S WORD IS NOT EVIDENCE. `authorizeA2aRequest` takes the addressed
+ * agent from the ROUTE, not from the request body, and derives the executing
+ * local agent from the grant rather than from anything the peer sent. A peer
+ * that names a different agent, a local agent id or an operator principal in
+ * its payload changes nothing here.
+ *
+ * REGISTRATION AND DISPATCH ELIGIBILITY ARE SEPARATE CLAIMS
+ * (`engram/concepts/decisions/agent-registration-authority.md`).
+ * `resolveImportedA2aTarget` resolves a revoked or pending import: the roster
+ * keeps showing it with its state, per `docs/access.md` ("a remote registration
+ * remains present while offline or revoked"), and `dispatchable` is false. A
+ * caller that dispatches on existence rather than on `dispatchable` is the bug
+ * this shape exists to make obvious.
+ */
+
+import { isImportedAgentId } from "../agents/policy/imported-agents.js";
+import {
+  A2A_INCOMING_GRANT_DIRECTION,
+  type A2aGrantDirection,
+  isA2aGrantUsable,
+} from "../canon/a2a-grant-state.js";
+import { loadOrCreateA2aInstanceIdentity } from "./identity.js";
+import { type A2aSignatureDenialReason, verifyA2aRequestSignature } from "./request-auth.js";
+import {
+  type A2aGrant,
+  type A2aImportedAgent,
+  type A2aPeer,
+  type A2aPublishedAgent,
+  consumeA2aNonce,
+  findA2aPublishedAgent,
+  findLatestA2aGrant,
+  findLiveA2aGrant,
+  getA2aGrant,
+  getA2aImportedAgent,
+  getA2aPeer,
+  getA2aPeerByKeyId,
+  getA2aPublishedAgent,
+  getSelfA2aPeer,
+  moveA2aPeerToKey,
+  revokeA2aGrant,
+  upsertA2aPeer,
+} from "./store.js";
+
+export type A2aAuthorizationDenialReason =
+  | A2aSignatureDenialReason
+  /** Signed by this instance's own key. A public URL grants nothing, owner included. */
+  | "self_peer"
+  /** The route named an agent this instance has not published. */
+  | "unknown_publication"
+  /** Authenticated, but this peer was never granted this publication. */
+  | "no_grant"
+  /** The grant existed and a human ended it. */
+  | "grant_revoked"
+  /** The grant exists but no human has approved it yet. */
+  | "grant_pending";
+
+export type A2aAuthorizedRequest = {
+  /** The authenticated peer. Never this instance. */
+  peer: A2aPeer;
+  /** Direction `export`, state `active`. */
+  grant: A2aGrant;
+  publication: A2aPublishedAgent;
+  /** The local agent that will execute, derived from the grant. */
+  localAgentId: string;
+  signature: { keyId: string; nonce: string; createdAtMs: number };
+};
+
+export type A2aAuthorizationResult =
+  | { ok: true; authorized: A2aAuthorizedRequest }
+  | {
+      ok: false;
+      reason: A2aAuthorizationDenialReason;
+      /** 401 when we could not establish who is calling, 403 when we could and they may not. */
+      status: 401 | 403;
+    };
+
+export type A2aAuthorizeInput = {
+  method: string;
+  /**
+   * The absolute URL this request arrived at, as the ingress reconstructed it.
+   *
+   * `@authority` and `@path` are signed, so behind a proxy that rewrites either
+   * one the reconstruction must reproduce what the peer signed. That belongs to
+   * the ingress; this function does not guess and does not repair.
+   */
+  url: string;
+  headers: Record<string, string | string[] | undefined>;
+  /** The raw body bytes, exactly as received, before any parsing. */
+  body: string | Uint8Array;
+  /** The local agent id the ROUTE addressed. Never read from the body. */
+  targetAgentId: string;
+  now?: () => number;
+};
+
+/** Signature failures we cannot attribute to a caller are 401; the rest are 403. */
+const UNAUTHENTICATED_REASONS = new Set<A2aAuthorizationDenialReason>([
+  "missing_signature",
+  "malformed_signature",
+  "unknown_peer",
+  "bad_signature",
+  "stale_signature",
+  "wrong_tag",
+  "digest_mismatch",
+  "replayed_nonce",
+]);
+
+function deny(reason: A2aAuthorizationDenialReason): A2aAuthorizationResult {
+  return { ok: false, reason, status: UNAUTHENTICATED_REASONS.has(reason) ? 401 : 403 };
+}
+
+/**
+ * Authorize one incoming A2A request.
+ *
+ * The order matters and is deliberate: prove the signature before touching the
+ * grant tables, so an unauthenticated caller cannot probe which agents exist or
+ * which peers hold grants by reading the difference between refusals.
+ */
+export async function authorizeA2aRequest(input: A2aAuthorizeInput): Promise<A2aAuthorizationResult> {
+  const now = input.now ?? Date.now;
+
+  const verification = await verifyA2aRequestSignature({
+    method: input.method,
+    url: input.url,
+    headers: input.headers,
+    body: input.body,
+    now,
+    lookupPeerPublicKey: (keyId) => getA2aPeerByKeyId(keyId)?.publicKey ?? null,
+    consumeNonce: (params) => consumeA2aNonce({ ...params, now }),
+  });
+  if (!verification.ok) {
+    return deny(verification.reason);
+  }
+
+  const peer = getA2aPeerByKeyId(verification.keyId);
+  if (!peer) {
+    // The key verified a moment ago and the row is gone: a concurrent removal.
+    // Treat it as an unknown peer rather than continuing on a stale read.
+    return deny("unknown_peer");
+  }
+  if (peer.isSelf) {
+    // `docs/access.md`: a public URL never grants access, including to the same
+    // owner. Our own key proves possession of our own private key and nothing
+    // about an approval.
+    return deny("self_peer");
+  }
+
+  const self = getSelfA2aPeer();
+  const publication = self ? findA2aPublishedAgent(self.peerId, input.targetAgentId) : null;
+  if (!publication) {
+    return deny("unknown_publication");
+  }
+
+  const live = findLiveA2aGrant({
+    direction: A2A_INCOMING_GRANT_DIRECTION,
+    granteePeerId: peer.peerId,
+    publicationId: publication.publicationId,
+  });
+  if (!live) {
+    const latest = findLatestA2aGrant({
+      direction: A2A_INCOMING_GRANT_DIRECTION,
+      granteePeerId: peer.peerId,
+      publicationId: publication.publicationId,
+    });
+    return deny(latest?.state === "revoked" ? "grant_revoked" : "no_grant");
+  }
+  if (!isA2aGrantUsable(live.state)) {
+    return deny("grant_pending");
+  }
+
+  return {
+    ok: true,
+    authorized: {
+      peer,
+      grant: live,
+      publication,
+      localAgentId: publication.hostAgentId,
+      signature: {
+        keyId: verification.keyId,
+        nonce: verification.nonce,
+        createdAtMs: verification.createdAtMs,
+      },
+    },
+  };
+}
+
+/**
+ * The live grant covering one peer and one publication in one direction, or
+ * null. Callers recheck this on every operation, including a resumed download
+ * and a reply delivered after the fact, because a revocation between the first
+ * check and the last byte must stop the transfer.
+ */
+export function lookupA2aGrantForTarget(params: {
+  direction: A2aGrantDirection;
+  granteePeerId: string;
+  publicationId: string;
+}): A2aGrant | null {
+  const grant = findLiveA2aGrant(params);
+  return grant && isA2aGrantUsable(grant.state) ? grant : null;
+}
+
+/**
+ * End a grant.
+ *
+ * Terminal and idempotent. It stops new access and outbound delivery for that
+ * grant only: the peer's other grants, and the opposite-direction grant of a
+ * reciprocal pair, are untouched. It cannot retract what the peer already
+ * received, and no caller should tell an operator otherwise.
+ */
+export async function revokeA2aGrantById(grantId: string, now: () => number = Date.now): Promise<A2aGrant | null> {
+  return await revokeA2aGrant(grantId, now);
+}
+
+export type A2aTargetUnavailableReason = "grant_revoked" | "grant_pending";
+
+export type A2aImportedTarget = {
+  localAgentId: string;
+  registration: A2aImportedAgent;
+  peer: A2aPeer;
+  publication: A2aPublishedAgent;
+  grant: A2aGrant;
+  /** False when the registration exists but no work may be sent through it. */
+  dispatchable: boolean;
+  reason?: A2aTargetUnavailableReason;
+};
+
+export type A2aTargetResolution =
+  | { ok: true; target: A2aImportedTarget }
+  /**
+   * `not_imported`  the id is not registered with the `a2a` execution kind
+   * `unmapped`      registered as `a2a` but the store has no mapping for it
+   * `unknown_grant` / `unknown_publication` / `unknown_peer`  a broken chain
+   */
+  | { ok: false; reason: "not_imported" | "unmapped" | "unknown_grant" | "unknown_publication" | "unknown_peer" };
+
+/**
+ * Resolve a local agent id to the remote agent behind it.
+ *
+ * `not_imported` is returned for ordinary local agents, which is how a caller
+ * distinguishes "dispatch this here" from "this is somebody else's". Every
+ * other failure is a broken chain, and all of them deny: an `a2a` registration
+ * with no mapping must never quietly execute on the local runtime, because a
+ * remote agent running locally is exactly the confusion the resource boundary
+ * exists to prevent.
+ */
+export function resolveImportedA2aTarget(localAgentId: string): A2aTargetResolution {
+  if (!isImportedAgentId(localAgentId)) {
+    return { ok: false, reason: "not_imported" };
+  }
+  const registration = getA2aImportedAgent(localAgentId);
+  if (!registration) {
+    return { ok: false, reason: "unmapped" };
+  }
+  const grant = getA2aGrant(registration.grantId);
+  if (!grant) {
+    return { ok: false, reason: "unknown_grant" };
+  }
+  const publication = getA2aPublishedAgent(grant.publicationId);
+  if (!publication) {
+    return { ok: false, reason: "unknown_publication" };
+  }
+  const peer = getA2aPeer(publication.hostPeerId);
+  if (!peer) {
+    return { ok: false, reason: "unknown_peer" };
+  }
+  const dispatchable = isA2aGrantUsable(grant.state);
+  return {
+    ok: true,
+    target: {
+      localAgentId,
+      registration,
+      peer,
+      publication,
+      grant,
+      dispatchable,
+      reason: dispatchable ? undefined : grant.state === "revoked" ? "grant_revoked" : "grant_pending",
+    },
+  };
+}
+
+/**
+ * Make sure this instance has a peer row for its own key.
+ *
+ * Its own row is what lets an export grant name a publication this instance
+ * hosts, and what lets `authorizeA2aRequest` recognise and refuse a request
+ * signed by our own key.
+ */
+export async function ensureSelfA2aPeer(now: () => number = Date.now): Promise<A2aPeer> {
+  const existing = getSelfA2aPeer();
+  const identity = loadOrCreateA2aInstanceIdentity();
+  if (existing && existing.keyId === identity.keyId) {
+    return existing;
+  }
+  if (existing) {
+    // A local rotation. The row moves onto the new key rather than a second
+    // self row appearing, so our publications keep their ids and no stale key
+    // is left behind as an ordinary peer that could still be granted access.
+    const moved = await moveA2aPeerToKey({
+      peerId: existing.peerId,
+      publicKey: identity.publicKey,
+      now,
+    });
+    if (moved) {
+      return moved;
+    }
+  }
+  return await upsertA2aPeer({
+    publicKey: identity.publicKey,
+    isSelf: true,
+    now,
+  });
+}

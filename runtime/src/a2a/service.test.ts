@@ -1,0 +1,462 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { invalidateImportedAgentCache } from "../agents/policy/imported-agents.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { deriveDeviceIdFromPublicKey, publicKeyRawBase64UrlFromPem } from "../infra/device-identity.js";
+import { loadOrCreateA2aInstanceIdentity, rotateA2aInstanceIdentity } from "./identity.js";
+import { signA2aRequest } from "./request-auth.js";
+import {
+  authorizeA2aRequest,
+  ensureSelfA2aPeer,
+  lookupA2aGrantForTarget,
+  resolveImportedA2aTarget,
+  revokeA2aGrantById,
+} from "./service.js";
+import {
+  activateA2aGrant,
+  createA2aGrant,
+  getA2aGrant,
+  registerA2aImportedAgent,
+  upsertA2aPeer,
+  upsertA2aPublishedAgent,
+} from "./store.js";
+
+/**
+ * The four frozen contracts, against the real store and the real signature
+ * profile.
+ *
+ * The case that BITES is `refuses a peer whose grant was revoked`: drop the
+ * grant recheck from `authorizeA2aRequest` and a revoked peer keeps talking for
+ * as long as it holds a key, which is exactly what revocation is for.
+ *
+ * The regression pins around it are the ways that defect arrives: a peer with
+ * no grant at all, a grant a human has not approved yet, a grant for a
+ * DIFFERENT published agent of the same peer, a request signed by our own key,
+ * a replay that survives a restart, and an a2a registration whose store mapping
+ * is missing (which must fail, never run locally).
+ */
+
+function makePeerKeys() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+  const pem = publicKey.export({ type: "spki", format: "pem" }) as string;
+  const keyId = deriveDeviceIdFromPublicKey(pem);
+  if (!keyId) {
+    throw new Error("could not derive a key id for the fixture");
+  }
+  return {
+    publicKey: publicKeyRawBase64UrlFromPem(pem),
+    keyId,
+    privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }) as string,
+  };
+}
+
+const REMOTE = makePeerKeys();
+const OTHER_PEER = makePeerKeys();
+
+const HOST_AGENT = "researcher";
+const REQUEST_URL = `https://host.example/a2a/${HOST_AGENT}`;
+const BODY = JSON.stringify({ jsonrpc: "2.0", method: "message/send", params: {} });
+
+let directory: string;
+let dbPath: string;
+let previousStateDir: string | undefined;
+let previousConfigPath: string | undefined;
+
+function writeAgentsConfig(agents: Array<Record<string, unknown>>): void {
+  fs.writeFileSync(path.join(directory, "easy.json"), `${JSON.stringify({ agents: { list: agents } })}\n`);
+  invalidateImportedAgentCache();
+}
+
+beforeEach(() => {
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), "a2a-service-"));
+  dbPath = path.join(directory, "easy.db");
+  previousStateDir = process.env.EASY_STATE_DIR;
+  previousConfigPath = process.env.EASY_CONFIG_PATH;
+  process.env.EASY_STATE_DIR = directory;
+  process.env.EASY_CONFIG_PATH = path.join(directory, "easy.json");
+  writeAgentsConfig([]);
+  setEasyDbPathForTests(dbPath);
+});
+
+afterEach(() => {
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+  invalidateImportedAgentCache();
+  if (previousStateDir === undefined) {
+    delete process.env.EASY_STATE_DIR;
+  } else {
+    process.env.EASY_STATE_DIR = previousStateDir;
+  }
+  if (previousConfigPath === undefined) {
+    delete process.env.EASY_CONFIG_PATH;
+  } else {
+    process.env.EASY_CONFIG_PATH = previousConfigPath;
+  }
+  fs.rmSync(directory, { recursive: true, force: true });
+});
+
+/** The publishing side: our agent is offered, one peer is approved for it. */
+async function setUpExportGrant(options?: { activate?: boolean; hostAgentId?: string }) {
+  const self = await ensureSelfA2aPeer();
+  const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
+  const publication = await upsertA2aPublishedAgent({
+    hostPeerId: self.peerId,
+    hostAgentId: options?.hostAgentId ?? HOST_AGENT,
+  });
+  const grant = await createA2aGrant({
+    direction: "export",
+    granteePeerId: peer.peerId,
+    publicationId: publication.publicationId,
+    state: options?.activate === false ? "pending" : "active",
+  });
+  return { self, peer, publication, grant };
+}
+
+async function callAs(signer: { keyId: string; privateKeyPem: string }, overrides?: { url?: string; nonce?: string }) {
+  const url = overrides?.url ?? REQUEST_URL;
+  const headers = await signA2aRequest({
+    method: "POST",
+    url,
+    body: BODY,
+    keyId: signer.keyId,
+    privateKeyPem: signer.privateKeyPem,
+    nonce: overrides?.nonce,
+  });
+  return await authorizeA2aRequest({
+    method: "POST",
+    url,
+    headers,
+    body: BODY,
+    targetAgentId: HOST_AGENT,
+  });
+}
+
+describe("authorizeA2aRequest", () => {
+  it("admits an approved peer and names the local agent from the grant", async () => {
+    const { peer, grant } = await setUpExportGrant();
+    const result = await callAs(REMOTE);
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.authorized.peer.peerId).toBe(peer.peerId);
+    expect(result.authorized.grant.grantId).toBe(grant.grantId);
+    expect(result.authorized.localAgentId).toBe(HOST_AGENT);
+  });
+
+  // THE ONE THAT BITES.
+  it("refuses a peer whose grant was revoked", async () => {
+    const { grant } = await setUpExportGrant();
+    await revokeA2aGrantById(grant.grantId);
+    expect(await callAs(REMOTE)).toEqual({ ok: false, reason: "grant_revoked", status: 403 });
+  });
+
+  it("refuses a peer with no grant at all (regression pin: no approval)", async () => {
+    const self = await ensureSelfA2aPeer();
+    await upsertA2aPeer({ publicKey: REMOTE.publicKey });
+    await upsertA2aPublishedAgent({ hostPeerId: self.peerId, hostAgentId: HOST_AGENT });
+    expect(await callAs(REMOTE)).toEqual({ ok: false, reason: "no_grant", status: 403 });
+  });
+
+  it("refuses a grant no human has approved (regression pin: pending)", async () => {
+    await setUpExportGrant({ activate: false });
+    expect(await callAs(REMOTE)).toEqual({ ok: false, reason: "grant_pending", status: 403 });
+  });
+
+  it("refuses a key this instance has never paired with (regression pin: wrong peer)", async () => {
+    await setUpExportGrant();
+    expect(await callAs(OTHER_PEER)).toMatchObject({ ok: false, reason: "unknown_peer", status: 401 });
+  });
+
+  it("refuses a paired peer with a grant for a different published agent", async () => {
+    // Approval of one agent authorizes nothing else the same peer can reach.
+    const self = await ensureSelfA2aPeer();
+    const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey });
+    const other = await upsertA2aPublishedAgent({ hostPeerId: self.peerId, hostAgentId: "planner" });
+    await upsertA2aPublishedAgent({ hostPeerId: self.peerId, hostAgentId: HOST_AGENT });
+    const grant = await createA2aGrant({
+      direction: "export",
+      granteePeerId: peer.peerId,
+      publicationId: other.publicationId,
+      state: "active",
+    });
+    expect(grant.state).toBe("active");
+    expect(await callAs(REMOTE)).toEqual({ ok: false, reason: "no_grant", status: 403 });
+  });
+
+  it("refuses an import grant presented as admission for an incoming call", async () => {
+    // Transport direction is not authorization direction. Our own approval to
+    // CALL this peer never lets them call us.
+    const self = await ensureSelfA2aPeer();
+    const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey });
+    const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peerId, hostAgentId: HOST_AGENT });
+    await createA2aGrant({
+      direction: "import",
+      granteePeerId: peer.peerId,
+      publicationId: publication.publicationId,
+      state: "active",
+    });
+    expect(await callAs(REMOTE)).toEqual({ ok: false, reason: "no_grant", status: 403 });
+  });
+
+  it("refuses a request signed by this instance's own key", async () => {
+    // A public URL never grants access, including to the same owner.
+    await setUpExportGrant();
+    const identity = loadOrCreateA2aInstanceIdentity();
+    expect(await callAs({ keyId: identity.keyId, privateKeyPem: identity.privateKeyPem })).toEqual({
+      ok: false,
+      reason: "self_peer",
+      status: 403,
+    });
+  });
+
+  it("ignores a caller-supplied agent id in the body (regression pin: forged caller id)", async () => {
+    // The executing agent comes from the grant. A peer naming main, an operator
+    // or another agent in its payload changes nothing.
+    const { peer } = await setUpExportGrant();
+    const forged = JSON.stringify({
+      jsonrpc: "2.0",
+      method: "message/send",
+      params: { agentId: "main", callerAgentId: "main", peerId: "somebody-else" },
+    });
+    const headers = await signA2aRequest({
+      method: "POST",
+      url: REQUEST_URL,
+      body: forged,
+      keyId: REMOTE.keyId,
+      privateKeyPem: REMOTE.privateKeyPem,
+    });
+    const result = await authorizeA2aRequest({
+      method: "POST",
+      url: REQUEST_URL,
+      headers,
+      body: forged,
+      targetAgentId: HOST_AGENT,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.authorized.localAgentId).toBe(HOST_AGENT);
+    expect(result.authorized.peer.peerId).toBe(peer.peerId);
+  });
+
+  it("refuses a route naming an agent this instance has not published", async () => {
+    const self = await ensureSelfA2aPeer();
+    const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey });
+    const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peerId, hostAgentId: HOST_AGENT });
+    await createA2aGrant({
+      direction: "export",
+      granteePeerId: peer.peerId,
+      publicationId: publication.publicationId,
+      state: "active",
+    });
+    const url = "https://host.example/a2a/ghost";
+    const headers = await signA2aRequest({
+      method: "POST",
+      url,
+      body: BODY,
+      keyId: REMOTE.keyId,
+      privateKeyPem: REMOTE.privateKeyPem,
+    });
+    const result = await authorizeA2aRequest({
+      method: "POST",
+      url,
+      headers,
+      body: BODY,
+      targetAgentId: "ghost",
+    });
+    expect(result).toEqual({ ok: false, reason: "unknown_publication", status: 403 });
+  });
+
+  it("refuses a replay, and still refuses it after a restart (regression pin: restart)", async () => {
+    await setUpExportGrant();
+    const headers = await signA2aRequest({
+      method: "POST",
+      url: REQUEST_URL,
+      body: BODY,
+      keyId: REMOTE.keyId,
+      privateKeyPem: REMOTE.privateKeyPem,
+    });
+    const replay = async () =>
+      await authorizeA2aRequest({
+        method: "POST",
+        url: REQUEST_URL,
+        headers,
+        body: BODY,
+        targetAgentId: HOST_AGENT,
+      });
+
+    expect((await replay()).ok).toBe(true);
+    expect(await replay()).toMatchObject({ ok: false, reason: "replayed_nonce" });
+
+    // The gateway restarts. An in-memory nonce set would reopen the window here.
+    closeEasyDb();
+    setEasyDbPathForTests(dbPath);
+    expect(await replay()).toMatchObject({ ok: false, reason: "replayed_nonce" });
+  });
+});
+
+describe("grant lookup and revoke", () => {
+  it("returns only the live grant for the exact triple", async () => {
+    const { peer, publication, grant } = await setUpExportGrant();
+    expect(
+      lookupA2aGrantForTarget({
+        direction: "export",
+        granteePeerId: peer.peerId,
+        publicationId: publication.publicationId,
+      })?.grantId,
+    ).toBe(grant.grantId);
+    expect(
+      lookupA2aGrantForTarget({
+        direction: "import",
+        granteePeerId: peer.peerId,
+        publicationId: publication.publicationId,
+      }),
+    ).toBeNull();
+  });
+
+  it("leaves the opposite-direction grant of a reciprocal pair intact", async () => {
+    // A imports B's researcher and B imports A's planner. Two grants, two ids;
+    // revoking one says nothing about the other.
+    const self = await ensureSelfA2aPeer();
+    const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey });
+    const ours = await upsertA2aPublishedAgent({ hostPeerId: self.peerId, hostAgentId: "planner" });
+    const theirs = await upsertA2aPublishedAgent({ hostPeerId: peer.peerId, hostAgentId: "researcher" });
+    const exported = await createA2aGrant({
+      direction: "export",
+      granteePeerId: peer.peerId,
+      publicationId: ours.publicationId,
+      state: "active",
+    });
+    const imported = await createA2aGrant({
+      direction: "import",
+      granteePeerId: self.peerId,
+      publicationId: theirs.publicationId,
+      state: "active",
+    });
+
+    await revokeA2aGrantById(exported.grantId);
+
+    expect(getA2aGrant(exported.grantId)?.state).toBe("revoked");
+    expect(getA2aGrant(imported.grantId)?.state).toBe("active");
+    expect(
+      lookupA2aGrantForTarget({
+        direction: "import",
+        granteePeerId: self.peerId,
+        publicationId: theirs.publicationId,
+      })?.grantId,
+    ).toBe(imported.grantId);
+  });
+
+  it("never revives a revoked grant", async () => {
+    const { grant } = await setUpExportGrant({ activate: false });
+    await revokeA2aGrantById(grant.grantId);
+    expect(await activateA2aGrant(grant.grantId)).toBeNull();
+    expect(getA2aGrant(grant.grantId)?.state).toBe("revoked");
+  });
+
+  it("is idempotent and keeps the first revocation time", async () => {
+    const { grant } = await setUpExportGrant();
+    const first = await revokeA2aGrantById(grant.grantId, () => 1_000);
+    const second = await revokeA2aGrantById(grant.grantId, () => 2_000);
+    expect(first?.revokedAtMs).toBe(1_000);
+    expect(second?.revokedAtMs).toBe(1_000);
+  });
+});
+
+describe("resolveImportedA2aTarget", () => {
+  async function setUpImport(options?: { activate?: boolean }) {
+    const self = await ensureSelfA2aPeer();
+    const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
+    const publication = await upsertA2aPublishedAgent({
+      hostPeerId: peer.peerId,
+      hostAgentId: "researcher",
+      displayName: "Rae",
+    });
+    const grant = await createA2aGrant({
+      direction: "import",
+      granteePeerId: self.peerId,
+      publicationId: publication.publicationId,
+      state: options?.activate === false ? "pending" : "active",
+    });
+    await registerA2aImportedAgent({ localAgentId: "acme-researcher", grantId: grant.grantId });
+    writeAgentsConfig([{ id: "acme-researcher", runtime: { type: "a2a" } }, { id: "main" }]);
+    return { peer, publication, grant };
+  }
+
+  it("resolves an approved import to its peer, publication and grant", async () => {
+    const { peer, publication, grant } = await setUpImport();
+    const resolved = resolveImportedA2aTarget("acme-researcher");
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) {
+      return;
+    }
+    expect(resolved.target.peer.peerId).toBe(peer.peerId);
+    expect(resolved.target.publication.publicationId).toBe(publication.publicationId);
+    expect(resolved.target.publication.hostAgentId).toBe("researcher");
+    expect(resolved.target.grant.grantId).toBe(grant.grantId);
+    expect(resolved.target.dispatchable).toBe(true);
+  });
+
+  it("keeps a revoked import in the roster but not dispatchable", async () => {
+    // Registration existence and dispatch eligibility are separate claims: the
+    // row stays visible with its state, and nothing may be sent through it.
+    const { grant } = await setUpImport();
+    await revokeA2aGrantById(grant.grantId);
+    const resolved = resolveImportedA2aTarget("acme-researcher");
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) {
+      return;
+    }
+    expect(resolved.target.dispatchable).toBe(false);
+    expect(resolved.target.reason).toBe("grant_revoked");
+  });
+
+  it("marks an unapproved import not dispatchable", async () => {
+    await setUpImport({ activate: false });
+    const resolved = resolveImportedA2aTarget("acme-researcher");
+    expect(resolved.ok && resolved.target.dispatchable).toBe(false);
+    expect(resolved.ok && resolved.target.reason).toBe("grant_pending");
+  });
+
+  it("fails an a2a registration with no store mapping rather than running it locally", async () => {
+    writeAgentsConfig([{ id: "stranded", runtime: { type: "a2a" } }]);
+    expect(resolveImportedA2aTarget("stranded")).toEqual({ ok: false, reason: "unmapped" });
+  });
+
+  it("does not claim an ordinary local agent", async () => {
+    writeAgentsConfig([{ id: "main" }, { id: "wanda", runtime: { type: "acp" } }]);
+    expect(resolveImportedA2aTarget("main")).toEqual({ ok: false, reason: "not_imported" });
+    expect(resolveImportedA2aTarget("wanda")).toEqual({ ok: false, reason: "not_imported" });
+    expect(resolveImportedA2aTarget("no-such-agent")).toEqual({ ok: false, reason: "not_imported" });
+  });
+
+  it("does not create a second registration when an import is retried", async () => {
+    const { grant } = await setUpImport();
+    const again = await registerA2aImportedAgent({ localAgentId: "acme-researcher-2", grantId: grant.grantId });
+    expect(again.localAgentId).toBe("acme-researcher");
+  });
+});
+
+describe("the instance's own peer row", () => {
+  it("creates one row for the instance key and reuses it", async () => {
+    const first = await ensureSelfA2aPeer();
+    const second = await ensureSelfA2aPeer();
+    expect(second.peerId).toBe(first.peerId);
+    expect(second.isSelf).toBe(true);
+    expect(first.keyId).toBe(loadOrCreateA2aInstanceIdentity().keyId);
+  });
+
+  it("moves the existing row onto a rotated key rather than adding a second self", async () => {
+    const before = await ensureSelfA2aPeer();
+    const rotated = rotateA2aInstanceIdentity();
+    const after = await ensureSelfA2aPeer();
+    expect(after.peerId).toBe(before.peerId);
+    expect(after.keyId).toBe(rotated.keyId);
+    expect(after.keyId).not.toBe(before.keyId);
+  });
+});
