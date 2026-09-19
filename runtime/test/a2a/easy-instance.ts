@@ -369,10 +369,22 @@ export async function startEasyInstancePair(options?: {
   startTimeoutMs?: number;
 }): Promise<EasyInstancePair> {
   const [alphaName, betaName] = options?.names ?? ["alpha", "beta"];
-  const [alpha, beta] = await Promise.all([
-    startEasyInstance({ name: alphaName, env: options?.env, startTimeoutMs: options?.startTimeoutMs }),
-    startEasyInstance({ name: betaName, env: options?.env, startTimeoutMs: options?.startTimeoutMs }),
-  ]);
+  // allSettled, not all: `Promise.all` rejects on the first failure and abandons
+  // the other start, so a pair that half-boots leaves a gateway and a temp home
+  // behind. Stop whichever one came up before reporting the one that did not.
+  const started = await Promise.allSettled(
+    [alphaName, betaName].map(async (name) =>
+      startEasyInstance({ name, env: options?.env, startTimeoutMs: options?.startTimeoutMs }),
+    ),
+  );
+  const failed = started.find((result) => result.status === "rejected");
+  if (failed?.status === "rejected") {
+    await Promise.allSettled(
+      started.map(async (result) => (result.status === "fulfilled" ? await result.value.stop() : undefined)),
+    );
+    throw failed.reason;
+  }
+  const [alpha, beta] = started.map((result) => (result as PromiseFulfilledResult<EasyInstance>).value);
   return {
     alpha,
     beta,
