@@ -421,3 +421,47 @@ export function buildRoleSnapshotFromAiSnapshot(
     refs,
   };
 }
+
+/**
+ * What to say when the filters emptied a page that is not empty.
+ *
+ * A snapshot that comes back blank reads to a model as a page it cannot see,
+ * and the next thing it reaches for is a CSS selector. Measured on x.com
+ * (2026-09-20): a `depth` of 3 keeps no element at all on a site that nests
+ * them seventeen levels deep, and the agent reported the tab as undrivable
+ * while the page was in front of the person. Returns null when there is
+ * nothing to explain: the filters kept something, or the page really is empty.
+ */
+export function emptyFilterExplanation(
+  fullSnapshot: string,
+  keptRefs: RoleRefMap,
+  options: RoleSnapshotOptions,
+): string | null {
+  if (Object.keys(keptRefs).length > 0) {
+    return null;
+  }
+  const all = buildRoleSnapshotFromAiSnapshot(fullSnapshot);
+  const total = Object.keys(all.refs).length;
+  if (total === 0) {
+    return null;
+  }
+  let deepest = 0;
+  for (const line of fullSnapshot.split("\n")) {
+    if (!line.includes("[ref=")) {
+      continue;
+    }
+    deepest = Math.max(deepest, getIndentLevel(line));
+  }
+  const asked = [
+    options.maxDepth !== undefined ? `depth=${options.maxDepth}` : null,
+    options.interactive ? "interactive=true" : null,
+    options.compact ? "compact=true" : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const advice =
+    options.maxDepth !== undefined && options.maxDepth < deepest
+      ? ` This page nests its elements ${deepest} levels deep, so ask for depth=${deepest} or leave depth out.`
+      : " Ask for the snapshot again without those filters.";
+  return `# No element survived the filters you asked for (${asked}). The page has ${total} elements with refs and is readable.${advice}`;
+}

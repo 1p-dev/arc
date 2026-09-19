@@ -5,6 +5,7 @@ import {
   getRoleSnapshotStats,
   isSnapshotRef,
   parseRoleRef,
+  emptyFilterExplanation,
 } from "./pw-role-snapshot.js";
 
 /**
@@ -201,5 +202,31 @@ describe("pw-role-snapshot frame refs", () => {
     const res = buildRoleSnapshotFromAiSnapshot(AI_SNAPSHOT_WITH_FRAMES, { interactive: true, maxDepth: 3 });
 
     expect(Object.keys(res.refs)).toEqual(["e2", "f1e2", "f1e3", "f2e2"]);
+  });
+});
+
+// A snapshot that comes back blank reads to a model as a page it cannot see,
+// and the next thing it reaches for is a CSS selector. Measured on x.com
+// (2026-09-20), where a depth of 3 keeps nothing at all.
+describe("emptyFilterExplanation", () => {
+  const deep = [
+    "- generic [ref=e1]:",
+    "  - generic [ref=e2]:",
+    "    - generic [ref=e3]:",
+    "      - generic [ref=e4]:",
+    '        - button "Post" [ref=e5]',
+  ].join("\n");
+
+  it("says what was asked for, how deep the page is, and what to ask instead", () => {
+    const said = emptyFilterExplanation(deep, {}, { maxDepth: 1, interactive: true });
+    expect(said).toContain("depth=1");
+    expect(said).toContain("interactive=true");
+    expect(said).toContain("5 elements");
+    expect(said).toContain("depth=4");
+  });
+
+  it("stays quiet when the filters kept something, and on a page with nothing to keep", () => {
+    expect(emptyFilterExplanation(deep, { e1: { role: "generic" } }, { maxDepth: 1 })).toBeNull();
+    expect(emptyFilterExplanation("- generic", {}, { maxDepth: 1 })).toBeNull();
   });
 });
