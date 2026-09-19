@@ -91,7 +91,7 @@ export default function ConnectDevice() {
   }
 
   return (
-    <ConsentCard title={isExtension ? `Connect ${deviceName}?` : `Connect Easy Rider on ${deviceName}?`}>
+    <ConsentCard title={isExtension ? `Connect Easy Rider in ${deviceName}?` : `Connect Easy Rider on ${deviceName}?`}>
       <p className="text-sm text-muted-foreground">
         {isExtension
           ? "This lets agents on this instance reach this browser, under the access you choose in Easy Rider."

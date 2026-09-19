@@ -64,7 +64,7 @@ function connectQuery(overrides: Record<string, string> = {}): string {
 function extensionQuery(overrides: Record<string, string> = {}): string {
   return connectQuery({
     redirect_uri: EXTENSION_REDIRECT,
-    device: "Easy Rider in Brave on Windows",
+    device: "Brave on Windows",
     platform: "browser",
     ...overrides,
   });
@@ -252,7 +252,7 @@ describe("the consent page", () => {
       state: STATE,
       codeChallenge: CHALLENGE,
       redirectUri: EXTENSION_REDIRECT,
-      deviceName: "Easy Rider in Brave on Windows",
+      deviceName: "Brave on Windows",
       platform: "browser",
     });
     expect(state.navigate).toHaveBeenCalledWith(`${EXTENSION_REDIRECT}?code=one-time-code&state=${STATE}`);
