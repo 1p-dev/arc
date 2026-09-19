@@ -1,3 +1,4 @@
+import { type AgentExecutionKind, isAgentExecutionKind } from "../lib/agentExecutionKind";
 import type { GatewayClient } from "../gateway/client";
 import type { SessionInfo } from "../gateway/types";
 import { getOrchestrationEventStream } from "../gateway/orchestrationEvents";
@@ -56,6 +57,12 @@ export interface AgentEntry {
   tags?: string[];
   /** True when this agent has a `sandbox` block in openclaw.json (customer-facing, locked). */
   sandbox?: boolean;
+  /**
+   * How the agent's turns are executed, as the gateway reported it. Undefined
+   * when the gateway named a kind this build does not know, so a row with no
+   * value must not be shown or treated as a local agent.
+   */
+  executionKind?: AgentExecutionKind;
 }
 
 export interface AgentsState {
@@ -73,6 +80,7 @@ interface AgentsListRow {
   name?: string;
   model?: string;
   identity?: AgentIdentity;
+  executionKind?: string;
 }
 
 interface AgentsListPayload {
@@ -222,6 +230,7 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       sessions: { count: 0 },
       tags: agentTagsMap.get(row.id) ?? [],
       sandbox: sandboxedIds.has(row.id),
+      executionKind: isAgentExecutionKind(row.executionKind) ? row.executionKind : undefined,
     }));
 
     // Merge session counts from the health snapshot if available

@@ -213,9 +213,9 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.list[].fastModeDefault":
     "Optional per-agent default for fast mode. Applies when no per-message or session fast-mode override is set.",
   "agents.list[].runtime":
-    "Optional runtime descriptor for this agent. Use embedded for default Easy execution or acp for external ACP harness defaults.",
+    "Optional runtime descriptor for this agent. Use embedded for default Easy execution, acp for external ACP harness defaults, or a2a for an agent imported from another instance.",
   "agents.list[].runtime.type":
-    'Runtime type for this agent: "embedded" (default Easy runtime) or "acp" (ACP harness defaults).',
+    'Runtime type for this agent: "embedded" (default Easy runtime), "acp" (ACP harness defaults) or "a2a" (imported from a paired instance and executed there; it gets no local memory, workspaces, tools or credentials).',
   "agents.list[].runtime.acp":
     "ACP runtime defaults for this agent when runtime.type=acp. Binding-level ACP overrides still take precedence per conversation.",
   "agents.list[].runtime.acp.agent":

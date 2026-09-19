@@ -745,6 +745,17 @@ const AgentRuntimeAcpSchema = z
   .strict()
   .optional();
 
+/**
+ * The execution-kind vocabulary is owned by `canon/agent-execution-kind.ts`.
+ * Zod needs literals to keep the union discriminated and `.strict()`, so the
+ * members are written out here and `agent-execution-kind.test.ts` fails when
+ * this union and the canon list stop agreeing.
+ *
+ * `a2a` carries no sub-object on purpose. Which peer and which published agent
+ * an imported registration belongs to is owned by the `a2a_imported_agents`
+ * table, and a second copy in the config would be a second answer that a hand
+ * edit could make disagree with the grant.
+ */
 const AgentRuntimeSchema = z
   .union([
     z
@@ -756,6 +767,11 @@ const AgentRuntimeSchema = z
       .object({
         type: z.literal("acp"),
         acp: AgentRuntimeAcpSchema,
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal("a2a"),
       })
       .strict(),
   ])
