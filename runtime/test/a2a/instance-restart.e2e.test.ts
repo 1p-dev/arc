@@ -81,12 +81,15 @@ describe("restarting one instance of a pair", () => {
     expect(session.sessionId).toBeTruthy();
     expect(transcriptsBefore.length).toBeGreaterThan(0);
     expect(await transcriptsOf(resolveEasyAgentDir(agentId, alpha.env))).toEqual(transcriptsBefore);
-    // Deliberately no assertion on `sessions.list` here. It counts the session
-    // before the restart and does not after, while the transcript above is
-    // plainly still on disk. Whether an empty dashboard session is meant to be
-    // re-indexed on boot belongs to whoever owns the session index, and pinning
-    // a behaviour this file does not understand would only make their change
-    // look like a regression. Recorded in the lane's report instead.
+    // Deliberately no assertion on `sessions.list`: it counts the session before
+    // the restart and not after, and that is THIS HARNESS, not the product.
+    // `config/sessions/sessions-db.ts:114-122` returns `":memory:"` for the
+    // session store whenever `VITEST` is set, and the child is given `VITEST=1`
+    // because `canon/test-gateway-mode.ts` only grants the minimal boot to a
+    // process that looks like a test run. So the store dies with the process
+    // while the transcript above, being a file, does not. A scenario that needs
+    // a durable session store across a restart has to boot these instances with
+    // `EASY_TEST_MINIMAL_GATEWAY: "0"` and pay for a full boot.
   });
 
   it("leaves the other instance of the pair running and unaware", async () => {
