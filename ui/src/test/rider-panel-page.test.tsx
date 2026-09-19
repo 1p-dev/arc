@@ -385,6 +385,38 @@ describe("the side panel's pin", () => {
   });
 });
 
+// Inside the Rider extension the panel is a frame in the browser's own side
+// panel. No shell owns a window there: the extension cannot read `#close` from
+// a frame of another origin, so the close is a message to the parent, and the
+// pin is left out because a browser's side panel never closes by itself.
+describe("the side panel inside the Rider extension", () => {
+  const FRAMED_QUERY = "?presentation=sidebar&surface=rider-browser";
+  let sent: Array<{ message: unknown; targetOrigin: string }>;
+
+  beforeEach(() => {
+    sent = [];
+    const host = { postMessage: (message: unknown, targetOrigin: string) => sent.push({ message, targetOrigin }) };
+    Object.defineProperty(window, "parent", { value: host, configurable: true });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, "parent", { value: window, configurable: true });
+  });
+
+  it("asks the extension to close the side panel, and leaves the address alone", () => {
+    const { getByLabelText } = renderPanel(`/rider/mai${FRAMED_QUERY}`);
+    fireEvent.click(getByLabelText("Close the panel"));
+    expect(sent).toContainEqual({ message: { type: "easy-rider:close-panel" }, targetOrigin: "*" });
+    expect(window.location.hash).toBe("");
+  });
+
+  it("offers no pin", () => {
+    const { queryByLabelText } = renderPanel(`/rider/mai${FRAMED_QUERY}`);
+    expect(queryByLabelText("Keep the panel open")).toBeNull();
+    expect(queryByLabelText("Let the panel close")).toBeNull();
+  });
+});
+
 // The panel's chat reads at the desktop's own size, not the web app's 16 px
 // (SIDEBAR.md, "Fonts"). The scale itself is CSS scoped to
 // `[data-presentation="sidebar"] [data-rider-chat]` (ui/src/index.css); what

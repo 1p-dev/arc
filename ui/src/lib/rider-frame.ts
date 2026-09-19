@@ -34,6 +34,13 @@ export const RIDER_FRAME_SIGNED_IN = "easy-rider:signed-in";
 export const RIDER_FRAME_SIGN_IN = "easy-rider:sign-in";
 /** Host -> page: end this page's own device and forget its credentials. */
 export const RIDER_FRAME_SIGN_OUT = "easy-rider:sign-out";
+/**
+ * Page -> host: the person pressed the header's close. A desktop shell reads
+ * `#close` from the address of the web view it owns; an extension cannot read
+ * the address of a frame from another origin, so the framed panel says it
+ * instead. Nothing rides with it, so it goes to "*" like the other two.
+ */
+export const RIDER_FRAME_CLOSE_PANEL = "easy-rider:close-panel";
 
 export type RiderFrameSeed = { type: typeof RIDER_FRAME_SIGN_IN; url: string; bootstrapToken: string };
 export type RiderFrameHostMessage = RiderFrameSeed | { type: typeof RIDER_FRAME_SIGN_OUT };
@@ -44,6 +51,11 @@ export function isFramedRiderPanel(
   win: { parent: unknown; self: unknown } = window,
 ): boolean {
   return presentation.sidebar && win.parent !== win.self;
+}
+
+/** Ask the extension that frames this panel to close its side panel. */
+export function riderRequestFrameClose(win: { parent: { postMessage(message: unknown, targetOrigin: string): void } } = window): void {
+  win.parent.postMessage({ type: RIDER_FRAME_CLOSE_PANEL }, "*");
 }
 
 /**

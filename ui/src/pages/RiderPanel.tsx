@@ -27,6 +27,7 @@ import {
   type RiderRoute,
 } from "@/lib/chat-routes";
 import { withPresentationSearch } from "@/lib/presentation";
+import { isFramedRiderPanel, riderRequestFrameClose } from "@/lib/rider-frame";
 import {
   readRiderPanelState,
   riderAgentChips,
@@ -64,6 +65,10 @@ export default function RiderPanel() {
   const location = useLocation();
   const navigate = useNavigate();
   const presentation = usePresentation();
+  // Inside the Rider extension's side panel no shell owns the window: the
+  // close goes to the extension by message, and the pin is left out, because a
+  // browser's side panel never closes by itself for a pin to hold open.
+  const framedByExtension = isFramedRiderPanel(presentation);
   const surfaceKey = presentation.surface;
   const route = parseRiderRoute(location.pathname) ?? PANEL_ROOT;
   const routeAgentId = route.kind === "root" ? null : route.agentId;
@@ -299,9 +304,9 @@ export default function RiderPanel() {
           onOpenInBrowser={openInBrowser}
           font={font}
           onToggleFont={toggleFont}
-          pinned={presentation.sidebar ? panelPinned : undefined}
-          onTogglePin={presentation.sidebar ? togglePanelPin : undefined}
-          onClose={presentation.sidebar ? riderRequestPanelClose : undefined}
+          pinned={presentation.sidebar && !framedByExtension ? panelPinned : undefined}
+          onTogglePin={presentation.sidebar && !framedByExtension ? togglePanelPin : undefined}
+          onClose={presentation.sidebar ? (framedByExtension ? () => riderRequestFrameClose() : riderRequestPanelClose) : undefined}
         />
         {!showChat ? (
           <RiderAgentBar

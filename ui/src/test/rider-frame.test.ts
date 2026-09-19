@@ -3,6 +3,7 @@ import { NO_PRESENTATION, parsePresentation } from "@/lib/presentation";
 import { defaultConfig } from "@/gateway/settings";
 import {
   RIDER_EXTENSION_ORIGINS,
+  RIDER_FRAME_CLOSE_PANEL,
   RIDER_FRAME_SIGN_IN,
   RIDER_FRAME_SIGN_OUT,
   gatewayHostOf,
@@ -11,6 +12,7 @@ import {
   isFramedRiderPanel,
   readHostMessage,
   riderFrameNeedsSignIn,
+  riderRequestFrameClose,
   seededGatewayConfig,
 } from "@/lib/rider-frame";
 
@@ -25,6 +27,15 @@ describe("isFramedRiderPanel", () => {
     expect(isFramedRiderPanel(NO_PRESENTATION, { parent, self })).toBe(false);
     const compact = parsePresentation("/chat/main", "?presentation=compact");
     expect(isFramedRiderPanel(compact, { parent, self })).toBe(false);
+  });
+});
+
+describe("riderRequestFrameClose", () => {
+  it("asks the parent, and only the parent, to close the side panel", () => {
+    const sent: Array<{ message: unknown; targetOrigin: string }> = [];
+    riderRequestFrameClose({ parent: { postMessage: (message, targetOrigin) => sent.push({ message, targetOrigin }) } });
+    expect(sent).toEqual([{ message: { type: RIDER_FRAME_CLOSE_PANEL }, targetOrigin: "*" }]);
+    expect(RIDER_FRAME_CLOSE_PANEL).toBe("easy-rider:close-panel");
   });
 });
 
