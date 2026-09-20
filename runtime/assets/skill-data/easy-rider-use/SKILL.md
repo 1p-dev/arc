@@ -173,11 +173,13 @@ Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ti
 
 **Page work goes here first** while that line is in your prompt, whether it lands there by itself or you name it: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Easy's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
 
-**It happens by itself.** While they are chatting with you from that browser, an ordinary `browser` call lands on the tab in front of them. There is nothing to pass and nothing to name:
+**The tool is `oc_browser`.** Not `browser`: that name is not registered on this platform and loading it fails, which costs an agent three or four calls to find out. Load it with `tools_load { tools: ["oc_browser"] }`.
+
+**It happens by itself.** While they are chatting with you from that browser, an ordinary `oc_browser` call lands on the tab in front of them. There is nothing to pass and nothing to name:
 
 ```
-browser { action: "snapshot" }
-browser { action: "act", kind: "click", ref: "e13" }
+oc_browser { action: "snapshot" }
+oc_browser { action: "act", kind: "click", ref: "e13" }
 ```
 
 Two cases still take a name, and both are `node` with the browser's own:
@@ -186,7 +188,7 @@ Two cases still take a name, and both are `node` with the browser's own:
 - **Two browsers are paired.** Nothing on this side says which one they are at, so neither is chosen.
 
 ```
-browser { action: "snapshot", node: "Brave on Windows" }
+oc_browser { action: "snapshot", node: "Brave on Windows" }
 ```
 
 ### What is different here
