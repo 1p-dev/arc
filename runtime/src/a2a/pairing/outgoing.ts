@@ -36,7 +36,12 @@
 
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
-import { a2aSasCommitment, deriveA2aSasCode, generateA2aSasKeyPair } from "./sas.js";
+import {
+  a2aSasCommitment,
+  a2aSasPublicKeyFromPrivate,
+  deriveA2aSasCode,
+  generateA2aSasKeyPair,
+} from "./sas.js";
 import {
   A2A_PAIRING_CODE_TTL_MS,
   a2aPairingCodeCommitment,
@@ -51,6 +56,7 @@ import {
   getA2aPairingRequest,
   listA2aPairingRequests,
   readA2aPairingRequestCode,
+  settleA2aSasDerivation,
 } from "../store/pairing-requests.js";
 import { deriveA2aPeerKeyId, getA2aPeer, getA2aPeerByKeyId, upsertA2aPeer } from "../store/peers.js";
 import {
@@ -132,15 +138,33 @@ export async function startOutgoingPairingRequest(input: {
   // the network call, on the URL that was pasted, so a double click costs the
   // other instance nothing at all.
   const alreadyLive = findLiveOutgoingRequestForCardUrl(input.url, now);
-  if (alreadyLive) {
+  if (alreadyLive?.holdsCode) {
     return { ok: false, reason: "already_requested", requestId: alreadyLive.requestId };
   }
+
+  // A HALF-FINISHED ATTEMPT IS RESUMED, NOT STARTED AGAIN.
+  //
+  // A row with no code is an attempt that got as far as the owner and no
+  // further: a dropped reveal, a 5xx, an unreadable contribution. The owner is
+  // holding a row whose commitment is OUR FIRST ONE -- it keeps the first
+  // deliberately, so a retried request gets the row it already has -- and a
+  // fresh ephemeral would therefore reveal something it never committed to, so
+  // it answered `bad_reveal` to every retry for the whole ten-minute TTL while
+  // this side held nothing at all and let each retry through. Carrying the
+  // contribution and the salt forward is what makes the second attempt the same
+  // attempt. `a2aSasPublicKeyFromPrivate` exists for this.
+  const carried =
+    alreadyLive?.sasPrivateKeyPem && alreadyLive.codeSalt
+      ? { privateKeyPem: alreadyLive.sasPrivateKeyPem, codeSalt: alreadyLive.codeSalt }
+      : null;
 
   // OUR HALF OF THE EXCHANGE, committed to before the owner has shown its own.
   // The code does not exist yet: it is derived below, from both contributions
   // and both long-term keys, which is what makes it mean anything.
-  const ephemeral = generateA2aSasKeyPair();
-  const codeSalt = generateA2aPairingCodeSalt();
+  const ephemeral = carried
+    ? { privateKeyPem: carried.privateKeyPem, publicKey: a2aSasPublicKeyFromPrivate(carried.privateKeyPem) }
+    : generateA2aSasKeyPair();
+  const codeSalt = carried?.codeSalt ?? generateA2aPairingCodeSalt();
   const sent = await input.transport.requestPairing(target, {
     v: A2A_PAIRING_WIRE_VERSION,
     publicKey: self.peer.publicKey,
@@ -236,10 +260,51 @@ export async function startOutgoingPairingRequest(input: {
   // different spellings of one agent's URL reach the same row here and not
   // above.
   const livePending = listA2aPairingRequests({ direction: A2A_OUTGOING_GRANT_DIRECTION, now }).find(
-    (candidate) => candidate.publicationId === publication.publicationId,
+    (candidate) =>
+      candidate.publicationId === publication.publicationId && candidate.requestId !== alreadyLive?.requestId,
   );
   if (livePending) {
     return { ok: false, reason: "already_requested", requestId: livePending.requestId };
+  }
+
+  // THE ROW COMES BEFORE THE REVEAL, and that ordering is the fix. It used to
+  // come after, so every failure between the owner's reply and the reveal left
+  // the owner holding our commitment and us holding nothing to resume from. It
+  // carries the contribution and the salt, the way the owner's row does, and no
+  // code: the code does not exist until the reveal has landed.
+  if (alreadyLive) {
+    // The owner may have moved on and minted a new request id, and the expiry
+    // has certainly moved, so the stale row goes and its contribution is what
+    // travels -- not the row.
+    await deleteA2aPairingRequest(alreadyLive.requestId);
+  }
+  const request = await createA2aPairingRequest({
+    direction: A2A_OUTGOING_GRANT_DIRECTION,
+    granteePeerId: self.peer.peerId,
+    publicationId: publication.publicationId,
+    codeHash: "",
+    codeSalt,
+    sasPrivateKeyPem: ephemeral.privateKeyPem,
+    remoteRequestId: sent.reply.requestId,
+    expiresAtMs: Math.min(sent.reply.expiresAtMs, now() + A2A_PAIRING_CODE_TTL_MS),
+    now,
+  });
+
+  // The reveal, which is what lets the OWNER derive the same code. It is a
+  // separate call for the reason ZRTP and m.sas.v1 separate them: revealing
+  // before the other side has committed would let it choose the code.
+  const revealed = await input.transport.revealPairing(target, {
+    v: A2A_PAIRING_WIRE_VERSION,
+    publicKey: self.peer.publicKey,
+    requestId: sent.reply.requestId,
+    hostAgentId: target.hostAgentId,
+    ephemeralPublicKey: ephemeral.publicKey,
+  });
+  if (!revealed.ok) {
+    // The row stays, holding the contribution the owner committed to. The next
+    // attempt resumes from it instead of minting a contribution the owner will
+    // refuse. It holds no code, so it is invisible to the page and unclaimable.
+    return { ok: false, reason: "peer_refused", detail: revealed.detail };
   }
 
   // THE CODE, DERIVED. Both long-term key ids are in it, so a peer that
@@ -261,41 +326,26 @@ export async function startOutgoingPairingRequest(input: {
     return { ok: false, reason: "peer_refused", detail: "the other instance's contribution was unreadable" };
   }
 
-  // And the reveal, which is what lets the OWNER derive the same code. It is a
-  // separate call for the reason ZRTP and m.sas.v1 separate them: revealing
-  // before the other side has committed would let it choose the code.
-  const revealed = await input.transport.revealPairing(target, {
-    v: A2A_PAIRING_WIRE_VERSION,
-    publicKey: self.peer.publicKey,
-    requestId: sent.reply.requestId,
-    hostAgentId: target.hostAgentId,
-    ephemeralPublicKey: ephemeral.publicKey,
-  });
-  if (!revealed.ok) {
-    return { ok: false, reason: "peer_refused", detail: revealed.detail };
-  }
-
-  const request = await createA2aPairingRequest({
-    direction: A2A_OUTGOING_GRANT_DIRECTION,
-    granteePeerId: self.peer.peerId,
-    publicationId: publication.publicationId,
-    codeHash: a2aPairingCodeCommitment(code, codeSalt),
-    codeSalt,
-    // Our own row holds the code: our human has to read it out, possibly
-    // minutes later. The owner's row never does.
-    code,
-    remoteRequestId: sent.reply.requestId,
-    expiresAtMs: Math.min(sent.reply.expiresAtMs, now() + A2A_PAIRING_CODE_TTL_MS),
-    now,
-  });
-  await appendA2aPairingNotice({
-    kind: "requested",
+  // Our own row holds the code, because our human has to read it out, possibly
+  // minutes later. The owner's row never does. The same call drops the
+  // ephemeral key on both sides: the exchange is over and it has no life beyond
+  // it.
+  await settleA2aSasDerivation({
     requestId: request.requestId,
-    peerLabel: peer.label ?? peer.keyId.slice(0, 12),
-    agentLabel: publication.displayName ?? publication.hostAgentId,
-    direction: "import",
+    codeHash: a2aPairingCodeCommitment(code, codeSalt),
+    code,
   });
-  return { ok: true, request, peer, publication };
+  if (!alreadyLive) {
+    // A resumed attempt is the same pairing, so it does not raise a second card.
+    await appendA2aPairingNotice({
+      kind: "requested",
+      requestId: request.requestId,
+      peerLabel: peer.label ?? peer.keyId.slice(0, 12),
+      agentLabel: publication.displayName ?? publication.hostAgentId,
+      direction: "import",
+    });
+  }
+  return { ok: true, request: getA2aPairingRequest(request.requestId, now) ?? request, peer, publication };
 }
 
 export type A2aReadCodeResult =
@@ -408,7 +458,15 @@ async function askPeerAboutRequest(input: {
 > {
   const now = input.now;
   const request = getA2aPairingRequest(input.requestId, now);
-  if (!request || request.direction !== A2A_OUTGOING_GRANT_DIRECTION || !request.remoteRequestId) {
+  // `holdsCode` is the reveal having landed. A row without one is an attempt
+  // that never produced a code, so no person on this side can have read one
+  // out, so there is nothing for either of them to have agreed on.
+  if (
+    !request ||
+    request.direction !== A2A_OUTGOING_GRANT_DIRECTION ||
+    !request.remoteRequestId ||
+    !request.holdsCode
+  ) {
     return { ok: false, reason: "unknown_request" };
   }
   const publication = getA2aPublishedAgent(request.publicationId);

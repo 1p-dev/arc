@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
-import { deriveA2aSasCode, generateA2aSasKeyPair } from "./sas.js";
+import { a2aSasCommitment, deriveA2aSasCode, generateA2aSasKeyPair } from "./sas.js";
 import { normalizeA2aPairingCode } from "../pairing-code.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { listA2aPairingRequests } from "../store/pairing-requests.js";
@@ -252,6 +252,100 @@ describe("a key substituted in the middle", () => {
       salt: started.request.codeSalt ?? "",
     });
     expect(shown.ok && normalizeA2aPairingCode(shown.code)).not.toBe(ownersCode);
+  });
+});
+
+describe("an attempt that fails between the request and the reveal", () => {
+  /**
+   * An owner that behaves exactly as the real one does: it keeps the FIRST
+   * commitment it was sent, and the first reveal is lost on the wire.
+   */
+  function ownerWhoseFirstRevealIsLost(): { transport: A2aPeerPairingTransport; commitments: string[] } {
+    const commitments: string[] = [];
+    const ephemeral = generateA2aSasKeyPair();
+    let committed: string | null = null;
+    let revealsSeen = 0;
+    return {
+      commitments,
+      transport: {
+        requestPairing: async (_target, body) => {
+          commitments.push(body.sasCommitment);
+          // The real owner dedups and keeps the first commitment.
+          committed ??= body.sasCommitment;
+          return {
+            ok: true,
+            reply: {
+              v: A2A_PAIRING_WIRE_VERSION,
+              requestId: "owner-request-1",
+              expiresAtMs: Date.now() + 600_000,
+              peerPublicKey: OWNER.publicKey,
+              hostAgentId: body.hostAgentId,
+              ephemeralPublicKey: ephemeral.publicKey,
+            },
+          };
+        },
+        revealPairing: async (_target, body) => {
+          revealsSeen += 1;
+          if (revealsSeen === 1) {
+            return { ok: false, reason: "unreachable", detail: "the network dropped" };
+          }
+          // What the real owner does with a reveal that is not what it holds.
+          if (a2aSasCommitment(body.ephemeralPublicKey) !== committed) {
+            return { ok: false, reason: "refused", detail: '{"error":"bad_reveal"}' };
+          }
+          return { ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } };
+        },
+        pollPairing: async () => ({
+          ok: true,
+          reply: {
+            v: A2A_PAIRING_WIRE_VERSION,
+            state: "pending",
+            peerPublicKey: OWNER.publicKey,
+            hostAgentId: "researcher",
+          },
+        }),
+      },
+    };
+  }
+
+  it("resumes with the contribution the owner committed to, instead of wedging for ten minutes", async () => {
+    const owner = ownerWhoseFirstRevealIsLost();
+
+    const first = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport: owner.transport });
+    expect(first).toMatchObject({ ok: false, reason: "peer_refused" });
+
+    // Measured before the fix: the second and every later attempt answered
+    // `peer_refused: {"error":"bad_reveal"}` until the owner's row expired, ten
+    // minutes later, because each minted a fresh ephemeral while the owner kept
+    // the first commitment -- and this side kept no row to resume from.
+    const second = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport: owner.transport });
+    expect(second.ok).toBe(true);
+    if (!second.ok) {
+      return;
+    }
+    // The same contribution both times, which is the whole of the fix.
+    expect(owner.commitments).toHaveLength(2);
+    expect(owner.commitments[0]).toBe(owner.commitments[1]);
+    // And the person has a code to read out.
+    const shown = readOutgoingPairingCode({ requestId: second.request.requestId, caller: HUMAN });
+    expect(shown.ok).toBe(true);
+    expect(listA2aPairingRequests()).toHaveLength(1);
+  });
+
+  it("leaves a resumable row that holds no code, so it is neither shown nor claimable", async () => {
+    const owner = ownerWhoseFirstRevealIsLost();
+    await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport: owner.transport });
+
+    const rows = listA2aPairingRequests();
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    expect(row.holdsCode).toBe(false);
+    // The page lists on `holdsCode`, so the half-finished row is invisible.
+    // And no person can have read out a code that was never derived, so
+    // finishing an import from it is refused rather than attempted.
+    expect(
+      await claimOutgoingPairingRequest({ requestId: row.requestId, caller: HUMAN, transport: owner.transport }),
+    ).toMatchObject({ ok: false, reason: "unknown_request" });
   });
 });
 
