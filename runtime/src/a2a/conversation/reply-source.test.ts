@@ -207,13 +207,29 @@ describe("what the conversation's agent has said", () => {
     expect(settled?.kind === "settled" ? settled.resynced : null).toBe(1);
   });
 
-  it("still ends the watch when the chat itself is gone", () => {
+  it("still ends the watch when the chat itself is gone", async () => {
     // The control. A watch that recovered from everything would pass the case
-    // above and keep polling a chat that no longer exists.
-    const read = readA2aConversationReplies({ localSessionKey: "agent:general:a2a:no-such-chat" });
+    // above and keep polling a chat that no longer exists. The session lookup
+    // is the file's one double, so a missing chat is a lookup with no entry --
+    // which is what the store answers for a chat that has been deleted.
+    doubles.loadSessionEntry.mockReturnValue({
+      cfg: {},
+      storePath: path.join(home, "sessions.json"),
+      entry: undefined,
+      canonicalKey: SESSION_KEY,
+    });
 
-    expect(read.ok).toBe(false);
-    expect(read.ok ? null : read.reason).toBe("session_missing");
+    const outputs: A2aConversationOutput[] = [];
+    for await (const output of watchA2aConversationReplies({
+      localSessionKey: SESSION_KEY,
+      deps: { turnInFlight: () => true, sleep: async () => {} },
+    })) {
+      outputs.push(output);
+    }
+
+    const settled = outputs.at(-1);
+    expect(settled?.kind === "settled" ? settled.reason : null).toBe("unreadable");
+    expect(outputs.filter((output) => output.kind === "reply")).toHaveLength(0);
   });
 
   /**
