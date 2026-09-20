@@ -42,10 +42,15 @@ vi.mock("sonner", () => ({
   toast: { success: h.toastSuccess, error: h.toastError, message: h.toastMessage },
 }));
 
+// The roster as the gateway sends it: every row carries the execution kind it
+// was classified with. The third row is the case that has no answer yet -- the
+// gateway could not classify the id, or a health ping built the row -- and it
+// is here because the publish picker used to read "not a2a" as "ours".
 vi.mock("@/monitors/hooks", () => ({
   useAgentList: () => [
-    { id: "researcher", name: "Researcher", isDefault: false, sessions: { count: 0 } },
+    { id: "researcher", name: "Researcher", isDefault: false, sessions: { count: 0 }, executionKind: "embedded" },
     { id: "a2a:peer_1:planner", name: "Planner", isDefault: false, sessions: { count: 0 }, executionKind: "a2a" },
+    { id: "undescribed", name: "Undescribed", isDefault: false, sessions: { count: 0 } },
   ],
 }));
 
@@ -352,6 +357,10 @@ describe("Connections page", () => {
     // The picker offers local agents only: a shared agent runs elsewhere and
     // this instance cannot host it.
     expect(screen.queryByRole("button", { name: /^Planner/ })).toBeNull();
+    // And it offers nothing whose kind the roster has not answered: publishing
+    // is this instance claiming to host the agent, which it cannot claim about
+    // a row it cannot classify.
+    expect(screen.queryByRole("button", { name: /^Undescribed/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Researcher/ }));
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
 

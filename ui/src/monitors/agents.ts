@@ -58,9 +58,13 @@ export interface AgentEntry {
   /** True when this agent has a `sandbox` block in openclaw.json (customer-facing, locked). */
   sandbox?: boolean;
   /**
-   * How the agent's turns are executed, as the gateway reported it. Undefined
-   * when the gateway named a kind this build does not know, so a row with no
-   * value must not be shown or treated as a local agent.
+   * How the agent's turns are executed, as the gateway reported it.
+   *
+   * Undefined in three cases, and all three mean the same thing to a reader:
+   * the gateway named a kind this build does not know, the gateway could not
+   * classify the id at all, or this row came from a health ping rather than
+   * from the roster. A row with no value must not be shown or treated as a
+   * local agent -- ask `agentRunsLocally`, never `!isRemoteAgent`.
    */
   executionKind?: AgentExecutionKind;
 }
@@ -135,6 +139,19 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
   // newly-forged agent's fresh avatar URL until a manual reload.
   private orchestrationUnsub: (() => void) | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Ids a health ping named that the last full fetch had never described.
+   *
+   * A health event carries session counts and heartbeats and no roster facts at
+   * all, so the row it produces for an unknown id has no execution kind, no
+   * identity and no tags. The row still appears -- an agent the runtime is
+   * plainly running should not be missing from the page -- but it is a placeholder
+   * for an answer, so one full fetch is asked for and the authoritative row
+   * replaces it. Remembering which ids were asked about is what keeps that from
+   * becoming a refetch on every ping: health repeats itself every few seconds,
+   * and an id the roster genuinely never lists would otherwise poll for ever.
+   */
+  private awaitingRoster = new Set<string>();
 
   override start(gateway: GatewayClient): void {
     super.start(gateway);
@@ -153,7 +170,15 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
     }
+    this.awaitingRoster.clear();
     super.stop();
+  }
+
+  /** A fetch that describes an id answers the question a health ping raised. */
+  protected override onDataLoaded(data: AgentsState): void {
+    for (const agent of data.agents) {
+      this.awaitingRoster.delete(agent.id);
+    }
   }
 
   private debouncedRefresh(): void {
@@ -292,6 +317,25 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
         tags: existing?.tags ?? [],
       };
     });
+
+    // The rows above that had no `existing` are inventions of this event: they
+    // carry whatever health sent and nothing the roster owns, including the
+    // execution kind that decides whether the page may offer local controls.
+    // They must not be the last word, so the roster is asked once per id. Only
+    // after a real fetch has answered, because before that there is no "the
+    // last fetch did not know" -- there is no last fetch.
+    if (current) {
+      let unanswered = false;
+      for (const ha of health.agents) {
+        if (!existingById.has(ha.agentId) && !this.awaitingRoster.has(ha.agentId)) {
+          this.awaitingRoster.add(ha.agentId);
+          unanswered = true;
+        }
+      }
+      if (unanswered) {
+        this.debouncedRefresh();
+      }
+    }
 
     return {
       defaultId: current?.defaultId ?? agents.find((a) => a.isDefault)?.id ?? "",

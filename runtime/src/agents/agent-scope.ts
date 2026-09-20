@@ -65,9 +65,23 @@ function listCanonicalAgentEntries(cfg: EasyConfig): AgentEntry[] {
   });
 }
 
-export function listAgentIds(cfg: EasyConfig): string[] {
+/**
+ * True when this configuration registers no agents of its own, so the only id
+ * the platform answers with is its bootstrap `main`.
+ *
+ * Named rather than re-tested at each caller because the bootstrap id is the
+ * one agent that exists with NO entry to read, and a caller that wants to know
+ * something about an entry (its execution kind, say) has to tell that case
+ * apart from an id it simply cannot describe. Re-deriving the condition is how
+ * the two quietly merge.
+ */
+export function isBootstrapAgentRegistration(cfg: EasyConfig): boolean {
   const configuredList = cfg.agents?.list;
-  if (configuredList === undefined || (Array.isArray(configuredList) && configuredList.length === 0)) {
+  return configuredList === undefined || (Array.isArray(configuredList) && configuredList.length === 0);
+}
+
+export function listAgentIds(cfg: EasyConfig): string[] {
+  if (isBootstrapAgentRegistration(cfg)) {
     return [DEFAULT_AGENT_ID];
   }
   const agents = listCanonicalAgentEntries(cfg);
