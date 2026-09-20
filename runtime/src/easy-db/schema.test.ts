@@ -28,6 +28,7 @@ describe("easy.db schema", () => {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'a2a_%' ORDER BY name")
       .all();
     expect(tables).toEqual([
+      { name: "a2a_content_grants" },
       { name: "a2a_contexts" },
       { name: "a2a_grants" },
       { name: "a2a_imported_agents" },
@@ -184,6 +185,66 @@ describe("easy.db schema", () => {
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
       value: String(EASY_DB_SCHEMA_VERSION),
     });
+    db.close();
+  });
+
+  it("keeps a content grant's authority on the connection grant and its ownership on one column", () => {
+    // A content grant is a share, not an authority: `grant_id` is the only
+    // thing on the row that decides who may fetch it, and the peer and the
+    // publication are read from THAT grant. The other load-bearing column is
+    // `owned_temp_path`, which is the reaper's whole branch -- NULL means the
+    // source is the user's own file and nothing may delete it.
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    migrateEasyDb(db);
+    migrateEasyDb(db);
+
+    const columns = (db.prepare("PRAGMA table_info(a2a_content_grants)").all() as Array<{ name: string }>).map(
+      (column) => column.name,
+    );
+    for (const required of [
+      "grant_id",
+      "local_actor_agent_id",
+      "source_kind",
+      "source_workspace_id",
+      "source_path",
+      "content_sha256",
+      "size_bytes",
+      "chunk_bytes",
+      "chunk_hashes",
+      "chunk_count",
+      "source_mtime",
+      "owned_temp_path",
+      "state",
+      "expires_at",
+    ]) {
+      expect(columns).toContain(required);
+    }
+
+    const insert = db.prepare(
+      `INSERT INTO a2a_content_grants
+         (content_grant_id, grant_id, local_actor_agent_id, source_kind, source_workspace_id, source_path,
+          file_name, media_type, content_sha256, size_bytes, chunk_bytes, chunk_hashes, chunk_count,
+          source_mtime, state, expires_at, created_at, updated_at)
+       VALUES (?, 'g1', 'general', 'workspace_file', 'ws-1', 'notes/plan.md',
+               'plan.md', 'text/markdown', 'abc', ?, 1048576, '', 1, 0, ?, ?, 0, 0)`,
+    );
+    insert.run("a2a_one", 10, "active", 100);
+    insert.run("a2a_two", 0, "revoked", 100);
+    // A state this build does not know is refused by the table, not coerced.
+    expect(() => insert.run("a2a_three", 10, "suspended", 100)).toThrow();
+    // A negative length is not a file.
+    expect(() => insert.run("a2a_four", -1, "active", 100)).toThrow();
+
+    // The reaper's predicate is expiry alone, and it can see which rows carry a
+    // file of ours: both of these do not, so nothing of the user's is at risk.
+    const expired = db
+      .prepare("SELECT content_grant_id, owned_temp_path FROM a2a_content_grants WHERE expires_at <= 200")
+      .all();
+    expect(expired).toEqual([
+      { content_grant_id: "a2a_one", owned_temp_path: null },
+      { content_grant_id: "a2a_two", owned_temp_path: null },
+    ]);
     db.close();
   });
 

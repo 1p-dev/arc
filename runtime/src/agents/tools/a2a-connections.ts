@@ -108,7 +108,7 @@ export function createA2aConnectionsTool() {
       "Manage connections to agents on other Easy instances. " +
       "`list` shows peers, published agents, imports and pending pairings; `inspect` shows one in full. " +
       "`publish` offers one of this instance's agents and returns the URL to send someone; `unpublish` stops it and ends its access. " +
-      "`request` starts a pairing from a URL somebody sent. " +
+      "`request` starts a pairing from a URL somebody sent; it reaches public addresses only, so a link naming this machine's own network is refused and the person has to paste it themselves. " +
       "`revoke` ends one grant; `forget` removes an imported agent's roster row. " +
       "`open` proposes opening a SANDBOXED agent to anyone on a public A2A endpoint, with no pairing and no approval needed from the caller: it prepares the terms and sends your operator to Connections to confirm it. " +
       "PAIRING CODES ARE NOT AVAILABLE HERE, AND NEITHER IS CONFIRMING AN OPEN LINK: reading a code, entering one, and turning a proposal into a public link are things the person does on the Connections page, and this tool has no action for any of them.",
@@ -241,8 +241,25 @@ export function createA2aConnectionsTool() {
             url: args.url,
             ...(args.label ? { label: args.label } : {}),
             caller: AGENT_CALLER,
-            transport: createHttpA2aPeerPairingTransport({ identity: identity.identity }),
+            transport: createHttpA2aPeerPairingTransport({
+              identity: identity.identity,
+              // FALSE, ALWAYS, AND THIS IS THE LINE THAT MATTERS. The URL for
+              // this action comes from the model, so no person vouched for the
+              // address -- whatever the link says about itself. The guard
+              // therefore refuses a private, loopback, link-local or metadata
+              // destination here before it opens a socket, which is what stops
+              // this tool being a way to read the shape of the network this
+              // instance sits in. A person doing the same thing on the
+              // Connections page is a different call with a different answer.
+              personApprovedOrigin: false,
+            }),
           });
+          if (!result.ok && result.reason === "destination_not_allowed") {
+            return text(
+              "That link points at an address on this machine's own network, and a link you were given is not enough to make this instance call one. " +
+                "Ask the operator to paste it on the Connections page if it is genuinely another Easy instance on this network.",
+            );
+          }
           return text(
             result.ok
               ? `Asked for access. ${A2A_TOOL_HUMAN_ONLY_REFUSAL} The pairing is ${result.request.requestId}; they need to read the code out to the other person, who enters it on their side.`

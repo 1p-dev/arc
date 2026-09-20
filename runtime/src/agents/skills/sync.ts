@@ -42,6 +42,7 @@ import {
   easyConfigHomePath,
   easyStatePath,
   resolveEasyCustomSkillsDir,
+  resolveEasyManagedSkillsDir,
   resolveEasyWorkspacesDir,
 } from "../../canon/paths.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
@@ -50,6 +51,7 @@ import { readProjectSkillFile, resolveProjectSkillDirectory } from "../../projec
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { AgentSkillRole } from "./agent-skill-role.js";
 import { resolveSkillEmoji } from "./frontmatter.js";
+import { bumpSkillsInvalidationEpoch } from "./invalidation-epoch.js";
 import { listSearchableProjectSkills, type SkillResolutionContext } from "./resolution.js";
 
 /**
@@ -182,7 +184,7 @@ export function resolveSkillsDirCandidates(bundledRoots: BundledRoots): string[]
     // candidate, discoverSkills never sees them, the search index misses
     // them, and prompt builders render the "Available Skills" table with
     // em-dash descriptions even though the skill files exist on disk.
-    easyConfigHomePath("skills"),
+    resolveEasyManagedSkillsDir(),
   ];
 }
 
@@ -459,7 +461,7 @@ async function pruneStaleSkills(
   // is preserved (moved to custom-skills by the migration), never deleted here.
   const retired = index.retired?.length ? index.retired : RETIRED_UNIVERSAL_SKILLS;
   const mainKill = new Set<string>([...retired, ...LEGACY_OURS, ...childrenSet]);
-  const skillsDir = easyConfigHomePath("skills");
+  const skillsDir = resolveEasyManagedSkillsDir();
   let mainEntries: string[] = [];
   try {
     mainEntries = await fs.readdir(skillsDir);
@@ -756,7 +758,7 @@ async function syncSkillFiles(
   skills: Map<string, DiscoveredSkill>,
   log: { info: (msg: string) => void; warn: (msg: string) => void },
 ): Promise<void> {
-  const skillsDir = easyConfigHomePath("skills");
+  const skillsDir = resolveEasyManagedSkillsDir();
 
   // Child skills go to a separate directory that Easy does NOT scan.
   const childSkillsDir = easyConfigHomePath("skill-data");
@@ -1129,7 +1131,7 @@ function rebuildStemIndex(): void {
 
 /** Build the search index from discovered skills. */
 function buildSearchIndex(skills: Map<string, DiscoveredSkill>): void {
-  const skillsDir = easyConfigHomePath("skills");
+  const skillsDir = resolveEasyManagedSkillsDir();
   const childSkillsDir = easyConfigHomePath("skill-data");
 
   indexState.searchIndex = [];
@@ -1257,7 +1259,7 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
  * count merged; the caller rebuilds the stem index.
  */
 async function mergeOrphanMainSkillsIntoIndex(retired: string[]): Promise<number> {
-  const dir = easyConfigHomePath("skills");
+  const dir = resolveEasyManagedSkillsDir();
   let entries: string[];
   try {
     entries = await fs.readdir(dir);
@@ -1642,7 +1644,7 @@ export async function ensureOrchestrationSkills(
     } catch {
       /* no marker */
     }
-    if (alreadySynced && !(await isSkillDir(easyConfigHomePath("skills", "skill-router")))) {
+    if (alreadySynced && !(await isSkillDir(path.join(resolveEasyManagedSkillsDir(), "skill-router")))) {
       alreadySynced = false;
       log.warn("skills-sync: sync marker present but synced skills missing -- re-syncing");
     }
@@ -1698,6 +1700,15 @@ export async function refreshSkillIndex(
   const orphanCount = await mergeOrphanMainSkillsIntoIndex(retiredNames);
   const customCount = await mergeCustomSkillsIntoIndex();
   if (orphanCount > 0 || customCount > 0) rebuildStemIndex();
+  // The OLD loader's per-root memo goes too, which the listing, the per-run
+  // skill entries and the env overrides all read (#751). This rebuilt the
+  // search index only, so `skills_refresh` could report N skills indexed while
+  // `skills.status` kept serving the list it had cached, and the operator saw
+  // the count move and the page not. Last, after the tree has settled, so a
+  // read racing the sync cannot re-cache a half-written state. The epoch owns
+  // that invalidation: `refresh.ts`'s snapshot bump calls the same function for
+  // a global bump, and the catalogue wiring calls it directly the same way.
+  bumpSkillsInvalidationEpoch();
   log.info(`skills-sync: index refreshed with ${indexState.searchIndex.length} skills`);
   return { count: indexState.searchIndex.length };
 }
