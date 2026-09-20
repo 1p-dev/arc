@@ -16,6 +16,7 @@
  * included, and a fetch built once at the start of a task would not.
  */
 
+import { resolveProxyFetchFromEnv } from "../infra/net/proxy-fetch.js";
 import { type A2aInstanceIdentity } from "./identity.js";
 import { signA2aRequest } from "./request-auth.js";
 
@@ -34,6 +35,12 @@ export type A2aSignedFetchParams = {
    * Bind it to `lookupA2aGrantForTarget` for the grant this client serves.
    */
   assertGrantUsable?: () => boolean | Promise<boolean>;
+  /**
+   * Defaults to the runtime's proxy-aware fetch. An Easy instance may sit
+   * behind HTTPS_PROXY, and a peer call that ignored it would be the one
+   * outbound request on the box that cannot leave. Only for a test or a
+   * transport 02 wires deliberately.
+   */
   fetchImpl?: typeof fetch;
   now?: () => number;
 };
@@ -47,7 +54,7 @@ export type A2aSignedFetchParams = {
  * second read of it is how a digest and a body come apart.
  */
 export function createA2aSignedFetch(params: A2aSignedFetchParams): typeof fetch {
-  const underlying = params.fetchImpl ?? fetch;
+  const underlying = params.fetchImpl ?? resolveProxyFetchFromEnv() ?? fetch;
   return async function signedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     if (params.assertGrantUsable && !(await params.assertGrantUsable())) {
       throw new A2aGrantRevokedError();
