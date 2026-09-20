@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Fragment, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { A2aPairCard, readA2aPairCardId } from "@/components/chat/A2aPairCard";
 import { CompactionEpisodeCard } from "@/components/chat/CompactionEpisodeCard";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { TelephoneCallEndedCard, TelephoneCallStartedCard } from "@/components/chat/TelephoneCallCard";
@@ -2148,6 +2149,28 @@ export function SystemNoticeCard(
   }
   if (system.type === "connection-status") {
     return <ConnectionStatusCard text={text} data={system.data} />;
+  }
+  // The three pairing notices. Passive: the only way to act on one is to be a
+  // person on the Connections page, so the card offers a way there and nothing
+  // else -- no code is in the entry and none can be entered here.
+  if (system.type === "a2a-pair-requested") {
+    return (
+      <A2aPairCard
+        kind="requested"
+        text={text}
+        requestId={readA2aPairCardId(system.data, "requestId")}
+      />
+    );
+  }
+  if (system.type === "a2a-pair-approved") {
+    return (
+      <A2aPairCard kind="approved" text={text} grantId={readA2aPairCardId(system.data, "grantId")} />
+    );
+  }
+  if (system.type === "a2a-pair-revoked") {
+    return (
+      <A2aPairCard kind="revoked" text={text} grantId={readA2aPairCardId(system.data, "grantId")} />
+    );
   }
   if (system.type === "session-input-failed") {
     return (
