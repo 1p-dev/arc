@@ -103,8 +103,12 @@ export function AgentPicker({
     : allTrustedSelected
       ? "All trusted agents"
       : selectedAgent
+        // `||`, not `??`: an unset picker holds "" rather than undefined, and
+        // an empty string is not a label. It left the trigger with no visible
+        // text and no accessible name at all -- a button announced as nothing,
+        // which a live browser check caught and no unit test had.
         ? displayName(selectedAgent)
-        : (value ?? placeholder);
+        : value || placeholder;
 
   const pick = (next: string) => {
     onChange(next);
