@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEVICE_CODE_TTL_MS, deriveCodeChallenge } from "../infra/device-code.js";
 import {
   EASY_AUTH_BOOTSTRAP_PROFILES,
@@ -10,7 +11,14 @@ import {
   EASY_AUTH_TOKEN_LIFETIME_MS,
   createEasyAuthService,
   resolveEasyAuthEnvironment,
+  type EasyAuthService,
 } from "./easy-auth-service.js";
+
+const logWarnSpy = vi.hoisted(() => vi.fn());
+vi.mock("../logger.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../logger.js")>()),
+  logWarn: logWarnSpy,
+}));
 
 const VERIFIER = "rider-verifier-that-is-long-enough-for-pkce-1";
 
@@ -86,11 +94,15 @@ describe("easy auth service", () => {
   it("rotates opaque device sessions and preserves the 24 hour lifetime", async () => {
     let now = Date.UTC(2026, 6, 16, 12);
     const bootstrapIssuer = vi.fn(async () => ({ token: "bootstrap-token", expiresAtMs: now + 1 }));
+    // Its own store directory: a test that signs anybody in owns the session
+    // file that sign-in writes, rather than sharing one with its neighbours.
+    const baseDir = mkdtempSync(path.join(tmpdir(), "easy-auth-rotation-"));
     const service = await createEasyAuthService({
       seedUsername: "Admin",
       seedPassword: "correct horse battery staple",
       now: () => now,
       bootstrapIssuer,
+      deviceBootstrapBaseDir: baseDir,
     });
 
     expect(await service.validateCredentials("admin", "wrong password")).toBeNull();
@@ -116,17 +128,20 @@ describe("easy auth service", () => {
 
     expect(await service.issueBootstrapToken()).toBe("bootstrap-token");
     expect(bootstrapIssuer).toHaveBeenCalledWith({
-      baseDir: undefined,
+      baseDir,
       roles: EASY_AUTH_BOOTSTRAP_ROLES,
       scopes: EASY_AUTH_BOOTSTRAP_SCOPES,
     });
+    rmSync(baseDir, { recursive: true, force: true });
   });
 
   it("revokes by token or device and keeps in-memory user CRUD compatible", async () => {
+    const baseDir = mkdtempSync(path.join(tmpdir(), "easy-auth-crud-"));
     const service = await createEasyAuthService({
       seedUsername: "admin",
       seedPassword: "admin-password",
       bootstrapIssuer: async () => null,
+      deviceBootstrapBaseDir: baseDir,
     });
     const admin = await service.validateCredentials("admin", "admin-password");
     expect(admin).not.toBeNull();
@@ -154,6 +169,7 @@ describe("easy auth service", () => {
     expect(service.deleteUser("seed-user")).toBe(false);
     expect(service.deleteUser(created!.id)).toBe(true);
     expect(service.getUser(created!.id)).toBeNull();
+    rmSync(baseDir, { recursive: true, force: true });
   });
 
   it("mints the node bootstrap profile on request and the operator profile by default", async () => {
@@ -265,5 +281,241 @@ describe("easy auth service", () => {
     } finally {
       rmSync(baseDir, { recursive: true, force: true });
     }
+  });
+});
+
+/**
+ * The gateway used to keep every session token in a process map, so a restart
+ * -- and therefore every deploy -- signed every browser out without telling it.
+ * The page went on looking signed in, because its live gateway connection runs
+ * on a per-device token of its own, and the person found out when something
+ * asked the auth API and was answered 401.
+ */
+describe("easy auth sessions across a restart", () => {
+  const SEED = { seedUsername: "admin", seedPassword: "admin-password" } as const;
+
+  function sessionsPath(baseDir: string): string {
+    return path.join(baseDir, "devices", "auth-sessions.json");
+  }
+
+  function readSessions(baseDir: string): Record<string, { userId: string; deviceId: string | null }> {
+    return JSON.parse(readFileSync(sessionsPath(baseDir), "utf8")) as Record<
+      string,
+      { userId: string; deviceId: string | null }
+    >;
+  }
+
+  /** Computed here rather than imported, so the test pins the stored shape itself. */
+  function digestOf(token: string): string {
+    return createHash("sha256").update(token, "utf8").digest("base64url");
+  }
+
+  type Store = {
+    baseDir: string;
+    /** Start a gateway over this store. Called twice, the second is the restart. */
+    boot: (now?: () => number) => Promise<EasyAuthService>;
+  };
+
+  async function withStore(run: (store: Store) => Promise<void>): Promise<void> {
+    const baseDir = mkdtempSync(path.join(tmpdir(), "easy-auth-restart-"));
+    const booted: EasyAuthService[] = [];
+    try {
+      await run({
+        baseDir,
+        boot: async (now) => {
+          const service = await createEasyAuthService({
+            ...SEED,
+            deviceBootstrapBaseDir: baseDir,
+            ...(now ? { now } : {}),
+          });
+          booted.push(service);
+          return service;
+        },
+      });
+    } finally {
+      // Every boot writes back what it honours, so let those writes land before
+      // the directory goes. One that fails afterwards would complain into
+      // whichever test happened to be running by then.
+      await Promise.all(booted.map((service) => service.whenSessionsPersisted()));
+      rmSync(baseDir, { recursive: true, force: true });
+    }
+  }
+
+  beforeEach(() => {
+    logWarnSpy.mockClear();
+  });
+
+  it("keeps the operator signed in through a restart, so /connect-device stops refusing them", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const before = await boot();
+      const session = await before.login("admin", "admin-password", "browser-1");
+      expect(session).not.toBeNull();
+      await before.whenSessionsPersisted();
+      expect(Object.keys(readSessions(baseDir))).toHaveLength(1);
+
+      const after = await boot();
+      expect(after.validateToken(session!.token)?.id).toBe("seed-user");
+      expect(after.getDeviceIdForToken(session!.token)).toBe("browser-1");
+      expect(after.getUserByDeviceId("browser-1")?.username).toBe("admin");
+    });
+  });
+
+  it("writes a verifier and never a token, so reading the file buys no session", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const service = await boot();
+      const session = await service.login("admin", "admin-password", "browser-1");
+      await service.whenSessionsPersisted();
+
+      const stored = readSessions(baseDir);
+      const digests = Object.keys(stored);
+      expect(digests).toEqual([digestOf(session!.token)]);
+      expect(digests[0]).not.toBe(session!.token);
+      expect(stored[digests[0]]).toEqual({
+        userId: "seed-user",
+        deviceId: "browser-1",
+        expiresAtMs: expect.any(Number),
+      });
+
+      const raw = readFileSync(sessionsPath(baseDir), "utf8");
+      expect(raw).not.toContain(session!.token);
+      expect(raw).not.toContain("admin-password");
+    });
+  });
+
+  it("does not bring back a session that expired while the gateway was down", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      let clock = Date.UTC(2026, 8, 20, 9);
+      const before = await boot(() => clock);
+      const session = await before.login("admin", "admin-password", "browser-1");
+      await before.whenSessionsPersisted();
+
+      clock += EASY_AUTH_TOKEN_LIFETIME_MS + 1;
+      const after = await boot(() => clock);
+      expect(after.validateToken(session!.token)).toBeNull();
+      expect(after.getUserByDeviceId("browser-1")).toBeNull();
+      await after.whenSessionsPersisted();
+      expect(readSessions(baseDir)).toEqual({});
+    });
+  });
+
+  it("carries a refreshed session across a restart and leaves its predecessor dead", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const before = await boot();
+      const first = await before.login("admin", "admin-password", "browser-1");
+      const refreshed = before.refreshToken(first!.token);
+      expect(refreshed).not.toBeNull();
+      await before.whenSessionsPersisted();
+
+      const after = await boot();
+      expect(after.validateToken(refreshed!.token)?.id).toBe("seed-user");
+      expect(after.validateToken(first!.token)).toBeNull();
+      expect(Object.keys(readSessions(baseDir))).toEqual([digestOf(refreshed!.token)]);
+    });
+  });
+
+  it("does not resurrect a session the person signed out of", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const before = await boot();
+      const session = await before.login("admin", "admin-password", "browser-1");
+      await before.whenSessionsPersisted();
+      expect(before.revokeToken(session!.token)).toBe(true);
+      await before.whenSessionsPersisted();
+      expect(readSessions(baseDir)).toEqual({});
+
+      const after = await boot();
+      expect(after.validateToken(session!.token)).toBeNull();
+    });
+  });
+
+  it("does not resurrect a session an admin revoked by device", async () => {
+    await withStore(async ({ boot }) => {
+      const before = await boot();
+      const session = await before.login("admin", "admin-password", "browser-1");
+      await before.whenSessionsPersisted();
+      expect(before.revokeDevice("browser-1")).toBe(true);
+      await before.whenSessionsPersisted();
+
+      const after = await boot();
+      expect(after.validateToken(session!.token)).toBeNull();
+      expect(after.getUserByDeviceId("browser-1")).toBeNull();
+    });
+  });
+
+  it("keeps both of two logins that land at the same moment", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const before = await boot();
+      const [first, second] = await Promise.all([
+        before.login("admin", "admin-password", "browser-1"),
+        before.login("admin", "admin-password", "browser-2"),
+      ]);
+      await before.whenSessionsPersisted();
+      expect(Object.keys(readSessions(baseDir)).toSorted()).toEqual(
+        [digestOf(first!.token), digestOf(second!.token)].toSorted(),
+      );
+
+      const after = await boot();
+      expect(after.validateToken(first!.token)?.id).toBe("seed-user");
+      expect(after.validateToken(second!.token)?.id).toBe("seed-user");
+    });
+  });
+
+  it("lets a login through when the store cannot be written, and complains once", async () => {
+    await withStore(async ({ baseDir }) => {
+      // A file where the store wants a directory: every write under it fails,
+      // whoever the process is running as.
+      const blocked = path.join(baseDir, "not-a-directory");
+      writeFileSync(blocked, "");
+      const service = await createEasyAuthService({
+        ...SEED,
+        deviceBootstrapBaseDir: path.join(blocked, "state"),
+      });
+
+      const session = await service.login("admin", "admin-password", "browser-1");
+      expect(session).not.toBeNull();
+      expect(service.validateToken(session!.token)?.id).toBe("seed-user");
+      await expect(service.whenSessionsPersisted()).resolves.toBeUndefined();
+
+      await service.login("admin", "admin-password", "browser-2");
+      await service.whenSessionsPersisted();
+      expect(service.getUserByDeviceId("browser-2")?.id).toBe("seed-user");
+
+      const complaints = logWarnSpy.mock.calls.filter(([message]) =>
+        String(message).includes("session store write failed"),
+      );
+      expect(complaints).toHaveLength(1);
+    });
+  });
+
+  it("refuses a restored session whose user only the last process knew", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      // Only the seed user is rebuilt at boot: the roster itself is in memory,
+      // so a user created through /api/users does not come back and neither
+      // may their session. The store fails closed rather than trusting the id.
+      const before = await boot();
+      expect(await before.createUser("alice", "alice-password", "user")).not.toBeNull();
+      const session = await before.login("alice", "alice-password", "alice-device");
+      await before.whenSessionsPersisted();
+      expect(Object.keys(readSessions(baseDir))).toHaveLength(1);
+
+      const after = await boot();
+      expect(after.validateToken(session!.token)).toBeNull();
+      await after.whenSessionsPersisted();
+      expect(readSessions(baseDir)).toEqual({});
+    });
+  });
+
+  it("ends a deleted user's session now, not at the next restart", async () => {
+    await withStore(async ({ baseDir, boot }) => {
+      const service = await boot();
+      const alice = await service.createUser("alice", "alice-password", "user");
+      const session = await service.login("alice", "alice-password", "alice-device");
+      expect(service.validateToken(session!.token)?.id).toBe(alice!.id);
+
+      expect(service.deleteUser(alice!.id)).toBe(true);
+      expect(service.validateToken(session!.token)).toBeNull();
+      expect(service.getUserByDeviceId("alice-device")).toBeNull();
+      await service.whenSessionsPersisted();
+      expect(readSessions(baseDir)).toEqual({});
+    });
   });
 });

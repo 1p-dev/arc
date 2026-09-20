@@ -879,6 +879,9 @@ async function handleAuthRoute(params: {
     const token = getBearerToken(req); // secret-scan-ok: runtime request credential
     if (token) {
       service.revokeToken(token);
+      // Durable before the answer. A restart between the two would bring back
+      // the session the person just ended, and they would have no way to know.
+      await service.whenSessionsPersisted();
     }
     sendJson(res, 200, { message: "Logged out" });
     return;
@@ -918,6 +921,9 @@ async function handleAuthRoute(params: {
       return;
     }
     service.revokeDevice(route.id);
+    // Durable before the answer, for the same reason logout is: a revocation a
+    // restart could undo is not a revocation.
+    await service.whenSessionsPersisted();
     // A revoked device keeps no renewal authority: its session is gone above,
     // and the standing key that could mint a new one goes with it.
     const removedKeys = await service.revokeCompanionKeysForDevice(route.id);

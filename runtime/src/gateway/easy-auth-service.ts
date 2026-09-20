@@ -1,6 +1,12 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
 import { EASY_GATEWAY_LISTEN_URL_ENV } from "../canon/env-names.js";
 import {
+  hashSessionToken,
+  loadAuthSessions,
+  saveAuthSessions,
+  type AuthSessionStateFile,
+} from "../infra/auth-sessions.js";
+import {
   issueCompanionKey,
   lookupCompanionKey,
   revokeCompanionKey,
@@ -13,6 +19,7 @@ import {
   type DeviceCodePlatform,
   type DeviceCodeRedeemResult,
 } from "../infra/device-code.js";
+import { logWarn } from "../logger.js";
 import { PAIRING_SETUP_BOOTSTRAP_PROFILE } from "../shared/device-bootstrap-profile.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import type { GatewayRole } from "./role-policy.js";
@@ -178,6 +185,19 @@ export interface EasyAuthService {
   revokeCompanionKey(key: string): Promise<boolean>;
   /** Every removal path for a device owes the store this call. */
   revokeCompanionKeysForDevice(deviceId: string): Promise<number>;
+
+  /**
+   * Resolves once every session change made so far is on disk.
+   *
+   * Sessions are read synchronously -- `validateToken` and `getUserByDeviceId`
+   * answer inside synchronous code -- so the maps stay the authority and the
+   * store is written behind them. A caller that must not answer before a
+   * removal is durable, which means sign-out and device revocation, awaits
+   * this: a restart in that window would otherwise hand back the session the
+   * person just ended. It never rejects; a store that cannot be written has
+   * already said so in the log.
+   */
+  whenSessionsPersisted(): Promise<void>;
 }
 
 const SEED_USERNAME_ENV_NAMES = [
@@ -314,6 +334,15 @@ function normalizeDeviceId(deviceId: string | null | undefined): string | null {
   return normalized.length > 0 ? normalized : null;
 }
 
+/**
+ * A store failure in one line. It may name the store path, which is this
+ * instance's own disk and not a secret; it can never name a token, because no
+ * token is ever handed to the store.
+ */
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function publicUser(user: StoredUser): EasyAuthUser {
   return {
     id: user.id,
@@ -329,13 +358,25 @@ export class InMemoryEasyAuthService implements EasyAuthService {
 
   private readonly users = new Map<string, StoredUser>();
   private readonly userIdsByUsername = new Map<string, string>();
+  /**
+   * Digest of the session token -> the session. Keyed by digest, not by the
+   * token, because the persisted mirror holds digests and nothing else: a map
+   * keyed by the token could not be rebuilt from it. Nothing is compared here,
+   * so nothing needs a constant-time compare -- a presented token is hashed and
+   * looked up, and the digest of a wrong guess is one the guesser computed
+   * themselves, so its lookup tells them nothing the 401 does not.
+   */
   private readonly tokens = new Map<string, TokenRecord>();
+  /** Device id -> the digest of its one live session. */
   private readonly deviceTokens = new Map<string, string>();
   private readonly tokenLifetimeMs: number;
   private readonly now: () => number;
   private readonly deviceBootstrapBaseDir: string | undefined;
   private readonly bootstrapIssuer: EasyAuthBootstrapIssuer;
   private readonly dummyPassword: PasswordRecord; // secret-scan-ok: type only
+  private sessionWrites: Promise<void> = Promise.resolve();
+  private sessionWritePending = false;
+  private sessionStoreBroken = false;
 
   private constructor(params: {
     gatewayUrl: string;
@@ -387,6 +428,10 @@ export class InMemoryEasyAuthService implements EasyAuthService {
       service.userIdsByUsername.set(normalizeUsername(seedUser.username), seedUser.id);
     }
 
+    // After the roster, never before it: a stored session names a user id, and
+    // a session whose user this process does not hold is refused.
+    await service.restoreSessions();
+
     return service;
   }
 
@@ -412,45 +457,49 @@ export class InMemoryEasyAuthService implements EasyAuthService {
 
     this.cleanupExpiredTokens();
     let token = randomBytes(32).toString("base64"); // secret-scan-ok: generated session token
-    while (this.tokens.has(token)) {
+    let digest = hashSessionToken(token);
+    while (this.tokens.has(digest)) {
       token = randomBytes(32).toString("base64"); // secret-scan-ok: generated session token
+      digest = hashSessionToken(token);
     }
 
     const normalizedDeviceId = normalizeDeviceId(deviceId);
     if (normalizedDeviceId) {
-      const priorToken = this.deviceTokens.get(normalizedDeviceId); // secret-scan-ok: in-memory lookup
-      if (priorToken) {
-        this.removeToken(priorToken); // secret-scan-ok: runtime token revocation
+      const priorDigest = this.deviceTokens.get(normalizedDeviceId); // secret-scan-ok: in-memory lookup
+      if (priorDigest) {
+        this.removeTokenDigest(priorDigest); // secret-scan-ok: runtime token revocation
       }
-      this.deviceTokens.set(normalizedDeviceId, token); // secret-scan-ok: in-memory session map
+      this.deviceTokens.set(normalizedDeviceId, digest); // secret-scan-ok: in-memory session map
     }
 
-    this.tokens.set(token, {
+    this.tokens.set(digest, {
       user: stored,
       expiresAtMs: this.now() + this.tokenLifetimeMs,
       deviceId: normalizedDeviceId,
     });
+    this.persistSessions();
     return token;
   }
 
   refreshToken(token: string): EasyAuthSession | null {
-    const record = this.validTokenRecord(token);
+    const digest = hashSessionToken(token);
+    const record = this.validTokenRecord(digest);
     if (!record) {
       return null;
     }
     const user = publicUser(record.user);
     const deviceId = record.deviceId;
-    this.removeToken(token); // secret-scan-ok: runtime token revocation
+    this.removeTokenDigest(digest); // secret-scan-ok: runtime token revocation
     return { token: this.generateToken(user, deviceId), user }; // secret-scan-ok: generated session token
   }
 
   validateToken(token: string): EasyAuthUser | null {
-    const record = this.validTokenRecord(token);
+    const record = this.validTokenRecord(hashSessionToken(token));
     return record ? publicUser(record.user) : null;
   }
 
   revokeToken(token: string): boolean {
-    return this.removeToken(token); // secret-scan-ok: runtime token revocation
+    return this.removeTokenDigest(hashSessionToken(token)); // secret-scan-ok: runtime token revocation
   }
 
   revokeDevice(deviceId: string): boolean {
@@ -458,11 +507,11 @@ export class InMemoryEasyAuthService implements EasyAuthService {
     if (!normalizedDeviceId) {
       return false;
     }
-    const token = this.deviceTokens.get(normalizedDeviceId); // secret-scan-ok: in-memory lookup
-    if (!token) {
+    const digest = this.deviceTokens.get(normalizedDeviceId); // secret-scan-ok: in-memory lookup
+    if (!digest) {
       return false;
     }
-    return this.removeToken(token); // secret-scan-ok: runtime token revocation
+    return this.removeTokenDigest(digest); // secret-scan-ok: runtime token revocation
   }
 
   revokeByDeviceId(deviceId: string): boolean {
@@ -470,7 +519,7 @@ export class InMemoryEasyAuthService implements EasyAuthService {
   }
 
   getDeviceIdForToken(token: string): string | null {
-    return this.tokens.get(token)?.deviceId ?? null;
+    return this.tokens.get(hashSessionToken(token))?.deviceId ?? null;
   }
 
   getUserByDeviceId(deviceId: string): EasyAuthUser | null {
@@ -478,11 +527,15 @@ export class InMemoryEasyAuthService implements EasyAuthService {
     if (!normalized) {
       return null;
     }
-    const token = this.deviceTokens.get(normalized); // secret-scan-ok: in-memory lookup
+    const digest = this.deviceTokens.get(normalized); // secret-scan-ok: in-memory lookup
     // Through validTokenRecord, not the raw map: an expired session must not
     // keep naming its user after the token behind it stopped being valid.
-    const record = token ? this.validTokenRecord(token) : null;
+    const record = digest ? this.validTokenRecord(digest) : null;
     return record ? publicUser(record.user) : null;
+  }
+
+  whenSessionsPersisted(): Promise<void> {
+    return this.sessionWrites;
   }
 
   listUsers(): EasyAuthUser[] {
@@ -546,6 +599,16 @@ export class InMemoryEasyAuthService implements EasyAuthService {
     }
     this.users.delete(id);
     this.userIdsByUsername.delete(normalizeUsername(user.username));
+    // A session record holds the user it was issued for, so dropping the
+    // roster entry alone used to leave the deleted account signed in until its
+    // token expired. The store already refuses a session whose user is gone
+    // when it loads one, and a restart must not be the only thing that ends an
+    // account.
+    for (const [digest, record] of this.tokens) {
+      if (record.user.id === id) {
+        this.removeTokenDigest(digest);
+      }
+    }
     return true;
   }
 
@@ -660,13 +723,13 @@ export class InMemoryEasyAuthService implements EasyAuthService {
     return id ? (this.users.get(id) ?? null) : null;
   }
 
-  private validTokenRecord(token: string): TokenRecord | null {
-    const record = this.tokens.get(token);
+  private validTokenRecord(digest: string): TokenRecord | null {
+    const record = this.tokens.get(digest);
     if (!record) {
       return null;
     }
     if (this.now() > record.expiresAtMs) {
-      this.removeToken(token);
+      this.removeTokenDigest(digest);
       return null;
     }
     return record;
@@ -674,23 +737,135 @@ export class InMemoryEasyAuthService implements EasyAuthService {
 
   private cleanupExpiredTokens(): void {
     const now = this.now();
-    for (const [token, record] of this.tokens) {
+    for (const [digest, record] of this.tokens) {
       if (now > record.expiresAtMs) {
-        this.removeToken(token);
+        this.removeTokenDigest(digest);
       }
     }
   }
 
-  private removeToken(token: string): boolean {
-    const record = this.tokens.get(token);
+  private removeTokenDigest(digest: string): boolean {
+    const record = this.tokens.get(digest);
     if (!record) {
       return false;
     }
-    this.tokens.delete(token);
-    if (record.deviceId && this.deviceTokens.get(record.deviceId) === token) {
+    this.tokens.delete(digest);
+    if (record.deviceId && this.deviceTokens.get(record.deviceId) === digest) {
       this.deviceTokens.delete(record.deviceId);
     }
+    this.persistSessions();
     return true;
+  }
+
+  /**
+   * Bring back the sessions the last process left, minus the ones nobody may
+   * have: expired records are dropped by the load, and a record naming a user
+   * this process does not hold is dropped here. The second case is not
+   * hypothetical -- only the seed user is rebuilt at boot, so a session
+   * belonging to a user created through `/api/users` has no roster entry to
+   * come back to, and the fail-closed answer is the only safe one.
+   */
+  private async restoreSessions(): Promise<void> {
+    const nowMs = this.now();
+    let loaded: { sessions: AuthSessionStateFile; dropped: boolean };
+    try {
+      loaded = await loadAuthSessions(this.deviceBootstrapBaseDir, nowMs);
+    } catch (error) {
+      // A store that cannot be read starts this process with no sessions,
+      // which is what every restart did before it existed. It must never stop
+      // the gateway coming up.
+      logWarn(`easy-auth: session store could not be read, every browser starts signed out: ${describeError(error)}`);
+      return;
+    }
+
+    let refused = loaded.dropped;
+    for (const [digest, record] of Object.entries(loaded.sessions)) {
+      const user = this.users.get(record.userId);
+      if (!user) {
+        refused = true;
+        continue;
+      }
+      if (record.deviceId) {
+        const heldDigest = this.deviceTokens.get(record.deviceId);
+        const held = heldDigest ? this.tokens.get(heldDigest) : undefined;
+        // One live session per device is what generateToken guarantees, so a
+        // file holding two for one device has been tampered with or hand
+        // edited. Keep the later expiry and drop the other outright, rather
+        // than leave a token valid that the device map no longer names.
+        if (held && held.expiresAtMs >= record.expiresAtMs) {
+          refused = true;
+          continue;
+        }
+        if (heldDigest) {
+          this.tokens.delete(heldDigest);
+          refused = true;
+        }
+        this.deviceTokens.set(record.deviceId, digest);
+      }
+      this.tokens.set(digest, {
+        user,
+        expiresAtMs: record.expiresAtMs,
+        deviceId: record.deviceId,
+      });
+    }
+
+    // Only when this process honours less than the file holds. A boot that
+    // agrees with the store leaves it alone; one that refused something writes
+    // back what it kept, so the refusal is durable rather than repeated at
+    // every start.
+    if (refused) {
+      this.persistSessions();
+    }
+  }
+
+  /**
+   * Queue the durable mirror of the session maps.
+   *
+   * The maps are the authority and this follows them, because the reads are
+   * synchronous and cannot await a file. Every change calls this. The snapshot
+   * is taken inside the queued write, so several changes in one tick cost one
+   * write and a queued write always persists the newest state -- a removal can
+   * never be undone by an older write landing after it.
+   */
+  private persistSessions(): void {
+    if (this.sessionWritePending) {
+      return;
+    }
+    this.sessionWritePending = true;
+    this.sessionWrites = this.sessionWrites
+      .then(async () => {
+        // Cleared immediately before the snapshot, with no await between them,
+        // so a change made after this state was read queues its own write.
+        this.sessionWritePending = false;
+        const snapshot = this.sessionSnapshot();
+        await saveAuthSessions(snapshot, this.deviceBootstrapBaseDir);
+        this.sessionStoreBroken = false;
+      })
+      .catch((error: unknown) => {
+        // A login the store cannot record still works: the person is signed in
+        // for as long as this process lives, and loses the session on the next
+        // restart exactly as they did before the store existed. Said once per
+        // outage, because the alternative is a line per request.
+        if (!this.sessionStoreBroken) {
+          this.sessionStoreBroken = true;
+          logWarn(
+            `easy-auth: session store write failed, sessions will not survive a restart: ${describeError(error)}`,
+          );
+        }
+      });
+  }
+
+  /** The maps as the file holds them: digests, user ids, expiries, nothing else. */
+  private sessionSnapshot(): AuthSessionStateFile {
+    const snapshot: AuthSessionStateFile = {};
+    for (const [digest, record] of this.tokens) {
+      snapshot[digest] = {
+        userId: record.user.id,
+        deviceId: record.deviceId,
+        expiresAtMs: record.expiresAtMs,
+      };
+    }
+    return snapshot;
   }
 }
 
