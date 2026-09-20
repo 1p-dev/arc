@@ -1,0 +1,267 @@
+/**
+ * This instance's client transport talking to this instance's route, over a
+ * real socket, in one process.
+ *
+ * THE CASE THAT BITES is `a message crosses and arrives at the ingress with its
+ * author and its text intact`: every unit test on either half can pass while
+ * the two disagree about where the envelope lives, what the endpoint URL is or
+ * which bytes the signature covers, because each half is tested against its own
+ * idea of the wire. Only a real socket compares the two.
+ *
+ * TWO INSTANCES IN ONE PROCESS, AND HOW. They share one database and one state
+ * dir, so the client cannot use the instance identity -- the server would
+ * correctly refuse its own key as `self_peer`. The client is given a key of its
+ * own through `loadIdentity`, registered as an ordinary peer, and the store then
+ * holds exactly what two real instances would hold between them: an export
+ * grant the server authorises against, and an import grant the client resolves
+ * its target from.
+ *
+ * The ingress is the only stub, and it records what it was handed.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { A2A_INCOMING_GRANT_DIRECTION, A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { type A2aTestKeys, createA2aTestKeys } from "../a2a.test-helpers.js";
+import { A2A_TEST_HOST_AGENT, startA2aRouteHarness, type A2aRouteHarness } from "../a2a-route.test-helpers.js";
+import { configureA2aProtocolRoute } from "../http/protocol-route.js";
+import { createA2aGrant, revokeA2aGrant } from "../store/grants.js";
+import { findA2aTask } from "../store/tasks.js";
+import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
+import type { A2aIngressMessage, A2aIngressOutcome } from "../conversation/ingress.js";
+import type { A2aCorrelation } from "../conversation/correlation.js";
+import type { A2aInboundEvent, A2aTransport } from "./types.js";
+
+let harness: A2aRouteHarness;
+let transport: A2aTransport;
+let clientKeys: A2aTestKeys;
+let outgoingGrantId: string;
+let received: A2aIngressMessage[];
+
+const PEER_CONTEXT = "ctx-round-trip";
+
+function correlation(overrides?: Partial<A2aCorrelation>): A2aCorrelation {
+  return {
+    kind: "initiating_request",
+    grantId: outgoingGrantId,
+    peerContextId: PEER_CONTEXT,
+    messageId: "m-1",
+    ...overrides,
+  };
+}
+
+beforeEach(async () => {
+  received = [];
+  harness = await startA2aRouteHarness();
+  clientKeys = harness.peerKeys;
+
+  // The client's own view: the same publication, reached at the share URL a
+  // person would have pasted, under an import grant.
+  const outgoing = await createA2aGrant({
+    direction: A2A_OUTGOING_GRANT_DIRECTION,
+    granteePeerId: harness.peerId,
+    publicationId: harness.publicationId,
+    state: "active",
+  });
+  outgoingGrantId = outgoing.grantId;
+  const { upsertA2aPublishedAgent } = await import("../store/publications.js");
+  await upsertA2aPublishedAgent({
+    hostPeerId: harness.selfPeerId,
+    hostAgentId: A2A_TEST_HOST_AGENT,
+    cardUrl: harness.agentUrl(),
+  });
+
+  configureA2aProtocolRoute({
+    admitContext: async ({ call, peerContextId }) => ({
+      contextKey: `${call.grantId}:${peerContextId}`,
+      grantId: call.grantId,
+      role: "server",
+      peerContextId,
+      localSessionKey: `agent:${call.localAgentId}:main`,
+      localAgentId: call.localAgentId,
+      returnRoute: { delivery: { deliver: false } },
+      state: "active",
+      createdAtMs: 1,
+      updatedAtMs: 1,
+    }),
+    receiveMessage: async (message): Promise<A2aIngressOutcome> => {
+      received.push(message);
+      return {
+        state: { status: "delivered", deliveryId: `d-${received.length}` },
+        correlation: {
+          kind: "return_input",
+          grantId: message.grantId,
+          peerContextId: message.event.peerContextId,
+          messageId: message.event.peerMessageId,
+        },
+        correlationKey: `k-${received.length}`,
+        contextKey: `${message.grantId}:${message.event.peerContextId}`,
+        author: { kind: "agent", displayName: "peer" },
+      };
+    },
+  });
+
+  forgetA2aPeerCard();
+  transport = createA2aSdkTransport({
+    loadIdentity: () => ({
+      ok: true,
+      identity: {
+        keyId: clientKeys.keyId,
+        publicKey: clientKeys.publicKey,
+        publicKeyPem: "",
+        privateKeyPem: clientKeys.privateKeyPem,
+        createdAtMs: 0,
+      },
+    }),
+  });
+});
+
+afterEach(async () => {
+  configureA2aProtocolRoute({});
+  forgetA2aPeerCard();
+  await harness?.dispose();
+});
+
+describe("a message from this instance's client reaches this instance's route", () => {
+  it("arrives at the ingress with its text, its author and its context intact", async () => {
+    const result = await transport.send({
+      correlation: correlation(),
+      text: "what is the capital of Peru",
+      author: { kind: "human", displayName: "Ada" },
+    });
+    expect(result.status).toBe("accepted");
+    expect(received).toHaveLength(1);
+    const arrived = received[0];
+    expect(arrived?.event.text).toBe("what is the capital of Peru");
+    expect(arrived?.event.peerContextId).toBe(PEER_CONTEXT);
+    expect(arrived?.event.peerMessageId).toBe("m-1");
+    // The envelope survived the crossing and was read, not guessed.
+    expect(arrived?.event.envelope.ok).toBe(true);
+    if (arrived?.event.envelope.ok) {
+      expect(arrived.event.envelope.envelope.author).toEqual({ kind: "human", displayName: "Ada" });
+    }
+  });
+
+  it("records the task the server named, so a peer that restarts does not carry continuity", async () => {
+    const result = await transport.send({
+      correlation: correlation(),
+      text: "hello",
+      author: { kind: "agent", displayName: "Researcher" },
+    });
+    if (result.status !== "accepted" || !result.peerTaskId) {
+      throw new Error(`expected an accepted send with a task, got ${JSON.stringify(result)}`);
+    }
+    // The ROW is this instance's own record, keyed by the grant. The peer's
+    // agreement is not what makes the conversation continue; this is.
+    const row = findA2aTask({ grantId: harness.grantId, peerTaskId: result.peerTaskId });
+    expect(row?.state).toBe("working");
+  });
+
+  it("streams the task frame back over SSE", async () => {
+    const events: A2aInboundEvent[] = [];
+    const result = await transport.stream(
+      { correlation: correlation({ messageId: "m-stream" }), text: "stream please", author: { kind: "agent", displayName: "R" } },
+      (event) => events.push(event),
+    );
+    expect(result.status).toBe("accepted");
+    expect(events.some((event) => event.kind === "task_status")).toBe(true);
+  });
+
+  it("fetches a task's state without pulling the peer's transcript", async () => {
+    const sent = await transport.send({
+      correlation: correlation({ messageId: "m-fetch" }),
+      text: "hi",
+      author: { kind: "agent", displayName: "R" },
+    });
+    if (sent.status !== "accepted" || !sent.peerTaskId) {
+      throw new Error("expected an accepted send");
+    }
+    const snapshot = await transport.fetchTask({ correlation: correlation(), peerTaskId: sent.peerTaskId });
+    expect(snapshot?.state).toBe("working");
+    expect(snapshot?.peerContextId).toBe(PEER_CONTEXT);
+  });
+
+  it("answers null for a task the peer does not have, and only for that", async () => {
+    // A send first, so the client has a card and the failure is genuinely the
+    // peer's answer rather than a discovery problem.
+    await transport.send({ correlation: correlation({ messageId: "m-x" }), text: "hi", author: { kind: "agent", displayName: "R" } });
+    const snapshot = await transport.fetchTask({ correlation: correlation(), peerTaskId: "no-such-task" });
+    expect(snapshot).toBeNull();
+  });
+
+  it("asks for a cancellation and records it as a request, not as a success", async () => {
+    const sent = await transport.send({
+      correlation: correlation({ messageId: "m-cancel" }),
+      text: "long job",
+      author: { kind: "agent", displayName: "R" },
+    });
+    if (sent.status !== "accepted" || !sent.peerTaskId) {
+      throw new Error("expected an accepted send");
+    }
+    const result = await transport.cancel({ correlation: correlation(), peerTaskId: sent.peerTaskId });
+    expect(result.status).toBe("requested");
+    const row = findA2aTask({ grantId: harness.grantId, peerTaskId: sent.peerTaskId });
+    expect(row?.cancelRequestedAtMs).toBeGreaterThan(0);
+    // The state is untouched: a requested cancellation and a cancelled task are
+    // two facts, and they disagree until the work actually stops.
+    expect(row?.state).toBe("working");
+  });
+
+  it("stops at the grant before the request leaves, once a human has revoked it", async () => {
+    await revokeA2aGrant(outgoingGrantId);
+    const result = await transport.send({
+      correlation: correlation({ messageId: "m-revoked" }),
+      text: "still there?",
+      author: { kind: "agent", displayName: "R" },
+    });
+    expect(result).toMatchObject({ status: "refused", reason: "grant_not_usable" });
+    expect(received).toHaveLength(0);
+  });
+
+  it("reports a peer's refusal as a refusal, not as an uncertain send", async () => {
+    // The server side loses its grant, so the route refuses with a 403 while
+    // the client's own grant is still usable.
+    await revokeA2aGrant(harness.grantId);
+    const result = await transport.send({
+      correlation: correlation({ messageId: "m-refused" }),
+      text: "hello",
+      author: { kind: "agent", displayName: "R" },
+    });
+    expect(result).toMatchObject({ status: "refused", reason: "peer_refused" });
+  });
+
+  it("reports a peer that is not listening as unreachable, never as refused", async () => {
+    // The ADDRESS goes dead, not the store: closing the harness would also
+    // close the database, and the client would then refuse at the grant
+    // without ever reaching the network -- which would prove nothing. And the
+    // port has to be one that was really listening and is not: an unroutable
+    // literal like port 1 is refused by undici itself as a "bad port", with no
+    // ECONNREFUSED anywhere in the error, which is a different case entirely.
+    await harness.closeServer();
+    forgetA2aPeerCard();
+    const result = await transport.send({
+      correlation: correlation({ messageId: "m-down" }),
+      text: "anyone there",
+      author: { kind: "agent", displayName: "R" },
+    });
+    expect(result).toMatchObject({ status: "refused", reason: "peer_unreachable" });
+  });
+});
+
+describe("the reciprocal grant stays separate", () => {
+  it("keeps two grants that chose the same context id apart", async () => {
+    const otherPeer = createA2aTestKeys();
+    const { upsertA2aPeer } = await import("../store/peers.js");
+    const other = await upsertA2aPeer({ publicKey: otherPeer.publicKey, label: "other" });
+    const otherGrant = await createA2aGrant({
+      direction: A2A_INCOMING_GRANT_DIRECTION,
+      granteePeerId: other.peerId,
+      publicationId: harness.publicationId,
+      state: "active",
+    });
+    await transport.send({ correlation: correlation(), text: "mine", author: { kind: "agent", displayName: "R" } });
+    const mine = findA2aTask({ grantId: harness.grantId, peerTaskId: received[0]?.event.peerTaskId ?? "" });
+    expect(mine).not.toBeNull();
+    // The same peer-chosen id under a different grant is a different row.
+    expect(findA2aTask({ grantId: otherGrant.grantId, peerTaskId: received[0]?.event.peerTaskId ?? "" })).toBeNull();
+  });
+});
