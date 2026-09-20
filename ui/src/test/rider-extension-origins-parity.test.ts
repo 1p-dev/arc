@@ -37,7 +37,7 @@ import { RIDER_EXTENSION_ORIGINS } from "@/lib/rider-frame";
  * available ("One owner per fact"), and it costs the bundle nothing.
  */
 
-const OWNER = "runtime/src/gateway/rider-extension-origins.ts";
+const OWNER = "runtime/src/infra/rider-extension-ids.ts";
 
 /**
  * The owner's source file. Found by walking up from the working directory
@@ -61,14 +61,15 @@ function ownerPath(): string {
   throw new Error(`could not find ${OWNER} above ${process.cwd()}`);
 }
 
-/** The array literal the owner exports, read from its source. */
+/** The ids the owner declares, as origins, read from its source. */
 function ownersOrigins(): string[] {
   const source = readFileSync(ownerPath(), "utf8");
-  const declaration = /export const RIDER_EXTENSION_ORIGINS[^=]*=\s*\[([^\]]*)\]/u.exec(source);
+  const declaration = /export const RIDER_EXTENSION_IDS[^=]*=\s*\[([^\]]*)\]/u.exec(source);
   if (!declaration) {
-    throw new Error(`${OWNER} no longer declares RIDER_EXTENSION_ORIGINS as an array literal`);
+    throw new Error(`${OWNER} no longer declares RIDER_EXTENSION_IDS as an array literal`);
   }
-  return [...declaration[1].matchAll(/"([^"]*)"|'([^']*)'/gu)].map((m) => m[1] ?? m[2]);
+  const ids = [...declaration[1].matchAll(/"([^"]*)"|'([^']*)'/gu)].map((m) => m[1] ?? m[2]);
+  return ids.map((id) => `chrome-extension://${id}`);
 }
 
 describe("the Rider extension origins the page trusts", () => {

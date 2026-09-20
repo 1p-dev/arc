@@ -64,14 +64,15 @@ export function riderRequestFrameClose(win: { parent: { postMessage(message: unk
  * Rider repository), so the origin is stable across installs and updates. A
  * Firefox or Safari build gets its own entry when it exists.
  *
- * A COPY. runtime/src/gateway/rider-extension-origins.ts owns this list, and
- * ui/nginx/default.conf holds the third copy for the k8s UI pod. Change one
- * and change all three: the two CSP copies say who may frame the page, this
- * one says whose messages the page acts on, and a page that trusts a
+ * A COPY, and the only one left. `runtime/src/infra/rider-extension-ids.ts`
+ * owns the list and is the one file to edit; this copy exists because `ui` is
+ * its own package with its own bundle and its own Docker build context, which
+ * a runtime import broke once already (v0.3.169, TS2307 on a file that
+ * resolved fine in a checkout). Change the owner and run
+ * `node scripts/sync-rider-extension-ids.mjs` to bring this into step; the
+ * parity test below fails if you forget, because a page that trusts a
  * different set from the one `frame-ancestors` admits cannot sign in and says
- * nothing about why. Pinned by src/test/rider-extension-origins-parity.test.ts
- * (this copy) and platform-tests/unit/ui-image-framing-headers.test.ts (the
- * nginx one), which fail when they diverge.
+ * nothing about why.
  */
 export const RIDER_EXTENSION_ORIGINS: readonly string[] = ["chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb"];
 
