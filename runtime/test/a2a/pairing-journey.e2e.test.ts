@@ -138,8 +138,10 @@ async function waitForProvisionedAgents(instance: EasyInstancePair["alpha"]): Pr
 }
 
 afterAll(async () => {
-  await pair?.alpha.stop();
-  await pair?.beta.stop();
+  // The pair's own stop, not one instance then the other: it stops both even
+  // when the first throws, and a full-boot gateway left behind holds a port and
+  // most of a gigabyte.
+  await pair?.stop();
 });
 
 describe("two instances pair through their people", () => {
