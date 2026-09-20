@@ -17,11 +17,11 @@ import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } 
 import { createA2aGrant, getA2aGrant, getA2aImportedAgent, registerA2aImportedAgent } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
-import type { A2aPairingCaller } from "./authz.js";
+import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
 import { registerImportedAgent } from "./register-imported.js";
 import { removeImportedAgent } from "./remove-imported.js";
 
-const OPERATOR: A2aPairingCaller = { kind: "human", role: "operator", scopes: ["operator.write"] };
+const OPERATOR: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
 const REMOTE = createA2aTestKeys();
 
 let env: A2aTestEnvironment;

@@ -9,9 +9,9 @@
  * each call site, because the call site that forgets is the one that matters.
  *
  * The scope check is `roleScopesAllow` from `../../shared/operator-scope-compat.ts`,
- * the same function `device.pair.approve` reaches through: an operator-role
- * connection holding `operator.write`, or `operator.admin`, which subsumes it.
- * Nothing new is invented for A2A.
+ * the same function `device.pair.approve` reaches through, asked for the same
+ * scope the gateway classifies this family under: `operator.pairing`, or
+ * `operator.admin`, which subsumes it. Nothing new is invented for A2A.
  *
  * `caller` is the second half and the sharper one. A gateway connection driven
  * by a person is `human`; a model-driven tool call is `agent`. The scope alone
@@ -21,10 +21,22 @@
  * it would hand an agent the approval if scope were the only gate.
  */
 
+import { PAIRING_SCOPE } from "../../gateway/method-scopes.js";
 import { roleScopesAllow } from "../../shared/operator-scope-compat.js";
 
-/** The scope every pairing mutation needs. */
-export const A2A_PAIRING_SCOPE = "operator.write";
+/**
+ * The scope every pairing mutation needs, and it is the FAMILY's scope.
+ *
+ * It was `operator.write` while the gateway classified all fourteen `a2a.*`
+ * methods under `PAIRING_SCOPE` (`gateway/method-scopes.ts`), so a connection
+ * needed both -- and a least-privilege operator token built by the runtime's
+ * own helper, `resolveLeastPrivilegeOperatorScopesForMethod("a2a.pair.code")`,
+ * holds exactly `operator.pairing` and was refused by this module. The browser
+ * holds every scope, which is why nobody hit it. Measured by the independent
+ * review of chunks B and C; the two answers are now one, and it is the one the
+ * family is classified under, beside `device.pair.*`.
+ */
+export const A2A_PAIRING_SCOPE = PAIRING_SCOPE;
 
 export type A2aPairingCaller =
   /** An authenticated gateway connection a person is driving: the UI. */

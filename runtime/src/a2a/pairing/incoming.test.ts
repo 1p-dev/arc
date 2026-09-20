@@ -5,7 +5,7 @@ import { ensureSelfA2aPeer } from "../service.js";
 import { findLiveA2aGrant, listA2aGrants } from "../store/grants.js";
 import { getA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
-import type { A2aPairingCaller } from "./authz.js";
+import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
 import {
   approveIncomingPairingRequest,
   recordIncomingPairingRequest,
@@ -31,7 +31,7 @@ const REMOTE = createA2aTestKeys();
 const OTHER = createA2aTestKeys();
 const HOST_AGENT = "researcher";
 
-const HUMAN: A2aPairingCaller = { kind: "human", role: "operator", scopes: ["operator.write"] };
+const HUMAN: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
 const HUMAN_READ_ONLY: A2aPairingCaller = { kind: "human", role: "operator", scopes: ["operator.read"] };
 /** A tool call, on a session an operator drove: it holds the scopes and is still not a person. */
 const AGENT: A2aPairingCaller = { kind: "agent", agentId: "main" };
@@ -176,7 +176,7 @@ describe("approving a request", () => {
     expect(await approveIncomingPairingRequest({ requestId, code, caller: HUMAN_READ_ONLY })).toMatchObject({
       ok: false,
       reason: "missing_scope",
-      scope: "operator.write",
+      scope: A2A_PAIRING_SCOPE,
     });
   });
 

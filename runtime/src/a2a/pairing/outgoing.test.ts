@@ -12,12 +12,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
 import { listA2aPairingRequests } from "../store/pairing-requests.js";
-import type { A2aPairingCaller } from "./authz.js";
+import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
 import type { A2aPeerPairingTransport } from "./peer-client.js";
 import { readOutgoingPairingCode, startOutgoingPairingRequest } from "./outgoing.js";
 
 const OWNER = createA2aTestKeys();
-const HUMAN: A2aPairingCaller = { kind: "human", role: "operator", scopes: ["operator.write"] };
+const HUMAN: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
 const SHARE_URL = "https://acme.example/__a2a__/agent/researcher";
 
 let env: A2aTestEnvironment;
