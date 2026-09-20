@@ -30,7 +30,14 @@ const A2A_CONVERSATIONS_SCHEMA_VERSION = A2A_PAIRING_REQUESTER_COLUMNS_SCHEMA_VE
 const A2A_PAIRING_CODE_SALT_SCHEMA_VERSION = A2A_CONVERSATIONS_SCHEMA_VERSION + 1;
 const A2A_PUBLICATION_PROJECT_SCHEMA_VERSION = A2A_PAIRING_CODE_SALT_SCHEMA_VERSION + 1;
 const A2A_CONVERSATION_CHAIN_SCHEMA_VERSION = A2A_PUBLICATION_PROJECT_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = A2A_CONVERSATION_CHAIN_SCHEMA_VERSION;
+const A2A_PAIRING_SAS_SCHEMA_VERSION = A2A_CONVERSATION_CHAIN_SCHEMA_VERSION + 1;
+/**
+ * The version a boot migrates to. Exported so a test reads it rather than
+ * restating it: the chain above is the one owner of this number, and a literal
+ * copy of it in a test goes stale on the next migration and reads as a
+ * regression in whatever else that commit touched.
+ */
+export const EASY_DB_SCHEMA_VERSION = A2A_PAIRING_SAS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -385,6 +392,29 @@ function ensureA2aPairingCodeSaltColumn(db: DatabaseSync): void {
  * stamped here: a publication made before a default existed, or before an
  * operator moved it, must not carry a stale id. The picker is section 04's.
  */
+/**
+ * The two columns the short authenticated string needs while it is in flight.
+ *
+ * `sas_commitment` is what the requester committed to before it had seen the
+ * owner's contribution, kept by the OWNER so the reveal can be checked against
+ * it. `sas_private` is this side's own ephemeral private key, kept only until
+ * the code is derived and cleared the moment it is -- a pairing is one exchange
+ * and the key has no life beyond it.
+ *
+ * The derived code lands in the columns that already exist: the requester's
+ * `code`, the owner's salted `code_hash`. Both sides derive the same string now,
+ * which is what a SAS is, and the owner still stores only a hash of it.
+ */
+function ensureA2aPairingSasColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "sas_commitment")) {
+    db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN sas_commitment TEXT");
+  }
+  if (!columns.some((column) => column.name === "sas_private")) {
+    db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN sas_private TEXT");
+  }
+}
+
 function ensureA2aPublicationProjectColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(a2a_published_agents)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "project_id")) {
@@ -1651,6 +1681,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureA2aPairingRequesterColumns(db);
   ensureA2aPairingCodeSaltColumn(db);
   ensureA2aPublicationProjectColumn(db);
+  ensureA2aPairingSasColumns(db);
   ensureA2aContextChainColumns(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);

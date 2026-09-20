@@ -24,7 +24,12 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
   missing_scope: "Your sign-in does not allow this. Ask whoever runs this installation.",
   unknown_request:
     "That request is not waiting any more. It may have been answered, run out of time, or used up its tries.",
-  invalid_code: "That code is not right. Check it with them and try again.",
+  // The code is DERIVED from the exchange now, not chosen by the other side, so
+  // a mismatch is a mistyped code or somebody in the middle. The sentence says
+  // both, in that order, because the first is far more likely and the second is
+  // the one worth knowing.
+  invalid_code:
+    "That code does not match. Check it with them and try again -- and if it keeps not matching, stop: somebody may be in the middle.",
   too_many_attempts: "Too many wrong codes, so the request has been dropped. Ask them to start again.",
   already_granted: "They already have access to this agent.",
   already_requested: "You have already asked for this one.",

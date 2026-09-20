@@ -22,6 +22,7 @@
 
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
+import { a2aSasCommitment, deriveA2aSasCode, generateA2aSasKeyPair } from "./sas.js";
 import {
   A2A_PAIRING_CODE_TTL_MS,
   a2aPairingCodeCommitment,
@@ -122,7 +123,10 @@ export async function startOutgoingPairingRequest(input: {
     return { ok: false, reason: "already_requested", requestId: alreadyLive.requestId };
   }
 
-  const code = generateA2aPairingCode();
+  // OUR HALF OF THE EXCHANGE, committed to before the owner has shown its own.
+  // The code does not exist yet: it is derived below, from both contributions
+  // and both long-term keys, which is what makes it mean anything.
+  const ephemeral = generateA2aSasKeyPair();
   const codeSalt = generateA2aPairingCodeSalt();
   const sent = await input.transport.requestPairing(target, {
     v: A2A_PAIRING_WIRE_VERSION,
@@ -130,7 +134,7 @@ export async function startOutgoingPairingRequest(input: {
     codeSalt,
     ...(input.label ? { label: input.label } : {}),
     hostAgentId: target.hostAgentId,
-    codeCommitment: a2aPairingCodeCommitment(code, codeSalt),
+    sasCommitment: a2aSasCommitment(ephemeral.publicKey),
   });
   if (!sent.ok) {
     return { ok: false, reason: "peer_refused", detail: sent.detail };
@@ -161,6 +165,9 @@ export async function startOutgoingPairingRequest(input: {
     peerKeyId = deriveA2aPeerKeyId(sent.reply.peerPublicKey);
   } catch {
     return { ok: false, reason: "peer_refused", detail: "the other instance sent an unreadable public key" };
+  }
+  if (typeof sent.reply.ephemeralPublicKey !== "string" || !sent.reply.ephemeralPublicKey.trim()) {
+    return { ok: false, reason: "peer_refused", detail: "the other instance sent no contribution to the code" };
   }
   if (peerKeyId === self.peer.keyId) {
     return { ok: false, reason: "self_peer" };
@@ -196,6 +203,38 @@ export async function startOutgoingPairingRequest(input: {
     return { ok: false, reason: "already_requested", requestId: livePending.requestId };
   }
 
+  // THE CODE, DERIVED. Both long-term key ids are in it, so a peer that
+  // substituted a key -- or anything in the middle that did -- derives a
+  // different string from the one this side shows its person, and the two
+  // people read out codes that do not match.
+  let code: string;
+  try {
+    code = deriveA2aSasCode({
+      privateKeyPem: ephemeral.privateKeyPem,
+      peerEphemeralPublicKey: sent.reply.ephemeralPublicKey,
+      requesterKeyId: self.peer.keyId,
+      ownerKeyId: peerKeyId,
+      requestId: sent.reply.requestId,
+      salt: codeSalt,
+    });
+  } catch {
+    return { ok: false, reason: "peer_refused", detail: "the other instance's contribution was unreadable" };
+  }
+
+  // And the reveal, which is what lets the OWNER derive the same code. It is a
+  // separate call for the reason ZRTP and m.sas.v1 separate them: revealing
+  // before the other side has committed would let it choose the code.
+  const revealed = await input.transport.revealPairing(target, {
+    v: A2A_PAIRING_WIRE_VERSION,
+    publicKey: self.peer.publicKey,
+    requestId: sent.reply.requestId,
+    hostAgentId: sent.reply.hostAgentId,
+    ephemeralPublicKey: ephemeral.publicKey,
+  });
+  if (!revealed.ok) {
+    return { ok: false, reason: "peer_refused", detail: revealed.detail };
+  }
+
   const request = await createA2aPairingRequest({
     direction: A2A_OUTGOING_GRANT_DIRECTION,
     granteePeerId: self.peer.peerId,
@@ -229,6 +268,12 @@ export type A2aReadCodeResult =
  * The only place a code leaves this runtime, and only to an authenticated
  * person. Formatted for reading aloud rather than for copying, because reading
  * it aloud is what it is for.
+ *
+ * IT IS NO LONGER A SECRET THIS SIDE CHOSE. It is derived from the exchange,
+ * so the owner has the same string and the two people are comparing rather than
+ * transferring. What a mismatch means has changed with it: it used to be a
+ * typo, and it is now a typo OR somebody in the middle, which is what the page
+ * should say.
  */
 export function readOutgoingPairingCode(input: {
   requestId: string;

@@ -28,8 +28,15 @@
 
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import {
+  a2aSasCommitmentMatches,
+  a2aSasPublicKeyFromPrivate,
+  deriveA2aSasCode,
+  generateA2aSasKeyPair,
+} from "./sas.js";
+import {
   A2A_PAIRING_CODE_MAX_ATTEMPTS,
   A2A_PAIRING_CODE_TTL_MS,
+  a2aPairingCodeCommitment,
   a2aPairingCodeMatches,
   normalizeA2aPairingCode,
 } from "../pairing-code.js";
@@ -40,6 +47,7 @@ import {
   createA2aPairingRequest,
   deleteA2aPairingRequest,
   getA2aPairingRequest,
+  settleA2aSasDerivation,
   listA2aPairingRequests,
 } from "../store/pairing-requests.js";
 import { deriveA2aPeerKeyId, getA2aPeer, getA2aPeerByKeyId, upsertA2aPeer } from "../store/peers.js";
@@ -61,7 +69,15 @@ export type A2aIncomingRequestFailure =
   | "identity_unavailable";
 
 export type A2aIncomingRequestResult =
-  | { ok: true; request: A2aPairingRequest; peer: A2aPeer; publication: A2aPublishedAgent; created: boolean }
+  | {
+      ok: true;
+      request: A2aPairingRequest;
+      peer: A2aPeer;
+      publication: A2aPublishedAgent;
+      created: boolean;
+      /** This instance's ephemeral public key for the exchange. */
+      ephemeralPublicKey: string;
+    }
   | { ok: false; reason: A2aIncomingRequestFailure; detail?: string };
 
 export type RecordIncomingPairingRequestInput = {
@@ -72,8 +88,9 @@ export type RecordIncomingPairingRequestInput = {
   /** The local agent the requester addressed, from the ROUTE. */
   hostAgentId: string;
   /** The requester's S256 commitment to the code its human will read out. */
-  codeCommitment: string;
-  /** The salt that commitment was computed with. Stored, and used again at approval. */
+  /** The requester's commitment to its ephemeral key. Checked at the reveal. */
+  sasCommitment: string;
+  /** The exchange's salt: the HKDF salt both sides derive the code with. */
   codeSalt: string;
   now?: () => number;
 };
@@ -131,7 +148,17 @@ export async function recordIncomingPairingRequest(
     (candidate) => candidate.granteePeerId === peer.peerId && candidate.publicationId === publication.publicationId,
   );
   if (pending) {
-    return { ok: true, request: pending, peer, publication, created: false };
+    // A retried request gets the row it already has, and with it the
+    // contribution this side already made: a second ephemeral would derive a
+    // code the requester never sees.
+    return {
+      ok: true,
+      request: pending,
+      peer,
+      publication,
+      created: false,
+      ephemeralPublicKey: sasPublicKeyOf(pending),
+    };
   }
 
   // Is this peer already waiting for something? The card is coalesced on that,
@@ -142,12 +169,20 @@ export async function recordIncomingPairingRequest(
     (candidate) => candidate.granteePeerId === peer.peerId,
   );
 
+  // OUR HALF OF THE EXCHANGE. The requester committed to its contribution
+  // before it saw this one, which is what stops either side steering the code
+  // (`sas.ts`). The private key lives on the row until the reveal derives the
+  // code, and goes with it.
+  const ephemeral = generateA2aSasKeyPair();
   const request = await createA2aPairingRequest({
     direction: A2A_INCOMING_GRANT_DIRECTION,
     granteePeerId: peer.peerId,
     publicationId: publication.publicationId,
-    codeHash: input.codeCommitment,
+    // No code yet: it does not exist until both contributions are in.
+    codeHash: "",
     codeSalt: input.codeSalt,
+    sasCommitment: input.sasCommitment,
+    sasPrivateKeyPem: ephemeral.privateKeyPem,
     expiresAtMs: now() + A2A_PAIRING_CODE_TTL_MS,
     now,
   });
@@ -160,7 +195,79 @@ export async function recordIncomingPairingRequest(
       direction: "export",
     });
   }
-  return { ok: true, request, peer, publication, created: true };
+  return { ok: true, request, peer, publication, created: true, ephemeralPublicKey: ephemeral.publicKey };
+}
+
+/**
+ * The requester's contribution, checked against what it committed to, and the
+ * code derived from the two.
+ *
+ * THE COMMITMENT CHECK IS THE PROTOCOL. A reveal that does not match what was
+ * committed to is a second party trying to choose the code after seeing this
+ * side's contribution, which is exactly what the commit step exists to stop.
+ *
+ * The owner keeps the SALTED HASH of the derived code, not the code: its person
+ * types what the other person reads out, and a row worth stealing would undo
+ * the point of the exchange.
+ */
+export async function recordIncomingPairingReveal(input: {
+  requesterPublicKey: string;
+  requestId: string;
+  ephemeralPublicKey: string;
+  now?: () => number;
+}): Promise<{ ok: true } | { ok: false; reason: "unknown_request" | "bad_reveal" | "identity_unavailable" }> {
+  const now = input.now ?? Date.now;
+  const self = await ensureSelfA2aPeer(now);
+  if (!self.ok) {
+    return { ok: false, reason: "identity_unavailable" };
+  }
+  let requesterKeyId: string;
+  try {
+    requesterKeyId = deriveA2aPeerKeyId(input.requesterPublicKey);
+  } catch {
+    return { ok: false, reason: "unknown_request" };
+  }
+  const peer = getA2aPeerByKeyId(requesterKeyId);
+  const request = getA2aPairingRequest(input.requestId, now);
+  if (
+    !peer ||
+    !request ||
+    request.direction !== A2A_INCOMING_GRANT_DIRECTION ||
+    request.granteePeerId !== peer.peerId ||
+    !request.sasPrivateKeyPem ||
+    !request.sasCommitment
+  ) {
+    // An id that never existed, one that expired, one for another peer and one
+    // already revealed all read the same from outside.
+    return { ok: false, reason: "unknown_request" };
+  }
+  if (!a2aSasCommitmentMatches(input.ephemeralPublicKey, request.sasCommitment)) {
+    return { ok: false, reason: "bad_reveal" };
+  }
+
+  let code: string;
+  try {
+    code = deriveA2aSasCode({
+      privateKeyPem: request.sasPrivateKeyPem,
+      peerEphemeralPublicKey: input.ephemeralPublicKey,
+      requesterKeyId,
+      ownerKeyId: self.peer.keyId,
+      requestId: request.requestId,
+      salt: request.codeSalt ?? "",
+    });
+  } catch {
+    return { ok: false, reason: "bad_reveal" };
+  }
+  await settleA2aSasDerivation({
+    requestId: request.requestId,
+    codeHash: a2aPairingCodeCommitment(code, request.codeSalt ?? ""),
+  });
+  return { ok: true };
+}
+
+/** The ephemeral public key behind a row's stored private one. */
+function sasPublicKeyOf(request: A2aPairingRequest): string {
+  return request.sasPrivateKeyPem ? a2aSasPublicKeyFromPrivate(request.sasPrivateKeyPem) : "";
 }
 
 export type A2aApprovalFailure =
@@ -186,6 +293,11 @@ export type A2aApprovalResult =
 
 /**
  * Approve a pending request by typing the code the other person read out.
+ *
+ * THE CODE IS DERIVED, NOT TYPED-AT. Both sides computed the same short string
+ * from the exchange (`sas.ts`), so what a person does here is COMPARE: the
+ * typed code is checked against the one this instance derived. A mismatch is
+ * therefore a mistyped code or an interception, and no longer only the first.
  *
  * WHAT THE REFUSALS DO AND DO NOT HIDE. An expired request, one whose attempts
  * ran out and one that never existed are all `unknown_request`: expiry deletes

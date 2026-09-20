@@ -92,6 +92,8 @@ export function rowToPairingRequest(row: Row): A2aPairingRequest | null {
     publicationId: String(row.publication_id),
     codeHash: String(row.code_hash),
     codeSalt: optionalText(row.code_salt),
+    sasCommitment: optionalText(row.sas_commitment),
+    sasPrivateKeyPem: optionalText(row.sas_private),
     holdsCode: row.code !== null && row.code !== undefined,
     remoteRequestId: optionalText(row.remote_request_id),
     attempts: Number(row.attempts),

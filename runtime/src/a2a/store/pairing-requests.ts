@@ -59,8 +59,12 @@ export async function createA2aPairingRequest(params: {
   granteePeerId: string;
   publicationId: string;
   codeHash: string;
-  /** The salt the commitment was computed with. */
+  /** The salt the commitment was computed with, and the derivation's HKDF salt. */
   codeSalt?: string;
+  /** The requester's commitment, on the owner's row. */
+  sasCommitment?: string;
+  /** This side's ephemeral private key, cleared once the code is derived. */
+  sasPrivateKeyPem?: string;
   /** Requesting side only: the code its human reads out. */
   code?: string;
   /** Requesting side only: the id the owner assigned. */
@@ -74,9 +78,9 @@ export async function createA2aPairingRequest(params: {
     db()
       .prepare(
         `INSERT INTO a2a_pairing_requests
-           (request_id, direction, grantee_peer_id, publication_id, code_hash, code_salt, code,
-            remote_request_id, attempts, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+           (request_id, direction, grantee_peer_id, publication_id, code_hash, code_salt,
+            sas_commitment, sas_private, code, remote_request_id, attempts, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
       )
       .run(
         requestId,
@@ -85,6 +89,8 @@ export async function createA2aPairingRequest(params: {
         params.publicationId,
         params.codeHash,
         params.codeSalt ?? null,
+        params.sasCommitment ?? null,
+        params.sasPrivateKeyPem ?? null,
         params.code ?? null,
         params.remoteRequestId ?? null,
         now,
@@ -98,6 +104,8 @@ export async function createA2aPairingRequest(params: {
     publicationId: params.publicationId,
     codeHash: params.codeHash,
     ...(params.codeSalt ? { codeSalt: params.codeSalt } : {}),
+    ...(params.sasCommitment ? { sasCommitment: params.sasCommitment } : {}),
+    ...(params.sasPrivateKeyPem ? { sasPrivateKeyPem: params.sasPrivateKeyPem } : {}),
     holdsCode: Boolean(params.code),
     remoteRequestId: params.remoteRequestId,
     attempts: 0,
@@ -124,6 +132,27 @@ export function readA2aPairingRequestCode(requestId: string, now: () => number =
     | { code?: unknown }
     | undefined;
   return typeof row?.code === "string" && row.code ? row.code : null;
+}
+
+/**
+ * Write the derived code onto a request and drop the ephemeral key with it.
+ *
+ * The requester stores the plaintext, because its person has to read it out;
+ * the owner stores the salted hash, because its person types it and the row
+ * must not be worth stealing. Both clear `sas_private`: the exchange is over
+ * and the key has no life beyond it.
+ */
+export async function settleA2aSasDerivation(params: {
+  requestId: string;
+  codeHash: string;
+  /** Requester side only. */
+  code?: string;
+}): Promise<void> {
+  await runEasyDbWrite(() =>
+    db()
+      .prepare("UPDATE a2a_pairing_requests SET code_hash = ?, code = ?, sas_private = NULL WHERE request_id = ?")
+      .run(params.codeHash, params.code ?? null, params.requestId),
+  );
 }
 
 export async function deleteA2aPairingRequest(requestId: string): Promise<void> {

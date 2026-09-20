@@ -74,8 +74,12 @@ export type A2aPairingRequest = {
   publicationId: string;
   /** The requester's SALTED commitment to its code. The code itself never crosses the wire. */
   codeHash: string;
-  /** The salt behind that commitment. Absent on rows written before it existed. */
+  /** The salt behind that commitment, and the HKDF salt of the derivation. */
   codeSalt?: string;
+  /** What the REQUESTER committed to before it saw the owner's contribution. Owner side. */
+  sasCommitment?: string;
+  /** This side's ephemeral private key, until the code is derived. */
+  sasPrivateKeyPem?: string;
   /**
    * WHETHER this side holds the code, which is the only thing about it that
    * belongs on a row every reader sees. The code itself is not on this type:

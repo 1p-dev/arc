@@ -46,6 +46,10 @@ export function a2aPairingStatusUrl(origin: string): string {
   return `${origin}${A2A_HTTP_ROUTE_PREFIX}/pair/status`;
 }
 
+export function a2aPairingRevealUrl(origin: string): string {
+  return `${origin}${A2A_HTTP_ROUTE_PREFIX}/pair/reveal`;
+}
+
 /** The URL an operator sends to the other person. */
 export function a2aShareUrl(params: { origin: string; hostAgentId: string }): string {
   return `${params.origin}${A2A_HTTP_ROUTE_PREFIX}/agent/${encodeURIComponent(params.hostAgentId)}`;
@@ -97,10 +101,21 @@ export type A2aPairingRequestBody = A2aPairingWireEnvelope & {
   label?: string;
   /** The published agent being asked for. */
   hostAgentId: string;
-  /** The commitment's salt. Not a secret: it is here so one table of hashes cannot cover every pairing. */
+  /**
+   * The exchange's salt, and the HKDF salt the code is derived with. Not a
+   * secret: it is here so one table of hashes cannot cover every pairing.
+   */
   codeSalt: string;
-  /** Salted S256 of the code the requester's human will read out. Never the code. */
-  codeCommitment: string;
+  /**
+   * A COMMITMENT TO AN EPHEMERAL KEY, not to a code.
+   *
+   * The requester no longer picks the code: both sides derive it from the
+   * exchange, so what crosses here first is a hash of this side's contribution,
+   * and the reveal comes after the owner has chosen its own. Without that
+   * order the second party could grind its contribution until the code suited
+   * it -- see `sas.ts`, and ZRTP and `m.sas.v1` before it.
+   */
+  sasCommitment: string;
 };
 
 export type A2aPairingRequestReply = A2aPairingWireEnvelope & {
@@ -116,6 +131,8 @@ export type A2aPairingRequestReply = A2aPairingWireEnvelope & {
    */
   peerPublicKey: string;
   hostAgentId: string;
+  /** The owner's ephemeral X25519 public key, raw base64url. Half the transcript. */
+  ephemeralPublicKey: string;
   /**
    * NO DISPLAY NAME, DELIBERATELY. This reply is the one an unapproved stranger
    * can obtain, so every field in it is a field an unauthenticated caller
@@ -153,6 +170,21 @@ export type A2aPairingStatusReply = A2aPairingWireEnvelope & {
   displayName?: string;
 };
 
+/** The requester's contribution, once the owner's is in hand. */
+export type A2aPairingRevealBody = A2aPairingWireEnvelope & {
+  publicKey: string;
+  /** The owner's id for this request. */
+  requestId: string;
+  hostAgentId: string;
+  /** The key the commitment in the request was over. */
+  ephemeralPublicKey: string;
+};
+
+export type A2aPairingRevealReply = A2aPairingWireEnvelope & {
+  /** `waiting` once both contributions are in and a person has to act. */
+  state: "waiting" | "unknown";
+};
+
 export type A2aPeerCallFailure =
   /** Could not reach the peer at all. */
   | "unreachable"
@@ -172,6 +204,10 @@ export type A2aPeerPairingTransport = {
     target: A2aPeerTarget,
     body: A2aPairingRequestBody,
   ): Promise<A2aPeerCallResult<A2aPairingRequestReply>>;
+  revealPairing(
+    target: A2aPeerTarget,
+    body: A2aPairingRevealBody,
+  ): Promise<A2aPeerCallResult<A2aPairingRevealReply>>;
   pollPairing(target: A2aPeerTarget, body: A2aPairingStatusBody): Promise<A2aPeerCallResult<A2aPairingStatusReply>>;
 };
 
@@ -242,6 +278,12 @@ export function createHttpA2aPeerPairingTransport(params: {
       await postSigned<A2aPairingRequestReply>({
         fetchImpl: signedFetch,
         url: a2aPairingRequestUrl(target.origin),
+        body: { ...body, v: A2A_PAIRING_WIRE_VERSION },
+      }),
+    revealPairing: async (target, body) =>
+      await postSigned<A2aPairingRevealReply>({
+        fetchImpl: signedFetch,
+        url: a2aPairingRevealUrl(target.origin),
         body: { ...body, v: A2A_PAIRING_WIRE_VERSION },
       }),
     pollPairing: async (target, body) =>

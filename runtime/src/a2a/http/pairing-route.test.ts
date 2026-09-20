@@ -19,11 +19,8 @@ import { createA2aGrant } from "../store/grants.js";
 import { listA2aPeers, upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
-import {
-  a2aPairingCodeCommitment,
-  generateA2aPairingCode,
-  generateA2aPairingCodeSalt,
-} from "../pairing-code.js";
+import { generateA2aPairingCodeSalt } from "../pairing-code.js";
+import { a2aSasCommitment, generateA2aSasKeyPair } from "../pairing/sas.js";
 import { deleteA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
 import { pruneUnapprovedA2aPeers } from "../store/peers.js";
 import { setA2aPairingNoticeSinkForTests } from "../pairing/notices.js";
@@ -71,10 +68,16 @@ afterEach(() => {
 
 type Keys = ReturnType<typeof createA2aTestKeys>;
 
-/** A fresh code, its salt and the commitment over the two. */
-function commitment(): { codeSalt: string; codeCommitment: string } {
-  const codeSalt = generateA2aPairingCodeSalt();
-  return { codeSalt, codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode(), codeSalt) };
+/**
+ * A requester's half of an exchange: the salt and a commitment to a fresh
+ * ephemeral key. The code does not exist yet -- both sides derive it once this
+ * side reveals, which only the pairing flow does.
+ */
+function commitment(): { codeSalt: string; sasCommitment: string } {
+  return {
+    codeSalt: generateA2aPairingCodeSalt(),
+    sasCommitment: a2aSasCommitment(generateA2aSasKeyPair().publicKey),
+  };
 }
 
 async function post(path: string, keys: Keys, body: unknown): Promise<{ status: number; body: any }> {

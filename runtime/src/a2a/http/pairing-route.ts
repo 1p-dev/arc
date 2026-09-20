@@ -44,10 +44,13 @@ import { getA2aPairingRequest } from "../store/pairing-requests.js";
 import { deriveA2aPeerKeyId, getA2aPeerByKeyId } from "../store/peers.js";
 import { listA2aPublishedAgents } from "../store/publications.js";
 import type { A2aPublishedAgent } from "../store/types.js";
-import { recordIncomingPairingRequest } from "../pairing/incoming.js";
+import { recordIncomingPairingRequest, recordIncomingPairingReveal } from "../pairing/incoming.js";
+import { generateA2aSasKeyPair } from "../pairing/sas.js";
 import type {
   A2aPairingRequestBody,
   A2aPairingRequestReply,
+  A2aPairingRevealBody,
+  A2aPairingRevealReply,
   A2aPairingStatusBody,
   A2aPairingStatusReply,
 } from "../pairing/peer-client.js";
@@ -250,6 +253,10 @@ export async function a2aHttpHandler(req: IncomingMessage, res: ServerResponse):
     await handlePairRequest(req, res);
     return true;
   }
+  if (path === `${A2A_HTTP_ROUTE_PREFIX}/pair/reveal`) {
+    await handlePairReveal(req, res);
+    return true;
+  }
   if (path === `${A2A_HTTP_ROUTE_PREFIX}/pair/status`) {
     await handlePairStatus(req, res);
     return true;
@@ -266,7 +273,7 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
   const { body } = verified;
   if (
     typeof body.hostAgentId !== "string" ||
-    typeof body.codeCommitment !== "string" ||
+    typeof body.sasCommitment !== "string" ||
     typeof body.codeSalt !== "string"
   ) {
     refuse(res, 400, "malformed_body");
@@ -278,7 +285,7 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
     ...(typeof body.label === "string" ? { requesterLabel: body.label } : {}),
     hostAgentId: body.hostAgentId,
     codeSalt: body.codeSalt,
-    codeCommitment: body.codeCommitment,
+    sasCommitment: body.sasCommitment,
   });
 
   const identity = loadA2aInstanceIdentity();
@@ -304,6 +311,9 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
       expiresAtMs: Date.now() + A2A_PAIRING_CODE_TTL_MS,
       peerPublicKey: identity.identity.publicKey,
       hostAgentId: body.hostAgentId,
+      // A contribution to an exchange that will never be approved: the decoy
+      // has to carry one or its shape is the tell.
+      ephemeralPublicKey: generateA2aSasKeyPair().publicKey,
     } satisfies A2aPairingRequestReply);
     return;
   }
@@ -322,8 +332,52 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
     expiresAtMs: recorded.request.expiresAtMs,
     peerPublicKey: identity.identity.publicKey,
     hostAgentId: recorded.publication.hostAgentId,
+    ephemeralPublicKey: recorded.ephemeralPublicKey,
   };
   sendJson(res, 200, reply);
+}
+
+/**
+ * The requester's contribution, after it has seen ours.
+ *
+ * Both sides can derive the code once this lands, and neither could before:
+ * that is the commit-then-reveal order, and it is why this is its own call
+ * rather than a field on the request.
+ */
+async function handlePairReveal(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const origin = resolveA2aRequestUrl(req);
+  const verified = await verifyPeerRequest<A2aPairingRevealBody>({ req, res, origin });
+  if (!verified) {
+    return;
+  }
+  const { body } = verified;
+  if (typeof body.requestId !== "string" || typeof body.ephemeralPublicKey !== "string") {
+    refuse(res, 400, "malformed_body");
+    return;
+  }
+  const recorded = await recordIncomingPairingReveal({
+    requesterPublicKey: verified.publicKey,
+    requestId: body.requestId,
+    ephemeralPublicKey: body.ephemeralPublicKey,
+  });
+  if (!recorded.ok && recorded.reason === "identity_unavailable") {
+    refuse(res, 503, "identity_unavailable");
+    return;
+  }
+  if (!recorded.ok && recorded.reason === "bad_reveal") {
+    // The contribution is not the one that was committed to. Refused loudly:
+    // this is the step that stops a party steering the code, and a caller that
+    // gets it wrong is either broken or trying.
+    refuse(res, 400, "bad_reveal");
+    return;
+  }
+  if (!recorded.ok) {
+    // An id that never existed, one that expired, one for another peer and one
+    // already revealed all read the same.
+    sendJson(res, 200, { v: A2A_PAIRING_WIRE_VERSION, state: "unknown" } satisfies A2aPairingRevealReply);
+    return;
+  }
+  sendJson(res, 200, { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } satisfies A2aPairingRevealReply);
 }
 
 async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Promise<void> {

@@ -166,8 +166,15 @@ export const A2A_TOOL_HUMAN_ONLY_REFUSAL =
  * test. A version this side does not know is not a negotiation, because there
  * is nothing yet to negotiate WITH; when there is, this is where the range
  * goes.
+ *
+ * VERSION 2 is the short authenticated string: the requester commits to an
+ * ephemeral key instead of to a code it minted, the reply carries the owner's
+ * ephemeral key, a third call reveals, and both sides DERIVE the code from a
+ * transcript carrying both long-term keys. Version 1 pairings cannot complete
+ * against a version 2 instance and are refused by name, which is what the
+ * integer is for.
  */
-export const A2A_PAIRING_WIRE_VERSION = 1;
+export const A2A_PAIRING_WIRE_VERSION = 2;
 
 /** What a peer is told when its pairing wire is not this one. */
 export const A2A_UNSUPPORTED_WIRE_VERSION = "unsupported_wire_version";

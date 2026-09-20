@@ -11,6 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
+import { generateA2aSasKeyPair } from "./sas.js";
 import { listA2aPairingRequests } from "../store/pairing-requests.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
 import type { A2aPeerPairingTransport } from "./peer-client.js";
@@ -21,14 +22,18 @@ const HUMAN: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_
 const SHARE_URL = "https://acme.example/__a2a__/agent/researcher";
 
 let env: A2aTestEnvironment;
-let seen: Array<{ hostAgentId: string; codeCommitment: string }>;
+let seen: Array<{ hostAgentId: string; sasCommitment: string }>;
 
-/** An owner that answers, records the first commitment it sees, and keeps it. */
+/**
+ * An owner that answers with a contribution of its own and keeps the first
+ * commitment it sees, the way the real one does.
+ */
 function fakeOwner(): A2aPeerPairingTransport {
   let assigned: string | null = null;
+  const ownerEphemeral = generateA2aSasKeyPair();
   return {
     requestPairing: async (_target, body) => {
-      seen.push({ hostAgentId: body.hostAgentId, codeCommitment: body.codeCommitment });
+      seen.push({ hostAgentId: body.hostAgentId, sasCommitment: body.sasCommitment });
       assigned ??= "owner-request-1";
       return {
         ok: true,
@@ -38,9 +43,14 @@ function fakeOwner(): A2aPeerPairingTransport {
           expiresAtMs: Date.now() + 600_000,
           peerPublicKey: OWNER.publicKey,
           hostAgentId: body.hostAgentId,
+          ephemeralPublicKey: ownerEphemeral.publicKey,
         },
       };
     },
+    revealPairing: async () => ({
+      ok: true,
+      reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" },
+    }),
     pollPairing: async () => ({
       ok: true,
       reply: { v: A2A_PAIRING_WIRE_VERSION, state: "pending", peerPublicKey: OWNER.publicKey, hostAgentId: "researcher" },
@@ -61,6 +71,7 @@ describe("what the requester does with a reply it cannot trust", () => {
   function owner(reply: Record<string, unknown>): A2aPeerPairingTransport {
     return {
       requestPairing: async () => ({ ok: true, reply: reply as never }),
+      revealPairing: async () => ({ ok: true, reply: reply as never }),
       pollPairing: async () => ({ ok: true, reply: reply as never }),
     };
   }
