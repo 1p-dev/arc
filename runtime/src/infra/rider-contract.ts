@@ -397,8 +397,14 @@ export function readRiderSurfaceFromCaps(caps: readonly string[] | undefined): R
  * resolvers hand every untargeted call to the one browser-capable node when
  * there is exactly one. Left alone, installing the extension would silently
  * move every agent's browsing into the person's signed-in browser. So a browser
- * surface is skipped by the automatic choice and reached only when it is named
- * or when the call asks for a node.
+ * surface is skipped by the automatic choice.
+ *
+ * With one exception, and it is the whole point of the capability rather than a
+ * hole in it: the chat a person has open in that browser's own side panel. The
+ * tool's resolver asks `browser/rider-browser-choice.ts` first, and that module
+ * is the only place the exception lives. `browser.request` has no chat and keeps
+ * the rule whole. Naming a node (`node=<id|name>`) or a configured
+ * `gateway.nodes.browser.node` still reaches a browser from either, as before.
  */
 export function isRiderBrowserSurfaceNode(node: { caps?: readonly string[] } | undefined): boolean {
   return readRiderSurfaceFromCaps(node?.caps) === "browser";

@@ -226,6 +226,7 @@ vi.mock("./common.js", async () => {
 
 import { isAgentBrowserExecution } from "../../browser/agent-activity.js";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
+import { refreshSurface, RIDER_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
 import { CONFIG_DIR } from "../../utils.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
 import { __testing as browserToolTesting, createBrowserTool } from "./browser-tool.js";
@@ -377,16 +378,24 @@ describe("browser tool managed profiles", () => {
     expect(description).toContain("completed downloads with exact sourcePath values");
   });
 
-  // The gateway skips a person's own browser when it chooses a node for an
-  // untargeted call (`infra/rider-contract.ts`), so the only way an agent ever
-  // reaches one is by asking for it. If the description does not say that, the
-  // extension is connected and unreachable.
-  it("says a person's own browser has to be asked for by name", () => {
+  // A model reads this every turn, so what it says about a person's own browser
+  // has to be the truth and nothing longer: page work goes there by itself when
+  // they are working from it, it is the one tab in front of them, and they may
+  // refuse. The two incantations it used to teach (`target="node"`, `relay`) are
+  // gone, and the description must not grow them back.
+  it("says a person's own browser is used when they are working from it, and asks for no incantation", () => {
     const description = createBrowserTool().description;
 
-    expect(description).toContain("is never auto-routed");
-    expect(description).toContain('reach it with target="node" or node=<id|name>');
-    expect(description).toContain("load easy-rider-use first");
+    expect(description).toContain("When the person is talking to you from their own browser");
+    expect(description).toContain("the one tab in front of them");
+    expect(description).toContain("They are asked before it is touched, may refuse");
+    expect(description).toContain("Load easy-rider-use before working there");
+
+    expect(description).not.toContain("never auto-routed");
+    expect(description).not.toContain("relay=true");
+    // `target` keeps its own one-line parameter note; nothing in the browser's
+    // paragraph tells a model to type it.
+    expect(description).not.toContain('reach it with target="node"');
   });
 
   it("uses the current Project's default profile when profile is omitted", async () => {
@@ -1519,5 +1528,131 @@ describe("browser tool node selection skips a person's own browser", () => {
       nodeId: "node-host-1",
       label: "Brave on Windows",
     });
+  });
+});
+
+/**
+ * The one exception to that rule: the chat the person is talking to us FROM.
+ *
+ * Nobody types `target="node"` for this. The signal is the chat's own surface
+ * presence -- the extension's side panel reporting itself on the session it has
+ * open -- and the tie to a node is exactly one connected browser, which is all
+ * this runtime honestly holds (`browser/rider-browser-choice.ts`). The cases
+ * that must NOT route are the point of the block, so they are named.
+ */
+describe("a chat the person is talking to us from, in their own browser", () => {
+  registerBrowserToolAfterEachReset();
+
+  // The presence registry is anchored on globalThis, so every case needs a
+  // session key nothing else in this run has used.
+  let presenceSeq = 0;
+  const chatKey = (shape = "agent:main:aa") => `${shape}:browser-choice-${(presenceSeq += 1)}`;
+
+  function panelOpenOn(sessionKey: string) {
+    refreshSurface(sessionKey, { surface: RIDER_BROWSER_SURFACE, instanceId: "panel-1" });
+    return sessionKey;
+  }
+
+  function withNodes(nodes: Array<Record<string, unknown>>, browserPolicy?: Record<string, unknown>) {
+    nodesUtilsMocks.listNodes.mockResolvedValue(nodes);
+    configMocks.loadConfig.mockReturnValue({
+      browser: {},
+      ...(browserPolicy ? { gateway: { nodes: { browser: browserPolicy } } } : {}),
+    });
+  }
+
+  it("sends its page work to their browser with nothing named", async () => {
+    withNodes([EXTENSION_NODE]);
+    const sessionKey = panelOpenOn(chatKey());
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toEqual({
+      nodeId: "rider-browser-1",
+      label: "Brave on Windows",
+    });
+  });
+
+  it("takes their browser over a headless host", async () => {
+    withNodes([HEADLESS_NODE, EXTENSION_NODE]);
+    const sessionKey = panelOpenOn(chatKey());
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toEqual({
+      nodeId: "rider-browser-1",
+      label: "Brave on Windows",
+    });
+  });
+
+  it("keeps a scheduled job out: it runs in a session of its own", async () => {
+    withNodes([EXTENSION_NODE]);
+    panelOpenOn(chatKey());
+    // A cron run's agent session key is `agent:<id>:cron:<jobId>[:run:<runId>]`.
+    const job = chatKey("agent:main:cron:nightly");
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: job })).resolves.toBeNull();
+  });
+
+  it("keeps a sub-agent out: it runs under its own key, carrying no panel", async () => {
+    withNodes([EXTENSION_NODE]);
+    const sessionKey = panelOpenOn(chatKey());
+
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: `${sessionKey}:subagent:job-1-run-1` }),
+    ).resolves.toBeNull();
+  });
+
+  it("keeps another machine's chat out, and still serves it a headless host", async () => {
+    withNodes([HEADLESS_NODE, EXTENSION_NODE]);
+    panelOpenOn(chatKey());
+    const elsewhere = chatKey();
+    refreshSurface(elsewhere, { surface: "webchat", instanceId: "tab-1" });
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: elsewhere })).resolves.toEqual({
+      nodeId: "node-host-1",
+      label: "Headless Host",
+    });
+  });
+
+  it("will not guess whose browser it is when two are connected", async () => {
+    const otherBrowser = { ...EXTENSION_NODE, nodeId: "rider-browser-2", displayName: "Chrome on macOS" };
+    withNodes([EXTENSION_NODE, otherBrowser]);
+    const sessionKey = panelOpenOn(chatKey());
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toBeNull();
+    // Naming one still reaches it, exactly as it always did.
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey, requestedNode: "Chrome on macOS" }),
+    ).resolves.toEqual({ nodeId: "rider-browser-2", label: "Chrome on macOS" });
+  });
+
+  it("leaves an explicit sandbox or host target exactly where it was", async () => {
+    withNodes([EXTENSION_NODE]);
+    const sessionKey = panelOpenOn(chatKey());
+
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey, target: "host" }),
+    ).resolves.toBeNull();
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey, target: "sandbox" }),
+    ).resolves.toBeNull();
+  });
+
+  it("obeys the operator's own switches: mode=off admits nothing, mode=manual auto-chooses nothing", async () => {
+    withNodes([EXTENSION_NODE], { mode: "off" });
+    const sessionKey = panelOpenOn(chatKey());
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toBeNull();
+
+    withNodes([EXTENSION_NODE], { mode: "manual" });
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toBeNull();
+  });
+
+  it("gives a sandboxed agent its own browser, as it did before", async () => {
+    withNodes([EXTENSION_NODE]);
+    const sessionKey = panelOpenOn(chatKey());
+
+    await expect(
+      browserToolTesting.resolveBrowserNodeTarget({
+        agentSessionKey: sessionKey,
+        sandboxBridgeUrl: "http://127.0.0.1:19222",
+      }),
+    ).resolves.toBeNull();
   });
 });

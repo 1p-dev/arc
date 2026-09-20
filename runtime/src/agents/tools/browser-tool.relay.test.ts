@@ -7,6 +7,7 @@ import {
   stopAllCdpRelayEndpoints,
 } from "../../browser/cdp-relay/registry.js";
 import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
+import { refreshSurface, RIDER_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
 import { __testing as browserToolTesting, createBrowserTool } from "./browser-tool.js";
 
@@ -188,6 +189,20 @@ function relayTool() {
   return createBrowserTool({ agentSessionKey: SESSION_KEY });
 }
 
+/**
+ * A chat the person has open in the extension's own side panel.
+ *
+ * The presence registry is anchored on globalThis, so each case takes a key
+ * nothing else in the run has used. `refreshSurface` registers without writing
+ * a transcript entry, which is what an attach would do.
+ */
+let panelSeq = 0;
+function toolInTheirBrowser() {
+  const sessionKey = `agent:main:aa:panel-${(panelSeq += 1)}`;
+  refreshSurface(sessionKey, { surface: RIDER_BROWSER_SURFACE, instanceId: "panel-1" });
+  return createBrowserTool({ agentSessionKey: sessionKey });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -196,6 +211,71 @@ afterEach(async () => {
   await stopAllCdpRelayEndpoints("test finished");
   browserToolTesting.setDepsForTest(null);
   browserToolActionsTesting.setDepsForTest(null);
+});
+
+describe("a person talking to Easy from their own browser", () => {
+  it("has their page work land there with nothing named and nothing to type", async () => {
+    const node = installFakeNode();
+
+    await toolInTheirBrowser().execute?.("call-1", { action: "snapshot" });
+
+    expect(node.proxyRoutes, "one round trip through their extension, which is what Observe only serves").toEqual([
+      "GET /snapshot",
+    ]);
+    expect(node.cdpActions, "and no attachment, so no banner they did not ask for").toEqual([]);
+    expect(node.relayRoutes).toEqual([]);
+  });
+
+  it("is escalated to the whole protocol without anyone asking for a relay", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("RIDER_UNKNOWN_COMMAND", "this browser does not serve /pdf");
+
+    const result = await toolInTheirBrowser().execute?.("call-1", { action: "navigate", url: "https://x.test/" });
+
+    expect(node.proxyRoutes, "the cheap path first, every time").toEqual(["POST /navigate"]);
+    expect(node.cdpActions[0], "and the relay only where the extension said it could not").toBe("attach");
+    expect(result?.details).toMatchObject({ via: "relay" });
+  });
+
+  it("is left alone when a different chat asks", async () => {
+    const node = installFakeNode();
+
+    // The panel is open on a chat of its own; this one is somebody else's
+    // session, on another machine or in a scheduled job. Nothing about their
+    // browser is reachable from it, so it never leaves this instance.
+    toolInTheirBrowser();
+    // Whatever this instance's own browser does with the call is not the
+    // subject; that it never leaves for their machine is.
+    await Promise.allSettled([
+      createBrowserTool({ agentSessionKey: "agent:main:cron:nightly" }).execute?.("call-1", { action: "status" }),
+    ]);
+
+    expect(node.proxyRoutes).toEqual([]);
+    expect(node.cdpActions).toEqual([]);
+    expect(node.relayRoutes).toEqual([]);
+  });
+});
+
+describe("the explicit override, for somebody debugging a browser", () => {
+  it("holds to the extension's own routes on relay=false, and lets its refusal through", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("RIDER_UNKNOWN_COMMAND", "this browser does not serve /pdf");
+
+    await expect(
+      toolInTheirBrowser().execute?.("call-1", { action: "navigate", relay: false, url: "https://x.test/" }),
+    ).rejects.toThrow(/RIDER_UNKNOWN_COMMAND/);
+    expect(node.cdpActions, "held to the proxy means held to it, refusal and all").toEqual([]);
+    expect(node.relayRoutes).toEqual([]);
+  });
+
+  it("attaches from the first call on relay=true, with no node named", async () => {
+    const node = installFakeNode();
+
+    await toolInTheirBrowser().execute?.("call-1", { action: "snapshot", relay: true });
+
+    expect(node.cdpActions[0]).toBe("attach");
+    expect(node.proxyRoutes, "the relay is not the proxy with extra steps").toEqual([]);
+  });
 });
 
 describe("which path a call to a person's browser takes", () => {
