@@ -51,6 +51,8 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
   imported_agent: "That agent belongs to another installation, so it cannot be shared from here.",
   no_origin: "This installation does not know its own address, so there is no link to give anybody.",
   unknown_project: "That project does not exist here. Pick one from the list, or leave it unset for the default.",
+  invalid_profile:
+    "The name or description you gave could not be used. Keep them to plain text, one paragraph, and within the lengths the boxes allow.",
   unknown_publication: "There is no such shared agent.",
   not_local: "That agent is not one of ours.",
   not_imported: "That agent did not come from another installation.",

@@ -28,10 +28,13 @@ import {
 const OWNER = createA2aTestKeys();
 const HUMAN: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
 const AGENT: A2aPairingCaller = { kind: "agent" };
-const SHARE_URL = "https://acme.example/__a2a__/agent/researcher";
+// A share link as `share-token.ts` mints them: 43 base64url characters, and
+// nothing in the path that names an agent.
+const SHARE_TOKEN = "r".repeat(43);
+const SHARE_URL = `https://acme.example/__a2a__/share/${SHARE_TOKEN}`;
 
 let env: A2aTestEnvironment;
-let seen: Array<{ hostAgentId: string; sasCommitment: string }>;
+let seen: Array<{ shareToken: string; sasCommitment: string }>;
 
 /**
  * An owner that answers with a contribution of its own and keeps the first
@@ -42,7 +45,7 @@ function fakeOwner(): A2aPeerPairingTransport {
   const ownerEphemeral = generateA2aSasKeyPair();
   return {
     requestPairing: async (_target, body) => {
-      seen.push({ hostAgentId: body.hostAgentId, sasCommitment: body.sasCommitment });
+      seen.push({ shareToken: body.shareToken, sasCommitment: body.sasCommitment });
       assigned ??= "owner-request-1";
       return {
         ok: true,
@@ -51,7 +54,9 @@ function fakeOwner(): A2aPeerPairingTransport {
           requestId: assigned,
           expiresAtMs: Date.now() + 600_000,
           peerPublicKey: OWNER.publicKey,
-          hostAgentId: body.hostAgentId,
+          // The owner's own id for the agent behind the token. The requester
+          // takes it on the owner's word and the spoken code binds it.
+          hostAgentId: "researcher",
           ephemeralPublicKey: ownerEphemeral.publicKey,
         },
       };
@@ -113,8 +118,8 @@ describe("what the requester does with a reply it cannot trust", () => {
   });
 });
 
-describe("the two fields of the reply that used to travel unchecked", () => {
-  /** An owner that answers, correctly shaped, about an agent nobody asked for. */
+describe("the fields of the reply that used to travel unchecked", () => {
+  /** An owner that answers, correctly shaped, naming whatever agent it likes. */
   function ownerThatRenames(hostAgentId: string): A2aPeerPairingTransport {
     const ephemeral = generateA2aSasKeyPair();
     return {
@@ -137,29 +142,59 @@ describe("the two fields of the reply that used to travel unchecked", () => {
     };
   }
 
-  it("refuses a reply that answers for a different agent than the one asked for", async () => {
-    // Measured before the fix: pasted `.../agent/researcher`, reply said
+  it("makes an owner that names a different agent derive a code that will not match", async () => {
+    // WHAT THIS REPLACED, AND WHY IT IS STRONGER. The link used to name the
+    // agent, so the requester could compare the reply's id with the pasted one
+    // -- measured before that fix: pasted `.../agent/researcher`, reply said
     // `admin-bot`, and the row that landed was `{ hostAgentId: "admin-bot",
-    // cardUrl: ".../agent/researcher" }` -- one row whose two halves disagreed,
-    // with the roster name supplied by the same party. A dishonest owner needs
-    // no interception at all to do it.
+    // cardUrl: ".../agent/researcher" }`. A token link names no agent, so there
+    // is nothing local left to compare, and the protection moved into the
+    // transcript: the agent id the owner ANSWERS with is hashed into the code,
+    // so an owner that answers `admin-bot` and derives with `researcher`
+    // produces a string its own person cannot match.
+    //
+    // The two codes are derived here the way the two sides derive them, which
+    // is the whole claim.
+    const requesterEphemeral = generateA2aSasKeyPair();
+    const ownerEphemeral = generateA2aSasKeyPair();
+    const shared = {
+      peerEphemeralPublicKey: ownerEphemeral.publicKey,
+      requesterKeyId: "requester-key",
+      ownerKeyId: "owner-key",
+      shareToken: SHARE_TOKEN,
+      returnOrigin: "",
+      requestId: "owner-request-1",
+      salt: "salt",
+    };
+    const asAnswered = deriveA2aSasCode({
+      ...shared,
+      role: "requester",
+      privateKeyPem: requesterEphemeral.privateKeyPem,
+      hostAgentId: "admin-bot",
+    });
+    const asMeant = deriveA2aSasCode({
+      ...shared,
+      role: "requester",
+      privateKeyPem: requesterEphemeral.privateKeyPem,
+      hostAgentId: "researcher",
+    });
+    expect(asAnswered).not.toBe(asMeant);
+  });
+
+  it("takes the agent id the owner answered with, and builds the protocol endpoint from it", async () => {
+    // The control, and the behaviour change: there is no local refusal any
+    // more, so a reply naming another agent is ACCEPTED here and caught by the
+    // people comparing the code. What the row must get right is that the
+    // endpoint is built from the pasted ORIGIN and the answered id, never from
+    // anything else the peer sent.
     const result = await startOutgoingPairingRequest({
       url: SHARE_URL,
       caller: HUMAN,
       transport: ownerThatRenames("admin-bot"),
     });
-    expect(result).toMatchObject({ ok: false, reason: "peer_refused" });
-    expect(listA2aPairingRequests()).toHaveLength(0);
-  });
-
-  it("accepts the reply that answers for the agent the link named", async () => {
-    // The control: the check is on the id disagreeing, not on the field.
-    const result = await startOutgoingPairingRequest({
-      url: SHARE_URL,
-      caller: HUMAN,
-      transport: ownerThatRenames("researcher"),
-    });
     expect(result.ok).toBe(true);
+    expect(result.ok && result.publication.cardUrl).toBe("https://acme.example/__a2a__/agent/admin-bot");
+    expect(result.ok && result.publication.shareToken).toBe(SHARE_TOKEN);
   });
 
   it("refuses a reply with no expiry rather than throwing out of the call", async () => {
@@ -207,14 +242,14 @@ describe("a key substituted in the middle", () => {
     const ownerEphemeral = generateA2aSasKeyPair();
     const attacker = createA2aTestKeys();
     const transport: A2aPeerPairingTransport = {
-      requestPairing: async (_target, body) => ({
+      requestPairing: async () => ({
         ok: true,
         reply: {
           v: A2A_PAIRING_WIRE_VERSION,
           requestId: "owner-request-1",
           expiresAtMs: Date.now() + 600_000,
           peerPublicKey: attacker.publicKey,
-          hostAgentId: body.hostAgentId,
+          hostAgentId: "researcher",
           ephemeralPublicKey: ownerEphemeral.publicKey,
         },
       }),
@@ -248,6 +283,7 @@ describe("a key substituted in the middle", () => {
       peerEphemeralPublicKey: revealedEphemeral,
       requesterKeyId: self.ok ? self.peer.keyId : "",
       ownerKeyId: OWNER.keyId,
+      shareToken: SHARE_TOKEN,
       hostAgentId: "researcher",
       returnOrigin: "",
       requestId: "owner-request-1",
@@ -281,7 +317,7 @@ describe("an attempt that fails between the request and the reveal", () => {
               requestId: "owner-request-1",
               expiresAtMs: Date.now() + 600_000,
               peerPublicKey: OWNER.publicKey,
-              hostAgentId: body.hostAgentId,
+              hostAgentId: "researcher",
               ephemeralPublicKey: ephemeral.publicKey,
             },
           };
@@ -412,14 +448,14 @@ function attackerThatOwnsTheLink(): { transport: A2aPeerPairingTransport; keys: 
   return {
     keys,
     transport: {
-      requestPairing: async (_target, body) => ({
+      requestPairing: async () => ({
         ok: true,
         reply: {
           v: A2A_PAIRING_WIRE_VERSION,
           requestId: "attacker-request-1",
           expiresAtMs: Date.now() + 600_000,
           peerPublicKey: keys.publicKey,
-          hostAgentId: body.hostAgentId,
+          hostAgentId: "researcher",
           ephemeralPublicKey: ephemeral.publicKey,
         },
       }),
@@ -518,14 +554,14 @@ describe("the key the peer answers in", () => {
     const swapped = createA2aTestKeys();
     const ephemeral = generateA2aSasKeyPair();
     return {
-      requestPairing: async (_target, body) => ({
+      requestPairing: async () => ({
         ok: true,
         reply: {
           v: A2A_PAIRING_WIRE_VERSION,
           requestId: "owner-request-1",
           expiresAtMs: Date.now() + 600_000,
           peerPublicKey: honest.publicKey,
-          hostAgentId: body.hostAgentId,
+          hostAgentId: "researcher",
           ephemeralPublicKey: ephemeral.publicKey,
         },
       }),

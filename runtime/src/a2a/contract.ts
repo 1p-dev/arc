@@ -35,6 +35,15 @@ import type { A2aGrantDirection } from "../canon/a2a-grant-state.js";
 export const A2A_RPC_METHODS = {
   /** Offer one of this instance's own agents at an A2A URL. */
   publish: "a2a.publish",
+  /**
+   * Look at the card behind a pasted share link, before asking for access.
+   *
+   * The importing instance's RUNTIME does the fetching, through the outbound
+   * destination guard, and hands back a native card with a LOCAL path for the
+   * picture. Management, not confirmation: it discloses nothing and grants
+   * nothing, and the page calls it the moment a link is pasted.
+   */
+  sharePreview: "a2a.share.preview",
   /** Revoke every live export grant for a publication. The row stays. */
   unpublish: "a2a.unpublish",
   /** What this instance offers, and what it knows a peer offers. */
@@ -139,6 +148,16 @@ export type A2aManagementToolArgs = {
   action: A2aManagementToolAction;
   /** `publish`: a locally registered agent id. */
   agentId?: string;
+  /**
+   * `publish`: a short description for the people this link is sent to.
+   *
+   * Authored for the share. There is deliberately no argument meaning "use the
+   * agent's own description": what an agent is configured to be is the internal
+   * fact the operator's ruling of 2026-09-20 keeps off a public card.
+   */
+  description?: string;
+  /** `publish`: mint a new link, so the one already given out stops working. */
+  newLink?: boolean;
   /** `unpublish`, `inspect`: a publication. */
   publicationId?: string;
   /** `request`: the URL the other person sent. */
@@ -191,8 +210,19 @@ export const A2A_TOOL_HUMAN_ONLY_REFUSAL =
  * transcript carrying both long-term keys. Version 1 pairings cannot complete
  * against a version 2 instance and are refused by name, which is what the
  * integer is for.
+ *
+ * VERSION 3 is the unguessable share link. The signed request, reveal and
+ * status bodies carry a `shareToken` where they carried a `hostAgentId`, and
+ * the transcript the spoken code is derived from binds BOTH the token and the
+ * host's own agent id. That is a change of meaning in signed fields, which is
+ * exactly what this integer exists to stop being silent: a version 2 body
+ * naming an agent id would be read by a version 3 owner as a request with no
+ * token at all, and the two people would derive different codes for reasons
+ * neither could see. So the integer moved, the SAS derivation label moved with
+ * it (`pairing/sas.ts`), and an instance on either side of the change is
+ * refused by name rather than failing in the middle.
  */
-export const A2A_PAIRING_WIRE_VERSION = 2;
+export const A2A_PAIRING_WIRE_VERSION = 3;
 
 /** What a peer is told when its pairing wire is not this one. */
 export const A2A_UNSUPPORTED_WIRE_VERSION = "unsupported_wire_version";
@@ -310,6 +340,8 @@ export const A2A_OPERATOR_REFUSAL_REASONS = [
   "imported_agent",
   /** The project named on a publish is not one this instance has. */
   "unknown_project",
+  /** The name or description on a publish is not text this instance will show. */
+  "invalid_profile",
   "no_origin",
   "unknown_publication",
   "not_local",
@@ -332,19 +364,40 @@ export type A2aOperatorRefusalReason = (typeof A2A_OPERATOR_REFUSAL_REASONS)[num
  * and `docs/access.md` requires the secret to move through authenticated UI
  * calls. The UI resolves everything else from the id.
  */
+/**
+ * The share card's safe facts, as a chat card carries them.
+ *
+ * ALREADY DISCLOSED, BOTH OF THEM. The name is the one on the roster and on the
+ * Connections page, and the path is a local one this instance already serves to
+ * this operator's browser. Carrying them on the card lets the three pairing
+ * notices use the same component every other surface uses, instead of a chat
+ * card doing its own lookup or showing a nameless row.
+ *
+ * Absent on an older entry, and on one written before a profile arrived, which
+ * the component renders as the neutral card.
+ */
+export type A2aPairCardProfile = {
+  displayName: string;
+  /** A path on THIS instance, beginning with a slash. Never a peer's URL. */
+  avatarPath?: string;
+};
+
 export type A2aPairRequestedCardData = {
   requestId: string;
   direction: A2aGrantDirection;
+  profile?: A2aPairCardProfile;
 };
 
 export type A2aPairApprovedCardData = {
   grantId: string;
   direction: A2aGrantDirection;
+  profile?: A2aPairCardProfile;
 };
 
 export type A2aPairRevokedCardData = {
   grantId: string;
   direction: A2aGrantDirection;
+  profile?: A2aPairCardProfile;
 };
 
 export type A2aPairCardData = A2aPairRequestedCardData | A2aPairApprovedCardData | A2aPairRevokedCardData;

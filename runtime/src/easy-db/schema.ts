@@ -32,7 +32,8 @@ const A2A_PUBLICATION_PROJECT_SCHEMA_VERSION = A2A_PAIRING_CODE_SALT_SCHEMA_VERS
 const A2A_CONVERSATION_CHAIN_SCHEMA_VERSION = A2A_PUBLICATION_PROJECT_SCHEMA_VERSION + 1;
 const A2A_PAIRING_SAS_SCHEMA_VERSION = A2A_CONVERSATION_CHAIN_SCHEMA_VERSION + 1;
 const A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION = A2A_PAIRING_SAS_SCHEMA_VERSION + 1;
-const A2A_CONTENT_GRANTS_SCHEMA_VERSION = A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION + 1;
+const A2A_SHARE_PROFILE_SCHEMA_VERSION = A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION + 1;
+const A2A_CONTENT_GRANTS_SCHEMA_VERSION = A2A_SHARE_PROFILE_SCHEMA_VERSION + 1;
 /**
  * The version a boot migrates to. Exported so a test reads it rather than
  * restating it: the chain above is the one owner of this number, and a literal
@@ -450,6 +451,42 @@ function ensureA2aGrantReturnOriginColumn(db: DatabaseSync): void {
   if (!requests.some((column) => column.name === "return_origin")) {
     db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN return_origin TEXT");
   }
+}
+
+/**
+ * The share profile: an unguessable link, and the words that go on its card.
+ *
+ * `share_token` is 256 random bits, and it is what a share URL carries in place
+ * of the agent id it used to (`a2a/share-token.ts` says why at length). On OUR
+ * publication it is the link we hand somebody; on a PEER'S it is the token our
+ * person pasted, kept so a later profile refresh can ask the same question
+ * again. Unique across the table, so a rotation cannot land on a live token and
+ * a lookup by token cannot answer with two rows.
+ *
+ * NULLABLE, and it has to be: a publication written before this migration has
+ * no token, and minting one during a migration would hand every existing
+ * publication a link nobody was ever sent. `a2a.publish` mints on the next
+ * publish, and a row with no token simply has no share URL to show, which the
+ * page already knows how to say.
+ *
+ * `share_description` is the second half of the authored profile. `display_name`
+ * is the first and already existed, which is the whole reason there is no
+ * `share_name` beside this: the name a peer sees has one owner and this
+ * migration does not create a second.
+ */
+function ensureA2aShareProfileColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_published_agents)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "share_token")) {
+    db.exec("ALTER TABLE a2a_published_agents ADD COLUMN share_token TEXT");
+  }
+  if (!columns.some((column) => column.name === "share_description")) {
+    db.exec("ALTER TABLE a2a_published_agents ADD COLUMN share_description TEXT");
+  }
+  // A partial index, so the many rows with no token do not collide with each
+  // other on NULL and the ones that have a token cannot collide at all.
+  db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_a2a_published_share_token ON a2a_published_agents(share_token) WHERE share_token IS NOT NULL",
+  );
 }
 
 function ensureA2aPublicationProjectColumn(db: DatabaseSync): void {
@@ -1778,6 +1815,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureA2aPairingSasColumns(db);
   ensureA2aContextChainColumns(db);
   ensureA2aGrantReturnOriginColumn(db);
+  ensureA2aShareProfileColumns(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);

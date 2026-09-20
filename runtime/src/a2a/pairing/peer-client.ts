@@ -27,15 +27,27 @@ import {
 import { createA2aSignedFetch } from "../signed-fetch.js";
 import type { A2aInstanceIdentity } from "../identity.js";
 
-/** Where a published agent lives: the instance's origin and its id there. */
+/**
+ * Where a published agent lives, as the person who pasted the link knows it.
+ *
+ * THE TOKEN, NOT THE AGENT ID. A share link used to name the agent, so the
+ * target was an origin and an id; it now carries an unguessable token
+ * (`../share-token.ts`), so the target is an origin and that token, and the
+ * host's own id for the agent is something this instance learns from the reply
+ * and the spoken code binds. Nothing addressed by a token is guessable, which
+ * is what lets the card at the end of it carry a name and a face at all.
+ */
 export type A2aPeerTarget = {
   /** `https://host[:port]`, normalised. */
   origin: string;
-  /** The agent id on the HOST. Never becomes our local id. */
-  hostAgentId: string;
+  /** The share token, as pasted. A secret: never logged, never a filename. */
+  shareToken: string;
 };
 
 export const A2A_HTTP_ROUTE_PREFIX = "/__a2a__";
+
+/** The path segment the share card and its picture live under. */
+export const A2A_SHARE_ROUTE_SEGMENT = "share";
 
 /** Where a peer's pairing endpoints are, given its origin. */
 export function a2aPairingRequestUrl(origin: string): string {
@@ -51,7 +63,44 @@ export function a2aPairingRevealUrl(origin: string): string {
 }
 
 /** The URL an operator sends to the other person. */
-export function a2aShareUrl(params: { origin: string; hostAgentId: string }): string {
+export function a2aShareUrl(params: { origin: string; shareToken: string }): string {
+  return `${params.origin}${A2A_HTTP_ROUTE_PREFIX}/${A2A_SHARE_ROUTE_SEGMENT}/${encodeURIComponent(params.shareToken)}`;
+}
+
+/**
+ * The card behind a share link, which is the share URL itself.
+ *
+ * One path for the human-facing link and the machine-readable card, because a
+ * person who pastes the link into a browser should see the same thing the
+ * importing runtime sees rather than a 404 -- and because a second path would
+ * be a second thing to keep in step.
+ */
+export function a2aShareCardUrl(params: { origin: string; shareToken: string }): string {
+  return a2aShareUrl(params);
+}
+
+/**
+ * Where the picture behind a card is fetched from.
+ *
+ * DERIVED, NEVER SUPPLIED. The card says whether there is a picture and says
+ * nothing about where; the importing side builds this from the origin its own
+ * person pasted. So no destination in this feature ever comes from a peer, and
+ * there is no peer-supplied URL to validate, redirect-check or get wrong later.
+ */
+export function a2aSharePictureUrl(params: { origin: string; shareToken: string }): string {
+  return `${a2aShareUrl(params)}/picture`;
+}
+
+/**
+ * The A2A PROTOCOL endpoint for one of a host's agents.
+ *
+ * Where JSON-RPC goes, and where `{02t}`'s deliberately blank protocol card is
+ * served. It still names the agent id, and that is correct: by the time
+ * anything calls it there is a grant, the caller is authenticated, and the id
+ * is no longer a secret to that caller. What moved to a token is the link a
+ * STRANGER might hold.
+ */
+export function a2aProtocolUrl(params: { origin: string; hostAgentId: string }): string {
   return `${params.origin}${A2A_HTTP_ROUTE_PREFIX}/agent/${encodeURIComponent(params.hostAgentId)}`;
 }
 
@@ -59,9 +108,14 @@ export function a2aShareUrl(params: { origin: string; hostAgentId: string }): st
  * Read a share URL back into a target.
  *
  * Tolerant of what a person actually pastes: a trailing slash, a query string,
- * the agent card path appended by a browser. Returns null rather than guessing
- * when there is no agent id in it, because pairing with the wrong agent is
- * worse than being asked to paste the link again.
+ * the `/picture` suffix a browser may have been left on. Returns null rather
+ * than guessing when there is no token in it, because pairing with the wrong
+ * thing is worse than being asked to paste the link again.
+ *
+ * The token's SHAPE is not checked here. A link whose token was mistyped should
+ * reach the other instance and be answered exactly as any unknown token is,
+ * rather than being told locally that it is malformed -- that difference is
+ * something only this side would know, and it is the beginning of an oracle.
  */
 export function parseA2aShareUrl(raw: string): A2aPeerTarget | null {
   let url: URL;
@@ -75,15 +129,30 @@ export function parseA2aShareUrl(raw: string): A2aPeerTarget | null {
   }
   const segments = url.pathname.split("/").filter(Boolean);
   const marker = segments.indexOf(A2A_HTTP_ROUTE_PREFIX.replaceAll("/", ""));
-  const hostAgentId = marker >= 0 && segments[marker + 1] === "agent" ? segments[marker + 2] : undefined;
-  if (!hostAgentId) {
+  const shareToken =
+    marker >= 0 && segments[marker + 1] === A2A_SHARE_ROUTE_SEGMENT ? segments[marker + 2] : undefined;
+  if (!shareToken) {
+    return null;
+  }
+  // A MALFORMED PERCENT ESCAPE IS A BAD LINK, NOT A CRASH. `%zz`, or a truncated
+  // `%E0%A4%A`, makes `decodeURIComponent` throw a `URIError` -- and this
+  // function is called from `a2a.share.preview`, from `a2a.pair.request` and
+  // from the management tool's `request` action, so an unguarded throw comes
+  // out of the RPC as "URI malformed" rather than as `bad_url`. That is word
+  // for word the failure shape the key-binding review raised D4 to close, and
+  // a half-encoded paste is ordinary when a link arrives through a chat app.
+  // `http/share-route.ts` already guards the same input on the way in.
+  let decodedToken: string;
+  try {
+    decodedToken = decodeURIComponent(shareToken);
+  } catch {
     return null;
   }
   const defaultPort = url.protocol === "https:" ? "443" : "80";
   const port = url.port && url.port !== defaultPort ? `:${url.port}` : "";
   return {
     origin: `${url.protocol}//${url.hostname.toLowerCase()}${port}`,
-    hostAgentId: decodeURIComponent(hostAgentId),
+    shareToken: decodedToken,
   };
 }
 
@@ -99,8 +168,19 @@ export type A2aPairingRequestBody = A2aPairingWireEnvelope & {
   publicKey: string;
   /** What the requester calls itself. Advisory; the owner may rename it. */
   label?: string;
-  /** The published agent being asked for. */
-  hostAgentId: string;
+  /**
+   * THE SHARE TOKEN, exactly as the requester's person pasted it.
+   *
+   * It replaced `hostAgentId` when the share link stopped naming the agent, and
+   * that is why the pairing wire moved to version 3: this field is signed and
+   * it is in the transcript the spoken code is derived from, so an old
+   * requester's body means something different from a new one's and the two
+   * must not be read as the same request.
+   *
+   * The owner resolves it to a publication. An unknown or rotated token is
+   * answered by the decoy, exactly as an unpublished agent id used to be.
+   */
+  shareToken: string;
   /**
    * The exchange's salt, and the HKDF salt the code is derived with. Not a
    * secret: it is here so one table of hashes cannot cover every pairing.
@@ -154,6 +234,15 @@ export type A2aPairingRequestReply = A2aPairingWireEnvelope & {
    * carries it as a named limitation.
    */
   peerPublicKey: string;
+  /**
+   * The owner's own id for the agent behind the token.
+   *
+   * Taken on the requester's side without a local check, because there is
+   * nothing local to check it against any more -- and it does not need one: it
+   * is in the transcript, so an owner that answers with one id and derives with
+   * another produces a code that does not match what its own person reads out.
+   * The requester builds the PROTOCOL endpoint from it and the pasted origin.
+   */
   hostAgentId: string;
   /** The owner's ephemeral X25519 public key, raw base64url. Half the transcript. */
   ephemeralPublicKey: string;
@@ -172,14 +261,17 @@ export type A2aPairingStatusBody = A2aPairingWireEnvelope & {
   /** The owner's id for the request, from the reply above. */
   requestId: string;
   /**
-   * WHICH AGENT the caller is asking about, and the answer is about that one.
+   * WHICH PUBLICATION the caller is asking about, and the answer is about that
+   * one.
    *
    * Without it the owner answered from the caller's grants alone, so a peer
    * holding one approval read `approved` for every other agent it asked after.
-   * The requester knows the id: it is in the reply to its own request and on
-   * the publication row it keeps.
+   * It is the share token now rather than the agent id, for the same reason the
+   * request body carries one: the token is what the caller was given and what
+   * the code bound, and it is what the owner can resolve without a caller
+   * naming one of its internal ids.
    */
-  hostAgentId: string;
+  shareToken: string;
 };
 
 export type A2aPairingStatusReply = A2aPairingWireEnvelope & {
@@ -191,7 +283,15 @@ export type A2aPairingStatusReply = A2aPairingWireEnvelope & {
   state: "pending" | "approved" | "unknown";
   peerPublicKey: string;
   hostAgentId: string;
-  displayName?: string;
+  /**
+   * NO DISPLAY NAME ANY MORE, AND ONE OWNER INSTEAD OF TWO. It used to arrive
+   * here, on the one reply an approved peer could get it from. The share card
+   * at `/__a2a__/share/<token>` is now the single place a name, a description
+   * and a picture come from, fetched by the runtime through the outbound guard
+   * and refreshed on a fresh pairing, so a second channel for one of those
+   * three facts would be a second owner -- and this one could never carry the
+   * other two.
+   */
 };
 
 /** The requester's contribution, once the owner's is in hand. */
@@ -199,7 +299,8 @@ export type A2aPairingRevealBody = A2aPairingWireEnvelope & {
   publicKey: string;
   /** The owner's id for this request. */
   requestId: string;
-  hostAgentId: string;
+  /** The share token this exchange is for, as pasted. */
+  shareToken: string;
   /** The key the commitment in the request was over. */
   ephemeralPublicKey: string;
 };

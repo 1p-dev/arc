@@ -49,6 +49,8 @@ export function rowToPublication(row: Row): A2aPublishedAgent {
     hostAgentId: String(row.host_agent_id),
     cardUrl: optionalText(row.card_url),
     displayName: optionalText(row.display_name),
+    description: optionalText(row.share_description),
+    shareToken: optionalText(row.share_token),
     projectId: optionalText(row.project_id),
     createdAtMs: Number(row.created_at),
     updatedAtMs: Number(row.updated_at),

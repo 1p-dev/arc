@@ -53,6 +53,7 @@ const ADVERTISED = [
   "a2a.pair.request",
   "a2a.peer.list",
   "a2a.publication.list",
+  "a2a.share.preview",
   "a2a.publish",
   "a2a.unpublish",
   "agent.tools.catalogue",
