@@ -196,6 +196,16 @@ describe("receiving a peer's message", () => {
     expect(fromAgent.disposition).toBe("input");
     expect(fromHuman.author).toEqual({ kind: "human", displayName: "Dana" });
     expect(fromAgent.author).toEqual({ kind: "agent", displayName: "Rae" });
+    // And the author is on the delivery, not only in the outcome: without it
+    // both the model and the chat read a peer's words as the operator's.
+    const authors = delivered.map((params) =>
+      params.input.kind === "user" ? params.input.inputProvenance?.remoteAuthor : undefined,
+    );
+    expect(authors[0]).toMatchObject({ kind: "human", displayName: "Dana" });
+    expect(authors[1]).toMatchObject({ kind: "agent", displayName: "Rae" });
+    // Namespaced to the connection that vouched for it, and never to a peer's
+    // own claim: the peer id comes from the grant, not from the envelope.
+    expect(new Set(authors.map((author) => author?.peerId)).size).toBe(1);
     expect(delivered).toHaveLength(2);
     for (const params of delivered) {
       expect(params.sessionKey).toBe("agent:wanda:main");
@@ -204,7 +214,7 @@ describe("receiving a peer's message", () => {
       // when the chat is idle, so the caller never decides which.
       expect(params.steerMode).toBe("interrupt");
       expect(params.input.kind).toBe("user");
-      expect(params.input.kind === "user" ? params.input.inputProvenance : undefined).toEqual({
+      expect(params.input.kind === "user" ? params.input.inputProvenance : undefined).toMatchObject({
         kind: "remote_peer",
         sourceChannel: "a2a",
         sourceTool: "a2a-adapter",
