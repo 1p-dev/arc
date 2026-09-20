@@ -194,16 +194,25 @@ export async function approvePairing(params: {
 }
 
 /**
- * The requester claims, and gets a roster row.
+ * The requester's person claims, and gets a roster row.
  *
  * The claim CONSUMES the request, so calling this twice is refused with
  * `unknown_request` and produces no second roster row.
+ *
+ * AS THE PERSON, like reading the code out and typing it in. The independent
+ * review of the key binding found that the requester's side used to claim by
+ * itself on an unsigned "approved", which left the spoken code protecting only
+ * the owner; the operator ruling makes this the third human-only call, so the
+ * requester's person confirms before an agent is imported. Routed through the
+ * person client here BEFORE that gate lands rather than after: a person-shaped
+ * client is a perfectly ordinary caller for a method that is not yet gated, so
+ * this is correct in both worlds and there is no window where the helper breaks.
  */
 export async function claimPairing(params: {
   requester: EasyInstance;
   requestId: string;
 }): Promise<{ importedAgentId: string; dispatchable: boolean; reason?: string }> {
-  const claimed = await params.requester.rpc<ClaimResult>("a2a.pair.claim", { requestId: params.requestId });
+  const claimed = await personRpc<ClaimResult>(params.requester, "a2a.pair.claim", { requestId: params.requestId });
   if (claimed.state !== "approved") {
     throw new Error(`a2a pairing step "claim" answered ${String(claimed.state)}, not approved`);
   }
