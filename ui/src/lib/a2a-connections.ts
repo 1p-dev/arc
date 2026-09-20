@@ -18,7 +18,7 @@
  * row is wrong, not the rule.
  */
 
-/** The sixteen method names, exactly as the gateway advertises them. */
+/** The method names, exactly as the gateway advertises them. */
 export const A2A_RPC = {
   publish: "a2a.publish",
   sharePreview: "a2a.share.preview",
@@ -36,6 +36,14 @@ export const A2A_RPC = {
   grantRevoke: "a2a.grant.revoke",
   importedList: "a2a.imported.list",
   importedRemove: "a2a.imported.remove",
+  openPrepare: "a2a.open.prepare",
+  openConfirm: "a2a.open.confirm",
+  openUpdate: "a2a.open.update",
+  openList: "a2a.open.list",
+  openSuspend: "a2a.open.suspend",
+  openResume: "a2a.open.resume",
+  openRotate: "a2a.open.rotate",
+  openClose: "a2a.open.close",
 } as const;
 
 /**
@@ -49,7 +57,22 @@ export const A2A_RPC = {
  * is NOT on this list and must not be: it reports the peer's answer and imports
  * nothing, which is why the page may run it on a beat.
  */
-export const A2A_HUMAN_ONLY_RPC: readonly string[] = [A2A_RPC.pairCode, A2A_RPC.pairApprove, A2A_RPC.pairClaim];
+/**
+ * And the four open ones, under one rule rather than a judgement each: anything
+ * that ADMITS the public or RAISES what it may spend is a person's, and anything
+ * that narrows or ends access is management an agent may do. `openConfirm`
+ * admits, `openUpdate` may raise the allowance, `openResume` undoes a safety act
+ * and `openRotate` hands back the credential itself.
+ */
+export const A2A_HUMAN_ONLY_RPC: readonly string[] = [
+  A2A_RPC.pairCode,
+  A2A_RPC.pairApprove,
+  A2A_RPC.pairClaim,
+  A2A_RPC.openConfirm,
+  A2A_RPC.openUpdate,
+  A2A_RPC.openResume,
+  A2A_RPC.openRotate,
+];
 
 export const A2A_GRANT_STATES = ["pending", "active", "revoked"] as const;
 export type A2aGrantState = (typeof A2A_GRANT_STATES)[number];
@@ -127,7 +150,16 @@ export type A2aPublicationRow = {
 export type A2aGrantRow = {
   grantId: string;
   direction: A2aGrantDirection;
+  /**
+   * The peer this grant names, or the reserved literal `@open`.
+   *
+   * An open publication's grant has no peer behind it, so `granteePeerId`
+   * resolves to no row in the peer list. Branch on `granteeKind`, never on the
+   * literal: a page that puts `@open` in a peer column is showing a caller that
+   * does not exist.
+   */
   granteePeerId: string;
+  granteeKind: "peer" | "open";
   publicationId: string;
   state: A2aGrantState;
   approvedAtMs?: number;
@@ -217,6 +249,70 @@ export type A2aPairApproveResult = {
   publication: A2aPublicationRow;
 };
 export type A2aPeerListResult = { peers: A2aPeerRow[]; grants: A2aGrantRow[] };
+
+/**
+ * An open publication: a sandboxed agent anybody may talk to.
+ *
+ * THERE IS NO TOKEN FIELD AND THERE NEVER WILL BE. `hasLink` says whether an
+ * address exists; the address itself arrives once, in the result of
+ * `a2a.open.confirm` or `a2a.open.rotate`, and an operator who loses it rotates.
+ * If you find yourself reading a token off a row shape here, the row is wrong.
+ */
+export type A2aOpenCaps = {
+  turnsPerConversation: number;
+  turnsPerMinutePerConversation: number;
+  newConversationsPerHourPerAddress: number;
+  concurrentConversations: number;
+  newConversationsPerMinute: number;
+  turnsPerMinute: number;
+  concurrentStreams: number;
+  concurrentStreamsPerAddress: number;
+  roundTripCeiling: number;
+  streamDeadlineMs: number;
+  dailyAllowance: number;
+  retentionDays: number;
+};
+
+export type A2aOpenCounters = {
+  conversations: number;
+  turnsUsed: number;
+  refusals: number;
+  lastRefusalReason?: string;
+  lastRefusalAtMs?: number;
+};
+
+export const A2A_OPEN_STATES = ["pending", "open", "suspended"] as const;
+export type A2aOpenState = (typeof A2A_OPEN_STATES)[number];
+
+export type A2aOpenPublicationRow = {
+  publicationId: string;
+  hostAgentId: string;
+  state: A2aOpenState;
+  hasLink: boolean;
+  grantId?: string;
+  caps: A2aOpenCaps;
+  counters: A2aOpenCounters;
+  originAllowlist: string[];
+  /** True when the stored list will not read. Not the same as empty. */
+  originAllowlistUnreadable: boolean;
+  visitorNotice?: string;
+  restoreWithheldTools: boolean;
+  suspensionReason?: "operator" | "not_sandboxed";
+  suspendedAtMs?: number;
+  allowanceWindowStartedAtMs?: number;
+  openedAtMs?: number;
+  /** Whether the agent behind it answers `sandboxed` right now. */
+  eligible: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
+};
+
+export type A2aOpenListResult = { open: A2aOpenPublicationRow[] };
+export type A2aOpenPrepareResult = { open: A2aOpenPublicationRow };
+/** The one result that carries the address. Show it; it is not recoverable. */
+export type A2aOpenConfirmResult = { open: A2aOpenPublicationRow; url: string };
+export type A2aOpenRotateResult = { open: A2aOpenPublicationRow; url: string; endedConversations: number };
+export type A2aOpenCloseResult = { publicationId: string; revokedGrant: boolean };
 export type A2aGrantRevokeResult = { grant: A2aGrantRow };
 export type A2aImportedListResult = {
   imported: A2aImportedAgentRow[];

@@ -43,6 +43,7 @@ import {
   type A2aTargetUnavailableReason,
 } from "./contract.js";
 import { type A2aIdentityUnavailableReason, loadA2aInstanceIdentity } from "./identity.js";
+import { isA2aOpenGranteePeerId } from "./open/types.js";
 import { type A2aSignatureDenialReason, verifyA2aRequestSignature } from "./request-auth.js";
 import { findA2aContext } from "./store/contexts.js";
 import { consumeA2aNonce } from "./store/nonces.js";
@@ -303,6 +304,15 @@ function authorizeInboundToOurPublication(params: {
   }
   if (!isA2aGrantUsable(live.state)) {
     return deny("grant_pending");
+  }
+  if (isA2aOpenGranteePeerId(live.granteePeerId)) {
+    // AN OPEN GRANT IS NOT REACHABLE FROM THIS ARM, and this is the belt beside
+    // the braces. The lookup above is keyed on `peer.peerId`, which the store
+    // mints as a UUID, and `@open` is not one, so nothing should ever get here;
+    // saying so explicitly makes the property a line of code rather than an
+    // accident of two id shapes, and it is the direction a mistake must fall.
+    // The open route has its own admission and never calls this function.
+    return deny("no_grant");
   }
   return {
     ok: true,

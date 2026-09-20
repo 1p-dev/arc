@@ -18,7 +18,7 @@
 
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { easyConfigHomePath } from "../../canon/paths.js";
+import { resolveEasyManagedSkillsDir } from "../../canon/paths.js";
 import { readProjectSkillsConfig } from "../../projects/skills-store.js";
 import { getLoadedSkills } from "../../sessions/session-skill-state.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -220,7 +220,7 @@ export async function resolveSkillVisibilityFromInputs(
     const projectNames = new Set(projectSkills.map((skill) => skill.name));
     allSkills = [...projectSkills, ...allSkills.filter((skill) => !projectNames.has(skill.name))];
   }
-  const skillsDir = easyConfigHomePath("skills");
+  const skillsDir = resolveEasyManagedSkillsDir();
   // Collect per-session loaded skills from SessionEntry.loadedSkills.
   // Names only -- content is resolved fresh each turn through the
   // stat-validated file cache, so SKILL.md edits still take effect

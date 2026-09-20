@@ -1,8 +1,7 @@
-import path from "node:path";
+import { resolveEasyManagedSkillsDir } from "../canon/paths.js";
 import type { EasyConfig } from "../config/config.js";
 import { evaluateEntryRequirementsForCurrentPlatform } from "../shared/entry-status.js";
 import type { RequirementConfigCheck, Requirements } from "../shared/requirements.js";
-import { CONFIG_DIR } from "../utils.js";
 import {
   hasBinary,
   isBundledSkillAllowed,
@@ -230,7 +229,7 @@ export function buildWorkspaceSkillStatus(
     eligibility?: SkillEligibilityContext;
   },
 ): SkillStatusReport {
-  const managedSkillsDir = opts?.managedSkillsDir ?? path.join(CONFIG_DIR, "skills");
+  const managedSkillsDir = opts?.managedSkillsDir ?? resolveEasyManagedSkillsDir();
   const bundledContext = resolveBundledSkillsContext();
   const skillEntries =
     opts?.entries ??
