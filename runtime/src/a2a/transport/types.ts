@@ -9,9 +9,18 @@
  * against a deterministic in-process transport today, with no network, no
  * dependency and no SDK version pinned into a unit test.
  *
- * FOUR OPERATIONS, AND THEY ARE THE PROTOCOL'S OWN SHAPE: send a message, send
- * one and stream what comes back, cancel a task, fetch a task's current state.
- * Everything else A2A offers is a variation on those.
+ * FIVE OPERATIONS, AND THEY ARE THE PROTOCOL'S OWN SHAPE: send a message, send
+ * one and stream what comes back, re-attach to a task whose stream was lost,
+ * cancel a task, fetch a task's current state. Everything else A2A offers is a
+ * variation on those.
+ *
+ * `resubscribe` IS HERE BECAUSE A LOST STREAM IS NOT A LOST ANSWER. The reply
+ * is written to the host's own transcript before it is put on the wire, so a
+ * stream that dropped, or a host turn that outlived the peer's deadline, leaves
+ * the answer sitting somewhere reachable. Without this method the conversation
+ * layer had nothing to reach it with, and `fetchTask` alone can only ever say
+ * what STATE the task is in -- which is exactly the gap the review recorded as
+ * "the reconnect story is not the one the design records".
  *
  * ORDERING AND DEDUP ARE THE CALLER'S. The transport reports what it saw, with
  * the peer's own ids and a monotone sequence where one exists; the conversation
@@ -189,6 +198,23 @@ export type A2aTransport = {
    * conversation layer does not rely on it.
    */
   stream(message: A2aOutboundMessage, onEvent: (event: A2aInboundEvent) => void): Promise<A2aSendResult>;
+  /**
+   * Re-attach to a task whose stream was lost, and take whatever it says.
+   *
+   * SENDS NOTHING, so it can never duplicate a turn: it names a task the peer
+   * already has and asks it to say again what it has said. The events come back
+   * through the same `onEvent` a stream uses and are fed to the same ingress,
+   * whose deduplication is what makes "exactly once, never twice" true -- a
+   * reply's message id is the host's transcript entry id, stable for the life
+   * of the conversation, so a row that arrives twice is appended once.
+   *
+   * The same three answers a send has, and for the same reasons: the peer took
+   * the request, the request left and its answer was lost, or the peer said no.
+   */
+  resubscribe(
+    params: { correlation: A2aCorrelation; peerTaskId: string },
+    onEvent: (event: A2aInboundEvent) => void,
+  ): Promise<A2aSendResult>;
   /** Ask the peer to cancel. A request, never a terminal success. */
   cancel(params: { correlation: A2aCorrelation; peerTaskId: string }): Promise<A2aCancelResult>;
   /**

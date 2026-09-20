@@ -1,12 +1,24 @@
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+
+/** The bridge navigates through the router; this is how a test sees it. */
+const navigated: string[] = [];
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router-dom")>();
+  return { ...actual, useNavigate: () => (to: string) => navigated.push(to) };
+});
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PresentationProvider } from "@/contexts/PresentationContext";
 import { GatewayContext } from "@/gateway/store";
 import type { GatewayClient } from "@/gateway/client";
 import type { ConnectionStatus } from "@/gateway/types";
 import { RiderFrameBridge } from "@/components/rider/RiderFrameBridge";
-import { RIDER_FRAME_NEEDS_SIGN_IN, RIDER_FRAME_SIGNED_IN } from "@/lib/rider-frame";
+import {
+  RIDER_FRAME_CHAT_HERE,
+  RIDER_FRAME_NEEDS_SIGN_IN,
+  RIDER_FRAME_SHOW_CHAT,
+  RIDER_FRAME_SIGNED_IN,
+} from "@/lib/rider-frame";
 import { defaultConfig, saveConfig } from "@/gateway/settings";
 
 function fakeGateway(status: ConnectionStatus) {
@@ -60,7 +72,58 @@ describe("RiderFrameBridge", () => {
     );
     gateway.setStatus("connecting");
     gateway.setStatus("disconnected");
-    await waitFor(() => expect(parent.postMessage).toHaveBeenCalledTimes(1));
+    // Once, counting the ASKS. The bridge also tells the host which chat it is
+    // on, which is a different message and may be sent whenever it changes, so
+    // counting every postMessage would make this case about the wrong thing.
+    await waitFor(() => {
+      const asks = parent.postMessage.mock.calls.filter(
+        ([message]) => (message as { type?: string })?.type === RIDER_FRAME_NEEDS_SIGN_IN,
+      );
+      expect(asks).toHaveLength(1);
+    });
+  });
+
+  // A chat per tab (operator ruling, 2026-09-20): the page says which chat it
+  // is on, the extension files that against the tab in front, and says which
+  // chat to show when the person moves to another tab.
+  it("tells the host which chat it is on", async () => {
+    saveConfig({ ...defaultConfig, url: "wss://host.example.com/ws", bootstrapToken: "banked" });
+    const parent = { postMessage: vi.fn() };
+    mount("/rider?presentation=sidebar&surface=rider-browser", "connected", parent);
+    await waitFor(() =>
+      expect(parent.postMessage).toHaveBeenCalledWith(
+        { type: RIDER_FRAME_CHAT_HERE, path: "/rider" },
+        "*",
+      ),
+    );
+  });
+
+  it("stays put for a tab it has never seen, and moves for one it has", async () => {
+    saveConfig({ ...defaultConfig, url: "wss://host.example.com/ws", bootstrapToken: "banked" });
+    const parent = { postMessage: vi.fn() };
+    mount("/rider?presentation=sidebar&surface=rider-browser", "connected", parent);
+    navigated.length = 0;
+    // `null` is a tab with no chat of its own: following the tab they came
+    // from would be worse than doing nothing.
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: parent as unknown as Window,
+        origin: "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb",
+        data: { type: RIDER_FRAME_SHOW_CHAT, path: null },
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(navigated, "nothing to go to means go nowhere").toEqual([]);
+
+    // A path it has seen does move it.
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: parent as unknown as Window,
+        origin: "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb",
+        data: { type: RIDER_FRAME_SHOW_CHAT, path: "/chat/agent/main/aa/abc" },
+      }),
+    );
+    await waitFor(() => expect(navigated).toEqual(["/chat/agent/main/aa/abc"]));
   });
 
   it("tells the host when it is connected, and asks for nothing while it has credentials", async () => {

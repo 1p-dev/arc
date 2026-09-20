@@ -36,6 +36,7 @@ export {
   Role,
   SendMessageRequest,
   StreamResponse,
+  SubscribeToTaskRequest,
   Task,
   TaskArtifactUpdateEvent,
   TaskState,

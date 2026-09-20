@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
+import { cancelA2aDirectChatTurns } from "../../a2a/conversation/cancel.js";
 import { resetA2aChainsForLocalTurn } from "../../a2a/conversation/local-actor.js";
 import { sendA2aDirectChatMessage } from "../../a2a/conversation/outbound.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
@@ -1000,6 +1001,17 @@ export const chatHandlers: GatewayRequestHandlers = {
     const ops = createChatAbortOps(context);
     const requester = resolveChatAbortRequester(client);
     const abortQueueKey = loadSessionEntry(rawSessionKey).canonicalKey;
+
+    // A REMOTE TURN HAS NOTHING LOCAL TO ABORT. In a chat with an imported
+    // agent the work is a model call on the other instance, so neither branch
+    // below can reach it and Stop silently did nothing. One call, before the
+    // branch because it is about the session rather than about a run, and not
+    // awaited because the person's Stop must not wait on another machine.
+    // `cancelA2aDirectChatTurns` reads one indexed row and returns for every
+    // ordinary chat.
+    void cancelA2aDirectChatTurns({ sessionKey: rawSessionKey }).catch(() => {
+      // Its own log carries the cause; a person's Stop never fails on this.
+    });
 
     if (!runId) {
       const res = abortChatRunsForSessionKeyWithPartials({
