@@ -33,7 +33,7 @@ import crypto from "node:crypto";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import { getA2aGrant } from "../store/grants.js";
-import type { A2aContext } from "../store/types.js";
+import type { A2aContext, A2aPublishedAgent } from "../store/types.js";
 import { admitA2aServerContext } from "./context-service.js";
 import type { EnsureA2aLocalChatDeps } from "./local-chat.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
@@ -71,14 +71,12 @@ export function a2aHostedSessionKey(params: { localAgentId: string; contextKey: 
  * with no assignment, so stamping it keeps the catalogue row and that resolver
  * saying the same thing rather than one of them guessing.
  *
- * `{01}` is adding a nullable project column to `a2a_publications` and an
- * optional parameter to `a2a.publish`. This reads it the moment it exists and
- * needs no edit here when it does, because a publication with no project is
- * exactly the case the default already covers.
+ * `A2aPublishedAgent.projectId` is `{01}`'s column, and its own docstring says
+ * absent means the default, resolved at READ time so a publication made before
+ * a default existed does not carry a stale id. This is that read.
  */
-export function resolveA2aHostedProjectId(publication: Record<string, unknown> | null | undefined): string {
-  const chosen = publication?.localProjectId;
-  return (typeof chosen === "string" ? chosen.trim() : "") || DEFAULT_PROJECT_ID;
+export function resolveA2aHostedProjectId(publication: A2aPublishedAgent | null | undefined): string {
+  return publication?.projectId?.trim() || DEFAULT_PROJECT_ID;
 }
 
 /**
@@ -104,9 +102,6 @@ export async function admitA2aHostedContext(
     peerContextId: params.peerContextId,
     localSessionKey: a2aHostedSessionKey({ localAgentId: params.call.localAgentId, contextKey }),
     localAgentId: params.call.localAgentId,
-    // A pure read of the publication, so the moment `{01}`'s column lands as
-    // `A2aPublishedAgent.localProjectId` this answers the publisher's choice
-    // with no edit here. That FIELD NAME is the contract between the two lanes.
     localProjectId: resolveA2aHostedProjectId(getA2aPublishedAgent(grant.publicationId)),
     // A hosted conversation has no external destination: the peer is reached
     // back over A2A, not over a channel, so an idle queued turn answers in the

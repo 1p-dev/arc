@@ -25,7 +25,7 @@ import { resolveAgentLocalResourcePrincipal } from "../../agents/policy/local-re
 import { getEasyDb } from "../../easy-db/database.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer } from "../service.js";
-import { openA2aContext } from "../store/contexts.js";
+import { advanceA2aContextChain, getA2aContext, openA2aContext } from "../store/contexts.js";
 import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
@@ -535,6 +535,39 @@ describe("receiving a peer's message", () => {
     expect(logged).toHaveLength(1);
     expect(logged[0]).toContain("slow-and-broken");
     expect(logged[0]).toContain("must not break a conversation either");
+  });
+
+  it("carries the exchange's hop count onto the conversation, forwards only", async () => {
+    const { grant, context } = await setUpPublished();
+    const atHop = (hop: number) =>
+      readEasyWireEnvelope({
+        [A2A_EASY_METADATA_KEY]: {
+          v: A2A_EASY_WIRE_VERSION,
+          author: { kind: "agent", displayName: "Rae" },
+          chain: { id: "chain-1", hop },
+        },
+      });
+
+    await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage({ envelope: atHop(4) }), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    expect(getA2aContext(context.contextKey)?.chain).toEqual({ id: "chain-1", hop: 4 });
+
+    // A message replayed from earlier in the exchange would otherwise hand the
+    // loop three hops back.
+    await receiveA2aPeerMessage(
+      {
+        grantId: grant.grantId,
+        event: peerMessage({ peerMessageId: "msg-replay", envelope: atHop(1) }),
+        publishedAgentName: "Rae",
+      },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    expect(getA2aContext(context.contextKey)?.chain).toEqual({ id: "chain-1", hop: 4 });
+
+    // And the reply going back out continues from there rather than from one.
+    expect(await advanceA2aContextChain(context.contextKey)).toMatchObject({ chain: { hop: 5 } });
   });
 
   it("tells its observers what happened without waking anything itself", async () => {

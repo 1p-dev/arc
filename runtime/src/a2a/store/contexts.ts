@@ -18,7 +18,10 @@
  * new grant id and therefore a new context key.
  */
 
+import crypto from "node:crypto";
 import { runEasyDbWrite } from "../../easy-db/database.js";
+import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
+import { advanceA2aHopChain, type A2aHopAdvance } from "../conversation/hop-guard.js";
 import { a2aContextKey, type A2aConversationRole } from "../conversation/correlation.js";
 import { type A2aReturnRoute, serializeA2aReturnRoute } from "../conversation/return-route.js";
 import { db, type Row, rowToContext } from "./rows.js";
@@ -160,4 +163,97 @@ export async function markA2aContextsRevoked(grantId: string, now: () => number 
       .run(at, grantId),
   );
   return Number(result.changes ?? 0);
+}
+
+/**
+ * Take one hop out of this conversation's causal chain, or refuse.
+ *
+ * THE OUTBOUND HALF OF THE BOUND. The inbound half is enforced where a message
+ * arrives; this is what stops the reply going back out for ever. A sender calls
+ * it, puts the chain it gets on `A2aOutboundMessage.chain`, and the transport
+ * writes it into the envelope; a refusal is `hop_limit_exceeded`, the same
+ * token and the same number a local exchange stops at, and the row is left
+ * exactly as it was so a later human message can still start a fresh chain.
+ *
+ * Read-modify-write inside one easy.db write slot, and the UPDATE names the hop
+ * it read, so two sends racing each other cannot both take hop N.
+ */
+export async function advanceA2aContextChain(
+  contextKey: string,
+  options: { newChainId?: () => string; now?: () => number } = {},
+): Promise<A2aHopAdvance> {
+  const newChainId = options.newChainId ?? crypto.randomUUID;
+  const now = (options.now ?? Date.now)();
+  const current = getA2aContext(contextKey)?.chain;
+  const advanced = advanceA2aHopChain(current, newChainId);
+  if (!advanced.ok) {
+    return advanced;
+  }
+  const updated = await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_contexts
+            SET chain_id = ?, chain_hop = ?, updated_at = ?
+          WHERE context_key = ?
+            AND state = 'active'
+            AND COALESCE(chain_hop, 0) = ?`,
+      )
+      .run(advanced.chain.id, advanced.chain.hop, now, contextKey, current?.hop ?? 0),
+  );
+  if (Number(updated.changes ?? 0) === 0) {
+    // Either the conversation has ended or another send took this hop first.
+    // Re-reading and answering from the row is the truthful thing: a caller
+    // that was beaten gets the refusal or the next hop, never a duplicate one.
+    const after = getA2aContext(contextKey);
+    return after?.state === "active"
+      ? advanceA2aHopChain(after.chain, newChainId)
+      : { ok: false, hop: advanced.chain.hop, limit: advanced.chain.hop };
+  }
+  return advanced;
+}
+
+/**
+ * Record the chain a peer's message arrived on.
+ *
+ * Only ever forward: a replayed or out-of-order message carrying a lower hop
+ * cannot rewind the count, which would hand a loop its budget back. A message
+ * with no chain says nothing and leaves the row alone -- absent means a human
+ * broke it, and only `resetA2aContextChain` acts on that.
+ */
+export async function recordA2aContextChain(
+  contextKey: string,
+  chain: TeamChatCausalChain | undefined,
+  now: () => number = Date.now,
+): Promise<void> {
+  if (!chain) {
+    return;
+  }
+  const at = now();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_contexts
+            SET chain_id = ?, chain_hop = ?, updated_at = ?
+          WHERE context_key = ?
+            AND state = 'active'
+            AND COALESCE(chain_hop, 0) < ?`,
+      )
+      .run(chain.id, chain.hop, at, contextKey, chain.hop),
+  );
+}
+
+/**
+ * A human broke the chain, so the next exchange starts a fresh one.
+ *
+ * `hop-guard.ts` states the rule: the loop this bounds is agents answering
+ * agents, and a person in the path is the evidence that it is not that loop. A
+ * local operator typing into a conversation's chat calls this before the send.
+ */
+export async function resetA2aContextChain(contextKey: string, now: () => number = Date.now): Promise<void> {
+  const at = now();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare("UPDATE a2a_contexts SET chain_id = NULL, chain_hop = NULL, updated_at = ? WHERE context_key = ?")
+      .run(at, contextKey),
+  );
 }

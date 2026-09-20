@@ -26,7 +26,7 @@
 
 import type { A2aCorrelation } from "../conversation/correlation.js";
 import type { A2aPublicTaskState } from "../conversation/task-state.js";
-import type { A2aWireAuthor, A2aWireEnvelopeRead } from "../wire/envelope.js";
+import type { A2aWireAuthor, A2aWireChain, A2aWireEnvelopeRead } from "../wire/envelope.js";
 
 /** A message this instance is sending. */
 export type A2aOutboundMessage = {
@@ -35,6 +35,19 @@ export type A2aOutboundMessage = {
   text: string;
   /** Who said it, as this instance describes them. Rides the versioned envelope. */
   author: A2aWireAuthor;
+  /**
+   * The causal chain this message continues. Rides the versioned envelope.
+   *
+   * WITHOUT IT A REMOTE EXCHANGE IS UNBOUNDED. The inbound bound is enforced at
+   * the route, but a chain that restarted at hop 1 on every message we send
+   * bounds nothing: two instances answer each other for ever, each reading
+   * "plenty left". The chain is durable on the conversation row
+   * (`store/contexts.ts`), so it survives a restart mid-exchange, and the
+   * sender advances it with `advanceA2aContextChain` -- which refuses at the
+   * bound rather than wrapping. Absent means a human broke the chain, which is
+   * the loop's natural end and what a first contact looks like.
+   */
+  chain?: A2aWireChain;
   /** Continue an existing task rather than starting one. */
   peerTaskId?: string;
 };
@@ -128,7 +141,35 @@ export type A2aCancelResult =
   | { status: "requested"; state?: A2aPublicTaskState }
   /** The peer answered with a state, which may be a completion that beat us. */
   | { status: "settled"; state: A2aPublicTaskState }
+  /**
+   * The request left and its answer was lost.
+   *
+   * The same first-class answer `A2aSendResult` has, for the same reason: a
+   * cancel whose response never came back may or may not have reached the peer,
+   * and reporting it as `peer_unreachable` says the opposite of what is known.
+   * A caller reconciles against the task's state rather than retrying blind.
+   */
+  | { status: "uncertain"; detail: string }
   | { status: "refused"; reason: A2aTransportRefusal; detail?: string };
+
+/**
+ * What one task read learned.
+ *
+ * THREE ANSWERS, NEVER TWO. `absent` is the peer saying "there is no such
+ * task", which a caller acts on by abandoning it; a lost connection is not that
+ * fact, and flattening one into the other abandons live work on a network
+ * blip. `unavailable` is the third state every honest reader needs: the value,
+ * no value, and could not read.
+ */
+export type A2aTaskFetchResult =
+  | { status: "found"; task: A2aTaskSnapshot }
+  | { status: "absent" }
+  | {
+      status: "unavailable";
+      /** `uncertain` when even the failure could not be classified. */
+      reason: A2aTransportRefusal | "uncertain";
+      detail: string;
+    };
 
 /**
  * The transport chunk B implements with `@a2a-js/sdk`, and a test implements in
@@ -150,8 +191,14 @@ export type A2aTransport = {
   stream(message: A2aOutboundMessage, onEvent: (event: A2aInboundEvent) => void): Promise<A2aSendResult>;
   /** Ask the peer to cancel. A request, never a terminal success. */
   cancel(params: { correlation: A2aCorrelation; peerTaskId: string }): Promise<A2aCancelResult>;
-  /** What the peer currently says about a task, or null when it has no such task. */
-  fetchTask(params: { correlation: A2aCorrelation; peerTaskId: string }): Promise<A2aTaskSnapshot | null>;
+  /**
+   * What the peer currently says about a task.
+   *
+   * Answers rather than throws: a transport failure is one of the three things
+   * this can learn, and the caller that reconciles a task has to tell it from
+   * the peer having no such task.
+   */
+  fetchTask(params: { correlation: A2aCorrelation; peerTaskId: string }): Promise<A2aTaskFetchResult>;
 };
 
 /**

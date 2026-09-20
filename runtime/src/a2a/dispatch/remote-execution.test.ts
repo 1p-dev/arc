@@ -52,7 +52,7 @@ const NOTHING: A2aTransport = {
   send: async () => ({ status: "refused", reason: "peer_unreachable" }),
   stream: async () => ({ status: "refused", reason: "peer_unreachable" }),
   cancel: async () => ({ status: "refused", reason: "peer_unreachable" }),
-  fetchTask: async () => null,
+  fetchTask: async () => ({ status: "absent" as const }),
 };
 
 async function setUpImport(options?: { state?: "active" | "pending"; register?: boolean }) {

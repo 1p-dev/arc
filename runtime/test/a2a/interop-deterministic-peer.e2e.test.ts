@@ -124,15 +124,16 @@ describe("Easy talks to an independent A2A server", () => {
 
   it("reads the finished task back without pulling the peer's transcript", async () => {
     const snapshot = await transport.fetchTask({ correlation: correlation("m-3"), peerTaskId: firstTaskId });
-    expect(snapshot).toMatchObject({ peerTaskId: firstTaskId, state: "completed" });
+    expect(snapshot).toMatchObject({ status: "found", task: { peerTaskId: firstTaskId, state: "completed" } });
   }, 60_000);
 
-  it("finds nothing at the peer after it restarts, and says null rather than guessing", async () => {
+  it("finds nothing at the peer after it restarts, and says absent rather than guessing", async () => {
     await peer.restart({ script: SCRIPT });
-    // The address survived and the tasks did not. `null` here is the peer's own
-    // answer -- "no such task" -- and not a transport failure dressed up as one.
+    // The address survived and the tasks did not. `absent` here is the peer's
+    // own answer -- "no such task" -- and not a transport failure dressed up as
+    // one, which is now a different arm entirely.
     const snapshot = await transport.fetchTask({ correlation: correlation("m-4"), peerTaskId: firstTaskId });
-    expect(snapshot).toBeNull();
+    expect(snapshot).toEqual({ status: "absent" });
   }, 90_000);
 
   it("shows that continuing by context id is NOT continuity, which is why Easy keeps its own mapping", async () => {

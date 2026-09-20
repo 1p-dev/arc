@@ -60,7 +60,7 @@ import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { resolveA2aExecution } from "../dispatch/remote-execution.js";
-import { findA2aContext, markA2aContextDeleted } from "../store/contexts.js";
+import { findA2aContext, markA2aContextDeleted, recordA2aContextChain } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
 import { touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
@@ -254,6 +254,18 @@ export async function receiveA2aPeerMessage(
       context.localSessionKey,
     );
   }
+
+  // How far this exchange has gone, kept on the conversation so the reply going
+  // back out can be refused at the same bound. The route enforces the INBOUND
+  // half when the message arrives; this is what carries the count to the
+  // outbound half, and it survives a restart because the row does. Only ever
+  // forward: a replayed message carrying a lower hop cannot hand a loop its
+  // budget back.
+  await recordA2aContextChain(
+    context.contextKey,
+    message.event.envelope.ok ? message.event.envelope.envelope.chain : undefined,
+    now,
+  );
 
   if (message.event.peerTaskId) {
     // The row, and not a claim about the task's state: a message is evidence

@@ -29,6 +29,7 @@ import { findA2aTask } from "../store/tasks.js";
 import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
 import type { A2aIngressMessage, A2aIngressOutcome } from "../conversation/ingress.js";
 import type { A2aCorrelation } from "../conversation/correlation.js";
+import { A2A_MAX_CAUSAL_HOPS } from "../conversation/hop-guard.js";
 import type { A2aInboundEvent, A2aTransport } from "./types.js";
 
 let harness: A2aRouteHarness;
@@ -176,16 +177,17 @@ describe("a message from this instance's client reaches this instance's route", 
       throw new Error("expected an accepted send");
     }
     const snapshot = await transport.fetchTask({ correlation: correlation(), peerTaskId: sent.peerTaskId });
-    expect(snapshot?.state).toBe("working");
-    expect(snapshot?.peerContextId).toBe(PEER_CONTEXT);
+    expect(snapshot).toMatchObject({ status: "found", task: { state: "working", peerContextId: PEER_CONTEXT } });
   });
 
-  it("answers null for a task the peer does not have, and only for that", async () => {
+  it("answers absent for a task the peer does not have, and only for that", async () => {
     // A send first, so the client has a card and the failure is genuinely the
     // peer's answer rather than a discovery problem.
     await transport.send({ correlation: correlation({ messageId: "m-x" }), text: "hi", author: { kind: "agent", displayName: "R" } });
     const snapshot = await transport.fetchTask({ correlation: correlation(), peerTaskId: "no-such-task" });
-    expect(snapshot).toBeNull();
+    // `absent` is the peer's own answer. A transport failure is `unavailable`,
+    // which is the distinction the third arm exists to keep.
+    expect(snapshot).toEqual({ status: "absent" });
   });
 
   it("asks for a cancellation and records it as a request, not as a success", async () => {
@@ -263,5 +265,42 @@ describe("the reciprocal grant stays separate", () => {
     expect(mine).not.toBeNull();
     // The same peer-chosen id under a different grant is a different row.
     expect(findA2aTask({ grantId: otherGrant.grantId, peerTaskId: received[0]?.event.peerTaskId ?? "" })).toBeNull();
+  });
+
+  /**
+   * The outbound half of the causal bound, over the real wire.
+   *
+   * `A2aOutboundMessage.chain` is what a sender puts the hop it consumed on,
+   * and the client writes it into the envelope. Without it the chain restarted
+   * at 1 on every message this instance sent and bounded nothing: both
+   * instances would answer for ever, each reading "plenty left", at a model
+   * call per hop on both machines.
+   */
+  it("carries the sender's chain onto the wire", async () => {
+    await transport.send({
+      correlation: correlation({ messageId: "m-chain" }),
+      text: "continuing",
+      author: { kind: "agent", displayName: "R" },
+      chain: { id: "chain-1", hop: 3 },
+    });
+
+    const envelope = received.at(-1)?.event.envelope;
+    expect(envelope?.ok).toBe(true);
+    expect(envelope?.ok ? envelope.envelope.chain : undefined).toEqual({ id: "chain-1", hop: 3 });
+  });
+
+  it("is refused by the far side when the chain it carries is at the bound", async () => {
+    const result = await transport.send({
+      correlation: correlation({ messageId: "m-over" }),
+      text: "one hop too many",
+      author: { kind: "agent", displayName: "R" },
+      chain: { id: "chain-1", hop: A2A_MAX_CAUSAL_HOPS },
+    });
+
+    // The peer deliberately said no, which is not the same as not answering.
+    expect(result).toMatchObject({ status: "refused", reason: "peer_refused" });
+    expect(result.status === "refused" ? result.detail : "").toContain("hop_limit_exceeded");
+    // And it never reached the ingress, so no turn was started for it.
+    expect(received.map((message) => message.event.peerMessageId)).not.toContain("m-over");
   });
 });

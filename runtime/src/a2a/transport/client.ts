@@ -89,12 +89,13 @@ export type A2aSdkTransportDeps = {
   /**
    * The causal chain this message inherits, when the caller knows one.
    *
-   * ABSENT BY DEFAULT, AND THAT IS A GAP THIS FILE CANNOT CLOSE.
-   * `A2aOutboundMessage` carries no chain, and a chain that restarted at hop 1
-   * on every message would bound nothing at all -- two instances would answer
-   * each other for ever, each reading "plenty left". So the inbound bound is
-   * enforced (`http/protocol-route.ts`) and the outbound chain is supplied by
-   * whoever holds the durable record of the exchange, through this hook.
+   * A FALLBACK, NOT THE AUTHORITY. `A2aOutboundMessage.chain` is where a
+   * sender puts the hop it consumed against the conversation's durable row
+   * (`store/contexts.ts`, `advanceA2aContextChain`), and the message wins when
+   * it carries one. This hook remains for a caller that holds no row -- and
+   * because the bound only works if SOMETHING supplies a chain: one that
+   * restarted at hop 1 on every message would bound nothing at all, and two
+   * instances would answer each other for ever, each reading "plenty left".
    */
   resolveOutboundChain?: (message: A2aOutboundMessage) => A2aWireChain | undefined;
   now?: () => number;
@@ -282,7 +283,11 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
   }
 
   function outboundMessageJson(sdk: A2aSdk, message: A2aOutboundMessage): Message {
-    const chain = deps.resolveOutboundChain?.(message);
+    // The message's own chain wins. It is the one the sender advanced against
+    // the conversation's durable row, so it is the hop that was actually
+    // consumed; the hook stays for a caller that has no row to advance and is
+    // the fallback rather than the authority.
+    const chain = message.chain ?? deps.resolveOutboundChain?.(message);
     return sdk.Message.fromJSON({
       messageId: message.correlation.messageId,
       contextId: message.correlation.peerContextId,
@@ -453,16 +458,16 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
         const classified = classifyA2aCallFailure(error, observed);
         return classified.kind === "refused"
           ? { status: "refused", reason: classified.reason, detail: classified.detail }
-          : // `A2aCancelResult` has no uncertain arm, so a lost response is
-            // reported as unreachable with the detail that says which it was.
-            { status: "refused", reason: "peer_unreachable", detail: classified.detail };
+          : // A request that left and whose answer was lost. Saying
+            // `peer_unreachable` here said the opposite of what is known.
+            { status: "uncertain", detail: classified.detail };
       }
     },
 
     async fetchTask(params) {
       const resolution = resolveA2aClientTarget(params.correlation.grantId);
       if (!resolution.ok) {
-        throw new A2aTransportCallError(resolution.reason, resolution.detail);
+        return { status: "unavailable", reason: resolution.reason, detail: resolution.detail };
       }
       const observed: A2aCallObservation = { answered: false };
       const sdk = await loadA2aSdk();
@@ -472,23 +477,31 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
         // keeps its own transcript and must not pull the peer's.
         const task = await client.getTask({ tenant: "", id: params.peerTaskId, historyLength: 0 });
         return {
-          peerTaskId: task.id || params.peerTaskId,
-          peerContextId: task.contextId || params.correlation.peerContextId,
-          state: a2aStreamTaskState(sdk, task),
+          status: "found",
+          task: {
+            peerTaskId: task.id || params.peerTaskId,
+            peerContextId: task.contextId || params.correlation.peerContextId,
+            state: a2aStreamTaskState(sdk, task),
+          },
         };
       } catch (error) {
         forgetA2aPeerCard(params.correlation.grantId);
         if (error instanceof sdk.TaskNotFoundError) {
           // The peer answered, and its answer was "there is no such task".
-          // That is a fact, and it is the only thing `null` means here.
-          return null;
+          // That is a fact, and it is the only thing `absent` means here.
+          return { status: "absent" };
+        }
+        if (error instanceof A2aGrantRevokedError) {
+          return { status: "unavailable", reason: "grant_not_usable", detail: error.message };
         }
         const answered = peerAnswerRefusal(sdk, error);
+        if (answered) {
+          return { status: "unavailable", reason: "peer_refused", detail: answered };
+        }
         const classified = classifyA2aCallFailure(error, observed);
-        throw new A2aTransportCallError(
-          answered ? "peer_refused" : classified.kind === "refused" ? classified.reason : "uncertain",
-          answered ?? classified.detail,
-        );
+        return classified.kind === "refused"
+          ? { status: "unavailable", reason: classified.reason, detail: classified.detail }
+          : { status: "unavailable", reason: "uncertain", detail: classified.detail };
       }
     },
   };

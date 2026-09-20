@@ -145,21 +145,28 @@ describe("admitting a hosted conversation", () => {
     expect(context?.localProjectId).toBe(DEFAULT_PROJECT_ID);
   });
 
-  it("prefers the publisher's project the moment a publication carries one", () => {
-    // `{01}` is adding a nullable project column to the publication and an
-    // optional parameter to `a2a.publish`. Pinned as a pure read of the
-    // publication rather than by faking their schema, because a test that
-    // invents a column goes green on a guess: the CONTRACT between the lanes is
-    // the field name `A2aPublishedAgent.localProjectId`, and this is what reads
-    // it. Nothing else here changes when it lands.
-    expect(resolveA2aHostedProjectId({ localProjectId: "project-of-the-publisher" })).toBe(
-      "project-of-the-publisher",
+  it("uses the publisher's project when the publication carries one", async () => {
+    const { grant, publication } = await published();
+    await upsertA2aPublishedAgent({
+      hostPeerId: publication.hostPeerId,
+      hostAgentId: publication.hostAgentId,
+      projectId: "project-of-the-publisher",
+    });
+    const chat = chatDoubles();
+
+    const context = await admitA2aHostedContext(
+      { call: { grantId: grant.grantId, localAgentId: "wanda" }, peerContextId: "ctx-1" },
+      { chatDeps: chat.deps },
     );
-    expect(resolveA2aHostedProjectId({ localProjectId: "  " })).toBe(DEFAULT_PROJECT_ID);
-    expect(resolveA2aHostedProjectId({ localProjectId: null })).toBe(DEFAULT_PROJECT_ID);
-    expect(resolveA2aHostedProjectId(undefined)).toBe(DEFAULT_PROJECT_ID);
-    expect(resolveA2aHostedProjectId({})).toBe(DEFAULT_PROJECT_ID);
+
+    expect(context?.localProjectId).toBe("project-of-the-publisher");
+    expect(chat.projects).toEqual([[context?.localSessionKey, "project-of-the-publisher"]]);
+  });
+
+  it("falls back to the default rather than carrying a blank", () => {
     expect(resolveA2aHostedProjectId(null)).toBe(DEFAULT_PROJECT_ID);
+    expect(resolveA2aHostedProjectId(undefined)).toBe(DEFAULT_PROJECT_ID);
+    expect(resolveA2aHostedProjectId({ projectId: "   " } as never)).toBe(DEFAULT_PROJECT_ID);
   });
 
   it("opens nothing on a grant that does not authorise a peer to reach this instance", async () => {

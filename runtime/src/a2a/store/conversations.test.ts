@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import { a2aContextKey, a2aTaskKey } from "../conversation/correlation.js";
+import { A2A_MAX_CAUSAL_HOPS } from "../conversation/hop-guard.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE, type A2aReturnRoute } from "../conversation/return-route.js";
 import {
+  advanceA2aContextChain,
   findA2aContext,
   getA2aContext,
   listA2aContextsForGrant,
@@ -10,6 +12,8 @@ import {
   markA2aContextDeleted,
   markA2aContextsRevoked,
   openA2aContext,
+  recordA2aContextChain,
+  resetA2aContextChain,
 } from "./contexts.js";
 import {
   bindA2aTaskToLocalJob,
@@ -371,5 +375,75 @@ describe("task rows", () => {
     });
     expect(next.state).toBe("input-required");
     expect(next.lastSeq).toBe(7);
+  });
+
+  /**
+   * The outbound half of the causal bound.
+   *
+   * The inbound half is enforced where a message arrives. Without this one, a
+   * chain restarted at hop 1 on every message this instance sends bounds
+   * nothing: both instances answer for ever, each reading "plenty left", at a
+   * model call per hop on both machines.
+   */
+  it("advances a conversation's chain and refuses at the same bound a local exchange stops at", async () => {
+    await openBoth();
+    const key = a2aContextKey("grant-a", "ctx-1");
+    const first = await advanceA2aContextChain(key, { newChainId: () => "chain-1" });
+    expect(first).toEqual({ ok: true, chain: { id: "chain-1", hop: 1 } });
+
+    // A second send continues the same chain rather than starting one.
+    const second = await advanceA2aContextChain(key, { newChainId: () => "chain-2" });
+    expect(second).toEqual({ ok: true, chain: { id: "chain-1", hop: 2 } });
+    expect(getA2aContext(key)?.chain).toEqual({ id: "chain-1", hop: 2 });
+
+    // At the bound it refuses, and the row is left where it was so a human can
+    // still start a fresh chain afterwards.
+    await recordA2aContextChain(key, { id: "chain-1", hop: A2A_MAX_CAUSAL_HOPS });
+    const over = await advanceA2aContextChain(key, { newChainId: () => "chain-3" });
+    expect(over).toEqual({ ok: false, hop: A2A_MAX_CAUSAL_HOPS + 1, limit: A2A_MAX_CAUSAL_HOPS });
+    expect(getA2aContext(key)?.chain).toEqual({ id: "chain-1", hop: A2A_MAX_CAUSAL_HOPS });
+
+    // A human breaking the chain starts the next exchange from nothing.
+    await resetA2aContextChain(key);
+    expect(getA2aContext(key)?.chain).toBeUndefined();
+    expect(await advanceA2aContextChain(key, { newChainId: () => "chain-4" })).toEqual({
+      ok: true,
+      chain: { id: "chain-4", hop: 1 },
+    });
+  });
+
+  it("keeps the count across a restart, because a turn begun before one answers after it", async () => {
+    await openBoth();
+    const key = a2aContextKey("grant-a", "ctx-1");
+    await advanceA2aContextChain(key, { newChainId: () => "chain-1" });
+    await advanceA2aContextChain(key, { newChainId: () => "chain-1" });
+
+    env.restart();
+
+    expect(getA2aContext(key)?.chain).toEqual({ id: "chain-1", hop: 2 });
+    expect(await advanceA2aContextChain(key, { newChainId: () => "chain-x" })).toEqual({
+      ok: true,
+      chain: { id: "chain-1", hop: 3 },
+    });
+  });
+
+  it("never rewinds the count on a replayed inbound chain", async () => {
+    await openBoth();
+    const key = a2aContextKey("grant-a", "ctx-1");
+    await recordA2aContextChain(key, { id: "chain-1", hop: 9 });
+    // A message replayed from earlier in the exchange. Applying it would hand
+    // the loop eight hops back.
+    await recordA2aContextChain(key, { id: "chain-1", hop: 2 });
+    expect(getA2aContext(key)?.chain).toEqual({ id: "chain-1", hop: 9 });
+    // And a message with no chain at all says nothing either way.
+    await recordA2aContextChain(key, undefined);
+    expect(getA2aContext(key)?.chain).toEqual({ id: "chain-1", hop: 9 });
+  });
+
+  it("refuses to advance a conversation that has ended", async () => {
+    await openBoth();
+    const key = a2aContextKey("grant-a", "ctx-1");
+    await markA2aContextDeleted(key);
+    expect(await advanceA2aContextChain(key, { newChainId: () => "chain-1" })).toMatchObject({ ok: false });
   });
 });
