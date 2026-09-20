@@ -113,7 +113,9 @@ async function pairThem(params: {
     requestId: waiting?.requestId,
     code: code.code,
   });
-  const claimed = await params.requester.rpc<ClaimResult>("a2a.pair.claim", {
+  // The requester's person confirms the code was accepted. Human-only since the
+  // key-binding review: the page polls, and a person finishes.
+  const claimed = await personRpc<ClaimResult>(params.requester, "a2a.pair.claim", {
     requestId: requested.request.requestId,
   });
   expect(claimed.state).toBe("approved");
@@ -310,7 +312,9 @@ describe("two instances that import each other", () => {
       );
       expect(waiting).toBeTruthy();
       await personRpc(alpha, "a2a.pair.approve", { requestId: waiting?.requestId, code: after.code });
-      const claimed = await beta.rpc<ClaimResult>("a2a.pair.claim", { requestId: requested.request.requestId });
+      const claimed = await personRpc<ClaimResult>(beta, "a2a.pair.claim", {
+        requestId: requested.request.requestId,
+      });
       expect(claimed.state).toBe("approved");
       expect((await beta.rpc<ImportedList>("a2a.imported.list", {})).imported).toHaveLength(2);
     },
