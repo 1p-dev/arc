@@ -72,17 +72,27 @@ export type A2aCorrelation = {
   peerTaskId?: string;
 };
 
-function requireSegment(name: string, value: string): string {
+/**
+ * May this string be part of a key?
+ *
+ * Asked BEFORE building one, by any caller reading ids off the wire. A control
+ * character would make one durable identity readable as two, and an empty
+ * segment makes a key that names nothing; both arrive from a peer, so a caller
+ * that can refuse should refuse rather than let the builder throw at it.
+ */
+export function isKeyableSegment(value: string | null | undefined): boolean {
+  if (typeof value !== "string") {
+    return false;
+  }
   const trimmed = value.trim();
-  if (!trimmed) {
-    throw new Error(`a2a correlation: ${name} must not be empty`);
+  return trimmed.length > 0 && !/[\p{Cc}]/u.test(trimmed);
+}
+
+function requireSegment(name: string, value: string): string {
+  if (!isKeyableSegment(value)) {
+    throw new Error(`a2a correlation: ${name} must not be empty or contain a control character`);
   }
-  // A control character in a key would make one durable identity readable as
-  // two, and these strings come from a peer.
-  if (/[\p{Cc}]/u.test(trimmed)) {
-    throw new Error(`a2a correlation: ${name} must not contain a control character`);
-  }
-  return trimmed;
+  return value.trim();
 }
 
 /**

@@ -18,6 +18,7 @@ import {
   listA2aTasksForContext,
   markA2aTaskCancelRequested,
   recordA2aTaskState,
+  touchA2aTask,
 } from "./tasks.js";
 
 /**
@@ -219,6 +220,38 @@ describe("task rows", () => {
     expect(getA2aTask(a2aTaskKey("grant-a", "task-1"))?.state).toBe("working");
     await recordA2aTaskState({ ...base, state: "completed", seq: 3 });
     expect(getA2aTask(a2aTaskKey("grant-a", "task-1"))?.state).toBe("completed");
+  });
+
+  it("never lets a message take a finished task back to running", async () => {
+    // A message arriving on a task is evidence the task exists and no evidence
+    // at all that it is working. If it were recorded as a state, a completed
+    // task would go back to running and a reconnect would re-run finished work.
+    const key = a2aTaskKey("grant-a", "task-1");
+    await recordA2aTaskState({
+      contextKey: CONTEXT,
+      grantId: "grant-a",
+      peerTaskId: "task-1",
+      state: "completed",
+      seq: 9,
+    });
+    await touchA2aTask({ contextKey: CONTEXT, grantId: "grant-a", peerTaskId: "task-1" });
+    expect(getA2aTask(key)?.state).toBe("completed");
+    expect(getA2aTask(key)?.lastSeq).toBe(9);
+    // And it creates the row when there is none.
+    await touchA2aTask({ contextKey: CONTEXT, grantId: "grant-a", peerTaskId: "task-2" });
+    expect(getA2aTask(a2aTaskKey("grant-a", "task-2"))?.state).toBe("working");
+  });
+
+  it("does not erase a high-water mark with an update that carries no sequence", async () => {
+    const key = a2aTaskKey("grant-a", "task-1");
+    const base = { contextKey: CONTEXT, grantId: "grant-a", peerTaskId: "task-1" } as const;
+    await recordA2aTaskState({ ...base, state: "working", seq: 7 });
+    await recordA2aTaskState({ ...base, state: "input-required" });
+    expect(getA2aTask(key)?.state).toBe("input-required");
+    expect(getA2aTask(key)?.lastSeq).toBe(7);
+    // The mark still holds, so a replay at 6 is still refused.
+    await recordA2aTaskState({ ...base, state: "submitted", seq: 6 });
+    expect(getA2aTask(key)?.state).toBe("input-required");
   });
 
   it("records a state it does not recognise as unknown rather than dropping the row", async () => {

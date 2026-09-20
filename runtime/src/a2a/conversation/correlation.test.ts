@@ -7,6 +7,7 @@ import {
   correlationContextKey,
   correlationTaskKey,
   isConversationalCorrelationKind,
+  isKeyableSegment,
   parseA2aContextKey,
 } from "./correlation.js";
 
@@ -62,6 +63,14 @@ describe("a2a correlation", () => {
     expect(() => a2aContextKey("grant-a", "   ")).toThrow(/peerContextId/);
     expect(() => a2aTaskKey("", "task-1")).toThrow(/grantId/);
     expect(() => a2aCorrelationKey({ ...RETURN, messageId: "a\nb" })).toThrow(/messageId/);
+  });
+
+  it("lets a caller ask before it builds, so a peer's rubbish is a refusal", () => {
+    expect(isKeyableSegment("ctx-1")).toBe(true);
+    expect(isKeyableSegment("")).toBe(false);
+    expect(isKeyableSegment("   ")).toBe(false);
+    expect(isKeyableSegment("a\u0000b")).toBe(false);
+    expect(isKeyableSegment(undefined)).toBe(false);
   });
 
   it("answers which rows a correlation belongs to", () => {

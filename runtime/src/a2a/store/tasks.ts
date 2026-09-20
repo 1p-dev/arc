@@ -68,13 +68,51 @@ export async function recordA2aTaskState(params: RecordA2aTaskStateParams): Prom
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(task_key) DO UPDATE SET
            state = excluded.state,
-           last_seq = excluded.last_seq,
+           -- COALESCE, not assignment: an update that carries no sequence must
+           -- not erase the high-water mark a sequenced one established, or the
+           -- next replayed event walks the task backwards unopposed.
+           last_seq = COALESCE(excluded.last_seq, a2a_tasks.last_seq),
            updated_at = excluded.updated_at
          WHERE excluded.last_seq IS NULL
             OR a2a_tasks.last_seq IS NULL
             OR excluded.last_seq > a2a_tasks.last_seq`,
       )
       .run(taskKey, params.contextKey, params.grantId, params.peerTaskId, params.state, params.seq ?? null, now, now),
+  );
+  const stored = getA2aTask(taskKey);
+  if (!stored) {
+    throw new Error(`a2a task ${taskKey} could not be recorded`);
+  }
+  return stored;
+}
+
+/**
+ * Make sure a task row exists, without saying anything about its state.
+ *
+ * For the caller that has learned a task EXISTS from something that is not a
+ * statement about it: a message arriving on a task is evidence of the task and
+ * no evidence at all that it is working. `recordA2aTaskState` would overwrite a
+ * terminal state with the initial one, which is how a completed task quietly
+ * goes back to running and a reconnect re-runs finished work.
+ */
+export async function touchA2aTask(params: {
+  contextKey: string;
+  grantId: string;
+  peerTaskId: string;
+  /** Only used when the row is created. An existing row keeps its own. */
+  initialState?: A2aPublicTaskState;
+  now?: () => number;
+}): Promise<A2aTask> {
+  const now = (params.now ?? Date.now)();
+  const taskKey = a2aTaskKey(params.grantId, params.peerTaskId);
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `INSERT INTO a2a_tasks (task_key, context_key, grant_id, peer_task_id, state, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(task_key) DO NOTHING`,
+      )
+      .run(taskKey, params.contextKey, params.grantId, params.peerTaskId, params.initialState ?? "working", now, now),
   );
   const stored = getA2aTask(taskKey);
   if (!stored) {

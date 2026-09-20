@@ -61,11 +61,17 @@ import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { resolveA2aExecution } from "../dispatch/remote-execution.js";
 import { findA2aContext, markA2aContextDeleted } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
-import { recordA2aTaskState } from "../store/tasks.js";
+import { touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 import type { A2aInboundEvent } from "../transport/types.js";
 import { resolveA2aWireAuthor, type A2aWireAuthor } from "../wire/envelope.js";
-import { a2aContextKey, a2aCorrelationKey, type A2aCorrelation, type A2aCorrelationKind } from "./correlation.js";
+import {
+  a2aContextKey,
+  a2aCorrelationKey,
+  type A2aCorrelation,
+  type A2aCorrelationKind,
+  isKeyableSegment,
+} from "./correlation.js";
 import { type A2aExchangeState, notifyA2aExchangeState } from "./native-state.js";
 
 /** The tool name stamped on every remote turn's provenance. */
@@ -187,6 +193,19 @@ export async function receiveA2aPeerMessage(
   // that kind even when no conversation was found to classify.
   const onReturnPath = correlationFor("return_input");
 
+  // A peer that sends an empty or control-bearing id has sent something this
+  // instance cannot key on. Refusing here keeps the key grammar's own throw off
+  // the ingress, so a malformed request is a denial and not a stack trace.
+  if (!isKeyableSegment(message.event.peerContextId) || !isKeyableSegment(message.event.peerMessageId)) {
+    return {
+      state: { status: "refused", reason: "unknown_context", detail: "the peer sent an unusable context or message id" },
+      correlation: onReturnPath,
+      correlationKey: "",
+      contextKey: "",
+      author,
+    };
+  }
+
   const context = findA2aContext({ grantId: message.grantId, peerContextId: message.event.peerContextId });
   if (!context) {
     // FAILS CLOSED. A context this instance has no row for is not a request to
@@ -218,12 +237,14 @@ export async function receiveA2aPeerMessage(
   }
 
   if (message.event.peerTaskId) {
-    await recordA2aTaskState({
+    // The row, and not a claim about the task's state: a message is evidence
+    // that the task exists and no evidence at all that it is working. Writing
+    // `working` here would take a completed task back to running and invite a
+    // reconnect to re-run finished work. Status updates own the state.
+    await touchA2aTask({
       contextKey: context.contextKey,
       grantId: message.grantId,
       peerTaskId: message.event.peerTaskId,
-      state: "working",
-      ...(message.event.seq !== undefined ? { seq: message.event.seq } : {}),
       now,
     });
   }

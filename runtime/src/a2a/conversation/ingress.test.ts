@@ -241,6 +241,18 @@ describe("receiving a peer's message", () => {
     expect(queued).toEqual({ n: 1 });
   });
 
+  it("refuses an id it cannot key on rather than throwing at the route", async () => {
+    const { grant } = await setUpPublished();
+    for (const event of [peerMessage({ peerContextId: "  " }), peerMessage({ peerMessageId: "" })]) {
+      const outcome = await receiveA2aPeerMessage(
+        { grantId: grant.grantId, event, publishedAgentName: "Rae" },
+        { deliverSessionInput: fakeDeliver() },
+      );
+      expect(outcome.state).toMatchObject({ status: "refused", reason: "unknown_context" });
+    }
+    expect(delivered).toEqual([]);
+  });
+
   it("fails closed on a context it has no row for, and creates no chat", async () => {
     const { grant } = await setUpPublished();
     const outcome = await receiveA2aPeerMessage(
