@@ -16,17 +16,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   createDeviceCode: vi.fn(),
   navigate: vi.fn(),
+  // The session this tab holds. Empty is the case the instance's own restart
+  // leaves behind, since its sessions live in memory.
+  sessionToken: "session-token",
+  login: vi.fn(),
 }));
 
 vi.mock("@/gateway/settings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/settings")>()),
   getEasyAuthUrl: () => "https://instance.example.test",
-  loadConfig: () => ({ sidecarToken: "session-token" }),
+  loadConfig: () => ({ sidecarToken: state.sessionToken }),
+  saveConfig: vi.fn(),
+  resolveGatewayUrl: (url: string) => url,
 }));
 
 vi.mock("@/gateway/easyAuthApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/easyAuthApi")>()),
-  createEasyAuthApi: () => ({ createDeviceCode: state.createDeviceCode }),
+  createEasyAuthApi: () => ({ createDeviceCode: state.createDeviceCode, login: state.login }),
 }));
 
 vi.mock("@/lib/device-connect", async (importOriginal) => ({
@@ -82,6 +88,8 @@ function renderPage(url: string) {
 }
 
 beforeEach(() => {
+  state.sessionToken = "session-token";
+  state.login.mockReset();
   state.createDeviceCode.mockReset();
   state.navigate.mockReset();
 });
@@ -334,5 +342,39 @@ describe("the instance's own page as a return address", () => {
 
   it("is not offered when the page does not know its own origin", () => {
     expect(parseDeviceRedirect(`${own}/connect-device`, "")).toBeNull();
+  });
+});
+
+// This instance keeps its auth sessions in memory, so every restart voids the
+// session of every browser with the site open, while the page goes on looking
+// signed in because its live connection runs on a device token. The operator
+// met exactly that: signed in, and refused all the same (2026-09-20).
+describe("a session the instance no longer holds", () => {
+  it("offers the sign in on this page and says why, rather than reporting 401", async () => {
+    state.sessionToken = "";
+    renderPage(extensionQuery());
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/instance restarted/));
+    expect(screen.getByLabelText("Username")).toBeTruthy();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Sign in and approve/ })).toBeTruthy();
+  });
+
+  it("signs in and goes straight on with the approval", async () => {
+    state.sessionToken = "";
+    // The real saveConfig writes what loadConfig reads back; the mock stands
+    // in for that, so the approval that follows sees the new session.
+    state.login.mockImplementation(async () => {
+      state.sessionToken = "fresh-session";
+      return { token: "fresh-session", bootstrapToken: "b", gatewayUrl: "wss://x/ws" };
+    });
+    renderPage(extensionQuery());
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(screen.getByLabelText("Username")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "frank" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw" } });
+    fireEvent.click(screen.getByRole("button", { name: /Sign in and approve/ }));
+    await waitFor(() => expect(state.login).toHaveBeenCalledWith("frank", "pw", expect.any(String)));
+    await waitFor(() => expect(state.createDeviceCode).toHaveBeenCalled());
   });
 });

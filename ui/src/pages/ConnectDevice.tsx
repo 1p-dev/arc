@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Loader2, Monitor, Puzzle } from "lucide-react";
 import { EASY_SURFACE } from "@/components/EasyLogo";
@@ -6,7 +6,8 @@ import { LoginLogo } from "@/components/setup/LoginLogo";
 import { GateScreen } from "@/components/setup/GateScreen";
 import { Button } from "@/components/ui/button";
 import { createEasyAuthApi } from "@/gateway/easyAuthApi";
-import { getEasyAuthUrl, loadConfig } from "@/gateway/settings";
+import { getEasyAuthUrl, loadConfig, resolveGatewayUrl, saveConfig } from "@/gateway/settings";
+import { loadOrCreateDeviceIdentity } from "@/gateway/device-identity";
 import {
   buildDeviceRedirect,
   extensionIdFromRedirect,
@@ -33,14 +34,31 @@ import {
  * case for a browser extension: they are signed in inside its side panel, and
  * that frame's storage belongs to the extension's origin, not to this one.
  */
-const NOT_SIGNED_IN_HERE =
-  "You are not signed in to this instance in this tab. Sign in here, then start the connection again from Easy Rider. Being signed in inside the Easy Rider panel is not the same thing: that panel has storage of its own.";
+/**
+ * What a person is told when the instance will not take this tab's sign in.
+ *
+ * It is rarely what it sounds like. This instance keeps its sessions in
+ * memory, so every restart, and so every deploy, voids the session of every
+ * browser that has this site open, while the page goes on looking signed in
+ * because its live connection runs on a device token of its own. The person
+ * has done nothing wrong and there is nothing for them to find: the sign in
+ * is offered here, and the approval goes on where it left off.
+ */
+const SESSION_EXPIRED_HERE =
+  "This tab's sign in is no longer valid, which usually means the instance restarted. Sign in again here and the connection carries on; nothing else on the page changes.";
 
 export default function ConnectDevice() {
   const [search] = useSearchParams();
   const parsed: DeviceConnectParse = useMemo(() => parseDeviceConnectQuery(search), [search]);
   const [busy, setBusy] = useState<"approve" | "cancel" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Shown when this tab holds no Easy session: the approval needs one, and a
+  // person who has one somewhere else in the browser cannot lend it here. The
+  // instance's own login, on the instance's own page, rather than sending them
+  // away to find it (operator, 2026-09-20, signed in and refused all the same:
+  // a second tab's refresh rotates the session token and the tab that loses
+  // the race keeps its gateway connection while its session token is dropped).
+  const [signIn, setSignIn] = useState<{ username: string; password: string } | null>(null);
 
   // The browser is back from its own approval: the extension that opened this
   // tab reads the code from the address bar and closes the tab, so all this
@@ -97,7 +115,8 @@ export default function ConnectDevice() {
       // tab this approval opens in, and the instance answers the request 401
       // (operator, 2026-09-20). Say that, rather than the status code.
       if (!config.sidecarToken.trim()) {
-        setError(NOT_SIGNED_IN_HERE);
+        setError(SESSION_EXPIRED_HERE);
+        setSignIn({ username: "", password: "" });
         setBusy(null);
         return;
       }
@@ -114,7 +133,41 @@ export default function ConnectDevice() {
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
-      setError(/\b401\b/.test(message) ? NOT_SIGNED_IN_HERE : message || "Could not connect this computer.");
+      const stale = /\b401\b/.test(message);
+      if (stale) setSignIn({ username: "", password: "" });
+      setError(stale ? SESSION_EXPIRED_HERE : message || "Could not connect this computer.");
+      setBusy(null);
+    }
+  }
+
+  /**
+   * The instance's own login, on the instance's own page. It stores the
+   * session exactly as the setup form does, then goes straight on with the
+   * approval the person came here for.
+   */
+  async function signInAndApprove(event: FormEvent) {
+    event.preventDefault();
+    if (!signIn) return;
+    setBusy("approve");
+    setError(null);
+    try {
+      const { deviceId } = await loadOrCreateDeviceIdentity();
+      const api = createEasyAuthApi(getEasyAuthUrl(), () => "");
+      const login = await api.login(signIn.username, signIn.password, deviceId);
+      const config = loadConfig();
+      saveConfig({
+        ...config,
+        url: resolveGatewayUrl(login.gatewayUrl),
+        token: "",
+        bootstrapToken: login.bootstrapToken ?? "",
+        sidecarToken: login.token,
+      });
+      setSignIn(null);
+      setBusy(null);
+      await approve();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      setError(/\b401\b/.test(message) ? "That username and password were not accepted." : message || "Could not sign in.");
       setBusy(null);
     }
   }
@@ -156,15 +209,56 @@ export default function ConnectDevice() {
           {error}
         </p>
       ) : null}
-      <div className="flex gap-3">
-        <Button className="flex-1" onClick={() => void approve()} disabled={busy !== null}>
-          {busy === "approve" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-          Approve
-        </Button>
-        <Button variant="outline" className="flex-1" onClick={cancel} disabled={busy !== null}>
-          Cancel
-        </Button>
-      </div>
+      {signIn ? (
+        // The instance's own login, on the instance's own page, so the person
+        // finishes what they came for rather than going to look for it.
+        <form className="space-y-3" onSubmit={(event) => void signInAndApprove(event)}>
+          <div className="space-y-1">
+            <label className="text-sm text-foreground" htmlFor="connect-username">
+              Username
+            </label>
+            <input
+              id="connect-username"
+              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+              autoComplete="username"
+              value={signIn.username}
+              onChange={(event) => setSignIn({ ...signIn, username: event.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-sm text-foreground" htmlFor="connect-password">
+              Password
+            </label>
+            <input
+              id="connect-password"
+              type="password"
+              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+              autoComplete="current-password"
+              value={signIn.password}
+              onChange={(event) => setSignIn({ ...signIn, password: event.target.value })}
+            />
+          </div>
+          <div className="flex gap-3">
+            <Button type="submit" className="flex-1" disabled={busy !== null}>
+              {busy === "approve" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+              Sign in and approve
+            </Button>
+            <Button type="button" variant="outline" className="flex-1" onClick={cancel} disabled={busy !== null}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="flex gap-3">
+          <Button className="flex-1" onClick={() => void approve()} disabled={busy !== null}>
+            {busy === "approve" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+            Approve
+          </Button>
+          <Button variant="outline" className="flex-1" onClick={cancel} disabled={busy !== null}>
+            Cancel
+          </Button>
+        </div>
+      )}
     </ConsentCard>
   );
 }
