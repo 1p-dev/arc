@@ -46,6 +46,9 @@
 
 import crypto from "node:crypto";
 import { createSigner, createVerifier, httpbis } from "http-message-signatures";
+// The one DER prefix for an Ed25519 SPKI key in this runtime. Restating it here
+// would be a second copy of a constant that must match byte for byte.
+import { ED25519_SPKI_PREFIX } from "../infra/device-identity.js";
 
 /** The signature label. One signature per request; extra labels are ignored. */
 export const A2A_SIGNATURE_NAME = "a2a";
@@ -77,18 +80,38 @@ export const A2A_SIGNED_FIELDS = [
 
 export const A2A_SIGNATURE_PARAMS = ["created", "expires", "keyid", "alg", "nonce", "tag"] as const;
 
-/** How long a signature is good for. Short: a retry re-signs, it does not reuse. */
-export const A2A_SIGNATURE_TTL_SECONDS = 60;
+/**
+ * The acceptance window, and it is NOT the two numbers it looks like.
+ *
+ * The library subtracts `tolerance` from `created` BEFORE comparing against
+ * `maxAge`, so the effective past window is `maxAge - tolerance` and the
+ * effective future window is `tolerance` alone. With the first pair tried here
+ * (60 and 5) that meant accepting `[now - 55s, now + 5s]`: a peer whose clock
+ * ran six seconds fast failed EVERY request, and failed it as a blanket
+ * `bad_signature`-shaped refusal that says nothing about a clock. Two home
+ * servers with nothing keeping their clocks together drift further than that
+ * in a week.
+ *
+ * 600 and 300 give a symmetric five minutes either side. That is safe against
+ * replay for one reason and it has to stay true: the nonce is single-use and
+ * DURABLE, so a wider window widens the period in which a captured request is
+ * refused as a replay rather than the period in which it works. Narrowing the
+ * nonce's life below the window is what would break it, which is why the
+ * retention below is derived from these numbers rather than written down.
+ */
+export const A2A_SIGNATURE_TTL_SECONDS = 600;
 
-/** Clock skew we forgive at each end of the window. */
-export const A2A_SIGNATURE_CLOCK_TOLERANCE_SECONDS = 5;
+/** Clock skew forgiven at each end. See the note above: this also sets the future window. */
+export const A2A_SIGNATURE_CLOCK_TOLERANCE_SECONDS = 300;
 
 export const A2A_NONCE_BYTES = 16;
 
 /**
- * How long a consumed nonce must be remembered: the whole window plus both
- * tolerances. Shorter and a replay lands after the record is pruned but before
- * the signature expires.
+ * How long a consumed nonce must be remembered: the whole acceptance window
+ * plus both tolerances, derived so it can never fall behind the window. Shorter
+ * and a replay lands after the record is pruned but before the signature
+ * expires, which is the one arrangement that turns the nonce table into
+ * decoration.
  */
 export const A2A_NONCE_RETENTION_MS = (A2A_SIGNATURE_TTL_SECONDS + 2 * A2A_SIGNATURE_CLOCK_TOLERANCE_SECONDS) * 1000;
 
@@ -104,7 +127,18 @@ export type A2aSignatureDenialReason =
 
 export type A2aSignatureVerification =
   | { ok: true; keyId: string; nonce: string; createdAtMs: number }
-  | { ok: false; reason: A2aSignatureDenialReason; keyId?: string };
+  | {
+      ok: false;
+      reason: A2aSignatureDenialReason;
+      keyId?: string;
+      /**
+       * For `stale_signature` only: how far the peer's `created` sat from our
+       * clock, in seconds, signed so the direction is readable. A clock problem
+       * is the likeliest cause of a stale denial and the hardest to guess at
+       * from the other end, so the number travels with the refusal.
+       */
+      clockOffsetSeconds?: number;
+    };
 
 type MutableHeaders = Record<string, string | string[]>;
 
@@ -289,10 +323,7 @@ export async function verifyA2aRequestSignature(
             algs: [A2A_SIGNATURE_ALG],
             verify: createVerifier(
               crypto.createPublicKey({
-                key: Buffer.concat([
-                  Buffer.from("302a300506032b6570032100", "hex"),
-                  Buffer.from(publicKey, "base64url"),
-                ]),
+                key: Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(publicKey, "base64url")]),
                 type: "spki",
                 format: "der",
               }),
@@ -310,7 +341,13 @@ export async function verifyA2aRequestSignature(
   } catch (error) {
     const name = error instanceof Error ? error.constructor.name : "";
     if (name === "ExpiredError") {
-      return { ok: false, reason: "stale_signature", keyId: seenKeyId };
+      const offset = seenCreatedMs === undefined ? undefined : Math.round((seenCreatedMs - now()) / 1000);
+      return {
+        ok: false,
+        reason: "stale_signature",
+        keyId: seenKeyId,
+        ...(offset === undefined ? {} : { clockOffsetSeconds: offset }),
+      };
     }
     return { ok: false, reason: "malformed_signature", keyId: seenKeyId };
   }

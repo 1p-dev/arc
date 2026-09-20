@@ -3,9 +3,12 @@ import { createSigner, httpbis } from "http-message-signatures";
 import { describe, expect, it } from "vitest";
 import { publicKeyRawBase64UrlFromPem } from "../infra/device-identity.js";
 import {
+  A2A_NONCE_RETENTION_MS,
+  A2A_SIGNATURE_CLOCK_TOLERANCE_SECONDS,
   A2A_SIGNATURE_NAME,
   A2A_SIGNATURE_PARAMS,
   A2A_SIGNATURE_TAG,
+  A2A_SIGNATURE_TTL_SECONDS,
   A2A_SIGNED_FIELDS,
   contentDigestHeaderValue,
   contentDigestMatches,
@@ -182,7 +185,7 @@ describe("A2A request signing", () => {
   });
 
   it("refuses a signature older than the window (regression pin: stale)", async () => {
-    const headers = await signed({ now: () => Date.now() - 10 * 60 * 1000 });
+    const headers = await signed({ now: () => Date.now() - 30 * 60 * 1000 });
     const result = await verifyA2aRequestSignature({
       method: "POST",
       url: URL_UNDER_TEST,
@@ -191,6 +194,48 @@ describe("A2A request signing", () => {
       lookupPeerPublicKey: directory(ALICE),
     });
     expect(result).toMatchObject({ ok: false, reason: "stale_signature" });
+  });
+
+  /**
+   * The window the two constants actually produce, measured rather than
+   * assumed. The library subtracts `tolerance` from `created` before the
+   * `maxAge` comparison, so the past window is `maxAge - tolerance` and the
+   * future window is `tolerance`. An earlier pair (60 and 5) gave a peer six
+   * seconds fast a blanket failure, which is why these bounds are pinned.
+   */
+  const pastBound = A2A_SIGNATURE_TTL_SECONDS - A2A_SIGNATURE_CLOCK_TOLERANCE_SECONDS;
+  const futureBound = A2A_SIGNATURE_CLOCK_TOLERANCE_SECONDS;
+
+  it.each([
+    ["a peer whose clock runs slow, inside the window", -(pastBound - 10), true],
+    ["a peer whose clock runs slow, outside it", -(pastBound + 10), false],
+    ["a peer whose clock runs fast, inside the window", futureBound - 10, true],
+    ["a peer whose clock runs fast, outside it", futureBound + 10, false],
+  ] as const)("accepts or refuses %s", async (_label, offsetSeconds, accepted) => {
+    const headers = await signed({ now: () => Date.now() + offsetSeconds * 1000 });
+    const result = await verifyA2aRequestSignature({
+      method: "POST",
+      url: URL_UNDER_TEST,
+      headers,
+      body: BODY,
+      lookupPeerPublicKey: directory(ALICE),
+    });
+    if (accepted) {
+      expect(result).toMatchObject({ ok: true });
+      return;
+    }
+    expect(result).toMatchObject({ ok: false, reason: "stale_signature" });
+    // The offset travels with the refusal: a clock is the likeliest cause and
+    // the hardest thing to guess at from the other end.
+    expect(result.ok === false && result.clockOffsetSeconds).toBeCloseTo(offsetSeconds, -1);
+  });
+
+  it("gives both ends of the window five minutes", () => {
+    expect(pastBound).toBe(300);
+    expect(futureBound).toBe(300);
+    // The nonce outlives the whole window, or a replay lands after the record
+    // is pruned and before the signature expires.
+    expect(A2A_NONCE_RETENTION_MS / 1000).toBeGreaterThanOrEqual(pastBound + futureBound);
   });
 
   it("refuses a request whose query was rewritten in flight", async () => {
