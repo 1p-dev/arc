@@ -1,7 +1,4 @@
-import {
-  agentHasLocalResourcePrincipal,
-  assertAgentHasLocalResourcePrincipal,
-} from "./policy/local-resource-principal.js";
+import { agentHasLocalResourcePrincipal } from "./policy/local-resource-principal.js";
 import fs from "node:fs";
 import path from "node:path";
 import { isWithin } from "../canon/paths.js";
@@ -294,13 +291,25 @@ export function hasConfiguredModelFallbacks(params: {
   return (resolveRunModelFallbacksOverride(params) ?? []).length > 0;
 }
 
+/**
+ * THIS RESOLVER DOES NOT REFUSE, AND THE REASON IS THE BOOT.
+ *
+ * It is a path function, and the boot sweeps it over every registered agent --
+ * the secrets reloader does, among others. Refusing an imported agent here
+ * therefore does not deny a resource; it throws inside a startup sweep and the
+ * gateway does not come up. Tried in chunk D on the review's F8 and reverted
+ * with the two-instance test that caught it: `Gateway failed to start: ...
+ * agent "alpha-alpha-general" runs on another instance and has no directory
+ * here`.
+ *
+ * The denial belongs where a path is HANDED OVER, which is where it is:
+ * `registry/agent-workspace.ts` asserts, and the workspace, memory, vault,
+ * tool-policy, skills, media and context boundaries each answer the principal
+ * before anything is resolved on their behalf. A sweep asking for a path is not
+ * an agent asking for a resource.
+ */
 export function resolveAgentWorkspaceDir(cfg: EasyConfig, agentId: string) {
   const id = normalizeAgentId(agentId);
-  // A directory keyed on an agent id is a local resource, and this resolver
-  // answered for any id at all. `registry/agent-workspace.ts` already refuses
-  // here and this one did not, which is the deny-list shape the principal
-  // exists to end: the same job, two resolvers, one of them asking.
-  assertAgentHasLocalResourcePrincipal(id, "runs on another instance and has no workspace here");
   const configured = resolveAgentConfig(cfg, id)?.workspace?.trim();
   if (configured) {
     return stripNullBytes(resolveUserPath(configured));
@@ -376,8 +385,6 @@ export function resolveAgentIdByWorkspacePath(cfg: EasyConfig, workspacePath: st
 
 export function resolveAgentDir(cfg: EasyConfig, agentId: string, env: NodeJS.ProcessEnv = process.env) {
   const id = normalizeAgentId(agentId);
-  // Same rule as the workspace above: a per-agent directory on this machine.
-  assertAgentHasLocalResourcePrincipal(id, "runs on another instance and has no directory here");
   const configured = resolveAgentConfig(cfg, id)?.agentDir?.trim();
   if (configured) {
     return resolveUserPath(configured, env);

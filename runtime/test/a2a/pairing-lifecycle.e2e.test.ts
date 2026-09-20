@@ -40,8 +40,10 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { A2A_PAIRING_WIRE_VERSION } from "../../src/a2a/contract.js";
 import { signA2aRequest } from "../../src/a2a/request-auth.js";
 import { startEasyInstancePair, waitForProvisionedAgent, type EasyInstance, type EasyInstancePair } from "./easy-instance.js";
+import { personRpc, stopPersonClient } from "./person-client.js";
 
 const SUITE_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -74,6 +76,7 @@ beforeAll(async () => {
 }, SUITE_TIMEOUT_MS);
 
 afterAll(async () => {
+  await Promise.allSettled([stopPersonClient(pair.alpha), stopPersonClient(pair.beta)]);
   await pair?.stop();
 });
 
@@ -97,13 +100,16 @@ async function pairThem(params: {
     url: published.shareUrl,
     label: params.label,
   });
-  const code = await params.requester.rpc<CodeResult>("a2a.pair.code", {
+  // The two human-only calls go as the PERSON: the runtime refuses them to a
+  // connection that declares itself automation, and the fixture's operator
+  // client is cli-mode by construction.
+  const code = await personRpc<CodeResult>(params.requester, "a2a.pair.code", {
     requestId: requested.request.requestId,
   });
   const pending = await params.owner.rpc<PairList>("a2a.pair.list", { direction: "export" });
   const waiting = pending.requests.find((request) => !request.holdsCode);
   expect(waiting, `${params.owner.name} has no incoming pairing to approve`).toBeTruthy();
-  const approved = await params.owner.rpc<{ grant: { grantId: string } }>("a2a.pair.approve", {
+  const approved = await personRpc<{ grant: { grantId: string } }>(params.owner, "a2a.pair.approve", {
     requestId: waiting?.requestId,
     code: code.code,
   });
@@ -123,6 +129,7 @@ async function pairThem(params: {
 async function signedPairingStatus(params: {
   ownerHttpUrl: string;
   requester: EasyInstance;
+  hostAgentId?: string;
 }): Promise<{ state: string }> {
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
@@ -134,11 +141,14 @@ async function signedPairingStatus(params: {
   const { publicKeyRawBase64UrlFromPem } = await import("../../src/infra/device-identity.js");
   const url = `${params.ownerHttpUrl}/__a2a__/pair/status`;
   const body = JSON.stringify({
+    v: A2A_PAIRING_WIRE_VERSION,
     publicKey: publicKeyRawBase64UrlFromPem(identity.publicKeyPem),
     // The request id is the requester's own and the owner does not know it, so
-    // the answer comes from the GRANT. That is the point: this is the question
-    // "may I still" and not "what happened to that form I filled in".
+    // the answer comes from the GRANT for the agent named below. That is the
+    // point: this is the question "may I still use THIS" and not "what happened
+    // to that form I filled in".
     requestId: randomUUID(),
+    hostAgentId: params.hostAgentId ?? PROVISIONED_AGENT_ID,
   });
   const headers = await signA2aRequest({
     method: "POST",
@@ -279,7 +289,9 @@ describe("two instances that import each other", () => {
         url: published.shareUrl,
         label: "alpha",
       });
-      const before = await beta.rpc<CodeResult>("a2a.pair.code", { requestId: requested.request.requestId });
+      const before = await personRpc<CodeResult>(beta, "a2a.pair.code", {
+        requestId: requested.request.requestId,
+      });
       expect(before.code).toBeTruthy();
 
       await beta.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
@@ -287,7 +299,9 @@ describe("two instances that import each other", () => {
 
       // The code is the same one the person is holding on a sticky note. A new
       // one would make them read out something the other side cannot approve.
-      const after = await beta.rpc<CodeResult>("a2a.pair.code", { requestId: requested.request.requestId });
+      const after = await personRpc<CodeResult>(beta, "a2a.pair.code", {
+        requestId: requested.request.requestId,
+      });
       expect(after.code).toBe(before.code);
 
       // And the pairing still completes on it.
@@ -295,7 +309,7 @@ describe("two instances that import each other", () => {
         (request) => !request.holdsCode,
       );
       expect(waiting).toBeTruthy();
-      await alpha.rpc("a2a.pair.approve", { requestId: waiting?.requestId, code: after.code });
+      await personRpc(alpha, "a2a.pair.approve", { requestId: waiting?.requestId, code: after.code });
       const claimed = await beta.rpc<ClaimResult>("a2a.pair.claim", { requestId: requested.request.requestId });
       expect(claimed.state).toBe("approved");
       expect((await beta.rpc<ImportedList>("a2a.imported.list", {})).imported).toHaveLength(2);

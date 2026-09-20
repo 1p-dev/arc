@@ -31,9 +31,11 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { A2A_PAIRING_WIRE_VERSION } from "../../src/a2a/contract.js";
 import { normalizeA2aPairingCode } from "../../src/a2a/pairing-code.js";
 import { signA2aRequest } from "../../src/a2a/request-auth.js";
 import { startEasyInstancePair, waitForProvisionedAgent, type EasyInstancePair } from "./easy-instance.js";
+import { personRpc, stopPersonClient } from "./person-client.js";
 
 /** Two full boots plus a pairing. Generous, and still bounded. */
 const SUITE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -74,9 +76,12 @@ beforeAll(async () => {
 const PROVISIONED_AGENT_ID = "general";
 
 afterAll(async () => {
-  // The pair's own stop, not one instance then the other: it stops both even
-  // when the first throws, and a full-boot gateway left behind holds a port and
-  // most of a gigabyte.
+  // The people's clients first: a socket still open when the gateway dies lands
+  // an RST on a `ws` instance that has dropped its error handler.
+  await Promise.allSettled([stopPersonClient(pair.alpha), stopPersonClient(pair.beta)]);
+  // Then the pair's own stop, not one instance and then the other: it stops
+  // both even when the first throws, and a full-boot gateway left behind holds
+  // a port and most of a gigabyte.
   await pair?.stop();
 });
 
@@ -128,7 +133,12 @@ describe("two instances pair through their people", () => {
       expect((await beta.rpc<ImportedList>("a2a.imported.list", {})).imported).toEqual([]);
 
       // --- BETA's person reads the code out --------------------------------
-      const code = await beta.rpc<CodeResult>("a2a.pair.code", { requestId: requested.request.requestId });
+      // As the PERSON, not as the fixture's operator client: the two
+      // human-only methods refuse a connection that declares itself
+      // automation, and a test standing in for two people says which it is.
+      const code = await personRpc<CodeResult>(beta, "a2a.pair.code", {
+        requestId: requested.request.requestId,
+      });
       expect(normalizeA2aPairingCode(code.code)).toBeTruthy();
 
       // The code is on BETA's row and never on ALPHA's: the owner holds only a
@@ -142,12 +152,15 @@ describe("two instances pair through their people", () => {
 
       // A wrong code costs an attempt and grants nothing.
       await expect(
-        alpha.rpc("a2a.pair.approve", { requestId: alphaPending.requests[0].requestId, code: "ZZZZZ-ZZZZZ" }),
+        personRpc(alpha, "a2a.pair.approve", {
+          requestId: alphaPending.requests[0].requestId,
+          code: "ZZZZZ-ZZZZZ",
+        }),
       ).rejects.toThrow(/invalid_code/);
       expect((await alpha.rpc<{ grants: unknown[] }>("a2a.peer.list", {})).grants).toEqual([]);
 
       // --- ALPHA's person types it in --------------------------------------
-      const approved = await alpha.rpc<ApproveResult>("a2a.pair.approve", {
+      const approved = await personRpc<ApproveResult>(alpha, "a2a.pair.approve", {
         requestId: alphaPending.requests[0].requestId,
         code: code.code,
       });
@@ -244,7 +257,13 @@ async function signedPairingStatus(params: {
   const publicKey = publicKeyRawBase64UrlFromPem(identity.publicKeyPem);
 
   const url = `${params.alphaHttpUrl}/__a2a__/pair/status`;
-  const body = JSON.stringify({ publicKey, requestId: params.requestId });
+  const body = JSON.stringify({
+    v: A2A_PAIRING_WIRE_VERSION,
+    publicKey,
+    requestId: params.requestId,
+    // The answer is about ONE agent, and the caller names it.
+    hostAgentId: PROVISIONED_AGENT_ID,
+  });
   const headers = await signA2aRequest({
     method: "POST",
     url,
