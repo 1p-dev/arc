@@ -33,12 +33,22 @@
  * name, the metadata bag and the text length, and nothing else -- and answer
  * with the same `{"error":"<token>"}` shape 01's pairing route uses.
  *
- * THE LIMITER IS CHARGED ON FAILURE, NOT ON ARRIVAL. 01's pairing route charges
- * every request because there the WRITE is the cost and every caller is a
- * stranger. Here a caller that gets past step 6 has a human-approved grant, and
- * a conversation legitimately sends many messages, so an authorised request
- * RESETS the counter and only a refusal spends one. A stranger still gets ten a
- * minute and then a lockout.
+ * THE LIMITER IS CHARGED ON FAILURE, NOT ON ARRIVAL, AND A PEER HAS ITS OWN
+ * BUCKET. 01's pairing route charges every request because there the WRITE is
+ * the cost and every caller is a stranger. Here a caller that gets past step 6
+ * has a human-approved grant, and a conversation legitimately sends many
+ * messages, so only a refusal spends one. A stranger still gets ten a minute
+ * and then a lockout.
+ *
+ * Two keys, because there are two kinds of caller. Everything decided BEFORE
+ * the grant is known is charged to the caller's vouched address
+ * (`client-address.ts`, through the platform's own trusted-proxy resolver);
+ * everything after it is charged to the peer id, and a successful
+ * authorization clears THAT key only. Before this the key was the socket peer
+ * and the success cleared it, so behind a reverse proxy ten bad requests from
+ * anywhere took the whole surface offline and any authorised peer's ordinary
+ * traffic continuously wiped an attacker's counter. Neither key is ever reset
+ * by a caller that did not fill it.
  *
  * WHAT AN UNPAIRED CALLER LEARNS: nothing it did not bring. The card is the
  * same bytes for an agent this instance publishes and one it does not
@@ -50,9 +60,11 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type AuthRateLimiter, createAuthRateLimiter } from "../../gateway/auth-rate-limit.js";
 import { INLINE_USER_TURN_LIMIT_BYTES } from "../../gateway/inline-user-turn-limit.js";
+import { isKeyableSegment } from "../conversation/correlation.js";
 import { advanceA2aHopChain } from "../conversation/hop-guard.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../pairing/peer-client.js";
 import { authorizeA2aRequest } from "../service.js";
+import { a2aPeerRateLimitKey, resolveA2aClientAddress } from "./client-address.js";
 import { buildA2aAgentCard } from "../transport/card.js";
 import { A2A_ROUTE_REFUSALS, A2A_WIRE_REFUSAL_STATUS, logA2aRefusal, refuseA2aRequest } from "../transport/refusals.js";
 import { peekA2aRpcRequest } from "../transport/rpc-peek.js";
@@ -140,8 +152,18 @@ export function parseA2aAgentPath(rawUrl: string | undefined): string | null {
   }
 }
 
-function clientIp(req: IncomingMessage): string | undefined {
-  return req.socket?.remoteAddress;
+/**
+ * The Easy token an SDK error carries, when it is one of ours.
+ *
+ * `A2AError` puts `ErrorInfo.metadata` straight on the error object, and every
+ * refusal this instance raises inside the request handler writes `easyReason`
+ * into it (`transport/refusals.ts`). Anything else -- a genuine fault -- has
+ * none, and is reported as a stream failure.
+ */
+function readEasyRefusalToken(error: unknown): string | undefined {
+  const metadata = (error as { metadata?: Record<string, string> } | null | undefined)?.metadata;
+  const reason = metadata?.easyReason;
+  return typeof reason === "string" && reason ? reason : undefined;
 }
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
@@ -155,13 +177,14 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
 
 async function handleCard(req: IncomingMessage, res: ServerResponse, agentId: string): Promise<void> {
   const limiter = protocolRateLimiter();
-  if (!limiter.check(clientIp(req), RATE_LIMIT_SCOPE).allowed) {
+  const ip = resolveA2aClientAddress(req);
+  if (!limiter.check(ip, RATE_LIMIT_SCOPE).allowed) {
     refuseA2aRequest(res, { status: 429, reason: A2A_ROUTE_REFUSALS.tooManyRequests, stage: "card" });
     return;
   }
   const origin = resolveA2aRequestUrl(req);
   if (!origin.ok) {
-    limiter.recordFailure(clientIp(req), RATE_LIMIT_SCOPE);
+    limiter.recordFailure(ip, RATE_LIMIT_SCOPE);
     refuseA2aRequest(res, { status: 400, reason: "wrong_origin", stage: "card", detail: origin.detail });
     return;
   }
@@ -182,8 +205,10 @@ type AuthorizedRequest = { call: A2aAuthorizedCall; raw: string; endpointUrl: st
  */
 async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: string): Promise<AuthorizedRequest | null> {
   const limiter = protocolRateLimiter();
-  const ip = clientIp(req);
-  const spend = (): void => limiter.recordFailure(ip, RATE_LIMIT_SCOPE);
+  // The stranger's key until the grant is known, and the peer's after it.
+  const ip = resolveA2aClientAddress(req);
+  let key = ip;
+  const spend = (): void => limiter.recordFailure(key, RATE_LIMIT_SCOPE);
 
   if (!limiter.check(ip, RATE_LIMIT_SCOPE).allowed) {
     refuseA2aRequest(res, { status: 429, reason: A2A_ROUTE_REFUSALS.tooManyRequests, stage: "rate_limit" });
@@ -231,9 +256,16 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
     });
     return null;
   }
-  // Past the crypto and the grant: this caller is not a stranger, so its
-  // counter starts again rather than draining over a long conversation.
-  limiter.reset(ip, RATE_LIMIT_SCOPE);
+  // Past the crypto and the grant: this caller is not a stranger. From here
+  // every refusal is charged to the PEER, and the reset clears the peer's own
+  // key and nothing else -- resetting the address would hand a stranger who
+  // happens to share it a cleared counter, which is what it used to do.
+  key = a2aPeerRateLimitKey(authorization.authorized.peer.peerId);
+  if (!limiter.check(key, RATE_LIMIT_SCOPE).allowed) {
+    refuseA2aRequest(res, { status: 429, reason: A2A_ROUTE_REFUSALS.tooManyRequests, stage: "rate_limit_peer" });
+    return null;
+  }
+  limiter.reset(key, RATE_LIMIT_SCOPE);
 
   const raw = read.body.toString("utf8");
   const peek = peekA2aRpcRequest(raw);
@@ -246,6 +278,7 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
   if (peek.carriesMessage) {
     const envelope = requireReadableEasyWireEnvelope(readEasyWireEnvelope(peek.metadata));
     if (!envelope.ok) {
+      spend();
       refuseA2aRequest(res, {
         status: A2A_WIRE_REFUSAL_STATUS[envelope.reason],
         reason: envelope.reason,
@@ -257,6 +290,7 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
     }
     const advanced = advanceA2aHopChain(envelope.envelope.chain, () => randomUUID());
     if (!advanced.ok) {
+      spend();
       refuseA2aRequest(res, {
         status: 403,
         reason: A2A_ROUTE_REFUSALS.hopLimitExceeded,
@@ -269,7 +303,31 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
       });
       return null;
     }
+    // THE IDS A KEY IS BUILT FROM, BEFORE THE SDK DISPATCHES. `a2aContextKey`
+    // and `a2aTaskKey` THROW for an id that is empty, holds a control
+    // character or is over the bound, and on `message/stream` that throw lands
+    // after the SSE headers have gone out: the peer gets a bare `stream_failed`
+    // frame and this route's own tagged refusal line never runs. The request
+    // handler refuses the same ids in the same vocabulary for any other caller
+    // (`transport/server-handler.ts`); here is where a peer gets a status and a
+    // token. One grammar answers both (`conversation/correlation.ts`).
+    for (const candidate of [
+      { what: "context", value: peek.contextId },
+      { what: "task", value: peek.taskId },
+    ]) {
+      if (candidate.value !== undefined && !isKeyableSegment(candidate.value)) {
+        refuseA2aRequest(res, {
+          status: 400,
+          reason: "unknown_context",
+          stage: "key_grammar",
+          detail: `the peer's ${candidate.what} id is not one a key may be built from`,
+          fields: { grant: grantId },
+        });
+        return null;
+      }
+    }
     if (peek.textBytes > A2A_MAX_MESSAGE_TEXT_BYTES) {
+      spend();
       refuseA2aRequest(res, {
         status: 413,
         reason: A2A_ROUTE_REFUSALS.messageTooLarge,
@@ -324,9 +382,20 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, agentId: str
   // The SDK owns the SSE header set; adding a second spelling of
   // `Connection` here would put two of it on the wire.
   res.writeHead(200, { ...sdk.SSE_HEADERS });
+  // A CLIENT THAT WENT AWAY IS A CLOSE, NOT AN `end()`. The loop broke on
+  // `res.writableEnded`, which node sets only when THIS side has called
+  // `end()` -- never when the client destroys the socket. So an abandoned
+  // stream kept polling the transcript every 750 ms until the turn settled or
+  // the ten-minute deadline expired, which is the whole cost a peer had to pay
+  // nothing for. Breaking out of the `for await` returns the generator, which
+  // runs its `finally` and releases the grant's streaming slot.
+  let clientGone = false;
+  res.on("close", () => {
+    clientGone = true;
+  });
   try {
     for await (const frame of result) {
-      if (res.writableEnded) {
+      if (clientGone || res.writableEnded) {
         break;
       }
       res.write(sdk.formatSSEEvent(frame));
@@ -334,17 +403,28 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, agentId: str
   } catch (error) {
     // The stream broke after the headers went out, so there is no status left
     // to change: the peer is told on the stream itself, and the line is logged.
+    //
+    // AND IT IS TOLD THE TOKEN WHEN THERE IS ONE. A refusal decided inside the
+    // generator -- the grant's streaming budget, an id a key cannot be built
+    // from, an ingress refusal -- is a deliberate `A2AError` carrying
+    // `metadata.easyReason`, and flattening every one of them to
+    // `stream_failed` told a peer that something went wrong and nothing about
+    // what. It is the same token the non-streaming channel returns, so no
+    // caller learns anything a `SendMessage` would not have told it.
+    const reason = readEasyRefusalToken(error) ?? "stream_failed";
     logA2aRefusal({
       stage: "stream",
-      reason: "stream_failed",
+      reason,
       detail: error instanceof Error ? error.message : String(error),
       fields: { agent: agentId },
     });
-    if (!res.writableEnded) {
-      res.write(sdk.formatSSEErrorEvent({ code: -32603, message: "stream_failed" }));
+    if (!clientGone && !res.writableEnded) {
+      res.write(sdk.formatSSEErrorEvent({ code: -32603, message: reason }));
     }
   }
-  res.end();
+  if (!clientGone) {
+    res.end();
+  }
 }
 
 /**

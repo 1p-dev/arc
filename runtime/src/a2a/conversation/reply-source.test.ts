@@ -142,6 +142,48 @@ describe("what the conversation's agent has said", () => {
   });
 
   /**
+   * A MARK THAT HAS LEFT THE BRANCH IS A REFUSAL, NOT SIXTY ROWS.
+   *
+   * The walk stopped at the mark OR at the hop limit, and the two are
+   * indistinguishable from inside: a mark no longer on the active branch --
+   * after a compaction, a rewind or a branch switch -- silently became "the
+   * newest sixty rows", every assistant row among them projected, including
+   * rows from before the mark. What a peer is owed is what came after its
+   * message, and if that cannot be answered the honest answer is that it
+   * cannot.
+   */
+  it("refuses a mark that is not on the branch rather than walking back past it", () => {
+    appendUser("first question");
+    appendAssistant("first answer");
+
+    const read = readA2aConversationReplies({
+      localSessionKey: SESSION_KEY,
+      sinceEntryId: "an-entry-this-branch-never-had",
+    });
+
+    expect(read.ok).toBe(false);
+    expect(read.ok ? null : read.reason).toBe("mark_not_on_branch");
+  });
+
+  it("ends the watch when the mark has left the branch", async () => {
+    appendUser("first question");
+    appendAssistant("first answer");
+
+    const outputs: A2aConversationOutput[] = [];
+    for await (const output of watchA2aConversationReplies({
+      localSessionKey: SESSION_KEY,
+      sinceEntryId: "an-entry-this-branch-never-had",
+      deps: { turnInFlight: () => true, sleep: async () => {} },
+    })) {
+      outputs.push(output);
+    }
+
+    expect(outputs.filter((output) => output.kind === "reply")).toHaveLength(0);
+    const settled = outputs.at(-1);
+    expect(settled?.kind === "settled" ? settled.reason : null).toBe("unreadable");
+  });
+
+  /**
    * The counts a settled watch reports, which is what makes "completed and
    * nothing sent" visible without counting hop chains. Zero projected is a
    * legitimate outcome, so it is a count rather than an error -- and it was

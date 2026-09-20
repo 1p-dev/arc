@@ -1620,6 +1620,10 @@ export const chatHandlers: GatewayRequestHandlers = {
         sessionOwnerAuthority: sessionOwnerAuthorityStamp,
         senderIsExternalUser,
         connection: { scopes: client?.connect?.scopes },
+        // A peer on another instance is never the owner. This ingress cannot
+        // carry one today -- a hosted chat is refused above -- but the rule
+        // belongs to the resolver, not to whichever door happens to be shut.
+        ...(declaredInputProvenance ? { senderProvenanceKind: declaredInputProvenance.kind } : {}),
       });
       const mintsSessionOwnerAuthority = shouldStampSessionOwnerAuthority(turnOwnerAuthority);
       // Stamped after the turn, which is where the agent RPC's own post-run
