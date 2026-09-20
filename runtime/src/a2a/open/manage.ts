@@ -304,8 +304,15 @@ async function appendA2aOpenClosedNotice(publicationId: string, grantId: string)
     kind: "revoked",
     grantId,
     grantee: "open",
+    // No peer to name: the grantee is the reserved literal and the open arm of
+    // `noticeText` does not read this.
     peerLabel: "",
-    agentLabel: publication?.displayName ?? publication?.hostAgentId ?? "an agent",
+    // The PUBLICATION rather than a rendered label. The notice module derives
+    // the name from it and from the direction, so that a peer's private agent
+    // id can never reach a shared surface; passing a label here was the older
+    // shape and would have shown this operator the neutral default for their
+    // own agent.
+    publication,
     direction: "export",
   });
 }

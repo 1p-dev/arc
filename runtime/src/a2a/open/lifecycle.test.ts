@@ -350,6 +350,12 @@ describe("managing a live link", () => {
       const revoked = notices.filter((notice) => notice.kind === "revoked");
       expect(revoked).toHaveLength(1);
       expect(revoked[0]).toMatchObject({ grantee: "open" });
+      // The card names THIS AGENT, not the neutral share default. The notice
+      // module derives the name from the publication, so passing a rendered
+      // label instead leaves an operator reading about "a shared agent" when
+      // their own link closes. The type checker caught that at the merge and
+      // this is what would have caught it here.
+      expect(revoked[0]?.publication?.hostAgentId).toBe(harness.agentId);
     } finally {
       release();
     }
