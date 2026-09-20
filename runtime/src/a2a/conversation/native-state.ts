@@ -1,0 +1,183 @@
+/**
+ * What sections 03, 05 and 06 are told about an A2A conversation, and how.
+ *
+ * ONE NATIVE VOCABULARY, NO SDK TYPES. Everything here is Easy's own: a file
+ * transfer, a job bridge or a flow reads a state and a reason, never a protocol
+ * object. That is the boundary `docs/architecture.md` draws, and it is also what
+ * lets chunk A be complete before a transport exists.
+ *
+ * TRUTHFUL, INCLUDING WHEN WE DO NOT KNOW. `uncertain` is a state of its own
+ * because a send whose response was lost may or may not have been accepted, and
+ * `docs/conversations.md` forbids declaring success from an HTTP write. A caller
+ * that cannot tell the difference reconciles by asking the peer, never by
+ * retrying blind.
+ *
+ * OBSERVERS ARE PASSIVE, AND THAT IS THE POINT. `sections/02-conversations.md`
+ * asks 02 for a transfer-notice channel "that does not wake agents for every
+ * transport fragment/receipt". Nothing in this module delivers session input;
+ * the ONE path that wakes an agent is `ingress.ts`, and only for a return input.
+ * A subscriber that needs the agent to act says so through its own typed system
+ * entry, deliberately, once.
+ *
+ * A THROWING OBSERVER NEVER BREAKS A CONVERSATION. Notification is best-effort
+ * and each subscriber is isolated: a section that fails to render a notice must
+ * not be able to stop a message being delivered.
+ */
+
+import type { A2aPublicTaskState } from "./task-state.js";
+
+/**
+ * Why an exchange could not happen, in one vocabulary three sections share.
+ *
+ * Deliberately overlaps `contract.ts`'s import-unavailable reasons rather than
+ * renaming them: the roster, the management tool and the Connections page
+ * already speak those tokens, and an exchange refused for the same cause should
+ * say the same word.
+ */
+export type A2aExchangeRefusal =
+  | "grant_revoked"
+  | "grant_pending"
+  | "no_transport"
+  | "not_imported"
+  | "unmapped"
+  | "unknown_grant"
+  | "unknown_publication"
+  | "unknown_peer"
+  /** The return path was handed a context this instance has no row for. */
+  | "unknown_context"
+  /** The conversation's chat has been deleted. A late message cannot recreate it. */
+  | "chat_deleted"
+  /** The conversation's local agent is no longer registered. */
+  | "unknown_target"
+  | "peer_unreachable"
+  | "peer_refused"
+  | "wire_version_unsupported";
+
+/**
+ * The state of one exchange: one message going one way.
+ *
+ * `delivered` means this instance has durable evidence -- the receiving queue
+ * accepted it, or the peer acknowledged it. `accepted` is the weaker claim that
+ * the peer took the request.
+ */
+export type A2aExchangeState =
+  | { status: "pending" }
+  | { status: "accepted"; peerTaskId?: string; taskState?: A2aPublicTaskState }
+  | { status: "delivered"; deliveryId?: string }
+  | { status: "duplicate"; deliveryId?: string }
+  | { status: "uncertain"; detail: string; peerTaskId?: string }
+  | { status: "refused"; reason: A2aExchangeRefusal; detail?: string }
+  | { status: "failed"; reason: A2aExchangeRefusal; attempts: number; detail?: string };
+
+/** Everything a subscriber needs to place an exchange without a second lookup. */
+export type A2aExchangeStateUpdate = {
+  grantId: string;
+  contextKey: string;
+  /** The local chat this conversation belongs to, when there is one. */
+  localSessionKey?: string;
+  /** The idempotency key of the message this state is about. */
+  correlationKey: string;
+  state: A2aExchangeState;
+  atMs: number;
+};
+
+export type A2aTaskStateUpdate = {
+  grantId: string;
+  contextKey: string;
+  taskKey: string;
+  localSessionKey?: string;
+  state: A2aPublicTaskState;
+  /** True once we have asked the peer to cancel, whatever it has answered. */
+  cancelRequested: boolean;
+  /** Section 05 reads this to reconcile against its own claim. */
+  localJobId?: string;
+  atMs: number;
+};
+
+/**
+ * An artifact the peer offered.
+ *
+ * Section 03 owns everything after this: authorisation, download, integrity,
+ * storage admission and the attachment it produces. This is the notification
+ * that one exists, and it carries no bytes and no local path.
+ */
+export type A2aArtifactNotice = {
+  grantId: string;
+  contextKey: string;
+  taskKey: string;
+  localSessionKey?: string;
+  artifactId: string;
+  uri?: string;
+  name?: string;
+  bytes?: number;
+  atMs: number;
+};
+
+export type A2aConversationObserver = {
+  /** A name, so a failing observer can be attributed in a log. */
+  id: string;
+  onExchangeState?: (update: A2aExchangeStateUpdate) => void;
+  onTaskState?: (update: A2aTaskStateUpdate) => void;
+  onArtifact?: (notice: A2aArtifactNotice) => void;
+};
+
+const observers = new Map<string, A2aConversationObserver>();
+
+/**
+ * Subscribe. Returns the unsubscribe, which a caller keeps.
+ *
+ * Registering twice under one id replaces the first, which is what makes a hot
+ * reload idempotent instead of accumulating listeners.
+ */
+export function registerA2aConversationObserver(observer: A2aConversationObserver): () => void {
+  observers.set(observer.id, observer);
+  return () => {
+    if (observers.get(observer.id) === observer) {
+      observers.delete(observer.id);
+    }
+  };
+}
+
+/** For a test, and for a boot that rebuilds the set. */
+export function clearA2aConversationObservers(): void {
+  observers.clear();
+}
+
+export type A2aObserverFailureLogger = (message: string) => void;
+
+let logObserverFailure: A2aObserverFailureLogger = () => {};
+
+export function setA2aObserverFailureLogger(logger: A2aObserverFailureLogger): void {
+  logObserverFailure = logger;
+}
+
+function fanOut<T>(name: string, update: T, pick: (observer: A2aConversationObserver) => ((value: T) => void) | undefined): void {
+  // A snapshot, so an observer that registers or drops another one while it is
+  // being called cannot change who this event reaches.
+  const current = Array.from(observers.values());
+  for (const observer of current) {
+    const handler = pick(observer);
+    if (!handler) {
+      continue;
+    }
+    try {
+      handler(update);
+    } catch (error) {
+      logObserverFailure(
+        `a2a conversation observer "${observer.id}" failed on ${name}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+}
+
+export function notifyA2aExchangeState(update: A2aExchangeStateUpdate): void {
+  fanOut("exchange state", update, (observer) => observer.onExchangeState);
+}
+
+export function notifyA2aTaskState(update: A2aTaskStateUpdate): void {
+  fanOut("task state", update, (observer) => observer.onTaskState);
+}
+
+export function notifyA2aArtifact(notice: A2aArtifactNotice): void {
+  fanOut("artifact", notice, (observer) => observer.onArtifact);
+}
