@@ -10,12 +10,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { listAgentIds } from "../../agents/agent-scope.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
+import { loadConfig } from "../../config/config.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { createA2aGrant, getA2aGrant, getA2aImportedAgent, registerA2aImportedAgent } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import type { A2aPairingCaller } from "./authz.js";
+import { registerImportedAgent } from "./register-imported.js";
 import { removeImportedAgent } from "./remove-imported.js";
 
 const OPERATOR: A2aPairingCaller = { kind: "human", role: "operator", scopes: ["operator.write"] };
@@ -36,6 +39,24 @@ function readAgentIds(): string[] {
     agents?: { list?: Array<{ id?: string }> };
   };
   return (raw.agents?.list ?? []).map((entry) => String(entry.id));
+}
+
+/** The same peer, publication and grant, without the hand-written roster entry. */
+async function setUpImportForRegistration() {
+  const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
+  const publication = await upsertA2aPublishedAgent({
+    hostPeerId: peer.peerId,
+    hostAgentId: "researcher",
+    displayName: "Rae",
+  });
+  const grant = await createA2aGrant({
+    direction: "import",
+    granteePeerId: peer.peerId,
+    publicationId: publication.publicationId,
+    state: "active",
+  });
+  env.writeAgentsConfig([{ id: "main" }]);
+  return { peer, publication, grant };
 }
 
 async function setUpImport(options?: { revoked?: boolean }) {
@@ -69,6 +90,50 @@ describe("removeImportedAgent", () => {
     // reach it or the id stays "imported" until something else invalidates.
     expect(isImportedAgentId("acme-researcher")).toBe(false);
   });
+
+  it("is gone from the roster, and frees its id for a re-import", async () => {
+    // PER-AGENT FILES ARE THE STORAGE MODEL in production (`agentFilesMode`
+    // defaults to "only"; a vitest process defaults to "off" so fixtures stay
+    // hermetic). This case is about the file, so it opts in: without
+    // `agentFileDeleteIds` the root config is pruned and
+    // `<state>/agents/<id>/agent.json` is not, and composition reads the agent
+    // straight back in -- for good, not until the next restart.
+    const previous = process.env.EASY_AGENT_FILES;
+    process.env.EASY_AGENT_FILES = "only";
+    try {
+      await removeAndReimport();
+    } finally {
+      if (previous === undefined) {
+        delete process.env.EASY_AGENT_FILES;
+      } else {
+        process.env.EASY_AGENT_FILES = previous;
+      }
+    }
+  });
+
+  async function removeAndReimport(): Promise<void> {
+    // Registered the way the claim path registers: through `applyAgentConfig`
+    // and the config writer, so the per-agent FILE exists. That file is the
+    // thing a prune of the root config does not remove, and the thing
+    // `composeAgentsIntoConfig` reads the agent back out of.
+    const { peer, publication, grant } = await setUpImportForRegistration();
+    const first = await registerImportedAgent({ grantId: grant.grantId, peer, publication });
+    expect(listAgentIds(loadConfig())).toContain(first.registration.localAgentId);
+
+    await removeImportedAgent({ localAgentId: first.registration.localAgentId, caller: OPERATOR });
+
+    // The FILE is not the roster. `agents.delete` passes `agentFileDeleteIds`
+    // so the in-process config repairs itself; without it the removed agent
+    // keeps answering from `loadConfig()` until the gateway restarts, and the
+    // next import of the same agent is minted `acme-researcher-2` because
+    // `firstFreeAgentId` reads that same stale list.
+    expect(listAgentIds(loadConfig())).not.toContain(first.registration.localAgentId);
+
+    // And the next import of the same agent gets the id back, rather than
+    // climbing to `-2` once per remove-and-re-import cycle.
+    const second = await registerImportedAgent({ grantId: grant.grantId, peer, publication });
+    expect(second.registration.localAgentId).toBe(first.registration.localAgentId);
+  }
 
   it("says so rather than revoking twice when the grant already ended", async () => {
     const { grant } = await setUpImport({ revoked: true });

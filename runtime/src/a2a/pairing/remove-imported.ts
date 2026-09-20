@@ -77,9 +77,17 @@ export async function removeImportedAgent(input: {
 
   const baseline = await readConfigFileSnapshotForWrite({ writerLabel: WRITER_LABEL });
   const pruned = pruneAgentConfig(loadConfig(), input.localAgentId);
-  // The concurrency check, the same one `agents.delete` takes: the write
-  // refuses if the file moved since the read.
-  await writeConfigFile(pruned.config, baseline.writeOptions);
+  // `agentFileDeleteIds` IS THE REMOVAL. Per-agent files are the storage model
+  // -- `agentFilesMode` defaults to "only" -- so pruning the root config and
+  // leaving `<state>/agents/<id>/agent.json` removes nothing: composition reads
+  // the agent straight back in on the next load, for good rather than until a
+  // restart, and `firstFreeAgentId` then mints `<id>-2` for the next import of
+  // the same agent, climbing once per cycle. `agents.delete` has always passed
+  // it; this module said it mirrored `agents.delete` and did not.
+  //
+  // `baseline.writeOptions` stays: it is the concurrency check, and the two are
+  // different jobs.
+  await writeConfigFile(pruned.config, { ...baseline.writeOptions, agentFileDeleteIds: [input.localAgentId] });
   invalidateImportedAgentCache();
 
   return { ok: true, localAgentId: input.localAgentId, revokedGrant };
