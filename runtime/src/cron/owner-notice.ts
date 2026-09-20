@@ -33,7 +33,7 @@
  */
 
 import type { FailoverReason } from "../canon/reason-policy.js";
-import type { CronJob, CronRunErrorKind, CronRunStatus } from "./types.js";
+import type { CronJob, CronRunDeliveryOutcome, CronRunErrorKind, CronRunStatus } from "./types.js";
 
 /** What the owner is being told, in the runtime's own vocabulary. */
 export type CronOwnerNoticeOutcome = "failed" | "timed-out" | "delivery-failed" | "recovered";
@@ -89,16 +89,24 @@ export function nextIncidentNoticeAt(notifiedAt: number | undefined): number {
 /**
  * Did this run do the job it was scheduled for?
  *
- * An `ok` run whose requested delivery was attempted and did not land is a
- * failure here even though the agent turn succeeded: the owner asked for a
- * report and no report arrived. A delivery that was never attempted (the run
- * had nothing notable to say, or the delivery was dropped as stale) is not a
- * miss, which is why `deliveryAttempted` rather than `delivered` is the test.
+ * An `ok` run whose delivery was tried and did not land is a failure even
+ * though the agent turn succeeded: the owner asked for a report and no report
+ * arrived. Only `missed` counts. The runtime suppresses a delivery on purpose
+ * in several healthy cases, and each says so for itself:
+ *
+ * - `suppressed-stale`: the run started more than three hours late, so the
+ *   result is dropped rather than sent. That is every startup catch-up after a
+ *   node roll or an overnight outage, on jobs that are working, and inferring
+ *   a miss from `delivered === false && deliveryAttempted === true` told every
+ *   owner on the tenant otherwise.
+ * - `best-effort-missed`: `delivery.bestEffort` is the owner saying "send it if
+ *   you can, raise nothing if you cannot". A run failure still reports.
+ * - `suppressed-other`: a quiet run that opted out, a partial held back while
+ *   subagents finish, nothing to say.
  */
 export function classifyCronOwnerRun(params: {
   status: CronRunStatus;
-  delivered?: boolean;
-  deliveryAttempted?: boolean;
+  deliveryOutcome?: CronRunDeliveryOutcome;
 }): CronOwnerRunVerdict {
   if (params.status === "error") {
     return "failure";
@@ -106,7 +114,7 @@ export function classifyCronOwnerRun(params: {
   if (params.status !== "ok") {
     return "ignore";
   }
-  return params.delivered === false && params.deliveryAttempted === true ? "failure" : "success";
+  return params.deliveryOutcome === "missed" ? "failure" : "success";
 }
 
 export type CronOwnerNoticeDecision = {
@@ -114,8 +122,7 @@ export type CronOwnerNoticeDecision = {
   status: CronRunStatus;
   errorKind?: CronRunErrorKind;
   reason?: FailoverReason;
-  delivered?: boolean;
-  deliveryAttempted?: boolean;
+  deliveryOutcome?: CronRunDeliveryOutcome;
   /** The ceiling that fired, in ms, when the timeout policy is what stopped the run. */
   timeoutMs?: number;
   runAtMs: number;
@@ -131,6 +138,18 @@ export type CronOwnerNoticeStep = {
 };
 
 const CLEARED_INCIDENT: CronOwnerIncident = { failures: 0, successes: 0 };
+
+/**
+ * A job name is operator free text and the wire schema puts no ceiling on it,
+ * so it is clipped before it enters a durable transcript entry. The id beside
+ * it is what identifies the task anyway.
+ */
+const JOB_NAME_MAX_CHARS = 120;
+
+function clipJobName(name: string): string {
+  const trimmed = name.trim();
+  return trimmed.length > JOB_NAME_MAX_CHARS ? `${trimmed.slice(0, JOB_NAME_MAX_CHARS - 1)}…` : trimmed;
+}
 
 /**
  * Advance the incident by one run and say whether the owner hears about it.
@@ -160,7 +179,7 @@ export function stepCronOwnerIncident(params: CronOwnerNoticeDecision): CronOwne
 
   const base = {
     jobId: params.job.id,
-    jobName: params.job.name || params.job.id,
+    jobName: clipJobName(params.job.name || "") || params.job.id,
     runAtMs: params.runAtMs,
   };
 
@@ -240,10 +259,11 @@ export function formatCronOwnerNoticeText(notice: CronOwnerNotice): string {
   const lines = [`Scheduled task "${notice.jobName}" (id ${notice.jobId}) ${describeOutcome(notice)}.`];
 
   if (notice.outcome === "recovered") {
+    const clean = `has now run cleanly ${INCIDENT_CLOSING_SUCCESSES} times in a row`;
     lines.push(
       notice.failureCount === 1
-        ? "It had failed once, and has now run cleanly three times in a row."
-        : `It had failed ${notice.failureCount} times, and has now run cleanly three times in a row.`,
+        ? `It had failed once, and ${clean}.`
+        : `It had failed ${notice.failureCount} times, and ${clean}.`,
     );
   } else {
     lines.push(

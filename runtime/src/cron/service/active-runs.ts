@@ -24,6 +24,11 @@ import { timeoutErrorMessage } from "./timeout-policy.js";
  */
 const CANCELLED_RUN_PREFIX = "cron: run cancelled";
 
+/** The error a run reports when its signal aborted for no reason it can name. */
+export function abortedRunErrorMessage(): string {
+  return "cron: job execution aborted before it finished";
+}
+
 /** Human-readable abort reason for a cancellation, e.g. "schedule removed". */
 export function cancelledRunMessage(reason: string): string {
   return `${CANCELLED_RUN_PREFIX} (${reason})`;
@@ -56,10 +61,12 @@ export function abortedRunOutcome(reason: unknown): {
     return { status: "error", error: timeoutErrorMessage(), errorKind: "timeout" };
   }
   // An abort with no reason of its own: a gateway drain, a shutdown, a signal
-  // handed in from outside. It keeps the error text every caller and run log
-  // already reads, but carries no `timeout` classification, because it is not
-  // known that a ceiling fired and the owner must not be told one did.
-  return { status: "error", error: timeoutErrorMessage() };
+  // handed in from outside. It says so. The old text ("... timed out") was kept
+  // for a log line, but `applyJobResult` feeds this string to
+  // `resolveFailoverReasonFromError`, where "timed out" is a timeout pattern,
+  // so a drain reached the owner's chat as "Classified reason: timeout" through
+  // the other channel while the ceiling claim itself was correctly withheld.
+  return { status: "error", error: abortedRunErrorMessage() };
 }
 
 export function registerActiveRun(state: CronServiceState, jobId: string, controller: AbortController): void {

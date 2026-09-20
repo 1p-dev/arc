@@ -9,6 +9,7 @@ import type {
   CronDeliveryStatus,
   CronJob,
   CronMessageChannel,
+  CronRunDeliveryOutcome,
   CronRunErrorKind,
   CronRunOutcome,
   CronRunStatus,
@@ -391,6 +392,15 @@ async function markOwnerNoticeDelivered(state: CronServiceState, jobId: string, 
     if (!stored) {
       return;
     }
+    const incident = readOwnerIncident(stored);
+    // Three successes can close the incident while the notice is still in the
+    // queue. Marking it then would re-arm an old threshold on the NEXT
+    // incident and swallow its first failures. Only mark an incident that is
+    // still open and still at or past the count this notice was for, and never
+    // lower a mark, which would only ever ask for the same notice twice.
+    if (incident.failures < failureCount || (incident.notifiedAt ?? 0) >= failureCount) {
+      return;
+    }
     stored.state.ownerIncidentNotifiedAt = failureCount;
     await persist(state);
   });
@@ -411,6 +421,7 @@ export function applyJobResult(
     timeoutMs?: number;
     delivered?: boolean;
     deliveryAttempted?: boolean;
+    deliveryOutcome?: CronRunDeliveryOutcome;
     startedAt: number;
     endedAt: number;
   },
@@ -622,8 +633,7 @@ export function applyJobResult(
       status: result.status,
       errorKind: result.errorKind,
       reason: job.state.lastErrorReason,
-      delivered: result.delivered,
-      deliveryAttempted: result.deliveryAttempted,
+      deliveryOutcome: result.deliveryOutcome,
       timeoutMs: result.timeoutMs,
       runAtMs: result.startedAt,
       incident: priorOwnerIncident,
@@ -655,6 +665,7 @@ function applyOutcomeToStoredJob(state: CronServiceState, result: TimedCronRunOu
     timeoutMs: result.timeoutMs,
     delivered: result.delivered,
     deliveryAttempted: result.deliveryAttempted,
+    deliveryOutcome: result.deliveryOutcome,
     startedAt: result.startedAt,
     endedAt: result.endedAt,
   });
@@ -1179,6 +1190,7 @@ async function runStartupCatchupCandidate(
       timeoutMs: result.timeoutMs,
       summary: result.summary,
       deliveryAttempted: result.deliveryAttempted,
+      deliveryOutcome: result.deliveryOutcome,
       delivered: result.delivered,
       sessionId: result.sessionId,
       sessionKey: result.sessionKey,
@@ -1448,6 +1460,7 @@ export async function executeJobCore(
     summary: res.summary,
     delivered: res.delivered,
     deliveryAttempted: res.deliveryAttempted,
+    deliveryOutcome: res.deliveryOutcome,
     sessionId: res.sessionId,
     sessionKey: res.sessionKey,
     model: res.model,
@@ -1473,6 +1486,7 @@ export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: 
     status: CronRunStatus;
     delivered?: boolean;
     deliveryAttempted?: boolean;
+    deliveryOutcome?: CronRunDeliveryOutcome;
   } & CronRunOutcome &
     CronRunTelemetry;
   try {
@@ -1489,6 +1503,7 @@ export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: 
     timeoutMs: coreResult.timeoutMs,
     delivered: coreResult.delivered,
     deliveryAttempted: coreResult.deliveryAttempted,
+    deliveryOutcome: coreResult.deliveryOutcome,
     startedAt,
     endedAt,
   });

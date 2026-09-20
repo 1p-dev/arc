@@ -78,6 +78,32 @@ export type CronRunTelemetry = {
  */
 export type CronRunErrorKind = "delivery-target" | "timeout";
 
+/**
+ * What became of this run's delivery, decided at the point each decision is
+ * made rather than inferred afterwards.
+ *
+ * It exists because `delivered` and `deliveryAttempted` cannot answer the
+ * question the owner notice asks. `deliveryAttempted` does not mean "a send was
+ * tried": three sites set it purely to stop the timer firing a redundant
+ * announce (`cron/sentry-policy.ts`), including the deliberate stale drop, so
+ * reading `delivered === false && deliveryAttempted === true` as a miss told
+ * every owner their working jobs had failed on the first boot after any outage
+ * over three hours.
+ */
+export type CronRunDeliveryOutcome =
+  /** Nothing was asked for. */
+  | "not-requested"
+  /** It reached the channel. */
+  | "delivered"
+  /** Deliberately dropped: the run started too long after its scheduled time. */
+  | "suppressed-stale"
+  /** Deliberately not sent: a quiet run that opted out, a partial, nothing to say. */
+  | "suppressed-other"
+  /** The send failed and the job said not to care (`delivery.bestEffort`). */
+  | "best-effort-missed"
+  /** The send was tried, nobody said not to care, and it did not land. */
+  | "missed";
+
 export type CronRunOutcome = {
   status: CronRunStatus;
   error?: string;
@@ -90,6 +116,8 @@ export type CronRunOutcome = {
    * not have been involved.
    */
   timeoutMs?: number;
+  /** What became of the delivery, said by the step that decided it. */
+  deliveryOutcome?: CronRunDeliveryOutcome;
   summary?: string;
   sessionId?: string;
   sessionKey?: string;

@@ -222,8 +222,10 @@ describe("CronService owner notices", () => {
   });
 
   it("reports a run that produced its report and could not send it", async () => {
-    // F9: `deliveryAttempted` separates a send that missed from a quiet run
-    // whose delivery was never attempted, and the run itself stays `ok`.
+    // The run itself stays `ok`: only the delivery failed. The signal is the
+    // delivery step's own verdict, never the `delivered`/`deliveryAttempted`
+    // pair -- a deliberate stale drop carries exactly that pair. The real
+    // producers are driven in `owner-notice.producers.test.ts`.
     await withCron(
       {
         runIsolatedAgentJob: vi.fn(async () => ({
@@ -231,6 +233,7 @@ describe("CronService owner notices", () => {
           summary: "12 messages triaged",
           delivered: false,
           deliveryAttempted: true,
+          deliveryOutcome: "missed" as const,
         })),
       },
       async ({ cron, notices }) => {
@@ -349,6 +352,76 @@ describe("CronService owner notices", () => {
         await settle(cron);
         expect(notices).toHaveLength(3);
         expect(cron.getJob(job.id)?.state.ownerIncidentFailures).toBeUndefined();
+      },
+    );
+  });
+
+  it("starts afresh when a disabled schedule is re-enabled", async () => {
+    // The operator turning it back on is saying "try again", so the first
+    // failure after the fix is reported rather than sitting under the old
+    // doubled threshold.
+    await withCron(
+      { runIsolatedAgentJob: vi.fn(async () => ({ status: "error" as const, error: "provider returned 500" })) },
+      async ({ cron, notices }) => {
+        const job = await cron.add(jobSpec());
+        await cron.run(job.id, "force");
+        await cron.run(job.id, "force");
+        await settle(cron);
+        expect(notices).toHaveLength(2);
+
+        await cron.update(job.id, { enabled: false });
+        await cron.update(job.id, { enabled: true });
+        expect(cron.getJob(job.id)?.state.ownerIncidentNotifiedAt).toBeUndefined();
+
+        await cron.run(job.id, "force");
+        await settle(cron);
+        expect(notices.map((notice) => notice.failureCount)).toEqual([1, 2, 1]);
+      },
+    );
+  });
+
+  it("does not let a late acceptance re-arm a closed incident", async () => {
+    // Three successes can close the incident while the notice is still in the
+    // queue. Marking it then would silence the NEXT incident's first failures.
+    let release: (value: "accepted") => void = () => {};
+    const held = new Promise<"accepted">((resolve) => {
+      release = resolve;
+    });
+    let fail = true;
+    let firstNotice = true;
+    await withCron(
+      {
+        deliveryReceipt: async () => {
+          if (!firstNotice) {
+            return "accepted";
+          }
+          firstNotice = false;
+          return await held;
+        },
+        runIsolatedAgentJob: vi.fn(async () =>
+          fail
+            ? { status: "error" as const, error: "provider returned 500" }
+            : { status: "ok" as const, summary: "12 messages triaged" },
+        ),
+      },
+      async ({ cron, notices }) => {
+        const job = await cron.add(jobSpec());
+        await cron.run(job.id, "force");
+        fail = false;
+        for (let run = 0; run < 3; run++) {
+          await cron.run(job.id, "force");
+        }
+        await settle(cron);
+        expect(cron.getJob(job.id)?.state.ownerIncidentFailures).toBeUndefined();
+
+        release("accepted");
+        await settle(cron);
+        expect(cron.getJob(job.id)?.state.ownerIncidentNotifiedAt).toBeUndefined();
+
+        fail = true;
+        await cron.run(job.id, "force");
+        await settle(cron);
+        expect(notices.map((notice) => notice.failureCount)).toEqual([1, 1]);
       },
     );
   });

@@ -92,16 +92,27 @@ describe("stepCronOwnerIncident", () => {
     expect(formatCronOwnerNoticeText(notice!)).toContain("could not deliver it");
   });
 
-  it("counts an ok run whose attempted delivery missed as a failure", () => {
-    const { notice, incident } = step({ status: "ok", delivered: false, deliveryAttempted: true });
+  it("counts an ok run whose delivery was tried and missed as a failure", () => {
+    const { notice, incident } = step({ status: "ok", deliveryOutcome: "missed" });
     expect(notice?.outcome).toBe("delivery-failed");
     expect(incident.failures).toBe(1);
   });
 
-  it("treats a quiet run whose delivery was never attempted as a success", () => {
-    const { notice, incident } = step({ status: "ok", delivered: false, deliveryAttempted: undefined });
-    expect(notice).toBeNull();
-    expect(incident.failures).toBe(0);
+  it("raises nothing for a delivery the runtime suppressed on purpose", () => {
+    // Every one of these is a healthy run. A stale drop is every startup
+    // catch-up after an outage over three hours, and best-effort is the
+    // documented "raise nothing if you cannot send".
+    for (const deliveryOutcome of [
+      "suppressed-stale",
+      "suppressed-other",
+      "best-effort-missed",
+      "delivered",
+      "not-requested",
+    ] as const) {
+      const { notice, incident } = step({ status: "ok", deliveryOutcome });
+      expect(notice, deliveryOutcome).toBeNull();
+      expect(incident.failures, deliveryOutcome).toBe(0);
+    }
   });
 
   it("lets a skipped run change nothing at all", () => {
