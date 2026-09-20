@@ -59,6 +59,8 @@ export async function createA2aPairingRequest(params: {
   granteePeerId: string;
   publicationId: string;
   codeHash: string;
+  /** The salt the commitment was computed with. */
+  codeSalt?: string;
   /** Requesting side only: the code its human reads out. */
   code?: string;
   /** Requesting side only: the id the owner assigned. */
@@ -72,9 +74,9 @@ export async function createA2aPairingRequest(params: {
     db()
       .prepare(
         `INSERT INTO a2a_pairing_requests
-           (request_id, direction, grantee_peer_id, publication_id, code_hash, code, remote_request_id,
-            attempts, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+           (request_id, direction, grantee_peer_id, publication_id, code_hash, code_salt, code,
+            remote_request_id, attempts, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
       )
       .run(
         requestId,
@@ -82,6 +84,7 @@ export async function createA2aPairingRequest(params: {
         params.granteePeerId,
         params.publicationId,
         params.codeHash,
+        params.codeSalt ?? null,
         params.code ?? null,
         params.remoteRequestId ?? null,
         now,
@@ -94,12 +97,33 @@ export async function createA2aPairingRequest(params: {
     granteePeerId: params.granteePeerId,
     publicationId: params.publicationId,
     codeHash: params.codeHash,
-    code: params.code,
+    ...(params.codeSalt ? { codeSalt: params.codeSalt } : {}),
+    holdsCode: Boolean(params.code),
     remoteRequestId: params.remoteRequestId,
     attempts: 0,
     createdAtMs: now,
     expiresAtMs: params.expiresAtMs,
   };
+}
+
+/**
+ * THE ONE READ THAT RETURNS THE CODE.
+ *
+ * Every other read answers `holdsCode` and nothing more. This exists so the
+ * secret has exactly one door, and `readOutgoingPairingCode` -- the human-only
+ * call -- is the only thing on the other side of it. Before this the plaintext
+ * was on the row type, so three call sites had to remember to strip it and
+ * nothing stopped a fourth.
+ */
+export function readA2aPairingRequestCode(requestId: string, now: () => number = Date.now): string | null {
+  const request = getA2aPairingRequest(requestId, now);
+  if (!request) {
+    return null;
+  }
+  const row = db().prepare("SELECT code FROM a2a_pairing_requests WHERE request_id = ?").get(requestId) as
+    | { code?: unknown }
+    | undefined;
+  return typeof row?.code === "string" && row.code ? row.code : null;
 }
 
 export async function deleteA2aPairingRequest(requestId: string): Promise<void> {

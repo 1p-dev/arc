@@ -73,6 +73,8 @@ export type RecordIncomingPairingRequestInput = {
   hostAgentId: string;
   /** The requester's S256 commitment to the code its human will read out. */
   codeCommitment: string;
+  /** The salt that commitment was computed with. Stored, and used again at approval. */
+  codeSalt: string;
   now?: () => number;
 };
 
@@ -145,6 +147,7 @@ export async function recordIncomingPairingRequest(
     granteePeerId: peer.peerId,
     publicationId: publication.publicationId,
     codeHash: input.codeCommitment,
+    codeSalt: input.codeSalt,
     expiresAtMs: now() + A2A_PAIRING_CODE_TTL_MS,
     now,
   });
@@ -224,7 +227,7 @@ export async function approveIncomingPairingRequest(input: {
   const typed = normalizeA2aPairingCode(input.code);
   // A malformed code still costs an attempt. Charging only for well-formed
   // guesses would tell a caller which of its guesses were even the right shape.
-  if (!typed || !a2aPairingCodeMatches(typed, request.codeHash)) {
+  if (!typed || !a2aPairingCodeMatches(typed, request.codeSalt ?? "", request.codeHash)) {
     const outcome = await chargeFailedA2aPairingAttempt({
       request,
       maxAttempts: A2A_PAIRING_CODE_MAX_ATTEMPTS,

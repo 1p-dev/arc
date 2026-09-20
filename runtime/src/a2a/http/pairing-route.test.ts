@@ -19,7 +19,11 @@ import { createA2aGrant } from "../store/grants.js";
 import { listA2aPeers, upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
-import { a2aPairingCodeCommitment, generateA2aPairingCode } from "../pairing-code.js";
+import {
+  a2aPairingCodeCommitment,
+  generateA2aPairingCode,
+  generateA2aPairingCodeSalt,
+} from "../pairing-code.js";
 import { deleteA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
 import { pruneUnapprovedA2aPeers } from "../store/peers.js";
 import { setA2aPairingNoticeSinkForTests } from "../pairing/notices.js";
@@ -66,6 +70,12 @@ afterEach(() => {
 });
 
 type Keys = ReturnType<typeof createA2aTestKeys>;
+
+/** A fresh code, its salt and the commitment over the two. */
+function commitment(): { codeSalt: string; codeCommitment: string } {
+  const codeSalt = generateA2aPairingCodeSalt();
+  return { codeSalt, codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode(), codeSalt) };
+}
 
 async function post(path: string, keys: Keys, body: unknown): Promise<{ status: number; body: any }> {
   const url = `${origin}${path}`;
@@ -148,7 +158,7 @@ describe("POST /__a2a__/pair/status", () => {
     const requested = await post("/__a2a__/pair/request", peerKeys, {
       publicKey: peerKeys.publicKey,
       hostAgentId: "researcher",
-      codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+      ...commitment(),
     });
     expect(requested.status).toBe(200);
 
@@ -181,12 +191,12 @@ describe("POST /__a2a__/pair/request", () => {
     const onPublished = await post("/__a2a__/pair/request", known, {
       publicKey: known.publicKey,
       hostAgentId: "researcher",
-      codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+      ...commitment(),
     });
     const onNothing = await post("/__a2a__/pair/request", stranger, {
       publicKey: stranger.publicKey,
       hostAgentId: "no-such-agent",
-      codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+      ...commitment(),
     });
     // Before a person has approved anything, the two must be one answer: the
     // status, the shape and the fields. Only the owner's own page knows which
@@ -203,7 +213,7 @@ describe("POST /__a2a__/pair/request", () => {
     await post("/__a2a__/pair/request", stranger, {
       publicKey: stranger.publicKey,
       hostAgentId: "no-such-agent",
-      codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+      ...commitment(),
     });
     // The reply above is indistinguishable from a real one. Behind it, nothing
     // was written: an answer a stranger cannot tell apart is worth nothing if
@@ -220,7 +230,7 @@ describe("POST /__a2a__/pair/request", () => {
       const reply = await post("/__a2a__/pair/request", keys, {
         publicKey: keys.publicKey,
         hostAgentId: "researcher",
-        codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+        ...commitment(),
       });
       statuses.push(reply.status);
     }
@@ -238,7 +248,7 @@ describe("POST /__a2a__/pair/request", () => {
     const requested = await post("/__a2a__/pair/request", keys, {
       publicKey: keys.publicKey,
       hostAgentId: "researcher",
-      codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+      ...commitment(),
     });
     expect(listA2aPeers().some((peer) => peer.keyId === keys.keyId)).toBe(true);
 
@@ -260,7 +270,7 @@ describe("POST /__a2a__/pair/request", () => {
         await post("/__a2a__/pair/request", keys, {
           publicKey: keys.publicKey,
           hostAgentId,
-          codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+          ...commitment(),
         });
       }
     } finally {
@@ -279,7 +289,7 @@ describe("POST /__a2a__/pair/request", () => {
       v: 99,
       publicKey: keys.publicKey,
       hostAgentId: "researcher",
-      codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+      ...commitment(),
     });
     const headers = await signA2aRequest({
       method: "POST",
@@ -303,7 +313,7 @@ describe("POST /__a2a__/pair/request", () => {
     const reply = await post("/__a2a__/pair/request", keys, {
       publicKey: keys.publicKey,
       hostAgentId: "researcher",
-      codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+      ...commitment(),
       padding: "x".repeat(32 * 1024),
     });
     // The limit worked before this and the refusal did not: the socket was

@@ -36,6 +36,7 @@ import { createAuthRateLimiter, type AuthRateLimiter } from "../../gateway/auth-
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
 import { A2A_PAIRING_CODE_TTL_MS } from "../pairing-code.js";
+import { readA2aRequestBody } from "./request-body.js";
 import { verifyA2aRequestSignature } from "../request-auth.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { findLiveA2aGrant } from "../store/grants.js";
@@ -131,39 +132,6 @@ function refuse(res: ServerResponse, status: number, reason: string, detail?: st
   sendJson(res, status, { error: reason });
 }
 
-/**
- * Read the body, or stop at the limit.
- *
- * STOP READING, DO NOT DESTROY. Destroying the socket here killed the refusal
- * the caller was about to be sent: the promise resolution is queued and the
- * destroy is not, so the connection was gone before the 413 could flush and the
- * caller saw an empty status line and `SocketError: other side closed`. The
- * limit worked and the answer did not exist, which is the worst of both. The
- * incoming data is paused instead, the handler answers, and `res.end()` closes
- * the connection with the reply on it.
- */
-async function readBody(req: IncomingMessage): Promise<string | null> {
-  return await new Promise((resolve) => {
-    let size = 0;
-    let over = false;
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => {
-      if (over) {
-        return;
-      }
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        over = true;
-        req.pause();
-        resolve(null);
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", () => resolve(null));
-  });
-}
 
 type VerifiedPeerRequest<TBody> = {
   body: TBody;
@@ -203,14 +171,19 @@ async function verifyPeerRequest<TBody extends { publicKey?: unknown }>(params: 
     return null;
   }
 
-  const raw = await readBody(req);
-  if (raw === null) {
+  // The shared reader, which is 02's and carries the same rule this route
+  // learned the hard way: stop reading, never destroy, so the refusal has a
+  // socket to go out on. It also refuses a declared length over the cap before
+  // reading a byte.
+  const read = await readA2aRequestBody(req, MAX_BODY_BYTES);
+  if (!read.ok) {
     // `connection: close` because the rest of an oversized body is still on the
     // wire and nothing here is going to read it.
     res.setHeader("connection", "close");
-    refuse(res, 413, "body_too_large");
+    refuse(res, read.reason === "too_large" ? 413 : 400, read.reason === "too_large" ? "body_too_large" : "malformed_body");
     return null;
   }
+  const raw = read.body.toString("utf8");
   let body: TBody;
   try {
     body = JSON.parse(raw) as TBody;
@@ -291,7 +264,11 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
     return;
   }
   const { body } = verified;
-  if (typeof body.hostAgentId !== "string" || typeof body.codeCommitment !== "string") {
+  if (
+    typeof body.hostAgentId !== "string" ||
+    typeof body.codeCommitment !== "string" ||
+    typeof body.codeSalt !== "string"
+  ) {
     refuse(res, 400, "malformed_body");
     return;
   }
@@ -300,6 +277,7 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
     requesterPublicKey: verified.publicKey,
     ...(typeof body.label === "string" ? { requesterLabel: body.label } : {}),
     hostAgentId: body.hostAgentId,
+    codeSalt: body.codeSalt,
     codeCommitment: body.codeCommitment,
   });
 

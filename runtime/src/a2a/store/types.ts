@@ -63,14 +63,19 @@ export type A2aPairingRequest = {
   direction: A2aGrantDirection;
   granteePeerId: string;
   publicationId: string;
-  /** The requester's S256 commitment to its code. The code itself never crosses the wire. */
+  /** The requester's SALTED commitment to its code. The code itself never crosses the wire. */
   codeHash: string;
+  /** The salt behind that commitment. Absent on rows written before it existed. */
+  codeSalt?: string;
   /**
-   * The code in plain, present ONLY on the requesting side and only until the
-   * request expires: that side's human has to be able to read it out again.
-   * The owner's row never carries it.
+   * WHETHER this side holds the code, which is the only thing about it that
+   * belongs on a row every reader sees. The code itself is not on this type:
+   * `listA2aPairingRequests` and `getA2aPairingRequest` handed the plaintext to
+   * every caller, and three call sites remembered to strip it. One accessor
+   * returns it now -- `readA2aPairingRequestCode` -- and one function calls
+   * that, the human-only one.
    */
-  code?: string;
+  holdsCode: boolean;
   /** The id the OWNER assigned, which the requester quotes when it asks for a decision. */
   remoteRequestId?: string;
   attempts: number;

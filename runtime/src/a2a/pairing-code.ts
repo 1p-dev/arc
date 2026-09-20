@@ -96,18 +96,42 @@ export function formatA2aPairingCode(code: string): string {
   return groups.join("-");
 }
 
+/** Bytes of randomness the commitment is bound to. Sent beside it. */
+export const A2A_PAIRING_CODE_SALT_BYTES = 16;
+
+export function generateA2aPairingCodeSalt(): string {
+  return crypto.randomBytes(A2A_PAIRING_CODE_SALT_BYTES).toString("base64url");
+}
+
 /**
  * What the owner stores: the requester's commitment to its code.
  *
- * The requester sends this with its pairing request and never sends the code,
- * so a proxy that logged the request body has learned nothing that lets it
- * approve anything. Same S256 the device sign-in uses.
+ * SALTED, AND THE SALT IS THE POINT. It was a bare S256 of the code, the same
+ * one the device sign-in uses, and that is right there because a device code is
+ * never seen by anybody but the person typing it. This one crosses the wire in
+ * the request body and sits in the owner's `code_hash`, and the code behind it
+ * is ten characters of a 32-symbol alphabet: fifty bits. The independent review
+ * of chunks B and C measured the search -- about five minutes on eighty rented
+ * GPUs against a ten-minute code, seconds on an ASIC -- so the docstring's old
+ * claim that "a proxy that logged the request body has learned nothing" was
+ * true of a casual proxy and false of a funded one.
+ *
+ * A per-request salt makes precomputation worthless and the work per-request.
+ * It is not a secret: it travels in the same body, and its job is to stop one
+ * table of hashes covering every pairing there will ever be.
+ *
+ * What this does NOT do is bind the commitment to the two instances. That is
+ * the key-binding work, where the code stops being a value the requester picks
+ * and becomes a function of a transcript carrying both keys.
  */
-export function a2aPairingCodeCommitment(code: string): string {
-  return deriveCodeChallenge(code);
+export function a2aPairingCodeCommitment(code: string, salt: string): string {
+  return deriveCodeChallenge(`${A2A_PAIRING_CODE_COMMITMENT_LABEL}|${salt}|${code}`);
 }
 
+/** In the hash input so a digest from this scheme cannot be read as another's. */
+const A2A_PAIRING_CODE_COMMITMENT_LABEL = "easy-a2a-code-v1";
+
 /** Constant-time check of a typed code against a stored commitment. */
-export function a2aPairingCodeMatches(typed: string, commitment: string): boolean {
-  return safeEqualSecret(a2aPairingCodeCommitment(typed), commitment);
+export function a2aPairingCodeMatches(typed: string, salt: string, commitment: string): boolean {
+  return safeEqualSecret(a2aPairingCodeCommitment(typed, salt), commitment);
 }

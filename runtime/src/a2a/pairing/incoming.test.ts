@@ -30,6 +30,8 @@ import {
 const REMOTE = createA2aTestKeys();
 const OTHER = createA2aTestKeys();
 const HOST_AGENT = "researcher";
+/** One salt for the fixture: the salt's job is precomputation, not per-test variety. */
+const SALT = "fixture-salt";
 
 const HUMAN: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
 const HUMAN_READ_ONLY: A2aPairingCaller = { kind: "human", role: "operator", scopes: ["operator.read"] };
@@ -56,7 +58,8 @@ async function raise(code: string, overrides?: { publicKey?: string; hostAgentId
     requesterPublicKey: overrides?.publicKey ?? REMOTE.publicKey,
     requesterLabel: "acme",
     hostAgentId: overrides?.hostAgentId ?? HOST_AGENT,
-    codeCommitment: a2aPairingCodeCommitment(code),
+    codeSalt: SALT,
+    codeCommitment: a2aPairingCodeCommitment(code, SALT),
   });
 }
 
@@ -77,9 +80,11 @@ describe("recording a request", () => {
   it("stores only the commitment, never the code", async () => {
     const code = generateA2aPairingCode();
     const raised = await raise(code);
-    expect(raised.ok && raised.request.codeHash).toBe(a2aPairingCodeCommitment(code));
+    expect(raised.ok && raised.request.codeHash).toBe(a2aPairingCodeCommitment(code, SALT));
     expect(raised.ok && raised.request.codeHash).not.toContain(code);
-    expect(raised.ok && raised.request.code).toBeUndefined();
+    // The owner's row never holds the code, and the type no longer has a place
+    // to put one: `holdsCode` is the only thing a reader learns about it.
+    expect(raised.ok && raised.request.holdsCode).toBe(false);
   });
 
   it("returns the same request when a peer asks twice", async () => {
@@ -226,7 +231,8 @@ describe("approving a request", () => {
     const raised = await recordIncomingPairingRequest({
       requesterPublicKey: REMOTE.publicKey,
       hostAgentId: HOST_AGENT,
-      codeCommitment: a2aPairingCodeCommitment(code),
+      codeSalt: SALT,
+    codeCommitment: a2aPairingCodeCommitment(code, SALT),
       now: () => now,
     });
     expect(raised.ok).toBe(true);
@@ -257,7 +263,8 @@ describe("approving a request", () => {
     const second = await recordIncomingPairingRequest({
       requesterPublicKey: OTHER.publicKey,
       hostAgentId: "planner",
-      codeCommitment: a2aPairingCodeCommitment(secondCode),
+      codeSalt: SALT,
+      codeCommitment: a2aPairingCodeCommitment(secondCode, SALT),
     });
     expect(second.ok).toBe(true);
     expect(
@@ -283,7 +290,8 @@ describe("approving a request", () => {
       direction: "import",
       granteePeerId: self.peer.peerId,
       publicationId: "their-publication",
-      codeHash: a2aPairingCodeCommitment(code),
+      codeHash: a2aPairingCodeCommitment(code, SALT),
+      codeSalt: SALT,
       code,
       expiresAtMs: Date.now() + 600_000,
     });

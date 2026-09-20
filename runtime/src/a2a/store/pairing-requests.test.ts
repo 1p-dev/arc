@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import {
   chargeFailedA2aPairingAttempt,
+  readA2aPairingRequestCode,
   createA2aPairingRequest,
   deleteA2aPairingRequest,
   getA2aPairingRequest,
@@ -80,11 +81,14 @@ describe("pairing requests", () => {
       direction: "export",
       expiresAtMs: Date.now() + 60_000,
     });
+    // The row says it HOLDS one; the code itself comes from the one accessor.
     expect(getA2aPairingRequest(outgoing.requestId)).toMatchObject({
-      code: "ABCDE12345",
+      holdsCode: true,
       remoteRequestId: "their-id",
     });
-    expect(getA2aPairingRequest(incoming.requestId)?.code).toBeUndefined();
+    expect(readA2aPairingRequestCode(outgoing.requestId)).toBe("ABCDE12345");
+    expect(getA2aPairingRequest(incoming.requestId)?.holdsCode).toBe(false);
+    expect(readA2aPairingRequestCode(incoming.requestId)).toBeNull();
     expect(getA2aPairingRequest(incoming.requestId)?.remoteRequestId).toBeUndefined();
   });
 

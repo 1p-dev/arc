@@ -97,7 +97,9 @@ export type A2aPairingRequestBody = A2aPairingWireEnvelope & {
   label?: string;
   /** The published agent being asked for. */
   hostAgentId: string;
-  /** S256 of the code the requester's human will read out. Never the code. */
+  /** The commitment's salt. Not a secret: it is here so one table of hashes cannot cover every pairing. */
+  codeSalt: string;
+  /** Salted S256 of the code the requester's human will read out. Never the code. */
   codeCommitment: string;
 };
 

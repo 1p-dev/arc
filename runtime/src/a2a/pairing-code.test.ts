@@ -60,13 +60,19 @@ describe("the pairing code", () => {
 
   it("commits with the same hash the device sign-in commits with", () => {
     // One code-hash spelling in the runtime, not two.
-    expect(a2aPairingCodeCommitment("ABCDE12345")).toBe(deriveCodeChallenge("ABCDE12345"));
+    // Salted, so it is NOT the bare challenge any more: that is the change.
+    expect(a2aPairingCodeCommitment("ABCDE12345", "s1")).not.toBe(deriveCodeChallenge("ABCDE12345"));
+    // And two salts over one code give two commitments, which is what stops one
+    // table of hashes covering every pairing there will ever be.
+    expect(a2aPairingCodeCommitment("ABCDE12345", "s1")).not.toBe(a2aPairingCodeCommitment("ABCDE12345", "s2"));
   });
 
   it("matches its own code and nothing else", () => {
-    const commitment = a2aPairingCodeCommitment("ABCDE12345");
-    expect(a2aPairingCodeMatches("ABCDE12345", commitment)).toBe(true);
-    expect(a2aPairingCodeMatches("ABCDE12346", commitment)).toBe(false);
-    expect(a2aPairingCodeMatches("", commitment)).toBe(false);
+    const commitment = a2aPairingCodeCommitment("ABCDE12345", "s1");
+    expect(a2aPairingCodeMatches("ABCDE12345", "s1", commitment)).toBe(true);
+    expect(a2aPairingCodeMatches("ABCDE12346", "s1", commitment)).toBe(false);
+    expect(a2aPairingCodeMatches("", "s1", commitment)).toBe(false);
+    // The right code under the wrong salt is a wrong code.
+    expect(a2aPairingCodeMatches("ABCDE12345", "s2", commitment)).toBe(false);
   });
 });

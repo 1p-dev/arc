@@ -141,7 +141,7 @@ function requestRow(request: A2aPairingRequest) {
     maxAttempts: A2A_PAIRING_CODE_MAX_ATTEMPTS,
     createdAtMs: request.createdAtMs,
     expiresAtMs: request.expiresAtMs,
-    holdsCode: Boolean(request.code),
+    holdsCode: request.holdsCode,
   };
 }
 

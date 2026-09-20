@@ -27,7 +27,8 @@ const AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION = SESSION_CONTEXT_PROJECTION_SO
 const A2A_SHARING_SCHEMA_VERSION = AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION + 1;
 const A2A_PAIRING_REQUESTER_COLUMNS_SCHEMA_VERSION = A2A_SHARING_SCHEMA_VERSION + 1;
 const A2A_CONVERSATIONS_SCHEMA_VERSION = A2A_PAIRING_REQUESTER_COLUMNS_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = A2A_CONVERSATIONS_SCHEMA_VERSION;
+const A2A_PAIRING_CODE_SALT_SCHEMA_VERSION = A2A_CONVERSATIONS_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = A2A_PAIRING_CODE_SALT_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -346,6 +347,27 @@ function ensureA2aPairingRequesterColumns(db: DatabaseSync): void {
   }
   if (!columns.some((column) => column.name === "remote_request_id")) {
     db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN remote_request_id TEXT");
+  }
+}
+
+/**
+ * The salt the code commitment is bound to.
+ *
+ * The commitment was a bare SHA-256 of a ten-character code: 50 bits, unsalted,
+ * and it crosses the wire and sits in `code_hash`. The independent review of
+ * chunks B and C measured what that costs an attacker -- about five minutes on
+ * eighty rented GPUs against a ten-minute code, and seconds on an ASIC -- and
+ * the honest reading is that a casual proxy learns nothing from it and a funded
+ * one learns the code. A per-request salt makes precomputation worthless and
+ * the search per-request.
+ *
+ * Both sides carry it: the requester mints it, sends it beside the commitment,
+ * and the owner stores it to recompute on approval.
+ */
+function ensureA2aPairingCodeSaltColumn(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "code_salt")) {
+    db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN code_salt TEXT");
   }
 }
 
@@ -1574,6 +1596,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
   ensureApiKeyStorePreviewColumn(db);
   ensureA2aPairingRequesterColumns(db);
+  ensureA2aPairingCodeSaltColumn(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);

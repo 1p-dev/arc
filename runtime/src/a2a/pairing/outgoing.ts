@@ -25,6 +25,7 @@ import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
 import {
   A2A_PAIRING_CODE_TTL_MS,
   a2aPairingCodeCommitment,
+  generateA2aPairingCodeSalt,
   formatA2aPairingCode,
   generateA2aPairingCode,
 } from "../pairing-code.js";
@@ -35,6 +36,7 @@ import {
   deleteA2aPairingRequest,
   getA2aPairingRequest,
   listA2aPairingRequests,
+  readA2aPairingRequestCode,
 } from "../store/pairing-requests.js";
 import { deriveA2aPeerKeyId, getA2aPeer, getA2aPeerByKeyId, upsertA2aPeer } from "../store/peers.js";
 import {
@@ -121,12 +123,14 @@ export async function startOutgoingPairingRequest(input: {
   }
 
   const code = generateA2aPairingCode();
+  const codeSalt = generateA2aPairingCodeSalt();
   const sent = await input.transport.requestPairing(target, {
     v: A2A_PAIRING_WIRE_VERSION,
     publicKey: self.peer.publicKey,
+    codeSalt,
     ...(input.label ? { label: input.label } : {}),
     hostAgentId: target.hostAgentId,
-    codeCommitment: a2aPairingCodeCommitment(code),
+    codeCommitment: a2aPairingCodeCommitment(code, codeSalt),
   });
   if (!sent.ok) {
     return { ok: false, reason: "peer_refused", detail: sent.detail };
@@ -196,7 +200,8 @@ export async function startOutgoingPairingRequest(input: {
     direction: A2A_OUTGOING_GRANT_DIRECTION,
     granteePeerId: self.peer.peerId,
     publicationId: publication.publicationId,
-    codeHash: a2aPairingCodeCommitment(code),
+    codeHash: a2aPairingCodeCommitment(code, codeSalt),
+    codeSalt,
     // Our own row holds the code: our human has to read it out, possibly
     // minutes later. The owner's row never does.
     code,
@@ -237,13 +242,17 @@ export function readOutgoingPairingCode(input: {
       : { ok: false, reason: "human_confirmation_required" };
   }
   const request = getA2aPairingRequest(input.requestId, input.now ?? Date.now);
-  if (!request || request.direction !== A2A_OUTGOING_GRANT_DIRECTION || !request.code) {
+  if (!request || request.direction !== A2A_OUTGOING_GRANT_DIRECTION || !request.holdsCode) {
+    return { ok: false, reason: "unknown_request" };
+  }
+  const code = readA2aPairingRequestCode(request.requestId, input.now ?? Date.now);
+  if (!code) {
     return { ok: false, reason: "unknown_request" };
   }
   return {
     ok: true,
     requestId: request.requestId,
-    code: formatA2aPairingCode(request.code),
+    code: formatA2aPairingCode(code),
     expiresAtMs: request.expiresAtMs,
   };
 }
