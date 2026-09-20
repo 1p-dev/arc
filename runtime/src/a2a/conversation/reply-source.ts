@@ -41,9 +41,12 @@
  * it. What keeps the two equal is the other half of the same fix: a hosted
  * conversation's chat takes a turn from its peer and from the platform's own
  * re-entry and from nothing else (`gateway/server-methods/agent.ts`,
- * `chat.send`'s `no_return_channel`). If a second writer is ever admitted
- * there, this module will send its rows, and that is a decision to make at
- * that door rather than a filter to invent here.
+ * `chat.send`'s `no_return_channel`). And what the door reads is the durable
+ * queue's own permission rather than the provenance kind the caller declared,
+ * because a kind on the wire is a claim and any write-scoped connection could
+ * make it. If a second writer is ever admitted there, this module will send
+ * its rows, and that is a decision to make at that door rather than a filter
+ * to invent here.
  *
  * AND THE MARK IS LOAD-BEARING, SO A MARK THAT HAS FALLEN OFF THE BRANCH IS A
  * REFUSAL. The walk used to stop at `sinceEntryId` OR at the hop limit, which
@@ -54,6 +57,21 @@
  * the realistic harm was duplication; it stops being true the moment anything
  * else writes there. Refusing is the answer that does not depend on that
  * staying true. Found by the independent review of section 02 chunk B (F9).
+ *
+ * THE REFUSAL IS FOR THE READ. THE WATCH RESYNCHRONISES; IT DOES NOT SETTLE.
+ * Making `mark_not_on_branch` terminal in the watch traded a possible
+ * duplicate for a certain lost answer: the peer was told its task FAILED while
+ * the host's reply sat finished in the transcript. And the condition is not
+ * only a compaction or a rewind -- the read walks at most
+ * `REPLY_TAIL_ENTRY_LIMIT` entries, so a turn that writes more than sixty rows
+ * between two 750 ms polls (an ordinary fast tool loop) puts the mark out of
+ * the window with nothing wrong at all. The watch already owns the answer: it
+ * keeps a `sent` set for exactly this, so it drops the mark, takes the tail,
+ * and sends what it has not sent. What that can cost is a row this peer
+ * received on an EARLIER exchange in the same conversation, never another
+ * caller's, because the same door keeps a hosted chat to one writer. A
+ * duplicate is recoverable and a lost answer is not. Raised by the independent
+ * re-review of chunk B (R6).
  */
 
 import { hasPendingSessionTurn } from "../../agents/pi-embedded-runner/runs.js";
@@ -166,10 +184,18 @@ export function markA2aConversationLeaf(localSessionKey: string): string | undef
 /**
  * Everything this conversation's agent has said since the mark, oldest first.
  *
- * `sinceEntryId` is exclusive and is matched on the walk back from the leaf, so
- * a mark that has fallen out of the bound stops the walk at the limit instead of
- * replaying a conversation. A caller that must never send a row twice keeps the
- * ids it has sent; this answers what is there, not what is new to anybody.
+ * `sinceEntryId` is exclusive and is matched on the walk back from the leaf. A
+ * mark that is not found within the bound -- off the active branch, or simply
+ * further back than the walk reaches -- is REFUSED (`mark_not_on_branch`)
+ * rather than answered from the newest rows, because "what came after this"
+ * has no answer once the mark is unreachable. It used to stop the walk at the
+ * limit and project whatever it had; this sentence described that and outlived
+ * it by one commit.
+ *
+ * Recovering is the caller's, and `watchA2aConversationReplies` does it by
+ * dropping the mark and relying on the ids it has already sent. A caller that
+ * must never send a row twice keeps those ids; this answers what is there, not
+ * what is new to anybody.
  */
 export function readA2aConversationReplies(params: {
   localSessionKey: string;
@@ -268,6 +294,15 @@ export type A2aConversationOutput =
       rowsRead?: number;
       /** Replies yielded across the whole watch. Zero is legitimate, and loud. */
       projected?: number;
+      /**
+       * How many times the mark had to be dropped and the tail taken instead.
+       *
+       * Absent on an ordinary watch. Present is not an error -- the answer
+       * still crossed -- but it is the one observable for a chat being
+       * compacted or rewritten under a live exchange, so it is reported rather
+       * than swallowed.
+       */
+      resynced?: number;
     };
 
 export type A2aReplyWatchDeps = {
@@ -326,29 +361,42 @@ export async function* watchA2aConversationReplies(params: {
 
   const startedAt = now();
   const sent = new Set<string>();
+  const project = params.project ? { project: params.project } : {};
   let mark = params.sinceEntryId;
   let seenInFlight = false;
   // Counted across the whole watch, not per poll: a caller wants to know what
   // this turn produced, and a poll that walked nothing says nothing.
   let rowsRead = 0;
+  let resynced = 0;
 
   for (;;) {
     const pending = turnInFlight(params.localSessionKey);
     seenInFlight ||= pending;
 
-    const read = readA2aConversationReplies({
+    let read = readA2aConversationReplies({
       localSessionKey: params.localSessionKey,
       ...(mark ? { sinceEntryId: mark } : {}),
-      ...(params.project ? { project: params.project } : {}),
+      ...project,
     });
+    if (!read.ok && read.reason === "mark_not_on_branch") {
+      // RESYNCHRONISE, IN THIS SAME POLL. The mark is unreachable -- the branch
+      // moved under us, or the turn simply wrote more rows than one read walks
+      // -- and no later poll puts it back. Settling here would tell the peer
+      // its task failed while the answer sat finished in the transcript. The
+      // `sent` set is what this costs instead: the tail is read whole and only
+      // ids this watch has not already sent are yielded. Re-read NOW rather
+      // than after the sleep, because the turn may settle in this same
+      // iteration and the rows would go with it.
+      resynced += 1;
+      mark = undefined;
+      read = readA2aConversationReplies({ localSessionKey: params.localSessionKey, ...project });
+    }
     if (!read.ok) {
       // A transcript that cannot be read YET is ordinary: the file is created
       // with the chat's first row, and a peer's message may still be in the
-      // queue. A missing session is final, because that chat is gone -- and so
-      // is a mark that has left the branch, because no later poll puts it back
-      // and the alternative is sending rows from before it.
-      if (read.reason === "session_missing" || read.reason === "mark_not_on_branch") {
-        yield { kind: "settled", reason: "unreadable", detail: read.detail };
+      // queue. A missing session is final, because that chat is gone.
+      if (read.reason === "session_missing") {
+        yield { kind: "settled", reason: "unreadable", detail: read.detail, ...(resynced ? { resynced } : {}) };
         return;
       }
     } else {
@@ -367,18 +415,23 @@ export async function* watchA2aConversationReplies(params: {
     }
 
     if (seenInFlight && !pending) {
-      yield { kind: "settled", reason: "turn_settled", rowsRead, projected: sent.size };
+      yield { kind: "settled", reason: "turn_settled", rowsRead, projected: sent.size, ...(resynced ? { resynced } : {}) };
       return;
     }
     if (!seenInFlight && now() - startedAt >= startGraceMs) {
       // The chat never started a turn. That is a settled conversation as far as
       // this exchange is concerned: the message was accepted and produced no
       // work, which a peer is entitled to be told rather than left waiting for.
-      yield { kind: "settled", reason: "turn_settled", rowsRead, projected: sent.size };
+      yield { kind: "settled", reason: "turn_settled", rowsRead, projected: sent.size, ...(resynced ? { resynced } : {}) };
       return;
     }
     if (now() - startedAt >= deadlineMs) {
-      yield { kind: "settled", reason: "deadline", detail: `no settled turn within ${deadlineMs}ms` };
+      yield {
+        kind: "settled",
+        reason: "deadline",
+        detail: `no settled turn within ${deadlineMs}ms`,
+        ...(resynced ? { resynced } : {}),
+      };
       return;
     }
     await sleep(pollMs);
