@@ -16,8 +16,22 @@
  * a code a model can read has stopped being the thing that makes the other
  * human agree.
  *
- * Claiming is idempotent on the grant, so a retried poll, a double click or a
- * reconnect all land on the registration that already exists.
+ * POLLING AND CLAIMING ARE TWO THINGS, AND THE SPLIT IS THE POINT. Asking the
+ * peer whether a person over there has approved is a report, and the page runs
+ * it on a beat. FINISHING the import is a person's act on this side too: our
+ * human confirms that the other human told them, on the same call, that the
+ * code was accepted, and only that confirmation registers anything. Until the
+ * independent review of the key binding, the page claimed by itself within five
+ * seconds of an UNSIGNED reply saying `approved`, so the short string
+ * authenticated the requester's key to the OWNER and nothing at all to the
+ * requester: an attacker who owned the URL the person was given answered both
+ * calls itself and the import landed while the code was still being read out.
+ * RFC 6189 section 7 requires the string to be compared at BOTH ends, and
+ * `m.sas.v1` will not proceed until both users confirm. This is that second
+ * comparison, and it costs one click.
+ *
+ * Claiming is idempotent on the grant, so a double click or a reconnect land on
+ * the registration that already exists.
  */
 
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
@@ -301,31 +315,71 @@ export function readOutgoingPairingCode(input: {
   };
 }
 
+export type A2aPairingProgressFailure =
+  | "missing_scope"
+  /** An agent asked to finish an import. Only a person may. */
+  | "human_confirmation_required"
+  | "unknown_request"
+  /** The owner has nothing waiting: expired, rejected, or never there. */
+  | "expired"
+  /** The peer could not be reached, or refused. Its own words travel in `detail`. */
+  | "peer_refused"
+  /**
+   * The key this answer carries is not the key the request reply carried.
+   *
+   * The reply to the request is unsigned, so the key on the peer row is
+   * recorded rather than proved -- but it is recorded ONCE, and everything
+   * after it has to agree. A status answer naming a different key is either a
+   * peer rotating a key nobody approved (`docs/access.md` requires that to fail
+   * closed) or somebody in the middle swapping it after the code was derived.
+   * Both are the same refusal and both stop here.
+   */
+  | "peer_key_changed";
+
+export type A2aPollResult =
+  | { ok: true; state: "pending" }
+  /**
+   * They have approved. NOTHING IS IMPORTED BY THIS: the person still has to
+   * confirm that the other person said the code was accepted.
+   *
+   * The peer's display name is deliberately NOT reported here. It is the
+   * other side's own text, and before the two people have agreed there is
+   * nothing yet to put it on; it arrives with the confirm, on the roster row.
+   */
+  | { ok: true; state: "approved" }
+  | { ok: false; reason: A2aPairingProgressFailure; detail?: string };
+
 export type A2aClaimResult =
   | { ok: true; state: "approved"; imported: A2aImportedAgent; peer: A2aPeer; publication: A2aPublishedAgent }
   | { ok: true; state: "pending" }
-  | { ok: false; reason: "missing_scope" | "unknown_request" | "expired" | "peer_refused"; detail?: string };
+  | { ok: false; reason: A2aPairingProgressFailure; detail?: string };
 
 /**
- * Ask the peer whether a person has approved, and finish the import if so.
+ * What the peer says about one of our outgoing requests, with its answer
+ * checked against what it told us the first time.
  *
- * Safe to call repeatedly. The registration is keyed on the grant, so a second
- * claim returns the roster row the first one made rather than a second row --
- * which is the duplicate-roster defect `docs/access.md` names by hand.
+ * Shared by the poll and the confirm so that the two cannot disagree about what
+ * `approved` means or about which key is allowed to say it. The confirm asks
+ * again rather than trusting what the poll last saw: a caller-supplied state
+ * would be the whole defect back in a different shape.
  */
-export async function claimOutgoingPairingRequest(input: {
+async function askPeerAboutRequest(input: {
   requestId: string;
-  caller: A2aPairingCaller;
   transport: A2aPeerPairingTransport;
-  now?: () => number;
-}): Promise<A2aClaimResult> {
-  const now = input.now ?? Date.now;
-
-  const authorized = authorizeA2aPairingManagement(input.caller);
-  if (!authorized.ok) {
-    return { ok: false, reason: "missing_scope" };
-  }
-
+  now: () => number;
+}): Promise<
+  | {
+      ok: true;
+      state: "pending" | "approved";
+      request: A2aPairingRequest;
+      peer: A2aPeer;
+      publication: A2aPublishedAgent;
+      self: A2aPeer;
+      displayName?: string;
+    }
+  | { ok: false; reason: Exclude<A2aPairingProgressFailure, "missing_scope" | "human_confirmation_required">; detail?: string }
+> {
+  const now = input.now;
   const request = getA2aPairingRequest(input.requestId, now);
   if (!request || request.direction !== A2A_OUTGOING_GRANT_DIRECTION || !request.remoteRequestId) {
     return { ok: false, reason: "unknown_request" };
@@ -349,6 +403,22 @@ export async function claimOutgoingPairingRequest(input: {
   if (!status.ok) {
     return { ok: false, reason: "peer_refused", detail: status.detail };
   }
+
+  // THE KEY HAS TO BE THE SAME KEY. It was recorded from the reply to our
+  // request and the code was derived over the id of THAT key; an answer in a
+  // different name is not the peer this pairing is with, whoever it is. Checked
+  // before the state is read, so a substituted key cannot even say `approved`.
+  if (typeof status.reply.peerPublicKey !== "string" || !status.reply.peerPublicKey.trim()) {
+    return { ok: false, reason: "peer_refused", detail: "the other instance sent no public key" };
+  }
+  if (status.reply.peerPublicKey !== peer.publicKey) {
+    return {
+      ok: false,
+      reason: "peer_key_changed",
+      detail: "the other instance is answering with a different key from the one it started with",
+    };
+  }
+
   // DEFAULT-DENY ON THE STATE. It used to test `pending`, then `unknown`, and
   // fall through to the grant-creating branch, so a state value this build does
   // not know -- from a newer instance, or a peer that answers something else
@@ -360,20 +430,101 @@ export async function claimOutgoingPairingRequest(input: {
     await deleteA2aPairingRequest(request.requestId);
     return { ok: false, reason: "expired" };
   }
-  if (status.reply.state !== "approved") {
+  const named = typeof status.reply.displayName === "string" ? status.reply.displayName.trim() : "";
+  return {
+    ok: true,
+    state: status.reply.state === "approved" ? "approved" : "pending",
+    request,
+    peer,
+    publication,
+    self: self.peer,
+    ...(named ? { displayName: named } : {}),
+  };
+}
+
+/**
+ * Ask the peer whether a person over there has approved. IMPORTS NOTHING.
+ *
+ * This is what the page runs on a beat while a code is on screen, and it is
+ * deliberately management rather than confirmation: reporting an answer is not
+ * acting on it. `approved` here means "they say yes, now check with them and
+ * finish", and the only thing that finishes it is
+ * `claimOutgoingPairingRequest`, which a person calls.
+ */
+export async function pollOutgoingPairingRequest(input: {
+  requestId: string;
+  caller: A2aPairingCaller;
+  transport: A2aPeerPairingTransport;
+  now?: () => number;
+}): Promise<A2aPollResult> {
+  const authorized = authorizeA2aPairingManagement(input.caller);
+  if (!authorized.ok) {
+    return { ok: false, reason: "missing_scope" };
+  }
+  const asked = await askPeerAboutRequest({
+    requestId: input.requestId,
+    transport: input.transport,
+    now: input.now ?? Date.now,
+  });
+  if (!asked.ok) {
+    return { ok: false, reason: asked.reason, ...(asked.detail ? { detail: asked.detail } : {}) };
+  }
+  return { ok: true, state: asked.state === "approved" ? "approved" : "pending" };
+}
+
+/**
+ * Our person confirms the code was accepted, and the import is registered.
+ *
+ * THE SECOND HUMAN ACT, and the reason the spoken code means anything on this
+ * side. The person has read ten characters out; the other person has typed them
+ * in and told them, on the same call, that they were accepted. That sentence is
+ * what this call represents, and nothing else may make it: an agent caller is
+ * refused whatever scopes its session holds, the same way reading and typing a
+ * code are.
+ *
+ * It asks the peer again rather than trusting what the page last polled, and
+ * the answer has to carry the key the request reply carried. A person who is
+ * told "there is no request here" must stop rather than press this, and the
+ * page says so in those words.
+ *
+ * Safe to call repeatedly. The registration is keyed on the grant, so a second
+ * confirm returns the roster row the first one made rather than a second row --
+ * which is the duplicate-roster defect `docs/access.md` names by hand.
+ */
+export async function claimOutgoingPairingRequest(input: {
+  requestId: string;
+  caller: A2aPairingCaller;
+  transport: A2aPeerPairingTransport;
+  now?: () => number;
+}): Promise<A2aClaimResult> {
+  const now = input.now ?? Date.now;
+
+  const authorized = authorizeA2aPairingConfirmation(input.caller);
+  if (!authorized.ok) {
+    return authorized.reason === "missing_scope"
+      ? { ok: false, reason: "missing_scope" }
+      : { ok: false, reason: "human_confirmation_required" };
+  }
+
+  const asked = await askPeerAboutRequest({ requestId: input.requestId, transport: input.transport, now });
+  if (!asked.ok) {
+    return { ok: false, reason: asked.reason, ...(asked.detail ? { detail: asked.detail } : {}) };
+  }
+  if (asked.state !== "approved") {
     return { ok: true, state: "pending" };
   }
+  const { request, peer, publication, self } = asked;
 
   const existingGrant = findLiveA2aGrant({
     direction: A2A_OUTGOING_GRANT_DIRECTION,
-    granteePeerId: self.peer.peerId,
+    granteePeerId: self.peerId,
     publicationId: publication.publicationId,
   });
   const grant =
     existingGrant ??
     (await createA2aGrant({
       direction: A2A_OUTGOING_GRANT_DIRECTION,
-      granteePeerId: self.peer.peerId,
+      granteePeerId: self.peerId,
       publicationId: publication.publicationId,
       state: "active",
       now,
@@ -381,18 +532,17 @@ export async function claimOutgoingPairingRequest(input: {
 
   // The owner's display name arrives HERE, in the approved status reply, and
   // not in the reply to the request: that one is obtainable by a stranger, so
-  // it carries nothing but the id they already named. This is the first moment
-  // a person has agreed to anything, and it is where the roster gets its name.
-  const named =
-    typeof status.reply.displayName === "string" && status.reply.displayName.trim()
-      ? await upsertA2aPublishedAgent({
-          hostPeerId: publication.hostPeerId,
-          hostAgentId: publication.hostAgentId,
-          ...(publication.cardUrl ? { cardUrl: publication.cardUrl } : {}),
-          displayName: status.reply.displayName.trim(),
-          now,
-        })
-      : publication;
+  // it carries nothing but the id they already named. Two people have now
+  // agreed on the code, and it is where the roster gets its name.
+  const named = asked.displayName
+    ? await upsertA2aPublishedAgent({
+        hostPeerId: publication.hostPeerId,
+        hostAgentId: publication.hostAgentId,
+        ...(publication.cardUrl ? { cardUrl: publication.cardUrl } : {}),
+        displayName: asked.displayName,
+        now,
+      })
+    : publication;
 
   const registered = await registerImportedAgent({ grantId: grant.grantId, peer, publication: named, now });
   await deleteA2aPairingRequest(request.requestId);

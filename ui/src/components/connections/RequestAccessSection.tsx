@@ -1,14 +1,15 @@
 import { useCallback, useMemo, useState } from "react";
-import { KeyRound, Loader2, Send } from "lucide-react";
+import { Check, KeyRound, Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { a2aPairClaim, a2aPairCode, a2aPairRequest } from "@/gateway/a2aApi";
+import { a2aPairClaim, a2aPairCode, a2aPairPoll, a2aPairRequest } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useNow } from "@/hooks/useNow";
+import { a2aRefusalSentence } from "@/lib/a2a-refusals";
 import {
   peerName,
   publicationName,
@@ -21,7 +22,7 @@ import { copyText } from "@/lib/copy-text";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 
 /** While a code is on screen, ask the other side whether it has been accepted. */
-const CLAIM_POLL_MS = 5_000;
+const STATUS_POLL_MS = 5_000;
 
 /**
  * Asking another instance for access, and reading out the code that proves it
@@ -33,10 +34,16 @@ const CLAIM_POLL_MS = 5_000;
  * anything that is not an authenticated person: there is deliberately no path
  * by which an agent could put this on screen.
  *
- * Once the other side approves, `a2a.pair.claim` finishes the import. It is
- * polled only while a code is showing -- that is exactly the minute in which
- * the answer changes, and the call reaches across the network to the peer, so
- * it is not something to run on a page-wide beat.
+ * TWO CALLS WHERE THERE USED TO BE ONE, AND THE PERSON IS BETWEEN THEM.
+ * `a2a.pair.poll` asks the other installation whether somebody there has
+ * approved, and runs on a beat while a code is showing; it imports nothing.
+ * `a2a.pair.claim` finishes the import, and only a press of the button below
+ * makes it. That is not ceremony: this page used to claim by itself within five
+ * seconds of an UNSIGNED reply saying "approved", so the code the person was
+ * reading out protected the OTHER side and nothing on this one -- anybody who
+ * owned the link they were given could answer both calls and land an agent in
+ * the roster mid-sentence. The code is compared at both ends or it is
+ * decoration, which is what RFC 6189 says and what `m.sas.v1` does.
  */
 export function RequestAccessSection({
   requests,
@@ -58,6 +65,10 @@ export function RequestAccessSection({
   const [codes, setCodes] = useState<Record<string, { code: string; expiresAtMs: number }>>({});
   /** The address each request was started from, echoed back by the runtime. */
   const [askedUrls, setAskedUrls] = useState<Record<string, string>>({});
+  /** Requests the other side says are approved. Nothing is imported until the person confirms. */
+  const [approved, setApproved] = useState<Record<string, true>>({});
+  /** Where the answer was not "yes" or "not yet": shown on the row rather than as a toast that goes. */
+  const [warnings, setWarnings] = useState<Record<string, string>>({});
 
   const outgoing = useMemo(() => requests.filter((row) => row.holdsCode), [requests]);
   const showingCodeFor = useMemo(
@@ -65,38 +76,94 @@ export function RequestAccessSection({
     [outgoing, codes],
   );
 
-  const claim = useCallback(
+  const forget = useCallback((requestId: string) => {
+    setCodes((current) => {
+      const next = { ...current };
+      delete next[requestId];
+      return next;
+    });
+    setApproved((current) => {
+      const next = { ...current };
+      delete next[requestId];
+      return next;
+    });
+  }, []);
+
+  /**
+   * Ask, and only ask. A `pending` answer is not an error and a repeated one is
+   * not news, so the beat says nothing; the row is what changes.
+   */
+  const poll = useCallback(
     async (requestId: string, options?: { quiet?: boolean }) => {
+      try {
+        const result = await a2aPairPoll(gateway, requestId);
+        setWarnings((current) => {
+          const next = { ...current };
+          delete next[requestId];
+          return next;
+        });
+        if (result.state === "approved") {
+          setApproved((current) => ({ ...current, [requestId]: true }));
+          return;
+        }
+        setApproved((current) => {
+          const next = { ...current };
+          delete next[requestId];
+          return next;
+        });
+        if (!options?.quiet) toast.message("Not approved yet. Ask them to enter the code.");
+      } catch (e) {
+        const said = a2aRefusalSentence(e instanceof Error ? e.message : String(e));
+        // A refusal on this beat is worth keeping on the row: one of them means
+        // somebody may be in the middle, and a toast is gone in four seconds.
+        setWarnings((current) => ({ ...current, [requestId]: said }));
+        setApproved((current) => {
+          const next = { ...current };
+          delete next[requestId];
+          return next;
+        });
+        if (!options?.quiet) toast.error(said);
+      }
+    },
+    [gateway],
+  );
+
+  /**
+   * The person says the other person accepted the code. This is the import.
+   *
+   * Never called on a timer and never called from the poll: it is a press, and
+   * the sentence above the button is what it means.
+   */
+  const confirm = useCallback(
+    async (requestId: string) => {
+      setBusyId(requestId);
       try {
         const result = await a2aPairClaim(gateway, requestId);
         if (result.state === "approved") {
-          setCodes((current) => {
-            const next = { ...current };
-            delete next[requestId];
-            return next;
-          });
-          toast.success("Approved. The agent is in your list now.");
-          await onChanged();
-          return;
+          forget(requestId);
+          toast.success("Done. The agent is in your list now.");
+        } else {
+          toast.message("They have not entered the code yet. Wait until they tell you they have.");
         }
-        if (options?.quiet) return;
-        if (result.state === "pending") toast.message("Not approved yet. Ask them to enter the code.");
-        else if (result.state === "expired") toast.error("The code ran out. Ask again to get a new one.");
-        else toast.error("They turned this request down.");
         await onChanged();
       } catch (e) {
-        if (!options?.quiet) toast.error(e instanceof Error ? e.message : String(e));
+        const said = a2aRefusalSentence(e instanceof Error ? e.message : String(e));
+        setWarnings((current) => ({ ...current, [requestId]: said }));
+        toast.error(said);
+        await onChanged();
+      } finally {
+        setBusyId(null);
       }
     },
-    [gateway, onChanged],
+    [gateway, onChanged, forget],
   );
 
   useVisiblePolling(
     () => {
-      for (const requestId of showingCodeFor) void claim(requestId, { quiet: true });
+      for (const requestId of showingCodeFor) void poll(requestId, { quiet: true });
     },
     showingCodeFor.length > 0,
-    CLAIM_POLL_MS,
+    STATUS_POLL_MS,
   );
 
   const ask = async () => {
@@ -137,7 +204,7 @@ export function RequestAccessSection({
   return (
     <ConnectionsSection
       title="Agents you have asked for"
-      description="Paste a link someone sent you. Easy gives you a short code to read out to them; they enter it on their side and the agent appears in your list."
+      description="Paste a link someone sent you. Easy gives you a short code to read out to them. They enter it on their side, tell you it was accepted, and you finish it here -- the code only means something if both of you check it."
     >
       {/* The URL gets its own line. Three controls abreast collapsed it to
           about fifty pixels once the assist panel was open, which is the
@@ -181,6 +248,8 @@ export function RequestAccessSection({
             const publication = publicationById.get(row.publicationId);
             const remaining = formatTimeUntil(row.expiresAtMs, now);
             const shown = codes[row.requestId];
+            const theySaidYes = approved[row.requestId] === true;
+            const warning = warnings[row.requestId];
             return (
               <li
                 key={row.requestId}
@@ -220,9 +289,54 @@ export function RequestAccessSection({
                           ? `Runs out in ${formatTimeUntil(shown.expiresAtMs, now)}`
                           : "Run out. Ask again for a new one."}
                       </p>
+                      {/* WHAT TO ASK THEM, in the words to use. The code is
+                          only worth anything if it is compared at both ends,
+                          and this is the sentence that makes the person do the
+                          comparing rather than watch a spinner. */}
+                      <p className="mt-2 text-[11px] text-muted-foreground">
+                        Stay on the call. Ask them: did a request from you arrive, and did this code go in? If they
+                        say there is no request waiting on their side, stop here and do not finish it -- you are not
+                        talking to their installation.
+                      </p>
                     </div>
                   ) : null}
                 </div>
+
+                {/* The other side has said yes. Nothing has been imported: the
+                    press below is the second half of the comparison, and the
+                    text says what it is confirming rather than "continue". */}
+                {theySaidYes ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="mt-2 rounded-md border border-emerald-500/40 bg-emerald-500/5 p-3"
+                  >
+                    <p className="text-xs font-medium text-foreground">They have approved on their side.</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      Only finish this if they have told you, on this call, that the code you read out is the one they
+                      accepted. Nothing is added to your list until you do.
+                    </p>
+                    <Button
+                      size="sm"
+                      className="mt-2 h-8 text-xs"
+                      disabled={busyId === row.requestId}
+                      onClick={() => void confirm(row.requestId)}
+                    >
+                      {busyId === row.requestId ? (
+                        <Loader2 className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Check aria-hidden="true" />
+                      )}
+                      They said the code was accepted
+                    </Button>
+                  </div>
+                ) : null}
+
+                {warning ? (
+                  <p role="alert" className="mt-2 text-[11px] text-destructive">
+                    {warning}
+                  </p>
+                ) : null}
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {shown ? (
                     <Button
@@ -252,7 +366,7 @@ export function RequestAccessSection({
                     variant="outline"
                     size="sm"
                     className="h-8 text-xs"
-                    onClick={() => void claim(row.requestId)}
+                    onClick={() => void poll(row.requestId)}
                   >
                     Check if they approved
                   </Button>

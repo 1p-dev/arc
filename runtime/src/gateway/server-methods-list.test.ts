@@ -48,6 +48,7 @@ const ADVERTISED = [
   "a2a.pair.code",
   "a2a.pair.get",
   "a2a.pair.list",
+  "a2a.pair.poll",
   "a2a.pair.reject",
   "a2a.pair.request",
   "a2a.peer.list",

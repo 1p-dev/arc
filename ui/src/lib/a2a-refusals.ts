@@ -35,6 +35,12 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
   already_requested: "You have already asked for this one.",
   expired: "The code has run out. Ask again to get a new one.",
   peer_refused: "The other installation turned this down.",
+  // The one refusal on this surface that means somebody may be in the middle.
+  // It says what to do rather than what happened, because a person reading it
+  // has a code on screen and somebody on the phone.
+  peer_key_changed:
+    "The other installation is answering in a different name from the one it started with. Stop here and tell them: " +
+    "do not finish this. Start again once you have spoken.",
   unreachable: "Could not reach the other installation.",
   refused: "The other installation refused.",
   malformed_reply: "The other installation answered with something Easy could not read.",

@@ -17,10 +17,17 @@ import { ensureSelfA2aPeer } from "../service.js";
 import { listA2aPairingRequests } from "../store/pairing-requests.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
 import type { A2aPeerPairingTransport } from "./peer-client.js";
-import { readOutgoingPairingCode, startOutgoingPairingRequest } from "./outgoing.js";
+import { listA2aImportedAgents } from "../store/grants.js";
+import {
+  claimOutgoingPairingRequest,
+  pollOutgoingPairingRequest,
+  readOutgoingPairingCode,
+  startOutgoingPairingRequest,
+} from "./outgoing.js";
 
 const OWNER = createA2aTestKeys();
 const HUMAN: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
+const AGENT: A2aPairingCaller = { kind: "agent" };
 const SHARE_URL = "https://acme.example/__a2a__/agent/researcher";
 
 let env: A2aTestEnvironment;
@@ -204,5 +211,171 @@ describe("startOutgoingPairingRequest", () => {
       caller: HUMAN,
     });
     expect(after.ok && code.ok && after.code).toBe(code.ok ? code.code : null);
+  });
+});
+
+/**
+ * The whole attack from the independent review, in one transport.
+ *
+ * It never relays to the real owner. It answers `pair/request` with its own
+ * long-term key and its own ephemeral, answers `pair/reveal` politely, and
+ * answers `pair/status` with `approved` the moment it is asked -- which is what
+ * it can do to anybody who was handed a link it controls. Nothing here is
+ * unusual: every field is the shape the real owner sends.
+ */
+function attackerThatOwnsTheLink(): { transport: A2aPeerPairingTransport; keys: ReturnType<typeof createA2aTestKeys> } {
+  const keys = createA2aTestKeys();
+  const ephemeral = generateA2aSasKeyPair();
+  return {
+    keys,
+    transport: {
+      requestPairing: async (_target, body) => ({
+        ok: true,
+        reply: {
+          v: A2A_PAIRING_WIRE_VERSION,
+          requestId: "attacker-request-1",
+          expiresAtMs: Date.now() + 600_000,
+          peerPublicKey: keys.publicKey,
+          hostAgentId: body.hostAgentId,
+          ephemeralPublicKey: ephemeral.publicKey,
+        },
+      }),
+      revealPairing: async () => ({ ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } }),
+      pollPairing: async () => ({
+        ok: true,
+        reply: {
+          v: A2A_PAIRING_WIRE_VERSION,
+          state: "approved",
+          peerPublicKey: keys.publicKey,
+          hostAgentId: "researcher",
+          displayName: "Researcher",
+        },
+      }),
+    },
+  };
+}
+
+describe("nothing is imported without a person on this side", () => {
+  it("does not import on the peer's word alone: the poll reports and registers nothing", async () => {
+    const { transport } = attackerThatOwnsTheLink();
+    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
+    expect(started.ok).toBe(true);
+    if (!started.ok) {
+      return;
+    }
+
+    // This is what the page runs on its five-second beat, and it is all it runs.
+    const polled = await pollOutgoingPairingRequest({
+      requestId: started.request.requestId,
+      caller: HUMAN,
+      transport,
+    });
+
+    // It says yes -- and that is ALL it does. Before the split, this call was
+    // the claim, and by here the attacker's agent was in the roster while the
+    // person was still reading the code out.
+    expect(polled).toEqual({ ok: true, state: "approved" });
+    expect(listA2aImportedAgents()).toHaveLength(0);
+    // And the request is still waiting for its person, not consumed.
+    expect(listA2aPairingRequests()).toHaveLength(1);
+  });
+
+  it("refuses to finish an import for a model-driven caller, whatever its scopes", async () => {
+    const { transport } = attackerThatOwnsTheLink();
+    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
+    expect(started.ok).toBe(true);
+    if (!started.ok) {
+      return;
+    }
+
+    const claimed = await claimOutgoingPairingRequest({
+      requestId: started.request.requestId,
+      caller: AGENT,
+      transport,
+    });
+
+    // The whole ruling in one assertion: finishing an import is a person
+    // saying the other person accepted the code, so an agent cannot make it.
+    expect(claimed).toMatchObject({ ok: false, reason: "human_confirmation_required" });
+    expect(listA2aImportedAgents()).toHaveLength(0);
+  });
+
+  it("imports once the person confirms, and again returns the same roster row", async () => {
+    const { transport } = attackerThatOwnsTheLink();
+    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
+    expect(started.ok).toBe(true);
+    if (!started.ok) {
+      return;
+    }
+
+    const first = await claimOutgoingPairingRequest({
+      requestId: started.request.requestId,
+      caller: HUMAN,
+      transport,
+    });
+    expect(first).toMatchObject({ ok: true, state: "approved" });
+    expect(listA2aImportedAgents()).toHaveLength(1);
+
+    // The request is consumed, so a second press has nothing to act on and
+    // leaves exactly one roster row rather than a second.
+    const again = await claimOutgoingPairingRequest({
+      requestId: started.request.requestId,
+      caller: HUMAN,
+      transport,
+    });
+    expect(again).toMatchObject({ ok: false, reason: "unknown_request" });
+    expect(listA2aImportedAgents()).toHaveLength(1);
+  });
+});
+
+describe("the key the peer answers in", () => {
+  /** Approves, but in a key that is not the one the request reply carried. */
+  function swapsItsKeyAtTheStatus(): A2aPeerPairingTransport {
+    const honest = createA2aTestKeys();
+    const swapped = createA2aTestKeys();
+    const ephemeral = generateA2aSasKeyPair();
+    return {
+      requestPairing: async (_target, body) => ({
+        ok: true,
+        reply: {
+          v: A2A_PAIRING_WIRE_VERSION,
+          requestId: "owner-request-1",
+          expiresAtMs: Date.now() + 600_000,
+          peerPublicKey: honest.publicKey,
+          hostAgentId: body.hostAgentId,
+          ephemeralPublicKey: ephemeral.publicKey,
+        },
+      }),
+      revealPairing: async () => ({ ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } }),
+      pollPairing: async () => ({
+        ok: true,
+        reply: {
+          v: A2A_PAIRING_WIRE_VERSION,
+          state: "approved",
+          peerPublicKey: swapped.publicKey,
+          hostAgentId: "researcher",
+        },
+      }),
+    };
+  }
+
+  it("refuses an approval in a key the request reply never carried", async () => {
+    const transport = swapsItsKeyAtTheStatus();
+    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
+    expect(started.ok).toBe(true);
+    if (!started.ok) {
+      return;
+    }
+
+    // The code was derived over the key id in the REQUEST reply. An approval
+    // arriving in another name is a rotation nobody approved or somebody in the
+    // middle, and both stop here rather than at the roster.
+    expect(
+      await pollOutgoingPairingRequest({ requestId: started.request.requestId, caller: HUMAN, transport }),
+    ).toMatchObject({ ok: false, reason: "peer_key_changed" });
+    expect(
+      await claimOutgoingPairingRequest({ requestId: started.request.requestId, caller: HUMAN, transport }),
+    ).toMatchObject({ ok: false, reason: "peer_key_changed" });
+    expect(listA2aImportedAgents()).toHaveLength(0);
   });
 });

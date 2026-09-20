@@ -261,7 +261,27 @@ export const A2aPairCodeResultSchema = Type.Object(
 );
 
 /**
- * Ask the peer whether a human has approved yet, and finish the import if so.
+ * Ask the peer whether a person over there has approved yet. IMPORTS NOTHING.
+ *
+ * What the page runs on a beat while a code is on screen. `approved` here means
+ * "they say yes"; it is not an import and it carries no roster row, because on
+ * this side an import waits for our own person to confirm that the other person
+ * told them the code was accepted. The peer's display name is not reported: it
+ * is the other side's text and arrives with the confirm, on the row.
+ */
+export const A2aPairPollParamsSchema = Type.Object({ requestId: NonEmptyString }, { additionalProperties: false });
+
+export const A2aPairPollResultSchema = Type.Object(
+  { state: Type.String({ enum: ["approved", "pending"] }) },
+  { additionalProperties: false },
+);
+
+/**
+ * Our person confirms the other person accepted the code, and the import lands.
+ *
+ * A PERSON ONLY, beside `a2a.pair.code` and `a2a.pair.approve`. The runtime
+ * asks the peer again rather than trusting anything the caller says, and the
+ * answer has to carry the key the request reply carried.
  *
  * Safe to call repeatedly: an already-claimed request answers with the
  * registration it already made rather than a second one.
@@ -270,7 +290,7 @@ export const A2aPairClaimParamsSchema = Type.Object({ requestId: NonEmptyString 
 
 export const A2aPairClaimResultSchema = Type.Object(
   {
-    state: Type.String({ enum: ["approved", "pending", "expired", "rejected"] }),
+    state: Type.String({ enum: ["approved", "pending"] }),
     imported: Type.Optional(A2aImportedAgentRowSchema),
   },
   { additionalProperties: false },

@@ -18,13 +18,14 @@
  * row is wrong, not the rule.
  */
 
-/** The fourteen method names, exactly as the gateway advertises them. */
+/** The fifteen method names, exactly as the gateway advertises them. */
 export const A2A_RPC = {
   publish: "a2a.publish",
   unpublish: "a2a.unpublish",
   publicationList: "a2a.publication.list",
   pairRequest: "a2a.pair.request",
   pairCode: "a2a.pair.code",
+  pairPoll: "a2a.pair.poll",
   pairClaim: "a2a.pair.claim",
   pairList: "a2a.pair.list",
   pairGet: "a2a.pair.get",
@@ -37,11 +38,17 @@ export const A2A_RPC = {
 } as const;
 
 /**
- * The two a model may never call. Here so the page can assert it owns them,
+ * The three a model may never call. Here so the page can assert it owns them,
  * and so a reader of this file learns the rule from the data rather than a
  * comment somewhere else.
+ *
+ * `pairClaim` is the third and the newest. Finishing an import is a person
+ * saying the other person accepted the code they read out, which is the second
+ * half of a comparison that used to happen only on the owner's side. `pairPoll`
+ * is NOT on this list and must not be: it reports the peer's answer and imports
+ * nothing, which is why the page may run it on a beat.
  */
-export const A2A_HUMAN_ONLY_RPC: readonly string[] = [A2A_RPC.pairCode, A2A_RPC.pairApprove];
+export const A2A_HUMAN_ONLY_RPC: readonly string[] = [A2A_RPC.pairCode, A2A_RPC.pairApprove, A2A_RPC.pairClaim];
 
 export const A2A_GRANT_STATES = ["pending", "active", "revoked"] as const;
 export type A2aGrantState = (typeof A2A_GRANT_STATES)[number];
@@ -140,8 +147,10 @@ export type A2aPairRequestResult = {
 };
 /** The only result in the family that carries a secret. */
 export type A2aPairCodeResult = { requestId: string; code: string; expiresAtMs: number };
+/** What the other installation says. Never an import: see `A2aPairClaimResult`. */
+export type A2aPairPollResult = { state: "approved" | "pending" };
 export type A2aPairClaimResult = {
-  state: "approved" | "pending" | "expired" | "rejected";
+  state: "approved" | "pending";
   imported?: A2aImportedAgentRow;
 };
 export type A2aPairListResult = {

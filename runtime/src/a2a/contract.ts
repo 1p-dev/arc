@@ -11,11 +11,12 @@
  * yet -- the gateway's advertised-method list is asserted to equal the
  * registered handlers exactly, so a name joins it when its handler does.
  *
- * THE LINE THAT SHAPES ALL OF IT. A pairing code is read by a person and typed
- * by a person. Two methods touch one, `a2a.pair.code` and `a2a.pair.approve`,
- * and both are refused to a model-driven caller whatever scopes its session
- * holds (`pairing/authz.ts`). Everything else is management, open to an agent
- * under local authority, and safe to render in a card.
+ * THE LINE THAT SHAPES ALL OF IT. A pairing code is read by a person, typed by
+ * a person, and agreed by BOTH of them. Three methods sit on that act --
+ * `a2a.pair.code`, `a2a.pair.approve` and `a2a.pair.claim` -- and all three are
+ * refused to a model-driven caller whatever scopes its session holds
+ * (`pairing/authz.ts`). Everything else is management, open to an agent under
+ * local authority, and safe to render in a card.
  */
 
 import type { A2aGrantDirection } from "../canon/a2a-grant-state.js";
@@ -43,7 +44,9 @@ export const A2A_RPC_METHODS = {
   pairRequest: "a2a.pair.request",
   /** The code for one of OUR outgoing requests. A person only. */
   pairCode: "a2a.pair.code",
-  /** Ask the peer whether a human approved, and finish the import if so. */
+  /** Ask the peer whether a human approved. Reports; imports nothing. */
+  pairPoll: "a2a.pair.poll",
+  /** Finish the import once OUR person has confirmed the code was accepted. A person only. */
   pairClaim: "a2a.pair.claim",
   /** Pending requests, either direction, without their secrets. */
   pairList: "a2a.pair.list",
@@ -67,14 +70,28 @@ export const A2A_RPC_METHODS = {
 export type A2aRpcMethod = (typeof A2A_RPC_METHODS)[keyof typeof A2A_RPC_METHODS];
 
 /**
- * The two methods a model-driven caller may never reach.
+ * The three methods a model-driven caller may never reach.
  *
  * Stated as data so the tool, the handlers and their tests compare against one
  * list rather than three copies of a judgement.
+ *
+ * `pairClaim` JOINED THEM, and it is the finding that closed section 01's
+ * chunk D. It used to be management, and the page called it on a five-second
+ * beat, so the requester's import was completed by a machine on the peer's
+ * unsigned word: an attacker who simply owned the URL the person was given
+ * answered the request with its own keys and the poll with `approved`, and the
+ * agent landed in the roster while the person was still reading the code out.
+ * No cryptography fixes that, because in that attack the attacker IS the
+ * Diffie-Hellman counterpart and knows everything the honest owner would. RFC
+ * 6189 section 7 requires the short string to be compared at BOTH ends and
+ * `m.sas.v1` will not proceed until both users confirm; this is the second
+ * comparison. `pairPoll` reports the peer's answer and is left to the page's
+ * beat, because reporting is not importing.
  */
 export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [
   A2A_RPC_METHODS.pairCode,
   A2A_RPC_METHODS.pairApprove,
+  A2A_RPC_METHODS.pairClaim,
 ];
 
 export function isHumanOnlyA2aRpcMethod(method: string): boolean {
@@ -144,8 +161,9 @@ export type A2aManagementToolArgs = {
  * that the answer is no.
  */
 export const A2A_TOOL_HUMAN_ONLY_REFUSAL =
-  "a2a_human_confirmation_required: reading or entering a pairing code is something the person has to do. " +
-  "Tell them to open Connections in Easy; the code and the approve button are there.";
+  "a2a_human_confirmation_required: reading a pairing code out, entering one, and confirming that the other " +
+  "person accepted it are all things the person has to do. " +
+  "Tell them to open Connections in Easy; the code, the approve button and the finish button are there.";
 
 // ---------------------------------------------------------------------------
 // The pairing wire
@@ -273,6 +291,14 @@ export const A2A_OPERATOR_REFUSAL_REASONS = [
   "expired",
   /** The other instance could not be reached, or refused. Its words are in `detail`. */
   "peer_refused",
+  /**
+   * The key the peer answers with is not the one it answered the request with.
+   *
+   * Its own token rather than a `peer_refused` detail because it is the one
+   * refusal on this surface that means somebody may be in the middle, and the
+   * page has to say so rather than "they turned it down".
+   */
+  "peer_key_changed",
   "bad_url",
   "self_peer",
   "unknown_agent",

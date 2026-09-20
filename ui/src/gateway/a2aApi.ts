@@ -23,6 +23,7 @@ import {
   type A2aImportedRemoveResult,
   type A2aPairApproveResult,
   type A2aPairClaimResult,
+  type A2aPairPollResult,
   type A2aPairCodeResult,
   type A2aPairListResult,
   type A2aPairRequestResult,
@@ -101,6 +102,23 @@ export function a2aPairCode(gateway: GatewayClient, requestId: string): Promise<
   return call<A2aPairCodeResult>(gateway, A2A_RPC.pairCode, { requestId });
 }
 
+/**
+ * Ask the other installation whether a person over there has approved yet.
+ *
+ * Reports and imports nothing, which is why the page may run it on a beat. What
+ * finishes an import is `a2aPairClaim`, and a person has to press it.
+ */
+export function a2aPairPoll(gateway: GatewayClient, requestId: string): Promise<A2aPairPollResult> {
+  return call<A2aPairPollResult>(gateway, A2A_RPC.pairPoll, { requestId });
+}
+
+/**
+ * Finish the import, because our person says the other person accepted the code.
+ *
+ * Refused to anything that is not an authenticated person, beside `a2aPairCode`
+ * and `a2aPairApprove`. The runtime asks the other installation again itself;
+ * nothing this call says about the state is believed.
+ */
 export function a2aPairClaim(gateway: GatewayClient, requestId: string): Promise<A2aPairClaimResult> {
   return call<A2aPairClaimResult>(gateway, A2A_RPC.pairClaim, { requestId });
 }

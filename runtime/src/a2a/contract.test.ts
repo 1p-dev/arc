@@ -111,10 +111,26 @@ describe("the A2A operator surface", () => {
     }
   });
 
-  it("marks the two calls only a person may make", () => {
-    expect([...A2A_HUMAN_ONLY_RPC_METHODS].toSorted()).toEqual(["a2a.pair.approve", "a2a.pair.code"]);
+  it("marks the three calls only a person may make", () => {
+    expect([...A2A_HUMAN_ONLY_RPC_METHODS].toSorted()).toEqual([
+      "a2a.pair.approve",
+      "a2a.pair.claim",
+      "a2a.pair.code",
+    ]);
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairApprove)).toBe(true);
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairList)).toBe(false);
+  });
+
+  // The pair of them, stated together, because the whole defect was that ONE
+  // call both reported and imported.
+  it("keeps reporting the peer's answer separate from acting on it", () => {
+    // The page runs this on a beat, so it must never be a person's act...
+    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairPoll)).toBe(false);
+    // ...and finishing the import must always be one.
+    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairClaim)).toBe(true);
+    // The poll's result cannot carry a roster row: it is not an import.
+    const poll = ProtocolSchemas.A2aPairPollResult as { properties?: Record<string, unknown> };
+    expect(Object.keys(poll.properties ?? {})).toEqual(["state"]);
   });
 });
 
@@ -130,9 +146,9 @@ describe("the management tool", () => {
   });
 
   // THE SECOND ONE THAT BITES.
-  it("has no action that touches a code", () => {
+  it("has no action that touches a code, and none that finishes an import", () => {
     for (const action of A2A_MANAGEMENT_TOOL_ACTIONS) {
-      expect(action).not.toMatch(/code|approve|confirm/i);
+      expect(action).not.toMatch(/code|approve|confirm|claim|finish/i);
     }
     expect([...A2A_MANAGEMENT_TOOL_ACTIONS].toSorted()).toEqual([
       "forget",

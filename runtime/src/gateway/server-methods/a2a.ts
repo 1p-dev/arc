@@ -27,6 +27,7 @@ import type { A2aPairingCaller } from "../../a2a/pairing/authz.js";
 import { approveIncomingPairingRequest, rejectIncomingPairingRequest } from "../../a2a/pairing/incoming.js";
 import {
   claimOutgoingPairingRequest,
+  pollOutgoingPairingRequest,
   readOutgoingPairingCode,
   startOutgoingPairingRequest,
 } from "../../a2a/pairing/outgoing.js";
@@ -281,6 +282,35 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
     respond(true, { requestId: result.requestId, code: result.code, expiresAtMs: result.expiresAtMs }, undefined);
   },
 
+  /**
+   * The peer's answer, reported. NOTHING IS IMPORTED HERE.
+   *
+   * Management, so the page can run it on a beat while a code is on screen.
+   * `approved` means "they say yes, go and check with them"; the import itself
+   * is `a2a.pair.claim`, which is a person's act.
+   */
+  "a2a.pair.poll": async ({ params, respond, client }) => {
+    const requestId = stringParam(params, "requestId");
+    if (!requestId) {
+      invalid(respond, "invalid a2a.pair.poll params: requestId is required");
+      return;
+    }
+    const transport = peerTransport();
+    if (!transport) {
+      refuse(respond, "identity_unavailable");
+      return;
+    }
+    const result = await pollOutgoingPairingRequest({ requestId, caller: callerFor(client), transport });
+    if (!result.ok) {
+      refuse(respond, result.reason, result.detail);
+      return;
+    }
+    respond(true, { state: result.state }, undefined);
+  },
+
+  // A PERSON only. The tool has no action that reaches this, and the dispatch
+  // gate turns away a connection that says it is not a person: finishing an
+  // import is our human saying the other human accepted the code.
   "a2a.pair.claim": async ({ params, respond, client }) => {
     const requestId = stringParam(params, "requestId");
     if (!requestId) {
