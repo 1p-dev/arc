@@ -31,13 +31,14 @@ const A2A_PAIRING_CODE_SALT_SCHEMA_VERSION = A2A_CONVERSATIONS_SCHEMA_VERSION + 
 const A2A_PUBLICATION_PROJECT_SCHEMA_VERSION = A2A_PAIRING_CODE_SALT_SCHEMA_VERSION + 1;
 const A2A_CONVERSATION_CHAIN_SCHEMA_VERSION = A2A_PUBLICATION_PROJECT_SCHEMA_VERSION + 1;
 const A2A_PAIRING_SAS_SCHEMA_VERSION = A2A_CONVERSATION_CHAIN_SCHEMA_VERSION + 1;
+const A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION = A2A_PAIRING_SAS_SCHEMA_VERSION + 1;
 /**
  * The version a boot migrates to. Exported so a test reads it rather than
  * restating it: the chain above is the one owner of this number, and a literal
  * copy of it in a test goes stale on the next migration and reads as a
  * regression in whatever else that commit touched.
  */
-export const EASY_DB_SCHEMA_VERSION = A2A_PAIRING_SAS_SCHEMA_VERSION;
+export const EASY_DB_SCHEMA_VERSION = A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -412,6 +413,41 @@ function ensureA2aPairingSasColumns(db: DatabaseSync): void {
   }
   if (!columns.some((column) => column.name === "sas_private")) {
     db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN sas_private TEXT");
+  }
+}
+
+/**
+ * Where a peer may call this instance back, recorded on the grant.
+ *
+ * On the GRANT and not on the peer: a peer can hold several grants and a return
+ * address is a term of the one approval a person gave. It is set once, when the
+ * grant is created from an approved pairing, and never updated -- not from an
+ * agent card, not from an envelope, not from a later unsigned reply. Changing
+ * where an instance can be reached means pairing again, because the address was
+ * in the code the two people compared and was disclosed to the approving person
+ * in those words.
+ *
+ * NULL means the requester had no public URL to give. That is a legitimate
+ * state and not a failure: answers inside a task return on the requester's own
+ * outbound exchange, so an importer behind NAT can hold a conversation and
+ * simply cannot be sent a later follow-up.
+ *
+ * Only an IMPORT grant on the requester's side has a meaningful value; on the
+ * owner's export grant it is the address the owner may call. Both directions
+ * use the column, which is why it is on the table rather than on a projection.
+ */
+function ensureA2aGrantReturnOriginColumn(db: DatabaseSync): void {
+  const grants = db.prepare("PRAGMA table_info(a2a_grants)").all() as Array<{ name: string }>;
+  if (!grants.some((column) => column.name === "return_origin")) {
+    db.exec("ALTER TABLE a2a_grants ADD COLUMN return_origin TEXT");
+  }
+  // And on the pending request, because the owner learns the address in the
+  // signed `pair/request` body and needs it twice afterwards: at the reveal, to
+  // derive the same code the requester derived, and at the approval, to put it
+  // on the grant. It goes with the request row when that row goes.
+  const requests = db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>;
+  if (!requests.some((column) => column.name === "return_origin")) {
+    db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN return_origin TEXT");
   }
 }
 
@@ -1545,6 +1581,10 @@ export function migrateEasyDb(db: DatabaseSync): void {
       grantee_peer_id  TEXT NOT NULL,
       publication_id   TEXT NOT NULL,
       state            TEXT NOT NULL CHECK (state IN ('pending', 'active', 'revoked')),
+      -- Where the peer on the other end of THIS grant may call us back, or
+      -- NULL when it gave no address. Set once from the approved pairing and
+      -- never updated: see ensureA2aGrantReturnOriginColumn.
+      return_origin    TEXT,
       approved_at      INTEGER,
       revoked_at       INTEGER,
       created_at       INTEGER NOT NULL,
@@ -1683,6 +1723,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureA2aPublicationProjectColumn(db);
   ensureA2aPairingSasColumns(db);
   ensureA2aContextChainColumns(db);
+  ensureA2aGrantReturnOriginColumn(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);

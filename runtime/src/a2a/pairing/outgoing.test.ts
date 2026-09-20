@@ -249,6 +249,7 @@ describe("a key substituted in the middle", () => {
       requesterKeyId: self.ok ? self.peer.keyId : "",
       ownerKeyId: OWNER.keyId,
       hostAgentId: "researcher",
+      returnOrigin: "",
       requestId: "owner-request-1",
       salt: started.request.codeSalt ?? "",
     });

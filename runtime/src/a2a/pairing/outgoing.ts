@@ -48,6 +48,8 @@ import {
   generateA2aPairingCodeSalt,
   formatA2aPairingCode,
 } from "../pairing-code.js";
+import { resolveA2aExpectedOrigin } from "../http/request-url.js";
+import { normalizeA2aOrigin } from "../origin.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant, findLiveA2aGrant } from "../store/grants.js";
 import {
@@ -165,12 +167,21 @@ export async function startOutgoingPairingRequest(input: {
     ? { privateKeyPem: carried.privateKeyPem, publicKey: a2aSasPublicKeyFromPrivate(carried.privateKeyPem) }
     : generateA2aSasKeyPair();
   const codeSalt = carried?.codeSalt ?? generateA2aPairingCodeSalt();
+
+  // WHERE THE OWNER MAY CALL US BACK, from the same resolver the expected-origin
+  // check uses, so the address we hand over is the one we would answer for.
+  // Empty when this instance has no configured public URL, which is a real
+  // answer rather than a failure: in-task replies come back on our own outbound
+  // exchange, so we can hold a conversation and simply cannot be sent a later
+  // follow-up. The owner's person is told which of the two it is.
+  const returnOrigin = normalizeA2aOrigin(resolveA2aExpectedOrigin()) ?? "";
   const sent = await input.transport.requestPairing(target, {
     v: A2A_PAIRING_WIRE_VERSION,
     publicKey: self.peer.publicKey,
     codeSalt,
     ...(input.label ? { label: input.label } : {}),
     hostAgentId: target.hostAgentId,
+    ...(returnOrigin ? { returnOrigin } : {}),
     sasCommitment: a2aSasCommitment(ephemeral.publicKey),
   });
   if (!sent.ok) {
@@ -320,6 +331,7 @@ export async function startOutgoingPairingRequest(input: {
       requesterKeyId: self.peer.keyId,
       ownerKeyId: peerKeyId,
       hostAgentId: target.hostAgentId,
+      returnOrigin,
       requestId: sent.reply.requestId,
       salt: codeSalt,
     });
@@ -592,6 +604,7 @@ export async function claimOutgoingPairingRequest(input: {
       : { ok: false, reason: "human_confirmation_required" };
   }
 
+  const returnOrigin = normalizeA2aOrigin(resolveA2aExpectedOrigin()) ?? "";
   const asked = await askPeerAboutRequest({ requestId: input.requestId, transport: input.transport, now });
   if (!asked.ok) {
     return { ok: false, reason: asked.reason, ...(asked.detail ? { detail: asked.detail } : {}) };
@@ -613,6 +626,11 @@ export async function claimOutgoingPairingRequest(input: {
       granteePeerId: self.peerId,
       publicationId: publication.publicationId,
       state: "active",
+      // What we told them, kept on our own side of the pairing. The column
+      // holds the REQUESTING side's address in both directions, and here we
+      // are the requester: this is the record of the address the owner may use
+      // to reach us, and the page can show a person what they gave out.
+      ...(returnOrigin ? { returnOrigin } : {}),
       now,
     }));
 

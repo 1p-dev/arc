@@ -143,6 +143,10 @@ function requestRow(request: A2aPairingRequest) {
     createdAtMs: request.createdAtMs,
     expiresAtMs: request.expiresAtMs,
     holdsCode: request.holdsCode,
+    // What the approving person is agreeing to beyond the access itself. It
+    // came from a signed request body and it is a public URL, so there is
+    // nothing here to withhold.
+    ...(request.returnOrigin ? { returnOrigin: request.returnOrigin } : {}),
   };
 }
 

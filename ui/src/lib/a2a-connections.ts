@@ -106,6 +106,15 @@ export type A2aPairingRequestRow = {
   expiresAtMs: number;
   /** True when this side holds the code, i.e. we started the request. */
   holdsCode: boolean;
+  /**
+   * Where the asking installation may be called back, on an INCOMING request.
+   *
+   * Shown to the approving person before they press Approve, because approving
+   * also lets this installation send later messages in those conversations back
+   * to it. Absent means they gave none, which is legitimate and costs only the
+   * later follow-up: answers inside a conversation still reach them.
+   */
+  returnOrigin?: string;
 };
 
 /** Why a registered import cannot be sent work. Owned by the contract. */
