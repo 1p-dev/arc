@@ -33,6 +33,16 @@ A recurring task spends tokens **every time it fires, and keeps firing until som
 - **Don't let the prompt trigger a double run.** If an isolated task's first turn returns only a short status ack ("on it", "working on it") with no real result, the runner automatically fires a *second* full turn to force a completion -- roughly doubling the per-fire cost. Tell the task to return the final answer directly, not a status update.
 - **Disable or delete stale tasks.** An enabled task keeps spending whether or not anyone reads its output.
 
+## Bounding work that grows with the operator's data
+
+A recurring task has a fixed time budget and a workload that does not: unread mail, open issues, rows in a sheet, files in a folder. It runs for months, the collection grows, and one day it stops finishing -- and because a run that fails to clear its backlog meets a larger backlog next time, it degrades from there rather than recovering. The operator sees "checking..." and nothing else.
+
+- **Cap the iteration in the prompt, and make the task report that it capped.** "Handle the 20 most recent and say how many were left" keeps working at any inbox size; "handle the unread mail" eventually does not.
+- **The cap belongs in the prompt, not in `timeoutSeconds`.** Raising the timeout buys a longer failing run; it does not bound the work.
+- **Size the cap on round trips.** The budget is items times (fetch + classify + act), each one a separate tool call costing seconds rather than tokens -- three to five seconds each is typical, so a hundred items is a quarter of an hour before the model has reasoned about anything.
+- **Let the data source do the selecting.** A prompt that asks the agent to compare, subtract or reconcile two lists of identifiers is doing bookkeeping in reasoning; write disjoint queries so there is nothing to subtract (`skill-first-principles`).
+- **Deliver first, narrate second.** Produce and send the report, then write any longer account. A restart or an abort during composition loses a write-up that was never sent.
+
 ## Schedule and timing
 
 - **Set a timezone on any wall-clock schedule.** A `cron` schedule with no `schedule.tz` runs in the *runtime's* timezone (its `TZ` env or host OS default, often UTC or a datacentre zone), not the operator's and not necessarily UTC -- so a `0 9 * * *` "9am" briefing can land hours off with nothing in the schedule to explain it, and no error. For any "9am" / "every morning" / daily-or-weekly-at-a-time job, confirm the operator's zone and set `schedule.tz` to an explicit IANA name (e.g. `"Europe/London"`).
@@ -147,6 +157,8 @@ These are **two independent axes**, both persisted to the job state and to each 
 
 - **Run status** (`ok` / `error` / `skipped`) -- did the agent turn complete the scheduled task. The runner tells the agent to start its final response with `TASK FAILED: <brief reason>` when any required outcome remains incomplete; that declaration records an `error` and activates normal failure handling even though the model turn itself ended normally.
 - **Delivery status** (`delivered` / `not-delivered` / `unknown` / `not-requested`) -- did that output reach its target.
+
+**An optional step must never be able to fail the task.** When a task gains an experimental, observability or nice-to-have step, the prompt says in so many words that the step is not a required outcome and names its fallback: "if `<feature>` does not complete, record `<feature>: unavailable` and carry on". Without that, a trial bolted on with "declare `TASK FAILED` if it does not complete" turns a broken experiment into a broken task and the primary deliverable stops arriving. The marker is for a required outcome left incomplete, never for an intermediate error the run recovered from.
 
 A run whose agent succeeded but whose message did not land is `status: "ok"` + `deliveryStatus: "not-delivered"` -- a delivery miss does not fail the generation, and `deliveryError` carries the detail. The one exception is a delivery-**target** failure (the output had nowhere valid to go -- see the `announce` rule above): that is `status: "error"` with `errorKind: "delivery-target"`, because there was no destination at all. Use this distinction when reading run history (`oc_cron action:"runs"`, which filters by `status` and `deliveryStatus`) before telling a user a task "failed".
 

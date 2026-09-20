@@ -68,6 +68,12 @@ This page is enough for a first call. Load the children only for what the table 
 
 Uncertain means decide it yourself, ask the person, or take the branch that changes nothing. It never means the branch that deletes, sends or pays. Raise the bar with the cost of being wrong: reading out a summary can act at 0.6, archiving mail wants 0.85, and nothing irreversible acts on a probability at all. These are starting points. Tune them on the customer's own examples, and write the agreed numbers into the task or flow that uses them.
 
+## Handing it many items
+
+Your job is to fetch, hand each item to the judge, and tabulate what comes back. **Do not form your own view of each item first** -- that is precisely the work you are delegating, and an agent that reads every message and then asks `judge` about it pays for both, so the run costs more than never calling `judge` at all. Read the answers, apply your rule, and spend your own reasoning only on the ones that come back uncertain.
+
+Different items are different states, so they are separate calls, and the calls are independent of each other: issue eight to ten of them in one response block rather than one call per block. What a batch costs is round trips, not tokens.
+
 ## Five rules that carry most of the quality
 
 1. **Literal wording.** It answers the question you wrote, not the one you meant. A pre-order page whose button says "Order now" scores 0.83 for "can this be bought now". State both sides in `criteria`.
