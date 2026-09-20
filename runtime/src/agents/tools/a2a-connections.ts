@@ -28,7 +28,7 @@ import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
 import type { A2aPairingCaller } from "../../a2a/pairing/authz.js";
 import { startOutgoingPairingRequest } from "../../a2a/pairing/outgoing.js";
-import { createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
+import { a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
 import { resolveImportedA2aTarget, revokeA2aGrantById } from "../../a2a/service.js";
@@ -115,7 +115,7 @@ export function createA2aConnectionsTool() {
       additionalProperties: false,
     },
     async execute(args: A2aManagementToolArgs) {
-      const action = args.action as A2aManagementToolAction;
+      const action: A2aManagementToolAction = args.action;
       switch (action) {
         case "list":
           return text(describeConnections());
@@ -123,10 +123,18 @@ export function createA2aConnectionsTool() {
         case "inspect": {
           if (args.publicationId) {
             const publication = getA2aPublishedAgent(args.publicationId);
+            if (!publication) {
+              return text("No such published agent.");
+            }
+            // The link, for the job an agent is actually asked to do: send it
+            // to somebody. Ours is derived the same way `publish` derives it.
+            const origin = resolveA2aExpectedOrigin();
+            const link =
+              publication.cardUrl ??
+              (origin ? a2aShareUrl({ origin, hostAgentId: publication.hostAgentId }) : null);
             return text(
-              publication
-                ? `${publication.hostAgentId} on peer ${publication.hostPeerId}${publication.displayName ? ` ("${publication.displayName}")` : ""}`
-                : "No such published agent.",
+              `${publication.hostAgentId} on peer ${publication.hostPeerId}${publication.displayName ? ` ("${publication.displayName}")` : ""}` +
+                (link ? `\n${link}` : "\nNo link: this instance has no configured public URL."),
             );
           }
           if (args.requestId) {

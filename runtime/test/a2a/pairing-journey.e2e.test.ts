@@ -94,6 +94,16 @@ describe("two instances pair through their people", () => {
       expect(published.shareUrl).toContain("/__a2a__/agent/");
       expect(published.publication.hostAgentId).toBe(PROVISIONED_AGENT_ID);
 
+      // The link is not a one-off. An operator who reloads the page asks the
+      // list for it, and a public URL grants nothing, so there is nothing to
+      // withhold; it is derived from the same resolver rather than stored.
+      const publications = await alpha.rpc<{ publications: Array<{ isLocal: boolean; cardUrl?: string }> }>(
+        "a2a.publication.list",
+        {},
+      );
+      const ours = publications.publications.find((publication) => publication.isLocal);
+      expect(ours?.cardUrl).toBe(published.shareUrl);
+
       // Publishing grants nothing. Nobody has access to it yet.
       const beforePairing = await alpha.rpc<{ grants: unknown[] }>("a2a.peer.list", {});
       expect(beforePairing.grants).toEqual([]);

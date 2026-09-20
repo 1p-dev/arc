@@ -31,7 +31,7 @@ import {
   readOutgoingPairingCode,
   startOutgoingPairingRequest,
 } from "../../a2a/pairing/outgoing.js";
-import { createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
+import { a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
 import type { A2aImportUnavailableReason } from "../../a2a/contract.js";
@@ -74,14 +74,33 @@ function peerRow(peer: A2aPeer) {
   };
 }
 
+/**
+ * One publication, with the URL it is reachable at.
+ *
+ * `cardUrl` is stored for a PEER's publication, because we were handed it. For
+ * one of OURS nothing is stored and it is derived here, from the same resolver
+ * and the same builder `a2a.publish` used a moment earlier: a share link is a
+ * function of the configured origin and the agent id, and storing a copy would
+ * be a second answer that goes stale the day an operator changes the origin.
+ *
+ * It is derived at all because `a2a.publish` returned it ONCE. An operator who
+ * reloaded the page had lost the link and the page could only say it had none,
+ * which the live browser run found. A public URL grants nothing on its own --
+ * `docs/access.md` is explicit -- so there is nothing here to withhold.
+ */
 function publicationRow(publication: A2aPublishedAgent, selfPeerId: string | undefined) {
+  const isLocal = publication.hostPeerId === selfPeerId;
+  const origin = isLocal ? resolveA2aExpectedOrigin() : null;
+  const cardUrl =
+    publication.cardUrl ??
+    (origin ? a2aShareUrl({ origin, hostAgentId: publication.hostAgentId }) : undefined);
   return {
     publicationId: publication.publicationId,
     hostPeerId: publication.hostPeerId,
     hostAgentId: publication.hostAgentId,
-    isLocal: publication.hostPeerId === selfPeerId,
+    isLocal,
     ...(publication.displayName ? { displayName: publication.displayName } : {}),
-    ...(publication.cardUrl ? { cardUrl: publication.cardUrl } : {}),
+    ...(cardUrl ? { cardUrl } : {}),
     createdAtMs: publication.createdAtMs,
   };
 }

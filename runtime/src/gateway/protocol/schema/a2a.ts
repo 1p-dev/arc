@@ -57,6 +57,12 @@ export const A2aPublicationRowSchema = Type.Object(
     /** True when this instance is the host, i.e. it is one of ours. */
     isLocal: Type.Boolean(),
     displayName: Type.Optional(Type.String()),
+    /**
+     * Where this publication is reachable: the URL a peer sent us for theirs,
+     * the URL we would send somebody for ours. Optional for one reason only --
+     * an instance with no public URL configured has no link to give, and
+     * saying so is better than inventing one.
+     */
     cardUrl: Type.Optional(Type.String()),
     createdAtMs: Timestamp,
   },

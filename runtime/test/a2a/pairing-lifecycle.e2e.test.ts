@@ -217,6 +217,17 @@ describe("two instances that import each other", () => {
       expect(importedAfterRestart.imported[0].localAgentId).toBe(alphaImportsBeta.localAgentId);
       expect(importedAfterRestart.imported[0].dispatchable).toBe(false);
 
+      // The share link is still there for the operator who reopens the page.
+      // It is derived, not stored, so this also says the restarted process
+      // still knows its own address.
+      const publicationsAfterRestart = await alpha.rpc<{
+        publications: Array<{ isLocal: boolean; hostAgentId: string; cardUrl?: string }>;
+      }>("a2a.publication.list", {});
+      const ours = publicationsAfterRestart.publications.find(
+        (publication) => publication.isLocal && publication.hostAgentId === PROVISIONED_AGENT_ID,
+      );
+      expect(ours?.cardUrl).toBe(betaImportsAlpha.shareUrl);
+
       // And the peer that still has a grant is still answered, by the process
       // that was restarted, over a signature it verifies against the key it
       // read back off disk.
