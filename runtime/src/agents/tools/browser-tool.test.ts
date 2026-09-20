@@ -377,6 +377,18 @@ describe("browser tool managed profiles", () => {
     expect(description).toContain("completed downloads with exact sourcePath values");
   });
 
+  // The gateway skips a person's own browser when it chooses a node for an
+  // untargeted call (`infra/rider-contract.ts`), so the only way an agent ever
+  // reaches one is by asking for it. If the description does not say that, the
+  // extension is connected and unreachable.
+  it("says a person's own browser has to be asked for by name", () => {
+    const description = createBrowserTool().description;
+
+    expect(description).toContain("is never auto-routed");
+    expect(description).toContain('reach it with target="node" or node=<id|name>');
+    expect(description).toContain("load easy-rider-use first");
+  });
+
   it("uses the current Project's default profile when profile is omitted", async () => {
     projectBrowserProfileMocks.getProjectDefaultBrowserProfile.mockReturnValue("client-one");
     const tool = createBrowserTool({ agentSessionKey: "agent:main:aa:test" });
