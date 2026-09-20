@@ -78,21 +78,52 @@ beforeAll(async () => {
   // child's environment is fixed at spawn, so this second boot is where it can
   // be told. BETA needs none: it only sends in this journey.
   await Promise.all([pair.alpha.stop({ keepHome: true }), pair.beta.stop({ keepHome: true })]);
-  await Promise.all([pair.alpha, pair.beta].map(async (instance) => await disableConfigReload(instance.configPath)));
+  await Promise.all([pair.alpha, pair.beta].map(async (instance) => await hotReloadOnly(instance.configPath)));
   pair.alpha.env.EASY_GATEWAY_PUBLIC_URL = pair.alpha.httpUrl;
   await Promise.all([
     pair.alpha.restart({ startTimeoutMs: SUITE_TIMEOUT_MS }),
     pair.beta.restart({ startTimeoutMs: SUITE_TIMEOUT_MS }),
   ]);
+  await Promise.all([waitForProvisionedAgents(pair.alpha), waitForProvisionedAgents(pair.beta)]);
 }, SUITE_TIMEOUT_MS);
 
-/** `gateway.reload.mode: "off"`, merged into an instance's config on disk. */
-async function disableConfigReload(configPath: string): Promise<void> {
+/**
+ * `gateway.reload.mode: "hot"`, merged into an instance's config on disk.
+ *
+ * Hot and not off. Off would stop the restart and stop everything else with it:
+ * the boot's own writes would never reach the running config, and the agents
+ * provisioning creates would be invisible to the process that created them.
+ * Hot applies what it can in place and ignores what would need a restart, which
+ * is exactly the pair of answers this test wants.
+ */
+async function hotReloadOnly(configPath: string): Promise<void> {
   const config = JSON.parse(await readFile(configPath, "utf8")) as {
     gateway?: { reload?: { mode?: string } };
   };
-  config.gateway = { ...config.gateway, reload: { ...config.gateway?.reload, mode: "off" } };
+  config.gateway = { ...config.gateway, reload: { ...config.gateway?.reload, mode: "hot" } };
   await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+}
+
+/**
+ * Wait until the instance has the agents a full boot provisions.
+ *
+ * `/healthz`, which is what the fixture waits for, comes up well before
+ * provisioning has written the default agents, so an instance can be "ready"
+ * and answer `unknown_agent` for `main`. Nothing here is being tested yet; this
+ * is the boot finishing.
+ */
+async function waitForProvisionedAgents(instance: EasyInstancePair["alpha"]): Promise<void> {
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    const roster = await instance.rpc<{ agents: Array<{ id: string }> }>("agents.list", {});
+    if (roster.agents.some((agent) => agent.id === "main")) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`${instance.name} never provisioned its default agents`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
 }
 
 afterAll(async () => {
