@@ -1,0 +1,237 @@
+/**
+ * The share card, over a real socket, against the real store.
+ *
+ * The route owns its whole denial path -- it is registered `auth: "plugin"` and
+ * a stranger holding a link is exactly who it answers -- so it is driven the
+ * way `pairing-route.test.ts` drives its siblings: a real `node:http` server,
+ * real requests, real rows, real files on disk.
+ *
+ * The property this file exists to hold is the one the operator's ruling rests
+ * on: the card is safe to show to whoever holds the link, and an unknown or
+ * rotated link learns nothing. Everything else here is in service of that.
+ */
+
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
+import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
+import { mintA2aShareToken } from "../share-token.js";
+import { ensureSelfA2aPeer } from "../service.js";
+import { upsertA2aPublishedAgent } from "../store/publications.js";
+import { a2aShareHttpHandler } from "./share-route.js";
+import { resetA2aPeerRateLimitsForTests } from "./peer-rate-limit.js";
+
+/** The smallest real PNG: one transparent pixel. */
+const ONE_PIXEL_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+let env: A2aTestEnvironment;
+let server: http.Server;
+let origin: string;
+
+beforeAll(async () => {
+  server = http.createServer((req, res) => {
+    void a2aShareHttpHandler(req, res).then((handled) => {
+      if (!handled) {
+        res.writeHead(404).end();
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("the share route server did not bind a port");
+  }
+  origin = `http://127.0.0.1:${address.port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});
+
+beforeEach(() => {
+  // Module state, like the decoy table: a case that inherited a spent counter
+  // would pass for the wrong reason.
+  resetA2aPeerRateLimitsForTests();
+  env = createA2aTestEnvironment("a2a-share-route-");
+});
+
+afterEach(() => {
+  env.dispose();
+});
+
+type Fetched = { status: number; text: string; headers: Headers };
+
+async function get(path: string): Promise<Fetched> {
+  const response = await fetch(`${origin}${path}`);
+  return { status: response.status, text: await response.text(), headers: response.headers };
+}
+
+/**
+ * Publish an agent with a face on disk.
+ *
+ * The avatar is written into the workspace the real resolver answers with and
+ * named in the config, so the route resolves it exactly as it does in
+ * production rather than through anything this file arranges.
+ */
+async function publishWithFace(params: {
+  hostAgentId: string;
+  displayName?: string;
+  description?: string;
+  withPicture?: boolean;
+}): Promise<string> {
+  const self = await ensureSelfA2aPeer();
+  if (!self.ok) {
+    throw new Error("the test instance has no identity");
+  }
+  // The workspace is NAMED on the entry rather than left to the resolver's
+  // default: a single-agent config makes that agent the default one, and the
+  // default's workspace is the developer's real `~/.openclaw/workspace`. A test
+  // that wrote a face there would be writing outside its own temp directory.
+  const workspace = path.join(env.directory, `workspace-${params.hostAgentId}`);
+  fs.mkdirSync(workspace, { recursive: true });
+  if (params.withPicture) {
+    fs.writeFileSync(path.join(workspace, "face.png"), ONE_PIXEL_PNG);
+    env.writeAgentsConfig([{ id: params.hostAgentId, workspace, identity: { avatar: "face.png" } }]);
+  } else {
+    env.writeAgentsConfig([{ id: params.hostAgentId, workspace }]);
+  }
+  const token = mintA2aShareToken();
+  await upsertA2aPublishedAgent({
+    hostPeerId: self.peer.peerId,
+    hostAgentId: params.hostAgentId,
+    shareToken: token,
+    ...(params.displayName === undefined ? {} : { displayName: params.displayName }),
+    ...(params.description === undefined ? {} : { description: params.description }),
+  });
+  return token;
+}
+
+describe("GET /__a2a__/share/<token>", () => {
+  it("shows the profile its operator authored", async () => {
+    const token = await publishWithFace({
+      hostAgentId: "researcher",
+      displayName: "Rae",
+      description: "Reads long documents and answers questions about them.",
+      withPicture: true,
+    });
+    const reply = await get(`/__a2a__/share/${token}`);
+    expect(reply.status).toBe(200);
+    expect(JSON.parse(reply.text)).toEqual({
+      v: 1,
+      displayName: "Rae",
+      description: "Reads long documents and answers questions about them.",
+      picture: true,
+    });
+  });
+
+  it("says nothing about the agent behind it", async () => {
+    // THE RULING'S OTHER HALF. A card is authored for the share; the agent's
+    // own id, its model, its skills and the name its operator uses privately
+    // are none of a link-holder's business, and the way to be sure is that the
+    // body simply does not contain them.
+    const token = await publishWithFace({ hostAgentId: "internal-research-bot", displayName: "Rae" });
+    const reply = await get(`/__a2a__/share/${token}`);
+    expect(reply.text).not.toContain("internal-research-bot");
+    expect(Object.keys(JSON.parse(reply.text)).toSorted()).toEqual(["displayName", "picture", "v"]);
+  });
+
+  it("answers an unknown token exactly as it answers an empty profile", async () => {
+    // THE MEASUREMENT THE WHOLE DESIGN RESTS ON, and it is a comparison rather
+    // than a claim. Unpublishing rotates the token, so a link somebody was
+    // given and that was later withdrawn arrives here as an unknown token; it
+    // must be indistinguishable from a live link whose operator wrote no
+    // profile, or the refusal itself tells a former holder they were cut off.
+    const empty = await publishWithFace({ hostAgentId: "nameless" });
+    const live = await get(`/__a2a__/share/${empty}`);
+    const unknown = await get(`/__a2a__/share/${mintA2aShareToken()}`);
+    const malformed = await get("/__a2a__/share/not-a-token-at-all");
+
+    expect(live.status).toBe(200);
+    expect(unknown.status).toBe(live.status);
+    expect(malformed.status).toBe(live.status);
+    // Byte for byte, not merely "same shape".
+    expect(unknown.text).toBe(live.text);
+    expect(malformed.text).toBe(live.text);
+    expect(JSON.parse(live.text)).toEqual({ v: 1, displayName: A2A_NEUTRAL_SHARE_NAME, picture: false });
+    // And the same headers a reader could otherwise diff.
+    expect(unknown.headers.get("content-type")).toBe(live.headers.get("content-type"));
+    expect(unknown.headers.get("content-length")).toBe(live.headers.get("content-length"));
+  });
+
+  it("answers the same unknown token the same way twice", async () => {
+    // The second oracle the pairing decoy was taught: a stable answer for a
+    // real thing and a fresh one for a decoy is a tell in two probes. This
+    // reply has no minted values at all, so it is stable by construction --
+    // asserted rather than assumed.
+    const token = mintA2aShareToken();
+    const first = await get(`/__a2a__/share/${token}`);
+    const second = await get(`/__a2a__/share/${token}`);
+    expect(second.text).toBe(first.text);
+  });
+
+  it("will not answer for a publication a PEER hosts", async () => {
+    // The table holds both, and a peer's row carries the token OUR person
+    // pasted. Serving a card for one would make this instance answer for
+    // somebody else's agent.
+    const token = mintA2aShareToken();
+    await upsertA2aPublishedAgent({
+      hostPeerId: "some-other-peer",
+      hostAgentId: "theirs",
+      displayName: "Theirs",
+      shareToken: token,
+    });
+    const reply = await get(`/__a2a__/share/${token}`);
+    expect(JSON.parse(reply.text)).toEqual({ v: 1, displayName: A2A_NEUTRAL_SHARE_NAME, picture: false });
+  });
+
+  it("refuses a verb it does not serve, and a deeper path it does not own", async () => {
+    const token = await publishWithFace({ hostAgentId: "researcher", displayName: "Rae" });
+    const posted = await fetch(`${origin}/__a2a__/share/${token}`, { method: "POST" });
+    expect(posted.status).toBe(405);
+    await posted.body?.cancel();
+    // Two segments past the token is not this route's, so the server's own 404
+    // answers rather than the handler inventing a surface.
+    const deeper = await get(`/__a2a__/share/${token}/picture/extra`);
+    expect(deeper.status).toBe(404);
+  });
+
+  it("stops a caller that hammers it", async () => {
+    const token = await publishWithFace({ hostAgentId: "researcher", displayName: "Rae" });
+    const statuses: number[] = [];
+    for (let index = 0; index < 14; index += 1) {
+      statuses.push((await get(`/__a2a__/share/${token}`)).status);
+    }
+    // The same bound the pairing route takes, from the same owner: ten a
+    // minute per address, and every request charged because there is no
+    // authenticated caller here to give an allowance back to.
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThan(0);
+  });
+});
+
+describe("GET /__a2a__/share/<token>/picture", () => {
+  it("serves the published agent's own face", async () => {
+    const token = await publishWithFace({ hostAgentId: "researcher", displayName: "Rae", withPicture: true });
+    const response = await fetch(`${origin}/__a2a__/share/${token}/picture`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toMatch(/^image\//);
+    // Through the same transform every avatar on this instance goes through,
+    // so a hostile source image cannot be served at its original size.
+    expect(Buffer.from(await response.arrayBuffer()).length).toBeGreaterThan(0);
+    expect(response.headers.get("etag")).toBeTruthy();
+  });
+
+  it("has nothing to serve for a token whose card said there is no picture", async () => {
+    const token = await publishWithFace({ hostAgentId: "faceless", displayName: "Rae" });
+    expect((await get(`/__a2a__/share/${token}`)).text).toContain('"picture":false');
+    expect((await get(`/__a2a__/share/${token}/picture`)).status).toBe(404);
+  });
+
+  it("has nothing to serve for a token it does not know", async () => {
+    expect((await get(`/__a2a__/share/${mintA2aShareToken()}/picture`)).status).toBe(404);
+  });
+});
