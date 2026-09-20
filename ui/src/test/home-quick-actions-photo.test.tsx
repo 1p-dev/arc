@@ -7,8 +7,13 @@
  *
  * The Composer pulls in the whole chat surface, so everything that is not the
  * attachment path is stubbed. What is deliberately NOT stubbed: the composer
- * component itself, the quick-action row, the hidden camera input, and the
- * change handler.
+ * component itself, the quick-action row, the hidden camera input, the change
+ * handler, and `@/monitors/hooks`, which loads fine in jsdom and needs no
+ * provider. Do not put a `vi.mock` factory back on that module: a factory
+ * listing exports by hand replaces the WHOLE module, so the next hook the
+ * composer reads gets a throwing proxy and reds this file over a feature it
+ * has nothing to do with. That is what happened on 2026-09-20 with
+ * `useAgentList`. If you must override one export, spread `importOriginal`.
  */
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -111,11 +116,6 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   }),
   useChatUploadProgress: () => ({ active: false, label: "", value: 0, canCancel: false }),
   useChatIsCompacting: () => false,
-}));
-
-vi.mock("@/monitors/hooks", () => ({
-  useSingleModelLookup: () => ({ model: undefined }),
-  splitModelRef: () => [undefined, undefined],
 }));
 
 vi.mock("@/gateway/sessionIndexReadCache", () => ({ useSessionIndexEntry: () => undefined }));
