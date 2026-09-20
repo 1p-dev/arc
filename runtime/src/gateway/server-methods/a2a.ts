@@ -35,7 +35,7 @@ import { a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairin
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
 import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
-import type { A2aImportUnavailableReason } from "../../a2a/contract.js";
+import { isHumanOnlyA2aRpcMethod, type A2aImportUnavailableReason } from "../../a2a/contract.js";
 import { A2A_PAIRING_CODE_MAX_ATTEMPTS } from "../../a2a/pairing-code.js";
 import { resolveImportedA2aTarget, revokeA2aGrantById } from "../../a2a/service.js";
 import { listA2aGrants, getA2aGrant, listA2aImportedAgents } from "../../a2a/store/grants.js";
@@ -44,6 +44,7 @@ import { getA2aPublishedAgent } from "../../a2a/store/publications.js";
 import type { A2aGrant, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../../a2a/store/types.js";
 import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
 import { appendA2aPairingNotice } from "../../a2a/pairing/notices.js";
+import { GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
@@ -184,7 +185,7 @@ function peerTransport() {
   return identity.ok ? createHttpA2aPeerPairingTransport({ identity: identity.identity }) : null;
 }
 
-export const a2aHandlers: GatewayRequestHandlers = {
+const a2aHandlersUngated: GatewayRequestHandlers = {
   "a2a.publish": async ({ params, respond, client }) => {
     const agentId = stringParam(params, "agentId");
     if (!agentId) {
@@ -464,3 +465,55 @@ export const a2aHandlers: GatewayRequestHandlers = {
     respond(true, { localAgentId: result.localAgentId, revokedGrant: result.revokedGrant }, undefined);
   },
 };
+
+/**
+ * The two methods only a person may call, refused to a connection that says it
+ * is not one.
+ *
+ * `A2A_HUMAN_ONLY_RPC_METHODS` is stated in the contract "so the tool, the
+ * handlers and their tests compare against one list rather than three copies of
+ * a judgement", and until now it had ZERO production callers: the tool relied on
+ * its action union and the handlers on the pairing functions, so a fifteenth
+ * method that touched a code would have been caught by a reviewer and by
+ * nothing else. This is the one place that reads the list.
+ *
+ * WHAT IT IS WORTH, EXACTLY. `client.mode` is self-declared in the connect
+ * frame, so this raises the bar and is not a boundary. `easy gateway call` is
+ * unvalidated and runs with the CLI's default operator scopes, which include
+ * pairing; an agent with approved host exec can therefore reach these methods
+ * by declaring another mode. That is the same statement this house already
+ * makes about `device.pair.approve`, and section 01's acceptance line is
+ * restated to match: no model-driven surface reaches these, and an agent that
+ * can execute shell as the operator IS the operator. The independent review of
+ * chunks B and C traced the paths; this closes the documented one.
+ */
+const AUTOMATED_CLIENT_MODES = new Set<string>([GATEWAY_CLIENT_MODES.CLI, GATEWAY_CLIENT_MODES.BACKEND]);
+
+function personDrivenConnection(client: { connect?: { client?: { mode?: string } } } | null | undefined): boolean {
+  const mode = client?.connect?.client?.mode;
+  // An absent mode is a person: an older client that sends none is the browser
+  // or a human tool, and refusing it would break a pairing rather than a probe.
+  return typeof mode !== "string" || !AUTOMATED_CLIENT_MODES.has(mode);
+}
+
+export const a2aHandlers: GatewayRequestHandlers = Object.fromEntries(
+  Object.entries(a2aHandlersUngated).map(([method, handler]) => {
+    if (!isHumanOnlyA2aRpcMethod(method)) {
+      return [method, handler];
+    }
+    return [
+      method,
+      (params: Parameters<typeof handler>[0]) => {
+        if (!personDrivenConnection(params.client)) {
+          refuse(
+            params.respond,
+            "human_confirmation_required",
+            "reading or entering a pairing code is something the person does on the Connections page",
+          );
+          return undefined;
+        }
+        return handler(params);
+      },
+    ];
+  }),
+) as GatewayRequestHandlers;
