@@ -63,7 +63,7 @@ export async function publishLocalAgent(input: {
       ok: false,
       reason: "no_origin",
       detail:
-        "this instance has no configured public URL (gateway.remote.publicUrl), so there is no address to give the other person",
+        "this instance has no configured public URL (EASY_GATEWAY_PUBLIC_URL), so there is no address to give the other person",
     };
   }
   if (isImportedAgentId(input.agentId)) {

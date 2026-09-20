@@ -9,17 +9,17 @@
  * `../../infra/net/forwarded-request-url.ts`, moved out of the telephony
  * webhooks so this route and section 02's ingress use one guard.
  *
- * The configured origin is `gateway.remote.publicUrl` when the operator set
- * one, because that is already where the instance records the address the
- * outside world reaches it at. Without it there is nothing to check a
- * reconstruction against, and the honest answer is to refuse rather than to
- * accept whatever Host header arrived -- an A2A endpoint that answers for any
- * hostname pointed at it is one CNAME away from verifying a peer's signature
- * for a host the peer never addressed.
+ * The configured origin comes from the environment names the runtime already
+ * uses for "where can this instance be reached" (`EASY_GATEWAY_PUBLIC_URL` and
+ * its siblings, the same list the auth service reads). Without one there is
+ * nothing to check a reconstruction against, and the honest answer is to refuse
+ * rather than accept whatever Host header arrived -- an A2A endpoint that
+ * answers for any hostname pointed at it is one CNAME away from verifying a
+ * peer's signature for a host the peer never addressed.
  */
 
 import type { IncomingMessage } from "node:http";
-import { loadConfig } from "../../config/config.js";
+import { PUBLIC_GATEWAY_URL_ENV_NAMES } from "../../gateway/easy-auth-service.js";
 import { reconstructForwardedRequestUrl } from "../../infra/net/forwarded-request-url.js";
 import { normalizeA2aOrigin } from "../service.js";
 
@@ -28,10 +28,17 @@ export type A2aOriginResolution =
   | { ok: false; detail: string };
 
 /** The origin this instance answers for, or null when none is configured. */
-export function resolveA2aExpectedOrigin(): string | null {
-  const cfg = loadConfig() as { gateway?: { remote?: { publicUrl?: unknown } } };
-  const configured = cfg.gateway?.remote?.publicUrl;
-  return typeof configured === "string" ? normalizeA2aOrigin(configured) : null;
+export function resolveA2aExpectedOrigin(env: NodeJS.ProcessEnv = process.env): string | null {
+  for (const name of PUBLIC_GATEWAY_URL_ENV_NAMES) {
+    const value = env[name];
+    if (typeof value === "string" && value.trim()) {
+      const origin = normalizeA2aOrigin(value.trim());
+      if (origin) {
+        return origin;
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -48,13 +55,24 @@ export function resolveA2aRequestUrl(req: IncomingMessage): A2aOriginResolution 
     return {
       ok: false,
       detail:
-        "no A2A origin is configured for this instance (gateway.remote.publicUrl), so a peer's signed authority cannot be checked against anything",
+        "no public URL is configured for this instance (EASY_GATEWAY_PUBLIC_URL), so a peer's signed authority cannot be checked against anything",
     };
   }
-  const host = new URL(expected).host;
+  const expectedUrl = new URL(expected);
   const url = reconstructForwardedRequestUrl(
-    { headers: req.headers, url: req.url ?? "/", ...(req.socket?.remoteAddress ? { remoteAddress: req.socket.remoteAddress } : {}) },
-    { allowedHosts: [host] },
+    {
+      headers: req.headers,
+      url: req.url ?? "/",
+      ...(req.socket?.remoteAddress ? { remoteAddress: req.socket.remoteAddress } : {}),
+    },
+    {
+      allowedHosts: [expectedUrl.hostname],
+      // Both matter for the comparison to mean anything. Without the scheme a
+      // plain-HTTP instance reconstructs as https and never recognises itself;
+      // without the port, neither does one on anything but 443.
+      defaultScheme: expectedUrl.protocol === "http:" ? "http" : "https",
+      preservePort: true,
+    },
   );
   const arrived = normalizeA2aOrigin(url);
   if (!arrived || arrived !== expected) {
