@@ -231,7 +231,13 @@ export async function markA2aOpenPublicationOpen(params: {
       .run(params.grantId, params.tokenHash, now, now, params.publicationId),
   );
   const open = getA2aOpenPublication(params.publicationId);
-  return open?.state === "open" ? open : null;
+  // CHECK THE WRITE LANDED, not that the row reads `open`. Two confirms racing
+  // each other both pass the `pending` check, so the loser's UPDATE matches
+  // nothing -- and then read the row the WINNER just opened and reported
+  // success, handing its caller a token that was never stored and never works.
+  // The same shape as the rotate guard: compare what came back against what
+  // this call wrote.
+  return open?.state === "open" && open.tokenHash === params.tokenHash ? open : null;
 }
 
 /**

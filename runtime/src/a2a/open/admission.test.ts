@@ -22,6 +22,7 @@ import {
   admitOpenA2aRequest,
 } from "./admission.js";
 import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
+import { pendingA2aOpenRefusals, resetA2aOpenRefusalTallyForTests } from "./refusal-tally.js";
 import { getA2aOpenPublication } from "./store.js";
 import { A2A_OPEN_TOKEN_MAX_LENGTH } from "./token.js";
 import { A2A_OPEN_DEFAULT_CAPS, A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
@@ -29,11 +30,13 @@ import { A2A_OPEN_DEFAULT_CAPS, A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
 let harness: OpenTestHarness;
 
 beforeEach(async () => {
+  resetA2aOpenRefusalTallyForTests();
   harness = await startOpenTestHarness({ prefix: "a2a-open-admission-" });
 });
 
 afterEach(() => {
   harness.dispose();
+  resetA2aOpenRefusalTallyForTests();
 });
 
 describe("admitting an anonymous caller", () => {
@@ -79,8 +82,12 @@ describe("admitting an anonymous caller", () => {
     const row = getA2aOpenPublication(harness.publicationId);
     expect(row?.state).toBe("suspended");
     expect(row?.suspensionReason).toBe("not_sandboxed");
-    expect(row?.counters.refusals).toBe(1);
-    expect(row?.counters.lastRefusalReason).toBe("not_sandboxed");
+    // The counter is a coalesced in-memory tally now, so the ROW is untouched:
+    // a refusal on a known token must cost what a refusal on an unknown one
+    // costs, and a write per refused request was both a denial-of-service
+    // surface and a timing distinguisher. `review-fixes.test.ts` pins that.
+    expect(row?.counters.refusals).toBe(0);
+    expect(pendingA2aOpenRefusals(harness.publicationId)).toBe(1);
 
     // And it stays refused on the next request, for the state rather than the
     // principal, which is the refusal an operator reads on the page.
@@ -142,5 +149,6 @@ describe("admitting an anonymous caller", () => {
     // An unknown token has no row to write to, which is also what stops a
     // stranger buying a database write per request.
     expect(getA2aOpenPublication(harness.publicationId)?.counters.refusals).toBe(0);
+    expect(pendingA2aOpenRefusals(harness.publicationId)).toBe(0);
   });
 });

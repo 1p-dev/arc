@@ -109,6 +109,7 @@ describe("preparing", () => {
 
     await confirmOpenPublication({
       publicationId: harness.publicationId,
+      expectedUpdatedAtMs: getA2aOpenPublication(harness.publicationId)?.updatedAtMs ?? 0,
       origin: OPEN_TEST_ORIGIN,
       caller: OPERATOR,
     });
@@ -136,6 +137,7 @@ describe("confirming", () => {
     await prepareOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER });
     const byAgent = await confirmOpenPublication({
       publicationId: harness.publicationId,
+      expectedUpdatedAtMs: getA2aOpenPublication(harness.publicationId)?.updatedAtMs ?? 0,
       origin: OPEN_TEST_ORIGIN,
       caller: AGENT_CALLER,
     });
@@ -144,6 +146,7 @@ describe("confirming", () => {
 
     const byPerson = await confirmOpenPublication({
       publicationId: harness.publicationId,
+      expectedUpdatedAtMs: getA2aOpenPublication(harness.publicationId)?.updatedAtMs ?? 0,
       origin: OPEN_TEST_ORIGIN,
       caller: OPERATOR,
     });
@@ -194,6 +197,7 @@ describe("confirming", () => {
     harness.unjail();
     const refused = await confirmOpenPublication({
       publicationId: harness.publicationId,
+      expectedUpdatedAtMs: getA2aOpenPublication(harness.publicationId)?.updatedAtMs ?? 0,
       origin: OPEN_TEST_ORIGIN,
       caller: OPERATOR,
     });
@@ -204,7 +208,12 @@ describe("confirming", () => {
   it("refuses without a configured public URL, because there is no address to give", async () => {
     await prepareOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER });
     expect(
-      await confirmOpenPublication({ publicationId: harness.publicationId, origin: null, caller: OPERATOR }),
+      await confirmOpenPublication({
+        publicationId: harness.publicationId,
+        expectedUpdatedAtMs: getA2aOpenPublication(harness.publicationId)?.updatedAtMs ?? 0,
+        origin: null,
+        caller: OPERATOR,
+      }),
     ).toMatchObject({ ok: false, reason: "no_origin" });
   });
 
@@ -213,6 +222,7 @@ describe("confirming", () => {
     expect(
       await confirmOpenPublication({
         publicationId: harness.publicationId,
+        expectedUpdatedAtMs: getA2aOpenPublication(harness.publicationId)?.updatedAtMs ?? 0,
         origin: OPEN_TEST_ORIGIN,
         caller: OPERATOR,
       }),

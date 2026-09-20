@@ -16,7 +16,7 @@ import { getEasyDb } from "../../easy-db/database.js";
 import { createA2aTestKeys } from "../a2a.test-helpers.js";
 import { createA2aGrant, getA2aGrant, listA2aGrants } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
-import { admitOpenA2aRequest } from "./admission.js";
+import { a2aOpenAdmissionWireRefusal, admitOpenA2aRequest } from "./admission.js";
 import { confirmOpenPublication, prepareOpenPublication } from "./lifecycle.js";
 import { closeOpenPublicationsForAgent, rotateOpenPublicationToken } from "./manage.js";
 import {
@@ -66,11 +66,26 @@ describe("A1 -- the per-conversation turn count is durable", () => {
     }
     expect(a2aOpenConversationTurnsUsed(contextKey)).toBe(3);
 
+    // ASK THE DATABASE, NOT THE ACCESSOR. `env.restart()` closes and reopens the
+    // database file and leaves module memory alone, so an implementation holding
+    // the count in a Map passes a restart assertion on its own -- which a
+    // mutation run proved, by rewriting the accessor to a Map and watching this
+    // case stay green. The durable claim is that the count is IN THE TABLE, so
+    // that is what is read.
+    const stored = getEasyDb()
+      .prepare("SELECT turns_used FROM a2a_open_conversations WHERE context_key = ?")
+      .get(contextKey) as { turns_used?: number } | undefined;
+    expect(stored?.turns_used).toBe(3);
+
     harness.env.restart();
 
     expect(a2aOpenConversationTurnsUsed(contextKey)).toBe(3);
     // And it keeps counting from where it was rather than starting again.
     expect(await recordA2aOpenConversationTurn({ contextKey, publicationId: harness.publicationId })).toBe(4);
+    const afterRestart = getEasyDb()
+      .prepare("SELECT turns_used FROM a2a_open_conversations WHERE context_key = ?")
+      .get(contextKey) as { turns_used?: number } | undefined;
+    expect(afterRestart?.turns_used).toBe(4);
   });
 
   it("counts each conversation on its own and answers the publication's total", async () => {
@@ -94,15 +109,26 @@ describe("A2 -- the operator's facts cannot reach the wire", () => {
     if (refused.ok) {
       return;
     }
-    // The detail exists for the log...
-    expect(refused.operatorDetail?.()).toContain("sandboxed");
-    // ...and a careless spread into a JSON body emits NOTHING, because
+    // The detail exists for the log, and it is the operator's sentence: which
+    // principal the agent now answers, and that the link suspended itself.
+    const detail = refused.operatorDetail?.() ?? "";
+    expect(detail).toContain("suspended itself");
+    expect(detail).toContain('answers "local"');
+
+    // A careless spread into a JSON body emits NOTHING of it, because
     // JSON.stringify drops function-valued properties. Saying "never returned"
     // in a comment did not stop a handler doing it; a function does.
+    //
+    // The assertion is against the operator's SENTENCE, not the substring
+    // "sandboxed": the internal reason is `not_sandboxed` and travelling no
+    // further than chunk B's log is its own business. What must never reach a
+    // caller is the fact that distinguishes one refusal from another.
     const onTheWire = JSON.stringify({ ...refused });
-    expect(onTheWire).not.toContain("sandboxed");
+    expect(onTheWire).not.toContain("suspended itself");
     expect(onTheWire).not.toContain("operatorDetail");
     expect(JSON.parse(onTheWire)).toEqual({ ok: false, reason: "not_sandboxed", status: 404 });
+    // And the one thing a caller is actually given says nothing at all.
+    expect(a2aOpenAdmissionWireRefusal(refused.reason)).toBe("unknown_open_publication");
   });
 });
 
