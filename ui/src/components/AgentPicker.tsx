@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { ChevronDown, Search, Users } from "lucide-react";
 
+import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agentLine } from "@/lib/agentLine";
 import { cn } from "@/lib/utils";
@@ -250,6 +252,10 @@ export function AgentPicker({
                     <span className={cn("text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>
                       {agentName}
                     </span>{" "}
+                    {/* Where it runs is part of choosing it: a shared agent
+                        answers from another installation and holds none of
+                        this one's files, memory or tools. */}
+                    {isRemoteAgent(agent) ? <RemoteAgentBadge className="align-middle" /> : null}{" "}
                     {agentLine(agent)}
                   </div>
                 </button>

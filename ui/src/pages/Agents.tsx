@@ -39,7 +39,8 @@ import { AgentChatButton } from "@/components/AgentChatButton";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
 import { startAgentForgeSession } from "@/lib/agent-forge-session";
 import { toast } from "sonner";
-import { canChatWithAgent } from "@/lib/agent-detail-policy";
+import { canChatWithAgent, isRemoteAgent } from "@/lib/agent-detail-policy";
+import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { Button } from "@/components/ui/button";
 import { ALL_AGENTS_INSTRUCTIONS_ROUTE } from "./agents/agents-routes";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
@@ -802,6 +803,10 @@ function ResolvedAgents() {
                   {agent.isDefault && (
                     <span className="shrink-0 text-[9px] px-1.5 py-0.5 rounded-full bg-brand-icon/12 text-brand-icon font-semibold tracking-wide uppercase">Default</span>
                   )}
+                  {/* An agent that runs on a paired installation sits in this
+                      gallery like any other, so the row has to say where it
+                      runs -- nothing else on the card would tell you. */}
+                  {isRemoteAgent(agent) ? <RemoteAgentBadge /> : null}
                 </div>
                 {profileDomain && (
                   <div className="text-[12px] text-muted-foreground/90 truncate max-w-full">{profileDomain}</div>
