@@ -91,6 +91,7 @@ const Messaging = lazyWithRetry(() => import("./pages/Messaging"));
 const LogViewer = lazyWithRetry(() => import("./pages/LogViewer"));
 const Backups = lazyWithRetry(() => import("./pages/Backups"));
 const Devices = lazyWithRetry(() => import("./pages/Devices"));
+const Connections = lazyWithRetry(() => import("./pages/Connections"));
 const AutomationsHub = lazyWithRetry(() => import("./pages/AutomationsHub"));
 const Observe = lazyWithRetry(() => import("./pages/Observe"));
 // Carries recharts -- must stay lazy so the chart library never lands in the
@@ -292,6 +293,7 @@ const App = () => (
                     <Route path="/admin/alerts/:tab" element={<Alerts />} />
                     <Route path="/admin/vault/*" element={<Vault />} />
                     <Route path="/admin/devices" element={<Devices />} />
+                    <Route path="/admin/connections" element={<Connections />} />
                     <Route path="/admin/engram" element={<EngramCoordinator />} />
                     <Route path="/admin/engram/history" element={<EngramCoordinator />} />
                     <Route path="/admin/engram/settings" element={<EngramCoordinator />} />
