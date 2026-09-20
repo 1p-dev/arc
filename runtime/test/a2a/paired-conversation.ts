@@ -36,8 +36,18 @@ export type PairedConversation = {
   directChatKey: string;
   /** The chat the conversation landed in on the host. Derived, so discovered. */
   hostedChatKey: string;
-  /** People's clients first, then both instances and the proxy. */
-  stop: () => Promise<void>;
+  /**
+   * People's clients first, then both instances and the proxy.
+   *
+   * `keepHome` leaves both temp homes on disk and prints their gateway logs'
+   * paths. A FAILING SCENARIO MUST PASS IT. The reason a message was refused
+   * lives in the receiving instance's log and nowhere else -- the delivery
+   * queue records that it gave up, not what threw -- and an ordinary teardown
+   * deletes that log a few milliseconds after the assertion fails. That cost
+   * this lane's predecessor a whole paired run: it could say the queue had
+   * dead-lettered three messages and not what the error was.
+   */
+  stop: (options?: { keepHome?: boolean }) => Promise<void>;
 };
 
 type SessionRow = { key?: string; sessionKey?: string };
@@ -127,12 +137,21 @@ export async function startPairedConversation(options: {
   ]);
   proxy.setTarget(owner.httpUrl);
 
-  const stop = async (): Promise<void> => {
+  const describeHomes = (): string =>
+    [owner, requester].map((instance) => `  ${instance.name}: ${instance.logPath}`).join("\n");
+
+  const stop = async (options?: { keepHome?: boolean }): Promise<void> => {
+    const keepHome = options?.keepHome ?? false;
+    if (keepHome) {
+      // Printed BEFORE the teardown, because a teardown that itself throws
+      // still leaves the logs on disk and the path is the whole point.
+      console.error(`a2a paired instances kept for diagnosis; gateway logs:\n${describeHomes()}`);
+    }
     // The people's clients first: a socket still open when the gateway dies
     // takes the RST on a `ws` instance that has dropped its error handler,
     // which ends the whole test process.
     await stopPeople(owner, requester);
-    await Promise.allSettled([owner.stop(), requester.stop(), proxy.stop()]);
+    await Promise.allSettled([owner.stop({ keepHome }), requester.stop({ keepHome }), proxy.stop()]);
   };
 
   try {
@@ -205,11 +224,14 @@ export async function startPairedConversation(options: {
       .map((request) => `${request.method} ${request.path} (${request.body.length}B)`)
       .join("\n  ");
     // A setup that half-succeeded still leaves two full-boot gateways holding
-    // ports and most of a gigabyte each.
-    await stop();
+    // ports and most of a gigabyte each. The homes stay: a setup step that
+    // failed is exactly the case whose cause is only in an instance's log.
+    const homes = describeHomes();
+    await stop({ keepHome: true });
     throw new Error(
       `${error instanceof Error ? error.message : String(error)}\n` +
-        `proxy saw ${proxy.requests.length} requests${capture ? "" : " (capture off, so none is expected)"}:\n  ${seen}`,
+        `proxy saw ${proxy.requests.length} requests${capture ? "" : " (capture off, so none is expected)"}:\n  ${seen}\n` +
+        `gateway logs (homes kept):\n${homes}`,
       { cause: error },
     );
   }

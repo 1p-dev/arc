@@ -32,7 +32,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { readHarnessRequests, waitForAssistantText } from "./harness-provider.js";
 import { hostedChatKeys, startPairedConversation, type PairedConversation } from "./paired-conversation.js";
 
@@ -46,8 +46,18 @@ beforeAll(async () => {
   paired = await startPairedConversation({ timeoutMs: SUITE_TIMEOUT_MS });
 }, SUITE_TIMEOUT_MS);
 
+// A failing scenario keeps both temp homes so the cause can be read out of the
+// receiving instance's gateway log. Nothing else says WHY a message was
+// refused: the delivery queue records only that it gave up.
+let anyCaseFailed = false;
+afterEach((ctx) => {
+  if (ctx.task.result?.state === "fail") {
+    anyCaseFailed = true;
+  }
+});
+
 afterAll(async () => {
-  await paired?.stop();
+  await paired?.stop({ keepHome: anyCaseFailed });
 });
 
 describe("a person on one instance talks to an agent on another", () => {
