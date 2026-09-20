@@ -1,0 +1,320 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { mkdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path, { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+
+/**
+ * The whole pairing journey, through the page, between two real instances.
+ *
+ * Author: lane `{01u}`. `runtime/test/a2a/pairing-journey.e2e.test.ts` walks
+ * the same journey through the RPCs; this walks it through the UI, which is the
+ * only thing that proves the page and not just the contract it was built from.
+ * A person does the two halves no machine may: reads a code out of one browser
+ * and types it into the other.
+ *
+ * Opt-in, because it costs two full-boot runtimes (about 80 seconds and 800 MB
+ * each) and a browser:
+ *
+ *   PLAYWRIGHT_A2A=1 PLAYWRIGHT_NO_WEB_SERVER=1 \
+ *   PLAYWRIGHT_BASE_URL=http://localhost:3251 \
+ *   npm run e2e -- a2a-pairing.spec.ts
+ *
+ * Hold the shared `test-runner` lock around it.
+ *
+ * HOW THE BROWSER IS AUTHENTICATED, because it is not obvious and the obvious
+ * thing does not work. The UI never sends the shared gateway token on the
+ * socket: it presents a stored per-device token, or a bootstrap token, and
+ * nothing else (`ui/src/gateway/client.ts`, and the failed probe in
+ * `planning/testing/browser-route-for-ui-verification.md`). So each context
+ * mints ONE bootstrap token from its instance's shared-token-only route and
+ * seeds it into `oc:gateway`. Pairing with a bootstrap token is auto-approved,
+ * and the browser holds a per-device token from then on.
+ */
+
+const ENABLED = process.env.PLAYWRIGHT_A2A === "1";
+// ESM: the package is `"type": "module"`, so there is no `__dirname` here.
+const here = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(here, "..", "..");
+const HARNESS = path.join(REPO_ROOT, "runtime", "test", "a2a", "pairing-ui-journey.harness.ts");
+// The CLI entry rather than `node_modules/.bin/tsx`: that shim's shebang
+// resolves `node` through a PATH a test worker has rewritten, and a system node
+// too old to boot the runtime is what it finds ({07} lost a run to it).
+const TSX_CLI = path.join(REPO_ROOT, "runtime", "node_modules", "tsx", "dist", "cli.mjs");
+const SHOT_DIR = process.env.A2A_SHOT_DIR ?? path.join(here, "..", "test-results", "a2a");
+const BOOT_TIMEOUT_MS = 10 * 60 * 1000;
+
+type InstanceDescriptor = {
+  name: string;
+  httpUrl: string;
+  wsUrl: string;
+  gatewayToken: string;
+  agentId: string;
+  logPath: string;
+};
+
+let harness: ChildProcessWithoutNullStreams | undefined;
+let instances: { alpha: InstanceDescriptor; beta: InstanceDescriptor };
+let shot = 0;
+
+/** Every screenshot numbered in journey order, so the folder reads as the story. */
+async function capture(page: Page, name: string): Promise<void> {
+  shot += 1;
+  await page.screenshot({
+    path: path.join(SHOT_DIR, `${String(shot).padStart(2, "0")}-${name}.png`),
+    fullPage: true,
+  });
+}
+
+/**
+ * Boot the pair, in a child of our own.
+ *
+ * Playwright owns the browser and vitest owns the instance fixture, and neither
+ * runner hosts the other, so the fixture runs as a process and says one line on
+ * stdout when it is up.
+ */
+async function startInstances(): Promise<{ alpha: InstanceDescriptor; beta: InstanceDescriptor }> {
+  // Attach to a pair somebody has already booted. Two full boots cost minutes,
+  // and iterating on the browser half against a standing pair is the
+  // difference between a ten-second loop and a four-minute one.
+  const existing = process.env.A2A_INSTANCES_JSON;
+  if (existing) {
+    return JSON.parse(await readFile(existing, "utf8")) as {
+      alpha: InstanceDescriptor;
+      beta: InstanceDescriptor;
+    };
+  }
+
+  const descriptorPath = path.join(await mkdtempDir(), "instances.json");
+  // `process.execPath` and not a bare "node": inside a test worker the PATH is
+  // rewritten and a bare name can resolve to a system node too old to boot the
+  // runtime ({07} lost a run to exactly this).
+  const child = spawn(process.execPath, [TSX_CLI, HARNESS, descriptorPath], {
+    cwd: path.join(REPO_ROOT, "runtime"),
+    env: { ...process.env },
+    // Its own process group, so teardown can reach the gateways it spawned and
+    // not just the script that spawned them. Two full-boot gateways left
+    // holding their ports is the failure this is here to prevent.
+    detached: true,
+  });
+  harness = child;
+
+  const ready = new Promise<void>((resolve, reject) => {
+    let out = "";
+    const timer = setTimeout(
+      () => reject(new Error(`instances did not come up in ${BOOT_TIMEOUT_MS}ms:\n${out.slice(-4000)}`)),
+      BOOT_TIMEOUT_MS,
+    );
+    child.stdout.on("data", (chunk: Buffer) => {
+      out += chunk.toString();
+      if (out.includes("a2a-ui-harness ready")) {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      out += chunk.toString();
+    });
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`the instance harness exited with ${code}:\n${out.slice(-4000)}`));
+    });
+  });
+
+  await ready;
+  return JSON.parse(await readFile(descriptorPath, "utf8")) as {
+    alpha: InstanceDescriptor;
+    beta: InstanceDescriptor;
+  };
+}
+
+async function mkdtempDir(): Promise<string> {
+  const dir = path.join(tmpdir(), `a2a-ui-${Date.now()}`);
+  await mkdir(dir, { recursive: true });
+  return dir;
+}
+
+/**
+ * A browser pointed at one instance.
+ *
+ * The bootstrap token is minted per context and is single-use, so a context is
+ * not reusable across runs and is not meant to be.
+ */
+async function openInstance(
+  context: BrowserContext,
+  instance: InstanceDescriptor,
+): Promise<Page> {
+  const minted = await fetch(`${instance.httpUrl}/__jobs__/device-bootstrap/issue`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${instance.gatewayToken}` },
+  });
+  expect(minted.ok, `${instance.name} refused to mint a bootstrap token (${minted.status})`).toBe(true);
+  const { token } = (await minted.json()) as { token: string };
+
+  await context.addInitScript(
+    ([wsUrl, bootstrapToken]) => {
+      // Only when absent: once the browser has paired it holds a device token,
+      // and re-seeding a spent bootstrap on every navigation would be noise at
+      // best and a downgrade at worst.
+      if (!window.localStorage.getItem("oc:gateway")) {
+        window.localStorage.setItem(
+          "oc:gateway",
+          JSON.stringify({
+            url: wsUrl,
+            token: "",
+            bootstrapToken,
+            sessionKey: "team-agent-main",
+            language: "English",
+            sidecarUrl: "",
+            sidecarToken: "",
+          }),
+        );
+      }
+    },
+    [instance.wsUrl, token] as const,
+  );
+
+  const page = await context.newPage();
+  // Every confirm on this page is a deliberate "yes, do it" -- Playwright
+  // dismisses dialogs by default, which would silently skip the action.
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.goto("/admin/connections");
+  await expect(
+    page.getByRole("heading", { name: "Agents you share" }),
+    `${instance.name} never reached the Connections page -- check it is not sitting on the sign-in screen`,
+  ).toBeVisible({ timeout: 90_000 });
+  return page;
+}
+
+test.describe("two instances pair through the Connections page", () => {
+  test.skip(!ENABLED, "set PLAYWRIGHT_A2A=1; this boots two full runtimes");
+  test.describe.configure({ mode: "serial" });
+
+  test.beforeAll(async () => {
+    // A hook has its OWN timeout and it is 30 seconds by default, whatever the
+    // test's is: without this the boot is killed at 30s and the harness dies
+    // with SIGTERM, which reads as the instances failing rather than as the
+    // runner giving up on them.
+    test.setTimeout(BOOT_TIMEOUT_MS + 60_000);
+    await mkdir(SHOT_DIR, { recursive: true });
+    await rm(SHOT_DIR, { recursive: true, force: true });
+    await mkdir(SHOT_DIR, { recursive: true });
+    instances = await startInstances();
+  });
+
+  test.afterAll(async () => {
+    test.setTimeout(180_000);
+    // Only what this process started. A pair attached to through
+    // A2A_INSTANCES_JSON belongs to whoever booted it.
+    //
+    // The whole GROUP, so the signal reaches the gateways even if the harness
+    // is wedged: it spawned them, and they are what holds the ports.
+    if (harness?.pid) {
+      try {
+        process.kill(-harness.pid, "SIGTERM");
+      } catch {
+        harness.kill("SIGTERM");
+      }
+    }
+    // The harness stops both gateways on the signal; give it that chance
+    // before the runner exits, or two full-boot processes are left holding
+    // their ports.
+    await new Promise<void>((resolve) => {
+      if (!harness || harness.exitCode !== null) return resolve();
+      // Long enough for a stop that has to wait for a boot to settle first.
+      const timer = setTimeout(() => resolve(), 150_000);
+      harness.on("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  });
+
+  test("publish, ask, read a code out, get it wrong, get it right, and revoke", async ({ browser }) => {
+    test.setTimeout(20 * 60 * 1000);
+
+    const alphaContext = await browser.newContext();
+    const betaContext = await browser.newContext();
+    const alpha = await openInstance(alphaContext, instances.alpha);
+    const beta = await openInstance(betaContext, instances.beta);
+
+    let shareUrl = "";
+    let code = "";
+
+    await test.step("alpha publishes an agent and gets a link", async () => {
+      await alpha.getByRole("button", { name: /Choose an agent/ }).click();
+      await alpha.getByRole("button", { name: new RegExp(`^${instances.alpha.agentId}`, "i") }).click();
+      await alpha.getByRole("button", { name: "Publish" }).click();
+      await expect(alpha.getByText("Send this link to the other person")).toBeVisible({ timeout: 30_000 });
+      shareUrl = (await alpha.locator("code").first().innerText()).trim();
+      expect(shareUrl).toContain("/__a2a__/agent/");
+      await capture(alpha, "alpha-published");
+    });
+
+    await test.step("beta pastes the link and is given a code to read out", async () => {
+      await beta.getByLabel("Link they sent you").fill(shareUrl);
+      await beta.getByRole("button", { name: "Ask for access" }).click();
+      const codeBlock = beta.getByText("Read this out to them");
+      await expect(codeBlock).toBeVisible({ timeout: 60_000 });
+      code = (await beta.locator("p.font-mono").first().innerText()).trim();
+      expect(code.length).toBeGreaterThan(4);
+      await capture(beta, "beta-code");
+    });
+
+    await test.step("alpha sees the request with the facts it needs", async () => {
+      await alpha.getByRole("button", { name: "Refresh" }).click();
+      await expect(alpha.getByText(/wants/).first()).toBeVisible({ timeout: 30_000 });
+      await expect(alpha.getByText(/tries left|last try/).first()).toBeVisible();
+      await capture(alpha, "alpha-request-waiting");
+    });
+
+    await test.step("a wrong code is refused in words, and costs a try", async () => {
+      await alpha.getByLabel("Code they read out").fill("ZZZZZ-ZZZZZ");
+      await alpha.getByRole("button", { name: "Approve" }).click();
+      const refusal = alpha.getByRole("alert").first();
+      await expect(refusal).toBeVisible({ timeout: 30_000 });
+      await expect(refusal).toContainText(/code is not right/i);
+      await capture(alpha, "alpha-wrong-code");
+    });
+
+    await test.step("the right code approves it", async () => {
+      await alpha.getByLabel("Code they read out").fill(code);
+      await alpha.getByRole("button", { name: "Approve" }).click();
+      await expect(alpha.getByText("Nothing is waiting for you")).toBeVisible({ timeout: 60_000 });
+      await expect(alpha.getByRole("button", { name: "End access" })).toBeVisible();
+      await capture(alpha, "alpha-approved");
+    });
+
+    await test.step("beta claims it and the agent arrives", async () => {
+      // The page polls the claim every five seconds while a code is on screen,
+      // so the button may already have done its job and unmounted with the
+      // request. Clicking it is the operator's path; not needing to is the
+      // page working. Either way the agent has to arrive.
+      const check = beta.getByRole("button", { name: "Check if they approved" });
+      if (await check.isVisible().catch(() => false)) {
+        await check.click().catch(() => {});
+      }
+      await expect(beta.getByText(/cannot be messaged from this installation yet/)).toBeVisible({
+        timeout: 60_000,
+      });
+      await capture(beta, "beta-imported");
+    });
+
+    await test.step("the shared agent is in beta's roster, marked as shared", async () => {
+      await beta.goto("/agents");
+      await expect(beta.getByText("Shared with you").first()).toBeVisible({ timeout: 60_000 });
+      await capture(beta, "beta-roster-badge");
+    });
+
+    await test.step("alpha ends the access", async () => {
+      await alpha.goto("/admin/connections");
+      await alpha.getByRole("button", { name: "End access" }).click();
+      await expect(alpha.getByText("Ended").first()).toBeVisible({ timeout: 60_000 });
+      await capture(alpha, "alpha-revoked");
+    });
+
+    await alphaContext.close();
+    await betaContext.close();
+  });
+});
