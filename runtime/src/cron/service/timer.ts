@@ -421,7 +421,14 @@ export function applyJobResult(
     timeoutMs?: number;
     delivered?: boolean;
     deliveryAttempted?: boolean;
-    deliveryOutcome?: CronRunDeliveryOutcome;
+    /**
+     * Required, unlike its optional home on `CronRunOutcome`, so a caller that
+     * stops threading it fails to compile. It went missing on the manual-run
+     * path once and nothing caught it: every other field on this bag is
+     * optional, so the omission read as a run with no delivery. A run that
+     * never reached the delivery step says `not-requested` rather than nothing.
+     */
+    deliveryOutcome: CronRunDeliveryOutcome;
     startedAt: number;
     endedAt: number;
   },
@@ -665,7 +672,7 @@ function applyOutcomeToStoredJob(state: CronServiceState, result: TimedCronRunOu
     timeoutMs: result.timeoutMs,
     delivered: result.delivered,
     deliveryAttempted: result.deliveryAttempted,
-    deliveryOutcome: result.deliveryOutcome,
+    deliveryOutcome: result.deliveryOutcome ?? "not-requested",
     startedAt: result.startedAt,
     endedAt: result.endedAt,
   });
@@ -1503,7 +1510,7 @@ export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: 
     timeoutMs: coreResult.timeoutMs,
     delivered: coreResult.delivered,
     deliveryAttempted: coreResult.deliveryAttempted,
-    deliveryOutcome: coreResult.deliveryOutcome,
+    deliveryOutcome: coreResult.deliveryOutcome ?? "not-requested",
     startedAt,
     endedAt,
   });

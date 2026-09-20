@@ -3,13 +3,16 @@
  *
  * The agent records observations and requests here. The file is written
  * by this tool only (workspace_write_file refuses direct writes to it),
- * and it is NOT re-injected into the agent's prompt on subsequent
- * turns -- so a prompt-injection payload written via this tool cannot
- * become persistent self-instruction. Humans review SUGGESTIONS.md
- * manually.
+ * it is NOT re-injected into the agent's prompt on subsequent turns, and
+ * since 2026-09-20 a jailed agent cannot read it back through any tool
+ * either: the sandbox fs bridge hides it (agents/sandbox/write-only-files.ts).
+ * So a prompt-injection payload written via this tool cannot become
+ * persistent self-instruction, nor be quoted back in a later customer's
+ * conversation. Humans review the file manually.
  */
 import * as fs from "fs/promises";
 import * as path from "path";
+import { AGENT_SUGGESTIONS_FILE } from "../../canon/agent-write-only-workspace-files.js";
 import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 
 const VALID_KINDS = new Set(["observation", "request", "question"]);
@@ -28,7 +31,7 @@ export function createSuggestionRecordTool(callerAgentId: string, callerWorkspac
     name: "suggestion_record",
     label: "Record a suggestion for review",
     description:
-      "Append a timestamped note to your SUGGESTIONS.md. Use this when you notice a pattern worth escalating, a request you cannot fulfil, a missing tool or missing knowledge, or a tool that behaves unexpectedly. You do not read SUGGESTIONS.md back -- it is a one-way channel to your owner for human review. Do not include customer PII, ticket numbers, emails, or any user-identifying data unless strictly necessary to describe the pattern.",
+      "Append a timestamped note to your SUGGESTIONS.md. Use this when you notice a pattern worth escalating, a request you cannot fulfil, a missing tool or missing knowledge, or a tool that behaves unexpectedly. You cannot read SUGGESTIONS.md back -- it is a one-way channel to your owner for human review, and it does not appear to your other tools. Do not include customer PII, ticket numbers, emails, or any user-identifying data unless strictly necessary to describe the pattern.",
     parameters: {
       type: "object",
       required: ["topic", "kind", "observation"],
@@ -72,7 +75,7 @@ export function createSuggestionRecordTool(callerAgentId: string, callerWorkspac
         runtimeWorkspaceDir: callerWorkspaceDir,
         config,
       });
-      const filePath = path.join(workspace, "SUGGESTIONS.md");
+      const filePath = path.join(workspace, AGENT_SUGGESTIONS_FILE);
 
       const timestamp = new Date().toISOString().replace("T", " ").slice(0, 16);
       const entry = ["", `## ${timestamp} -- ${callerAgentId} -- ${kind} -- topic:${topic}`, "", observation, ""].join(

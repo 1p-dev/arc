@@ -690,7 +690,7 @@ async function finishPreparedManualRun(
         timeoutMs: coreResult.timeoutMs,
         delivered: coreResult.delivered,
         deliveryAttempted: coreResult.deliveryAttempted,
-        deliveryOutcome: coreResult.deliveryOutcome,
+        deliveryOutcome: coreResult.deliveryOutcome ?? "not-requested",
         startedAt,
         endedAt,
       },

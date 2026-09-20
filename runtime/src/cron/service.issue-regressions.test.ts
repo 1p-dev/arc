@@ -1688,6 +1688,7 @@ describe("Cron issue regressions", () => {
     const shouldDelete = applyJobResult(state, job, {
       status: "ok",
       delivered: true,
+      deliveryOutcome: "delivered",
       startedAt,
       endedAt,
     });
@@ -1726,6 +1727,7 @@ describe("Cron issue regressions", () => {
     const shouldDelete = applyJobResult(state, job, {
       status: "error",
       error: "synthetic failure",
+      deliveryOutcome: "not-requested",
       startedAt,
       endedAt,
     });
@@ -1772,7 +1774,12 @@ describe("Cron issue regressions", () => {
     const startedAt = nowMs;
     const endedAt = nowMs + 2_000;
 
-    applyJobResult(state, job, { status: "ok", startedAt, endedAt }, { preserveSchedule: true });
+    applyJobResult(
+      state,
+      job,
+      { status: "ok", deliveryOutcome: "not-requested", startedAt, endedAt },
+      { preserveSchedule: true },
+    );
 
     expect(job.state.lastRunAtMs).toBe(startedAt);
     expect(job.state.nextRunAtMs).toBe(expectedNextMs);
