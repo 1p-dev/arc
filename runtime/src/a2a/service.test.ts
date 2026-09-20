@@ -441,13 +441,16 @@ describe("resolveImportedA2aTarget", () => {
     expect(resolved.target.publication.publicationId).toBe(publication.publicationId);
     expect(resolved.target.publication.hostAgentId).toBe("researcher");
     expect(resolved.target.grant.grantId).toBe(grant.grantId);
-    // Authorised and still not dispatchable. Section 02 owns the adapter that
-    // would carry a turn, and a roster that claimed reach it does not have is
-    // worse than one that says why. The first line fails deliberately the day
-    // 02 flips the constant, which is the moment this expectation changes.
-    expect(A2A_REMOTE_DISPATCH_AVAILABLE).toBe(false);
-    expect(resolved.target.dispatchable).toBe(false);
-    expect(resolved.target.reason).toBe("no_transport");
+    // Authorised and dispatchable, since section 02 chunk B landed the adapter
+    // and the paired proof that a message crosses. The tripwire that used to be
+    // here -- an assertion that the constant was false -- did its job: it
+    // failed the moment the flip landed, which is when this expectation
+    // changed. The roster's claim is now about the feature existing in this
+    // build; whether THIS process can carry a turn is the transport binding,
+    // and `dispatch/remote-execution.test.ts` pins both halves separately.
+    expect(A2A_REMOTE_DISPATCH_AVAILABLE).toBe(true);
+    expect(resolved.target.dispatchable).toBe(true);
+    expect(resolved.target.reason).toBeUndefined();
   });
 
   it("keeps a revoked import in the roster but not dispatchable", async () => {

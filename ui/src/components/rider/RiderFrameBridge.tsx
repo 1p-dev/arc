@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { usePresentation } from "@/contexts/PresentationContext";
+import { setRiderFrontTab } from "@/lib/rider-frontTab";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
 import { clearAllDeviceTokens, loadOrCreateDeviceIdentity } from "@/gateway/device-identity";
@@ -12,6 +13,7 @@ import {
   gatewayHostOf,
   isFramedRiderPanel,
   readHostMessage,
+  RIDER_FRAME_FRONT_TAB,
   riderFrameNeedsSignIn,
   seededGatewayConfig,
   type RiderFrameSeed,
@@ -58,6 +60,11 @@ export function RiderFrameBridge({ parentWindow }: { parentWindow?: Window } = {
       if (!message) return;
       if (message.type === RIDER_FRAME_SIGN_IN) {
         void acceptSeed(message);
+        return;
+      }
+      if (message.type === RIDER_FRAME_FRONT_TAB) {
+        // Kept, not sent: the presence hook carries it on its own refresh.
+        setRiderFrontTab(message.site);
         return;
       }
       void endOwnDevice(gateway);

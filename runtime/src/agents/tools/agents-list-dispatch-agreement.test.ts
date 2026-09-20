@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
 import { clearAgentProfileCache, loadAgentRegistry } from "../agent-registry.js";
+import { invalidateImportedAgentCache } from "../policy/imported-agents.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { createAgentsListTool } from "./agents-list-tool.js";
@@ -61,11 +62,25 @@ const cfg = {
       { id: "engram", name: "Engram" },
       { id: "concierge", name: "Concierge", sandbox: { mode: "all" } },
       { id: "optedout", name: "Opted out", sandbox: { mode: "off" } },
+      // The third agent kind this file's docstring warned about, arriving:
+      // an agent imported from another instance. The gate refuses every
+      // imported id centrally, so a roster calling it dispatchable reproduces
+      // the 2026-08-13 dead end exactly -- a coordinator sent to a `teammate`
+      // call that refuses, by the roster it was told to trust.
+      { id: "acme-researcher", name: "Acme researcher", runtime: { type: "a2a" } },
     ],
   },
 } as unknown as EasyConfig;
 
-const AGENT_IDS = ["main", "wanda", "passthrough", "engram", "concierge", "optedout"] as const;
+const AGENT_IDS = [
+  "main",
+  "wanda",
+  "passthrough",
+  "engram",
+  "concierge",
+  "optedout",
+  "acme-researcher",
+] as const;
 
 let stateDir: string;
 let env: NodeJS.ProcessEnv;
@@ -76,6 +91,18 @@ beforeEach(() => {
   // still runs for real.
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agents-list-agreement-"));
   env = { EASY_STATE_DIR: stateDir, EASY_TEST_FAST: "1" };
+  // THE GATE READS THE REGISTRATION OFF DISK, not the cfg handed to it: its
+  // imported-agent arm resolves the canonical config path from the process
+  // environment. Without this the fixture's `a2a` entry existed only in the
+  // in-memory cfg, the gate answered about the developer's real config, and it
+  // called the imported agent dispatchable -- an artefact of the fixture that
+  // reads exactly like the product's answer. Both surfaces now read one
+  // registration, which is the whole claim this file makes.
+  const configPath = path.join(stateDir, "easy.json");
+  fs.writeFileSync(configPath, `${JSON.stringify(cfg)}\n`, "utf-8");
+  vi.stubEnv("EASY_CONFIG_PATH", configPath);
+  vi.stubEnv("EASY_STATE_DIR", stateDir);
+  invalidateImportedAgentCache();
   clearAgentProfileCache();
   // The card that caused the incident: the relay advertising itself as an
   // ordinary worker. Written to disk now that the real registry reads it, so
@@ -91,6 +118,8 @@ beforeEach(() => {
 
 afterEach(() => {
   clearAgentProfileCache();
+  invalidateImportedAgentCache();
+  vi.unstubAllEnvs();
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 

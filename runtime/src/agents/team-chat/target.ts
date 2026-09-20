@@ -116,7 +116,11 @@ export async function checkAgentChatTargetAccess(params: {
   // whichever way it addressed the target.
   const a2aExecution = resolveA2aExecution(targetAgentId);
   if (a2aExecution.kind !== "local") {
-    const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("no_transport" as const);
+    // `direct_chat_only` and not `no_transport`: after the flip the connection
+    // carries a direct chat perfectly well, and what is missing is the teammate
+    // arm -- everything past here addresses a LOCAL target session, which an
+    // imported agent does not have.
+    const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("direct_chat_only" as const);
     return { ok: false, status: "error", error: describeA2aExecutionRefusal(reason, targetAgentId) };
   }
   const loaded = params.context.loadSessionEntry(params.targetSessionKey);
@@ -189,12 +193,18 @@ export async function resolveAgentChatTarget(params: {
     // on the instance that published it, so a teammate message addressed to one
     // goes to that host rather than to a local session that does not exist.
     //
-    // Chunk B replaces this refusal with the send. Until then the refusal names
-    // the real cause, where the session-authority check below would answer
-    // "unknown agent" for an agent the roster plainly shows.
+    // Chunk C replaces this refusal with the send, and it is not one call site:
+    // everything past here addresses a LOCAL target session -- the project
+    // check, a durable thread row keyed on a `targetSessionKey`, the run mark,
+    // the delivery -- and an imported agent has none. Until then the refusal
+    // names the real cause, where the session-authority check below would
+    // answer "unknown agent" for an agent the roster plainly shows.
     const a2aExecution = resolveA2aExecution(targetAgentId);
     if (a2aExecution.kind !== "local") {
-      const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("no_transport" as const);
+      // `direct_chat_only` and not `no_transport`: after the flip the
+      // connection carries a direct chat perfectly well, and what is missing
+      // is this arm.
+      const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("direct_chat_only" as const);
       return { ok: false, status: "error", error: describeA2aExecutionRefusal(reason, targetAgentId) };
     }
     const access = await checkAgentChatTargetAccess({

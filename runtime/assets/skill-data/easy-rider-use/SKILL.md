@@ -173,11 +173,13 @@ Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ti
 
 **Page work goes here first** while that line is in your prompt, whether it lands there by itself or you name it: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Easy's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
 
-**It happens by itself.** While they are chatting with you from that browser, an ordinary `browser` call lands on the tab in front of them. There is nothing to pass and nothing to name:
+**The tool is `oc_browser`.** Not `browser`: that name is not registered on this platform and loading it fails, which costs an agent three or four calls to find out. Load it with `tools_load { tools: ["oc_browser"] }`.
+
+**It happens by itself.** While they are chatting with you from that browser, an ordinary `oc_browser` call lands on the tab in front of them. There is nothing to pass and nothing to name:
 
 ```
-browser { action: "snapshot" }
-browser { action: "act", kind: "click", ref: "e13" }
+oc_browser { action: "snapshot" }
+oc_browser { action: "act", kind: "click", ref: "e13" }
 ```
 
 Two cases still take a name, and both are `node` with the browser's own:
@@ -186,11 +188,12 @@ Two cases still take a name, and both are `node` with the browser's own:
 - **Two browsers are paired.** Nothing on this side says which one they are at, so neither is chosen.
 
 ```
-browser { action: "snapshot", node: "Brave on Windows" }
+oc_browser { action: "snapshot", node: "Brave on Windows" }
 ```
 
 ### What is different here
 
+- **You are told which tab they are on, without asking.** While their panel is open, the standing surfaces line carries `looking at <title> (<host>)` for their browser, and it follows them as they switch tabs. That is a read of the tab list, not of the page: nothing is attached, no prompt was raised and no banner is up. Use it to answer "what am I looking at?" and to know which page they mean, and take a snapshot when you need what is actually on it. It is absent when there is nothing to say, which their pause, an Off connection and a site on their never-capture list all are, so an absence is never evidence that they are not in front of the browser.
 - **One tab at a time, and you may say which.** `tabs` lists every ordinary tab in every window they have open, and listing attaches nothing and raises no prompt. Each row says which window it is in, whether it is that window's selected tab (`active`, always known) and whether it is the tab the person is looking at (`inFront`, set only where the browser said which window has focus). When no window has focus, nothing is marked `inFront` and the answer says so: read `active` and say which tab you mean rather than assuming. Pass a row's `targetId` to work in that tab; pass none and the tab Easy is already in is the one, or the tab in front when it holds none. Naming another tab moves the one attachment, which refuses every ref from the snapshot before it. Tabs on a site they never let Easy see are not in the list and are not counted, because counting them would name the site.
 - **Opening, closing and switching a tab needs its own tick.** With **Open and close tabs** on: `open` puts a page in a new background tab, `focus` brings a tab to the front, `close` closes one. Without it they are refused and the refusal names the tick. A tab opens in the background deliberately: being allowed to open a page is not being given their screen. Ask before closing a tab you did not open.
 - **A selector scopes a snapshot too.** On a page too big to read whole, pass a selector and the outline comes back for that part alone, with the page's own refs, so `e7` from it is the same `e7` and clicks. Do this rather than reading a heavy page with script.

@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
 import { resetA2aChainsForLocalTurn } from "../../a2a/conversation/local-actor.js";
+import { sendA2aDirectChatMessage } from "../../a2a/conversation/outbound.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import type { AbortReason } from "../../agents/abort-reason.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
@@ -1170,17 +1172,70 @@ export const chatHandlers: GatewayRequestHandlers = {
     // `isAuthorizedSessionAgent`, which refuses every imported id centrally and
     // would otherwise answer "unknown agent" for an agent that plainly exists.
     //
-    // Section 02 chunk B fills the `remote` arm with the send. Until a transport
-    // is bound, every remote decision is a refusal naming its real cause, and a
-    // refusal never falls back to main and never runs the registration here.
+    // A refusal never falls back to main and never runs the registration here.
     const a2aExecution = resolveA2aExecution(sessionAgentId);
-    if (a2aExecution.kind !== "local") {
-      const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("no_transport" as const);
+    if (a2aExecution.kind === "refused") {
       respond(
         false,
         undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, describeA2aExecutionRefusal(reason, sessionAgentId), {
-          details: { reason },
+        errorShape(ErrorCodes.INVALID_REQUEST, describeA2aExecutionRefusal(a2aExecution.reason, sessionAgentId), {
+          details: { reason: a2aExecution.reason },
+        }),
+      );
+      return;
+    }
+    if (a2aExecution.kind === "remote") {
+      // The send itself is `a2a/conversation/outbound.ts`: everything about
+      // grants, conversations, the causal chain and the projection lives there,
+      // and this file gets the branch and one call. It answers as soon as the
+      // exchange has STARTED, because the host agent's turn takes as long as a
+      // turn takes and its answer arrives in this chat afterwards, exactly as a
+      // local reply does.
+      const remoteText = sanitizeChatSendMessageInput(p.message);
+      if (!remoteText.ok) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, remoteText.error));
+        return;
+      }
+      const sent = await sendA2aDirectChatMessage({
+        sessionKey,
+        target: a2aExecution.target,
+        transport: a2aExecution.transport,
+        text: remoteText.message,
+        idempotencyKey: p.idempotencyKey,
+        provenance: normalizeInputProvenance(p.systemInputProvenance) ?? {
+          kind: "external_user",
+          sourceChannel: "webchat",
+        },
+      });
+      if (sent.status === "refused") {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, describeA2aExecutionRefusal(sent.reason, sessionAgentId), {
+            details: { reason: sent.reason },
+          }),
+        );
+        return;
+      }
+      respond(true, { status: "started" as const, sessionKey, contextKey: sent.context.contextKey });
+      return;
+    }
+    // THE OTHER SIDE OF THE SAME CHAT, and it is refused rather than run. This
+    // chat belongs to a conversation ANOTHER instance started with an agent
+    // this one published, and this instance has no way to begin a message into
+    // it: that needs the requester's return origin, which travels in the signed
+    // pairing request and is recorded on the grant. Running the local turn
+    // instead is the worst of the three answers available -- the person would
+    // watch a reply that the peer never sees, and if a task stream happens to
+    // be open their words reach the peer inside the AGENT's next projected
+    // reply, attributed to the agent. So they are told, in the chat they are
+    // looking at, that it does not go anywhere yet.
+    if (findA2aHostedConversation(sessionKey)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, describeA2aExecutionRefusal("no_return_channel", sessionAgentId), {
+          details: { reason: "no_return_channel" },
         }),
       );
       return;

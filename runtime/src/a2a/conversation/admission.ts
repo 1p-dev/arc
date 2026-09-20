@@ -31,6 +31,7 @@
 
 import crypto from "node:crypto";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
+import { listA2aContextsForSession } from "../store/contexts.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import { getA2aGrant } from "../store/grants.js";
 import type { A2aContext, A2aPublishedAgent } from "../store/types.js";
@@ -61,6 +62,30 @@ export type A2aAdmissionDeps = {
 export function a2aHostedSessionKey(params: { localAgentId: string; contextKey: string }): string {
   const digest = crypto.createHash("sha256").update(params.contextKey).digest("hex").slice(0, 16);
   return `agent:${params.localAgentId}:a2a:${digest}`;
+}
+
+/**
+ * The live conversation a PEER started in this chat, if this chat is one.
+ *
+ * `chat.send` asks this of every message, so the key's shape is tested before
+ * the store is: only this module mints a hosted key, so any other shape is
+ * answered without a query and the instance's ordinary chats pay nothing.
+ *
+ * `server` is our role when the peer called us, and it is fixed for the
+ * conversation's life, so this cannot confuse the hosting side's chat with an
+ * importer's direct chat -- those are `client` and live under the imported
+ * agent's own id.
+ */
+export function findA2aHostedConversation(sessionKey: string): A2aContext | null {
+  const parts = sessionKey.split(":");
+  if (parts[0] !== "agent" || parts[2] !== "a2a") {
+    return null;
+  }
+  return (
+    listA2aContextsForSession(sessionKey).find(
+      (context) => context.role === "server" && context.state === "active",
+    ) ?? null
+  );
 }
 
 /**

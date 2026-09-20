@@ -28,7 +28,13 @@ import { resolveEasyStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
 import { a2aHttpHandler } from "../../a2a/http/pairing-route.js";
-import { A2A_AGENT_ROUTE_PREFIX, a2aProtocolHttpHandler } from "../../a2a/http/protocol-route.js";
+import {
+  A2A_AGENT_ROUTE_PREFIX,
+  a2aProtocolHttpHandler,
+  configureA2aProtocolRoute,
+} from "../../a2a/http/protocol-route.js";
+import { admitA2aHostedContext } from "../../a2a/conversation/admission.js";
+import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
 import { jobsHttpHandler } from "./handler.js";
 
@@ -179,6 +185,18 @@ export function installEasyHttpRoutes(): void {
     auth: "plugin",
     match: "prefix",
   });
+  // The native side of the protocol, wired where the route is registered
+  // because the two halves are one fact: an instance that answers A2A can also
+  // make A2A calls, and an instance that can neither should not be claiming it
+  // can. `bindA2aSdkTransport` is what `dispatch/remote-execution.ts` finds when
+  // it asks whether anything in THIS process can carry a turn, and
+  // `admitA2aHostedContext` is what lets a peer's first message open a
+  // conversation in a local chat -- without it the route refuses an unknown
+  // context, which is right for the return path and means an inbound
+  // conversation can never begin. Both are idempotent, which an in-process
+  // gateway restart needs.
+  bindA2aSdkTransport();
+  configureA2aProtocolRoute({ admitContext: admitA2aHostedContext });
 
   const oauthCallbackHandler = async (req: any, res: any) => {
     const parsedUrl = new URL(req.url ?? "/", "http://localhost");

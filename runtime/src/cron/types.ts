@@ -71,11 +71,53 @@ export type CronRunTelemetry = {
   usage?: CronUsageSummary;
 };
 
+/**
+ * The runtime's own classification of why a run errored. It is the reason the
+ * owner notice can name a timeout or a dead delivery path without reading the
+ * agent's reply, which would only ever work in one language.
+ */
+export type CronRunErrorKind = "delivery-target" | "timeout";
+
+/**
+ * What became of this run's delivery, decided at the point each decision is
+ * made rather than inferred afterwards.
+ *
+ * It exists because `delivered` and `deliveryAttempted` cannot answer the
+ * question the owner notice asks. `deliveryAttempted` does not mean "a send was
+ * tried": three sites set it purely to stop the timer firing a redundant
+ * announce (`cron/sentry-policy.ts`), including the deliberate stale drop, so
+ * reading `delivered === false && deliveryAttempted === true` as a miss told
+ * every owner their working jobs had failed on the first boot after any outage
+ * over three hours.
+ */
+export type CronRunDeliveryOutcome =
+  /** Nothing was asked for. */
+  | "not-requested"
+  /** It reached the channel. */
+  | "delivered"
+  /** Deliberately dropped: the run started too long after its scheduled time. */
+  | "suppressed-stale"
+  /** Deliberately not sent: a quiet run that opted out, a partial, nothing to say. */
+  | "suppressed-other"
+  /** The send failed and the job said not to care (`delivery.bestEffort`). */
+  | "best-effort-missed"
+  /** The send was tried, nobody said not to care, and it did not land. */
+  | "missed";
+
 export type CronRunOutcome = {
   status: CronRunStatus;
   error?: string;
   /** Optional classifier for execution errors to guide fallback behavior. */
-  errorKind?: "delivery-target";
+  errorKind?: CronRunErrorKind;
+  /**
+   * The wall-clock ceiling that actually stopped this run, in ms. Only set
+   * alongside `errorKind: "timeout"`, and only by the race that armed it, so a
+   * notice states the ceiling that fired rather than re-deriving one that may
+   * not have been involved.
+   */
+  timeoutMs?: number;
+  /** What became of the delivery, said by the step that decided it. */
+  deliveryOutcome?: CronRunDeliveryOutcome;
   summary?: string;
   sessionId?: string;
   sessionKey?: string;
@@ -194,6 +236,25 @@ export type CronJobState = {
   completedRuns?: number;
   /** Last failure alert timestamp (ms since epoch) for cooldown gating. */
   lastFailureAlertAtMs?: number;
+  /**
+   * Failures in the owner-notice incident that is currently open. Zero or
+   * absent means the schedule is not known to be broken. Counted however the
+   * failures are spaced, because a task that fails every other run is broken
+   * too; a skipped run does not touch it.
+   */
+  ownerIncidentFailures?: number;
+  /**
+   * The incident failure count at which the owner was last told. The next
+   * notice waits for twice that, so a schedule that stays broken reports at
+   * 1, 2, 4, 8 ... Set only once a notice has actually been accepted for
+   * delivery, so a notice the queue dropped does not spend its slot.
+   */
+  ownerIncidentNotifiedAt?: number;
+  /**
+   * Successful runs since the last failure in the open incident. The incident
+   * closes, and the one recovery notice is said, at three in a row.
+   */
+  ownerIncidentSuccesses?: number;
   /** Number of consecutive schedule computation errors. Auto-disables job after threshold. */
   scheduleErrorCount?: number;
   /** Explicit delivery outcome, separate from execution outcome. */

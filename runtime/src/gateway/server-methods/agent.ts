@@ -126,6 +126,10 @@ function resolveAllowInternalSystemEntryFromClient(client: GatewayRequestHandler
   return client?.internal?.allowInternalSystemEntry === true;
 }
 
+function resolveAllowRemoteAuthorFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
+  return client?.internal?.allowRemoteAuthorAttribution === true;
+}
+
 function resolveCanResetSessionFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   return resolveSenderIsOwnerFromClient(client);
 }
@@ -491,6 +495,23 @@ export const agentHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    // Attribution nothing on this connection can vouch for. A remote author
+    // names a person or an agent on ANOTHER instance, and only the runtime's
+    // own durable session-input dispatch has an authenticated peer behind that
+    // name: `a2a/conversation/ingress.ts` derives it from the grant the signed
+    // request arrived on, never from anything the sender said about itself. A
+    // connection supplying one would be attributing its own words to a peer it
+    // invented, which is the impersonation `docs/access.md` forbids -- so it is
+    // refused rather than quietly dropped, because a caller that believed it
+    // was attributing a message deserves to be told it was not.
+    if (request.inputProvenance?.remoteAuthor !== undefined && !resolveAllowRemoteAuthorFromClient(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "remote author attribution is not authorized for this caller."),
+      );
+      return;
+    }
     // Start-time session overrides (model/effort/fast/...) baked into a new
     // session before its first turn. `model` is gated by the same model-override
     // check as the `model`/`provider` params; the other keys are ungated. Only
@@ -713,7 +734,11 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
       const a2aExecution = resolveA2aExecution(candidate);
       if (a2aExecution.kind !== "local") {
-        const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("no_transport" as const);
+        // `direct_chat_only` and not `no_transport`: a reachable imported agent
+      // answers in a direct chat, and this surface simply has nowhere to send
+      // a turn. Saying the instance cannot reach it would send a person after
+      // a connection that is working.
+      const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("direct_chat_only" as const);
         respond(
           false,
           undefined,

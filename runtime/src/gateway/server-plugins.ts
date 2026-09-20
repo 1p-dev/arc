@@ -200,6 +200,7 @@ function createSyntheticOperatorClient(params?: {
   allowModelOverride?: boolean;
   allowInternalSystemEntry?: boolean;
   allowEphemeralSessionDelete?: boolean;
+  allowRemoteAuthorAttribution?: boolean;
   engramAdmission?: object;
   trustedRunAuthority?: "owner";
   scopes?: string[];
@@ -221,6 +222,7 @@ function createSyntheticOperatorClient(params?: {
       allowModelOverride: params?.allowModelOverride === true,
       allowInternalSystemEntry: params?.allowInternalSystemEntry === true,
       allowEphemeralSessionDelete: params?.allowEphemeralSessionDelete === true,
+      allowRemoteAuthorAttribution: params?.allowRemoteAuthorAttribution === true,
       ...(params?.trustedRunAuthority ? { trustedRunAuthority: params.trustedRunAuthority } : {}),
       ...(params?.engramAdmission ? { engramAdmission: params.engramAdmission } : {}),
     },
@@ -254,6 +256,7 @@ async function dispatchGatewayMethod<T>(
     allowSyntheticModelOverride?: boolean;
     allowInternalSystemEntry?: boolean;
     allowEphemeralSessionDelete?: boolean;
+    allowRemoteAuthorAttribution?: boolean;
     engramAdmission?: object;
     trustedRunAuthority?: "owner";
     syntheticScopes?: string[];
@@ -275,6 +278,7 @@ async function dispatchGatewayMethod<T>(
         allowModelOverride: options?.allowSyntheticModelOverride === true,
         allowInternalSystemEntry: options?.allowInternalSystemEntry === true,
         allowEphemeralSessionDelete: options?.allowEphemeralSessionDelete === true,
+        allowRemoteAuthorAttribution: options?.allowRemoteAuthorAttribution === true,
         engramAdmission: options?.engramAdmission,
         trustedRunAuthority: options?.trustedRunAuthority,
         scopes: options?.syntheticScopes,
@@ -283,6 +287,7 @@ async function dispatchGatewayMethod<T>(
   const addInternalPermission =
     options?.allowInternalSystemEntry === true ||
     options?.allowEphemeralSessionDelete === true ||
+    options?.allowRemoteAuthorAttribution === true ||
     options?.engramAdmission !== undefined ||
     options?.trustedRunAuthority !== undefined;
   const requestClient =
@@ -293,6 +298,7 @@ async function dispatchGatewayMethod<T>(
             ...baseClient.internal,
             ...(options?.allowInternalSystemEntry ? { allowInternalSystemEntry: true } : {}),
             ...(options?.allowEphemeralSessionDelete ? { allowEphemeralSessionDelete: true } : {}),
+            ...(options?.allowRemoteAuthorAttribution ? { allowRemoteAuthorAttribution: true } : {}),
             ...(options?.engramAdmission ? { engramAdmission: options.engramAdmission } : {}),
             ...(options?.trustedRunAuthority ? { trustedRunAuthority: options.trustedRunAuthority } : {}),
           },
@@ -568,6 +574,10 @@ function createGatewaySubagentRuntime(options?: {
             params.clientMessageId !== undefined,
           engramAdmission: params.engramAdmission,
           trustedRunAuthority: options?.sessionInputRow?.runAuthority,
+          // Only a validated durable row may carry a remote author, because
+          // only a row the ingress wrote has an authenticated peer behind the
+          // name. Ambient request scope grants nothing here.
+          allowRemoteAuthorAttribution: durableSessionInput,
           forceSyntheticClient: options?.sessionInputRow !== undefined,
         },
       );

@@ -13,7 +13,7 @@ import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION, readEasyWireEnvelope, wri
  *
  * The case that BITES is `stops at the same hop a local exchange stops at`.
  * Two agents on one instance cannot loop forever because every waking send
- * consumes one of 28 hops; cross the boundary and that guard stops applying,
+ * consumes one of the chain's hops; cross the boundary and that guard stops applying,
  * because the chain lives on a local record a peer never sees. A second, remote
  * number would be two answers to one question and would drift.
  *

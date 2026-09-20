@@ -655,6 +655,18 @@ export function createJob(state: CronServiceState, input: CronJobCreate): CronJo
   return job;
 }
 
+/**
+ * Forget the owner-notice incident, so the next failure is reported at once.
+ *
+ * Shared by the two places that mean "this schedule starts afresh": re-enabling
+ * it, and resetting its attempt budget.
+ */
+export function clearOwnerIncident(job: CronJob): void {
+  job.state.ownerIncidentFailures = undefined;
+  job.state.ownerIncidentNotifiedAt = undefined;
+  job.state.ownerIncidentSuccesses = undefined;
+}
+
 export function applyJobPatch(
   job: CronJob,
   patch: CronJobPatch,
@@ -674,6 +686,13 @@ export function applyJobPatch(
     job.description = normalizeOptionalText(patch.description);
   }
   if (typeof patch.enabled === "boolean") {
+    if (patch.enabled && !job.enabled) {
+      // Turning a schedule back on is the operator saying "try again", so the
+      // failure incident it was turned off during is over. Carrying the old
+      // notice threshold forward would leave the first failures after the fix
+      // below it, and say nothing.
+      clearOwnerIncident(job);
+    }
     job.enabled = patch.enabled;
   }
   if (typeof patch.deleteAfterRun === "boolean") {

@@ -9,7 +9,7 @@ import { deliverOutboundPayloads, type OutboundDeliveryResult } from "../../infr
 import { resolveAgentOutboundIdentity } from "../../infra/outbound/identity.js";
 import { buildOutboundSessionContext } from "../../infra/outbound/session-context.js";
 import { logWarn } from "../../logger.js";
-import type { CronJob, CronRunTelemetry } from "../types.js";
+import type { CronJob, CronRunDeliveryOutcome, CronRunTelemetry } from "../types.js";
 import type { DeliveryTargetResolution } from "./delivery-target.js";
 import { pickSummaryFromOutput } from "./helpers.js";
 import type { RunCronAgentTurnResult } from "./run.js";
@@ -120,6 +120,8 @@ export type DispatchCronDeliveryState = {
   result?: RunCronAgentTurnResult;
   delivered?: boolean;
   deliveryAttempted: boolean;
+  /** What became of the delivery, said by the step that decided it. */
+  deliveryOutcome: CronRunDeliveryOutcome;
   summary?: string;
   outputText?: string;
   synthesizedText?: string;
@@ -313,8 +315,19 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
   // not fall through to resolveDeliveryStatus's "unknown" branch.
   let delivered: boolean | undefined = skipMessagingToolDelivery ? true : params.deliveryRequested ? false : undefined;
   let deliveryAttempted = skipMessagingToolDelivery;
-  const failDeliveryTarget = (error: string) =>
-    params.withRunSession({
+  // The owner notice's own signal. `deliveryAttempted` cannot serve: it means
+  // "the timer must not fire a second announce", which the deliberate stale
+  // drop also needs. Every branch below that settles the delivery says so here,
+  // and a requested delivery that never reaches the send block was suppressed
+  // rather than missed -- that is the quiet run that opted out.
+  let deliveryOutcome: CronRunDeliveryOutcome = skipMessagingToolDelivery
+    ? "delivered"
+    : params.deliveryRequested
+      ? "suppressed-other"
+      : "not-requested";
+  const failDeliveryTarget = (error: string) => {
+    deliveryOutcome = "missed";
+    return params.withRunSession({
       status: "error",
       error,
       errorKind: "delivery-target",
@@ -323,6 +336,7 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
       deliveryAttempted,
       ...params.telemetry,
     });
+  };
 
   const deliverViaDirect = async (
     delivery: SuccessfulDeliveryTarget,
@@ -355,6 +369,7 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
         })
       ) {
         deliveryAttempted = true;
+        deliveryOutcome = "suppressed-stale";
         const nowMs = Date.now();
         const scheduledAtMs = resolveCronDeliveryScheduledAtMs({
           job: params.job,
@@ -381,6 +396,7 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
       if (cachedResults) {
         // Cached entries are only recorded after a successful non-empty delivery.
         delivered = true;
+        deliveryOutcome = "delivered";
         return null;
       }
       const deliverySession = buildOutboundSessionContext({
@@ -416,12 +432,14 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
           })
         : await runDelivery();
       delivered = deliveryResults.length > 0;
+      deliveryOutcome = delivered ? "delivered" : params.deliveryBestEffort ? "best-effort-missed" : "missed";
       if (delivered) {
         rememberCompletedDirectCronDelivery(deliveryIdempotencyKey, deliveryResults);
       }
       return null;
     } catch (err) {
       if (!params.deliveryBestEffort) {
+        deliveryOutcome = "missed";
         return params.withRunSession({
           status: "error",
           summary,
@@ -431,6 +449,9 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
           ...params.telemetry,
         });
       }
+      // `delivery.bestEffort` is the owner saying "send it if you can, raise
+      // nothing if you cannot". A send that threw under it is not news.
+      deliveryOutcome = "best-effort-missed";
       return null;
     }
   };
@@ -511,6 +532,7 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
       // update to the main requester. Mark deliveryAttempted so the timer does
       // not fire a redundant enqueueSystemEvent fallback (double-announce bug).
       deliveryAttempted = true;
+      deliveryOutcome = "suppressed-other";
       return params.withRunSession({
         status: "ok",
         summary,
@@ -530,6 +552,7 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
       // text like "on it, pulling everything together". Mark deliveryAttempted
       // so the timer does not fire a redundant enqueueSystemEvent fallback.
       deliveryAttempted = true;
+      deliveryOutcome = "suppressed-other";
       return params.withRunSession({
         status: "ok",
         summary,
@@ -539,6 +562,7 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
       });
     }
     if (synthesizedText.toUpperCase() === SILENT_REPLY_TOKEN.toUpperCase()) {
+      deliveryOutcome = "delivered";
       return params.withRunSession({
         status: "ok",
         summary,
@@ -566,9 +590,12 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
     if (!params.resolvedDelivery.ok) {
       if (!params.deliveryBestEffort) {
         return {
+          // `result` first: failDeliveryTarget settles the outcome, and object
+          // properties evaluate in source order.
           result: failDeliveryTarget(params.resolvedDelivery.error.message),
           delivered,
           deliveryAttempted,
+          deliveryOutcome,
           summary,
           outputText,
           synthesizedText,
@@ -576,6 +603,7 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
         };
       }
       logWarn(`[cron:${params.job.id}] ${params.resolvedDelivery.error.message}`);
+      deliveryOutcome = "best-effort-missed";
       return {
         result: params.withRunSession({
           status: "ok",
@@ -586,6 +614,7 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
         }),
         delivered,
         deliveryAttempted,
+        deliveryOutcome,
         summary,
         outputText,
         synthesizedText,
@@ -604,6 +633,7 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
           result: directResult,
           delivered,
           deliveryAttempted,
+          deliveryOutcome,
           summary,
           outputText,
           synthesizedText,
@@ -617,6 +647,7 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
           result: finalizedTextResult,
           delivered,
           deliveryAttempted,
+          deliveryOutcome,
           summary,
           outputText,
           synthesizedText,
@@ -629,6 +660,7 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
   return {
     delivered,
     deliveryAttempted,
+    deliveryOutcome,
     summary,
     outputText,
     synthesizedText,

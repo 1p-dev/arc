@@ -19,14 +19,15 @@
  * systems, and the A2A HTTP route is installed by the core registrations among
  * them. Full boot costs a great deal more time and is the honest choice here.
  *
- * WHAT IS NOT PROVEN. `dispatchable` is false throughout and asserted false:
- * section 02 owns the adapter that would make an imported agent reachable, and
- * an import that claimed otherwise before that exists would be a lie the roster
- * tells. The revocation case proves the grant is gone by making the signed
- * request a real peer would make, before and after, and reading both answers --
- * on the OWNER's side. The requester's own roster does not learn of it, because
- * nothing in section 01 tells it; that is asserted too, as the limitation it
- * is.
+ * WHAT IS NOT PROVEN HERE. That a message crosses: `dispatchable` is asserted
+ * true because section 02 chunk B landed the adapter, and what that claim is
+ * worth is proven in `conversation-round-trip.e2e.test.ts`, which is the file
+ * the flip landed with. The revocation case proves the grant is gone by making
+ * the signed request a real peer would make, before and after, and reading both
+ * answers -- on the OWNER's side. The requester's own roster does not learn of
+ * it, because nothing in section 01 tells it; that is asserted too, as the
+ * limitation it is, and it is why its row still says dispatchable until it
+ * tries.
  */
 
 import { randomUUID } from "node:crypto";
@@ -183,12 +184,12 @@ describe("two instances pair through their people", () => {
 
       const imported = await beta.rpc<ImportedList>("a2a.imported.list", {});
       expect(imported.imported).toHaveLength(1);
-      // Registered and rostered, and NOT dispatchable: the grant authorises it,
-      // and section 02 owns the adapter that would carry a turn. Until that
-      // exists the roster says `no_transport` rather than claiming a reach it
-      // does not have.
-      expect(imported.imported[0].dispatchable).toBe(false);
-      expect(imported.imported[0].reason).toBe("no_transport");
+      // Registered, rostered AND dispatchable, since section 02 chunk B landed
+      // the adapter: the grant is the authority and the build can carry a turn.
+      // What that claim is worth is proven in `conversation-round-trip.e2e.test.ts`,
+      // which is the file the flip landed with.
+      expect(imported.imported[0].dispatchable).toBe(true);
+      expect(imported.imported[0].reason).toBeUndefined();
 
       // It really is in the canonical registration, as an `a2a` agent.
       const roster = await beta.rpc<{ agents: Array<{ id: string; executionKind?: string }> }>("agents.list", {});
@@ -230,17 +231,16 @@ describe("two instances pair through their people", () => {
       const alphaGrants = await alpha.rpc<{ grants: Array<{ grantId: string; state: string }> }>("a2a.peer.list", {});
       expect(alphaGrants.grants.find((grant) => grant.grantId === approved.grant.grantId)?.state).toBe("revoked");
 
-      // BETA's roster row survives, still not dispatchable -- and still reads
-      // `no_transport` rather than `grant_revoked`. THAT IS THE TRUTH TODAY AND
-      // IT IS A LIMITATION: nothing in section 01 tells a requester that an
-      // owner ended a grant. It learns on its next real request, and the thing
-      // that makes one is section 02's transport. A roster row that changed to
-      // `grant_revoked` here would be reporting a fact this instance has not
-      // been told.
+      // BETA's roster row survives and STILL SAYS DISPATCHABLE. That is the
+      // truth this instance holds: nothing in section 01 tells a requester that
+      // an owner ended a grant, so its own grant row is still active, and a row
+      // that said `grant_revoked` here would be reporting a fact it has not
+      // been told. It learns on its next exchange, which is where the refusal
+      // belongs and where `conversation-continuity.e2e.test.ts` asserts it
+      // reaches the person who was typing.
       const afterRevoke = await beta.rpc<ImportedList>("a2a.imported.list", {});
       expect(afterRevoke.imported).toHaveLength(1);
-      expect(afterRevoke.imported[0].dispatchable).toBe(false);
-      expect(afterRevoke.imported[0].reason).toBe("no_transport");
+      expect(afterRevoke.imported[0].dispatchable).toBe(true);
     },
     SUITE_TIMEOUT_MS,
   );

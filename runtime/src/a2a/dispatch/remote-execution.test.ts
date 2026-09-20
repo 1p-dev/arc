@@ -158,6 +158,7 @@ describe("the remote execution branch", () => {
       "unknown_grant",
       "unknown_publication",
       "unknown_peer",
+      "nothing_to_send",
     ] as const;
     for (const reason of reasons) {
       const sentence = describeA2aExecutionRefusal(reason, "acme-researcher");
@@ -181,6 +182,28 @@ describe("an explicit teammate call to an imported agent", () => {
     expect(result.ok).toBe(false);
     expect(result.ok ? "" : result.error).toContain("cannot reach it yet");
     expect(result.ok ? "" : result.error).not.toContain("Unknown agent");
+  });
+
+  /**
+   * THE REFUSAL THAT CHANGED WITH THE FLIP, and the reason this pin exists.
+   *
+   * Before the flip a reachable imported agent did not exist, so `no_transport`
+   * was true on every surface. After it, a direct chat carries a turn and the
+   * answer comes back -- and this surface still has nowhere to send one,
+   * because everything past `resolveAgentChatTarget` addresses a LOCAL target
+   * session. A person told "this instance cannot reach it" would go and look
+   * for a broken connection that is working perfectly.
+   */
+  it("says the way in is missing, not the connection, once the connection works", async () => {
+    await setUpImport();
+    dispatch.available = true;
+    setA2aTransport(NOTHING);
+    const result = await resolveAgentChatTarget({ context, agentId: "acme-researcher" });
+    expect(result.ok).toBe(false);
+    const error = result.ok ? "" : result.error;
+    expect(error).toContain("only a chat with it can reach it");
+    expect(error).not.toContain("cannot reach it yet");
+    expect(error).not.toContain("Unknown agent");
   });
 
   it("says revoked once the grant is revoked", async () => {

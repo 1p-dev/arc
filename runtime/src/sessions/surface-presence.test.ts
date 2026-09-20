@@ -21,6 +21,7 @@ vi.mock("../gateway/system-entry.js", () => ({
 const {
   attachSurface,
   buildSurfaceContext,
+  RIDER_BROWSER_SURFACE,
   detachSurface,
   formatSurfaceEnvLine,
   getActiveSurfaces,
@@ -253,6 +254,30 @@ describe("the standing context block", () => {
     const k = key("agent:main:telegram");
     const line = buildSurfaceContext(k, false);
     expect(line).toBe("[Active surfaces: telegram]");
+  });
+
+  // The whole point of reporting the tab: an agent asked "what am I looking
+  // at?" answers from the line it already has, with nothing attached, no
+  // prompt and no debugging banner.
+  it("says which tab the person is looking at, when a browser reports one", () => {
+    const k = key();
+    attachSurface(k, {
+      surface: RIDER_BROWSER_SURFACE,
+      instanceId: "panel-1",
+      frontTab: { host: "shop.example", title: "Basket", at: new Date().toISOString() },
+    });
+
+    const line = buildSurfaceContext(k, false);
+    expect(line).toContain("looking at Basket (shop.example)");
+    // "looking at" and not "attached to": the second is a much stronger claim
+    // and belongs to an attachment that really happened.
+    expect(line).not.toContain("attached to");
+  });
+
+  it("says nothing about a tab when the browser reports none", () => {
+    const k = key();
+    attachSurface(k, { surface: RIDER_BROWSER_SURFACE, instanceId: "panel-1" });
+    expect(buildSurfaceContext(k, false)).not.toContain("looking at");
   });
 
   it("prefers a record's own label over the descriptor", () => {

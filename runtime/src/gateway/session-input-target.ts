@@ -40,6 +40,50 @@ export async function ensureSessionInputTarget(
     throw new Error(`session input target unknown agent id "${target.agentId}"`);
   }
 
+  return await createSessionRecordInLane(target);
+}
+
+/**
+ * The chat record for an agent that runs on ANOTHER instance.
+ *
+ * `isAuthorizedSessionAgent` refuses an imported (`a2a`) id everywhere, and it
+ * is right to: no local session authority can start one, and refusing centrally
+ * is what stops chat, teammate delivery, subagent spawn and session input each
+ * needing their own guard. But a person still has a chat with an imported
+ * agent, and that chat is a RECORD -- a store entry, a transcript and a
+ * catalogue row -- not a dispatch. Creating it starts nothing: the remote
+ * branch in `chat.send` sends the turn over A2A and never reaches the local
+ * runtime, and the reply is appended rather than run.
+ *
+ * So this is the same creation, with the dispatch-authority check deliberately
+ * not asked, and it is a NAMED function rather than a flag on the one above,
+ * because a boolean that turns a guard off is a boolean somebody passes by
+ * accident. Its only caller is A2A's own conversation layer
+ * (`a2a/conversation/local-chat.ts`); anything that intends to START work on
+ * the named agent must go through `ensureSessionInputTarget` and be refused.
+ */
+export async function ensureImportedAgentSessionRecord(
+  params: EnsureSessionInputTargetParams,
+): Promise<EnsureSessionInputTargetResult> {
+  const requestedKey = params.sessionKey.trim();
+  if (!requestedKey) {
+    throw new Error("session_key_required");
+  }
+  const cfg = loadConfig();
+  const target = resolveGatewaySessionStoreTarget({ cfg, key: requestedKey, scanLegacyKeys: false });
+  if (isEngramAgentId(target.agentId)) {
+    throw new Error(ENGRAM_ADMISSION_REQUIRED_ERROR);
+  }
+  return await createSessionRecordInLane(target);
+}
+
+/**
+ * Create the store entry, prove the catalogue identity, and roll the entry back
+ * if the binding fails. One owner, two callers with different authority rules.
+ */
+async function createSessionRecordInLane(
+  target: ReturnType<typeof resolveGatewaySessionStoreTarget>,
+): Promise<EnsureSessionInputTargetResult> {
   return await enqueueCommandInLane(resolveSessionLane(target.canonicalKey), async () => {
     let createdSessionId: string | undefined;
     try {

@@ -42,6 +42,9 @@ const { ensureSelfA2aPeer } = await import("../../a2a/service.js");
 const { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } = await import("../../a2a/store/grants.js");
 const { upsertA2aPeer } = await import("../../a2a/store/peers.js");
 const { upsertA2aPublishedAgent } = await import("../../a2a/store/publications.js");
+const { openA2aContext } = await import("../../a2a/store/contexts.js");
+const { a2aHostedSessionKey } = await import("../../a2a/conversation/admission.js");
+const { A2A_LOCAL_ONLY_RETURN_ROUTE } = await import("../../a2a/conversation/return-route.js");
 
 type A2aTestEnvironment = ReturnType<typeof createA2aTestEnvironment>;
 
@@ -121,6 +124,54 @@ describe("chat.send and an imported agent", () => {
     expect(error?.details?.reason).toBe("no_transport");
     expect(error?.message).toContain("cannot reach it yet");
     expect(error?.message).not.toContain("unknown agent id");
+  });
+
+  /**
+   * THE HOSTING SIDE, which is the same chat seen from the other instance.
+   *
+   * A peer opened this conversation with an agent this instance published, and
+   * this instance cannot yet begin a message into it -- that needs the
+   * requester's return origin off the signed pairing request. Running the local
+   * turn is the worst answer available: the person watches a reply the peer
+   * never sees, and with a task stream open their words leave anyway, inside
+   * the AGENT's next projected reply and attributed to the agent.
+   */
+  it("refuses a person writing into a conversation the peer started", async () => {
+    const self = await ensureSelfA2aPeer();
+    if (!self.ok) {
+      throw new Error("self peer unavailable");
+    }
+    const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
+    const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: "wanda" });
+    const grant = await createA2aGrant({
+      direction: "export",
+      granteePeerId: peer.peerId,
+      publicationId: publication.publicationId,
+      state: "active",
+    });
+    env.writeAgentsConfig([{ id: "wanda" }]);
+    const sessionKey = a2aHostedSessionKey({ localAgentId: "wanda", contextKey: "ctx-hosted" });
+    await openA2aContext({
+      grantId: grant.grantId,
+      role: "server",
+      peerContextId: "ctx-hosted",
+      localSessionKey: sessionKey,
+      localAgentId: "wanda",
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+    });
+
+    const respond = await sendTo(sessionKey);
+    const error = respond.mock.calls[0]?.[2] as { message?: string; details?: { reason?: string } } | undefined;
+    expect(error?.details?.reason).toBe("no_return_channel");
+    expect(error?.message).toContain("nothing written here reaches it yet");
+    expect(dispatchSpy).not.toHaveBeenCalled();
+
+    // Control: the SAME agent's ordinary chat is untouched, so the refusal is
+    // about this conversation and not about a published agent.
+    dispatchSpy.mockReset();
+    const ordinary = await sendTo("agent:wanda:main");
+    const ordinaryError = ordinary.mock.calls[0]?.[2] as { details?: { reason?: string } } | undefined;
+    expect(ordinaryError?.details?.reason).not.toBe("no_return_channel");
   });
 
   it("says revoked once a person has revoked the grant", async () => {

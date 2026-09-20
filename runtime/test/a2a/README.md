@@ -17,6 +17,10 @@ There is no A2A production code here and no pairing or message assertion. Those 
 | [instance-restart.e2e.test.ts](instance-restart.e2e.test.ts) | An instance goes away and comes back onto its own state, and its neighbour does not notice. |
 | [instance-full-boot.e2e.test.ts](instance-full-boot.e2e.test.ts) | The slow one: a full-boot instance keeps a session across a restart, in a real `sessions.db`. |
 | [deterministic-peer.e2e.test.ts](deterministic-peer.e2e.test.ts) | The peer fixture on its own, with no gateway boot. |
+| [paired-conversation.ts](paired-conversation.ts) | `startPairedConversation`: two full-boot instances, paired, with a conversation open and a host that can answer. The state every section 02 scenario starts from. |
+| [recording-proxy.ts](recording-proxy.ts) | Records what crossed. It cannot sit in front of a PAIRING -- see below -- so it is off by default. |
+| [conversation-round-trip.e2e.test.ts](conversation-round-trip.e2e.test.ts) | A person's message reaching an agent on the other instance, and the answer coming back. The file section 02's flip rests on. |
+| [conversation-continuity.e2e.test.ts](conversation-continuity.e2e.test.ts) | The same two chats after either instance restarts, and the truth reaching the person after a revocation. |
 
 ## Running it
 
@@ -61,6 +65,12 @@ It restarts itself about a minute in. Provisioning and skills-sync write the con
 Measured on the dev box: **79 s to boot cold, 27 s to come back, 139 s end to end**, against 13 s for a minimal instance. The repo's own `test:gateway:full-boot` lane budgets 300 s for one full boot, so the fixture's timeouts are scaled from that rather than from what this box happened to do. Take it only when the assertion needs durable state.
 
 The markers to scrub are plural, and that is the trap. The child's environment is built from the runner's `process.env`, and `test/setup.ts` reaches `test/test-env.ts:121`, which sets `EASY_TEST_FAST=1` for every vitest run here. `sessionsDbPath()` honours it exactly as it honours `VITEST`, so a child that inherits it keeps the in-memory store however carefully `VITEST` is removed -- while a standalone probe under plain `node`, where nothing sets it, works perfectly and proves nothing.
+
+## A proxy cannot sit in front of a pairing
+
+Measured both ways on 2026-09-20: with a recording proxy interposed -- the owner told the proxy's URL is its public URL, so the share link names it and the peer signs for it -- `a2a.pair.approve` answers `invalid_code`; with the proxy out of the path and nothing else changed, the same setup pairs. Which field of the spoken code's transcript the proxy disturbs is not established; what matters is that nothing should be weakened to make the instrument work.
+
+So assert the wire where it is legitimate: on the RECEIVING instance, which is where "what the peer actually received" lives anyway -- its hosted chat's transcript, built from the message that arrived, and its provider captures, which are what its model was handed.
 
 ## Paths come from the canon
 

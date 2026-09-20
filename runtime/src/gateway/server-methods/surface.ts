@@ -50,6 +50,23 @@ function resolveSurfaceMeta(raw: unknown, env: SurfaceEnv | undefined): string |
  * became `context.logGateway.warn`, which is the same sink -- the runtime hands
  * the plugin registry that exact logger.
  */
+/**
+ * The tab a person is looking at, as a browser surface reports it.
+ *
+ * Read defensively and capped: this arrives from a page, and a title is
+ * whatever a website chose to call itself. `undefined` means the caller said
+ * nothing about tabs; `null` means it said there is nothing to say.
+ */
+function readFrontTab(raw: unknown): { host: string; title: string; at: string } | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw !== "object") return undefined;
+  const host = typeof (raw as { host?: unknown }).host === "string" ? (raw as { host: string }).host.trim() : "";
+  const title = typeof (raw as { title?: unknown }).title === "string" ? (raw as { title: string }).title.trim() : "";
+  if (!host) return null;
+  return { host: host.slice(0, 200), title: title.slice(0, 200), at: new Date().toISOString() };
+}
+
 export const surfaceHandlers: GatewayRequestHandlers = {
   "surface.presence": async ({ params, respond, context }) => {
     try {
@@ -74,11 +91,16 @@ export const surfaceHandlers: GatewayRequestHandlers = {
         });
       }
 
+      const frontTab = readFrontTab(params?.frontTab);
       const record = {
         surface,
         instanceId,
         ...(meta ? { meta } : {}),
         ...(envLine ? { extraLines: [envLine] } : {}),
+        // Absent and null are different: absent leaves what was reported
+        // standing (any surface that does not report tabs at all), and null
+        // clears it, which is what a pause and a never-captured tab send.
+        ...(frontTab === undefined ? {} : { frontTab: frontTab ?? undefined }),
       };
 
       const wasPresent = hasDynamicSurface(sessionKey, surface);

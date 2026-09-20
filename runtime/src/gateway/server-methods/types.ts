@@ -37,6 +37,12 @@ export type GatewayClient = {
      * identity of its own to be stamped with, or none to vouch with.
      */
     allowCronCreatedBy?: boolean;
+    /**
+     * In-process only. The runtime's own durable session-input dispatch may
+     * carry the remote author it derived from an authenticated A2A grant; no
+     * connection may name somebody on another instance.
+     */
+    allowRemoteAuthorAttribution?: boolean;
     /** Internal-only authority delegated to one typed system-entry turn. */
     trustedRunAuthority?: "owner";
     localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;

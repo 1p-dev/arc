@@ -385,12 +385,12 @@ describe("Connections page", () => {
     expect(paramsFor("a2a.grant.revoke")).toEqual({ grantId: "grant_1" });
   });
 
-  it("says plainly that a shared agent cannot be messaged yet", async () => {
+  it("says plainly why a shared agent cannot be reached from this installation", async () => {
     renderPage();
     const imported = await screen.findByText("Agents shared with you");
     const section = imported.closest("section");
     expect(section).not.toBeNull();
-    expect(within(section as HTMLElement).getByText(/cannot be messaged from this installation yet/))
+    expect(within(section as HTMLElement).getByText(/cannot reach shared agents right now/))
       .toBeVisible();
     expect(within(section as HTMLElement).getAllByText("Shared with you").length).toBeGreaterThan(0);
   });

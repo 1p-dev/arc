@@ -257,18 +257,23 @@ export type A2aTargetUnavailableReason =
 /**
  * Whether work can actually be sent to a peer from this instance.
  *
- * FALSE, and deliberately: section 01 pairs, authorises and registers, and
- * section 02 owns the adapter that would carry a turn over the wire. Until that
- * exists, every imported agent is registered and not dispatchable, and it says
- * so with `no_transport`. A roster that claimed otherwise would be lying about
- * what it can do, and a caller that dispatched on the registration existing
- * would reach a local runtime with somebody else's agent id.
+ * TRUE since section 02 chunk B: the SDK transport carries a turn out, the
+ * protocol route admits a peer's first message, and the host agent's answer
+ * comes back on the same exchange. It was flipped in the commit that proved a
+ * message crossing between two real instances, not in the one that built the
+ * parts, because this line is the moment the product starts CLAIMING an
+ * imported agent is reachable -- the roster stops saying `no_transport` and the
+ * Connections page changes its words.
  *
- * ONE OWNER. Section 02 flips this line and the roster, the tool and the page
- * all change together. Typed `boolean` rather than `false` on purpose: the
- * branches that read it must stay live code and not be narrowed away.
+ * IT IS NOT ENOUGH ON ITS OWN, and that is why it did not become `true`.
+ * `getA2aTransport()` is the runtime fact that something in THIS process is
+ * bound, and `dispatch/remote-execution.ts` asks both, so a process that never
+ * installed the routes still refuses with `no_transport` truthfully.
+ *
+ * ONE OWNER. Typed `boolean` rather than `true` on purpose: the branches that
+ * read it must stay live code and not be narrowed away.
  */
-export const A2A_REMOTE_DISPATCH_AVAILABLE: boolean = false;
+export const A2A_REMOTE_DISPATCH_AVAILABLE: boolean = true;
 
 /**
  * Every reason a roster row can give for not being dispatchable.

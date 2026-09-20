@@ -3,11 +3,14 @@ import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
+import { type CronOwnerIncident, type CronOwnerNoticeDecision, stepCronOwnerIncident } from "../owner-notice.js";
 import { FIRST_SWEEP_DELAY_MS, SWEEP_CADENCE_MS, sweepCronRunSessions } from "../session-reaper.js";
 import type {
   CronDeliveryStatus,
   CronJob,
   CronMessageChannel,
+  CronRunDeliveryOutcome,
+  CronRunErrorKind,
   CronRunOutcome,
   CronRunStatus,
   CronRunTelemetry,
@@ -25,7 +28,7 @@ import { locked } from "./locked.js";
 import { unlinkScheduledTaskFromProjects } from "./project-membership.js";
 import type { CronEvent, CronServiceState } from "./state.js";
 import { ensureLoaded, persist } from "./store.js";
-import { resolveCronJobTimeoutMs, timeoutErrorMessage } from "./timeout-policy.js";
+import { isCronRunTimeoutError, resolveCronJobTimeoutMs, timeoutErrorMessage } from "./timeout-policy.js";
 
 export { DEFAULT_JOB_TIMEOUT_MS } from "./timeout-policy.js";
 
@@ -76,25 +79,38 @@ export async function executeJobCoreWithTimeout(
   const runAbortController = new AbortController();
   registerActiveRun(state, job.id, runAbortController);
   let timeoutId: NodeJS.Timeout | undefined;
+  // This function armed the ceiling, so it is the only place that knows which
+  // ceiling fired. Stamping it here means a notice states the number that
+  // actually stopped the run instead of re-deriving one from the job.
+  const withFiredCeiling = <T extends Awaited<ReturnType<typeof executeJobCore>>>(result: T): T =>
+    result.errorKind === "timeout" && result.timeoutMs === undefined && typeof jobTimeoutMs === "number"
+      ? { ...result, timeoutMs: jobTimeoutMs }
+      : result;
   try {
     if (typeof jobTimeoutMs !== "number") {
-      return await executeJobCore(state, job, runAbortController.signal);
+      return withFiredCeiling(await executeJobCore(state, job, runAbortController.signal));
     }
-    return await Promise.race([
-      executeJobCore(state, job, runAbortController.signal),
-      new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => {
-          runAbortController.abort(timeoutErrorMessage());
-          reject(new Error(timeoutErrorMessage()));
-        }, jobTimeoutMs);
-      }),
-    ]);
+    return withFiredCeiling(
+      await Promise.race([
+        executeJobCore(state, job, runAbortController.signal),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => {
+            runAbortController.abort(timeoutErrorMessage());
+            reject(new Error(timeoutErrorMessage()));
+          }, jobTimeoutMs);
+        }),
+      ]),
+    );
   } catch (err) {
-    // A cancelled run is not a failure. Whatever the aborted work threw on its
-    // way out, the honest outcome is the cancellation, so classify it here
-    // rather than leaving each caller to guess from an AbortError.
+    // A cancelled run is not a failure, and a run this function stopped is a
+    // timeout with a known ceiling. Both are classified here rather than left
+    // for each caller to guess at from an AbortError -- which is how a gateway
+    // drain used to be reported to the owner as a ceiling it never hit.
     if (isCancelledRunReason(runAbortController.signal.reason)) {
       return abortedRunOutcome(runAbortController.signal.reason);
+    }
+    if (isCronRunTimeoutError(err)) {
+      return { status: "error", error: timeoutErrorMessage(), errorKind: "timeout", timeoutMs: jobTimeoutMs };
     }
     throw err;
   } finally {
@@ -113,12 +129,6 @@ function resolveRunConcurrency(state: CronServiceState): number {
   return Math.max(1, Math.floor(raw));
 }
 
-function isAbortError(err: unknown): boolean {
-  if (!(err instanceof Error)) {
-    return false;
-  }
-  return err.name === "AbortError" || err.message === timeoutErrorMessage();
-}
 /**
  * Exponential backoff delays (in ms) indexed by consecutive error count.
  * After the last entry the delay stays constant.
@@ -289,6 +299,114 @@ function emitFailureAlert(
 }
 
 /**
+ * Tell the schedule's owner, in the chat they read, that it stopped working --
+ * or that it is working again.
+ *
+ * Separate from the `failureAlert` channel route above on purpose. That route
+ * is opt-in and aimed at an ops destination; this one is on by default and goes
+ * to the owner, through the session-input queue cron already uses for its
+ * callbacks. A job whose own delivery path is what failed still lands here,
+ * because this notice never touches the job's delivery target.
+ *
+ * Fire-and-forget: a notice that cannot be delivered must not fail the run's
+ * state write, which is the record everything else reads.
+ */
+function readOwnerIncident(job: CronJob): CronOwnerIncident {
+  const failures = job.state.ownerIncidentFailures;
+  const successes = job.state.ownerIncidentSuccesses;
+  const notifiedAt = job.state.ownerIncidentNotifiedAt;
+  return {
+    failures: typeof failures === "number" && failures > 0 ? Math.floor(failures) : 0,
+    successes: typeof successes === "number" && successes > 0 ? Math.floor(successes) : 0,
+    ...(typeof notifiedAt === "number" && notifiedAt >= 1 ? { notifiedAt: Math.floor(notifiedAt) } : {}),
+  };
+}
+
+function writeOwnerIncident(job: CronJob, incident: CronOwnerIncident): void {
+  job.state.ownerIncidentFailures = incident.failures > 0 ? incident.failures : undefined;
+  job.state.ownerIncidentSuccesses = incident.successes > 0 ? incident.successes : undefined;
+  job.state.ownerIncidentNotifiedAt = incident.notifiedAt;
+}
+
+/**
+ * Advance the incident this run belongs to and, if it earned one, tell the
+ * schedule's owner in the chat they read.
+ *
+ * Separate from the `failureAlert` channel route above on purpose. That route
+ * is opt-in and aimed at an ops destination; this one is on by default and goes
+ * to the owner, through the session-input queue cron already uses for its
+ * callbacks. A job whose own delivery path is what failed still lands here,
+ * because this notice never touches the job's delivery target.
+ *
+ * The cadence marker moves only once the queue has ACCEPTED the notice. The
+ * commonest reason every schedule on a tenant fails at once is a dead provider
+ * or exhausted credit, which is exactly when the notice turn fails too; burning
+ * the slot then would double the wait before the owner hears anything.
+ *
+ * Nothing here may reach the run's bookkeeping: the delivery is fire-and-forget
+ * and even a synchronous throw from the dep is caught, because the state write
+ * this sits inside is the record everything else reads.
+ */
+function emitOwnerNotice(state: CronServiceState, params: CronOwnerNoticeDecision): void {
+  const job = params.job;
+  const step = stepCronOwnerIncident(params);
+  writeOwnerIncident(job, step.incident);
+  const notify = state.deps.notifyCronJobOwner;
+  if (!step.notice || !notify) {
+    return;
+  }
+  const notice = step.notice;
+  const onFailure = (err: unknown) => {
+    state.deps.log.warn({ jobId: job.id, err: String(err) }, "cron: owner notice delivery failed");
+  };
+  try {
+    void notify({ job, notice })
+      .then((accepted) => {
+        if (accepted === "dropped") {
+          state.deps.log.warn({ jobId: job.id }, "cron: owner notice dropped by the session input queue");
+          return undefined;
+        }
+        if (notice.outcome === "recovered") {
+          return undefined;
+        }
+        return markOwnerNoticeDelivered(state, job.id, notice.failureCount);
+      }, onFailure)
+      .catch(onFailure);
+  } catch (err) {
+    onFailure(err);
+  }
+}
+
+/**
+ * Record that a notice reached the queue, under the store lock.
+ *
+ * Deferred because acceptance is only known once the queue answers, and by then
+ * this run's own state write has been made -- and on the manual-run path the
+ * store has been reloaded from disk and merged, which would discard a mark
+ * written straight onto the job. Taking the lock again puts the mark after all
+ * of that instead of under it.
+ */
+async function markOwnerNoticeDelivered(state: CronServiceState, jobId: string, failureCount: number): Promise<void> {
+  await locked(state, async () => {
+    const stored = state.store?.jobs.find((entry) => entry.id === jobId);
+    if (!stored) {
+      return;
+    }
+    const incident = readOwnerIncident(stored);
+    // Three successes can close the incident while the notice is still in the
+    // queue. Marking it then would re-arm an old threshold on the NEXT
+    // incident and swallow its first failures. Only mark an incident that is
+    // still open and still at or past the count this notice was for, and never
+    // lower a mark, which would only ever ask for the same notice twice.
+    if (incident.failures < failureCount || (incident.notifiedAt ?? 0) >= failureCount) {
+      return;
+    }
+    stored.state.ownerIncidentNotifiedAt = failureCount;
+    await persist(state);
+  });
+}
+
+/**
  * Apply the result of a job execution to the job's state.
  * Handles consecutive error tracking, exponential backoff, one-shot disable,
  * and nextRunAtMs computation. Returns `true` if the job should be deleted.
@@ -299,7 +417,11 @@ export function applyJobResult(
   result: {
     status: CronRunStatus;
     error?: string;
+    errorKind?: CronRunErrorKind;
+    timeoutMs?: number;
     delivered?: boolean;
+    deliveryAttempted?: boolean;
+    deliveryOutcome?: CronRunDeliveryOutcome;
     startedAt: number;
     endedAt: number;
   },
@@ -309,6 +431,12 @@ export function applyJobResult(
   },
 ): boolean {
   const prevLastRunAtMs = job.state.lastRunAtMs;
+  const priorOwnerIncident = readOwnerIncident(job);
+  // A transient error on a one-shot schedules another attempt below. Until that
+  // attempt has been made the task has not failed, it is retrying, and the
+  // brief is "notify on failure, not on every retry" -- so the incident is not
+  // touched either, and an exhausted-retry job reports once rather than thrice.
+  let retryPending = false;
   const computeNextWithPreservedLastRun = (nowMs: number) => {
     const saved = job.state.lastRunAtMs;
     job.state.lastRunAtMs = prevLastRunAtMs;
@@ -393,6 +521,7 @@ export function applyJobResult(
         const consecutive = job.state.consecutiveErrors;
         if (transient && consecutive <= retryConfig.maxAttempts) {
           // Schedule retry with backoff (#24355).
+          retryPending = true;
           const backoff = errorBackoffMs(consecutive, retryConfig.backoffMs);
           job.state.nextRunAtMs = result.endedAt + backoff;
           state.deps.log.info(
@@ -496,6 +625,21 @@ export function applyJobResult(
     }
   }
 
+  // Last, so the retry decision above is already made: a run that is about to
+  // be tried again has not settled into a failure yet.
+  if (!retryPending) {
+    emitOwnerNotice(state, {
+      job,
+      status: result.status,
+      errorKind: result.errorKind,
+      reason: job.state.lastErrorReason,
+      deliveryOutcome: result.deliveryOutcome,
+      timeoutMs: result.timeoutMs,
+      runAtMs: result.startedAt,
+      incident: priorOwnerIncident,
+    });
+  }
+
   return shouldDelete;
 }
 
@@ -517,7 +661,11 @@ function applyOutcomeToStoredJob(state: CronServiceState, result: TimedCronRunOu
   const shouldDelete = applyJobResult(state, job, {
     status: result.status,
     error: result.error,
+    errorKind: result.errorKind,
+    timeoutMs: result.timeoutMs,
     delivered: result.delivered,
+    deliveryAttempted: result.deliveryAttempted,
+    deliveryOutcome: result.deliveryOutcome,
     startedAt: result.startedAt,
     endedAt: result.endedAt,
   });
@@ -778,7 +926,7 @@ export async function onTimer(state: CronServiceState) {
         const result = await executeJobCoreWithTimeout(state, job);
         return { jobId: id, ...result, startedAt, endedAt: state.deps.nowMs() };
       } catch (err) {
-        const errorText = isAbortError(err) ? timeoutErrorMessage() : String(err);
+        const errorText = String(err);
         state.deps.log.warn(
           { jobId: id, jobName: job.name, timeoutMs: jobTimeoutMs ?? null },
           `cron: job failed: ${errorText}`,
@@ -1038,7 +1186,11 @@ async function runStartupCatchupCandidate(
       jobId: candidate.jobId,
       status: result.status,
       error: result.error,
+      errorKind: result.errorKind,
+      timeoutMs: result.timeoutMs,
       summary: result.summary,
+      deliveryAttempted: result.deliveryAttempted,
+      deliveryOutcome: result.deliveryOutcome,
       delivered: result.delivered,
       sessionId: result.sessionId,
       sessionKey: result.sessionKey,
@@ -1304,9 +1456,11 @@ export async function executeJobCore(
   return {
     status: res.status,
     error: res.error,
+    errorKind: res.errorKind,
     summary: res.summary,
     delivered: res.delivered,
     deliveryAttempted: res.deliveryAttempted,
+    deliveryOutcome: res.deliveryOutcome,
     sessionId: res.sessionId,
     sessionKey: res.sessionKey,
     model: res.model,
@@ -1331,6 +1485,8 @@ export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: 
   let coreResult: {
     status: CronRunStatus;
     delivered?: boolean;
+    deliveryAttempted?: boolean;
+    deliveryOutcome?: CronRunDeliveryOutcome;
   } & CronRunOutcome &
     CronRunTelemetry;
   try {
@@ -1343,7 +1499,11 @@ export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: 
   const shouldDelete = applyJobResult(state, job, {
     status: coreResult.status,
     error: coreResult.error,
+    errorKind: coreResult.errorKind,
+    timeoutMs: coreResult.timeoutMs,
     delivered: coreResult.delivered,
+    deliveryAttempted: coreResult.deliveryAttempted,
+    deliveryOutcome: coreResult.deliveryOutcome,
     startedAt,
     endedAt,
   });

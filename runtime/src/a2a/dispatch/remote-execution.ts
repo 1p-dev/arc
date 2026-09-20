@@ -90,6 +90,10 @@ export function describeA2aExecutionRefusal(reason: A2aExchangeRefusal, agentId:
       return `"${agentId}" runs on another instance and nobody has approved the connection yet.`;
     case "no_transport":
       return `"${agentId}" runs on another instance and this instance cannot reach it yet.`;
+    case "direct_chat_only":
+      return `"${agentId}" runs on another instance and only a chat with it can reach it. This way in is not available yet.`;
+    case "no_return_channel":
+      return "That conversation was started by another instance, and nothing written here reaches it yet. This instance can answer what they send.";
     case "unmapped":
       return `"${agentId}" is registered as a remote agent with no connection behind it. Remove it or pair again.`;
     case "unknown_grant":
@@ -110,6 +114,8 @@ export function describeA2aExecutionRefusal(reason: A2aExchangeRefusal, agentId:
       return `That conversation with "${agentId}" has been deleted.`;
     case "return_route_unreadable":
       return `That conversation with "${agentId}" has no destination this instance can read, so nothing was sent.`;
+    case "nothing_to_send":
+      return `Nothing in that message could be sent to "${agentId}".`;
     case "message_too_large":
       return `That message is too long to send to "${agentId}" in one turn. Send less text, or send it as a file.`;
     case "unknown_target":

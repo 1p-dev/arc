@@ -34,10 +34,20 @@
  * an unknown context arriving that way to fail closed. A chat is created where
  * a conversation is, which is the one place that has already checked the grant,
  * its direction and whether the conversation had ended.
+ *
+ * THE IMPORTER'S SIDE IS THE SAME TWO STEPS AND A DIFFERENT AUTHORITY, which is
+ * why there are two functions below rather than a flag. A chat with an IMPORTED
+ * agent is refused by `ensureSessionInputTarget`, correctly: no local session
+ * authority can start an agent that runs somewhere else. It is still a chat a
+ * person has, so its record is created through
+ * `ensureImportedAgentSessionRecord`, which creates and starts nothing. The
+ * first message reaching the peer is what proves that distinction is real:
+ * without it `chat.send` answered `session input target unknown agent id` and
+ * the whole direct-chat feature was unreachable.
  */
 
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
-import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
+import { ensureImportedAgentSessionRecord, ensureSessionInputTarget } from "../../gateway/session-input-target.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 
@@ -54,6 +64,21 @@ const DEFAULT_DEPS: EnsureA2aLocalChatDeps = {
   ensureSessionInputTarget,
   assignInitialSessionProject,
 };
+
+/**
+ * The chat on the IMPORTER's side, where a person talks to an agent that runs
+ * elsewhere.
+ *
+ * Same shape as the hosted one and a different creator; see the header for why
+ * the authority differs. Idempotent, so a chat a person already opened in the
+ * UI is found rather than remade.
+ */
+export async function ensureA2aImportedChat(
+  params: { sessionKey: string; agentId: string; projectId?: string },
+  deps: Partial<EnsureA2aLocalChatDeps> = {},
+): Promise<EnsureA2aLocalChatResult> {
+  return await ensureA2aLocalChat(params, { ...deps, ensureSessionInputTarget: ensureImportedAgentSessionRecord });
+}
 
 export type EnsureA2aLocalChatResult = { created: boolean; sessionId?: string };
 
