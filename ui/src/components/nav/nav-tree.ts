@@ -22,6 +22,7 @@ import {
   Layers,
   LayoutDashboard,
   LayoutGrid,
+  Link2,
   MessageCircle,
   MessageSquare,
   Mic,
@@ -162,6 +163,7 @@ export const ADMIN_NAV: NavNode[] = [
       { key: "admin-vault", to: "/admin/vault", label: "Vault", description: "Encrypted API keys, private keys, passwords, bundles and secure notes", icon: FileKey2 },
       { key: "admin-api-keys", to: "/admin/api-keys", label: "API keys", description: "The keys external apps use to reach this installation through its LLM endpoints", icon: KeyRound },
       { key: "admin-devices", to: "/admin/devices", label: "Devices", description: "Paired devices: pair a new one or revoke access", icon: MonitorSmartphone },
+      { key: "admin-agent-connections", to: "/admin/connections", label: "Connections", description: "Agents shared with other installations: publish one, ask for one, approve a request with a code, end access", icon: Link2 },
     ],
   },
   {

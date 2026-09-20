@@ -137,6 +137,33 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // who asks for the fix in their own words and gets an ordinary turn with
   // ordinary tools, with this line already in its context.
   "fold-unindexed",
+  // A peer instance asked to use one of this instance's published agents, and a
+  // human has to decide. PASSIVE, for the reason `fold-unindexed` is: the only
+  // way to approve is to type a code the other person read out, which no turn
+  // can do, so a turn here could only ever report that the agent can do
+  // nothing. The entry carries the request id and the safe facts; the code is
+  // never in it, and the authenticated UI fetches and submits secrets directly.
+  "a2a-pair-requested",
+  // A pairing was approved, on either side. Passive and durable: which peer may
+  // use which agent is a fact the rest of the session should have, and a fact
+  // like that is an entry rather than system-prompt text.
+  "a2a-pair-approved",
+  // A grant ended. Passive. Revocation stops new access and outbound delivery;
+  // it cannot retract what the peer already received, and the entry says so
+  // rather than implying a recall.
+  "a2a-pair-revoked",
+  // An A2A exchange is terminally undeliverable: an outbound send that ran out
+  // of its bounded retries, or an accepted inbound message that could not reach
+  // its chat. PASSIVE, and modelled on `session-input-failed`, which is the same
+  // fact one layer down. Appended, never delivered: a notice that woke the agent
+  // would be inviting it to retry a send the runtime has already given up on.
+  "a2a-delivery-failed",
+  // A file crossed, or failed to cross, an A2A connection. Owned here by section
+  // 02 so this file is touched once for the feature; emitted by section 03, which
+  // owns transfer. Passive by default -- a transfer has many fragments and
+  // receipts and none of them is news for an agent -- and delivered only for a
+  // TERMINAL outcome the agent is genuinely waiting on.
+  "a2a-transfer",
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];

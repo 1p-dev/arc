@@ -1,6 +1,25 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { normalizeTeamChatRemoteAuthor, type TeamChatRemoteAuthor } from "./remote-author.js";
 
-export const INPUT_PROVENANCE_KIND_VALUES = ["external_user", "inter_session", "internal_system"] as const;
+/**
+ * Where a turn's input came from, as the one vocabulary every reader compares
+ * against.
+ *
+ * `remote_peer` is an A2A peer on another Easy instance, and it is a fourth
+ * kind rather than a reuse of either neighbour. Not `external_user`: that kind
+ * is the flag `chat.send` reads to suppress a session's owner-authority
+ * inheritance, and it is also what the external-user activity index and the
+ * auto-titler take as "a human typed this into the dashboard". Not
+ * `inter_session`: the UI and the team-chat context builder read that kind as
+ * "another LOCAL agent sent this", and a peer is not a local session. A remote
+ * peer must be false for both readings, which is exactly what a fourth kind is.
+ */
+export const INPUT_PROVENANCE_KIND_VALUES = [
+  "external_user",
+  "inter_session",
+  "internal_system",
+  "remote_peer",
+] as const;
 
 export type InputProvenanceKind = (typeof INPUT_PROVENANCE_KIND_VALUES)[number];
 
@@ -11,6 +30,19 @@ export type InputProvenance = {
   sourceChannel?: string;
   sourceTool?: string;
   continuationId?: string;
+  /**
+   * Who said it on the other instance. Only ever set for `remote_peer`.
+   *
+   * It rides here because this is already the field that answers "where did
+   * this turn come from", it is already persisted on the user message, and it
+   * already reaches the provider boundary on every later request -- so one
+   * addition attributes a peer's words live, on replay and in the UI, with no
+   * second carrier to keep in step. `sessions/remote-author.ts` owns what it
+   * means and how it is rendered; it is attribution and never authority, and
+   * it is deliberately absent from the wire schema
+   * (`gateway/protocol/schema/primitives.ts`), so no client can mint one.
+   */
+  remoteAuthor?: TeamChatRemoteAuthor;
 };
 
 function normalizeOptionalString(value: unknown): string | undefined {
@@ -40,6 +72,9 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
     sourceChannel: normalizeOptionalString(record.sourceChannel),
     sourceTool: normalizeOptionalString(record.sourceTool),
     continuationId: normalizeOptionalString(record.continuationId),
+    // Only on the kind that can have one: an author on any other kind is a
+    // caller trying to attribute a local turn to somebody remote.
+    remoteAuthor: record.kind === "remote_peer" ? normalizeTeamChatRemoteAuthor(record.remoteAuthor) : undefined,
   };
 }
 
@@ -65,6 +100,24 @@ export function applyInputProvenanceToUserMessage(
 
 export function isInterSessionInputProvenance(value: unknown): boolean {
   return normalizeInputProvenance(value)?.kind === "inter_session";
+}
+
+/**
+ * True when this input came from an authenticated A2A peer.
+ *
+ * The one question a consumer asks about the fourth kind. It never confers
+ * local authority: `senderIsExternalUser` is minted only from a declared
+ * `external_user`, so a remote peer can neither claim nor inherit the session's
+ * owner authority, and that is asserted rather than assumed.
+ */
+export function isRemotePeerInputProvenance(value: unknown): boolean {
+  return normalizeInputProvenance(value)?.kind === "remote_peer";
+}
+
+/** The author of a remote peer's message, for a reader that renders it. */
+export function readRemotePeerAuthor(value: unknown): TeamChatRemoteAuthor | undefined {
+  const provenance = normalizeInputProvenance(value);
+  return provenance?.kind === "remote_peer" ? provenance.remoteAuthor : undefined;
 }
 
 export function isToolsLoadContinuationInputProvenance(value: unknown): boolean {

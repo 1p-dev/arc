@@ -1,0 +1,168 @@
+/**
+ * The fifteen agent-sharing calls, as one client surface.
+ *
+ * Thin on purpose: every method is one `gateway.request` with the contract's
+ * name and the contract's shape, so the page composes screens and this file
+ * owns the wire. Two of them, `code` and `approve`, are refused by the runtime
+ * to anything that is not an authenticated person; they are called from the
+ * page and from nowhere else, which is why they are not wrapped in anything
+ * reusable by an agent-facing path.
+ *
+ * Errors come back as `A2aRpcError` carrying the runtime's own `code` and
+ * `message`. The message is rendered verbatim. Nothing here, and nothing that
+ * calls it, decides behaviour by reading the words in it: Easy is used in every
+ * language and the runtime is the layer that speaks.
+ */
+
+import type { GatewayClient } from "@/gateway/client";
+import { a2aRefusalSentence } from "@/lib/a2a-refusals";
+import {
+  A2A_RPC,
+  type A2aGrantRevokeResult,
+  type A2aImportedListResult,
+  type A2aImportedRemoveResult,
+  type A2aPairApproveResult,
+  type A2aPairClaimResult,
+  type A2aPairPollResult,
+  type A2aPairCodeResult,
+  type A2aPairListResult,
+  type A2aPairRequestResult,
+  type A2aPeerListResult,
+  type A2aPublicationListResult,
+  type A2aPublishResult,
+  type A2aUnpublishResult,
+} from "@/lib/a2a-connections";
+
+export class A2aRpcError extends Error {
+  readonly code: string;
+  /** The runtime's refusal token, when it sent one. Branch on this, never on the message. */
+  readonly reason: string | undefined;
+  /** Exactly what the runtime sent, before it was worded for a person. */
+  readonly raw: string;
+
+  constructor(code: string, raw: string, reason?: string, detail?: string) {
+    super(reason ? a2aRefusalSentence(reason, detail ?? "") : a2aRefusalSentence(raw));
+    this.name = "A2aRpcError";
+    this.code = code;
+    this.reason = reason;
+    this.raw = raw;
+  }
+}
+
+async function call<T>(
+  gateway: GatewayClient,
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<T> {
+  const res = await gateway.request(method, params);
+  if (!res.ok) {
+    throw new A2aRpcError(
+      res.error?.code ?? "unknown",
+      res.error?.message ?? `${method} failed`,
+      res.error?.details?.reason,
+      res.error?.details?.detail,
+    );
+  }
+  return (res.payload ?? {}) as T;
+}
+
+export function a2aPublish(
+  gateway: GatewayClient,
+  params: { agentId: string; displayName?: string },
+): Promise<A2aPublishResult> {
+  return call<A2aPublishResult>(gateway, A2A_RPC.publish, params);
+}
+
+export function a2aUnpublish(
+  gateway: GatewayClient,
+  publicationId: string,
+): Promise<A2aUnpublishResult> {
+  return call<A2aUnpublishResult>(gateway, A2A_RPC.unpublish, { publicationId });
+}
+
+export function a2aPublicationList(gateway: GatewayClient): Promise<A2aPublicationListResult> {
+  return call<A2aPublicationListResult>(gateway, A2A_RPC.publicationList);
+}
+
+export function a2aPairRequest(
+  gateway: GatewayClient,
+  params: { url: string; label?: string },
+): Promise<A2aPairRequestResult> {
+  return call<A2aPairRequestResult>(gateway, A2A_RPC.pairRequest, params);
+}
+
+/**
+ * The code for one of OUR outgoing requests, for a person to read out.
+ *
+ * The only call in this file that returns a secret. It is made when the person
+ * asks to see the code and never on a list refresh, so a code is not sitting in
+ * memory behind a page nobody is looking at.
+ */
+export function a2aPairCode(gateway: GatewayClient, requestId: string): Promise<A2aPairCodeResult> {
+  return call<A2aPairCodeResult>(gateway, A2A_RPC.pairCode, { requestId });
+}
+
+/**
+ * Ask the other installation whether a person over there has approved yet.
+ *
+ * Reports and imports nothing, which is why the page may run it on a beat. What
+ * finishes an import is `a2aPairClaim`, and a person has to press it.
+ */
+export function a2aPairPoll(gateway: GatewayClient, requestId: string): Promise<A2aPairPollResult> {
+  return call<A2aPairPollResult>(gateway, A2A_RPC.pairPoll, { requestId });
+}
+
+/**
+ * Finish the import, because our person says the other person accepted the code.
+ *
+ * Refused to anything that is not an authenticated person, beside `a2aPairCode`
+ * and `a2aPairApprove`. The runtime asks the other installation again itself;
+ * nothing this call says about the state is believed.
+ */
+export function a2aPairClaim(gateway: GatewayClient, requestId: string): Promise<A2aPairClaimResult> {
+  return call<A2aPairClaimResult>(gateway, A2A_RPC.pairClaim, { requestId });
+}
+
+export function a2aPairList(
+  gateway: GatewayClient,
+  params: { direction?: "import" | "export" } = {},
+): Promise<A2aPairListResult> {
+  return call<A2aPairListResult>(gateway, A2A_RPC.pairList, params);
+}
+
+/**
+ * Approve an incoming request with the code the other person read out.
+ *
+ * `code` is passed exactly as typed, empty string included: an empty box is a
+ * wrong code and must cost an attempt like any other, so the page does not
+ * refuse it locally and hand the person a different answer from the runtime's.
+ */
+export function a2aPairApprove(
+  gateway: GatewayClient,
+  params: { requestId: string; code: string },
+): Promise<A2aPairApproveResult> {
+  return call<A2aPairApproveResult>(gateway, A2A_RPC.pairApprove, params);
+}
+
+export function a2aPairReject(gateway: GatewayClient, requestId: string): Promise<{ requestId: string }> {
+  return call<{ requestId: string }>(gateway, A2A_RPC.pairReject, { requestId });
+}
+
+export function a2aPeerList(gateway: GatewayClient): Promise<A2aPeerListResult> {
+  return call<A2aPeerListResult>(gateway, A2A_RPC.peerList);
+}
+
+export function a2aGrantRevoke(gateway: GatewayClient, grantId: string): Promise<A2aGrantRevokeResult> {
+  return call<A2aGrantRevokeResult>(gateway, A2A_RPC.grantRevoke, { grantId });
+}
+
+export function a2aImportedList(gateway: GatewayClient): Promise<A2aImportedListResult> {
+  return call<A2aImportedListResult>(gateway, A2A_RPC.importedList);
+}
+
+export function a2aImportedRemove(
+  gateway: GatewayClient,
+  localAgentId: string,
+): Promise<A2aImportedRemoveResult> {
+  return call<A2aImportedRemoveResult>(gateway, A2A_RPC.importedRemove, { localAgentId });
+}

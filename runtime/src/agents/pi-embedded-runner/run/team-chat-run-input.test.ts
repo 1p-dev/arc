@@ -40,6 +40,18 @@ function recordOf(message: unknown): unknown {
   return (message as { teamChat?: unknown }).teamChat;
 }
 
+function provenanceOf(message: unknown): unknown {
+  return (message as { provenance?: unknown }).provenance;
+}
+
+const remotePeer = {
+  kind: "remote_peer" as const,
+  sourceChannel: "a2a",
+  sourceTool: "a2a-adapter",
+  continuationId: "grant-1:ctx-1",
+  remoteAuthor: { kind: "human" as const, displayName: "Dana", peerId: "peer-1" },
+};
+
 describe("the run input's own team-chat record", () => {
   it("stamps the run's record onto the message pi is about to take", async () => {
     const { agent, seen } = fakeAgent();
@@ -213,5 +225,54 @@ describe("the run input's own team-chat record", () => {
     // the record at persistence, so the two sides are not trivially equal.
     expect(JSON.parse(bare).teamChat).toEqual({ ...incoming, runId: "run-42" });
     expect(stamped).toBe(bare);
+  });
+});
+
+/**
+ * A remote peer's author has the same gap as a teammate's record, one carrier
+ * along: pi keeps its own copy of the run input, and that copy carried no
+ * provenance, so the FIRST provider request of the turn that delivered the
+ * peer's message would have gone out with no attribution on it at all.
+ */
+describe("the run input's own remote-peer provenance", () => {
+  it("stamps the peer's author onto the message pi is about to take", async () => {
+    const { agent, seen } = fakeAgent();
+    const remove = installIncomingTeamChatRunInputRecord({
+      agent,
+      teamChat: undefined,
+      inputProvenance: remotePeer,
+    });
+
+    await agent.prompt([userMessage("can you re-run the numbers?")]);
+
+    const [messages] = seen[0] as [AgentMessage[]];
+    expect(provenanceOf(messages[0])).toEqual(remotePeer);
+    remove?.();
+  });
+
+  it("does not install itself for an ordinary local turn", () => {
+    const { agent } = fakeAgent();
+    expect(
+      installIncomingTeamChatRunInputRecord({
+        agent,
+        teamChat: undefined,
+        inputProvenance: { kind: "external_user" },
+      }),
+    ).toBeUndefined();
+  });
+
+  it("leaves a provenance the message already carries alone", async () => {
+    const { agent, seen } = fakeAgent();
+    const remove = installIncomingTeamChatRunInputRecord({
+      agent,
+      teamChat: undefined,
+      inputProvenance: remotePeer,
+    });
+
+    await agent.prompt([userMessage("already stamped", { provenance: { kind: "external_user" } })]);
+
+    const [messages] = seen[0] as [AgentMessage[]];
+    expect(provenanceOf(messages[0])).toEqual({ kind: "external_user" });
+    remove?.();
   });
 });

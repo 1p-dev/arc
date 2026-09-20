@@ -8,7 +8,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import { invalidateAgentRoleCache, resolveAgentSkillRole } from "../skills/agent-skill-role.js";
 import { getAgentOwner, loadAgentOwnershipCache, setAgentOwner } from "./ownership.js";
-import { invalidateSandboxCache, isAgentSandboxed } from "./sandboxed-agents.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { invalidateSandboxCache } from "./sandboxed-agents.js";
 
 /**
  * Three caches in this chunk, one copy of each per process.
@@ -41,12 +42,15 @@ import { invalidateSandboxCache, isAgentSandboxed } from "./sandboxed-agents.js"
 
 type PluginSdkAgents = typeof import("../../agents/sandbox/ownership.js") &
   typeof import("../../agents/sandbox/sandboxed-agents.js") &
+  typeof import("../../agents/policy/local-resource-principal.js") &
   typeof import("../../agents/skills/agent-skill-role.js");
 type SandboxedAgentsModule = typeof import("./sandboxed-agents.js");
+type PrincipalModule = typeof import("../policy/local-resource-principal.js");
 type SkillRoleModule = typeof import("../skills/agent-skill-role.js");
 
 let pluginGraph: PluginSdkAgents;
 let pluginSandbox: SandboxedAgentsModule;
+let pluginPrincipal: PrincipalModule;
 let pluginRole: SkillRoleModule;
 let directory = "";
 let configPath = "";
@@ -79,12 +83,18 @@ beforeAll(async () => {
       join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "sandboxed-agents.ts"),
     ),
     await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "policy", "local-resource-principal.ts"),
+    ),
+    await jiti.import(
       join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "skills", "agent-skill-role.ts"),
     ),
   ) as PluginSdkAgents;
   pluginSandbox = (await jiti.import(
     fileURLToPath(new URL("./sandboxed-agents.ts", import.meta.url)),
   )) as SandboxedAgentsModule;
+  pluginPrincipal = (await jiti.import(
+    fileURLToPath(new URL("../policy/local-resource-principal.ts", import.meta.url)),
+  )) as PrincipalModule;
   pluginRole = (await jiti.import(
     fileURLToPath(new URL("../skills/agent-skill-role.ts", import.meta.url)),
   )) as SkillRoleModule;
@@ -127,9 +137,9 @@ describe("the agent caches across plugin loader module graphs", () => {
   it("loads a genuinely separate copy of the modules", () => {
     // Without this the rest of the file would assert nothing: identical module
     // namespaces would make every convergence check trivially true.
-    expect(pluginGraph.isAgentSandboxed).not.toBe(isAgentSandboxed);
+    expect(pluginGraph.isAgentJailed).not.toBe(isAgentJailed);
     expect(pluginGraph.setAgentOwner).not.toBe(setAgentOwner);
-    expect(pluginSandbox.isAgentSandboxed).not.toBe(isAgentSandboxed);
+    expect(pluginPrincipal.isAgentJailed).not.toBe(isAgentJailed);
     expect(pluginRole.resolveAgentSkillRole).not.toBe(resolveAgentSkillRole);
   });
 
@@ -138,20 +148,21 @@ describe("the agent caches across plugin loader module graphs", () => {
     // rather than from the seam. They are worth nothing unless they are the
     // same objects the seam re-exports, so that the drop lands on the cache the
     // plugin graph actually reads.
-    expect(pluginSandbox.isAgentSandboxed).toBe(pluginGraph.isAgentSandboxed);
+    expect(pluginPrincipal.isAgentJailed).toBe(pluginGraph.isAgentJailed);
+    expect(pluginSandbox.invalidateSandboxCache).toBe(pluginGraph.invalidateSandboxCache);
     expect(pluginRole.resolveAgentSkillRole).toBe(pluginGraph.resolveAgentSkillRole);
   });
 
   it("lets a sandbox-cache drop from core reach the answer the plugin graph gives", () => {
     writeConfigAtFixedMtime([{ id: "jailbot", sandbox: { mode: "all" } }]);
-    expect(pluginGraph.isAgentSandboxed("jailbot")).toBe(true);
+    expect(pluginGraph.isAgentJailed("jailbot")).toBe(true);
 
     // The agent is un-jailed and the config mtime is held still, so nothing but
     // the explicit drop can tell the plugin graph.
     writeConfigAtFixedMtime([{ id: "jailbot", sandbox: { mode: "off" } }]);
     invalidateSandboxCache();
 
-    expect(pluginGraph.isAgentSandboxed("jailbot")).toBe(false);
+    expect(pluginGraph.isAgentJailed("jailbot")).toBe(false);
   });
 
   it("lets a role-cache drop from core reach the answer the plugin graph gives", () => {
@@ -167,12 +178,12 @@ describe("the agent caches across plugin loader module graphs", () => {
 
   it("lets a sandbox-cache drop from the plugin graph reach core's answer", () => {
     writeConfigAtFixedMtime([{ id: "jailbot", sandbox: { mode: "all" } }]);
-    expect(isAgentSandboxed("jailbot")).toBe(true);
+    expect(isAgentJailed("jailbot")).toBe(true);
 
     writeConfigAtFixedMtime([{ id: "jailbot", sandbox: { mode: "off" } }]);
     pluginSandbox.invalidateSandboxCache();
 
-    expect(isAgentSandboxed("jailbot")).toBe(false);
+    expect(isAgentJailed("jailbot")).toBe(false);
   });
 
   it("lets a role-cache drop from the plugin graph reach core's answer", () => {

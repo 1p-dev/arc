@@ -1,0 +1,138 @@
+import { useMemo, useState } from "react";
+import { Loader2, ShieldOff } from "lucide-react";
+import { toast } from "sonner";
+
+import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
+import { Button } from "@/components/ui/button";
+import { a2aGrantRevoke } from "@/gateway/a2aApi";
+import { useGateway } from "@/gateway/hooks";
+import {
+  directionWords,
+  grantStateWords,
+  peerName,
+  publicationName,
+  shortKeyId,
+  type A2aGrantRow,
+  type A2aPeerRow,
+  type A2aPublicationRow,
+} from "@/lib/a2a-connections";
+import { cn } from "@/lib/utils";
+
+/**
+ * Every approved connection, live or ended, with the one control that ends one.
+ *
+ * Ended rows stay. A grant is the record of a decision two people made, and a
+ * list that quietly drops the revoked ones cannot answer "did I already turn
+ * this off" (`docs/access.md`: a registration stays visible with its state).
+ *
+ * Revoking is narrow and the confirmation says so: it ends this one grant, it
+ * does not touch the opposite-direction grant of a pair, and it cannot recall
+ * anything the other side already has.
+ */
+export function GrantsSection({
+  grants,
+  peerById,
+  publicationById,
+  onChanged,
+}: {
+  grants: A2aGrantRow[];
+  peerById: Map<string, A2aPeerRow>;
+  publicationById: Map<string, A2aPublicationRow>;
+  onChanged: () => Promise<void>;
+}) {
+  const gateway = useGateway();
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const rows = useMemo(
+    () =>
+      [...grants].sort((a, b) => {
+        if (a.state === "revoked" && b.state !== "revoked") return 1;
+        if (b.state === "revoked" && a.state !== "revoked") return -1;
+        return b.createdAtMs - a.createdAtMs;
+      }),
+    [grants],
+  );
+
+  const revoke = async (row: A2aGrantRow) => {
+    const who = peerName(peerById.get(row.granteePeerId), row.granteePeerId);
+    const what = publicationName(publicationById.get(row.publicationId), row.publicationId);
+    const sentence =
+      row.direction === "export"
+        ? `End ${who}'s access to ${what}?`
+        : `End your access to ${what} on ${who}?`;
+    if (
+      !window.confirm(
+        `${sentence}\n\nThis ends only this one connection. Anything already sent stays where it went.`,
+      )
+    ) {
+      return;
+    }
+    setBusyId(row.grantId);
+    try {
+      await a2aGrantRevoke(gateway, row.grantId);
+      toast.success("Access ended.");
+      await onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <ConnectionsSection
+      title="Who has access"
+      description="Every connection that has been approved, in both directions. Ending one leaves the other direction alone."
+    >
+      {rows.length === 0 ? (
+        <ConnectionsEmpty>No connections have been approved yet.</ConnectionsEmpty>
+      ) : (
+        <ul className="space-y-2">
+          {rows.map((row) => {
+            const peer = peerById.get(row.granteePeerId);
+            const ended = row.state === "revoked";
+            return (
+              <li
+                key={row.grantId}
+                className={cn(
+                  "flex items-start gap-2 rounded-lg border border-border p-3",
+                  ended ? "bg-muted/30" : "bg-card",
+                )}
+                data-a2a-grant={row.grantId}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className={cn("truncate text-sm font-medium", ended ? "text-muted-foreground" : "text-foreground")}>
+                    {publicationName(publicationById.get(row.publicationId), row.publicationId)}
+                  </p>
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    {peerName(peer, row.granteePeerId)}
+                    {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {directionWords(row.direction).noun} · {grantStateWords(row.state)}
+                  </p>
+                </div>
+                {ended ? null : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 shrink-0 border-destructive/40 text-xs text-destructive hover:bg-destructive/5 hover:text-destructive"
+                    disabled={busyId === row.grantId}
+                    onClick={() => void revoke(row)}
+                  >
+                    {busyId === row.grantId ? (
+                      <Loader2 className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <ShieldOff aria-hidden="true" />
+                    )}
+                    End access
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </ConnectionsSection>
+  );
+}

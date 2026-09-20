@@ -107,6 +107,21 @@ export function appendInjectedAssistantMessageToTranscript(params: {
   abortMeta?: GatewayInjectedAbortMeta;
   /** Typed system-entry metadata stored under `openclawSystem` (see sessions/system-entry.ts). */
   system?: Record<string, unknown>;
+  /**
+   * The session this transcript belongs to, named on the live push only.
+   *
+   * Exactly the field of the same name on the user injector below, and for the
+   * same measured reason: without it every listener of
+   * `emitSessionTranscriptUpdate` resolves the key by loading the combined
+   * session store and `realpathSync`-ing a candidate path per key, measured on
+   * this box at 852-1252 ms per call against 7-9 ms for the whole rest of an
+   * append. A caller that already holds the key passes it; one that does not is
+   * unchanged. It matters most for a writer on a REPEATING path -- the A2A
+   * projection appends one of these per remote reply.
+   *
+   * Give the CANONICAL key (`loadSessionEntry(...).canonicalKey`).
+   */
+  broadcastSessionKey?: string;
   now?: number;
 }): GatewayInjectedTranscriptAppendResult {
   const messageBody = buildGatewayInjectedAssistantMessage(params);
@@ -146,6 +161,7 @@ export function appendInjectedAssistantMessageToTranscript(params: {
       }
       emitSessionTranscriptUpdate({
         sessionFile: params.transcriptPath,
+        ...(params.broadcastSessionKey ? { sessionKey: params.broadcastSessionKey } : {}),
         message: messageBody,
         messageId: appended.entryId,
         ...(appended.messageSeq === undefined ? {} : { messageSeq: appended.messageSeq }),
@@ -168,6 +184,7 @@ export function appendInjectedAssistantMessageToTranscript(params: {
     const messageSeq = getSessionTranscriptSeqForEntry(sessionManager, messageId);
     emitSessionTranscriptUpdate({
       sessionFile: params.transcriptPath,
+      ...(params.broadcastSessionKey ? { sessionKey: params.broadcastSessionKey } : {}),
       message: messageBody,
       messageId,
       ...(messageSeq === undefined ? {} : { messageSeq }),

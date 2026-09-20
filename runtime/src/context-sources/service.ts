@@ -10,7 +10,10 @@
  * so context_search can query remote/hosted Fold instances directly.
  */
 
-import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import {
+  agentHasLocalResourcePrincipal,
+  isAgentJailed,
+} from "../agents/policy/local-resource-principal.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { emitContextConnectionsUpdated } from "../infra/domain-events/publishers.js";
 import {
@@ -691,7 +694,7 @@ export function getContextSourceResourceSnapshot(
     // resolveMemorySystemAccess). A jailed agent's only route to a shared
     // workspace is an explicit sandbox_workspace_shares row -- project and
     // global connections never apply, and shares are read-only.
-    const jailed = isAgentSandboxed(agentId);
+    const jailed = isAgentJailed(agentId);
     const jailShareIds = jailed ? new Set(listSharesForAgent(agentId).map((share) => share.workspaceId)) : undefined;
     const rows = getDb()
       .prepare(
@@ -849,6 +852,12 @@ export type AgentFoldStatus =
 
 export function getAgentFoldStatus(agentId: string): AgentFoldStatus {
   if (!agentId) {
+    return { kind: "no_agent_workspace" };
+  }
+  // An imported agent has no workspace here, so it has no indexed one either.
+  // Answering anything else would name a local workspace in a remote agent's
+  // status and invite a caller to attach a source to it.
+  if (!agentHasLocalResourcePrincipal(agentId)) {
     return { kind: "no_agent_workspace" };
   }
   try {

@@ -25,6 +25,11 @@ import {
 } from "../agents/subagent-registry.js";
 import type { SubagentRunRecord } from "../agents/subagent-registry.types.js";
 import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
+import {
+  type AgentExecutionKind,
+  DEFAULT_AGENT_EXECUTION_KIND,
+  resolveAgentExecutionKind,
+} from "../canon/agent-execution-kind.js";
 import type { ThinkingSource } from "../canon/thinking-precedence.js";
 import { type EasyConfig, loadConfig } from "../config/config.js";
 import {
@@ -499,7 +504,10 @@ export function listAgentsForGateway(cfg: EasyConfig): {
   const defaultId = normalizeAgentId(resolveDefaultAgentId(cfg));
   const mainKey = normalizeMainKey(cfg.session?.mainKey);
   const scope = cfg.session?.scope ?? "per-sender";
-  const configuredById = new Map<string, { name?: string; identity?: GatewayAgentRow["identity"] }>();
+  const configuredById = new Map<
+    string,
+    { name?: string; identity?: GatewayAgentRow["identity"]; executionKind?: AgentExecutionKind }
+  >();
   for (const entry of cfg.agents?.list ?? []) {
     if (!entry?.id) {
       continue;
@@ -518,6 +526,10 @@ export function listAgentsForGateway(cfg: EasyConfig): {
     configuredById.set(normalizeAgentId(entry.id), {
       name: typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : undefined,
       identity,
+      // Undefined when the entry names a kind this build does not know. The
+      // roster then shows no execution badge rather than the wrong one, and a
+      // consumer deciding on dispatch has to ask the service, not the roster.
+      executionKind: resolveAgentExecutionKind(entry.runtime) ?? undefined,
     });
   }
   const agents = listAgentIds(cfg).map((id) => {
@@ -526,6 +538,9 @@ export function listAgentsForGateway(cfg: EasyConfig): {
       id,
       name: meta?.name,
       identity: meta?.identity,
+      // An id with no config entry is a files-only registration, which is
+      // embedded by definition: nothing but an entry can declare another kind.
+      executionKind: meta?.executionKind ?? (meta ? undefined : DEFAULT_AGENT_EXECUTION_KIND),
     };
   });
   return { defaultId, mainKey, scope, agents };

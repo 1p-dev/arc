@@ -12,6 +12,10 @@ import { isHiddenKickoffMessage } from "./hiddenKickoff";
 import { isScheduledToolsLoadResult, isValidToolsLoadedMarker } from "./tools-loaded";
 import { isToolResultOmission, type ToolResultOmission } from "./tool-result-omission";
 import {
+  readTeamChatRemoteAuthor,
+  type UiTeamChatRemoteAuthor,
+} from "./remoteAuthorPresentation";
+import {
   isChatHistoryOversizedPlaceholder,
   type ChatHistoryOmission,
 } from "./chat-history-omission";
@@ -229,6 +233,22 @@ export type RawChatMessage = {
     sourceChannel?: string;
     sourceTool?: string;
   };
+  /**
+   * Set when this user-role message came from a peer on ANOTHER instance
+   * (runtime `provenance.kind === "remote_peer"`).
+   *
+   * A fourth provenance kind rather than a reuse of `inter_session`, because
+   * that one means "another LOCAL agent sent this" and a peer is not a local
+   * session. The UI's reason for lifting it is narrower and absolute: a
+   * user-role row the local human did not type must never take the operator's
+   * own bubble, whatever else is or is not known about it. `author` is the same
+   * block a thread record carries, and is absent when authorship would not read.
+   */
+  remotePeer?: {
+    author?: UiTeamChatRemoteAuthor;
+    sourceChannel?: string;
+    sourceTool?: string;
+  };
   /** First-class agent-to-agent transcript metadata. Present on both incoming
    *  and outgoing records, regardless of stored message role. */
   teamChat?: UiTeamChatRecord;
@@ -259,6 +279,16 @@ export type UiTeamChatRecord = {
     id: string;
     hop: number;
   };
+  /**
+   * Present only when the sender is on another instance: who actually spoke.
+   *
+   * The runtime converts the A2A envelope into this block once, at the ingress
+   * (`runtime/src/a2a/conversation/authorship.ts`), so nothing here parses a
+   * protocol shape. Absent means an ordinary local teammate message OR a remote
+   * message whose authorship could not be read, and both render the same
+   * honest way: as the agent the record already names.
+   */
+  remoteAuthor?: UiTeamChatRemoteAuthor;
 };
 
 /** UI-side mirror of the runtime's SystemEntryMeta (kept loose -- the UI only
@@ -336,6 +366,7 @@ function readTeamChatRecord(value: unknown): UiTeamChatRecord | undefined {
     jobId: optionalString(record.jobId),
     taskId: optionalString(record.taskId),
     chain,
+    remoteAuthor: readTeamChatRemoteAuthor(record.remoteAuthor),
   };
 }
 
@@ -916,6 +947,15 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
         entry.interSession = {
           sourceSessionKey:
             typeof prov.sourceSessionKey === "string" ? prov.sourceSessionKey : undefined,
+          sourceChannel: typeof prov.sourceChannel === "string" ? prov.sourceChannel : undefined,
+          sourceTool: typeof prov.sourceTool === "string" ? prov.sourceTool : undefined,
+        };
+      } else if (prov && prov.kind === "remote_peer") {
+        // Same wire path as the two above: the stored provenance survives the
+        // core reader, the paged history and the live broadcast without the
+        // runtime lifting anything.
+        entry.remotePeer = {
+          author: readTeamChatRemoteAuthor(prov.remoteAuthor),
           sourceChannel: typeof prov.sourceChannel === "string" ? prov.sourceChannel : undefined,
           sourceTool: typeof prov.sourceTool === "string" ? prov.sourceTool : undefined,
         };
@@ -1683,6 +1723,7 @@ function convertMessage(
     if (msg.interSession) userCustom.interSession = msg.interSession;
     if (msg.caller) userCustom.caller = msg.caller;
     if (msg.teamChat) userCustom.teamChat = msg.teamChat;
+    if (msg.remotePeer) userCustom.remotePeer = msg.remotePeer;
     if (msg.replyToMessage) userCustom.replyToMessage = true;
     if (msg.voiceTranscriptionPending) userCustom.voiceTranscriptionPending = true;
     if (convertedTimeline?.length) userCustom.timelineAfter = convertedTimeline;
@@ -1854,7 +1895,12 @@ function fingerprint(
     ? `team:${msg.teamChat.threadId}:${msg.teamChat.direction}:${msg.teamChat.runId ?? ""}:`
     : msg.interSession
       ? "team:legacy:"
-      : "";
+      : msg.remotePeer
+        ? // Keyed on the author so a row that arrives before its attribution
+          // does re-converts when the richer one lands, rather than keeping the
+          // first render's generic name.
+          `team:remote:${msg.remotePeer.author?.peerId ?? ""}:${msg.remotePeer.author?.displayName ?? ""}:`
+        : "";
   const reply = msg.replyToMessage ? "reply:" : "";
   // The live-tail flag participates so the card re-converts the moment the
   // durable rows take over from the overlay.

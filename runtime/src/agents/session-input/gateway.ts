@@ -82,7 +82,7 @@ function assertSessionInputAgentAvailable(params: {
       entry: params.entry,
     })
   ) {
-    throw new SessionInputTargetNotFoundError(`target agent "${agentId}" is no longer registered`);
+    throw new SessionInputTargetNotFoundError(`target agent "${agentId}" is no longer registered`, "agent_unavailable");
   }
   return agentId;
 }
@@ -267,7 +267,15 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     : undefined;
   if (input.kind === "user") {
     return steerIntoActiveRun(sessionId, input.text, {
-      source: input.inputProvenance?.kind === "inter_session" ? "inter_session" : "user",
+      // Three sources, from the one vocabulary that already says where an input
+      // came from. Mapping anything-but-inter_session to "user" is what made a
+      // peer's words reach the model as the local operator's.
+      source:
+        input.inputProvenance?.kind === "inter_session"
+          ? "inter_session"
+          : input.inputProvenance?.kind === "remote_peer"
+            ? "remote_peer"
+            : "user",
       // The chat this drain belongs to, for the refusal diagnostics: on
       // `no_active_run` the run that held the key has already ended, so the
       // caller's own canonical key is the only thing left that names it.
@@ -359,7 +367,10 @@ export function createGatewaySessionInputDeliveryService(params: {
       const admission = engramAdmissions.get(item.deliveryId);
       if (isEngramAgentId(targetAgentId)) {
         if (!admission) {
-          throw new SessionInputTargetNotFoundError("engram session input admission was not restored");
+          throw new SessionInputTargetNotFoundError(
+            "engram session input admission was not restored",
+            "admission_unavailable",
+          );
         }
         preflightEngramRunAdmission({
           agentId: targetAgentId,
@@ -427,7 +438,10 @@ export function createGatewaySessionInputDeliveryService(params: {
       const engramAdmission = engramAdmissions.get(item.deliveryId);
       if (isEngramAgentId(targetAgentId)) {
         if (!engramAdmission) {
-          throw new SessionInputTargetNotFoundError("engram session input admission was not restored");
+          throw new SessionInputTargetNotFoundError(
+            "engram session input admission was not restored",
+            "admission_unavailable",
+          );
         }
         preflightEngramRunAdmission({
           agentId: targetAgentId,
@@ -436,7 +450,7 @@ export function createGatewaySessionInputDeliveryService(params: {
         });
       }
       if (!loaded.entry?.sessionId) {
-        throw new SessionInputTargetNotFoundError("target chat no longer exists");
+        throw new SessionInputTargetNotFoundError("target chat no longer exists", "session_missing");
       }
       const input = item.payload.input;
       const delivery = item.payload.delivery;

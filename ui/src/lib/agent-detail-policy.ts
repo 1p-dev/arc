@@ -1,4 +1,6 @@
+import { REMOTE_AGENT_CONTROL_REASON } from "@/lib/a2a-connections";
 import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
+import { isRemoteAgentExecutionKind, type AgentExecutionKind } from "@/lib/agentExecutionKind";
 
 export const ENGRAM_AGENT_ID = "engram";
 
@@ -53,6 +55,53 @@ export function isEngramSession(
  */
 export function isAcpHarnessSession(sessionKey: string | null | undefined): boolean {
   return Boolean(sessionKey?.includes(":acp:"));
+}
+
+/**
+ * An agent whose turns run on a paired installation, not on this one.
+ *
+ * Read from the execution kind the roster already carries, never from the id or
+ * the name: the kind is a decision the runtime made and sent, and re-deriving
+ * it from a naming convention here is how the UI ends up calling a local agent
+ * remote after somebody renames something.
+ */
+export function isRemoteAgent(
+  agent: { executionKind?: AgentExecutionKind } | null | undefined,
+): boolean {
+  return agent?.executionKind !== undefined && isRemoteAgentExecutionKind(agent.executionKind);
+}
+
+/** Detail tabs whose whole content is a control the host instance owns. */
+const REMOTE_HIDDEN_TABS = ["Skills", "Workspace", "Task", "Advanced"] as const;
+
+export type RemoteAgentControlPolicy = {
+  remote: boolean;
+  /** Hidden rather than disabled: every control on them belongs to the host. */
+  hiddenTabs: readonly string[];
+  /** Why, in the operator's words. `null` when nothing is hidden. */
+  reason: string | null;
+};
+
+/**
+ * What a shared agent's page may offer.
+ *
+ * Model, effort, tools, files and memory are all set by the instance that hosts
+ * the agent, and each of them lives wholly inside one of these tabs, so the
+ * honest thing is to take the tab away and say why once, rather than to show
+ * five controls that would either lie or fail. Info and Projects stay: a shared
+ * agent can be organised into local projects, and membership grants it no local
+ * resource access (`planning/a2a-agent-sharing/docs/access.md`).
+ *
+ * The rule is hide-with-a-reason and not hide-quietly. `dev-skills/ui-design`
+ * is firm that a missing control produces "where did it go"; the reason is
+ * rendered beside the tabs, from the one sentence in `lib/a2a-connections.ts`
+ * that every surface saying this says.
+ */
+export function remoteAgentControlPolicy(
+  agent: { executionKind?: AgentExecutionKind } | null | undefined,
+): RemoteAgentControlPolicy {
+  if (!isRemoteAgent(agent)) return { remote: false, hiddenTabs: [], reason: null };
+  return { remote: true, hiddenTabs: REMOTE_HIDDEN_TABS, reason: REMOTE_AGENT_CONTROL_REASON };
 }
 
 export type AgentDetailAccess = {

@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const getTool = vi.hoisted(() => vi.fn());
 const readAgentToolAllowlist = vi.hoisted(() => vi.fn());
 const resolveSkillWithContext = vi.hoisted(() => vi.fn());
-const isAgentSandboxed = vi.hoisted(() => vi.fn(() => false));
+const isAgentJailed = vi.hoisted(() => vi.fn(() => false));
 const getAgentProfile = vi.hoisted(() => vi.fn());
 const listFlowProviders = vi.hoisted(() => vi.fn(() => [] as unknown[]));
 const listFlows = vi.hoisted(() => vi.fn(async () => [] as unknown[]));
@@ -39,9 +39,9 @@ vi.mock("../../runtime/src/agents/skills/resolution.js", async (io) => ({
   ...(await io<typeof import("../../runtime/src/agents/skills/resolution.js")>()),
   resolveSkillWithContext,
 }));
-vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (io) => ({
-  ...(await io<typeof import("../../runtime/src/agents/sandbox/sandboxed-agents.js")>()),
-  isAgentSandboxed,
+vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/policy/local-resource-principal.js")>()),
+  isAgentJailed,
 }));
 vi.mock("../../runtime/src/agents/registry/profiles.js", async (io) => ({
   ...(await io<typeof import("../../runtime/src/agents/registry/profiles.js")>()),
@@ -78,7 +78,7 @@ beforeEach(() => {
     checkCapabilities,
   ])
     m.mockReset();
-  isAgentSandboxed.mockReturnValue(false);
+  isAgentJailed.mockReturnValue(false);
   listFlowProviders.mockReturnValue([]);
   listFlows.mockResolvedValue([]);
   readAgentToolAllowlist.mockResolvedValue(null);

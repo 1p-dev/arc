@@ -1,3 +1,7 @@
+import {
+  describeA2aExecutionRefusal,
+  resolveA2aExecution,
+} from "../../a2a/dispatch/remote-execution.js";
 import type { EasyConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
@@ -102,6 +106,23 @@ export async function checkAgentChatTargetAccess(params: {
   targetSessionKey: string;
 }): Promise<{ ok: true } | { ok: false; status: string; error: string }> {
   const targetAgentId = resolveAgentIdFromSessionKey(params.targetSessionKey);
+  // EVERY ARGUMENT FORM REACHES THIS. The `agentId` form asks the same resolver
+  // earlier, above any local preparation, which is where the architecture
+  // requires the branch to be; `sessionKey`, `label` and a thread arrive here,
+  // and without this they fell through to `isAuthorizedSessionAgent` and were
+  // told `Unknown agent "<id>"` about an agent the roster plainly shows. Same
+  // resolver, so the two call sites cannot disagree about which side of the
+  // boundary an agent is on, and the caller gets the connection's real reason
+  // whichever way it addressed the target.
+  const a2aExecution = resolveA2aExecution(targetAgentId);
+  if (a2aExecution.kind !== "local") {
+    // `direct_chat_only` and not `no_transport`: after the flip the connection
+    // carries a direct chat perfectly well, and what is missing is the teammate
+    // arm -- everything past here addresses a LOCAL target session, which an
+    // imported agent does not have.
+    const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("direct_chat_only" as const);
+    return { ok: false, status: "error", error: describeA2aExecutionRefusal(reason, targetAgentId) };
+  }
   const loaded = params.context.loadSessionEntry(params.targetSessionKey);
   if (
     !isAuthorizedSessionAgent({
@@ -166,6 +187,26 @@ export async function resolveAgentChatTarget(params: {
       };
     }
     const targetAgentId = normalizeAgentId(agentIdParam);
+    // THE REMOTE BRANCH for an explicit teammate call, before anything local is
+    // prepared: before the target check probes a prospective session key, before
+    // a durable thread is opened and before any delivery. An imported agent runs
+    // on the instance that published it, so a teammate message addressed to one
+    // goes to that host rather than to a local session that does not exist.
+    //
+    // Chunk C replaces this refusal with the send, and it is not one call site:
+    // everything past here addresses a LOCAL target session -- the project
+    // check, a durable thread row keyed on a `targetSessionKey`, the run mark,
+    // the delivery -- and an imported agent has none. Until then the refusal
+    // names the real cause, where the session-authority check below would
+    // answer "unknown agent" for an agent the roster plainly shows.
+    const a2aExecution = resolveA2aExecution(targetAgentId);
+    if (a2aExecution.kind !== "local") {
+      // `direct_chat_only` and not `no_transport`: after the flip the
+      // connection carries a direct chat perfectly well, and what is missing
+      // is this arm.
+      const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("direct_chat_only" as const);
+      return { ok: false, status: "error", error: describeA2aExecutionRefusal(reason, targetAgentId) };
+    }
     const access = await checkAgentChatTargetAccess({
       context: params.context,
       // First contact always creates a target subagent session. Probe that

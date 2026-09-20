@@ -219,9 +219,9 @@ vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) 
   buildConversationModeContext: () => state.conversationMode,
 }));
 
-vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../runtime/src/agents/sandbox/sandboxed-agents.js")>()),
-  isAgentSandboxed: (agentId: string) => state.sandboxed.has(agentId),
+vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: (agentId: string) => state.sandboxed.has(agentId),
 }));
 vi.mock("../../runtime/src/config/agent-files.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/config/agent-files.js")>()),

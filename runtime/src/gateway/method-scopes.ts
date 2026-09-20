@@ -73,6 +73,24 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "device.token.rotate",
     "device.token.revoke",
     "node.rename",
+    // The A2A connections family. Pairing scope, where every other pairing
+    // surface already is: device.pair.list is a read and lives here too, so
+    // the family is not split across two scopes for one operator page.
+    "a2a.publish",
+    "a2a.unpublish",
+    "a2a.publication.list",
+    "a2a.pair.request",
+    "a2a.pair.code",
+    "a2a.pair.poll",
+    "a2a.pair.claim",
+    "a2a.pair.list",
+    "a2a.pair.get",
+    "a2a.pair.approve",
+    "a2a.pair.reject",
+    "a2a.peer.list",
+    "a2a.grant.revoke",
+    "a2a.imported.list",
+    "a2a.imported.remove",
   ],
   [READ_SCOPE]: [
     "health",

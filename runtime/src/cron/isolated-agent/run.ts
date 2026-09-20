@@ -7,6 +7,7 @@ import {
   resolveDefaultAgentId,
 } from "../../agents/agent-scope.js";
 import { resolveProviderScopedAuthProfile } from "../../agents/auth-profiles/provider-scope.js";
+import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { runCliAgent } from "../../agents/cli-runner.js";
@@ -250,6 +251,14 @@ export async function runCronIsolatedAgentTurn(params: {
   }
   if (agentId === FALLBACK_AGENT_ID || !isRegisteredAgentId(params.cfg, agentId)) {
     return { status: "error", error: `cron isolated run unknown agent id "${agentId}"` };
+  }
+  // Isolated cron resolves local workspace and model state and calls the local
+  // runners directly, so it never passes through `isAuthorizedSessionAgent`
+  // and needs the refusal stated here too. An imported agent executes on
+  // another instance; running its schedule locally would be a different agent
+  // doing the work under its name.
+  if (isImportedAgentId(agentId)) {
+    return { status: "error", error: `cron isolated run cannot run imported agent "${agentId}" locally` };
   }
   const agentCfg = buildCronAgentDefaultsConfig({
     defaults: params.cfg.agents?.defaults,

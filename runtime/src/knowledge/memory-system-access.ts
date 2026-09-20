@@ -1,4 +1,4 @@
-import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import { resolveAgentLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
 import type { AccessJson } from "./memory-systems.js";
 export type MemorySystemScopePolicy = {
   /** The shared Memory Space is connected to the active project. */
@@ -95,18 +95,33 @@ export function validateLegacyMemoryAccessUpdate(input: {
  * legacy owners retain read/search compatibility, but never gain implicit
  * write. The wildcard row does not create scope.
  */
+const NO_MEMORY_SYSTEM_ACCESS: EffectiveMemorySystemAccess = {
+  read: false,
+  write: false,
+  search: false,
+  primaryOwner: false,
+  legacyNamedOverlay: false,
+  legacyOwnerOverlay: false,
+  scope: "none",
+};
+
 export function resolveMemorySystemAccess(input: ResolveMemorySystemAccessInput): EffectiveMemorySystemAccess {
   const agentId = input.agentId?.trim();
   if (!agentId) {
-    return {
-      read: false,
-      write: false,
-      search: false,
-      primaryOwner: false,
-      legacyNamedOverlay: false,
-      legacyOwnerOverlay: false,
-      scope: "none",
-    };
+    return { ...NO_MEMORY_SYSTEM_ACCESS };
+  }
+
+  // IMPORTED CLAMP, and it is harder than the sandbox clamp below. A jailed
+  // agent still keeps its own primary Memory, because it is ours and it runs
+  // here. An agent registered with the `a2a` execution kind runs on ANOTHER
+  // instance: it has no primary Memory of ours to keep, and a Memory Space that
+  // happens to carry its id as `ownerAgentId` is not evidence that it does --
+  // that would hand a remote peer a local memory by naming one. So this denies
+  // everything, primary included, and it comes before `primaryOwner` is even
+  // computed. Project membership cannot reopen it, because nothing below runs.
+  const principal = resolveAgentLocalResourcePrincipal(agentId);
+  if (principal === "none") {
+    return { ...NO_MEMORY_SYSTEM_ACCESS };
   }
 
   const primaryOwner = input.spaceKind === "agent" && input.ownerAgentId === agentId;
@@ -119,7 +134,7 @@ export function resolveMemorySystemAccess(input: ResolveMemorySystemAccessInput)
   // platform-tests/unit/memory-system-effective-access.test.ts). It keeps: its own
   // primary, explicit named grants, and the `*` fallback for
   // `audience: "public"` systems (read/search only, never write).
-  const sandboxed = input.sandboxed ?? isAgentSandboxed(agentId);
+  const sandboxed = input.sandboxed ?? principal === "sandboxed";
   if (sandboxed && !primaryOwner) {
     const named = input.access.agents[agentId];
     // A named entry DECIDES, even all-false: an explicit `r: false` beats the

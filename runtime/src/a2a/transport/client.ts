@@ -1,0 +1,508 @@
+/**
+ * `A2aTransport` over `@a2a-js/sdk`'s client. The half of the protocol that
+ * leaves this instance.
+ *
+ * THE SIGNATURE SHIPS AS `fetchImpl`, NOT AS AN AUTH HANDLER. The SDK offers
+ * `AuthenticationHandler.headers()`, which takes no arguments and therefore
+ * cannot see the method, the URL or the body -- so it cannot produce an RFC
+ * 9421 signature bound to any of them. `signed-fetch.ts` says this at length;
+ * this module is the consumer that proves it, by handing
+ * `createA2aSignedFetch` to the JSON-RPC transport factory.
+ *
+ * EVERY CALL BUILDS ITS OWN CLIENT OVER A CACHED CARD. The card costs an HTTP
+ * round trip and changes rarely, so it is fetched once per grant and kept; the
+ * `Client` around it is built per call, because the per-call fetch wrapper is
+ * what observes the HTTP status, and a shared wrapper could not tell two
+ * concurrent sends apart. Building a client from a card does no I/O.
+ *
+ * A LOST RESPONSE IS `uncertain`. `failure.ts` owns that rule. Nothing here
+ * retries: a resend of a message the peer accepted duplicates a turn on another
+ * machine, and the conversation layer reconciles against the peer's task state
+ * instead.
+ *
+ * CLOSED UNIONS FROM THE PEER DEFAULT-DENY. Every switch over a peer-supplied
+ * discriminant -- the stream payload's `$case`, a task state -- ends in a
+ * refusal or in `unknown`, never in a fall-through that reaches the queue.
+ *
+ * THE PROJECTION IS NOT APPLIED TO `text`, AND THAT IS NOT AN OMISSION.
+ * `projectForPeer` guards records that were NOT written for a peer: a
+ * transcript row, a system entry, a task state. `A2aOutboundMessage.text` is
+ * text a local actor deliberately addressed to the peer, which `docs/access.md`
+ * names as the thing that is allowed to cross ("only explicitly supplied
+ * messages, attachments and job briefs"). Running it through the transcript arm
+ * would also DROP a human's message, because that arm answers undefined for
+ * anything that is not an assistant row. The caller is responsible for not
+ * handing a raw transcript row to `send`; the projection is applied where the
+ * records are, which is the server handler.
+ *
+ * REUSE. `createA2aSignedFetch` and `A2aGrantRevokedError` (01), the grant and
+ * publication stores (01), `loadA2aInstanceIdentity` (01), `resolveA2aClientTarget`
+ * and `classifyA2aCallFailure` beside this file, `writeEasyWireEnvelope` and
+ * `readEasyWireEnvelope` (the wire module), `mapA2aSdkTaskStateName` and the
+ * part readers (`sdk-mapping.ts`). New mechanism count: zero.
+ */
+
+import type { AgentCard, Message, StreamResponse, Task } from "@a2a-js/sdk";
+import type { Client } from "@a2a-js/sdk/client";
+import { loadA2aInstanceIdentity } from "../identity.js";
+import { A2aGrantRevokedError, createA2aSignedFetch } from "../signed-fetch.js";
+import type { A2aPublicTaskState } from "../conversation/task-state.js";
+import { isTerminalA2aTaskState } from "../conversation/task-state.js";
+import type { A2aWireChain } from "../wire/envelope.js";
+import { readEasyWireEnvelope, writeEasyWireEnvelope } from "../wire/envelope.js";
+import { classifyA2aCallFailure, type A2aCallObservation } from "./failure.js";
+import { loadA2aSdk, type A2aSdk } from "./sdk-load.js";
+import { a2aSdkFileParts, a2aSdkPartsText, mapA2aSdkTaskStateName } from "./sdk-mapping.js";
+import { isA2aGrantStillUsable, resolveA2aClientTarget } from "./target.js";
+import type { A2aInboundEvent, A2aOutboundMessage, A2aSendResult, A2aTransport } from "./types.js";
+
+/**
+ * A transport failure on a method whose return type cannot carry one.
+ *
+ * `fetchTask` answers `A2aTaskSnapshot | null`, and `null` means "the peer has
+ * no such task" -- a fact a caller acts on by abandoning the task. A lost
+ * connection is not that fact, so it is thrown rather than flattened into the
+ * one value that would be read as an answer.
+ */
+export class A2aTransportCallError extends Error {
+  readonly reason: string;
+  constructor(reason: string, detail: string) {
+    super(`a2a transport ${reason}: ${detail}`);
+    this.name = "A2aTransportCallError";
+    this.reason = reason;
+  }
+}
+
+export type A2aSdkTransportDeps = {
+  /** Only for a test or a lane wiring its own stack. Defaults to the real fetch. */
+  fetchImpl?: typeof fetch;
+  /**
+   * The key every request is signed with. Defaults to this instance's own.
+   *
+   * Injected rather than imported for one reason: a test that stands the client
+   * and the server up in ONE process shares one database, so the client has to
+   * present a key that is not the instance's or the server correctly refuses it
+   * as `self_peer`. Production passes nothing and gets the one instance
+   * identity, which is the rule `identity.ts` exists to keep.
+   */
+  loadIdentity?: () => ReturnType<typeof loadA2aInstanceIdentity>;
+  /**
+   * The causal chain this message inherits, when the caller knows one.
+   *
+   * A FALLBACK, NOT THE AUTHORITY. `A2aOutboundMessage.chain` is where a
+   * sender puts the hop it consumed against the conversation's durable row
+   * (`store/contexts.ts`, `advanceA2aContextChain`), and the message wins when
+   * it carries one. This hook remains for a caller that holds no row -- and
+   * because the bound only works if SOMETHING supplies a chain: one that
+   * restarted at hop 1 on every message would bound nothing at all, and two
+   * instances would answer each other for ever, each reading "plenty left".
+   */
+  resolveOutboundChain?: (message: A2aOutboundMessage) => A2aWireChain | undefined;
+  now?: () => number;
+};
+
+type CardCacheEntry = { cardUrl: string; card: AgentCard };
+
+const cardCache = new Map<string, CardCacheEntry>();
+
+/** Drop a cached card, so the next call rediscovers. For a test, and for a restart. */
+export function forgetA2aPeerCard(grantId?: string): void {
+  if (grantId === undefined) {
+    cardCache.clear();
+    return;
+  }
+  cardCache.delete(grantId);
+}
+
+/** A fetch that records what the peer answered, so a failure can be classified. */
+function observingFetch(underlying: typeof fetch, observed: A2aCallObservation): typeof fetch {
+  return async function observe(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const response = await underlying(input as RequestInfo, init);
+    observed.answered = true;
+    observed.status = response.status;
+    return response;
+  };
+}
+
+function refusedResult(reason: A2aSendResult & { status: "refused" }): A2aSendResult {
+  return reason;
+}
+
+/**
+ * The peer's wire vocabulary as Easy's inbound events.
+ *
+ * Module-level and pure, not closed over a transport, so the closed-union rule
+ * can be tested directly against frames the SDK itself built. `null` from
+ * `a2aInboundFromStreamFrame` is the refusal: a payload case this build does
+ * not know is a dialect it cannot read, and the one safe thing to do with an
+ * unclassified frame is nothing.
+ */
+
+export function a2aStreamTaskState(sdk: A2aSdk, task: Task): A2aPublicTaskState {
+  const state = task.status?.state;
+  return typeof state === "number" ? mapA2aSdkTaskStateName(sdk.taskStateToJSON(state)) : "unknown";
+}
+
+export function a2aInboundFromMessage(sdk: A2aSdk, value: Message, fallbackContextId: string): A2aInboundEvent | null {
+  void sdk;
+  const peerMessageId = value.messageId;
+  const peerContextId = value.contextId || fallbackContextId;
+  if (!peerMessageId || !peerContextId) {
+    return null;
+  }
+  return {
+    kind: "message",
+    peerMessageId,
+    peerContextId,
+    ...(value.taskId ? { peerTaskId: value.taskId } : {}),
+    text: a2aSdkPartsText(value.parts),
+    envelope: readEasyWireEnvelope(value.metadata),
+  };
+}
+
+/**
+ * One stream frame as zero or more inbound events, or a refusal.
+ *
+ * `null` is the refusal: the peer sent a payload case this build does not
+ * know, which is a dialect it cannot read rather than a frame to skip.
+ */
+export function a2aInboundFromStreamFrame(sdk: A2aSdk, frame: StreamResponse, contextId: string): A2aInboundEvent[] | null {
+  const payload = frame.payload;
+  if (!payload) {
+    return null;
+  }
+  switch (payload.$case) {
+    case "message": {
+      const event = a2aInboundFromMessage(sdk, payload.value, contextId);
+      return event ? [event] : [];
+    }
+    case "task": {
+      const task = payload.value;
+      const events: A2aInboundEvent[] = [
+        { kind: "task_status", peerTaskId: task.id, peerContextId: task.contextId || contextId, state: a2aStreamTaskState(sdk, task) },
+      ];
+      const carried = task.status?.message;
+      if (carried) {
+        const event = a2aInboundFromMessage(sdk, carried, task.contextId || contextId);
+        if (event) {
+          events.push(event);
+        }
+      }
+      return events;
+    }
+    case "statusUpdate": {
+      const update = payload.value;
+      const state =
+        typeof update.status?.state === "number" ? mapA2aSdkTaskStateName(sdk.taskStateToJSON(update.status.state)) : "unknown";
+      const events: A2aInboundEvent[] = [
+        { kind: "task_status", peerTaskId: update.taskId, peerContextId: update.contextId || contextId, state },
+      ];
+      const carried = update.status?.message;
+      if (carried) {
+        const event = a2aInboundFromMessage(sdk, carried, update.contextId || contextId);
+        if (event) {
+          events.push(event);
+        }
+      }
+      return events;
+    }
+    case "artifactUpdate": {
+      const update = payload.value;
+      const artifact = update.artifact;
+      if (!artifact) {
+        return [];
+      }
+      const file = a2aSdkFileParts(artifact.parts)[0];
+      return [
+        {
+          kind: "task_artifact",
+          peerTaskId: update.taskId,
+          peerContextId: update.contextId || contextId,
+          artifactId: artifact.artifactId,
+          ...(artifact.name ? { name: artifact.name } : {}),
+          ...(file?.uri ? { uri: file.uri } : {}),
+          ...(file?.bytes === undefined ? {} : { bytes: file.bytes }),
+        },
+      ];
+    }
+    default:
+      // A peer-supplied discriminant this build does not know. Nothing safe
+      // can be done with an unclassified frame, so it refuses.
+      return null;
+  }
+}
+
+/**
+ * The SDK-backed transport.
+ *
+ * Built once and bound through `setA2aTransport`; it holds no per-conversation
+ * state beyond the card cache, so a restart loses nothing that matters.
+ */
+export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransport {
+  async function signedFetchFor(grantId: string, observed: A2aCallObservation): Promise<typeof fetch> {
+    const identity = (deps.loadIdentity ?? loadA2aInstanceIdentity)();
+    if (!identity.ok) {
+      throw new A2aTransportCallError("identity_unavailable", identity.detail);
+    }
+    const base = deps.fetchImpl ?? fetch;
+    return createA2aSignedFetch({
+      identity: identity.identity,
+      // Re-asked before EVERY request, not once per conversation: a revocation
+      // has to stop the next call of an exchange already under way.
+      assertGrantUsable: () => isA2aGrantStillUsable(grantId),
+      fetchImpl: observingFetch(base, observed),
+      ...(deps.now ? { now: deps.now } : {}),
+    });
+  }
+
+  async function clientFor(
+    sdk: A2aSdk,
+    grantId: string,
+    cardUrl: string,
+    observed: A2aCallObservation,
+  ): Promise<Client> {
+    const signedFetch = await signedFetchFor(grantId, observed);
+    const factory = new sdk.ClientFactory({
+      transports: [new sdk.JsonRpcTransportFactory({ fetchImpl: signedFetch })],
+      // THE CARD GOES THROUGH THE SAME FETCH AS EVERYTHING ELSE. The SDK's
+      // resolver falls back to the GLOBAL fetch when it is given none
+      // (`DefaultAgentCardResolver.fetchImpl`), which would take discovery off
+      // the proxy an instance may sit behind, past the per-request grant
+      // recheck, and out of sight of the failure classifier -- three
+      // properties every other request on this transport has.
+      cardResolver: new sdk.DefaultAgentCardResolver({ fetchImpl: signedFetch }),
+    });
+    const cached = cardCache.get(grantId);
+    if (cached && cached.cardUrl === cardUrl) {
+      return await factory.createFromAgentCard(cached.card);
+    }
+    // An empty path means "this URL is the card", which is what a share URL is.
+    const client = await factory.createFromUrl(cardUrl, "");
+    cardCache.set(grantId, { cardUrl, card: await client.getAgentCard() });
+    return client;
+  }
+
+  function outboundMessageJson(sdk: A2aSdk, message: A2aOutboundMessage): Message {
+    // The message's own chain wins. It is the one the sender advanced against
+    // the conversation's durable row, so it is the hop that was actually
+    // consumed; the hook stays for a caller that has no row to advance and is
+    // the fallback rather than the authority.
+    const chain = message.chain ?? deps.resolveOutboundChain?.(message);
+    return sdk.Message.fromJSON({
+      messageId: message.correlation.messageId,
+      contextId: message.correlation.peerContextId,
+      ...(message.peerTaskId ? { taskId: message.peerTaskId } : {}),
+      role: "ROLE_USER",
+      parts: [{ text: message.text }],
+      metadata: writeEasyWireEnvelope({
+        author: message.author,
+        contextId: message.correlation.peerContextId,
+        ...(chain ? { chain } : {}),
+      }),
+    });
+  }
+
+  function sendResultFrom(sdk: A2aSdk, value: Message | Task, correlation: A2aOutboundMessage): A2aSendResult {
+    if ("messageId" in value && value.messageId) {
+      return {
+        status: "accepted",
+        peerMessageId: value.messageId,
+        ...(value.taskId ? { peerTaskId: value.taskId } : {}),
+      };
+    }
+    const task = value as Task;
+    return {
+      status: "accepted",
+      ...(task.id ? { peerTaskId: task.id } : correlation.peerTaskId ? { peerTaskId: correlation.peerTaskId } : {}),
+      taskState: a2aStreamTaskState(sdk, task),
+    };
+  }
+
+  /**
+   * A structured A2A error means the peer ANSWERED and said no.
+   *
+   * It has to be asked before the HTTP classifier, because a JSON-RPC refusal
+   * travels inside a 200 and the classifier would read that as "a response came
+   * back and it was not a 4xx", which is the uncertain arm. Reporting a
+   * deliberate refusal as uncertain would leave a caller reconciling for ever
+   * against a task the peer never created.
+   */
+  function peerAnswerRefusal(sdk: A2aSdk, error: unknown): string | null {
+    return error instanceof sdk.A2AError ? `${error.name}: ${error.message}` : null;
+  }
+
+  function failureToSendResult(sdk: A2aSdk | null, error: unknown, observed: A2aCallObservation): A2aSendResult {
+    if (error instanceof A2aGrantRevokedError) {
+      return refusedResult({ status: "refused", reason: "grant_not_usable", detail: error.message });
+    }
+    if (error instanceof A2aTransportCallError) {
+      return refusedResult({ status: "refused", reason: "peer_unreachable", detail: error.message });
+    }
+    const answered = sdk ? peerAnswerRefusal(sdk, error) : null;
+    if (answered) {
+      return refusedResult({ status: "refused", reason: "peer_refused", detail: answered });
+    }
+    const classified = classifyA2aCallFailure(error, observed);
+    return classified.kind === "refused"
+      ? refusedResult({ status: "refused", reason: classified.reason, detail: classified.detail })
+      : { status: "uncertain", detail: classified.detail };
+  }
+
+  return {
+    async send(message) {
+      const resolution = resolveA2aClientTarget(message.correlation.grantId);
+      if (!resolution.ok) {
+        return { status: "refused", reason: resolution.reason, detail: resolution.detail };
+      }
+      const observed: A2aCallObservation = { answered: false };
+      const loadedSdk = await loadA2aSdk();
+      try {
+        const sdk = loadedSdk;
+        const client = await clientFor(sdk, message.correlation.grantId, resolution.target.cardUrl, observed);
+        const result = await client.sendMessage(
+          sdk.SendMessageRequest.fromJSON({
+            message: sdk.Message.toJSON(outboundMessageJson(sdk, message)),
+            configuration: { acceptedOutputModes: ["text/plain"], returnImmediately: true },
+          }),
+        );
+        return sendResultFrom(sdk, result, message);
+      } catch (error) {
+        forgetA2aPeerCard(message.correlation.grantId);
+        return failureToSendResult(loadedSdk, error, observed);
+      }
+    },
+
+    async stream(message, onEvent) {
+      const resolution = resolveA2aClientTarget(message.correlation.grantId);
+      if (!resolution.ok) {
+        return { status: "refused", reason: resolution.reason, detail: resolution.detail };
+      }
+      const observed: A2aCallObservation = { answered: false };
+      let seenAny = false;
+      let lastTaskId: string | undefined = message.peerTaskId;
+      let lastState: A2aPublicTaskState | undefined;
+      const loadedSdk = await loadA2aSdk();
+      try {
+        const sdk = loadedSdk;
+        const client = await clientFor(sdk, message.correlation.grantId, resolution.target.cardUrl, observed);
+        const stream = client.sendMessageStream(
+          sdk.SendMessageRequest.fromJSON({
+            message: sdk.Message.toJSON(outboundMessageJson(sdk, message)),
+            configuration: { acceptedOutputModes: ["text/plain"] },
+          }),
+        );
+        for await (const frame of stream) {
+          const events = a2aInboundFromStreamFrame(sdk, frame, message.correlation.peerContextId);
+          if (events === null) {
+            return {
+              status: "refused",
+              reason: "wire_version_unsupported",
+              detail: "the peer sent a stream payload this build cannot classify",
+            };
+          }
+          for (const event of events) {
+            seenAny = true;
+            if (event.kind === "task_status") {
+              lastTaskId = event.peerTaskId;
+              lastState = event.state;
+            } else if (event.peerTaskId) {
+              lastTaskId = event.peerTaskId;
+            }
+            onEvent(event);
+          }
+        }
+        return {
+          status: "accepted",
+          ...(lastTaskId ? { peerTaskId: lastTaskId } : {}),
+          ...(lastState ? { taskState: lastState } : {}),
+        };
+      } catch (error) {
+        forgetA2aPeerCard(message.correlation.grantId);
+        if (seenAny) {
+          // Events arrived, so acceptance is not in doubt; what was lost is the
+          // rest of the stream, which a reconnect reconciles from task state.
+          return {
+            status: "accepted",
+            ...(lastTaskId ? { peerTaskId: lastTaskId } : {}),
+            ...(lastState ? { taskState: lastState } : {}),
+          };
+        }
+        return failureToSendResult(loadedSdk, error, observed);
+      }
+    },
+
+    async cancel(params) {
+      const resolution = resolveA2aClientTarget(params.correlation.grantId);
+      if (!resolution.ok) {
+        return { status: "refused", reason: resolution.reason, detail: resolution.detail };
+      }
+      const observed: A2aCallObservation = { answered: false };
+      const sdk = await loadA2aSdk();
+      try {
+        const client = await clientFor(sdk, params.correlation.grantId, resolution.target.cardUrl, observed);
+        const task = await client.cancelTask({ tenant: "", id: params.peerTaskId, metadata: undefined });
+        const state = a2aStreamTaskState(sdk, task);
+        // A requested cancellation is not a terminal success
+        // (`docs/conversations.md`): only a state the peer reports as terminal
+        // settles it, and a completion that beat us settles it just as much.
+        return isTerminalA2aTaskState(state) ? { status: "settled", state } : { status: "requested", state };
+      } catch (error) {
+        forgetA2aPeerCard(params.correlation.grantId);
+        if (error instanceof A2aGrantRevokedError) {
+          return { status: "refused", reason: "grant_not_usable", detail: error.message };
+        }
+        const answered = peerAnswerRefusal(sdk, error);
+        if (answered) {
+          return { status: "refused", reason: "peer_refused", detail: answered };
+        }
+        const classified = classifyA2aCallFailure(error, observed);
+        return classified.kind === "refused"
+          ? { status: "refused", reason: classified.reason, detail: classified.detail }
+          : // A request that left and whose answer was lost. Saying
+            // `peer_unreachable` here said the opposite of what is known.
+            { status: "uncertain", detail: classified.detail };
+      }
+    },
+
+    async fetchTask(params) {
+      const resolution = resolveA2aClientTarget(params.correlation.grantId);
+      if (!resolution.ok) {
+        return { status: "unavailable", reason: resolution.reason, detail: resolution.detail };
+      }
+      const observed: A2aCallObservation = { answered: false };
+      const sdk = await loadA2aSdk();
+      try {
+        const client = await clientFor(sdk, params.correlation.grantId, resolution.target.cardUrl, observed);
+        // `historyLength: 0` asks the peer for no messages at all: this instance
+        // keeps its own transcript and must not pull the peer's.
+        const task = await client.getTask({ tenant: "", id: params.peerTaskId, historyLength: 0 });
+        return {
+          status: "found",
+          task: {
+            peerTaskId: task.id || params.peerTaskId,
+            peerContextId: task.contextId || params.correlation.peerContextId,
+            state: a2aStreamTaskState(sdk, task),
+          },
+        };
+      } catch (error) {
+        forgetA2aPeerCard(params.correlation.grantId);
+        if (error instanceof sdk.TaskNotFoundError) {
+          // The peer answered, and its answer was "there is no such task".
+          // That is a fact, and it is the only thing `absent` means here.
+          return { status: "absent" };
+        }
+        if (error instanceof A2aGrantRevokedError) {
+          return { status: "unavailable", reason: "grant_not_usable", detail: error.message };
+        }
+        const answered = peerAnswerRefusal(sdk, error);
+        if (answered) {
+          return { status: "unavailable", reason: "peer_refused", detail: answered };
+        }
+        const classified = classifyA2aCallFailure(error, observed);
+        return classified.kind === "refused"
+          ? { status: "unavailable", reason: classified.reason, detail: classified.detail }
+          : { status: "unavailable", reason: "uncertain", detail: classified.detail };
+      }
+    },
+  };
+}

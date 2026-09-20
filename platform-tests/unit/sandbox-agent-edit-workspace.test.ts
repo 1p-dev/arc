@@ -17,9 +17,9 @@ vi.mock("../../runtime/src/agents/sandbox/ownership.js", async (importOriginal) 
   ...(await importOriginal<Record<string, unknown>>()),
   assertOwnerOrThrow: () => undefined,
 }));
-vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  isAgentSandboxed: () => true,
+vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: () => true,
 }));
 
 vi.mock("../../runtime/src/agents/tools/registry/agent-tool-config.js", async (importOriginal) => ({

@@ -90,6 +90,45 @@ Specs that don't pin a project run against `chromium`.
   Until one of those is wired up in the test setup, the gated tests
   exit at the pairing screen even with the right env vars.
 
+- **`a2a-pairing.spec.ts`** — the whole agent-sharing journey through the
+  Connections page, between two real instances. Boots a full-boot pair with
+  `runtime/test/a2a/pairing-ui-journey.harness.ts`, mints a bootstrap token per
+  browser context, then publishes on one side, asks on the other, reads the code
+  out of one browser and types it into the other, gets it wrong once, gets it
+  right, is told the other side approved WITHOUT anything being imported,
+  confirms on the asking side that the code was accepted, checks the roster
+  badge and revokes. That confirmation is a person's act since the key-binding
+  review: the page polls and reports, and only a press finishes the import. Screenshots land in
+  `test-results/a2a/` in journey order. Opt-in, because it costs two runtimes
+  (~80s and ~800 MB each):
+
+  ```sh
+  # its own dev server, so it cannot land on the one pointed at mai
+  VITE_NO_HTTPS=1 npm run dev -- --port 3251 --strictPort &
+
+  PLAYWRIGHT_A2A=1 PLAYWRIGHT_NO_WEB_SERVER=1 \
+  PLAYWRIGHT_BASE_URL=http://localhost:3251 \
+  npm run e2e -- a2a-pairing.spec.ts
+  ```
+
+  Hold the shared `test-runner` lock around it. To iterate on the browser half
+  without paying for a boot each time, start the harness yourself and point the
+  spec at its descriptor:
+
+  ```sh
+  node ../runtime/node_modules/tsx/dist/cli.mjs \
+    ../runtime/test/a2a/pairing-ui-journey.harness.ts /tmp/a2a-instances.json &
+  A2A_INSTANCES_JSON=/tmp/a2a-instances.json PLAYWRIGHT_A2A=1 ... npm run e2e -- a2a-pairing.spec.ts
+  ```
+
+  **The browser is authenticated with a minted bootstrap token, not the shared
+  token.** The UI never sends `config.token` on the socket -- it presents a
+  stored device token or a bootstrap token and nothing else -- so seeding the
+  shared token gets `AUTH_TOKEN_MISSING`. The spec mints one per context from
+  `POST /__jobs__/device-bootstrap/issue` (shared-token-only, single use, 600s)
+  and seeds it as `bootstrapToken`; pairing with one is auto-approved. The whole
+  reasoning is in `planning/testing/browser-route-for-ui-verification.md`.
+
 - **`ws-hot-path.spec.ts`** — the websocket hot path, pinned on the wire.
   Records every RPC the app makes on connect, on a warm in-app chat open
   and on a cold page load of a chat URL (`ws-recorder.ts` wraps

@@ -378,7 +378,7 @@ function makeHarness(options: {
       else globalResourceAccess.delete(key);
     },
     listAgents: () => agents.map((agent) => ({ ...agent })),
-    isAgentSandboxed: (agentId) => sandboxed.has(agentId),
+    isAgentJailed: (agentId) => sandboxed.has(agentId),
     listMemories: () => [...memories.values()].map((memory) => ({
       ...memory,
       access: structuredClone(memory.access),

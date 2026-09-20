@@ -3,6 +3,7 @@ import { readDisplayedMidTurnText } from "../sessions/transcript-records.js";
 import { stripEnvelope } from "../shared/chat-envelope.js";
 import { __testing, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import { __testingPendingSteers, notifyMidTurnSteerDrained } from "./steering-pending.js";
+import { buildMidTurnRemoteAuthorHeader, buildRemoteAuthorModelMarker } from "../sessions/remote-author.js";
 import {
   buildMidTurnInterSessionHeader,
   buildMidTurnSteeringPromptSection,
@@ -54,6 +55,64 @@ describe("mid-turn steering", () => {
     );
     expect(wrapped).toContain('from agent "researcher"');
     expect(wrapped).toContain("not user speech");
+    expect(wrapped).not.toContain("the user sent this");
+  });
+
+  it("names the remote person who sent a peer message, and never the operator", () => {
+    const author = { kind: "human" as const, displayName: "Dana", peerId: "peer-1" };
+    const wrapped = formatMidTurnSteerText("can you re-run the numbers?", "remote_peer", undefined, author);
+    expect(wrapped).toBe(
+      `${buildMidTurnRemoteAuthorHeader(author)}\n\n${buildRemoteAuthorModelMarker(author)}\n\n` +
+        "can you re-run the numbers?",
+    );
+    expect(wrapped).toContain('"Dana", a person on a connected instance');
+    expect(wrapped).toContain("not the operator here");
+    // The defect this source exists to close: anything that was not
+    // `inter_session` rendered as the local user's own words.
+    expect(wrapped).not.toContain("the user sent this");
+    expect(wrapped).not.toContain(MID_TURN_USER_HEADER);
+  });
+
+  it("names the remote agent that sent a peer message the same way", () => {
+    const author = { kind: "agent" as const, displayName: "Rae", peerId: "peer-1" };
+    const wrapped = formatMidTurnSteerText("here are the numbers", "remote_peer", undefined, author);
+    expect(wrapped).toBe(
+      `${buildMidTurnRemoteAuthorHeader(author)}\n\n${buildRemoteAuthorModelMarker(author)}\n\nhere are the numbers`,
+    );
+    expect(wrapped).toContain('agent "Rae" on a connected instance');
+    expect(wrapped).not.toContain("the user sent this");
+  });
+
+  it("carries the remote author into a live run from the delivery's own provenance", () => {
+    const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
+    setActiveEmbeddedRun("session-remote-peer", createRunHandle({ steerCustom }));
+
+    expect(
+      steerIntoActiveRun("session-remote-peer", "the report is attached", {
+        source: "remote_peer",
+        inputProvenance: {
+          kind: "remote_peer",
+          sourceChannel: "a2a",
+          sourceTool: "a2a-adapter",
+          remoteAuthor: { kind: "human", displayName: "Dana", peerId: "peer-1" },
+        },
+        displayText: "the report is attached",
+      }),
+    ).toBe(true);
+
+    const content = steerCustom.mock.calls[0]?.[0].content as string;
+    expect(content).toContain('[Mid-turn message from "Dana", a person on a connected instance');
+    expect(content).toContain('[Connected instance: message from "Dana", a person on another instance, not the operator here]');
+    expect(content).not.toContain("the user sent this");
+    expect(steerCustom.mock.calls[0]?.[0].details.source).toBe("remote_peer");
+    // Attribution and nothing else: the visible transcript text stays clean.
+    expect(steerCustom.mock.calls[0]?.[0].details.displayText).toBe("the report is attached");
+  });
+
+  it("degrades to an honest remote message when the peer sent no readable author", () => {
+    const wrapped = formatMidTurnSteerText("ping", "remote_peer");
+    expect(wrapped).toBe(`${buildMidTurnRemoteAuthorHeader(undefined)}\n\nping`);
+    expect(wrapped).toContain("from another instance");
     expect(wrapped).not.toContain("the user sent this");
   });
 

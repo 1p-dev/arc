@@ -27,9 +27,9 @@ vi.mock("../../runtime/src/agents/prompt-config/config.js", async (importOrigina
     name === "AGENTS.md" ? state.agentsFileEnabled : true,
 }));
 vi.mock("../../runtime/src/agents/prompt-config/roles.js", () => ({ resolveRoleHint: () => "general" }));
-vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../runtime/src/agents/sandbox/sandboxed-agents.js")>()),
-  isAgentSandboxed: () => state.sandboxed,
+vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: () => state.sandboxed,
 }));
 
 import { installAgentBootstrapHook } from "../../runtime/src/agents/prompt/bootstrap-hook.js";

@@ -243,9 +243,9 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
       }));
     },
 
-    async isAgentSandboxed(agentId) {
-      const { isAgentSandboxed } = await import("../agents/sandbox/sandboxed-agents.js");
-      return isAgentSandboxed(agentId);
+    async isAgentJailed(agentId) {
+      const { isAgentJailed } = await import("../agents/policy/local-resource-principal.js");
+      return isAgentJailed(agentId);
     },
 
     async listMemories() {

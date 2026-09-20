@@ -27,6 +27,15 @@ vi.mock("@/monitors/hooks", () => ({
       identity: { name: "Yuna", avatarUrl: "/yuna.png" },
       sessions: { count: 1 },
     },
+    // An agent imported from a paired instance. Its turns run there, which is
+    // what `executionKind` says and what the badge reports.
+    {
+      id: "a2a:peer_1:planner",
+      isDefault: false,
+      identity: { name: "Planner", avatarUrl: "/planner.png" },
+      sessions: { count: 1 },
+      executionKind: "a2a",
+    },
   ],
 }));
 
@@ -158,5 +167,148 @@ describe("TeamChatMessageCard", () => {
     );
     expect(copyButton.parentElement).toBe(messageBody.parentElement);
     expect(screen.getAllByRole("img")).toHaveLength(2);
+  });
+});
+
+describe("TeamChatMessageCard and a sender on another instance", () => {
+  // `fromAgentId` is always this instance's canonical id: a peer's spellings
+  // never enter the local agent namespace. So the author block is the only
+  // thing that can say a PERSON spoke, and the roster row is the only thing
+  // that knows the agent runs elsewhere.
+  const fromRemote: UiTeamChatRecord = {
+    threadId: "thread-2",
+    fromAgentId: "a2a:peer_1:planner",
+    fromSessionKey: "agent:a2a:peer_1:planner:aa:remote",
+    toAgentId: "main",
+    toSessionKey: "agent:main:aa:source",
+    deliveryMode: "wake",
+    direction: "incoming",
+  };
+
+  it("renders a remote human under their own name, on the left, with no agent page", () => {
+    renderCard(
+      {
+        ...fromRemote,
+        remoteAuthor: { kind: "human", displayName: "Robin", peerId: "peer_1" },
+      },
+      "Morning -- can you look at the copy?",
+    );
+
+    // Their own name, not the imported agent's, and not the viewing operator's:
+    // "you" is only ever the person reading the chat.
+    expect(screen.getAllByAltText("Robin").length).toBeGreaterThan(0);
+    expect(screen.getByText("Robin")).toBeInTheDocument();
+    expect(screen.queryByText("Planner")).not.toBeInTheDocument();
+    // A person has no page on this instance, so nothing offers one.
+    expect(screen.queryByRole("button", { name: /Open Robin's page/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Open Planner's page/ })).not.toBeInTheDocument();
+    // And "Shared with you" is a statement about an agent's controls; it says
+    // nothing true about a human.
+    expect(document.querySelector("[data-remote-agent-badge]")).toBeNull();
+    // The words are in the card body -- the left-hand teammate presentation --
+    // and not in an operator bubble.
+    expect(screen.getByText("Morning -- can you look at the copy?").parentElement).toHaveClass(
+      "bg-muted/60",
+    );
+  });
+
+  it("never puts a peer-supplied avatar URL in front of the browser", () => {
+    renderCard(
+      {
+        ...fromRemote,
+        remoteAuthor: {
+          kind: "human",
+          displayName: "Robin",
+          peerId: "peer_1",
+          avatarRef: "https://peer.example/robin.png",
+        },
+      },
+      "Hello",
+    );
+
+    for (const image of screen.getAllByAltText("Robin")) {
+      expect(image.getAttribute("src")).not.toContain("peer.example");
+    }
+  });
+
+  it("renders a remote agent as the imported agent, badged", () => {
+    renderCard(
+      {
+        ...fromRemote,
+        remoteAuthor: { kind: "agent", displayName: "Planner", peerId: "peer_1" },
+      },
+      "Here is the draft.",
+    );
+
+    expect(screen.getByText("Planner")).toBeInTheDocument();
+    expect(screen.getAllByAltText("Planner")[0].getAttribute("src")).toBe("/planner.png");
+    expect(document.querySelector("[data-remote-agent-badge]")).not.toBeNull();
+    // It is the operator's own imported agent, so its page still opens.
+    expect(screen.getAllByRole("button", { name: /Open Planner's page/ }).length).toBeGreaterThan(0);
+  });
+
+  it("gives a message with no authorship the honest remote-agent attribution", () => {
+    // An envelope this build cannot read degrades to no block at all. The
+    // roster's execution kind still knows the sender runs elsewhere, so the
+    // message is attributed to the remote agent rather than looking local.
+    renderCard(fromRemote, "Here is the draft.");
+
+    expect(screen.getByText("Planner")).toBeInTheDocument();
+    expect(document.querySelector("[data-remote-agent-badge]")).not.toBeNull();
+  });
+
+  it("renders a peer's row with no thread record on the left, under the author", () => {
+    // The conversational-input path: the peer's words are persisted with their
+    // provenance before anything builds a thread record for them. The author
+    // block rides the provenance, so the card has everything it needs.
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <TeamChatMessageCard
+          remotePeer
+          remoteAuthor={{ kind: "human", displayName: "Robin", peerId: "peer_1" }}
+          text="Any chance you could look at this?"
+        />
+        <RouteProbe />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Robin")).toBeInTheDocument();
+    expect(document.querySelector("[data-remote-agent-badge]")).toBeNull();
+    expect(screen.getByText("Any chance you could look at this?").parentElement).toHaveClass(
+      "bg-muted/60",
+    );
+  });
+
+  it("names an unreadable author honestly, and never as the chat's own agent", () => {
+    // The residual case: the runtime's conversion is total, so this is a stored
+    // block that lost a field. Still remote, still not local, still not the
+    // reader.
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <TeamChatMessageCard remotePeer text="A message with no attribution." />
+        <RouteProbe />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Shared agent")).toBeInTheDocument();
+    expect(screen.queryByText("Eira")).not.toBeInTheDocument();
+    expect(document.querySelector("[data-remote-agent-badge]")).not.toBeNull();
+  });
+
+  it("leaves an ordinary local teammate message unbadged", () => {
+    renderCard(
+      {
+        ...outgoing,
+        direction: "incoming",
+        fromAgentId: "yuna",
+        fromSessionKey: "agent:yuna:subagent:target",
+        toAgentId: "main",
+        toSessionKey: "agent:main:aa:source",
+      },
+      "Local reply.",
+    );
+
+    expect(screen.getByText("Yuna")).toBeInTheDocument();
+    expect(document.querySelector("[data-remote-agent-badge]")).toBeNull();
   });
 });

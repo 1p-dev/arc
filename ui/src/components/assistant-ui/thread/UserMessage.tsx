@@ -33,6 +33,7 @@ import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
+import type { UiTeamChatRemoteAuthor } from "@/lib/remoteAuthorPresentation";
 import { useAgentList } from "@/monitors/hooks";
 import { CompactLayoutContext, OutboardAvatarsContext } from "./contexts";
 import { cn } from "@/lib/utils";
@@ -205,6 +206,25 @@ export const UserMessage = memo(function UserMessage() {
         teamChat={teamChat}
         sourceSessionKey={teamChat.fromSessionKey}
         text={displayText}
+        createdAt={message.createdAt}
+      />
+    );
+  }
+
+  // A peer on another instance said this (runtime `provenance.kind ===
+  // "remote_peer"`). It is a user-role row because the agent here must treat it
+  // as input, and it is emphatically NOT the local human's: "you" is only ever
+  // the person reading the chat, so it takes the teammate card on the LEFT and
+  // never the operator's bubble. After the thread-record branch above, which is
+  // the richer path when a record travelled with it.
+  const remotePeer = (message.metadata?.custom as Record<string, unknown> | undefined)
+    ?.remotePeer as { author?: UiTeamChatRemoteAuthor } | undefined;
+  if (remotePeer) {
+    return (
+      <TeamChatMessageCard
+        remotePeer
+        remoteAuthor={remotePeer.author}
+        text={rawText}
         createdAt={message.createdAt}
       />
     );

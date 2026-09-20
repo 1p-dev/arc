@@ -26,6 +26,8 @@ import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
+import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
+import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
 import {
   PROGRESS_IN_PROGRESS_ID,
@@ -412,6 +414,15 @@ export const AssistantMessage = memo(function AssistantMessage() {
     return agents.find((a) => a.id === aid) ?? { id: aid ?? "main" };
   }, [agents, agentName, message.metadata]);
   const senderAvatarUrl = getAgentAvatarUrl(senderAgent);
+  // A direct chat with an imported agent: every reply in it was produced on the
+  // instance that shared the agent, so the name row says so with the same badge
+  // the roster, the picker and the Connections page use. Read from the roster's
+  // execution kind, never from the id -- the id is a naming convention and the
+  // kind is a decision the runtime made and sent.
+  // `senderAgent` falls back to a bare `{ id }` when the roster has no row for
+  // it, and a bare id says nothing about where the agent runs. The `in` narrows
+  // to the roster row; without one the answer is correctly no.
+  const senderIsRemoteAgent = isRemoteAgent("executionKind" in senderAgent ? senderAgent : undefined);
   // A cohesive assistant card can receive later tool/result/continuation rows.
   // Decide its avatar entrance once when the card mounts; a later timestamp
   // update must not re-add the animation class and make the same avatar pop
@@ -651,8 +662,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
           >
             {senderDisplayName}
           </button>
+          {senderIsRemoteAgent ? <RemoteAgentBadge /> : null}
         </div>
-        <div className={cn("hidden text-xs font-semibold text-foreground leading-tight pt-3 mb-1.5 tracking-tight", outboard && "md:block")}>
+        <div className={cn("hidden items-center gap-2 text-xs font-semibold text-foreground leading-tight pt-3 mb-1.5 tracking-tight", outboard && "md:flex")}>
           <button
             type="button"
             onClick={() => navigate(`/agents/${senderAgent.id}`)}
@@ -661,6 +673,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
           >
             {senderDisplayName}
           </button>
+          {senderIsRemoteAgent ? <RemoteAgentBadge /> : null}
         </div>
         {failedAttempt && (
           // Above the body, never in the footer: the footer is a fixed-height

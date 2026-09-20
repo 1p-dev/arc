@@ -312,8 +312,8 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
       // through sandbox_agent_edit, not this tool directly.
       if (context.agentId && relPath) {
         try {
-          const { isAgentSandboxed } = await import("../../agents/sandbox/sandboxed-agents.js");
-          if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
+          const { isAgentJailed } = await import("../../agents/policy/local-resource-principal.js");
+          if (isAgentJailed(context.agentId) && isProtectedSandboxPath(relPath)) {
             return refuse(
               "protected_path",
               `'${relPath}' is owner-maintained. Use suggestion_record to note things you'd like changed; your owner maintains AGENTS.md / ROLE.md / KNOWLEDGE/.`,
@@ -524,8 +524,8 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
       // either.
       if (context.agentId) {
         try {
-          const { isAgentSandboxed } = await import("../../agents/sandbox/sandboxed-agents.js");
-          if (isAgentSandboxed(context.agentId) && isProtectedSandboxPath(relPath)) {
+          const { isAgentJailed } = await import("../../agents/policy/local-resource-principal.js");
+          if (isAgentJailed(context.agentId) && isProtectedSandboxPath(relPath)) {
             return refuse(
               "protected_path",
               `'${relPath}' is owner-maintained. Use suggestion_record to note things you'd like changed.`,

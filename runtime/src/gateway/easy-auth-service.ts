@@ -233,7 +233,14 @@ const GATEWAY_URL_ENV_NAMES = [
 // canon rather than as a literal, so the cut removes it in one place; the list
 // above it, GATEWAY_URL_ENV_NAMES, is the INTERNAL URL and shares no name with
 // this one on purpose.
-const PUBLIC_GATEWAY_URL_ENV_NAMES = [
+/**
+ * Where this instance says it can be reached from outside, in the order the
+ * runtime already looks. Exported because the A2A ingress has to answer the
+ * same question -- a peer signs `@authority`, so the origin it addressed has to
+ * be compared against the one the operator configured -- and a second list
+ * would be a second answer.
+ */
+export const PUBLIC_GATEWAY_URL_ENV_NAMES = [
   "EASY_GATEWAY_PUBLIC_URL",
   EASY_GATEWAY_LISTEN_URL_ENV.easy,
   EASY_GATEWAY_LISTEN_URL_ENV.legacy,

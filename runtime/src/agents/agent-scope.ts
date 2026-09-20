@@ -1,3 +1,4 @@
+import { agentHasLocalResourcePrincipal } from "./policy/local-resource-principal.js";
 import fs from "node:fs";
 import path from "node:path";
 import { isWithin } from "../canon/paths.js";
@@ -99,8 +100,21 @@ export function isRegisteredAgentId(cfg: EasyConfig, agentId: string): boolean {
   return listAgentIds(cfg).includes(normalizeAgentId(agentId));
 }
 
+/**
+ * The agent this instance falls back to.
+ *
+ * Imported (`a2a`) agents are filtered out first, and that filter is the whole
+ * point rather than a tidy-up: this resolver is the fallback for every path
+ * that has no better answer, so an entry marked `default` that happens to be
+ * somebody else's agent would make a remote agent the instance's idea of
+ * itself. Nothing stops an operator marking one default by hand, and the
+ * failure would be silent and everywhere.
+ */
 export function resolveDefaultAgentId(cfg: EasyConfig): string {
-  const agents = listCanonicalAgentEntries(cfg);
+  const agents = listCanonicalAgentEntries(cfg).filter((agent) => {
+    const id = agent?.id?.trim();
+    return !id || agentHasLocalResourcePrincipal(id);
+  });
   if (agents.length === 0) {
     return DEFAULT_AGENT_ID;
   }
@@ -277,6 +291,23 @@ export function hasConfiguredModelFallbacks(params: {
   return (resolveRunModelFallbacksOverride(params) ?? []).length > 0;
 }
 
+/**
+ * THIS RESOLVER DOES NOT REFUSE, AND THE REASON IS THE BOOT.
+ *
+ * It is a path function, and the boot sweeps it over every registered agent --
+ * the secrets reloader does, among others. Refusing an imported agent here
+ * therefore does not deny a resource; it throws inside a startup sweep and the
+ * gateway does not come up. Tried in chunk D on the review's F8 and reverted
+ * with the two-instance test that caught it: `Gateway failed to start: ...
+ * agent "alpha-alpha-general" runs on another instance and has no directory
+ * here`.
+ *
+ * The denial belongs where a path is HANDED OVER, which is where it is:
+ * `registry/agent-workspace.ts` asserts, and the workspace, memory, vault,
+ * tool-policy, skills, media and context boundaries each answer the principal
+ * before anything is resolved on their behalf. A sweep asking for a path is not
+ * an agent asking for a resource.
+ */
 export function resolveAgentWorkspaceDir(cfg: EasyConfig, agentId: string) {
   const id = normalizeAgentId(agentId);
   const configured = resolveAgentConfig(cfg, id)?.workspace?.trim();

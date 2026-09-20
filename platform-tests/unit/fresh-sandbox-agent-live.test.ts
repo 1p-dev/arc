@@ -14,7 +14,7 @@
  *     14 names and none of `call_say` or `sandbox_*`. Easy INTERSECTS that
  *     allow with the jail policy at construction, so the agent's own tools were
  *     stripped before the model ever saw them.
- *  B. `isAgentSandboxed` and `resolveAgentSkillRole` cached on the root config
+ *  B. `isAgentJailed` and `resolveAgentSkillRole` cached on the root config
  *     file's mtime. Under files-only agent storage (the default, and what mai
  *     runs) a create writes `<state>/agents/<id>/agent.json` and leaves
  *     openclaw.json byte-identical, so neither cache could see the new agent
@@ -202,9 +202,10 @@ async function forge(agentId: string, sandbox: boolean) {
 
 describe("a sandboxed agent forged on a running gateway", () => {
   it("is jailed, tooled and prompted as itself on its first turn, with no cache dropped by hand", async () => {
-    const { isAgentSandboxed, listSandboxedAgents } = await import(
+    const { listSandboxedAgents } = await import(
       "../../runtime/src/agents/sandbox/sandboxed-agents.js"
     );
+    const { isAgentJailed } = await import("../../runtime/src/agents/policy/local-resource-principal.js");
     const { resolveAgentSkillRole } = await import("../../runtime/src/agents/skills/agent-skill-role.js");
     const { readAgentToolAllowlistSync } = await import("../../runtime/src/agents/tools/policy/allowlist.js");
     const { getDefaultConfig, getEffectiveSkillsConfig, getEffectiveToolsConfig } = await import(
@@ -213,7 +214,7 @@ describe("a sandboxed agent forged on a running gateway", () => {
 
     // Prime BOTH caches against the pre-forge world, the way a running gateway
     // has them primed by the turns it served before the operator forged.
-    expect(isAgentSandboxed("nova")).toBe(false);
+    expect(isAgentJailed("nova")).toBe(false);
     expect(resolveAgentSkillRole("main")).toBe("main");
 
     const rootBefore = fs.statSync(configPath());
@@ -228,7 +229,7 @@ describe("a sandboxed agent forged on a running gateway", () => {
     expect(fs.existsSync(agentFilePath("nova"))).toBe(true);
 
     // --- the verdict, with no invalidation in between ---
-    expect(isAgentSandboxed("nova")).toBe(true);
+    expect(isAgentJailed("nova")).toBe(true);
     expect(listSandboxedAgents()).toContain("nova");
     expect(resolveAgentSkillRole("nova")).toBe("sandbox");
 
@@ -252,7 +253,7 @@ describe("a sandboxed agent forged on a running gateway", () => {
 
     // --- what the turn advertises ---
     const promptConfig = getDefaultConfig("sandbox");
-    const advertised = getEffectiveToolsConfig(promptConfig, "nova", isAgentSandboxed("nova")).forceLoaded;
+    const advertised = getEffectiveToolsConfig(promptConfig, "nova", isAgentJailed("nova")).forceLoaded;
     for (const name of SANDBOX_ONLY_TOOLS) {
       expect(advertised, `${name} must be advertised`).toContain(name);
     }
@@ -261,7 +262,7 @@ describe("a sandboxed agent forged on a running gateway", () => {
     expect(advertised).not.toContain("tools_load");
 
     // --- what the turn force-loads ---
-    const skills = getEffectiveSkillsConfig(promptConfig, "nova", isAgentSandboxed("nova")).forceLoaded;
+    const skills = getEffectiveSkillsConfig(promptConfig, "nova", isAgentJailed("nova")).forceLoaded;
     expect(skills.at(-1)).toBe("call-reply");
     expect(skills).not.toContain("nano-agent-security");
     expect(skills).not.toContain("nano-loop");
@@ -280,10 +281,10 @@ describe("a sandboxed agent forged on a running gateway", () => {
   it("leaves an ordinary forged agent unjailed", async () => {
     // Guard the guard: if the sandbox verdict were stuck ON, every assertion
     // above would pass for the wrong reason.
-    const { isAgentSandboxed } = await import("../../runtime/src/agents/sandbox/sandboxed-agents.js");
+    const { isAgentJailed } = await import("../../runtime/src/agents/policy/local-resource-principal.js");
     const { resolveAgentSkillRole } = await import("../../runtime/src/agents/skills/agent-skill-role.js");
     await forge("ordinary", false);
-    expect(isAgentSandboxed("ordinary")).toBe(false);
+    expect(isAgentJailed("ordinary")).toBe(false);
     expect(resolveAgentSkillRole("ordinary")).toBe("worker");
   });
 
@@ -293,11 +294,11 @@ describe("a sandboxed agent forged on a running gateway", () => {
     // clearConfigSnapshotCache() -- the single in-process "a config write
     // committed" signal, which fires on agent-file-only commits -- is what
     // covers it, and this is the only caller of it here.
-    const { isAgentSandboxed } = await import("../../runtime/src/agents/sandbox/sandboxed-agents.js");
+    const { isAgentJailed } = await import("../../runtime/src/agents/policy/local-resource-principal.js");
     const { clearConfigSnapshotCache } = await import("../../runtime/src/config/io.js");
 
     writeAgentFile({ id: "later", name: "Later", tools: { profile: "coding" } });
-    expect(isAgentSandboxed("later")).toBe(false);
+    expect(isAgentJailed("later")).toBe(false);
 
     const agentsDirBefore = fs.statSync(path.join(stateDir, "agents"));
     const rootBefore = fs.statSync(configPath());
@@ -306,6 +307,6 @@ describe("a sandboxed agent forged on a running gateway", () => {
     expect(fs.statSync(path.join(stateDir, "agents")).mtimeMs).toBe(agentsDirBefore.mtimeMs);
 
     clearConfigSnapshotCache();
-    expect(isAgentSandboxed("later")).toBe(true);
+    expect(isAgentJailed("later")).toBe(true);
   });
 });

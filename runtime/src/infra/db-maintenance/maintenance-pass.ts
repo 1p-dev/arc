@@ -1,18 +1,21 @@
 /**
- * The throttled maintenance pass for the orchestration store.
+ * The throttled maintenance pass: the runtime's one periodic sweep.
  *
- * One hourly pass that bounds the two tables that grow without one and then
+ * One hourly pass that bounds the tables that grow without one and then
  * reclaims the WAL those deletes generate. It is called from the job
  * orchestrator's 30s tick and self-limits, rather than owning a timer of its
- * own, so the runtime keeps one scheduler.
+ * own, so the runtime keeps one scheduler -- and so a domain that needs
+ * sweeping has somewhere to be swept from without minting a second timer.
  *
  * Its own module rather than a function on the domain-event store: it is not a
- * domain-events concern. It prunes `domain_events` (this chunk's table) and
- * `sync_operations` (the workspaces domain's), and the WAL it truncates is the
- * whole file's. The domain-events store therefore owns `domain_events` and
- * nothing else.
+ * domain-events concern. It prunes `domain_events` (that chunk's table) and
+ * `sync_operations` (the workspaces domain's) in `orchestration.db`, and the
+ * A2A pairing leftovers in `easy.db`. The WAL it truncates is the orchestration
+ * file's. The domain-events store therefore owns `domain_events` and nothing
+ * else.
  */
 
+import { pruneExpiredA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
 import { checkpointOrchestrationWal } from "../../easy-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { pruneDomainEvents } from "../domain-events/store.js";
@@ -40,16 +43,25 @@ const STATE_KEY = Symbol.for("easy.db-maintenance.state");
 const state = resolveGlobalSingleton<DbMaintenanceState>(STATE_KEY, () => ({ lastRunAt: 0 }));
 
 /**
- * One throttled DB maintenance pass: prune the two unbounded tables, then
- * truncate the WAL. Order matters -- the prunes generate WAL frames, the
- * truncate reclaims them. Best-effort: never throws.
+ * One throttled DB maintenance pass: prune the unbounded tables, then truncate
+ * the WAL. Order matters -- the prunes generate WAL frames, the truncate
+ * reclaims them. Best-effort: never throws.
  *
- * The two prunes deliberately use OPPOSITE predicates, and they must stay that
- * way. domain_events is a dispatched-and-done outbox where no old row carries
- * meaning, so a flat global cap is safe. sync_operations is not an outbox: its
- * old rows are baseline sentinels that decide whether the next bisync runs with
- * --resync, so it prunes per group with a never-delete floor. See
- * sync-operations-retention.ts for why an age cutoff there loses user data.
+ * The two orchestration prunes deliberately use OPPOSITE predicates, and they
+ * must stay that way. domain_events is a dispatched-and-done outbox where no
+ * old row carries meaning, so a flat global cap is safe. sync_operations is not
+ * an outbox: its old rows are baseline sentinels that decide whether the next
+ * bisync runs with --resync, so it prunes per group with a never-delete floor.
+ * See sync-operations-retention.ts for why an age cutoff there loses user data.
+ *
+ * The A2A prune is third and has a catch of its own, for two reasons. It writes
+ * a DIFFERENT file (`easy.db`), so a failure there is unrelated to the WAL
+ * being reclaimed here and must not cost the others an hour; and its tables are
+ * only there once the A2A migration has run, which on an instance mid-upgrade
+ * is not a fault worth a warn on the whole pass. What it removes is pairing
+ * requests past their expiry and the peer rows they stranded -- the rows an
+ * unauthenticated caller can make this instance write. Expiry itself is a
+ * read-time filter in the store; this is what reclaims.
  */
 export async function runDbMaintenance(log?: MaintenanceLogger): Promise<void> {
   const now = Date.now();
@@ -63,9 +75,27 @@ export async function runDbMaintenance(log?: MaintenanceLogger): Promise<void> {
     const deletedEvents = await pruneDomainEvents();
     const deletedSyncOperations = await pruneSyncOperations();
     checkpointOrchestrationWal();
-    log?.info({ evt: "db-maintenance", deletedEvents, deletedSyncOperations, walTruncated: true });
+    const pairing = await pruneA2aPairingLeftovers(log);
+    log?.info({
+      evt: "db-maintenance",
+      deletedEvents,
+      deletedSyncOperations,
+      walTruncated: true,
+      deletedPairingRequests: pairing.requests,
+      deletedPairingPeers: pairing.peers,
+    });
   } catch (err) {
     log?.warn({ evt: "db-maintenance-error", error: String(err) });
+  }
+}
+
+/** The A2A half, kept from costing the rest of the pass an hour if it fails. */
+async function pruneA2aPairingLeftovers(log?: MaintenanceLogger): Promise<{ requests: number; peers: number }> {
+  try {
+    return await pruneExpiredA2aPairingRequests();
+  } catch (err) {
+    log?.warn({ evt: "db-maintenance-a2a-error", error: String(err) });
+    return { requests: 0, peers: 0 };
   }
 }
 

@@ -55,6 +55,31 @@ function backoffDelay(attempt: number): number {
 // GatewayClient
 // ---------------------------------------------------------------------------
 
+/**
+ * What this page declares itself to be on the gateway socket.
+ *
+ * `ui` -- because that is what it is. It said `backend` for historical reasons,
+ * and `backend` is the mode the RUNTIME's own internal clients use (the
+ * loopback client, the plugin HTTP bridge, the gateway tool), so a runtime
+ * check for "is a person at this connection" read the Connections page as
+ * automation and refused it the two calls only a person may make. Measured
+ * against `runtime/src/gateway/server-methods/a2a.ts` while fixing the A2A
+ * key binding.
+ *
+ * ONE CONSTANT FOR TWO USES, and it has to be. It goes into the connect frame
+ * AND into the device-auth payload this page signs, and the runtime rebuilds
+ * that payload from the mode in the frame it was just handed. Two literals that
+ * drifted apart would fail every signature. Pinned against the runtime's
+ * allow-list by `runtime/src/gateway/server-methods/a2a.person-mode-parity.test.ts`,
+ * because the UI cannot import across the wire.
+ *
+ * Nothing else in the runtime branches on this for client id `easy-control-ui`:
+ * the two `backend`-specific server paths (backend self-pairing, the gateway
+ * runtime session mutations) both also require client id `gateway-client`, and
+ * the chat-UI predicate matches this page by ID rather than by mode.
+ */
+const CONTROL_UI_CLIENT_MODE = "ui";
+
 export class GatewayClient {
   // -- readable state -------------------------------------------------------
   private _status: ConnectionStatus = "disconnected";
@@ -472,7 +497,11 @@ export class GatewayClient {
           // Easy one indefinitely (protocol/client-info.ts), so a tab still
           // running the old bundle connects and signs exactly as it did.
           clientId: "easy-control-ui",
-          clientMode: "backend",
+          // SIGNED, so it has to be the same literal the connect frame below
+          // sends: the runtime rebuilds this payload from the mode it was just
+          // handed and verifies the signature against that. The two move
+          // together or every browser fails to sign in.
+          clientMode: CONTROL_UI_CLIENT_MODE,
           role: "operator",
           scopes,
           signedAtMs,
@@ -515,7 +544,7 @@ export class GatewayClient {
         displayName: describeClientName(),
         version: "0.1.0",
         platform: "web",
-        mode: "backend",
+        mode: CONTROL_UI_CLIENT_MODE,
       },
       role: "operator",
       scopes,

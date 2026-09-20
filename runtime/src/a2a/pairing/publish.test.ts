@@ -1,0 +1,151 @@
+/**
+ * Offering one of this instance's agents, and WHOSE choice each part of it is.
+ *
+ * The project a hosted conversation belongs to is the publisher's (operator
+ * ruling, 2026-09-20). A peer never names one: the pairing wire has no field
+ * for it, so the only way in is this call, made by somebody with the operator's
+ * pairing scope on this instance.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createProject, linkEntity } from "../../projects/store.js";
+import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
+import { getA2aPublicationProjectId } from "../store/publications.js";
+import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
+import { publishLocalAgent } from "./publish.js";
+
+const OPERATOR: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
+const ORIGIN = "https://acme.example";
+
+let env: A2aTestEnvironment;
+
+beforeEach(() => {
+  env = createA2aTestEnvironment("a2a-publish-");
+  env.writeAgentsConfig([{ id: "main" }, { id: "researcher" }]);
+});
+
+afterEach(() => {
+  env.dispose();
+});
+
+describe("publishing into a project", () => {
+  it("files the publication where the publisher said", async () => {
+    const project = createProject({ name: "Acme" });
+    const result = await publishLocalAgent({
+      agentId: "researcher",
+      origin: ORIGIN,
+      projectId: project.id,
+      caller: OPERATOR,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.publication.projectId).toBe(project.id);
+    expect(getA2aPublicationProjectId(result.publication.publicationId)).toBe(project.id);
+  });
+
+  it("refuses a project this instance does not have, and writes nothing", async () => {
+    const result = await publishLocalAgent({
+      agentId: "researcher",
+      origin: ORIGIN,
+      projectId: "no-such-project",
+      caller: OPERATOR,
+    });
+    // Filed into nothing would surface a section later as a conversation with
+    // no home, so it is refused here where an operator can read it.
+    expect(result).toMatchObject({ ok: false, reason: "unknown_project" });
+  });
+
+  it("leaves the project alone when a later publish does not mention it", async () => {
+    const project = createProject({ name: "Acme" });
+    const first = await publishLocalAgent({
+      agentId: "researcher",
+      origin: ORIGIN,
+      projectId: project.id,
+      caller: OPERATOR,
+    });
+    const renamed = await publishLocalAgent({
+      agentId: "researcher",
+      origin: ORIGIN,
+      displayName: "Rae",
+      caller: OPERATOR,
+    });
+    expect(first.ok && renamed.ok && renamed.publication.projectId).toBe(project.id);
+  });
+
+  it("clears it back to the instance's default when the publisher says null", async () => {
+    const project = createProject({ name: "Acme" });
+    await publishLocalAgent({ agentId: "researcher", origin: ORIGIN, projectId: project.id, caller: OPERATOR });
+    const cleared = await publishLocalAgent({
+      agentId: "researcher",
+      origin: ORIGIN,
+      projectId: null,
+      caller: OPERATOR,
+    });
+    expect(cleared.ok && cleared.publication.projectId).toBeUndefined();
+    // Absent is not "no project": it is the instance's default, resolved where
+    // a conversation is filed rather than stamped on the row.
+    expect(cleared.ok && getA2aPublicationProjectId(cleared.publication.publicationId)).toBeNull();
+  });
+});
+
+describe("which projects a caller may publish into", () => {
+  it("refuses an agent a project it is not a member of", async () => {
+    const project = createProject({ name: "Finance" });
+    // Management authority is granted to an agent unconditionally, and the
+    // check behind `unknown_project` was `getProject`, which answers existence.
+    // So an agent could file its own publication's conversations into any
+    // project on the instance -- and section 02 is what reads `projectId`.
+    const result = await publishLocalAgent({
+      agentId: "researcher",
+      origin: ORIGIN,
+      projectId: project.id,
+      caller: { kind: "agent", agentId: "researcher" },
+    });
+    expect(result).toMatchObject({ ok: false, reason: "unknown_project" });
+  });
+
+  it("refuses an agent caller this instance cannot even name", async () => {
+    const project = createProject({ name: "Finance" });
+    // No agent id is no membership. An unidentifiable caller has nothing to
+    // check, so it is refused rather than waved through.
+    const result = await publishLocalAgent({
+      agentId: "researcher",
+      origin: ORIGIN,
+      projectId: project.id,
+      caller: { kind: "agent" },
+    });
+    expect(result).toMatchObject({ ok: false, reason: "unknown_project" });
+  });
+
+  it("lets an agent publish into a project it belongs to", async () => {
+    const project = createProject({ name: "Research" });
+    linkEntity("agent", "researcher", project.id);
+    const result = await publishLocalAgent({
+      agentId: "researcher",
+      origin: ORIGIN,
+      projectId: project.id,
+      caller: { kind: "agent", agentId: "researcher" },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.publication.projectId).toBe(project.id);
+  });
+
+  it("still lets the operator publish into any project this instance has", async () => {
+    const project = createProject({ name: "Finance" });
+    // The person holds the instance's pairing scope. Membership is a rule about
+    // what an AGENT may reach on its operator's behalf, not a rule about the
+    // operator.
+    const result = await publishLocalAgent({
+      agentId: "researcher",
+      origin: ORIGIN,
+      projectId: project.id,
+      caller: OPERATOR,
+    });
+    expect(result.ok).toBe(true);
+  });
+});

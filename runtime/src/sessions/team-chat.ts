@@ -4,12 +4,40 @@ import {
   normalizeInputProvenance,
   type InputProvenance,
 } from "./input-provenance.js";
+import {
+  buildRemoteAuthorModelMarker,
+  normalizeTeamChatRemoteAuthor,
+  REMOTE_AUTHOR_MARKER_LINE,
+  type TeamChatRemoteAuthor,
+} from "./remote-author.js";
 import { buildSystemEntryMessage, normalizeSystemEntryMeta, type SystemEntryAgentMessage } from "./system-entry.js";
+
+// Re-exported so the many readers of a team-chat record keep one import, while
+// the author itself has one owner beside the marker that renders it.
+export {
+  buildRemoteAuthorModelMarker,
+  normalizeTeamChatRemoteAuthor,
+  REMOTE_AUTHOR_MARKER_LINE,
+  type TeamChatRemoteAuthor,
+};
 
 export const TEAM_CHAT_DELIVERY_MODES = ["wake", "next-turn"] as const;
 export const TEAM_CHAT_DIRECTIONS = ["incoming", "outgoing", "notice"] as const;
 export const TEAM_CHAT_SYNC_WAIT_MAX_SECONDS = 30;
-export const TEAM_CHAT_MAX_CAUSAL_HOPS = 28;
+/**
+ * How many accepted waking sends one causal chain may carry.
+ *
+ * ONE NUMBER FOR EVERY AGENT-TO-AGENT EXCHANGE, local or across instances.
+ * `a2a/conversation/hop-guard.ts` re-exports this as `A2A_MAX_CAUSAL_HOPS`
+ * rather than keeping a second constant, so a chain that crosses to another
+ * instance is bounded exactly where a local one is and an operator has one
+ * answer to learn.
+ *
+ * Raised from 28 on the operator's ruling, 2026-09-20: "actually change
+ * teammate to 100 also". The bound exists to stop agents answering agents for
+ * ever, not to ration ordinary work, and 28 was stopping real exchanges.
+ */
+export const TEAM_CHAT_MAX_CAUSAL_HOPS = 100;
 export const TEAM_CHAT_GUIDANCE_SYSTEM_ENTRY_TYPE = "team-chat-guidance" as const;
 
 export type TeamChatDeliveryMode = (typeof TEAM_CHAT_DELIVERY_MODES)[number];
@@ -38,6 +66,20 @@ export type TeamChatRecord = {
   jobId?: string;
   taskId?: string;
   chain?: TeamChatCausalChain;
+  /**
+   * Present only when the sender is on another instance.
+   *
+   * OPTIONAL, and absent for every local teammate message, which is why this
+   * extends the existing record rather than starting another chat layout: the
+   * teammate presentation already renders an incoming message on the left with
+   * a name and an avatar, and `docs/conversations.md` asks for a remote human
+   * to use exactly that rather than a second one. `fromAgentId` and
+   * `fromSessionKey` beside it stay the LOCAL canonical ids, so a peer's
+   * spellings never enter this instance's agent namespace -- which is also why
+   * a peer with no local agent id at all (one addressing an agent we published)
+   * carries its author on the input provenance instead, and not here.
+   */
+  remoteAuthor?: TeamChatRemoteAuthor;
 };
 
 export type TeamChatReplyRoute = {
@@ -141,6 +183,7 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
     jobId: readOptionalString(record.jobId),
     taskId: readOptionalString(record.taskId),
     chain: normalizeTeamChatCausalChain(record.chain),
+    remoteAuthor: normalizeTeamChatRemoteAuthor(record.remoteAuthor),
   };
 }
 
@@ -295,7 +338,16 @@ export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord
   return `${prefix}\nTeam-chat metadata: ${metadata}.\n\n${message}`;
 }
 
-export function buildTeamChatModelMarker(teamChat: { fromAgentId?: string }): string {
+export function buildTeamChatModelMarker(teamChat: {
+  fromAgentId?: string;
+  remoteAuthor?: TeamChatRemoteAuthor;
+}): string {
+  // The remote author wins when there is one. A record carrying one names a
+  // sender on another instance, and the local id beside it is this instance's
+  // handle for the conversation rather than the person or agent who spoke.
+  if (teamChat.remoteAuthor) {
+    return buildRemoteAuthorModelMarker(teamChat.remoteAuthor);
+  }
   const fromAgentId = teamChat.fromAgentId?.trim();
   return fromAgentId
     ? `[Team chat: message from agent ${JSON.stringify(fromAgentId)}, not the operator]`
@@ -399,6 +451,10 @@ const RESERVED_TEAM_CHAT_METADATA_RE =
   /^(?:\[thread=[^\]\r\n]+(?: [^\]\r\n]+)*\]|Team-chat metadata: thread=[^\r\n]+\.)$/;
 const RESERVED_TEAM_CHAT_REPLY_ROUTE_RE = /^\[Team chat reply route: [^\r\n]*\]$/;
 
+function isReservedModelEnvelopeHeader(line: string): boolean {
+  return RESERVED_TEAM_CHAT_HEADER_RE.test(line) || REMOTE_AUTHOR_MARKER_LINE.test(line);
+}
+
 function stripTeamChatReplyRouteFooter(text: string): string {
   const lines = text.split(/\r?\n/);
   let lastContent = lines.length - 1;
@@ -425,7 +481,7 @@ export function stripTeamChatModelEnvelope(text: string): string {
   const firstBreak = withoutReplyRoute.indexOf("\n", start);
   const firstEnd = firstBreak < 0 ? withoutReplyRoute.length : firstBreak;
   const firstLine = withoutReplyRoute.slice(start, firstEnd).replace(/\r$/, "");
-  if (!RESERVED_TEAM_CHAT_HEADER_RE.test(firstLine)) {
+  if (!isReservedModelEnvelopeHeader(firstLine)) {
     return withoutReplyRoute;
   }
 

@@ -1,0 +1,127 @@
+/**
+ * Who said a shared message, when the speaker is on another instance.
+ *
+ * A copy of the runtime's `TeamChatRemoteAuthor`, in the manner of
+ * `agentExecutionKind.ts` and `a2a-connections.ts`: the owner is
+ * `runtime/src/sessions/team-chat.ts`, the UI cannot import across the wire, and
+ * restating the logic loses what the original knew. So the shape is copied and
+ * the normaliser mirrors the runtime's, including its TOTALITY: half an
+ * attribution is refused, because a block missing its peer or its name rendered
+ * beside somebody's words is worse than no block at all.
+ *
+ * THIS MODULE MAKES THE PRESENTATION DECISION, so no component parses A2A.
+ * `remoteAuthorPresentation` answers the three questions a card asks -- whose
+ * name, whose face, and is this an agent that runs elsewhere -- and every
+ * surface that renders a remote author asks it here.
+ *
+ * "YOU" IS THE VIEWING OPERATOR AND NOBODY ELSE. Nothing here can produce a
+ * local identity: a remote human is a named person on the LEFT of the chat, the
+ * way an incoming teammate already renders, and the right-hand bubble stays the
+ * local human's alone (`planning/a2a-agent-sharing/docs/conversations.md`).
+ *
+ * A PEER'S AVATAR IS NEVER FETCHED FROM THE PEER. `avatarRef` is whatever this
+ * instance resolved for that author, so an absolute URL is dropped here rather
+ * than handed to an `<img>`: the exchange and the cache are section 04's, and
+ * until they exist the existing deterministic fallback is the truthful answer.
+ * The seed is peer-scoped, so two people called "Alex" on two instances do not
+ * share a face.
+ */
+
+export type UiTeamChatRemoteAuthor = {
+  kind: "human" | "agent";
+  displayName: string;
+  peerId: string;
+  avatarRef?: string;
+};
+
+function trimmed(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/**
+ * Read a stored author block, or undefined.
+ *
+ * Undefined rather than a partial, for the reason in the header. A caller that
+ * gets undefined shows its ordinary remote-agent attribution, which is honest;
+ * it never invents a person.
+ */
+export function readTeamChatRemoteAuthor(value: unknown): UiTeamChatRemoteAuthor | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const row = value as Record<string, unknown>;
+  if (row.kind !== "human" && row.kind !== "agent") return undefined;
+  const displayName = trimmed(row.displayName);
+  const peerId = trimmed(row.peerId);
+  if (!displayName || !peerId) return undefined;
+  return {
+    kind: row.kind,
+    displayName,
+    peerId,
+    avatarRef: trimmed(row.avatarRef),
+  };
+}
+
+/** The shape `getAgentAvatarUrl` / `handleAvatarError` take. */
+export type RemoteAuthorAvatarSubject = {
+  id: string;
+  name: string;
+  identity: { name: string; avatarUrl?: string };
+};
+
+/**
+ * Is this reference safe to put in an `<img src>` for a peer-supplied author?
+ *
+ * Only a same-origin path is. `getAgentAvatarUrl` passes an absolute `http(s):`,
+ * `data:` or `blob:` value straight through, which for a peer-scoped identity
+ * would be a request to somebody else's host from the operator's browser, and a
+ * tracking pixel with it.
+ */
+function isLocallyResolvedAvatarRef(ref: string | undefined): ref is string {
+  return Boolean(ref && ref.startsWith("/") && !ref.startsWith("//"));
+}
+
+/** A face for one remote author, bound to the connection that vouched for them. */
+export function remoteAuthorAvatarSubject(author: UiTeamChatRemoteAuthor): RemoteAuthorAvatarSubject {
+  const avatarUrl = isLocallyResolvedAvatarRef(author.avatarRef) ? author.avatarRef : undefined;
+  return {
+    // Peer-scoped, and never an agent id: the seed decides the generated face,
+    // and an id that collided with a local agent's would hand a remote person
+    // that agent's face.
+    id: `a2a:${author.peerId}:${author.kind}:${author.displayName}`,
+    name: author.displayName,
+    identity: { name: author.displayName, ...(avatarUrl ? { avatarUrl } : {}) },
+  };
+}
+
+export type RemoteAuthorPresentation = {
+  /** The name to show. Always the author's own, never the viewing operator's. */
+  displayName: string;
+  /** Who to draw a face for, when the local roster cannot answer. */
+  avatarSubject: RemoteAuthorAvatarSubject;
+  /**
+   * True only for an agent that runs on the other instance.
+   *
+   * The card badges that with the same `RemoteAgentBadge` the roster, the picker
+   * and the Connections page use. A PERSON never carries it: "Shared with you"
+   * is a statement about an agent's controls and says nothing true about a human.
+   */
+  remoteAgent: boolean;
+  /**
+   * Prefer this instance's own roster row for the name and the face.
+   *
+   * True for a remote agent, because the operator imported it, named it and can
+   * open its page -- the roster row is the same agent and the more useful
+   * answer. False for a person, whose words must never be attributed to an
+   * agent.
+   */
+  preferLocalAgentIdentity: boolean;
+};
+
+export function remoteAuthorPresentation(author: UiTeamChatRemoteAuthor): RemoteAuthorPresentation {
+  const remoteAgent = author.kind === "agent";
+  return {
+    displayName: author.displayName,
+    avatarSubject: remoteAuthorAvatarSubject(author),
+    remoteAgent,
+    preferLocalAgentIdentity: remoteAgent,
+  };
+}

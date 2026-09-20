@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { resolveSystemEntryToolDisable } from "../engram/runtime-policy.js";
+import { SYSTEM_ENTRY_TYPE_VALUES, type SystemEntryType } from "../sessions/system-entry.js";
+import { A2A_PAIR_CARD_TYPES } from "./contract.js";
+
+/**
+ * The five typed entries this feature owns, and the policy each one takes.
+ *
+ * The case that BITES is `every A2A entry is tool-free`. The tool
+ * classification governs the turn an entry STARTS, and the default is tool-free;
+ * a type added to the capable set gets the session's whole tool surface. None of
+ * these five should ever start a turn at all -- three are pairing facts a person
+ * has to act on, one is a delivery failure the runtime has already given up on,
+ * and one is a transfer outcome -- so an entry of ours appearing in that set is a
+ * mistake worth failing on rather than a preference.
+ *
+ * The rest is catalogue hygiene for the two this chunk added, kept beside the
+ * change rather than in the shared parity test, which belongs to nobody.
+ */
+
+const A2A_ENTRY_TYPES: readonly SystemEntryType[] = [
+  ...Object.values(A2A_PAIR_CARD_TYPES),
+  "a2a-delivery-failed",
+  "a2a-transfer",
+];
+
+describe("the A2A system entries", () => {
+  // THE ONE THAT BITES.
+  it("leaves every A2A entry tool-free", () => {
+    for (const inputType of A2A_ENTRY_TYPES) {
+      expect(
+        resolveSystemEntryToolDisable({
+          agentId: "wanda",
+          lane: undefined,
+          inputType,
+          inputDataKind: undefined,
+          admission: undefined,
+        }),
+        `${inputType} must not start a turn with tools`,
+      ).toBe(true);
+    }
+  });
+
+  it("names both of this chunk's types once, in the one catalogue", () => {
+    for (const type of ["a2a-delivery-failed", "a2a-transfer"] as const) {
+      expect(SYSTEM_ENTRY_TYPE_VALUES.filter((value) => value === type)).toEqual([type]);
+    }
+  });
+
+  it("carries the whole feature's entries and no more", () => {
+    // Five, by the coordinator's ruling: 01's three pairing cards, and this
+    // chunk's two. A sixth means somebody added a type without the ruling that
+    // said two new ones were enough, which is the conversation to have before
+    // the commit rather than after it.
+    expect(SYSTEM_ENTRY_TYPE_VALUES.filter((value) => value.startsWith("a2a-")).toSorted()).toEqual(
+      [...A2A_ENTRY_TYPES].toSorted(),
+    );
+  });
+});

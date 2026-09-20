@@ -42,7 +42,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { canManageAgentProjects, isSystemAgentTag } from "@/lib/agent-project-policy";
 import { PROJECT_MANAGE_SKILLS_ROUTE } from "@/lib/project-routes";
 import { AgentChatButton } from "@/components/AgentChatButton";
-import { agentDetailAccess } from "@/lib/agent-detail-policy";
+import { agentDetailAccess, remoteAgentControlPolicy } from "@/lib/agent-detail-policy";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
@@ -208,13 +208,19 @@ function AgentDetailContent({
   useEffect(() => {
     if (detailAccess.showChat && agent?.id) setSelectedAgentId(agent.id);
   }, [agent?.id, detailAccess.showChat, setSelectedAgentId]);
+  // An agent shared by another installation keeps Info and Projects and loses
+  // the tabs whose whole content is a control its host owns. Filtered here
+  // rather than returned as a fixed list, so the project gate above still
+  // decides whether Projects appears at all.
+  const remoteControls = useMemo(() => remoteAgentControlPolicy(agent), [agent]);
   const agentTabs = useMemo<AgentTab[]>(() => {
     if (detailAccess.topTabs) return [...detailAccess.topTabs] as AgentTab[];
     const tabs = (devMode ? [...BASE_TABS, ...DEV_TABS] : [...BASE_TABS])
-      .filter((tab) => (projectsEnabled && projectsTabAvailable) || tab !== "Projects");
+      .filter((tab) => (projectsEnabled && projectsTabAvailable) || tab !== "Projects")
+      .filter((tab) => !remoteControls.hiddenTabs.includes(tab));
     if (agentId === "passthrough") return tabs.filter((t) => t !== "Skills");
     return tabs;
-  }, [detailAccess.topTabs, devMode, agentId, projectsEnabled, projectsTabAvailable]);
+  }, [detailAccess.topTabs, devMode, agentId, projectsEnabled, projectsTabAvailable, remoteControls.hiddenTabs]);
 
   // Resolve the agent's named workspaces:
   //   kind="agent"  → agent working directory (Workspace tab)
@@ -577,6 +583,15 @@ function AgentDetailContent({
       {/* Header + tabs -- always mounted, transitions between compact/full */}
       <div className={`shrink-0 px-6 w-full transition-all duration-150 ease-in-out ${compactHeader ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
         {agentHeaderJSX}
+        {remoteControls.reason ? (
+          <p
+            className="rounded-lg border border-border border-l-4 border-l-blue-400 bg-card px-3 py-2 text-xs text-muted-foreground dark:border-l-blue-500"
+            role="status"
+            data-remote-agent-notice="true"
+          >
+            {remoteControls.reason}
+          </p>
+        ) : null}
         {tabBarJSX(false)}
       </div>
 

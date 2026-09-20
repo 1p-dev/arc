@@ -8,6 +8,7 @@ import {
   type ConfiguredAcpBindingSpec,
 } from "../../acp/persistent-bindings.types.js";
 import { resolveAgentConfig, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { hasAgentExecutionKind } from "../../canon/agent-execution-kind.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { ConfiguredBindingRuleConfig, ConfiguredBindingTargetFactory } from "./binding-types.js";
 import type { ConfiguredBindingConsumer } from "./configured-binding-consumers.js";
@@ -22,7 +23,9 @@ function resolveAgentRuntimeAcpDefaults(params: { cfg: EasyConfig; ownerAgentId:
   const agent = params.cfg.agents?.list?.find(
     (entry) => entry.id?.trim().toLowerCase() === params.ownerAgentId.toLowerCase(),
   );
-  if (!agent || agent.runtime?.type !== "acp") {
+  // Through the canon guard, not a literal: it is the one place that knows an
+  // absent block means `embedded` and that an unrecognised kind is not this one.
+  if (!agent || !hasAgentExecutionKind(agent.runtime, "acp")) {
     return {};
   }
   return {

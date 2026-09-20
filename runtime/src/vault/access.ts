@@ -1,4 +1,5 @@
-import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import { isImportedAgentId } from "../agents/policy/imported-agents.js";
+import { resolveAgentLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
 import { resolveActiveProjectId } from "../agents/skills/resolution.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import { resolveProjectIdByIdOrName } from "../projects/store.js";
@@ -172,7 +173,12 @@ export function isVaultAgentSurfaceAllowed(context: VaultToolContext): boolean {
   if (!agentId || agentId === PASSTHROUGH_AGENT_ID) {
     return false;
   }
-  return !isAgentSandboxed(agentId);
+  // The credential surface belongs to a FULL local agent and to nothing else.
+  // A jailed agent holds none of it, and neither does one whose turns run on
+  // another instance -- refused here rather than only at the Vault's grant
+  // evaluation, because a grant naming it would otherwise be a grant that could
+  // be written and would then work.
+  return resolveAgentLocalResourcePrincipal(agentId) === "local";
 }
 
 export function isVaultManagementSurfaceAllowed(context: VaultToolContext): boolean {

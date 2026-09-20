@@ -11,7 +11,7 @@ import { readAgentEntryFile } from "../../config/agent-files.js";
 import { getPromptConfigCached } from "../prompt-config/config.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
 import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
-import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { gatherToolVisibilityTurnInputs } from "../tools/policy/turn-visibility.js";
 
 const getConfigPath = resolveEasyConfigPath;
@@ -53,7 +53,7 @@ export async function buildToolsPhaseResult(params: {
     // Detect sandbox via the cached helper (reads the COMPOSED config):
     // file-backed agents like a jailed `test` are NOT in the raw
     // ctx.config.agents.list, so agentEntry?.sandbox is undefined there.
-    const isSandbox = isAgentSandboxed(agentId);
+    const isSandbox = isAgentJailed(agentId);
     const visibilityInputs = gatherToolVisibilityTurnInputs(promptConfig, agentId, sessionKey, isSandbox);
     if (isSandbox) {
       // The jail floor lives on the agent's config entry. The tools-phase

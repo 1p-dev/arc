@@ -16,6 +16,10 @@ export type AgentRuntimeAcpConfig = {
   cwd?: string;
 };
 
+/**
+ * How this agent's turns are executed. The vocabulary and the resource posture
+ * that follows from it are owned by `canon/agent-execution-kind.ts`.
+ */
 export type AgentRuntimeConfig =
   | {
       type: "embedded";
@@ -23,6 +27,10 @@ export type AgentRuntimeConfig =
   | {
       type: "acp";
       acp?: AgentRuntimeAcpConfig;
+    }
+  | {
+      /** Imported from another instance over A2A. A dispatch identity, never a local resource principal. */
+      type: "a2a";
     };
 
 export type AgentBindingMatch = {

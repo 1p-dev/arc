@@ -1,0 +1,11 @@
+{
+  "subpath": "forwarded-url",
+  "modules": 2,
+  "note": [
+    "Two modules, measured 2026-09-20 when the seam was created: the seam itself and src/infra/net/forwarded-request-url.ts, which imports nothing but its own types. That is the whole point of the shape -- the module was self-contained in the extension and stays self-contained in core, so no consumer pays for reaching it.",
+    "",
+    "Why the seam exists: the host-header-injection guard and the trusted-proxy forwarded-header handling were written for the telephony webhooks in runtime/extensions/voice-call/src/webhook-security.ts. The A2A pairing route and section 02's A2A ingress both sign and verify @authority and @scheme, so both must agree with the peer about the host a request reached, and core cannot import an extension. The module moved into core and voice-call reaches it back through here. A second copy of a host-injection guard is the worst kind of copy to have.",
+    "",
+    "DELETION CONDITION: this seam dies when runtime/extensions/voice-call no longer imports it -- today webhook-security.ts (the URL reconstruction) and http-headers.ts (the header map reader it re-exports). Nothing else consumes the subpath. Check with: grep -rn \"plugin-sdk/forwarded-url\" runtime/extensions."
+  ]
+}

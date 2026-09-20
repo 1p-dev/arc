@@ -18,6 +18,29 @@ const incoming: TeamChatRecord = {
 
 const MARKER = '[Team chat: message from agent "main", not the operator]';
 
+const REMOTE_HUMAN = { kind: "human" as const, displayName: "Dana", peerId: "peer-1" };
+const REMOTE_AGENT = { kind: "agent" as const, displayName: "Rae", peerId: "peer-1" };
+
+const REMOTE_HUMAN_MARKER =
+  '[Connected instance: message from "Dana", a person on another instance, not the operator here]';
+const REMOTE_AGENT_MARKER =
+  '[Connected instance: message from agent "Rae" on another instance, not the operator here]';
+
+/** A peer's message as an idle turn persists it: text clean, author on the provenance. */
+function peerTurn(text: string, remoteAuthor: typeof REMOTE_HUMAN | typeof REMOTE_AGENT): AgentMessage {
+  return {
+    role: "user",
+    content: [{ type: "text", text }],
+    provenance: {
+      kind: "remote_peer",
+      sourceChannel: "a2a",
+      sourceTool: "a2a-adapter",
+      continuationId: "grant-1:ctx-1",
+      remoteAuthor,
+    },
+  } as unknown as AgentMessage;
+}
+
 function firstText(message: AgentMessage | undefined): string | undefined {
   const content = (message as unknown as { content?: unknown })?.content;
   if (!Array.isArray(content)) {
@@ -319,5 +342,71 @@ describe("team-chat model context", () => {
 
     expect(annotateIncomingTeamChatMessagesForModel(messages)).toBe(messages);
     expect(baseFn.mock.calls[0]?.[1]).toBe(context);
+  });
+});
+
+/**
+ * A peer's message on an idle chat.
+ *
+ * The idle path adds no header of its own, so before this the model read a
+ * peer's words as an ordinary user turn -- indistinguishable from the operator
+ * typing them. The attribution is applied to the provider copy only, on every
+ * request, from the message's own provenance, exactly as a teammate turn's is
+ * applied from its own record.
+ */
+describe("attributing a remote peer's turn", () => {
+  it("names the remote person, and says they are not the operator here", () => {
+    const messages = [peerTurn("can you re-run the numbers?", REMOTE_HUMAN)];
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages);
+
+    expect(annotated).not.toBe(messages);
+    expect(firstText(annotated[0])).toBe(`${REMOTE_HUMAN_MARKER}\n\ncan you re-run the numbers?`);
+    // The session's own copy is untouched: attribution is provider-copy-only.
+    expect(firstText(messages[0])).toBe("can you re-run the numbers?");
+  });
+
+  it("names the remote agent the same way", () => {
+    const annotated = annotateIncomingTeamChatMessagesForModel([peerTurn("here they are", REMOTE_AGENT)]);
+    expect(firstText(annotated[0])).toBe(`${REMOTE_AGENT_MARKER}\n\nhere they are`);
+  });
+
+  it("marks every peer turn in the payload, not only the newest", () => {
+    const annotated = annotateIncomingTeamChatMessagesForModel([
+      peerTurn("first", REMOTE_HUMAN),
+      { role: "assistant", content: [{ type: "text", text: "on it" }] } as unknown as AgentMessage,
+      peerTurn("second", REMOTE_AGENT),
+    ]);
+    expect(firstText(annotated[0])).toBe(`${REMOTE_HUMAN_MARKER}\n\nfirst`);
+    expect(firstText(annotated[2])).toBe(`${REMOTE_AGENT_MARKER}\n\nsecond`);
+  });
+
+  it("does not mark a message that already carries the marker", () => {
+    // The mid-turn path writes the marker into the steered text itself, so a
+    // replayed steer arrives already attributed and must not be marked twice.
+    const steered = peerTurn(`${REMOTE_HUMAN_MARKER}\n\nalready attributed`, REMOTE_HUMAN);
+    const messages = [steered];
+    expect(annotateIncomingTeamChatMessagesForModel(messages)).toBe(messages);
+  });
+
+  it("leaves an ordinary operator turn alone", () => {
+    const messages = [
+      {
+        role: "user",
+        content: [{ type: "text", text: "run the report" }],
+        provenance: { kind: "external_user" },
+      } as unknown as AgentMessage,
+    ];
+    expect(annotateIncomingTeamChatMessagesForModel(messages)).toBe(messages);
+  });
+
+  it("leaves a peer turn with no readable author alone rather than inventing one", () => {
+    const messages = [
+      {
+        role: "user",
+        content: [{ type: "text", text: "ping" }],
+        provenance: { kind: "remote_peer", remoteAuthor: { kind: "human" } },
+      } as unknown as AgentMessage,
+    ];
+    expect(annotateIncomingTeamChatMessagesForModel(messages)).toBe(messages);
   });
 });

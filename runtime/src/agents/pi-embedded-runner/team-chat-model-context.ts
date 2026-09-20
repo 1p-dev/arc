@@ -1,4 +1,6 @@
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
+import { readRemotePeerAuthor } from "../../sessions/input-provenance.js";
+import { buildRemoteAuthorModelMarker, REMOTE_AUTHOR_MARKER_LINE } from "../../sessions/remote-author.js";
 import { buildTeamChatModelMarker, normalizeTeamChatRecord, type TeamChatRecord } from "../../sessions/team-chat.js";
 
 /**
@@ -53,7 +55,9 @@ const TEAM_CHAT_MARKER_LINE =
 const LEADING_ENVELOPE_SEGMENTS = 3;
 
 function hasLeadingTeamChatMarker(text: string): boolean {
-  return text.split("\n\n", LEADING_ENVELOPE_SEGMENTS).some((segment) => TEAM_CHAT_MARKER_LINE.test(segment.trim()));
+  return text
+    .split("\n\n", LEADING_ENVELOPE_SEGMENTS)
+    .some((segment) => TEAM_CHAT_MARKER_LINE.test(segment.trim()) || REMOTE_AUTHOR_MARKER_LINE.test(segment.trim()));
 }
 
 /** The message's own persisted incoming record, when it carries one. */
@@ -100,19 +104,28 @@ export function annotateIncomingTeamChatMessagesForModel(messages: AgentMessage[
   let annotated: AgentMessage[] | undefined;
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index] as unknown as Record<string, unknown>;
-    // Two field reads, cheapest first, before anything is normalized, read or
+    // Field reads, cheapest first, before anything is normalized, read or
     // allocated. This walks every message of every provider request of every
-    // run, so a payload with no teammate turn in it has to cost that and
-    // nothing more.
-    if (message.role !== "user" || !message.teamChat) {
+    // run, so a payload with neither a teammate turn nor a peer's message in it
+    // has to cost that and nothing more.
+    const provenance = message.provenance as Record<string, unknown> | undefined;
+    if (message.role !== "user" || (!message.teamChat && provenance?.kind !== "remote_peer")) {
       continue;
     }
-    const provenance = message.provenance as Record<string, unknown> | undefined;
     if (provenance?.kind === "internal_system") {
       continue;
     }
-    const record = ownIncomingTeamChatRecord(message);
-    if (!record) {
+    // The peer's own author wins when the message carries one: it is the
+    // stronger claim about who actually spoke, and a record beside it names
+    // this instance's handle for the conversation rather than the speaker.
+    const remoteAuthor = readRemotePeerAuthor(provenance);
+    const record = remoteAuthor ? undefined : ownIncomingTeamChatRecord(message);
+    const marker = remoteAuthor
+      ? buildRemoteAuthorModelMarker(remoteAuthor)
+      : record
+        ? buildTeamChatModelMarker(record)
+        : undefined;
+    if (!marker) {
       continue;
     }
     const text = readAnnotatableText(message);
@@ -120,7 +133,7 @@ export function annotateIncomingTeamChatMessagesForModel(messages: AgentMessage[
       continue;
     }
     annotated ??= messages.slice();
-    annotated[index] = text.apply(`${buildTeamChatModelMarker(record)}\n\n${text.text}`);
+    annotated[index] = text.apply(`${marker}\n\n${text.text}`);
   }
   return annotated ?? messages;
 }

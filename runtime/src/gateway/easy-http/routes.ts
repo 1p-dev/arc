@@ -26,6 +26,15 @@ import * as nodePath from "path";
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
+import { a2aHttpHandler } from "../../a2a/http/pairing-route.js";
+import {
+  A2A_AGENT_ROUTE_PREFIX,
+  a2aProtocolHttpHandler,
+  configureA2aProtocolRoute,
+} from "../../a2a/http/protocol-route.js";
+import { admitA2aHostedContext } from "../../a2a/conversation/admission.js";
+import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
+import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
 import { jobsHttpHandler } from "./handler.js";
 
 /**
@@ -152,6 +161,41 @@ export function installEasyHttpRoutes(): void {
     auth: "plugin",
     match: "prefix",
   });
+
+  // A2A agent sharing. `auth: "plugin"` because a PEER reaches this and has no
+  // operator token and never will: the route owns its whole denial path, which
+  // is the RFC 9421 signature, the configured-origin check and the human
+  // pairing behind it. Section 02 adds the protocol path under the same prefix
+  // rather than a second registration.
+  api.registerHttpRoute({
+    path: A2A_HTTP_ROUTE_PREFIX,
+    handler: a2aHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
+  // The protocol endpoint, on a LONGER prefix than the pairing one above so the
+  // dispatcher's descending-length order reaches it first. A second
+  // registration rather than a branch inside 01's handler: the two routes have
+  // different owners and different denial paths, and `registerCoreHttpRoute`
+  // keys on the path, so one registration cannot serve both.
+  api.registerHttpRoute({
+    path: A2A_AGENT_ROUTE_PREFIX,
+    handler: a2aProtocolHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
+  // The native side of the protocol, wired where the route is registered
+  // because the two halves are one fact: an instance that answers A2A can also
+  // make A2A calls, and an instance that can neither should not be claiming it
+  // can. `bindA2aSdkTransport` is what `dispatch/remote-execution.ts` finds when
+  // it asks whether anything in THIS process can carry a turn, and
+  // `admitA2aHostedContext` is what lets a peer's first message open a
+  // conversation in a local chat -- without it the route refuses an unknown
+  // context, which is right for the return path and means an inbound
+  // conversation can never begin. Both are idempotent, which an in-process
+  // gateway restart needs.
+  bindA2aSdkTransport();
+  configureA2aProtocolRoute({ admitContext: admitA2aHostedContext });
 
   const oauthCallbackHandler = async (req: any, res: any) => {
     const parsedUrl = new URL(req.url ?? "/", "http://localhost");

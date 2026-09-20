@@ -1,6 +1,10 @@
 import path from "node:path";
+import { assertNotImportedAgent, isImportedAgentId } from "../agents/policy/imported-agents.js";
 import { ENGRAM_AGENT_ID, isRequiredSystemAgentId, isSystemAgentTag } from "../agents/policy/system-agents.js";
-import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import {
+  agentHasLocalResourcePrincipal,
+  resolveAgentLocalResourcePrincipal,
+} from "../agents/policy/local-resource-principal.js";
 import { getAgentTags } from "../agents/tags/store.js";
 import { isSamePath, isWithin, relativeWithin } from "../canon/paths.js";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
@@ -87,7 +91,9 @@ function directAgentProjectIds(context: WorkspaceCallerContext): string[] {
   if (
     !agentId ||
     context.sandboxed !== false ||
-    isAgentSandboxed(agentId) ||
+    // An ORDINARY local agent, and nothing else: a jailed one is scoped to its
+    // jail and a remote one holds nothing here at all.
+    resolveAgentLocalResourcePrincipal(agentId) !== "local" ||
     agentId === "main" ||
     isRequiredSystemAgentId(agentId) ||
     getAgentTags(agentId).some(isSystemAgentTag)
@@ -188,11 +194,33 @@ function isCanonicalOwner(workspace: Workspace, context: WorkspaceCallerContext)
   return Boolean(agentId && workspace.kind === "agent" && workspace.agentId === agentId);
 }
 
+/**
+ * IMPORTED CLAMP. An agent registered with the `a2a` execution kind runs on
+ * another instance and is not a local resource principal: no Workspace, not
+ * through a Project it was assigned to, not through a global link, and not as
+ * the canonical owner of a Workspace carrying its id. `docs/access.md` states
+ * this as a product boundary and `docs/architecture.md` requires it at the
+ * canonical access boundary rather than in a prompt or a hidden UI, which is
+ * why it sits above the owner check rather than beside it.
+ *
+ * The verdict form matters: every other path in this module derives `use` and
+ * `manage` from here, so a future caller that only asks for a verdict is
+ * covered without remembering to add a guard.
+ */
+const NO_LOCAL_PRINCIPAL_NO_WORKSPACE_ACCESS: EffectiveProjectResourceAccess = {
+  use: false,
+  manage: false,
+  scope: "none",
+};
+
 export function resolveWorkspaceCallerAccess(input: {
   workspace: Workspace;
   context: WorkspaceCallerContext;
   connection?: ResolvedEntityLink | null;
 }): EffectiveProjectResourceAccess {
+  if (!agentHasLocalResourcePrincipal(input.context.agentId)) {
+    return NO_LOCAL_PRINCIPAL_NO_WORKSPACE_ACCESS;
+  }
   return resolveProjectResourceAccess({
     owner: isCanonicalOwner(input.workspace, input.context),
     connection: input.connection,
@@ -200,6 +228,9 @@ export function resolveWorkspaceCallerAccess(input: {
 }
 
 export async function listAccessibleWorkspaces(context: WorkspaceCallerContext): Promise<AccessibleWorkspace[]> {
+  if (!agentHasLocalResourcePrincipal(context.agentId)) {
+    return [];
+  }
   const workspaces = await workspaceList();
   const connections = workspaceConnectionMap(context);
   return workspaces.flatMap((workspace) => {
@@ -275,6 +306,7 @@ export async function requireWorkspaceAccess(
   context: WorkspaceCallerContext,
   requirement: WorkspaceAccessRequirement,
 ): Promise<AccessibleWorkspace> {
+  assertNotImportedAgent(context.agentId);
   const workspace = await workspaceGet(workspaceIdOrSlug.trim());
   if (!workspace) {
     throw new Error("workspace_not_found_or_inaccessible");
@@ -410,6 +442,7 @@ export async function requireWorkspaceBasePathAccess(
   context: WorkspaceCallerContext,
   requirement: WorkspaceAccessRequirement,
 ): Promise<AccessibleWorkspace> {
+  assertNotImportedAgent(context.agentId);
   const basePath = normaliseBasePath(basePathValue);
   try {
     const workspaceAccess = await requireWorkspaceAccess(workspaceIdOrSlug, context, requirement);
@@ -448,6 +481,7 @@ export async function requireWorkspacePathAccess(
   context: WorkspaceCallerContext,
   requirement: WorkspaceAccessRequirement,
 ): Promise<AccessibleWorkspace> {
+  assertNotImportedAgent(context.agentId);
   const target = path.resolve(targetPath);
   // The match and the remainder come from ONE call, because the remainder is
   // only meaningful against the spelling that matched: testing containment
@@ -517,6 +551,7 @@ export async function requireWorkspaceFileAccess(
   context: WorkspaceCallerContext,
   requirement: WorkspaceAccessRequirement,
 ): Promise<AccessibleWorkspace> {
+  assertNotImportedAgent(context.agentId);
   const workspace = await workspaceGet(workspaceIdOrSlug.trim());
   if (!workspace) {
     throw new Error("workspace_not_found_or_inaccessible");

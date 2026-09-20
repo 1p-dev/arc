@@ -268,11 +268,32 @@ function assertSteerRetry(
  * id, offers it as a steer, and releases the claim back into FIFO order when it
  * cannot be steered, so turn ordering is unchanged.
  *
+ * `remote_peer` joined them for the same reason, one boundary further out. A
+ * message from an authenticated A2A peer is a teammate's message whose sender
+ * happens to run on somebody else's instance, and
+ * `planning/a2a-agent-sharing/docs/conversations.md` states the rule for it in
+ * the same words: "Every accepted conversational message, whether authored by a
+ * remote human or agent, must reach the receiving chat's agent through the
+ * existing durable session-input path: interrupt/steer an active run, or start
+ * a turn when idle." Queuing it behind the head instead would make a peer's
+ * reply wait for a turn that is answering the peer, which is the deadlock the
+ * 2026-09-06 ruling removed locally.
+ *
+ * Eligibility is not authority and not rendering. A remote peer's steer is
+ * attributed as a remote author wherever the model can see it
+ * (`agents/steering.ts`, `sessions/remote-author.ts`); it can neither claim nor
+ * inherit the session's owner authority, because `senderIsExternalUser` is
+ * minted only from a declared `external_user`.
+ *
  * Operator input is deliberately NOT eligible: the browser's own steer has its
  * own acknowledgement contract (#481).
  */
 function isInterruptEligibleInput(input: SessionInput): boolean {
-  return input.kind === "system" || input.inputProvenance?.kind === "inter_session";
+  return (
+    input.kind === "system" ||
+    input.inputProvenance?.kind === "inter_session" ||
+    input.inputProvenance?.kind === "remote_peer"
+  );
 }
 
 function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInputParams {
@@ -290,7 +311,9 @@ function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInp
     throw new Error("session input steerMode must be allow, defer, or interrupt");
   }
   if (params.steerMode === "interrupt" && !isInterruptEligibleInput(params.input)) {
-    throw new Error("session input interrupt mode is only available for system inputs and inter-session user input");
+    throw new Error(
+      "session input interrupt mode is only available for system inputs and inter-session or remote-peer user input",
+    );
   }
   const consumeOnClaim = (params as { consumeOnClaim?: unknown }).consumeOnClaim;
   if (consumeOnClaim !== undefined && consumeOnClaim !== true) {

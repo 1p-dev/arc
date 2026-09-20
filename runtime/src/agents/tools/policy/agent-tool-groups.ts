@@ -162,6 +162,10 @@ export const TOOLS_MANAGEMENT = [
   "search_reindex",
   "fold_status",
   "fold_indexing",
+  // Connections to agents on other instances. Management, not confirmation:
+  // the tool has no action that reads or enters a pairing code, so an agent in
+  // this group can prepare and end a connection and still cannot complete one.
+  "a2a_connections",
   ...TOOLS_PROJECT_ADMIN,
 ];
 

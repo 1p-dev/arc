@@ -1,3 +1,4 @@
+import { createA2aConnectionsTool } from "./a2a-connections.js";
 import { provisionCoreAgentMemory } from "../../agents/memory/core-provision.js";
 import { createSaveMemoryTool } from "../../agents/memory/save-memory.js";
 import { createAgentCreateTool } from "../../agents/registry/create.js";
@@ -282,6 +283,7 @@ export function installCoreAgentTools(): void {
     api.runtime.sessionInput.deliver(params);
 
   // --- Agent tools ---
+  api.registerTool((_ctx: any) => createA2aConnectionsTool());
   api.registerTool((ctx: any) => createTodoTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   api.registerTool((_ctx: any) => createJobCloseTool());
   api.registerTool((ctx: any) => createJobCancelTool(ctx.sessionKey, subagentRunForWake, sessionInputForWake));

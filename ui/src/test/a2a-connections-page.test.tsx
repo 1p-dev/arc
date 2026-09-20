@@ -1,0 +1,397 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Admin > Security > Connections, against a gateway double answering the
+ * contract's fifteen methods from fixtures. The runtime handlers do not exist
+ * yet, so the double IS the contract: every shape here is read off
+ * `runtime/src/gateway/protocol/schema/a2a.ts`.
+ *
+ * What is worth pinning is the quiet stuff. A code must be asked for, never
+ * listed. An empty box must reach the runtime rather than being refused here,
+ * because the runtime is what decides an attempt costs. A refusal must be shown
+ * in the runtime's own words, which is checked with a message containing no
+ * English at all -- a page that matched on "expired" would pass a test written
+ * in English and fail every operator who is not.
+ */
+
+const h = vi.hoisted(() => {
+  const request = vi.fn();
+  return {
+    request,
+    gateway: { request },
+    toastSuccess: vi.fn(),
+    toastError: vi.fn(),
+    toastMessage: vi.fn(),
+  };
+});
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => h.gateway,
+}));
+
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useAssistDefinition: vi.fn(),
+  useSiteAssist: () => ({ openWithPrompt: vi.fn(), activeDefinition: null }),
+}));
+
+vi.mock("sonner", () => ({
+  toast: { success: h.toastSuccess, error: h.toastError, message: h.toastMessage },
+}));
+
+vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [
+    { id: "researcher", name: "Researcher", isDefault: false, sessions: { count: 0 } },
+    { id: "a2a:peer_1:planner", name: "Planner", isDefault: false, sessions: { count: 0 }, executionKind: "a2a" },
+  ],
+}));
+
+// The picker's popover, rendered inline: the house pattern for driving a Radix
+// popup in jsdom (see provider-operator-disable.test.tsx).
+vi.mock("@/components/ui/popover", () => ({
+  Popover: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  PopoverTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  PopoverContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+import Connections from "@/pages/Connections";
+import { ADMIN_NAV } from "@/components/nav/nav-tree";
+
+const NOW = Date.now();
+
+const PEER = {
+  peerId: "peer_1",
+  keyId: "key_abcdef0123456789",
+  label: "Nordvik",
+  isSelf: false,
+  createdAtMs: NOW - 86_400_000,
+};
+
+const OUR_PUBLICATION = {
+  publicationId: "pub_1",
+  hostPeerId: "peer_self",
+  hostAgentId: "researcher",
+  isLocal: true,
+  displayName: "Researcher",
+  cardUrl: "https://ours.example/a2a/pub_1",
+  createdAtMs: NOW - 3_600_000,
+};
+
+const THEIR_PUBLICATION = {
+  publicationId: "pub_2",
+  hostPeerId: "peer_1",
+  hostAgentId: "planner",
+  isLocal: false,
+  displayName: "Planner",
+  createdAtMs: NOW - 3_600_000,
+};
+
+const INCOMING = {
+  requestId: "req_in",
+  direction: "export" as const,
+  granteePeerId: "peer_1",
+  publicationId: "pub_1",
+  attempts: 1,
+  maxAttempts: 3,
+  createdAtMs: NOW - 60_000,
+  expiresAtMs: NOW + 300_000,
+  holdsCode: false,
+};
+
+const OUTGOING = {
+  requestId: "req_out",
+  direction: "import" as const,
+  granteePeerId: "peer_1",
+  publicationId: "pub_2",
+  attempts: 0,
+  maxAttempts: 3,
+  createdAtMs: NOW - 30_000,
+  expiresAtMs: NOW + 240_000,
+  holdsCode: true,
+};
+
+const GRANT = {
+  grantId: "grant_1",
+  direction: "export" as const,
+  granteePeerId: "peer_1",
+  publicationId: "pub_1",
+  state: "active" as const,
+  approvedAtMs: NOW - 3_000_000,
+  createdAtMs: NOW - 3_100_000,
+};
+
+const IMPORTED = {
+  localAgentId: "a2a:peer_1:planner",
+  grantId: "grant_2",
+  peerId: "peer_1",
+  publicationId: "pub_2",
+  dispatchable: false,
+  reason: "no_transport" as const,
+  createdAtMs: NOW - 1_000_000,
+};
+
+type Answer =
+  | { ok: true; payload: unknown }
+  | {
+      ok: false;
+      error: {
+        code: string;
+        message: string;
+        /** The runtime's refusal token and whatever travelled with it. */
+        details?: { reason?: string; detail?: string };
+      };
+    };
+
+const LISTS: Record<string, unknown> = {
+  "a2a.publication.list": { publications: [OUR_PUBLICATION, THEIR_PUBLICATION] },
+  "a2a.pair.list": { requests: [INCOMING, OUTGOING], peers: [PEER], publications: [OUR_PUBLICATION, THEIR_PUBLICATION] },
+  "a2a.peer.list": { peers: [PEER], grants: [GRANT] },
+  "a2a.imported.list": { imported: [IMPORTED], peers: [PEER], publications: [THEIR_PUBLICATION] },
+};
+
+let answers: Record<string, Answer>;
+
+function methodsCalled(): string[] {
+  return h.request.mock.calls.map((call) => call[0] as string);
+}
+
+function paramsFor(method: string): Record<string, unknown> | undefined {
+  const call = h.request.mock.calls.find((entry) => entry[0] === method);
+  return call?.[1] as Record<string, unknown> | undefined;
+}
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={["/admin/connections"]}>
+      <Connections />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  h.request.mockReset();
+  h.toastSuccess.mockReset();
+  h.toastError.mockReset();
+  answers = {};
+  h.request.mockImplementation(async (method: string) => {
+    if (answers[method]) return answers[method];
+    if (LISTS[method]) return { ok: true, payload: LISTS[method] };
+    return { ok: true, payload: {} };
+  });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("Connections page", () => {
+  it("is reachable from the Admin menu, under Security", () => {
+    const security = ADMIN_NAV.find((node) => node.key === "admin-security");
+    const row = security?.children?.find((child) => child.to === "/admin/connections");
+    expect(row?.label).toBe("Connections");
+  });
+
+  it("shows an incoming request with the facts a person needs to decide", async () => {
+    renderPage();
+
+    const row = await screen.findByText(/Nordvik wants Researcher/);
+    const card = row.closest("li");
+    expect(card).not.toBeNull();
+    // Who, provably who (the key, not just the nickname), which way it runs,
+    // how long the code lasts, and what has already been tried.
+    expect(card).toHaveTextContent("key_abcdef012345…");
+    expect(card).toHaveTextContent("Someone else's instance uses an agent of ours.");
+    expect(card).toHaveTextContent(/good for another/);
+    // What is left, not what is spent: a person being read a code wants to
+    // know whether a mishearing is recoverable.
+    expect(card).toHaveTextContent("2 tries left");
+  });
+
+  it("never asks for a code to draw the page", async () => {
+    renderPage();
+    await screen.findByText(/Nordvik wants Researcher/);
+    expect(methodsCalled()).not.toContain("a2a.pair.code");
+  });
+
+  it("sends the typed code through a2a.pair.approve", async () => {
+    renderPage();
+    await screen.findByText(/Nordvik wants Researcher/);
+
+    fireEvent.change(screen.getByLabelText("Code they read out"), { target: { value: "AB3K9-7QMZP" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.pair.approve"));
+    expect(paramsFor("a2a.pair.approve")).toEqual({ requestId: "req_in", code: "AB3K9-7QMZP" });
+  });
+
+  it("lets an empty box reach the runtime, because an empty code is a wrong one", async () => {
+    renderPage();
+    await screen.findByText(/Nordvik wants Researcher/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.pair.approve"));
+    expect(paramsFor("a2a.pair.approve")).toEqual({ requestId: "req_in", code: "" });
+  });
+
+  it("shows the runtime's refusal in the runtime's own words", async () => {
+    // Deliberately not English: the page must render what it is given rather
+    // than recognise a phrase and substitute copy of its own.
+    const refusal = "Koden stemmer ikke. Du har to forsøk igjen.";
+    answers["a2a.pair.approve"] = { ok: false, error: { code: "INVALID_REQUEST", message: refusal } };
+    renderPage();
+    await screen.findByText(/Nordvik wants Researcher/);
+
+    fireEvent.change(screen.getByLabelText("Code they read out"), { target: { value: "NOPE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(refusal);
+  });
+
+  it("words the runtime's refusal token as a sentence", async () => {
+    // The handlers answer `invalid_code`, which is not a sentence in anybody's
+    // language. The mapping is keyed on the token, never on prose.
+    answers["a2a.pair.approve"] = {
+      ok: false,
+      error: {
+        code: "INVALID_REQUEST",
+        message: "invalid_code",
+        details: { reason: "invalid_code" },
+      },
+    };
+    renderPage();
+    await screen.findByText(/Nordvik wants Researcher/);
+
+    fireEvent.change(screen.getByLabelText("Code they read out"), { target: { value: "NOPE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    const alert = await screen.findByRole("alert");
+    // The wording moved with the derivation: a mismatch was a typo, and is now
+    // a typo OR somebody in the middle, so the sentence says both.
+    expect(alert).toHaveTextContent("That code does not match.");
+    expect(alert).toHaveTextContent("somebody may be in the middle");
+    expect(alert).not.toHaveTextContent("invalid_code");
+  });
+
+  it("keeps the other installation's own words when it passes one on", async () => {
+    answers["a2a.pair.request"] = {
+      ok: false,
+      error: {
+        code: "INVALID_REQUEST",
+        message: "peer_refused: HTTP 409",
+        details: { reason: "peer_refused", detail: "HTTP 409" },
+      },
+    };
+    renderPage();
+    await screen.findByText(/Nordvik wants Researcher/);
+
+    fireEvent.change(screen.getByLabelText("Link they sent you"), {
+      target: { value: "https://theirs.example/a2a/pub_2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Ask for access" }));
+
+    await waitFor(() =>
+      expect(h.toastError).toHaveBeenCalledWith("The other installation turned this down. (HTTP 409)"),
+    );
+  });
+
+  it("fetches the code only when the person asks to see it, and shows it", async () => {
+    answers["a2a.pair.code"] = {
+      ok: true,
+      payload: { requestId: "req_out", code: "QF7T2-9XWLD", expiresAtMs: NOW + 240_000 },
+    };
+    renderPage();
+    await screen.findByText(/Nordvik wants Researcher/);
+    expect(methodsCalled()).not.toContain("a2a.pair.code");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show the code" }));
+
+    expect(await screen.findByText("QF7T2-9XWLD")).toBeVisible();
+    expect(paramsFor("a2a.pair.code")).toEqual({ requestId: "req_out" });
+  });
+
+  it("asks for access from a pasted link", async () => {
+    answers["a2a.pair.request"] = {
+      ok: true,
+      payload: {
+        request: OUTGOING,
+        peer: PEER,
+        publication: THEIR_PUBLICATION,
+        cardUrl: "https://theirs.example/a2a/pub_2",
+      },
+    };
+    renderPage();
+    await screen.findByText(/Nordvik wants Researcher/);
+
+    fireEvent.change(screen.getByLabelText("Link they sent you"), {
+      target: { value: "https://theirs.example/a2a/pub_2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Ask for access" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.pair.request"));
+    expect(paramsFor("a2a.pair.request")).toEqual({ url: "https://theirs.example/a2a/pub_2" });
+  });
+
+  it("publishes a local agent and offers the link to send", async () => {
+    // Nothing of ours is published in this case, so the picker offers our own
+    // agent rather than excluding it as already shared.
+    answers["a2a.publication.list"] = { ok: true, payload: { publications: [THEIR_PUBLICATION] } };
+    answers["a2a.publish"] = {
+      ok: true,
+      payload: { publication: OUR_PUBLICATION, shareUrl: "https://ours.example/a2a/pub_1" },
+    };
+    renderPage();
+    await screen.findByText(/Nordvik wants Researcher/);
+
+    // The picker offers local agents only: a shared agent runs elsewhere and
+    // this instance cannot host it.
+    expect(screen.queryByRole("button", { name: /^Planner/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Researcher/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.publish"));
+    expect(paramsFor("a2a.publish")).toEqual({ agentId: "researcher" });
+    expect(await screen.findByText("Send this link to the other person")).toBeVisible();
+  });
+
+  it("stops sharing a publication, and says how many connections that ended", async () => {
+    answers["a2a.unpublish"] = { ok: true, payload: { publicationId: "pub_1", revokedGrants: 2 } };
+    renderPage();
+    await screen.findByText(/Nordvik wants Researcher/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.unpublish"));
+    expect(paramsFor("a2a.unpublish")).toEqual({ publicationId: "pub_1" });
+    await waitFor(() =>
+      expect(h.toastSuccess).toHaveBeenCalledWith("Stopped sharing Researcher. 2 connections ended."),
+    );
+  });
+
+  it("ends one grant through a2a.grant.revoke", async () => {
+    answers["a2a.grant.revoke"] = { ok: true, payload: { grant: { ...GRANT, state: "revoked" } } };
+    renderPage();
+    await screen.findByText(/Nordvik wants Researcher/);
+
+    fireEvent.click(screen.getByRole("button", { name: "End access" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.grant.revoke"));
+    expect(paramsFor("a2a.grant.revoke")).toEqual({ grantId: "grant_1" });
+  });
+
+  it("says plainly why a shared agent cannot be reached from this installation", async () => {
+    renderPage();
+    const imported = await screen.findByText("Agents shared with you");
+    const section = imported.closest("section");
+    expect(section).not.toBeNull();
+    expect(within(section as HTMLElement).getByText(/cannot reach shared agents right now/))
+      .toBeVisible();
+    expect(within(section as HTMLElement).getAllByText("Shared with you").length).toBeGreaterThan(0);
+  });
+});

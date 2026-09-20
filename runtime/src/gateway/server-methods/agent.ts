@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
@@ -123,6 +124,10 @@ function resolveAllowModelOverrideFromClient(client: GatewayRequestHandlerOption
 
 function resolveAllowInternalSystemEntryFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   return client?.internal?.allowInternalSystemEntry === true;
+}
+
+function resolveAllowRemoteAuthorFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
+  return client?.internal?.allowRemoteAuthorAttribution === true;
 }
 
 function resolveCanResetSessionFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
@@ -490,6 +495,23 @@ export const agentHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    // Attribution nothing on this connection can vouch for. A remote author
+    // names a person or an agent on ANOTHER instance, and only the runtime's
+    // own durable session-input dispatch has an authenticated peer behind that
+    // name: `a2a/conversation/ingress.ts` derives it from the grant the signed
+    // request arrived on, never from anything the sender said about itself. A
+    // connection supplying one would be attributing its own words to a peer it
+    // invented, which is the impersonation `docs/access.md` forbids -- so it is
+    // refused rather than quietly dropped, because a caller that believed it
+    // was attributing a message deserves to be told it was not.
+    if (request.inputProvenance?.remoteAuthor !== undefined && !resolveAllowRemoteAuthorFromClient(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "remote author attribution is not authorized for this caller."),
+      );
+      return;
+    }
     // Start-time session overrides (model/effort/fast/...) baked into a new
     // session before its first turn. `model` is gated by the same model-override
     // check as the `model`/`provider` params; the other keys are ungated. Only
@@ -690,6 +712,44 @@ export const agentHandlers: GatewayRequestHandlers = {
         return;
       }
     }
+    // AN AGENT THAT RUNS ELSEWHERE IS REFUSED HERE, before session loading,
+    // owner-authority inheritance, spawn admission and delivery-plan
+    // resolution. `isRegisteredAgentId` above answers true for an imported
+    // agent -- registration and dispatch eligibility are separate claims -- so
+    // this was the one entry point where the refusal came late, from
+    // `prepareAgentCommandExecution`, as "Session agent is not registered or
+    // its ACP runtime is unavailable", which is neither the cause nor
+    // something a caller can act on. Channels, flows, cron, webhooks and the
+    // two HTTP surfaces all arrive through this method, so it is worth more
+    // here than anywhere else. Same resolver as `chat.send` and the teammate
+    // tool, with the token in `details.reason` so a page can branch on it.
+    for (const candidate of [
+      agentId,
+      requestedSessionKeyRaw && classifySessionKeyShape(requestedSessionKeyRaw) === "agent"
+        ? resolveAgentIdFromSessionKey(requestedSessionKeyRaw)
+        : undefined,
+    ]) {
+      if (!candidate) {
+        continue;
+      }
+      const a2aExecution = resolveA2aExecution(candidate);
+      if (a2aExecution.kind !== "local") {
+        // `direct_chat_only` and not `no_transport`: a reachable imported agent
+      // answers in a direct chat, and this surface simply has nowhere to send
+      // a turn. Saying the instance cannot reach it would send a person after
+      // a connection that is working.
+      const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("direct_chat_only" as const);
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, describeA2aExecutionRefusal(reason, candidate), {
+            details: { reason },
+          }),
+        );
+        return;
+      }
+    }
+
     let requestedSessionKey =
       requestedSessionKeyRaw ??
       resolveExplicitAgentSessionKey({

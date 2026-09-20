@@ -1,3 +1,4 @@
+import * as nodeCrypto from "node:crypto";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
@@ -13,10 +14,21 @@ import * as nodePath from "node:path";
  * invisible unless the warn is actually emitted.
  *
  * Cases pin: the window is claimed BEFORE the work, the pass prunes both
- * tables and truncates the WAL in one go, a second call inside the hour does
- * nothing, both env caps are honoured, and a failure warns instead of throwing.
+ * orchestration tables and truncates the WAL in one go, a second call inside
+ * the hour does nothing, both env caps are honoured, and a failure warns
+ * instead of throwing.
+ *
+ * And the A2A half, which is here rather than beside the store on purpose. Its
+ * two prune functions had no production caller at all -- the test that claimed
+ * to prove pruning performed the prune itself -- so a case that calls
+ * `pruneExpiredA2aPairingRequests` proves nothing about a running instance.
+ * This calls `runDbMaintenance`, which is what the orchestrator's tick calls.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { createA2aPairingRequest } from "../../a2a/store/pairing-requests.js";
+import { listA2aPeers, upsertA2aPeer } from "../../a2a/store/peers.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -72,11 +84,16 @@ beforeEach(() => {
   delete process.env.EASY_SYNC_OPERATION_CAP;
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "db-maintenance-"));
   setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  // The pass touches `easy.db` too now. Redirected here or these cases would
+  // sweep the developer's real state directory.
+  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
 });
 
 afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
+  closeEasyDb();
+  setEasyDbPathForTests(null);
   resetMaintenanceThrottle();
   if (savedEnv.domainCap === undefined) {
     delete process.env.EASY_DOMAIN_EVENT_CAP;
@@ -96,6 +113,13 @@ afterEach(() => {
 });
 
 const OLD = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+
+/** A stranger's Ed25519 public key, exactly as the pairing route records one. */
+const A2A_PROBE_PUBLIC_KEY = Buffer.from(
+  nodeCrypto.generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "der" }),
+)
+  .subarray(-32)
+  .toString("base64url");
 
 async function seedDomainEvents(count: number): Promise<void> {
   for (let i = 0; i < count; i += 1) {
@@ -154,6 +178,54 @@ describe("runDbMaintenance", () => {
       deletedSyncOperations: 25,
       walTruncated: true,
     });
+  });
+
+  /**
+   * The A2A pairing leftovers, through the caller a running instance has.
+   *
+   * The row an unauthenticated probe can make this instance write is a peer row
+   * plus a pairing request, and until this pass called the prune nothing ever
+   * removed either: the request expired as a read-time filter and the peer row
+   * stayed for good. Seeded expired, swept by the pass, gone.
+   */
+  it("reclaims expired A2A pairing requests and the peer rows they stranded", async () => {
+    const prober = await upsertA2aPeer({ publicKey: A2A_PROBE_PUBLIC_KEY });
+    await createA2aPairingRequest({
+      direction: A2A_OUTGOING_GRANT_DIRECTION,
+      granteePeerId: prober.peerId,
+      publicationId: "publication-nobody-approved",
+      codeHash: "",
+      expiresAtMs: Date.now() - 1,
+    });
+    expect(listA2aPeers()).toHaveLength(1);
+
+    const log = recordingLogger();
+    await runDbMaintenance(log.logger);
+
+    // The request goes, and the peer row goes with it: nothing references it,
+    // nobody approved it, and it is not us.
+    expect(listA2aPeers()).toEqual([]);
+    expect(log.warn).toEqual([]);
+    expect(log.info[0]).toMatchObject({ deletedPairingRequests: 1, deletedPairingPeers: 1 });
+  });
+
+  it("leaves a live pairing request and its peer alone", async () => {
+    const asking = await upsertA2aPeer({ publicKey: A2A_PROBE_PUBLIC_KEY });
+    await createA2aPairingRequest({
+      direction: A2A_OUTGOING_GRANT_DIRECTION,
+      granteePeerId: asking.peerId,
+      publicationId: "publication-still-waiting",
+      codeHash: "",
+      expiresAtMs: Date.now() + 600_000,
+    });
+
+    const log = recordingLogger();
+    await runDbMaintenance(log.logger);
+
+    // A person may be reading the code out right now. The sweep is for what
+    // expired, not for what is in progress.
+    expect(listA2aPeers()).toHaveLength(1);
+    expect(log.info[0]).toMatchObject({ deletedPairingRequests: 0, deletedPairingPeers: 0 });
   });
 
   it("claims the hourly window before doing the work", async () => {

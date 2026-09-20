@@ -11,7 +11,7 @@ import {
 } from "../prompt-config/config.js";
 import { rendersInstructionHierarchy } from "../prompt-config/instruction-files.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
-import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 
 /**
  * Filter and inject bootstrap files based on each agent's prompt config.
@@ -47,7 +47,7 @@ export function installAgentBootstrapHook(api: EasyPluginApi): void {
       // call sites cannot disagree -- see instruction-files.ts.
       const rendersHierarchy = rendersInstructionHierarchy({
         agentId: ctx.agentId,
-        sandboxed: isAgentSandboxed(ctx.agentId),
+        sandboxed: isAgentJailed(ctx.agentId),
       });
 
       // Filter bootstrap files: remove missing files and apply config toggles

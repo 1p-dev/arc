@@ -62,7 +62,7 @@ import {
 import { getSessionProjectId } from "../../projects/store.js";
 import { WorkspaceCallerContext } from "../../workspaces/access.js";
 import { workspaceFindByLocalPath } from "../../workspaces/manager.js";
-import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 import {
   appendSkillNote,
   readSkillNoteSources,
@@ -478,7 +478,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
           // the access-gated memory-system route (target_slug) instead. (The
           // memory-system route below stays open -- it is gated per-system by
           // access.json.)
-          if (agentId && isAgentSandboxed(agentId)) {
+          if (agentId && isAgentJailed(agentId)) {
             return err(
               "sandbox_forbidden",
               "Sandboxed agents can't write skill notes. Use suggestion_record to tell your owner, or save_memory with target_slug for a memory system you have write access to.",

@@ -31,7 +31,8 @@ import { resolveRoleHint } from "../prompt-config/roles.js";
 import { resolveAgentWorkspaceDirSync, resolveDefaultAgentId } from "../registry/agent-workspace.js";
 import { getPreloadSkills } from "../registry/profiles.js";
 import { loadSandboxKnowledge } from "../sandbox/knowledge.js";
-import { isActiveSandboxMode, isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../session-directives/flow-editor.js";
 import { buildForgeSessionDirective, isForgeSession } from "../session-directives/forge.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
@@ -170,7 +171,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       config: runtimeConfig,
     });
 
-    const sandboxed = isAgentSandboxed(agentId);
+    const sandboxed = isAgentJailed(agentId);
     const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
     // Large attachments: if a big/archive upload recently landed in this

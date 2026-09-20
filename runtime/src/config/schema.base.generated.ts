@@ -5412,6 +5412,17 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                       required: ["type"],
                       additionalProperties: false,
                     },
+                    {
+                      type: "object",
+                      properties: {
+                        type: {
+                          type: "string",
+                          const: "a2a",
+                        },
+                      },
+                      required: ["type"],
+                      additionalProperties: false,
+                    },
                   ],
                 },
                 emoji: {
@@ -13351,12 +13362,12 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "agents.list[].runtime": {
       label: "Agent Runtime",
-      help: "Optional runtime descriptor for this agent. Use embedded for default Easy execution or acp for external ACP harness defaults.",
+      help: "Optional runtime descriptor for this agent. Use embedded for default Easy execution, acp for external ACP harness defaults, or a2a for an agent imported from another instance.",
       tags: ["advanced"],
     },
     "agents.list[].runtime.type": {
       label: "Agent Runtime Type",
-      help: 'Runtime type for this agent: "embedded" (default Easy runtime) or "acp" (ACP harness defaults).',
+      help: 'Runtime type for this agent: "embedded" (default Easy runtime), "acp" (ACP harness defaults) or "a2a" (imported from a paired instance and executed there; it gets no local memory, workspaces, tools or credentials).',
       tags: ["advanced"],
     },
     "agents.list[].runtime.acp": {
@@ -15816,7 +15827,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "session.agentToAgent.maxPingPongTurns": {
       label: "Deprecated Agent-to-Agent Turn Limit",
-      help: "Deprecated compatibility field. It is ignored; current team chat uses a fixed 28-hop guard scoped to each causal chain.",
+      help: "Deprecated compatibility field. It is ignored; current team chat uses a fixed causal-hop guard scoped to each chain.",
       tags: ["performance", "storage"],
     },
     "session.threadBindings": {

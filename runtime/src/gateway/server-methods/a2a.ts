@@ -1,0 +1,577 @@
+/**
+ * The A2A operator RPCs.
+ *
+ * The keys are literals rather than references into `a2a/contract.ts`, because
+ * a computed key defeats the handler map's index signature and every parameter
+ * in the file loses its type. `a2a.contract-parity.test.ts` compares the two
+ * sets instead, so the contract stays the single source and the drift the
+ * literals could cause is what goes red.
+ *
+ * Every one of these is driven by a PERSON at the connections page. The two
+ * that touch a pairing code -- `a2a.pair.code` and `a2a.pair.approve` -- are
+ * refused to anything else, and that refusal is not the scope check: a tool
+ * runs on its session's authority and a session an operator drove carries
+ * operator scopes, so scope alone cannot tell a person from a model. What tells
+ * them apart is the caller kind, and a gateway connection is a person by
+ * construction while the management tool passes `{ kind: "agent" }`.
+ *
+ * The handlers are thin on purpose. Every decision lives in `../../a2a/pairing`
+ * so the tool, these RPCs and section 02's route reach one implementation; what
+ * is here is parameter validation, the scope the connection holds, and the
+ * projection into the wire rows the contract promised.
+ */
+
+import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
+import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
+import type { A2aPairingCaller } from "../../a2a/pairing/authz.js";
+import { approveIncomingPairingRequest, rejectIncomingPairingRequest } from "../../a2a/pairing/incoming.js";
+import {
+  claimOutgoingPairingRequest,
+  pollOutgoingPairingRequest,
+  readOutgoingPairingCode,
+  startOutgoingPairingRequest,
+} from "../../a2a/pairing/outgoing.js";
+import { a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
+import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
+import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
+import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
+import { isHumanOnlyA2aRpcMethod, type A2aImportUnavailableReason } from "../../a2a/contract.js";
+import { A2A_PAIRING_CODE_MAX_ATTEMPTS } from "../../a2a/pairing-code.js";
+import { resolveImportedA2aTarget } from "../../a2a/service.js";
+import { listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
+import { getA2aPeer, getSelfA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
+import { getA2aPublishedAgent } from "../../a2a/store/publications.js";
+import type { A2aGrant, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../../a2a/store/types.js";
+import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
+import { GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
+import { ErrorCodes, errorShape } from "../protocol/index.js";
+import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+
+/**
+ * The connection is a PERSON.
+ *
+ * Every caller of these handlers is an authenticated gateway connection, which
+ * is what the operator UI is. The management tool never arrives here; it calls
+ * the same pairing functions directly with `{ kind: "agent" }`, which is what
+ * makes the two human-only operations impossible for it.
+ */
+function callerFor(
+  client: { connect?: { role?: string; scopes?: readonly string[] } } | null | undefined,
+): A2aPairingCaller {
+  return {
+    kind: "human",
+    role: client?.connect?.role ?? "operator",
+    scopes: Array.isArray(client?.connect?.scopes) ? [...client.connect.scopes] : [],
+  };
+}
+
+function peerRow(peer: A2aPeer) {
+  return {
+    peerId: peer.peerId,
+    keyId: peer.keyId,
+    ...(peer.label ? { label: peer.label } : {}),
+    isSelf: peer.isSelf,
+    createdAtMs: peer.createdAtMs,
+  };
+}
+
+/**
+ * One publication, with the URL it is reachable at.
+ *
+ * `cardUrl` is stored for a PEER's publication, because we were handed it. For
+ * one of OURS nothing is stored and it is derived here, from the same resolver
+ * and the same builder `a2a.publish` used a moment earlier: a share link is a
+ * function of the configured origin and the agent id, and storing a copy would
+ * be a second answer that goes stale the day an operator changes the origin.
+ *
+ * It is derived at all because `a2a.publish` returned it ONCE. An operator who
+ * reloaded the page had lost the link and the page could only say it had none,
+ * which the live browser run found. A public URL grants nothing on its own --
+ * `docs/access.md` is explicit -- so there is nothing here to withhold.
+ */
+function publicationRow(publication: A2aPublishedAgent, selfPeerId: string | undefined) {
+  const isLocal = publication.hostPeerId === selfPeerId;
+  const origin = isLocal ? resolveA2aExpectedOrigin() : null;
+  const cardUrl =
+    publication.cardUrl ??
+    (origin ? a2aShareUrl({ origin, hostAgentId: publication.hostAgentId }) : undefined);
+  return {
+    publicationId: publication.publicationId,
+    hostPeerId: publication.hostPeerId,
+    hostAgentId: publication.hostAgentId,
+    isLocal,
+    ...(publication.displayName ? { displayName: publication.displayName } : {}),
+    ...(publication.projectId ? { projectId: publication.projectId } : {}),
+    ...(cardUrl ? { cardUrl } : {}),
+    createdAtMs: publication.createdAtMs,
+  };
+}
+
+function grantRow(grant: A2aGrant) {
+  return {
+    grantId: grant.grantId,
+    direction: grant.direction,
+    granteePeerId: grant.granteePeerId,
+    publicationId: grant.publicationId,
+    state: grant.state,
+    ...(grant.approvedAtMs === undefined ? {} : { approvedAtMs: grant.approvedAtMs }),
+    ...(grant.revokedAtMs === undefined ? {} : { revokedAtMs: grant.revokedAtMs }),
+    createdAtMs: grant.createdAtMs,
+  };
+}
+
+/** One roster row, whether or not the chain behind it still resolves. */
+type ImportedRow = {
+  localAgentId: string;
+  grantId: string;
+  peerId: string;
+  publicationId: string;
+  dispatchable: boolean;
+  reason?: A2aImportUnavailableReason;
+  createdAtMs: number;
+};
+
+/** A pending request WITHOUT its secret. `holdsCode` says which side we are. */
+function requestRow(request: A2aPairingRequest) {
+  return {
+    requestId: request.requestId,
+    direction: request.direction,
+    granteePeerId: request.granteePeerId,
+    publicationId: request.publicationId,
+    attempts: request.attempts,
+    maxAttempts: A2A_PAIRING_CODE_MAX_ATTEMPTS,
+    createdAtMs: request.createdAtMs,
+    expiresAtMs: request.expiresAtMs,
+    holdsCode: request.holdsCode,
+    // What the approving person is agreeing to beyond the access itself. It
+    // came from a signed request body and it is a public URL, so there is
+    // nothing here to withhold.
+    ...(request.returnOrigin ? { returnOrigin: request.returnOrigin } : {}),
+  };
+}
+
+/**
+ * A refusal a page can branch on.
+ *
+ * The token goes in `details.reason` as well as into the message, because
+ * `error.code` is INVALID_REQUEST for all of these and a page cannot branch on
+ * a sentence: the Connections lane was reduced to slicing tokens out of
+ * `error.message`. The message keeps the same shape for a log and for a CLI
+ * caller, and the detail, which may be the other instance's own words, travels
+ * separately as well.
+ */
+function refuse(respond: RespondFn, reason: string, detail?: string): void {
+  respond(
+    false,
+    undefined,
+    errorShape(ErrorCodes.INVALID_REQUEST, detail ? `${reason}: ${detail}` : reason, {
+      details: { reason, ...(detail ? { detail } : {}) },
+    }),
+  );
+}
+
+/**
+ * A parameter the caller got wrong, which is a programming error and not an
+ * operator refusal, so it carries no reason token to branch on.
+ */
+function invalid(respond: RespondFn, message: string): void {
+  respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message));
+}
+
+function stringParam(params: unknown, key: string): string | null {
+  const value = (params as Record<string, unknown> | undefined)?.[key];
+  return typeof value === "string" && value.trim().length > 0 ? value : null;
+}
+
+/** The signing transport, or null when this instance cannot read its own key. */
+function peerTransport() {
+  const identity = loadA2aInstanceIdentity();
+  return identity.ok ? createHttpA2aPeerPairingTransport({ identity: identity.identity }) : null;
+}
+
+const a2aHandlersUngated: GatewayRequestHandlers = {
+  "a2a.publish": async ({ params, respond, client }) => {
+    const agentId = stringParam(params, "agentId");
+    if (!agentId) {
+      invalid(respond, "invalid a2a.publish params: agentId is required");
+      return;
+    }
+    const projectId = (params as { projectId?: unknown } | undefined)?.projectId;
+    const result = await publishLocalAgent({
+      agentId,
+      ...(stringParam(params, "displayName") ? { displayName: stringParam(params, "displayName")! } : {}),
+      // Present-but-null clears it back to the default; absent leaves it.
+      ...(projectId === undefined ? {} : { projectId: typeof projectId === "string" ? projectId : null }),
+      origin: resolveA2aExpectedOrigin(),
+      caller: callerFor(client),
+    });
+    if (!result.ok) {
+      refuse(respond, result.reason, result.detail);
+      return;
+    }
+    const self = getSelfA2aPeer();
+    respond(
+      true,
+      { publication: publicationRow(result.publication, self?.peerId), shareUrl: result.shareUrl },
+      undefined,
+    );
+  },
+
+  "a2a.unpublish": async ({ params, respond, client }) => {
+    const publicationId = stringParam(params, "publicationId");
+    if (!publicationId) {
+      invalid(respond, "invalid a2a.unpublish params: publicationId is required");
+      return;
+    }
+    const result = await unpublishLocalAgent({ publicationId, caller: callerFor(client) });
+    if (!result.ok) {
+      refuse(respond, result.reason);
+      return;
+    }
+    respond(true, { publicationId: result.publicationId, revokedGrants: result.revokedGrants }, undefined);
+  },
+
+  "a2a.publication.list": ({ respond }) => {
+    const self = getSelfA2aPeer();
+    respond(true, { publications: listA2aPublications().map((row) => publicationRow(row, self?.peerId)) }, undefined);
+  },
+
+  "a2a.pair.request": async ({ params, respond, client }) => {
+    const url = stringParam(params, "url");
+    if (!url) {
+      invalid(respond, "invalid a2a.pair.request params: url is required");
+      return;
+    }
+    const transport = peerTransport();
+    if (!transport) {
+      refuse(respond, "identity_unavailable");
+      return;
+    }
+    const result = await startOutgoingPairingRequest({
+      url,
+      ...(stringParam(params, "label") ? { label: stringParam(params, "label")! } : {}),
+      caller: callerFor(client),
+      transport,
+    });
+    if (!result.ok) {
+      refuse(respond, result.reason, result.detail);
+      return;
+    }
+    const self = getSelfA2aPeer();
+    respond(
+      true,
+      {
+        request: requestRow(result.request),
+        peer: peerRow(result.peer),
+        publication: publicationRow(result.publication, self?.peerId),
+        // Always present here, unlike on the row: the person pasted it.
+        cardUrl: result.publication.cardUrl ?? url,
+      },
+      undefined,
+    );
+  },
+
+  // A PERSON only. The tool has no action that reaches this.
+  "a2a.pair.code": ({ params, respond, client }) => {
+    const requestId = stringParam(params, "requestId");
+    if (!requestId) {
+      invalid(respond, "invalid a2a.pair.code params: requestId is required");
+      return;
+    }
+    const result = readOutgoingPairingCode({ requestId, caller: callerFor(client) });
+    if (!result.ok) {
+      refuse(respond, result.reason);
+      return;
+    }
+    respond(true, { requestId: result.requestId, code: result.code, expiresAtMs: result.expiresAtMs }, undefined);
+  },
+
+  /**
+   * The peer's answer, reported. NOTHING IS IMPORTED HERE.
+   *
+   * Management, so the page can run it on a beat while a code is on screen.
+   * `approved` means "they say yes, go and check with them"; the import itself
+   * is `a2a.pair.claim`, which is a person's act.
+   */
+  "a2a.pair.poll": async ({ params, respond, client }) => {
+    const requestId = stringParam(params, "requestId");
+    if (!requestId) {
+      invalid(respond, "invalid a2a.pair.poll params: requestId is required");
+      return;
+    }
+    const transport = peerTransport();
+    if (!transport) {
+      refuse(respond, "identity_unavailable");
+      return;
+    }
+    const result = await pollOutgoingPairingRequest({ requestId, caller: callerFor(client), transport });
+    if (!result.ok) {
+      refuse(respond, result.reason, result.detail);
+      return;
+    }
+    respond(true, { state: result.state }, undefined);
+  },
+
+  // A PERSON only. The tool has no action that reaches this, and the dispatch
+  // gate turns away a connection that says it is not a person: finishing an
+  // import is our human saying the other human accepted the code.
+  "a2a.pair.claim": async ({ params, respond, client }) => {
+    const requestId = stringParam(params, "requestId");
+    if (!requestId) {
+      invalid(respond, "invalid a2a.pair.claim params: requestId is required");
+      return;
+    }
+    const transport = peerTransport();
+    if (!transport) {
+      refuse(respond, "identity_unavailable");
+      return;
+    }
+    const result = await claimOutgoingPairingRequest({ requestId, caller: callerFor(client), transport });
+    if (!result.ok) {
+      refuse(respond, result.reason, result.detail);
+      return;
+    }
+    if (result.state === "pending") {
+      respond(true, { state: "pending" }, undefined);
+      return;
+    }
+    const target = resolveImportedA2aTarget(result.imported.localAgentId);
+    respond(
+      true,
+      {
+        state: "approved",
+        imported: {
+          localAgentId: result.imported.localAgentId,
+          grantId: result.imported.grantId,
+          peerId: result.peer.peerId,
+          publicationId: result.publication.publicationId,
+          dispatchable: target.ok ? target.target.dispatchable : false,
+          ...(target.ok && target.target.reason ? { reason: target.target.reason } : {}),
+          createdAtMs: result.imported.createdAtMs,
+        },
+      },
+      undefined,
+    );
+  },
+
+  "a2a.pair.list": ({ params, respond }) => {
+    const direction = stringParam(params, "direction");
+    const requests = listA2aPairingRequests(
+      direction === "import" || direction === "export" ? { direction } : undefined,
+    );
+    const self = getSelfA2aPeer();
+    respond(
+      true,
+      {
+        requests: requests.map(requestRow),
+        peers: listA2aPeers().map(peerRow),
+        publications: listA2aPublications().map((row) => publicationRow(row, self?.peerId)),
+      },
+      undefined,
+    );
+  },
+
+  "a2a.pair.get": ({ params, respond }) => {
+    const requestId = stringParam(params, "requestId");
+    const request = requestId ? listA2aPairingRequests().find((row) => row.requestId === requestId) : null;
+    const publication = request ? getA2aPublishedAgent(request.publicationId) : null;
+    const peer = request ? getA2aPeer(request.granteePeerId) : null;
+    if (!request || !publication || !peer) {
+      refuse(respond, "unknown_request");
+      return;
+    }
+    const self = getSelfA2aPeer();
+    respond(
+      true,
+      { request: requestRow(request), peer: peerRow(peer), publication: publicationRow(publication, self?.peerId) },
+      undefined,
+    );
+  },
+
+  // A PERSON only, and the one place a typed code is accepted.
+  "a2a.pair.approve": async ({ params, respond, client }) => {
+    const requestId = stringParam(params, "requestId");
+    const code = (params as { code?: unknown })?.code;
+    if (!requestId || typeof code !== "string") {
+      invalid(respond, "invalid a2a.pair.approve params: requestId and code are required");
+      return;
+    }
+    const result = await approveIncomingPairingRequest({ requestId, code, caller: callerFor(client) });
+    if (!result.ok) {
+      refuse(respond, result.reason);
+      return;
+    }
+    const self = getSelfA2aPeer();
+    respond(
+      true,
+      {
+        grant: grantRow(result.grant),
+        peer: peerRow(result.peer),
+        publication: publicationRow(result.publication, self?.peerId),
+      },
+      undefined,
+    );
+  },
+
+  "a2a.pair.reject": async ({ params, respond, client }) => {
+    const requestId = stringParam(params, "requestId");
+    if (!requestId) {
+      invalid(respond, "invalid a2a.pair.reject params: requestId is required");
+      return;
+    }
+    const result = await rejectIncomingPairingRequest({ requestId, caller: callerFor(client) });
+    if (!result.ok) {
+      refuse(respond, result.reason);
+      return;
+    }
+    respond(true, { requestId }, undefined);
+  },
+
+  "a2a.peer.list": ({ respond }) => {
+    respond(true, { peers: listA2aPeers().map(peerRow), grants: listA2aGrants().map(grantRow) }, undefined);
+  },
+
+  "a2a.grant.revoke": async ({ params, respond, client }) => {
+    const grantId = stringParam(params, "grantId");
+    if (!grantId) {
+      invalid(respond, "invalid a2a.grant.revoke params: grantId is required");
+      return;
+    }
+    // Through the module, like every other mutation in this family: the scope
+    // gate above is the gateway's and is skipped for a dispatch with no connect
+    // frame, so the authorization that matters is the one inside.
+    const result = await revokeA2aGrantForCaller({ grantId, caller: callerFor(client) });
+    if (!result.ok) {
+      refuse(respond, result.reason);
+      return;
+    }
+    respond(true, { grant: grantRow(result.grant) }, undefined);
+  },
+
+  "a2a.imported.list": ({ respond }) => {
+    const self = getSelfA2aPeer();
+    const imported = listA2aImportedAgents().map((row): ImportedRow => {
+      const resolved = resolveImportedA2aTarget(row.localAgentId);
+      if (!resolved.ok) {
+        // Registered with no usable chain behind it. Shown, never dispatchable:
+        // hiding it would lose the row that tells an operator to clean it up,
+        // and the reason is what says which part of the chain went.
+        return {
+          localAgentId: row.localAgentId,
+          grantId: row.grantId,
+          peerId: "",
+          publicationId: "",
+          dispatchable: false,
+          reason: resolved.reason,
+          createdAtMs: row.createdAtMs,
+        };
+      }
+      return {
+        localAgentId: row.localAgentId,
+        grantId: row.grantId,
+        peerId: resolved.target.peer.peerId,
+        publicationId: resolved.target.publication.publicationId,
+        dispatchable: resolved.target.dispatchable,
+        ...(resolved.target.reason ? { reason: resolved.target.reason } : {}),
+        createdAtMs: row.createdAtMs,
+      };
+    });
+    respond(
+      true,
+      {
+        imported,
+        peers: listA2aPeers().map(peerRow),
+        publications: listA2aPublications().map((row) => publicationRow(row, self?.peerId)),
+      },
+      undefined,
+    );
+  },
+
+  "a2a.imported.remove": async ({ params, respond, client }) => {
+    const localAgentId = stringParam(params, "localAgentId");
+    if (!localAgentId) {
+      invalid(respond, "invalid a2a.imported.remove params: localAgentId is required");
+      return;
+    }
+    const result = await removeImportedAgent({ localAgentId, caller: callerFor(client) });
+    if (!result.ok) {
+      refuse(respond, result.reason);
+      return;
+    }
+    respond(true, { localAgentId: result.localAgentId, revokedGrant: result.revokedGrant }, undefined);
+  },
+};
+
+/**
+ * The three methods only a person may call, refused to a connection that is not
+ * one of the two surfaces a person actually sits in front of.
+ *
+ * `A2A_HUMAN_ONLY_RPC_METHODS` is stated in the contract "so the tool, the
+ * handlers and their tests compare against one list rather than three copies of
+ * a judgement", and before this it had ZERO production callers: the tool relied
+ * on its action union and the handlers on the pairing functions, so a
+ * sixteenth method that touched a code would have been caught by a reviewer and
+ * by nothing else. This is the one place that reads the list.
+ *
+ * AN ALLOW-LIST, AND IT WAS A DENY-LIST, and the deny-list was refusing the
+ * wrong party. It named `cli` and `backend` and let everything else through:
+ * `node`, `probe`, `test`, `webchat` and -- read as a person on purpose -- an
+ * ABSENT mode, so a bespoke WebSocket client with operator scopes and no
+ * `client` block reached `a2a.pair.code` and `a2a.pair.approve`. Worse in the
+ * other direction: the control UI declares `mode: "backend"`, so the deny-list
+ * turned away the actual Connections page and the two methods were refused to
+ * the only caller that should ever have made them. The browser now declares
+ * `ui`, which is what it is, and this is the set of modes that ARE a person's
+ * page. An absent mode is refused rather than assumed.
+ *
+ * WHAT IT IS WORTH, EXACTLY, AND IT IS UNCHANGED. `client.mode` is
+ * self-declared in the connect frame, so an allow-list raises the bar and is
+ * still not a boundary: anything that can already run as the operator can
+ * declare `ui`. `easy gateway call` is unvalidated and runs with the CLI's
+ * default operator scopes, which include pairing. That is the same statement
+ * this house already makes about `device.pair.approve`, and section 01's
+ * acceptance line says it: no model-driven surface reaches these, and an agent
+ * that can execute shell as the operator IS the operator. The independent
+ * reviews traced the paths; this closes the documented ones and the limitation
+ * stays written down.
+ */
+const PERSON_CLIENT_MODES = new Set<string>([GATEWAY_CLIENT_MODES.UI, GATEWAY_CLIENT_MODES.WEBCHAT]);
+
+/**
+ * The same set, for the pin that reads the browser's own source.
+ *
+ * Exported rather than restated, because a parity test that spelled the modes
+ * out again would be a third copy of the judgement this file exists to hold.
+ */
+export const PERSON_CLIENT_MODES_FOR_TESTS: ReadonlySet<string> = PERSON_CLIENT_MODES;
+
+function personDrivenConnection(client: { connect?: { client?: { mode?: string } } } | null | undefined): boolean {
+  const mode = client?.connect?.client?.mode;
+  // An absent mode is NOT a person. It used to be read as one, for older
+  // clients that send none; every client in this repository sends one, and
+  // "assume the caller is a human when it declines to say" is the shape of the
+  // hole rather than a kindness to it.
+  return typeof mode === "string" && PERSON_CLIENT_MODES.has(mode);
+}
+
+export const a2aHandlers: GatewayRequestHandlers = Object.fromEntries(
+  Object.entries(a2aHandlersUngated).map(([method, handler]) => {
+    if (!isHumanOnlyA2aRpcMethod(method)) {
+      return [method, handler];
+    }
+    return [
+      method,
+      (params: Parameters<typeof handler>[0]) => {
+        if (!personDrivenConnection(params.client)) {
+          refuse(
+            params.respond,
+            "human_confirmation_required",
+            "reading or entering a pairing code is something the person does on the Connections page",
+          );
+          return undefined;
+        }
+        return handler(params);
+      },
+    ];
+  }),
+) as GatewayRequestHandlers;

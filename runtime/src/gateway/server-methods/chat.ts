@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
+import { resetA2aChainsForLocalTurn } from "../../a2a/conversation/local-actor.js";
+import { sendA2aDirectChatMessage } from "../../a2a/conversation/outbound.js";
+import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import type { AbortReason } from "../../agents/abort-reason.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { stampSessionOwnerAuthority } from "../../agents/command/session-store.js";
@@ -29,12 +32,7 @@ import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { loadConfig } from "../../config/config.js";
-import {
-  createSessionTranscriptHeader,
-  mergeSessionEntry,
-  resolveSessionFilePath,
-  updateSessionStoreKeys,
-} from "../../config/sessions.js";
+import { mergeSessionEntry, updateSessionStoreKeys } from "../../config/sessions.js";
 import { getEasyDb } from "../../easy-db/database.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { traceChat } from "../../logging/chat-trace.js";
@@ -103,7 +101,6 @@ import {
   resolveSessionThinkingState,
   resolveSessionTranscriptCandidates,
 } from "../session-utils.js";
-import { transcriptHasIdempotencyKey } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 import { ensureAgentRunTracking, readAgentRunTerminalOutcome } from "./agent-job.js";
@@ -111,18 +108,13 @@ import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import {
-  appendInjectedAssistantMessageToTranscript,
-  appendInjectedUserMessageToTranscript,
-} from "./chat-transcript-inject.js";
+  appendAssistantTranscriptMessage,
+  appendUserTranscriptMessage,
+  resolveChatSendTranscriptMediaFields,
+  resolveTranscriptPath,
+} from "./chat-transcript-append.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import type { GatewayRequestContext, GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
-
-type TranscriptAppendResult = {
-  ok: boolean;
-  messageId?: string;
-  message?: Record<string, unknown>;
-  error?: string;
-};
 
 type AbortOrigin = "rpc" | "stop-command";
 
@@ -344,20 +336,6 @@ function stripWebchatClientIdMarker(text: string): string {
   return text.replace(/\s*<!--\s*clientId:[A-Za-z0-9_-]+\s*-->\s*$/i, "");
 }
 
-function resolveChatSendTranscriptMediaFields(savedImages: SavedMedia[]) {
-  const mediaPaths = savedImages.map((entry) => entry.path);
-  if (mediaPaths.length === 0) {
-    return {};
-  }
-  const mediaTypes = savedImages.map((entry) => entry.contentType ?? "application/octet-stream");
-  return {
-    MediaPath: mediaPaths[0],
-    MediaPaths: mediaPaths,
-    MediaType: mediaTypes[0],
-    MediaTypes: mediaTypes,
-  };
-}
-
 function extractTranscriptUserText(content: unknown): string | undefined {
   if (typeof content === "string") {
     return content;
@@ -417,177 +395,6 @@ async function rewriteChatSendUserTurnMediaPaths(params: {
         },
       ],
     },
-  });
-}
-
-function resolveTranscriptPath(params: {
-  sessionId: string;
-  storePath: string | undefined;
-  sessionFile?: string;
-  agentId?: string;
-}): string | null {
-  const { sessionId, storePath, sessionFile, agentId } = params;
-  if (!storePath && !sessionFile) {
-    return null;
-  }
-  try {
-    const sessionsDir = storePath ? path.dirname(storePath) : undefined;
-    return resolveSessionFilePath(
-      sessionId,
-      sessionFile ? { sessionFile } : undefined,
-      sessionsDir || agentId ? { sessionsDir, agentId } : undefined,
-    );
-  } catch {
-    return null;
-  }
-}
-
-function ensureTranscriptFile(params: { transcriptPath: string; sessionId: string; easySessionVersion?: number }): {
-  ok: boolean;
-  error?: string;
-} {
-  if (fs.existsSync(params.transcriptPath)) {
-    return { ok: true };
-  }
-  try {
-    fs.mkdirSync(path.dirname(params.transcriptPath), { recursive: true });
-    const header = createSessionTranscriptHeader({
-      sessionId: params.sessionId,
-      easySessionVersion: params.easySessionVersion,
-    });
-    fs.writeFileSync(params.transcriptPath, `${JSON.stringify(header)}\n`, {
-      encoding: "utf-8",
-      mode: 0o600,
-    });
-    return { ok: true };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
-}
-
-function appendAssistantTranscriptMessage(params: {
-  message: string;
-  label?: string;
-  sessionId: string;
-  storePath: string | undefined;
-  sessionFile?: string;
-  agentId?: string;
-  easySessionVersion?: number;
-  createIfMissing?: boolean;
-  idempotencyKey?: string;
-  abortMeta?: {
-    aborted: true;
-    origin: AbortOrigin;
-    runId: string;
-  };
-  system?: Record<string, unknown>;
-}): TranscriptAppendResult {
-  const transcriptPath = resolveTranscriptPath({
-    sessionId: params.sessionId,
-    storePath: params.storePath,
-    sessionFile: params.sessionFile,
-    agentId: params.agentId,
-  });
-  if (!transcriptPath) {
-    return { ok: false, error: "transcript path not resolved" };
-  }
-
-  if (!fs.existsSync(transcriptPath)) {
-    if (!params.createIfMissing) {
-      return { ok: false, error: "transcript file not found" };
-    }
-    const ensured = ensureTranscriptFile({
-      transcriptPath,
-      sessionId: params.sessionId,
-      easySessionVersion: params.easySessionVersion,
-    });
-    if (!ensured.ok) {
-      return {
-        ok: false,
-        error: ensured.error ?? "failed to create transcript file",
-      };
-    }
-  }
-
-  if (params.idempotencyKey && transcriptHasIdempotencyKey(transcriptPath, params.idempotencyKey)) {
-    return { ok: true };
-  }
-
-  return appendInjectedAssistantMessageToTranscript({
-    transcriptPath,
-    message: params.message,
-    label: params.label,
-    idempotencyKey: params.idempotencyKey,
-    abortMeta: params.abortMeta,
-    system: params.system,
-  });
-}
-
-/**
- * Persist an inbound user turn for the command path. When a slash command is
- * intercepted no agent run starts, so the embedded runner never writes the
- * user message. Mirrors appendAssistantTranscriptMessage: resolve the path,
- * create the file if needed, and dedupe on idempotencyKey so a duplicate send
- * (e.g. a retry) does not re-append the same command.
- */
-function appendUserTranscriptMessage(params: {
-  message: string;
-  savedImages: SavedMedia[];
-  sessionKey: string;
-  sessionId: string;
-  storePath: string | undefined;
-  sessionFile?: string;
-  agentId?: string;
-  easySessionVersion?: number;
-  idempotencyKey?: string;
-  clientMessageId?: string;
-  provenance?: InputProvenance;
-  timestamp: number;
-  createIfMissing?: boolean;
-}): TranscriptAppendResult {
-  const transcriptPath = resolveTranscriptPath({
-    sessionId: params.sessionId,
-    storePath: params.storePath,
-    sessionFile: params.sessionFile,
-    agentId: params.agentId,
-  });
-  if (!transcriptPath) {
-    return { ok: false, error: "transcript path not resolved" };
-  }
-
-  if (!fs.existsSync(transcriptPath)) {
-    if (!params.createIfMissing) {
-      return { ok: false, error: "transcript file not found" };
-    }
-    const ensured = ensureTranscriptFile({
-      transcriptPath,
-      sessionId: params.sessionId,
-      easySessionVersion: params.easySessionVersion,
-    });
-    if (!ensured.ok) {
-      return {
-        ok: false,
-        error: ensured.error ?? "failed to create transcript file",
-      };
-    }
-  }
-
-  if (params.idempotencyKey && transcriptHasIdempotencyKey(transcriptPath, params.idempotencyKey)) {
-    return { ok: true };
-  }
-
-  return appendInjectedUserMessageToTranscript({
-    transcriptPath,
-    sessionKey: params.sessionKey,
-    message: params.message,
-    idempotencyKey: params.idempotencyKey,
-    clientMessageId: params.clientMessageId,
-    provenance: params.provenance,
-    mediaFields: resolveChatSendTranscriptMediaFields(params.savedImages),
-    now: params.timestamp,
   });
 }
 
@@ -1357,6 +1164,82 @@ export const chatHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"));
       return;
     }
+    // THE REMOTE BRANCH, and it is here rather than lower down on purpose: an
+    // imported agent executes on the instance that published it, so the decision
+    // has to be taken before this handler builds any local turn state -- before
+    // the reply pipeline picks a model, before attachments are prepared and
+    // before a workspace is touched (`docs/architecture.md`). It also sits above
+    // `isAuthorizedSessionAgent`, which refuses every imported id centrally and
+    // would otherwise answer "unknown agent" for an agent that plainly exists.
+    //
+    // A refusal never falls back to main and never runs the registration here.
+    const a2aExecution = resolveA2aExecution(sessionAgentId);
+    if (a2aExecution.kind === "refused") {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, describeA2aExecutionRefusal(a2aExecution.reason, sessionAgentId), {
+          details: { reason: a2aExecution.reason },
+        }),
+      );
+      return;
+    }
+    if (a2aExecution.kind === "remote") {
+      // The send itself is `a2a/conversation/outbound.ts`: everything about
+      // grants, conversations, the causal chain and the projection lives there,
+      // and this file gets the branch and one call. It answers as soon as the
+      // exchange has STARTED, because the host agent's turn takes as long as a
+      // turn takes and its answer arrives in this chat afterwards, exactly as a
+      // local reply does.
+      const remoteText = sanitizeChatSendMessageInput(p.message);
+      if (!remoteText.ok) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, remoteText.error));
+        return;
+      }
+      const sent = await sendA2aDirectChatMessage({
+        sessionKey,
+        target: a2aExecution.target,
+        transport: a2aExecution.transport,
+        text: remoteText.message,
+        idempotencyKey: p.idempotencyKey,
+        provenance: normalizeInputProvenance(p.systemInputProvenance) ?? {
+          kind: "external_user",
+          sourceChannel: "webchat",
+        },
+      });
+      if (sent.status === "refused") {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, describeA2aExecutionRefusal(sent.reason, sessionAgentId), {
+            details: { reason: sent.reason },
+          }),
+        );
+        return;
+      }
+      respond(true, { status: "started" as const, sessionKey, contextKey: sent.context.contextKey });
+      return;
+    }
+    // THE OTHER SIDE OF THE SAME CHAT, and it is refused rather than run. This
+    // chat belongs to a conversation ANOTHER instance started with an agent
+    // this one published, and this instance has no way to begin a message into
+    // it: that needs the requester's return origin, which travels in the signed
+    // pairing request and is recorded on the grant. Running the local turn
+    // instead is the worst of the three answers available -- the person would
+    // watch a reply that the peer never sees, and if a task stream happens to
+    // be open their words reach the peer inside the AGENT's next projected
+    // reply, attributed to the agent. So they are told, in the chat they are
+    // looking at, that it does not go anywhere yet.
+    if (findA2aHostedConversation(sessionKey)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, describeA2aExecutionRefusal("no_return_channel", sessionAgentId), {
+          details: { reason: "no_return_channel" },
+        }),
+      );
+      return;
+    }
     const authoritySessionKey = rawSessionKey.toLowerCase().startsWith("agent:") ? rawSessionKey : sessionKey;
     if (
       !isAuthorizedSessionAgent({
@@ -1468,6 +1351,17 @@ export const chatHandlers: GatewayRequestHandlers = {
         sourceChannel: "webchat",
       } satisfies InputProvenance);
     const systemProvenanceReceipt = systemReceiptResult.receipt;
+    // A person speaking into this chat breaks any A2A causal chain it carries.
+    // The chain's durable home is the conversation row, so nothing resets it on
+    // its own, and a teammate conversation with a peer would otherwise walk to
+    // the bound over a long-running chat and refuse for ever. The direct-chat
+    // case is broken on the send itself (`conversation/local-actor.ts`); this is
+    // the one where the operator types to a LOCAL agent that answers outward.
+    // Best-effort: a chat that resets nothing is every chat on an instance that
+    // has never paired, and a failure here must not cost the operator a turn.
+    void resetA2aChainsForLocalTurn({ sessionKey: rawSessionKey, provenance: inputProvenance }).catch((err) => {
+      context.logGateway?.warn(`a2a chain reset failed for ${rawSessionKey}: ${err instanceof Error ? err.message : String(err)}`);
+    });
     const stopCommand = isChatStopCommandText(inboundMessage);
     const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);
     // A steered voice note arrives as a workspace reference carrying no bytes.

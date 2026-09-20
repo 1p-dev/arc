@@ -1,4 +1,8 @@
 import crypto from "node:crypto";
+import {
+  reconstructForwardedRequestUrl,
+  type ForwardedUrlOptions,
+} from "easy/plugin-sdk/forwarded-url";
 import { getHeader } from "./http-headers.js";
 import type { WebhookContext } from "./types.js";
 
@@ -128,215 +132,15 @@ function timingSafeEqual(a: string, b: string): boolean {
 }
 
 /**
- * Configuration for secure URL reconstruction.
+ * The URL reconstruction moved into core so the A2A routes could share it, and
+ * comes back through the seam. `WebhookUrlOptions` keeps its name here because
+ * this extension's public options objects are named for webhooks throughout.
  */
-export interface WebhookUrlOptions {
-  /**
-   * Whitelist of allowed hostnames. If provided, only these hosts will be
-   * accepted from forwarding headers. This prevents host header injection attacks.
-   *
-   * SECURITY: You must provide this OR set trustForwardingHeaders=true to use
-   * X-Forwarded-Host headers. Without either, forwarding headers are ignored.
-   */
-  allowedHosts?: string[];
-  /**
-   * Explicitly trust X-Forwarded-* headers without a whitelist.
-   * WARNING: Only set this to true if you trust your proxy configuration
-   * and understand the security implications.
-   *
-   * @default false
-   */
-  trustForwardingHeaders?: boolean;
-  /**
-   * List of trusted proxy IP addresses. X-Forwarded-* headers will only be
-   * trusted if the request comes from one of these IPs.
-   * Requires remoteIP to be set for validation.
-   */
-  trustedProxyIPs?: string[];
-  /**
-   * The IP address of the incoming request (for proxy validation).
-   */
-  remoteIP?: string;
-}
+export type WebhookUrlOptions = ForwardedUrlOptions;
 
-/**
- * Validate that a hostname matches RFC 1123 format.
- * Prevents injection of malformed hostnames.
- */
-function isValidHostname(hostname: string): boolean {
-  if (!hostname || hostname.length > 253) {
-    return false;
-  }
-  // RFC 1123 hostname: alphanumeric, hyphens, dots
-  // Also allow ngrok/tunnel subdomains
-  const hostnameRegex = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
-  return hostnameRegex.test(hostname);
-}
-
-/**
- * Safely extract hostname from a host header value.
- * Handles IPv6 addresses and prevents injection via malformed values.
- */
-function extractHostname(hostHeader: string): string | null {
-  if (!hostHeader) {
-    return null;
-  }
-
-  let hostname: string;
-
-  // Handle IPv6 addresses: [::1]:8080
-  if (hostHeader.startsWith("[")) {
-    const endBracket = hostHeader.indexOf("]");
-    if (endBracket === -1) {
-      return null; // Malformed IPv6
-    }
-    hostname = hostHeader.substring(1, endBracket);
-    return hostname.toLowerCase();
-  }
-
-  // Handle IPv4/domain with optional port
-  // Check for @ which could indicate user info injection attempt
-  if (hostHeader.includes("@")) {
-    return null; // Reject potential injection: attacker.com:80@legitimate.com
-  }
-
-  hostname = hostHeader.split(":")[0];
-
-  // Validate the extracted hostname
-  if (!isValidHostname(hostname)) {
-    return null;
-  }
-
-  return hostname.toLowerCase();
-}
-
-function extractHostnameFromHeader(headerValue: string): string | null {
-  const first = headerValue.split(",")[0]?.trim();
-  if (!first) {
-    return null;
-  }
-  return extractHostname(first);
-}
-
-function normalizeAllowedHosts(allowedHosts?: string[]): Set<string> | null {
-  if (!allowedHosts || allowedHosts.length === 0) {
-    return null;
-  }
-  const normalized = new Set<string>();
-  for (const host of allowedHosts) {
-    const extracted = extractHostname(host.trim());
-    if (extracted) {
-      normalized.add(extracted);
-    }
-  }
-  return normalized.size > 0 ? normalized : null;
-}
-
-/**
- * Reconstruct the public webhook URL from request headers.
- *
- * SECURITY: This function validates host headers to prevent host header
- * injection attacks. When using forwarding headers (X-Forwarded-Host, etc.),
- * always provide allowedHosts to whitelist valid hostnames.
- *
- * When behind a reverse proxy (Tailscale, nginx, ngrok), the original URL
- * used by Twilio differs from the local request URL. We use standard
- * forwarding headers to reconstruct it.
- *
- * Priority order:
- * 1. X-Forwarded-Proto + X-Forwarded-Host (standard proxy headers)
- * 2. X-Original-Host (nginx)
- * 3. Ngrok-Forwarded-Host (ngrok specific)
- * 4. Host header (direct connection)
- */
+/** Reconstruct the public webhook URL from request headers. */
 export function reconstructWebhookUrl(ctx: WebhookContext, options?: WebhookUrlOptions): string {
-  const { headers } = ctx;
-
-  // SECURITY: Only trust forwarding headers if explicitly configured.
-  // Either allowedHosts must be set (for whitelist validation) or
-  // trustForwardingHeaders must be true (explicit opt-in to trust).
-  const allowedHosts = normalizeAllowedHosts(options?.allowedHosts);
-  const hasAllowedHosts = allowedHosts !== null;
-  const explicitlyTrusted = options?.trustForwardingHeaders === true;
-
-  // Also check trusted proxy IPs if configured
-  const trustedProxyIPs = options?.trustedProxyIPs?.filter(Boolean) ?? [];
-  const hasTrustedProxyIPs = trustedProxyIPs.length > 0;
-  const remoteIP = options?.remoteIP ?? ctx.remoteAddress;
-  const fromTrustedProxy = !hasTrustedProxyIPs || (remoteIP ? trustedProxyIPs.includes(remoteIP) : false);
-
-  // Only trust forwarding headers if: (has whitelist OR explicitly trusted) AND from trusted proxy
-  const shouldTrustForwardingHeaders = (hasAllowedHosts || explicitlyTrusted) && fromTrustedProxy;
-
-  const isAllowedForwardedHost = (host: string): boolean => !allowedHosts || allowedHosts.has(host);
-
-  // Determine protocol - only trust X-Forwarded-Proto from trusted proxies
-  let proto = "https";
-  if (shouldTrustForwardingHeaders) {
-    const forwardedProto = getHeader(headers, "x-forwarded-proto");
-    if (forwardedProto === "http" || forwardedProto === "https") {
-      proto = forwardedProto;
-    }
-  }
-
-  // Determine host - with security validation
-  let host: string | null = null;
-
-  if (shouldTrustForwardingHeaders) {
-    // Try forwarding headers in priority order
-    const forwardingHeaders = ["x-forwarded-host", "x-original-host", "ngrok-forwarded-host"];
-
-    for (const headerName of forwardingHeaders) {
-      const headerValue = getHeader(headers, headerName);
-      if (headerValue) {
-        const extracted = extractHostnameFromHeader(headerValue);
-        if (extracted && isAllowedForwardedHost(extracted)) {
-          host = extracted;
-          break;
-        }
-      }
-    }
-  }
-
-  // Fallback to Host header if no valid forwarding header found
-  if (!host) {
-    const hostHeader = getHeader(headers, "host");
-    if (hostHeader) {
-      const extracted = extractHostnameFromHeader(hostHeader);
-      if (extracted) {
-        host = extracted;
-      }
-    }
-  }
-
-  // Last resort: try to extract from ctx.url
-  if (!host) {
-    try {
-      const parsed = new URL(ctx.url);
-      const extracted = extractHostname(parsed.host);
-      if (extracted) {
-        host = extracted;
-      }
-    } catch {
-      // URL parsing failed - use empty string (will result in invalid URL)
-      host = "";
-    }
-  }
-
-  if (!host) {
-    host = "";
-  }
-
-  // Extract path from the context URL (fallback to "/" on parse failure)
-  let path = "/";
-  try {
-    const parsed = new URL(ctx.url);
-    path = parsed.pathname + parsed.search;
-  } catch {
-    // URL parsing failed
-  }
-
-  return `${proto}://${host}${path}`;
+  return reconstructForwardedRequestUrl(ctx, options);
 }
 
 function buildTwilioVerificationUrl(ctx: WebhookContext, publicUrl?: string, urlOptions?: WebhookUrlOptions): string {

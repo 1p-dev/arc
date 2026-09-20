@@ -23,6 +23,7 @@
  * Moved out of `plugin/src/agent-workspace.ts` by chunk 13; plugin code
  * reaches it through `easy/plugin-sdk/easy-agent-workspace`.
  */
+import { assertAgentHasLocalResourcePrincipal } from "../policy/local-resource-principal.js";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
@@ -83,6 +84,11 @@ function composeDiskConfig(raw: string): Record<string, any> {
  * workspace when a registration is missing or incomplete.
  */
 export function resolveAgentWorkspaceDirSync(agentId: string, options: WorkspaceResolutionOptions = {}): string {
+  // An imported agent has no workspace here. Resolving one would create a
+  // directory on this instance named for somebody else's agent and hand a
+  // caller a path it is entitled to write, which is the resource boundary
+  // breached by accident rather than by decision.
+  assertAgentHasLocalResourcePrincipal(agentId, "runs on another instance and has no workspace here");
   const runtimeWorkspace = usableWorkspace(options.runtimeWorkspaceDir);
   if (runtimeWorkspace) {
     return runtimeWorkspace;

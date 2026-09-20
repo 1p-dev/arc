@@ -1,6 +1,6 @@
 ---
 name: config-agents
-description: "Writing to `agents.*` -- `agents.defaults`, `agents.default` (id of fallback agent), `agents.list[]`. Covers identity, workspace, memorySearch, compaction, sandbox (Docker), runtime mode (embedded vs ACP), heartbeat, per-agent tool overrides. NOTE: model selection has MOVED to the Model Router -- the `model` keys here are migrated and unread; use the `routing` tool / config-routing. Read before `agent_create` or editing any per-agent override."
+description: "Writing to `agents.*` -- `agents.defaults`, `agents.default` (id of fallback agent), `agents.list[]`. Covers identity, workspace, memorySearch, compaction, sandbox (Docker), runtime mode (embedded, ACP or an imported a2a agent), heartbeat, per-agent tool overrides. NOTE: model selection has MOVED to the Model Router -- the `model` keys here are migrated and unread; use the `routing` tool / config-routing. Read before `agent_create` or editing any per-agent override."
 parent: config-safety
 metadata:
   easy:
@@ -181,13 +181,15 @@ agents.list[].tools.{profile,alsoAllow,allow,deny,byProvider}
 agents.list[].thinkingDefault
 agents.list[].reasoningDefault                  -- "on" | "off" | "stream"
 agents.list[].fastModeDefault
-agents.list[].runtime.{type,acp}                -- type: "embedded" | "acp"
+agents.list[].runtime.{type,acp}                -- type: "embedded" | "acp" | "a2a"
 agents.list[].runtime.acp.{agent,backend,mode,cwd}
 agents.list[].heartbeat                         -- override defaults
 agents.list[].sandbox.docker / .browser         -- override defaults
 ```
 
 `runtime.type: "acp"` makes this agent run through the ACP harness instead of the embedded runtime. Pair with `acp.backend` (or global `acp.backend`) -- and the backend id must match a registered ACP runtime plugin backend.
+
+`runtime.type: "a2a"` marks an agent imported from a paired instance: it executes on that instance and holds none of this one's memory, workspaces, tools or credentials, even when it is assigned to a project. The pairing service writes this entry and its store mapping together. Writing it by hand gives you a roster row with no peer behind it, which refuses every dispatch, so add an imported agent through pairing rather than through config.
 
 ## Tools per agent
 

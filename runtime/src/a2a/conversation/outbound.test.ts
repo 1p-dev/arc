@@ -1,0 +1,190 @@
+/**
+ * What leaves this instance when a person types into a chat with somebody
+ * else's agent, and what does not.
+ *
+ * THE CASE THAT BITES is `refuses at the causal bound instead of sending`. The
+ * bound is the only thing standing between two instances and an unbounded
+ * exchange, each hop costing a model call on both machines, and an outbound
+ * path that took the hop but sent anyway would pass every other test in this
+ * file. Its inversion is beside it: a PERSON's send is never refused for the
+ * bound, because the reset lands first.
+ *
+ * REAL STORES, REAL PROJECTION, A STUB TRANSPORT. The grant, the publication,
+ * the peer, the conversation row and its durable chain are the production ones;
+ * only the network is replaced, by a transport that records what it was handed.
+ * The paired e2e is the test that puts the real transport between two real
+ * instances; this one is here for the refusals that are expensive to reach
+ * there and the shapes that are cheap to pin here.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
+import { ensureSelfA2aPeer, resolveImportedA2aTarget, type A2aImportedTarget } from "../service.js";
+import { createA2aGrant, registerA2aImportedAgent } from "../store/grants.js";
+import { upsertA2aPeer } from "../store/peers.js";
+import { upsertA2aPublishedAgent } from "../store/publications.js";
+import { getA2aContext, listA2aContextsForSession, recordA2aContextChain } from "../store/contexts.js";
+import { A2A_MAX_CAUSAL_HOPS } from "./hop-guard.js";
+import type { A2aOutboundMessage, A2aSendResult, A2aTransport } from "../transport/types.js";
+import { sendA2aDirectChatMessage } from "./outbound.js";
+
+const REMOTE = createA2aTestKeys();
+const LOCAL_AGENT = "acme-researcher";
+const CHAT = `agent:${LOCAL_AGENT}:main`;
+
+let env: A2aTestEnvironment;
+let sent: A2aOutboundMessage[];
+
+/** A transport that records and accepts, so the assertions are about the caller. */
+function recordingTransport(result?: A2aSendResult): A2aTransport {
+  const answer = result ?? { status: "accepted" as const, peerTaskId: "peer-task-1" };
+  return {
+    send: async (message) => {
+      sent.push(message);
+      return answer;
+    },
+    stream: async (message) => {
+      sent.push(message);
+      return answer;
+    },
+    cancel: async () => ({ status: "refused", reason: "peer_unreachable" }),
+    fetchTask: async () => ({ status: "absent" as const }),
+  };
+}
+
+async function setUpImport(): Promise<A2aImportedTarget> {
+  const self = await ensureSelfA2aPeer();
+  if (!self.ok) {
+    throw new Error("self peer unavailable");
+  }
+  const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
+  const publication = await upsertA2aPublishedAgent({
+    hostPeerId: peer.peerId,
+    hostAgentId: "researcher",
+    displayName: "Acme researcher",
+  });
+  const grant = await createA2aGrant({
+    direction: "import",
+    granteePeerId: self.peer.peerId,
+    publicationId: publication.publicationId,
+    state: "active",
+  });
+  await registerA2aImportedAgent({ localAgentId: LOCAL_AGENT, grantId: grant.grantId });
+  env.writeAgentsConfig([{ id: "wanda" }, { id: LOCAL_AGENT, runtime: { type: "a2a" } }]);
+  const resolved = resolveImportedA2aTarget(LOCAL_AGENT);
+  if (!resolved.ok) {
+    throw new Error(`fixture could not resolve the import: ${resolved.reason}`);
+  }
+  return resolved.target;
+}
+
+async function send(params: {
+  target: A2aImportedTarget;
+  text: string;
+  transport?: A2aTransport;
+  human?: boolean;
+  idempotencyKey?: string;
+}) {
+  return await sendA2aDirectChatMessage({
+    sessionKey: CHAT,
+    target: params.target,
+    transport: params.transport ?? recordingTransport(),
+    text: params.text,
+    idempotencyKey: params.idempotencyKey ?? `key-${params.text}`,
+    provenance:
+      params.human === false
+        ? { kind: "inter_session", sourceChannel: "webchat" }
+        : { kind: "external_user", sourceChannel: "webchat" },
+  });
+}
+
+beforeEach(() => {
+  sent = [];
+  env = createA2aTestEnvironment("a2a-outbound-");
+});
+
+afterEach(() => {
+  env.dispose();
+});
+
+describe("a message leaving for an imported agent", () => {
+  it("opens one conversation for the chat and carries the operator's words and a first hop", async () => {
+    const target = await setUpImport();
+    const result = await send({ target, text: "what is the capital of Peru" });
+
+    expect(result.status).toBe("started");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.text).toBe("what is the capital of Peru");
+    expect(sent[0]?.correlation.kind).toBe("initiating_request");
+    expect(sent[0]?.author.kind).toBe("human");
+    expect(sent[0]?.chain?.hop).toBe(1);
+
+    const contexts = listA2aContextsForSession(CHAT);
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0]?.role).toBe("client");
+    expect(contexts[0]?.localAgentId).toBe(LOCAL_AGENT);
+  });
+
+  it("keeps a follow-up in the same conversation", async () => {
+    const target = await setUpImport();
+    await send({ target, text: "first" });
+    await send({ target, text: "second" });
+
+    expect(listA2aContextsForSession(CHAT)).toHaveLength(1);
+    expect(sent.map((message) => message.correlation.peerContextId)).toEqual([
+      sent[0]?.correlation.peerContextId,
+      sent[0]?.correlation.peerContextId,
+    ]);
+    // Two different messages, so a peer can tell them apart and deduplicate.
+    expect(sent[0]?.correlation.messageId).not.toBe(sent[1]?.correlation.messageId);
+  });
+
+  it("refuses an agent's send at the causal bound rather than sending it", async () => {
+    // THE ONE THAT BITES. An agent's send advances the chain and never resets
+    // it, so a conversation parked at the limit must refuse.
+    const target = await setUpImport();
+    await send({ target, text: "open it" });
+    const contextKey = listA2aContextsForSession(CHAT)[0]?.contextKey ?? "";
+    await recordA2aContextChain(contextKey, { id: "chain-1", hop: A2A_MAX_CAUSAL_HOPS });
+    sent = [];
+
+    const result = await send({ target, text: "one hop too far", human: false });
+
+    expect(result).toMatchObject({ status: "refused", reason: "hop_limit_exceeded" });
+    expect(sent, "a refused send still left this instance").toHaveLength(0);
+  });
+
+  it("never refuses a PERSON for the bound, because their message breaks the chain", async () => {
+    // The inversion, and the reason `takeA2aOutboundHop` is one function: a
+    // caller that forgot the reset would work perfectly for twenty-seven
+    // exchanges and then break a long-running chat for ever.
+    const target = await setUpImport();
+    await send({ target, text: "open it" });
+    const contextKey = listA2aContextsForSession(CHAT)[0]?.contextKey ?? "";
+    await recordA2aContextChain(contextKey, { id: "chain-1", hop: A2A_MAX_CAUSAL_HOPS });
+    sent = [];
+
+    const result = await send({ target, text: "the operator types again" });
+
+    expect(result.status).toBe("started");
+    expect(sent[0]?.chain?.hop).toBe(1);
+    expect(getA2aContext(contextKey)?.chain?.hop).toBe(1);
+  });
+
+  it("sends nothing when the projection leaves nothing of the message", async () => {
+    const target = await setUpImport();
+    // Inline directive markup is local framing -- `[[audio_as_voice]]` tells
+    // THIS instance how to deliver, and means nothing on another one -- so a
+    // message that is only framing has nothing a peer may be shown.
+    const result = await send({ target, text: "[[audio_as_voice]]" });
+
+    expect(result).toMatchObject({ status: "refused", reason: "nothing_to_send" });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("says an agent said it when a local agent is the sender", async () => {
+    const target = await setUpImport();
+    await send({ target, text: "from an agent", human: false });
+    expect(sent[0]?.author.kind).toBe("agent");
+  });
+});

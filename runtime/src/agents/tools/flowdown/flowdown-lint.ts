@@ -1,7 +1,7 @@
 import nodeFs from "node:fs";
 import nodePath from "node:path";
 import { getAllAgentProfiles } from "../../../agents/registry/profiles.js";
-import { isAgentSandboxed } from "../../../agents/sandbox/sandboxed-agents.js";
+import { isAgentJailed } from "../../../agents/policy/local-resource-principal.js";
 import { resolveActiveProjectId, type SkillResolutionContext } from "../../../agents/skills/resolution.js";
 import { isWithin } from "../../../canon/paths.js";
 import { easyConfigHomePath as configHomePath, resolveEasyConfigHome as getConfigHome } from "../../../canon/paths.js";
@@ -728,7 +728,7 @@ export function createFlowdownLintTool(
         sessionKey,
         workspaceDir: skillWorkspaceDir,
         agentId,
-        sandbox: agentId ? isAgentSandboxed(agentId) : false,
+        sandbox: agentId ? isAgentJailed(agentId) : false,
       });
       const availableAgentIds = getAllAgentProfiles().map((p) => p.agentId);
       const availableToolIds = listRegisteredTools().map((t) => t.name);

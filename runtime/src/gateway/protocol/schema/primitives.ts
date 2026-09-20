@@ -20,6 +20,32 @@ export const SessionLabelString = Type.String({
   minLength: 1,
   maxLength: SESSION_LABEL_MAX_LENGTH,
 });
+/**
+ * Who said it, when "who" is on another instance.
+ *
+ * The shape's owner is `sessions/remote-author.ts`; this is the wire statement
+ * of it, the way `TeamChatRecordSchema` below states the team-chat record.
+ *
+ * IT IS IN THE SCHEMA AND STILL NOT A CLIENT'S TO SEND. The durable
+ * session-input dispatch re-enters the `agent` method in process and is
+ * validated against this same schema, so a field the runtime itself must carry
+ * cannot be kept out by leaving it undeclared -- doing that refused every A2A
+ * message that woke a local agent, with `unexpected property 'remoteAuthor'`,
+ * while the ingress that built it was green. The caller check belongs where
+ * the other internal-only permissions are checked, so `server-methods/agent.ts`
+ * refuses an author from any connection that is not the runtime's own
+ * dispatch.
+ */
+const RemoteAuthorSchema = Type.Object(
+  {
+    kind: Type.Union([Type.Literal("human"), Type.Literal("agent")]),
+    displayName: NonEmptyString,
+    peerId: NonEmptyString,
+    avatarRef: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
 export const InputProvenanceSchema = Type.Object(
   {
     kind: Type.String({ enum: [...INPUT_PROVENANCE_KIND_VALUES] }),
@@ -28,6 +54,7 @@ export const InputProvenanceSchema = Type.Object(
     sourceChannel: Type.Optional(Type.String()),
     sourceTool: Type.Optional(Type.String()),
     continuationId: Type.Optional(Type.String()),
+    remoteAuthor: Type.Optional(RemoteAuthorSchema),
   },
   { additionalProperties: false },
 );

@@ -92,6 +92,9 @@ type FakeNode = {
   readonly cdpActions: string[];
   /** Every `browser.proxy` route the tool asked for, in order. */
   readonly proxyRoutes: string[];
+  /** The `profile` sent with each of them, which for a person's browser must
+   *  be nothing at all. */
+  readonly proxyProfiles: Array<string | undefined>;
   /** Every route dispatched against the relay's profile, in order. */
   readonly relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }>;
   /** Refuse the next attach with a code of the extension's own. */
@@ -110,6 +113,7 @@ function installFakeNode(
 ): FakeNode {
   const cdpActions: string[] = [];
   const proxyRoutes: string[] = [];
+  const proxyProfiles: Array<string | undefined> = [];
   const relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }> = [];
   let attachRefusal: { code: string; message: string } | null = null;
   let proxyRefusal: { code: string; message: string } | null = null;
@@ -138,6 +142,7 @@ function installFakeNode(
     if (invoke.command === "browser.proxy") {
       const route = `${String(invoke.params.method)} ${String(invoke.params.path)}`;
       proxyRoutes.push(route);
+      proxyProfiles.push(invoke.params.profile as string | undefined);
       if (proxyRefusal) {
         throw nodeRefusal(proxyRefusal.code, proxyRefusal.message);
       }
@@ -178,6 +183,7 @@ function installFakeNode(
   return {
     cdpActions,
     proxyRoutes,
+    proxyProfiles,
     relayRoutes,
     refuseAttach: (code, message) => {
       attachRefusal = { code, message };
@@ -350,6 +356,11 @@ describe("a person talking to Easy from their own browser", () => {
 
     expect(node.proxyRoutes, "their browser, not the project's managed one").toEqual(["GET /snapshot"]);
     expect(JSON.stringify(result ?? {})).toContain("Brave on Windows");
+    // And the project's profile does not travel with it. It is a managed
+    // browser's idea, and the extension refuses it by name -- which sent an
+    // agent chasing a second, more confusing error about profiles that were
+    // not the person's at all.
+    expect(node.proxyProfiles, "no managed profile sent to a person's browser").toEqual([undefined]);
   });
 
   it("is left alone when a different chat asks", async () => {

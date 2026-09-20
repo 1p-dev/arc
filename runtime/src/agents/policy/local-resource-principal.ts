@@ -1,0 +1,160 @@
+/**
+ * The one by-id answer to "what may this agent touch on this machine".
+ *
+ * The fact and its derivation are the canon's
+ * (`canon/agent-local-resource-principal.ts`); what is here is the accessor,
+ * because answering by ID needs the composed agent list and therefore a config
+ * read. One cache, one projection, three questions off it:
+ *
+ *   resolveAgentLocalResourcePrincipal   local | sandboxed | none
+ *   isAgentJailed                        the sandbox arm, for a jail-shaped caller
+ *   agentExecutionKindForPrincipal       the kind, for the two callers that need
+ *                                        the kind itself rather than the principal
+ *
+ * IT REPLACES TWO CACHES over the same entries. `agents/sandbox/sandboxed-agents.ts`
+ * projected the sandbox flag and `agents/policy/imported-agents.ts` projected
+ * the `a2a` set; both now read this. That is one config read instead of two and,
+ * more to the point, one place where the answer can be wrong.
+ *
+ * The cache is the shared `./agent-entry-cache.ts`, keyed on
+ * `configSourceCacheKey()` so it moves for a root-config edit, for an agent
+ * directory appearing or disappearing, and for any config write this process
+ * commits -- the root config's mtime alone is not enough, because a files-only
+ * create writes `<state>/agents/<id>/agent.json` and never touches the root. On
+ * a config it cannot parse it serves the last projection that DID parse rather
+ * than an empty one, which would read as "nobody is jailed and nobody is
+ * remote" at exactly the moment the instance has least idea what is true.
+ */
+
+import {
+  resolveAgentExecutionKind,
+  type AgentExecutionKind,
+} from "../../canon/agent-execution-kind.js";
+import {
+  LOCAL_RESOURCE_PRINCIPAL_DENIAL,
+  resolveAgentLocalResourcePrincipalFromEntry,
+  type AgentLocalResourcePrincipal,
+} from "../../canon/agent-local-resource-principal.js";
+import { createAgentEntryCache, type AgentEntryCache } from "./agent-entry-cache.js";
+
+type PrincipalRow = { principal: AgentLocalResourcePrincipal; kind: AgentExecutionKind | null };
+type PrincipalProjection = Map<string, PrincipalRow>;
+
+// Built on first use, never at module scope: see the note in
+// `./agent-entry-cache.ts` on the import cycle and `__name is not a function`.
+let principalCache: AgentEntryCache<PrincipalProjection> | null = null;
+
+function principals(): AgentEntryCache<PrincipalProjection> {
+  principalCache ??= createAgentEntryCache<PrincipalProjection>({
+    stateKey: Symbol.for("easy.agents.local-resource-principal-cache"),
+    empty: () => new Map(),
+    project: (entries) => {
+      const rows: PrincipalProjection = new Map();
+      for (const entry of entries) {
+        if (typeof entry.id !== "string" || !entry.id) {
+          continue;
+        }
+        const shaped = entry as { runtime?: { type?: unknown } | null; sandbox?: unknown };
+        rows.set(entry.id, {
+          principal: resolveAgentLocalResourcePrincipalFromEntry(shaped),
+          kind: resolveAgentExecutionKind(shaped.runtime),
+        });
+      }
+      return rows;
+    },
+  });
+  return principalCache;
+}
+
+function rowFor(agentId: string | null | undefined): PrincipalRow | undefined {
+  if (typeof agentId !== "string" || !agentId) {
+    return undefined;
+  }
+  return principals().value().get(agentId);
+}
+
+/**
+ * What this agent id may touch here.
+ *
+ * An id with no registration answers `local`, which is what the two predicates
+ * this replaces both answered and what a files-only registration is. See the
+ * canon module for why that is the honest answer rather than the permissive
+ * one.
+ */
+export function resolveAgentLocalResourcePrincipal(
+  agentId: string | null | undefined,
+): AgentLocalResourcePrincipal {
+  return rowFor(agentId)?.principal ?? "local";
+}
+
+/** True when this agent may touch this instance's resources at all. */
+export function agentHasLocalResourcePrincipal(agentId: string | null | undefined): boolean {
+  return resolveAgentLocalResourcePrincipal(agentId) !== "none";
+}
+
+/**
+ * True when this agent is jailed.
+ *
+ * For a caller whose decision really is jail-shaped: the sandbox's own tools,
+ * the prompt it is built with, the shape of a notice. A caller deciding whether
+ * to HAND OVER a resource asks for the principal instead, so that `none` is a
+ * case it has to answer rather than one it can read as "not jailed".
+ */
+export function isAgentJailed(agentId: string | null | undefined): boolean {
+  return resolveAgentLocalResourcePrincipal(agentId) === "sandboxed";
+}
+
+/** The execution kind on the registration, or null when there is none to read. */
+export function agentExecutionKindForPrincipal(
+  agentId: string | null | undefined,
+): AgentExecutionKind | null {
+  return rowFor(agentId)?.kind ?? null;
+}
+
+/**
+ * Throw the canonical refusal when this agent has no principal here.
+ *
+ * For the boundaries whose contract is already an exception. One that returns a
+ * verdict object asks for the principal and answers in its own shape, so the
+ * refusal stays the caller's to word.
+ */
+export function assertAgentHasLocalResourcePrincipal(
+  agentId: string | null | undefined,
+  detail = "has no local memory, workspaces, tools or credentials",
+): void {
+  if (!agentHasLocalResourcePrincipal(agentId)) {
+    throw new Error(`${LOCAL_RESOURCE_PRINCIPAL_DENIAL}: agent "${agentId}" ${detail}`);
+  }
+}
+
+/** Every agent id with this principal, sorted. */
+export function listAgentIdsWithPrincipal(principal: AgentLocalResourcePrincipal): string[] {
+  const ids: string[] = [];
+  for (const [id, row] of principals().value()) {
+    if (row.principal === principal) {
+      ids.push(id);
+    }
+  }
+  return ids.toSorted();
+}
+
+/** Every agent id registered with this execution kind, sorted. */
+export function listAgentIdsWithExecutionKind(kind: AgentExecutionKind): string[] {
+  const ids: string[] = [];
+  for (const [id, row] of principals().value()) {
+    if (row.kind === kind) {
+      ids.push(id);
+    }
+  }
+  return ids.toSorted();
+}
+
+/**
+ * Drop the cached projection.
+ *
+ * Called by the writers that change a registration, and by tests that write a
+ * fixture and want the next read to be unambiguous.
+ */
+export function invalidateAgentLocalResourcePrincipalCache(): void {
+  principals().invalidate();
+}

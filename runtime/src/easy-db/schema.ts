@@ -24,7 +24,21 @@ const SESSION_REPORT_REPAIR_SCHEMA_VERSION = SESSION_LOCATOR_SCHEMA_VERSION + 1;
 const SESSION_REPORT_PRUNE_SCHEMA_VERSION = SESSION_REPORT_REPAIR_SCHEMA_VERSION + 1;
 const SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION = SESSION_REPORT_PRUNE_SCHEMA_VERSION + 1;
 const AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION = SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION;
+const A2A_SHARING_SCHEMA_VERSION = AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION + 1;
+const A2A_PAIRING_REQUESTER_COLUMNS_SCHEMA_VERSION = A2A_SHARING_SCHEMA_VERSION + 1;
+const A2A_CONVERSATIONS_SCHEMA_VERSION = A2A_PAIRING_REQUESTER_COLUMNS_SCHEMA_VERSION + 1;
+const A2A_PAIRING_CODE_SALT_SCHEMA_VERSION = A2A_CONVERSATIONS_SCHEMA_VERSION + 1;
+const A2A_PUBLICATION_PROJECT_SCHEMA_VERSION = A2A_PAIRING_CODE_SALT_SCHEMA_VERSION + 1;
+const A2A_CONVERSATION_CHAIN_SCHEMA_VERSION = A2A_PUBLICATION_PROJECT_SCHEMA_VERSION + 1;
+const A2A_PAIRING_SAS_SCHEMA_VERSION = A2A_CONVERSATION_CHAIN_SCHEMA_VERSION + 1;
+const A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION = A2A_PAIRING_SAS_SCHEMA_VERSION + 1;
+/**
+ * The version a boot migrates to. Exported so a test reads it rather than
+ * restating it: the chain above is the one owner of this number, and a literal
+ * copy of it in a test goes stale on the next migration and reads as a
+ * regression in whatever else that commit touched.
+ */
+export const EASY_DB_SCHEMA_VERSION = A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -318,6 +332,155 @@ function ensureApiKeyStorePreviewColumn(db: DatabaseSync): void {
     // own traffic, and a log of bare numbers cannot be matched to anything they
     // remember doing. Keys that front someone else's data turn it off (#430).
     db.exec("ALTER TABLE api_keys ADD COLUMN store_preview INTEGER NOT NULL DEFAULT 1 CHECK (store_preview IN (0, 1))");
+  }
+}
+
+/**
+ * The two columns only the REQUESTING side of a pairing fills in.
+ *
+ * `code` is the plaintext code, and it is here on purpose: `docs/access.md`
+ * has the requesting person read it out to the owner, possibly minutes after
+ * the request, so the authenticated UI has to be able to show it again. It
+ * lives only on the requester's own row, only until the request expires, and
+ * the pruner deletes the row rather than blanking the column. The owner's row
+ * never has it -- that side stores the hash and nothing else.
+ *
+ * `remote_request_id` is the id the OWNER assigned, which is what the
+ * requester quotes when it asks whether a human has approved yet. Ids are not
+ * shared between the two instances; each side keeps its own and remembers the
+ * other's.
+ */
+function ensureA2aPairingRequesterColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "code")) {
+    db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN code TEXT");
+  }
+  if (!columns.some((column) => column.name === "remote_request_id")) {
+    db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN remote_request_id TEXT");
+  }
+}
+
+/**
+ * The salt the code commitment is bound to.
+ *
+ * The commitment was a bare SHA-256 of a ten-character code: 50 bits, unsalted,
+ * and it crosses the wire and sits in `code_hash`. The independent review of
+ * chunks B and C measured what that costs an attacker -- about five minutes on
+ * eighty rented GPUs against a ten-minute code, and seconds on an ASIC -- and
+ * the honest reading is that a casual proxy learns nothing from it and a funded
+ * one learns the code. A per-request salt makes precomputation worthless and
+ * the search per-request.
+ *
+ * Both sides carry it: the requester mints it, sends it beside the commitment,
+ * and the owner stores it to recompute on approval.
+ */
+function ensureA2aPairingCodeSaltColumn(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "code_salt")) {
+    db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN code_salt TEXT");
+  }
+}
+
+/**
+ * Which project a published agent's conversations belong to.
+ *
+ * Operator ruling, 2026-09-20: the project is chosen by the PUBLISHER and never
+ * by the caller. A peer that could name one would be choosing which of this
+ * instance's projects its messages land in, which is the caller deciding an
+ * owner's filing.
+ *
+ * NULL means the instance's default project, resolved at read time rather than
+ * stamped here: a publication made before a default existed, or before an
+ * operator moved it, must not carry a stale id. The picker is section 04's.
+ */
+/**
+ * The two columns the short authenticated string needs while it is in flight.
+ *
+ * `sas_commitment` is what the requester committed to before it had seen the
+ * owner's contribution, kept by the OWNER so the reveal can be checked against
+ * it. `sas_private` is this side's own ephemeral private key, kept only until
+ * the code is derived and cleared the moment it is -- a pairing is one exchange
+ * and the key has no life beyond it.
+ *
+ * The derived code lands in the columns that already exist: the requester's
+ * `code`, the owner's salted `code_hash`. Both sides derive the same string now,
+ * which is what a SAS is, and the owner still stores only a hash of it.
+ */
+function ensureA2aPairingSasColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "sas_commitment")) {
+    db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN sas_commitment TEXT");
+  }
+  if (!columns.some((column) => column.name === "sas_private")) {
+    db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN sas_private TEXT");
+  }
+}
+
+/**
+ * Where a peer may call this instance back, recorded on the grant.
+ *
+ * On the GRANT and not on the peer: a peer can hold several grants and a return
+ * address is a term of the one approval a person gave. It is set once, when the
+ * grant is created from an approved pairing, and never updated -- not from an
+ * agent card, not from an envelope, not from a later unsigned reply. Changing
+ * where an instance can be reached means pairing again, because the address was
+ * in the code the two people compared and was disclosed to the approving person
+ * in those words.
+ *
+ * NULL means the requester had no public URL to give. That is a legitimate
+ * state and not a failure: answers inside a task return on the requester's own
+ * outbound exchange, so an importer behind NAT can hold a conversation and
+ * simply cannot be sent a later follow-up.
+ *
+ * Only an IMPORT grant on the requester's side has a meaningful value; on the
+ * owner's export grant it is the address the owner may call. Both directions
+ * use the column, which is why it is on the table rather than on a projection.
+ */
+function ensureA2aGrantReturnOriginColumn(db: DatabaseSync): void {
+  const grants = db.prepare("PRAGMA table_info(a2a_grants)").all() as Array<{ name: string }>;
+  if (!grants.some((column) => column.name === "return_origin")) {
+    db.exec("ALTER TABLE a2a_grants ADD COLUMN return_origin TEXT");
+  }
+  // And on the pending request, because the owner learns the address in the
+  // signed `pair/request` body and needs it twice afterwards: at the reveal, to
+  // derive the same code the requester derived, and at the approval, to put it
+  // on the grant. It goes with the request row when that row goes.
+  const requests = db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>;
+  if (!requests.some((column) => column.name === "return_origin")) {
+    db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN return_origin TEXT");
+  }
+}
+
+function ensureA2aPublicationProjectColumn(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_published_agents)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "project_id")) {
+    db.exec("ALTER TABLE a2a_published_agents ADD COLUMN project_id TEXT");
+  }
+}
+
+/**
+ * How far a remote exchange has gone, so the next hop can be refused.
+ *
+ * Two agents messaging on one instance cannot loop forever: every waking send
+ * carries a causal chain and consumes one of `TEAM_CHAT_MAX_CAUSAL_HOPS`.
+ * Across the wire the chain rides the envelope, and the INBOUND bound is
+ * enforced when a message arrives -- but a chain that restarted at hop 1 on
+ * every message this instance SENDS bounds nothing: both sides would answer
+ * for ever, each reading "plenty left".
+ *
+ * So the conversation carries the count. On the row rather than in memory
+ * because a turn started before a restart answers after it, and a hop count
+ * that resets when the process does is a bound an operator cannot rely on.
+ * NULL is a chain nobody has started, which is what a first contact and a
+ * human breaking the chain both look like.
+ */
+function ensureA2aContextChainColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_contexts)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "chain_id")) {
+    db.exec("ALTER TABLE a2a_contexts ADD COLUMN chain_id TEXT");
+  }
+  if (!columns.some((column) => column.name === "chain_hop")) {
+    db.exec("ALTER TABLE a2a_contexts ADD COLUMN chain_hop INTEGER");
   }
 }
 
@@ -1370,9 +1533,197 @@ export function migrateEasyDb(db: DatabaseSync): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_api_key_usage_day ON api_key_usage(day);
+
+    -- A2A agent sharing. Five facts with five lifecycles, deliberately not
+    -- merged: a peer, an agent somebody published, one human approval pointing
+    -- one way, the pending request that produced it, and the local registration
+    -- an approved import gets. A name, a profile URL or an Agent Card refresh
+    -- changes none of them.
+
+    -- One authenticated instance, identified by its Ed25519 key and nothing
+    -- else. is_self marks this instance's own row: a public URL grants no
+    -- access even to its owner, so a request signed by our own key is refused
+    -- rather than treated as trusted. label is operator-facing and mutable.
+    CREATE TABLE IF NOT EXISTS a2a_peers (
+      peer_id     TEXT PRIMARY KEY,
+      key_id      TEXT NOT NULL UNIQUE,
+      public_key  TEXT NOT NULL,
+      label       TEXT,
+      is_self     INTEGER NOT NULL DEFAULT 0 CHECK (is_self IN (0, 1)),
+      created_at  INTEGER NOT NULL,
+      updated_at  INTEGER NOT NULL
+    );
+
+    -- An agent offered at an A2A endpoint, by us or by a peer. host_peer_id
+    -- is who runs it, so host_agent_id is namespaced by authenticated peer
+    -- and two peers may publish the same id without colliding. Card URL and
+    -- display name are mutable metadata, never identity.
+    CREATE TABLE IF NOT EXISTS a2a_published_agents (
+      publication_id TEXT PRIMARY KEY,
+      host_peer_id   TEXT NOT NULL,
+      host_agent_id  TEXT NOT NULL,
+      card_url       TEXT,
+      display_name   TEXT,
+      created_at     INTEGER NOT NULL,
+      updated_at     INTEGER NOT NULL,
+      UNIQUE (host_peer_id, host_agent_id)
+    );
+
+    -- One human approval. direction is the AUTHORIZATION direction, never the
+    -- transport direction: export means the grantee peer may call one of our
+    -- publications, import means we may call one of theirs. A reply travelling
+    -- back down an export grant's connection is still that grant's traffic.
+    -- Reciprocal imports are two rows with two ids, so revoking one leaves the
+    -- other. revoked is terminal; a second approval mints a new grant_id.
+    CREATE TABLE IF NOT EXISTS a2a_grants (
+      grant_id         TEXT PRIMARY KEY,
+      direction        TEXT NOT NULL CHECK (direction IN ('import', 'export')),
+      grantee_peer_id  TEXT NOT NULL,
+      publication_id   TEXT NOT NULL,
+      state            TEXT NOT NULL CHECK (state IN ('pending', 'active', 'revoked')),
+      -- Where the peer on the other end of THIS grant may call us back, or
+      -- NULL when it gave no address. Set once from the approved pairing and
+      -- never updated: see ensureA2aGrantReturnOriginColumn.
+      return_origin    TEXT,
+      approved_at      INTEGER,
+      revoked_at       INTEGER,
+      created_at       INTEGER NOT NULL,
+      updated_at       INTEGER NOT NULL
+    );
+
+    -- At most one LIVE grant per direction per grantee per publication. Revoked
+    -- rows are excluded so the audit trail keeps every past grant while a fresh
+    -- approval is still refused a duplicate.
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_a2a_grants_live
+      ON a2a_grants(direction, grantee_peer_id, publication_id)
+      WHERE state <> 'revoked';
+    CREATE INDEX IF NOT EXISTS idx_a2a_grants_publication
+      ON a2a_grants(publication_id, direction, state);
+
+    -- The local canonical agent id an approved import registers under. Local
+    -- and stable for life: the peer's ids never enter this instance's agent
+    -- namespace, and a profile refresh or a reconnect cannot mint a second row.
+    CREATE TABLE IF NOT EXISTS a2a_imported_agents (
+      local_agent_id TEXT PRIMARY KEY,
+      grant_id       TEXT NOT NULL UNIQUE,
+      created_at     INTEGER NOT NULL
+    );
+
+    -- A pairing request awaiting human confirmation. Only the code's hash is
+    -- stored; the code itself is shown once through the authenticated UI and
+    -- never enters a transcript or a model path. Bound to the exact peer,
+    -- publication and direction, so two simultaneous opposite-direction
+    -- requests cannot confirm one another.
+    CREATE TABLE IF NOT EXISTS a2a_pairing_requests (
+      request_id      TEXT PRIMARY KEY,
+      direction       TEXT NOT NULL CHECK (direction IN ('import', 'export')),
+      grantee_peer_id TEXT NOT NULL,
+      publication_id  TEXT NOT NULL,
+      code_hash       TEXT NOT NULL,
+      attempts        INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+      created_at      INTEGER NOT NULL,
+      expires_at      INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_a2a_pairing_requests_expiry
+      ON a2a_pairing_requests(expires_at);
+
+    -- Signature nonces already spent. The freshness window alone leaves a
+    -- replay hole as wide as the window, and an in-memory set reopens it on
+    -- every restart, so this is a table rather than a cache.
+    CREATE TABLE IF NOT EXISTS a2a_seen_nonces (
+      key_id     TEXT NOT NULL,
+      nonce      TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      PRIMARY KEY (key_id, nonce)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_a2a_seen_nonces_expiry
+      ON a2a_seen_nonces(expires_at);
+
+    -- A2A conversations. One durable association between a local chat, the A2A
+    -- context the peer knows it by, and the grant that authorises the pair. Easy
+    -- carries this itself and never asks the peer whether a context is still
+    -- live: a peer restarted at the same URL loses every task, and continuing by
+    -- contextId SUCCEEDS there on a new and empty task, so a peer's agreement is
+    -- not evidence of continuity.
+    --
+    -- context_key is "<grant_id>:<peer_context_id>" and never the bare context
+    -- id. Two reciprocal grants that deliberately choose the same context id
+    -- cannot collide, by the shape of the key rather than by anyone's care.
+    --
+    -- role is OUR role in this conversation: client when we imported the agent
+    -- and call the peer, server when we published it and the peer calls us. It
+    -- is the same question for every task in the context, so it is answered
+    -- once, here, and a2a_tasks does not restate it.
+    --
+    -- return_route_json is the complete local destination frozen when the
+    -- conversation was created: channel, account, peer/thread, session and
+    -- project. Later output reads it rather than an agent's mutable last-used
+    -- channel, which is how a rebound channel stops silently redirecting work
+    -- that is already under way.
+    CREATE TABLE IF NOT EXISTS a2a_contexts (
+      context_key       TEXT PRIMARY KEY,
+      grant_id          TEXT NOT NULL,
+      role              TEXT NOT NULL CHECK (role IN ('client', 'server')),
+      peer_context_id   TEXT NOT NULL,
+      local_session_key TEXT NOT NULL,
+      local_agent_id    TEXT NOT NULL,
+      local_project_id  TEXT,
+      -- chain_id / chain_hop: how far this exchange has gone, so the next hop
+      -- out can be refused at the same bound a local exchange stops at. NULL is
+      -- a chain nobody has started, which is what a first contact and a human
+      -- breaking the chain both look like.
+      chain_id          TEXT,
+      chain_hop         INTEGER,
+      return_route_json TEXT NOT NULL CHECK (json_valid(return_route_json)),
+      state             TEXT NOT NULL CHECK (state IN ('active', 'revoked', 'deleted')),
+      created_at        INTEGER NOT NULL,
+      updated_at        INTEGER NOT NULL,
+      UNIQUE (grant_id, peer_context_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_a2a_contexts_session
+      ON a2a_contexts(local_session_key);
+    CREATE INDEX IF NOT EXISTS idx_a2a_contexts_grant
+      ON a2a_contexts(grant_id, state);
+
+    -- Many tasks per conversation. A task is one unit of remote work; creating
+    -- or completing one, closing a stream, reconnecting or restarting either
+    -- instance changes nothing about the conversation it belongs to.
+    --
+    -- state is the last PUBLIC A2A task state we observed. cancel_requested_at
+    -- is a separate column because a requested cancellation is not a terminal
+    -- success: the two facts disagree for as long as a peer takes to answer,
+    -- and one column could only record whichever was written last.
+    --
+    -- last_seq is the ordering high-water mark a resubscribe dedups against.
+    -- local_job_id is section 05's bridge and stays NULL until it lands.
+    CREATE TABLE IF NOT EXISTS a2a_tasks (
+      task_key            TEXT PRIMARY KEY,
+      context_key         TEXT NOT NULL,
+      grant_id            TEXT NOT NULL,
+      peer_task_id        TEXT NOT NULL,
+      state               TEXT NOT NULL,
+      cancel_requested_at INTEGER,
+      last_seq            INTEGER,
+      local_job_id        TEXT,
+      created_at          INTEGER NOT NULL,
+      updated_at          INTEGER NOT NULL,
+      UNIQUE (grant_id, peer_task_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_a2a_tasks_context
+      ON a2a_tasks(context_key, updated_at);
   `);
 
   ensureApiKeyStorePreviewColumn(db);
+  ensureA2aPairingRequesterColumns(db);
+  ensureA2aPairingCodeSaltColumn(db);
+  ensureA2aPublicationProjectColumn(db);
+  ensureA2aPairingSasColumns(db);
+  ensureA2aContextChainColumns(db);
+  ensureA2aGrantReturnOriginColumn(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);

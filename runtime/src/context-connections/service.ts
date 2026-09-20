@@ -146,7 +146,7 @@ export type ContextConnectionsServiceDependencies = {
     linkPolicy: ContextConnectionLinkPolicy;
   }>;
   listAgents(): Awaitable<ConnectionAgentRecord[]>;
-  isAgentSandboxed(agentId: string): Awaitable<boolean>;
+  isAgentJailed(agentId: string): Awaitable<boolean>;
   listMemories(): Awaitable<ConnectionMemoryRecord[]>;
   listWorkspaces(): Awaitable<ConnectionWorkspaceRecord[]>;
   listSources(): Awaitable<ConnectionSourceRecord[]>;
@@ -548,7 +548,7 @@ export function createContextConnectionsService(
               linked: state.linked,
               membership: state.membership,
               membershipMutable: state.mutable,
-              sandboxed: await deps.isAgentSandboxed(agent.id),
+              sandboxed: await deps.isAgentJailed(agent.id),
             };
           }),
       );
@@ -701,7 +701,7 @@ export function createContextConnectionsService(
         throw new ContextConnectionsError("agent_not_found", `Agent ${entityId} was not found.`);
       }
       entityType = "agent";
-      sandboxed = await deps.isAgentSandboxed(entityId);
+      sandboxed = await deps.isAgentJailed(entityId);
     } else if (input.kind === "memory_spaces") {
       const memory = (await deps.listMemories()).find((candidate) => candidate.id === entityId);
       if (!memory) {
@@ -879,7 +879,7 @@ export function createContextConnectionsService(
     // `context_search` is not on the floor -- so listing it as automatic
     // context describes an agent that does not exist. `inspect` already asks
     // this question; `preview` never did.
-    const sandboxed = await deps.isAgentSandboxed(agentId);
+    const sandboxed = await deps.isAgentJailed(agentId);
     const reachableAutomaticIds = sandboxed ? [] : automaticResolution.allowedSourceIds;
     const outsideSandboxIds = sandboxed ? automaticResolution.allowedSourceIds : [];
     const searchedSourceIds = reachableAutomaticIds.slice(0, deps.sourceLimit);
@@ -1357,7 +1357,7 @@ export function createContextConnectionsService(
     const sandboxConfirmationAgents = new Set<string>();
     if (membershipAction === "ensure" && !input.confirmSandboxTargets) {
       for (const agentId of agentIds) {
-        if (agentById.has(agentId) && (await deps.isAgentSandboxed(agentId))) {
+        if (agentById.has(agentId) && (await deps.isAgentJailed(agentId))) {
           sandboxConfirmationAgents.add(agentId);
         }
       }

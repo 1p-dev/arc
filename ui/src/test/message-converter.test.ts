@@ -1746,6 +1746,90 @@ describe("message-converter typed team chat", () => {
     });
   });
 
+  it("carries the remote author through the record mirror", () => {
+    // The runtime converts the A2A envelope into this block once, at the
+    // ingress; the converter's whole job here is to carry it unchanged so no
+    // component has to know a protocol shape exists.
+    const remoteAuthor = {
+      kind: "human" as const,
+      displayName: "Robin",
+      peerId: "peer_1",
+      avatarRef: "/__avatars__/a2a-robin",
+    };
+    const mapped = mapRawChatMessages([
+      {
+        role: "user",
+        content: "Morning",
+        teamChat: { ...incoming, remoteAuthor },
+        __openclaw: { seq: 42 },
+      },
+    ]);
+    expect(mapped[0].teamChat?.remoteAuthor).toEqual(remoteAuthor);
+    const converted = convertToThreadMessages(mapped);
+    expect(converted[0].metadata?.custom).toMatchObject({ teamChat: { remoteAuthor } });
+  });
+
+  it("drops half an attribution rather than carrying a name with no peer behind it", () => {
+    // A block missing its peer cannot be namespaced to the connection that
+    // vouched for it, so it is no attribution at all. The record survives; the
+    // author does not, and the card then shows its honest remote-agent
+    // attribution instead of a name nothing stands behind.
+    const mapped = mapRawChatMessages([
+      {
+        role: "user",
+        content: "Morning",
+        teamChat: { ...incoming, remoteAuthor: { kind: "human", displayName: "Robin" } },
+        __openclaw: { seq: 43 },
+      },
+    ]);
+    expect(mapped[0].teamChat).toBeTruthy();
+    expect(mapped[0].teamChat?.remoteAuthor).toBeUndefined();
+  });
+
+  it("keeps a peer's words out of the operator's own bubble", () => {
+    // `remote_peer` is a fourth provenance kind, not a reuse of
+    // `inter_session`: that one means another LOCAL agent sent this. What the
+    // UI needs from it is absolute -- a user-role row the local human did not
+    // type must never render as theirs -- so the lift happens whether or not a
+    // thread record travelled with it.
+    const mapped = mapRawChatMessages([
+      {
+        role: "user",
+        content: "Morning from the other instance",
+        provenance: {
+          kind: "remote_peer",
+          sourceChannel: "a2a",
+          sourceTool: "a2a-adapter",
+          remoteAuthor: { kind: "human", displayName: "Robin", peerId: "peer_1" },
+        },
+        __openclaw: { seq: 44 },
+      },
+    ]);
+    expect(mapped[0].remotePeer?.author).toMatchObject({ kind: "human", displayName: "Robin" });
+    expect(mapped[0].interSession).toBeUndefined();
+
+    const converted = convertToThreadMessages(mapped);
+    expect(converted[0].role).toBe("user");
+    expect(converted[0].metadata?.custom).toMatchObject({
+      remotePeer: { author: { peerId: "peer_1" } },
+    });
+  });
+
+  it("lifts a peer's row even when its authorship will not read", () => {
+    const mapped = mapRawChatMessages([
+      {
+        role: "user",
+        content: "Morning",
+        provenance: { kind: "remote_peer", remoteAuthor: { kind: "human", displayName: "Robin" } },
+        __openclaw: { seq: 45 },
+      },
+    ]);
+    // The row is still marked remote, which is what keeps it off the right-hand
+    // side; only the name is missing, and the card says so honestly.
+    expect(mapped[0].remotePeer).toBeTruthy();
+    expect(mapped[0].remotePeer?.author).toBeUndefined();
+  });
+
   it("carries outgoing metadata on assistant replies", () => {
     const outgoing = {
       ...incoming,

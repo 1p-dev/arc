@@ -1,0 +1,309 @@
+/**
+ * The agent-sharing wire vocabulary, UI side.
+ *
+ * A copy, and a deliberate one, in the manner of `agentExecutionKind.ts`: the
+ * owners are `runtime/src/a2a/contract.ts` (the method names and the card
+ * shapes), `runtime/src/gateway/protocol/schema/a2a.ts` (the row shapes) and
+ * `runtime/src/canon/a2a-grant-state.ts` (states and directions). The UI cannot
+ * import across the wire, so the choice is copy-and-pin or restate-the-logic,
+ * and a copy pinned by a parity test is the lesser evil. That pin lives beside
+ * the runtime owner, the way `agent-execution-kind.ui-parity.test.ts` does.
+ *
+ * Two rules travel with this file and are the reason it exists as one module
+ * rather than as types scattered through the page. A pairing code appears in
+ * exactly one result (`a2a.pair.code`) and one params (`a2a.pair.approve`), and
+ * both calls are refused to anything that is not an authenticated person, so
+ * the page makes them itself and never through an agent. And a list row never
+ * carries a code: if you find yourself reading one off a row shape here, the
+ * row is wrong, not the rule.
+ */
+
+/** The fifteen method names, exactly as the gateway advertises them. */
+export const A2A_RPC = {
+  publish: "a2a.publish",
+  unpublish: "a2a.unpublish",
+  publicationList: "a2a.publication.list",
+  pairRequest: "a2a.pair.request",
+  pairCode: "a2a.pair.code",
+  pairPoll: "a2a.pair.poll",
+  pairClaim: "a2a.pair.claim",
+  pairList: "a2a.pair.list",
+  pairGet: "a2a.pair.get",
+  pairApprove: "a2a.pair.approve",
+  pairReject: "a2a.pair.reject",
+  peerList: "a2a.peer.list",
+  grantRevoke: "a2a.grant.revoke",
+  importedList: "a2a.imported.list",
+  importedRemove: "a2a.imported.remove",
+} as const;
+
+/**
+ * The three a model may never call. Here so the page can assert it owns them,
+ * and so a reader of this file learns the rule from the data rather than a
+ * comment somewhere else.
+ *
+ * `pairClaim` is the third and the newest. Finishing an import is a person
+ * saying the other person accepted the code they read out, which is the second
+ * half of a comparison that used to happen only on the owner's side. `pairPoll`
+ * is NOT on this list and must not be: it reports the peer's answer and imports
+ * nothing, which is why the page may run it on a beat.
+ */
+export const A2A_HUMAN_ONLY_RPC: readonly string[] = [A2A_RPC.pairCode, A2A_RPC.pairApprove, A2A_RPC.pairClaim];
+
+export const A2A_GRANT_STATES = ["pending", "active", "revoked"] as const;
+export type A2aGrantState = (typeof A2A_GRANT_STATES)[number];
+
+export const A2A_GRANT_DIRECTIONS = ["import", "export"] as const;
+export type A2aGrantDirection = (typeof A2A_GRANT_DIRECTIONS)[number];
+
+export type A2aPeerRow = {
+  peerId: string;
+  /** The identity. Shown because two peers may carry the same label. */
+  keyId: string;
+  label?: string;
+  isSelf: boolean;
+  createdAtMs: number;
+};
+
+export type A2aPublicationRow = {
+  publicationId: string;
+  hostPeerId: string;
+  hostAgentId: string;
+  /** True when this instance hosts it, i.e. it is one of ours. */
+  isLocal: boolean;
+  displayName?: string;
+  /**
+   * Which project this publication's conversations belong to, chosen by the
+   * PUBLISHER. Absent means the instance's default project. The page only has
+   * to tolerate it: the picker is section 04's.
+   */
+  projectId?: string;
+  cardUrl?: string;
+  createdAtMs: number;
+};
+
+export type A2aGrantRow = {
+  grantId: string;
+  direction: A2aGrantDirection;
+  granteePeerId: string;
+  publicationId: string;
+  state: A2aGrantState;
+  approvedAtMs?: number;
+  revokedAtMs?: number;
+  createdAtMs: number;
+};
+
+/** A pending request WITHOUT its secret. There is no code field, by design. */
+export type A2aPairingRequestRow = {
+  requestId: string;
+  direction: A2aGrantDirection;
+  granteePeerId: string;
+  publicationId: string;
+  attempts: number;
+  /** What `attempts` counts towards. The runtime owns the limit; this carries it. */
+  maxAttempts: number;
+  createdAtMs: number;
+  expiresAtMs: number;
+  /** True when this side holds the code, i.e. we started the request. */
+  holdsCode: boolean;
+  /**
+   * Where the asking installation may be called back, on an INCOMING request.
+   *
+   * Shown to the approving person before they press Approve, because approving
+   * also lets this installation send later messages in those conversations back
+   * to it. Absent means they gave none, which is legitimate and costs only the
+   * later follow-up: answers inside a conversation still reach them.
+   */
+  returnOrigin?: string;
+};
+
+/** Why a registered import cannot be sent work. Owned by the contract. */
+export type A2aImportUnavailableReason =
+  | "grant_revoked"
+  | "grant_pending"
+  | "no_transport"
+  | "not_imported"
+  | "unmapped"
+  | "unknown_grant"
+  | "unknown_publication"
+  | "unknown_peer";
+
+export type A2aImportedAgentRow = {
+  localAgentId: string;
+  grantId: string;
+  /** Empty when the chain behind the registration is broken; `reason` says so. */
+  peerId: string;
+  publicationId: string;
+  /** Registered and dispatchable are separate claims. */
+  dispatchable: boolean;
+  reason?: A2aImportUnavailableReason;
+  createdAtMs: number;
+};
+
+// ---------------------------------------------------------------------------
+// Result shapes the page reads
+// ---------------------------------------------------------------------------
+
+export type A2aPublishResult = { publication: A2aPublicationRow; shareUrl: string };
+export type A2aUnpublishResult = { publicationId: string; revokedGrants: number };
+export type A2aPublicationListResult = { publications: A2aPublicationRow[] };
+export type A2aPairRequestResult = {
+  request: A2aPairingRequestRow;
+  peer: A2aPeerRow;
+  publication: A2aPublicationRow;
+  /** The URL just pasted, echoed back. Always present, unlike a row's. */
+  cardUrl: string;
+};
+/** The only result in the family that carries a secret. */
+export type A2aPairCodeResult = { requestId: string; code: string; expiresAtMs: number };
+/** What the other installation says. Never an import: see `A2aPairClaimResult`. */
+export type A2aPairPollResult = { state: "approved" | "pending" };
+export type A2aPairClaimResult = {
+  state: "approved" | "pending";
+  imported?: A2aImportedAgentRow;
+};
+export type A2aPairListResult = {
+  requests: A2aPairingRequestRow[];
+  peers: A2aPeerRow[];
+  publications: A2aPublicationRow[];
+};
+export type A2aPairApproveResult = {
+  grant: A2aGrantRow;
+  peer: A2aPeerRow;
+  publication: A2aPublicationRow;
+};
+export type A2aPeerListResult = { peers: A2aPeerRow[]; grants: A2aGrantRow[] };
+export type A2aGrantRevokeResult = { grant: A2aGrantRow };
+export type A2aImportedListResult = {
+  imported: A2aImportedAgentRow[];
+  peers: A2aPeerRow[];
+  publications: A2aPublicationRow[];
+};
+export type A2aImportedRemoveResult = { localAgentId: string; revokedGrant: boolean };
+
+// ---------------------------------------------------------------------------
+// Words for the page
+// ---------------------------------------------------------------------------
+
+/**
+ * What to call a peer. `keyId` rides along wherever the label does, shortened,
+ * because a label is the operator's nickname for the other instance and two of
+ * them may read the same; the key is what actually distinguishes them.
+ */
+export function peerName(peer: A2aPeerRow | undefined, peerId: string): string {
+  const label = peer?.label?.trim();
+  if (label) return label;
+  return peer ? `Instance ${peer.keyId.slice(0, 8)}` : `Instance ${peerId.slice(0, 8)}`;
+}
+
+export function shortKeyId(keyId: string): string {
+  return keyId.length > 16 ? `${keyId.slice(0, 16)}…` : keyId;
+}
+
+export function publicationName(publication: A2aPublicationRow | undefined, publicationId: string): string {
+  const name = publication?.displayName?.trim();
+  if (name) return name;
+  return publication ? publication.hostAgentId : `Agent ${publicationId.slice(0, 8)}`;
+}
+
+/** Plain words for the authorization direction, from this instance's side. */
+export function directionWords(direction: A2aGrantDirection): { noun: string; sentence: string } {
+  return direction === "export"
+    ? { noun: "They use ours", sentence: "Someone else's instance uses an agent of ours." }
+    : { noun: "We use theirs", sentence: "We use an agent on someone else's instance." };
+}
+
+export function grantStateWords(state: A2aGrantState): string {
+  if (state === "active") return "Approved";
+  if (state === "pending") return "Waiting for approval";
+  return "Ended";
+}
+
+/**
+ * Why a shared agent cannot be used right now, in the operator's terms.
+ *
+ * Three different answers with three different remedies, and collapsing them
+ * into one grey "unavailable" destroys the only thing the operator needed
+ * (`dev-skills/ui-design`, report at the true level). Every sentence is the
+ * runtime's word rendered, never a guess this file makes on its behalf.
+ *
+ * `no_transport` stopped meaning "the feature does not exist yet" when section
+ * 02 chunk B landed. It now means this installation cannot carry the work --
+ * an older build, or a process that did not install its routes -- which is a
+ * different remedy and says so.
+ *
+ * The last group is a broken chain behind the registration -- the row exists
+ * and what it pointed at does not. Nothing an operator can fix from the outside,
+ * so it says what is true and points at the one control that helps.
+ */
+const IMPORT_UNAVAILABLE_SENTENCES: Record<A2aImportUnavailableReason, string> = {
+  grant_revoked: "Access to this agent has ended. Ask the other side to share it again.",
+  grant_pending: "Waiting for the other side to approve. Nothing can be sent yet.",
+  no_transport: "This installation cannot reach shared agents right now. If it keeps saying this, it needs updating.",
+  not_imported: "This agent did not come from another installation.",
+  unmapped: "Easy has lost the link between this agent and the installation it came from. Remove it and pair again.",
+  unknown_grant: "The approval behind this agent is gone. Remove it and pair again.",
+  unknown_publication: "The agent it points at is no longer shared. Remove it and pair again.",
+  unknown_peer: "The installation this agent came from is no longer known here. Remove it and pair again.",
+};
+
+export function importedUnavailableReason(row: A2aImportedAgentRow): string | null {
+  if (row.dispatchable) return null;
+  const sentence = row.reason ? IMPORT_UNAVAILABLE_SENTENCES[row.reason] : undefined;
+  // A reason this build has not heard of still gets an answer, because a row
+  // that goes quiet reads as a bug in the roster.
+  return sentence ?? "This agent cannot be used right now.";
+}
+
+/**
+ * How many goes are left at the code, in words.
+ *
+ * The count spent is not the useful half: a person being read a code down the
+ * phone wants to know whether a mishearing is recoverable. The limit is the
+ * runtime's, carried on the row, so this never keeps a copy of it.
+ */
+export function attemptsLeftWords(row: { attempts: number; maxAttempts: number }): string {
+  const left = row.maxAttempts - row.attempts;
+  if (left <= 0) return "no tries left";
+  if (left === 1) return "last try";
+  return `${left} tries left`;
+}
+
+/** Controls that belong to the instance that HOSTS an agent, never to us. */
+export const REMOTE_AGENT_HOSTED_CONTROLS = [
+  "model",
+  "effort",
+  "tools",
+  "workspace",
+  "memory",
+] as const;
+
+export const REMOTE_AGENT_CONTROL_REASON =
+  "This agent runs on the instance that shared it. Its model, effort, tools, files and memory are set there.";
+
+/**
+ * What to call a message from another instance whose authorship will not read.
+ *
+ * The runtime's conversion is total and degrades to an honest remote agent, so
+ * this is the residual case: a stored block that lost a field, or an older row.
+ * The answer is still remote and still not local -- what it must never become is
+ * the chat's own agent, which would attribute a peer's words to something that
+ * runs here, or the viewing operator, which would attribute them to the reader.
+ */
+export const REMOTE_AUTHOR_FALLBACK_NAME = "Shared agent";
+
+/**
+ * Who else reads what is typed into a chat with a shared agent.
+ *
+ * `planning/a2a-agent-sharing/docs/conversations.md` requires the shared
+ * composer to make its external audience clear, and this is that sentence. It
+ * says where the words GO, which is a fact about the connection rather than a
+ * warning: the operator chose to import the agent, and an alarming tone about
+ * their own decision teaches them to ignore the line.
+ *
+ * Here rather than in the composer so the one place that owns this feature's
+ * words owns this one too, beside the reason the agent's controls are absent.
+ */
+export function externalAudienceNotice(agentDisplayName: string): string {
+  return `Messages here are sent to the instance that shares ${agentDisplayName}, where its operator can read them.`;
+}
