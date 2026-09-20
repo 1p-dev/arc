@@ -272,7 +272,10 @@ describe("Connections page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("That code is not right. Check it with them and try again.");
+    // The wording moved with the derivation: a mismatch was a typo, and is now
+    // a typo OR somebody in the middle, so the sentence says both.
+    expect(alert).toHaveTextContent("That code does not match.");
+    expect(alert).toHaveTextContent("somebody may be in the middle");
     expect(alert).not.toHaveTextContent("invalid_code");
   });
 

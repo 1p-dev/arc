@@ -101,10 +101,17 @@ describe("how many goes are left", () => {
 });
 
 describe("the wire vocabulary the UI copies", () => {
-  it("keeps the code methods in the human-only pair", () => {
-    expect([...A2A_HUMAN_ONLY_RPC].sort()).toEqual(["a2a.pair.approve", "a2a.pair.code"]);
+  it("keeps the three calls a person makes out of a model's reach", () => {
+    // `pairClaim` joined the two code methods: finishing an import is our
+    // person saying the OTHER person accepted the code they read out, which is
+    // the second half of a comparison the owner used to make alone.
+    expect([...A2A_HUMAN_ONLY_RPC].sort()).toEqual(["a2a.pair.approve", "a2a.pair.claim", "a2a.pair.code"]);
     expect(A2A_HUMAN_ONLY_RPC).toContain(A2A_RPC.pairCode);
     expect(A2A_HUMAN_ONLY_RPC).toContain(A2A_RPC.pairApprove);
+    expect(A2A_HUMAN_ONLY_RPC).toContain(A2A_RPC.pairClaim);
+    // And the poll is deliberately NOT one: it reports the peer's answer and
+    // imports nothing, which is why the page may run it on a beat.
+    expect(A2A_HUMAN_ONLY_RPC).not.toContain(A2A_RPC.pairPoll);
   });
 
   it("names a peer by its label and always shows enough key to tell two apart", () => {
@@ -134,9 +141,15 @@ describe("a refusal, as a person reads it", () => {
     // The handlers answer with the service's reason verbatim, so without this
     // the operator gets "invalid_code" at the moment they are being read a
     // code down the phone.
-    expect(a2aRefusalSentence("invalid_code")).toMatch(/not right/);
+    // A mismatch used to mean a typo and nothing else. Since the code is
+    // DERIVED from the exchange rather than chosen by one side, it means a typo
+    // OR somebody in the middle, and the sentence says both in that order.
+    expect(a2aRefusalSentence("invalid_code")).toMatch(/does not match/);
+    expect(a2aRefusalSentence("invalid_code")).toMatch(/somebody may be in the middle/);
     expect(a2aRefusalSentence("too_many_attempts")).toMatch(/start again/);
     expect(a2aRefusalSentence("human_confirmation_required")).toMatch(/Only a person/);
+    // The refusal that means stop rather than retry.
+    expect(a2aRefusalSentence("peer_key_changed")).toMatch(/do not finish this/);
   });
 
   it("keeps the detail, which can be the other installation's own words", () => {
