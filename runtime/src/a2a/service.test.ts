@@ -43,6 +43,7 @@ async function selfPeer() {
 
 const HOST_AGENT = "researcher";
 const REQUEST_URL = `https://host.example/a2a/${HOST_AGENT}`;
+const EXPECTED_ORIGIN = "https://host.example";
 const BODY = JSON.stringify({ jsonrpc: "2.0", method: "message/send", params: {} });
 
 let env: A2aTestEnvironment;
@@ -92,6 +93,7 @@ async function callAs(signer: { keyId: string; privateKeyPem: string }, override
     headers,
     body: BODY,
     targetAgentId: HOST_AGENT,
+    expectedOrigin: EXPECTED_ORIGIN,
   });
 }
 
@@ -197,6 +199,7 @@ describe("authorizeA2aRequest", () => {
       headers,
       body: forged,
       targetAgentId: HOST_AGENT,
+      expectedOrigin: EXPECTED_ORIGIN,
     });
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -204,6 +207,72 @@ describe("authorizeA2aRequest", () => {
     }
     expect(result.authorized.localAgentId).toBe(HOST_AGENT);
     expect(result.authorized.peer.peerId).toBe(peer.peerId);
+  });
+
+  it("refuses a request addressed to an authority this instance does not answer for", async () => {
+    // A signature binds the authority the VERIFIER reconstructed. Without this
+    // comparison, a second hostname pointed at this instance, or a proxy that
+    // rewrites Host, lets a peer's signature verify for a host it never meant.
+    await setUpExportGrant();
+    const url = "https://other.example/a2a/researcher";
+    const headers = await signA2aRequest({
+      method: "POST",
+      url,
+      body: BODY,
+      keyId: REMOTE.keyId,
+      privateKeyPem: REMOTE.privateKeyPem,
+    });
+    const result = await authorizeA2aRequest({
+      method: "POST",
+      url,
+      headers,
+      body: BODY,
+      targetAgentId: HOST_AGENT,
+      expectedOrigin: EXPECTED_ORIGIN,
+    });
+    expect(result).toMatchObject({ ok: false, reason: "wrong_origin", status: 401 });
+  });
+
+  it("compares origins in one normal form", async () => {
+    // Case, the default port and a trailing path must not decide an audience.
+    const { peer } = await setUpExportGrant();
+    expect(peer.isSelf).toBe(false);
+    const headers = await signA2aRequest({
+      method: "POST",
+      url: REQUEST_URL,
+      body: BODY,
+      keyId: REMOTE.keyId,
+      privateKeyPem: REMOTE.privateKeyPem,
+    });
+    const result = await authorizeA2aRequest({
+      method: "POST",
+      url: REQUEST_URL,
+      headers,
+      body: BODY,
+      targetAgentId: HOST_AGENT,
+      expectedOrigin: "HTTPS://Host.Example:443/",
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("refuses when this instance has no readable configured origin", async () => {
+    await setUpExportGrant();
+    const headers = await signA2aRequest({
+      method: "POST",
+      url: REQUEST_URL,
+      body: BODY,
+      keyId: REMOTE.keyId,
+      privateKeyPem: REMOTE.privateKeyPem,
+    });
+    const result = await authorizeA2aRequest({
+      method: "POST",
+      url: REQUEST_URL,
+      headers,
+      body: BODY,
+      targetAgentId: HOST_AGENT,
+      expectedOrigin: "",
+    });
+    expect(result).toMatchObject({ ok: false, reason: "wrong_origin" });
   });
 
   it("refuses a route naming an agent this instance has not published", async () => {
@@ -230,6 +299,7 @@ describe("authorizeA2aRequest", () => {
       headers,
       body: BODY,
       targetAgentId: "ghost",
+      expectedOrigin: EXPECTED_ORIGIN,
     });
     expect(result).toEqual({ ok: false, reason: "unknown_publication", status: 403 });
   });
@@ -250,6 +320,7 @@ describe("authorizeA2aRequest", () => {
         headers,
         body: BODY,
         targetAgentId: HOST_AGENT,
+        expectedOrigin: EXPECTED_ORIGIN,
       });
 
     expect((await replay()).ok).toBe(true);

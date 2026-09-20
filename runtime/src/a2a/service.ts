@@ -56,6 +56,14 @@ export type A2aAuthorizationDenialReason =
   /** The grant exists but no human has approved it yet. */
   | "grant_pending"
   /**
+   * The request arrived at an authority this instance does not answer for.
+   * `@authority` and `@scheme` are signed, but a signature only binds them to
+   * whatever the verifier reconstructed: without comparing that against a
+   * configured origin, a proxy or a second hostname pointed at this instance
+   * lets a peer's signature verify for a host it never meant to address.
+   */
+  | "wrong_origin"
+  /**
    * This instance cannot read its own identity, so it cannot be sure which key
    * is its own and cannot sign anything back. Not the caller's fault and not
    * fixable by retrying: a person has to restore or rotate the key file.
@@ -102,11 +110,46 @@ export type A2aAuthorizeInput = {
   body: string | Uint8Array;
   /** The local agent id the ROUTE addressed. Never read from the body. */
   targetAgentId: string;
+  /**
+   * The origin this instance answers for, as `https://host[:port]`.
+   *
+   * REQUIRED, and required rather than optional on purpose: an optional
+   * audience check is one nobody remembers to pass. The ingress resolves it
+   * from the instance's configured public base URL and reconstructs `url` to
+   * match; the two have to agree or every request fails, which is the loud
+   * failure to prefer over a quiet one.
+   */
+  expectedOrigin: string;
   now?: () => number;
 };
 
+/**
+ * An origin in the one form both sides compare.
+ *
+ * Lower-cased host, default port dropped, no path, no trailing slash. Returns
+ * null for anything that is not an absolute http(s) URL, and a null on either
+ * side denies rather than matching.
+ */
+export function normalizeA2aOrigin(value: string | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+  try {
+    const url = new URL(value.includes("://") ? value : `https://${value}`);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return null;
+    }
+    const defaultPort = url.protocol === "https:" ? "443" : "80";
+    const port = url.port && url.port !== defaultPort ? `:${url.port}` : "";
+    return `${url.protocol}//${url.hostname.toLowerCase()}${port}`;
+  } catch {
+    return null;
+  }
+}
+
 /** Signature failures we cannot attribute to a caller are 401; the rest are 403. */
 const UNAUTHENTICATED_REASONS = new Set<A2aAuthorizationDenialReason>([
+  "wrong_origin",
   "missing_signature",
   "malformed_signature",
   "unknown_peer",
@@ -140,6 +183,18 @@ export async function authorizeA2aRequest(input: A2aAuthorizeInput): Promise<A2a
   const identity = loadA2aInstanceIdentity();
   if (!identity.ok) {
     return deny("identity_unavailable", identity.detail);
+  }
+
+  // Before the crypto: is this request even addressed to us? The signature
+  // covers the authority the VERIFIER reconstructed, so on its own it proves
+  // the peer and the reconstruction agree, not that either is this instance.
+  const expected = normalizeA2aOrigin(input.expectedOrigin);
+  const arrived = normalizeA2aOrigin(input.url);
+  if (!expected || !arrived || expected !== arrived) {
+    return deny(
+      "wrong_origin",
+      `this instance answers for ${expected ?? "no configured origin"}; the request was reconstructed at ${arrived ?? "an unreadable origin"}`,
+    );
   }
 
   const verification = await verifyA2aRequestSignature({
