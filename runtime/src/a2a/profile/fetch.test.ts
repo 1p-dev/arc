@@ -7,13 +7,16 @@
  * would prove that the arguments were assembled, which is not the claim.
  *
  * It is also why loopback matters here beyond convenience: the policy allows a
- * LITERAL private address because a person pasted it, and this suite is the
- * measurement of that decision rather than an exception to it.
+ * LITERAL private address when a person vouched for it, which is what these
+ * cases pass, so this suite is the measurement of that decision rather than an
+ * exception to it. The policy itself now lives in `a2a/outbound-fetch.ts`, one
+ * owner for the card fetch and the signed calls alike, and its own cases --
+ * legacy literals, link-local, rebinding -- are tested there.
  */
 
 import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { a2aShareFetchPolicy, fetchA2aShareProfile, sniffA2aPictureType } from "./fetch.js";
+import { fetchA2aShareProfile, sniffA2aPictureType } from "./fetch.js";
 
 const ONE_PIXEL_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -67,7 +70,7 @@ function isPng(bytes: Buffer | undefined): boolean {
 }
 
 async function fetchProfile() {
-  return await fetchA2aShareProfile({ origin, shareToken: TOKEN });
+  return await fetchA2aShareProfile({ origin, shareToken: TOKEN }, { personApprovedOrigin: true });
 }
 
 describe("fetching a share profile", () => {
@@ -184,38 +187,11 @@ describe("fetching a share profile", () => {
   });
 
   it("answers a peer it cannot reach with a reason rather than an exception", async () => {
-    const result = await fetchA2aShareProfile({ origin: "http://127.0.0.1:1", shareToken: TOKEN });
+    const result = await fetchA2aShareProfile(
+      { origin: "http://127.0.0.1:1", shareToken: TOKEN },
+      { personApprovedOrigin: true },
+    );
     expect(result).toMatchObject({ ok: false, reason: "unreachable" });
-  });
-});
-
-describe("the outbound policy", () => {
-  it("pins the allowlist to the host the person pasted", () => {
-    expect(a2aShareFetchPolicy("https://acme.example")).toEqual({ hostnameAllowlist: ["acme.example"] });
-  });
-
-  it("does NOT open the private network for a public name", () => {
-    // The case that matters: a name that merely resolves to a private address
-    // is DNS rebinding, and nobody pasted it. Only `hostnameAllowlist` is set,
-    // so the guard's private-address checks still run.
-    const policy = a2aShareFetchPolicy("https://metadata.example");
-    expect(policy.allowedHostnames).toBeUndefined();
-    expect(policy.dangerouslyAllowPrivateNetwork).toBeUndefined();
-  });
-
-  it("opens it for a LITERAL private or loopback address, which a person typed", () => {
-    for (const host of ["http://127.0.0.1:8080", "http://192.168.1.10", "http://localhost:3000", "http://[::1]:99"]) {
-      const policy = a2aShareFetchPolicy(host);
-      expect(policy.allowedHostnames, host).toHaveLength(1);
-    }
-  });
-
-  it("pins nothing an origin it cannot parse", () => {
-    // A space, because `new URL("http://a b/")` throws and `normalizeHostname`
-    // only trims and lower-cases: no hostname the guard is ever handed can
-    // equal it. Two earlier sentinels were unmatchable for reasons that were
-    // not true -- a trailing dot is stripped, and an underscore is legal.
-    expect(a2aShareFetchPolicy("not a url").hostnameAllowlist).toEqual(["no such host"]);
   });
 });
 

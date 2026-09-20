@@ -69,7 +69,12 @@ import {
 import type { A2aImportedAgent, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../store/types.js";
 import { authorizeA2aPairingConfirmation, authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
-import { a2aProtocolUrl, parseA2aShareUrl, type A2aPeerPairingTransport } from "./peer-client.js";
+import {
+  a2aProtocolUrl,
+  parseA2aShareUrl,
+  type A2aPeerCallFailure,
+  type A2aPeerPairingTransport,
+} from "./peer-client.js";
 import { A2A_DISPLAY_NAME_MAX_CHARS, readA2aPeerText } from "../peer-text.js";
 import { writeA2aSharedAvatar } from "../profile/avatar-store.js";
 import { importA2aShareProfileBeforeRegistration } from "../profile/service.js";
@@ -85,7 +90,18 @@ export type A2aStartRequestFailure =
   | "already_requested"
   | "identity_unavailable"
   /** The peer could not be reached, or refused. Its own words travel in `detail`. */
-  | "peer_refused";
+  | "peer_refused"
+  /**
+   * THIS INSTANCE WOULD NOT MAKE THE CALL, and no socket was opened.
+   *
+   * The outbound guard refused the address: private, loopback, link-local or a
+   * cloud metadata endpoint, with nobody who could vouch for it. Every link
+   * that arrives through the `a2a_connections` tool is in that position, which
+   * is the whole reason the tool cannot be argued into probing this box's
+   * neighbours. Separate from `peer_refused` because the two are opposite facts
+   * and only one of them is about the other instance.
+   */
+  | "destination_not_allowed";
 
 export type A2aStartRequestResult =
   | { ok: true; request: A2aPairingRequest; peer: A2aPeer; publication: A2aPublishedAgent }
@@ -101,6 +117,18 @@ export type A2aStartRequestResult =
        */
       requestId?: string;
     };
+
+/**
+ * A failed peer call as this module's own vocabulary.
+ *
+ * The guard's refusal keeps its own name all the way to the operator: it is the
+ * one failure here that is about THIS instance rather than the other one, and
+ * flattening it into `peer_refused` would send somebody to check a peer that
+ * was never called.
+ */
+function startFailureFor(reason: A2aPeerCallFailure): "destination_not_allowed" | "peer_refused" {
+  return reason === "destination_not_allowed" ? "destination_not_allowed" : "peer_refused";
+}
 
 /**
  * Start a request from a pasted URL.
@@ -188,7 +216,7 @@ export async function startOutgoingPairingRequest(input: {
     sasCommitment: a2aSasCommitment(ephemeral.publicKey),
   });
   if (!sent.ok) {
-    return { ok: false, reason: "peer_refused", detail: sent.detail };
+    return { ok: false, reason: startFailureFor(sent.reason), detail: sent.detail };
   }
 
   // The owner's key as IT presented it, recorded unverified. Be precise about
@@ -331,7 +359,7 @@ export async function startOutgoingPairingRequest(input: {
     // The row stays, holding the contribution the owner committed to. The next
     // attempt resumes from it instead of minting a contribution the owner will
     // refuse. It holds no code, so it is invisible to the page and unclaimable.
-    return { ok: false, reason: "peer_refused", detail: revealed.detail };
+    return { ok: false, reason: startFailureFor(revealed.reason), detail: revealed.detail };
   }
 
   // THE CODE, DERIVED. Both long-term key ids are in it, so a peer that
@@ -431,6 +459,8 @@ export type A2aPairingProgressFailure =
   | "expired"
   /** The peer could not be reached, or refused. Its own words travel in `detail`. */
   | "peer_refused"
+  /** The outbound guard would not call that address. No socket was opened. */
+  | "destination_not_allowed"
   /**
    * The key this answer carries is not the key the request reply carried.
    *
@@ -520,7 +550,7 @@ async function askPeerAboutRequest(input: {
     },
   );
   if (!status.ok) {
-    return { ok: false, reason: "peer_refused", detail: status.detail };
+    return { ok: false, reason: startFailureFor(status.reason), detail: status.detail };
   }
 
   // THE KEY HAS TO BE THE SAME KEY. It was recorded from the reply to our

@@ -44,8 +44,8 @@
 
 import { compressMaster } from "../../branding/transcode.js";
 import { fetchWithSsrFGuard } from "../../infra/net/fetch-guard.js";
-import { isPrivateIpAddress, type SsrFPolicy } from "../../infra/net/ssrf.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { a2aOutboundFetchPolicy, type A2aOutboundDestination } from "../outbound-fetch.js";
 import { a2aShareCardUrl, a2aSharePictureUrl, type A2aPeerTarget } from "../pairing/peer-client.js";
 import { a2aShareTokenFingerprint } from "../share-token.js";
 import { A2A_SHARED_AVATAR_TYPES, type A2aSharedAvatarType } from "./avatar-store.js";
@@ -104,63 +104,6 @@ export type A2aFetchedProfile = {
 export type A2aProfileFetchResult =
   | { ok: true; profile: A2aFetchedProfile }
   | { ok: false; reason: A2aProfileFetchFailure; detail?: string };
-
-/**
- * An allowlist entry that no URL's hostname can equal, so the policy is
- * non-empty (an empty allowlist means "match everything") and matches nothing.
- *
- * IT CONTAINS A SPACE, and that is the whole trick: `new URL("http://a b/")`
- * throws, so a space can never appear in a hostname the guard is given, and
- * `normalizeHostname` only trims the ends and lower-cases. Measured both ways
- * on this box.
- *
- * Two previous values were wrong for the same kind of reason and are worth
- * recording. `no.such.host.` relied on a trailing dot; `normalizeHostname`
- * strips one, so it became the perfectly resolvable `no.such.host` -- the
- * review caught that. `no_such_host_ever` relied on an underscore being illegal
- * in a hostname; `new URL` passes underscores straight through. Both were
- * unreachable in practice, because this branch only fires when `new URL`
- * already threw and the guard throws on the URL a line later, but a false
- * reason in a comment is a thing the next reader builds on.
- */
-const UNMATCHABLE_HOSTNAME = "no such host";
-
-/**
- * The outbound policy for one peer origin.
- *
- * Exported because the test that proves a redirect off-host is refused needs to
- * build the same policy the production path builds, rather than a policy that
- * happens to agree today.
- */
-export function a2aShareFetchPolicy(origin: string): SsrFPolicy {
-  let hostname: string;
-  try {
-    hostname = new URL(origin).hostname;
-  } catch {
-    // An origin we cannot parse pins nothing, which the guard turns into a
-    // refusal on the URL itself a moment later.
-    return { hostnameAllowlist: [UNMATCHABLE_HOSTNAME] };
-  }
-  const literal = hostname.replace(/^\[|\]$/g, "");
-  // Deliberate, and narrow: the opening is for a LITERAL private or loopback
-  // address in the pasted origin. A name is not opened, whatever it resolves
-  // to, which is the case that matters because that is DNS rebinding.
-  //
-  // SAY WHO "PASTED" IT, because the docstring above used to claim a person
-  // did and nothing here enforces that. `a2a.share.preview` is management
-  // rather than human-only, and `a2a.pair.request` is reachable by a model
-  // through the `a2a_connections` tool's `request` action, so the origin may
-  // have come from text an agent read. What the opening is worth to such a
-  // caller is thin -- the answer has to parse as a `v: 1` card before anything
-  // is shown, and the failure detail is swallowed -- so it is a coarse
-  // reachability oracle rather than a channel. It is named here rather than
-  // left as an invariant the code does not hold.
-  const pastedPrivateLiteral = isPrivateIpAddress(literal) || literal.toLowerCase() === "localhost";
-  return {
-    hostnameAllowlist: [hostname],
-    ...(pastedPrivateLiteral ? { allowedHostnames: [hostname] } : {}),
-  };
-}
 
 /**
  * Read a response body under a cap, without trusting `content-length`.
@@ -234,7 +177,7 @@ export function sniffA2aPictureType(bytes: Buffer): A2aSharedAvatarType | null {
 
 async function guardedGet(params: {
   url: string;
-  origin: string;
+  destination: A2aOutboundDestination;
   timeoutMs: number;
   maxBytes: number;
   accept: string;
@@ -243,7 +186,12 @@ async function guardedGet(params: {
   try {
     fetched = await fetchWithSsrFGuard({
       url: params.url,
-      policy: a2aShareFetchPolicy(params.origin),
+      // THE SAME POLICY THE PAIRING CALLS USE, from the one module that owns
+      // it. This fetch keeps its own reading of the body rather than the
+      // signed path's caps, because an oversized card is a well-delivered
+      // wrong answer here -- `malformed`, a neutral card, and the person
+      // carries on -- while on the signed path it is a failed call.
+      policy: a2aOutboundFetchPolicy(params.destination),
       timeoutMs: params.timeoutMs,
       // A share card lives at the address it was published at. A redirect here
       // would be an instance asking us to look somewhere else for a profile,
@@ -282,10 +230,22 @@ async function guardedGet(params: {
  * description with a generated face is a better answer than nothing, and the
  * two halves come from two requests for exactly that reason.
  */
-export async function fetchA2aShareProfile(target: A2aPeerTarget): Promise<A2aProfileFetchResult> {
+export async function fetchA2aShareProfile(
+  target: A2aPeerTarget,
+  /**
+   * Whether a PERSON vouched for this origin. Passed, never inferred: a
+   * preview is reachable by any gateway connection, and a refresh runs for a
+   * publication a pairing approved. See `A2aOutboundDestination`.
+   */
+  options: { personApprovedOrigin: boolean },
+): Promise<A2aProfileFetchResult> {
+  const destination: A2aOutboundDestination = {
+    origin: target.origin,
+    personApprovedOrigin: options.personApprovedOrigin,
+  };
   const card = await guardedGet({
     url: a2aShareCardUrl(target),
-    origin: target.origin,
+    destination,
     timeoutMs: CARD_TIMEOUT_MS,
     maxBytes: CARD_MAX_BYTES,
     accept: "application/json",
@@ -307,7 +267,7 @@ export async function fetchA2aShareProfile(target: A2aPeerTarget): Promise<A2aPr
   }
   const picture = await guardedGet({
     url: a2aSharePictureUrl(target),
-    origin: target.origin,
+    destination,
     timeoutMs: PICTURE_TIMEOUT_MS,
     maxBytes: PICTURE_MAX_BYTES,
     accept: A2A_SHARED_AVATAR_TYPES.map((type) => type.contentType).join(", "),

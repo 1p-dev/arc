@@ -223,10 +223,25 @@ function stringParam(params: unknown, key: string): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
 
-/** The signing transport, or null when this instance cannot read its own key. */
-function peerTransport() {
+/**
+ * The signing transport, or null when this instance cannot read its own key.
+ *
+ * IT TAKES THE CLIENT, because the outbound guard needs to know whether a
+ * PERSON is on the other end of this connection: that is what decides whether a
+ * literal loopback or private address may be reached at all, and it is the one
+ * fact this layer holds and the pairing module does not. `personDrivenConnection`
+ * is the same answer the person-only methods are gated on, and an absent client
+ * mode is not a person -- a caller that declines to say is exactly the caller
+ * this opening is not for.
+ */
+function peerTransport(client: Parameters<typeof personDrivenConnection>[0]) {
   const identity = loadA2aInstanceIdentity();
-  return identity.ok ? createHttpA2aPeerPairingTransport({ identity: identity.identity }) : null;
+  return identity.ok
+    ? createHttpA2aPeerPairingTransport({
+        identity: identity.identity,
+        personApprovedOrigin: personDrivenConnection(client),
+      })
+    : null;
 }
 
 const a2aHandlersUngated: GatewayRequestHandlers = {
@@ -289,13 +304,20 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
    * It grants nothing and discloses nothing, so it is ordinary management: no
    * person-only gate, and an agent preparing a connection may call it.
    */
-  "a2a.share.preview": async ({ params, respond }) => {
+  "a2a.share.preview": async ({ params, respond, client }) => {
     const url = stringParam(params, "url");
     if (!url) {
       invalid(respond, "invalid a2a.share.preview params: url is required");
       return;
     }
-    const result = await previewA2aShareLink({ url });
+    const result = await previewA2aShareLink({
+      url,
+      // A loopback link previews for the person at the page and for nothing
+      // else. The same answer the pairing transport is given, from the same
+      // function, so the preview and the request that follows it cannot
+      // disagree about who is asking.
+      personApprovedOrigin: personDrivenConnection(client),
+    });
     if (!result.ok) {
       refuse(respond, result.reason);
       return;
@@ -316,7 +338,7 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       invalid(respond, "invalid a2a.pair.request params: url is required");
       return;
     }
-    const transport = peerTransport();
+    const transport = peerTransport(client);
     if (!transport) {
       refuse(respond, "identity_unavailable");
       return;
@@ -373,7 +395,7 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       invalid(respond, "invalid a2a.pair.poll params: requestId is required");
       return;
     }
-    const transport = peerTransport();
+    const transport = peerTransport(client);
     if (!transport) {
       refuse(respond, "identity_unavailable");
       return;
@@ -395,7 +417,7 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       invalid(respond, "invalid a2a.pair.claim params: requestId is required");
       return;
     }
-    const transport = peerTransport();
+    const transport = peerTransport(client);
     if (!transport) {
       refuse(respond, "identity_unavailable");
       return;

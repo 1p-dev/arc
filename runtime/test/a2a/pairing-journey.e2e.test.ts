@@ -142,7 +142,10 @@ describe("two instances pair through their people", () => {
       expect([400, 401, 405, 413].includes(probe.status), `probe got ${probe.status}`).toBe(true);
 
       // --- BETA asks, from the URL a person pasted -------------------------
-      const requested = await beta.rpc<RequestResult>("a2a.pair.request", {
+      // AS THE PERSON, because that is what a paste is: the outbound guard
+      // reaches a literal loopback address only for a person-driven
+      // connection, and these two instances pair over 127.0.0.1.
+      const requested = await personRpc<RequestResult>(beta, "a2a.pair.request", {
         url: published.shareUrl,
         label: "alpha",
       });

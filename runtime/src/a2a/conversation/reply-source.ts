@@ -326,8 +326,20 @@ export type A2aReplyWatchDeps = {
 };
 
 const DEFAULT_POLL_MS = 750;
-const DEFAULT_DEADLINE_MS = 10 * 60 * 1000;
-const DEFAULT_START_GRACE_MS = 30_000;
+/**
+ * How long the HOST watches one conversation before it gives up.
+ *
+ * Exported because the client's outbound stream caps have to sit above it:
+ * this stream sends nothing at all while an agent thinks, so an idle timeout
+ * under this number cuts a legitimate turn. `outbound-fetch.test.ts` compares
+ * the two, so moving this one without moving those goes red rather than
+ * quietly shortening every conversation.
+ */
+export const A2A_REPLY_WATCH_DEADLINE_MS = 10 * 60 * 1000;
+/** How long a chat may take to START a turn before silence is the answer. */
+export const A2A_REPLY_WATCH_START_GRACE_MS = 30_000;
+const DEFAULT_DEADLINE_MS = A2A_REPLY_WATCH_DEADLINE_MS;
+const DEFAULT_START_GRACE_MS = A2A_REPLY_WATCH_START_GRACE_MS;
 
 /**
  * Watch one conversation's chat and report what its agent says, until the turn

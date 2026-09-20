@@ -98,7 +98,10 @@ async function pairThem(params: {
     agentId: PROVISIONED_AGENT_ID,
     displayName: `${params.owner.name} general`,
   });
-  const requested = await params.requester.rpc<RequestResult>("a2a.pair.request", {
+  // The paste goes as the PERSON too: the outbound guard reaches a literal
+  // loopback address only for a person-driven connection, and these instances
+  // pair over 127.0.0.1.
+  const requested = await personRpc<RequestResult>(params.requester, "a2a.pair.request", {
     url: published.shareUrl,
     label: params.label,
   });
@@ -331,7 +334,7 @@ describe("two instances that import each other", () => {
         agentId: "coordinator",
         displayName: "Alpha coordinator",
       });
-      const requested = await beta.rpc<RequestResult>("a2a.pair.request", {
+      const requested = await personRpc<RequestResult>(beta, "a2a.pair.request", {
         url: published.shareUrl,
         label: "alpha",
       });
