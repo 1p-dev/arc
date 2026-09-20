@@ -13,6 +13,10 @@ import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { rewriteTranscriptEntriesInSessionFile } from "../../agents/pi-embedded-runner/transcript-rewrite.js";
 import { aliasGatewayEntry, markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
+import {
+  describeA2aExecutionRefusal,
+  resolveA2aExecution,
+} from "../../a2a/dispatch/remote-execution.js";
 import { hasQueuedSessionInput } from "../../agents/session-input/store.js";
 import {
   resolveSessionOwnerAuthority,
@@ -1355,6 +1359,30 @@ export const chatHandlers: GatewayRequestHandlers = {
     });
     if (isEngramAgentId(sessionAgentId)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"));
+      return;
+    }
+    // THE REMOTE BRANCH, and it is here rather than lower down on purpose: an
+    // imported agent executes on the instance that published it, so the decision
+    // has to be taken before this handler builds any local turn state -- before
+    // the reply pipeline picks a model, before attachments are prepared and
+    // before a workspace is touched (`docs/architecture.md`). It also sits above
+    // `isAuthorizedSessionAgent`, which refuses every imported id centrally and
+    // would otherwise answer "unknown agent" for an agent that plainly exists.
+    //
+    // Section 02 chunk B fills the `remote` arm with the send. Until a transport
+    // is bound, every remote decision is a refusal naming its real cause, and a
+    // refusal never falls back to main and never runs the registration here.
+    const a2aExecution = resolveA2aExecution(sessionAgentId);
+    if (a2aExecution.kind !== "local") {
+      const reason =
+        a2aExecution.kind === "refused" ? a2aExecution.reason : ("no_transport" as const);
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, describeA2aExecutionRefusal(reason, sessionAgentId), {
+          details: { reason },
+        }),
+      );
       return;
     }
     const authoritySessionKey = rawSessionKey.toLowerCase().startsWith("agent:") ? rawSessionKey : sessionKey;

@@ -1,3 +1,7 @@
+import {
+  describeA2aExecutionRefusal,
+  resolveA2aExecution,
+} from "../../a2a/dispatch/remote-execution.js";
 import type { EasyConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
@@ -166,6 +170,20 @@ export async function resolveAgentChatTarget(params: {
       };
     }
     const targetAgentId = normalizeAgentId(agentIdParam);
+    // THE REMOTE BRANCH for an explicit teammate call, before anything local is
+    // prepared: before the target check probes a prospective session key, before
+    // a durable thread is opened and before any delivery. An imported agent runs
+    // on the instance that published it, so a teammate message addressed to one
+    // goes to that host rather than to a local session that does not exist.
+    //
+    // Chunk B replaces this refusal with the send. Until then the refusal names
+    // the real cause, where the session-authority check below would answer
+    // "unknown agent" for an agent the roster plainly shows.
+    const a2aExecution = resolveA2aExecution(targetAgentId);
+    if (a2aExecution.kind !== "local") {
+      const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("no_transport" as const);
+      return { ok: false, status: "error", error: describeA2aExecutionRefusal(reason, targetAgentId) };
+    }
     const access = await checkAgentChatTargetAccess({
       context: params.context,
       // First contact always creates a target subagent session. Probe that
