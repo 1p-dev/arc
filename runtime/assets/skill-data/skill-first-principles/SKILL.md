@@ -52,6 +52,7 @@ It's **experience**, written down. Not the fundamentals the model already owns, 
 - **Trust the model to compose.** Given what's available and a clear goal, it can plan and execute. Don't pre-chew the plan unless the plan itself is the non-obvious part.
 - **Refer to skills and resources by NAME, not by file path.** To point at another skill, name it (`the-name`) and let the runtime find it. Hardcoded paths (`~/.openclaw/skill-data/...`, `/data/state/...`) are brittle: they differ across hosts (bare-metal vs k8s), go stale on a move, and tempt the agent to read a file directly instead of loading the skill (which attaches its accumulated NOTES). Name the thing; trust the tooling to resolve it.
 - **A `parent:` in front matter names a loadable skill, never a nano skill.** The nano layer is the base prompt every agent already carries; it is not a skill to load, so it is never a parent, and a skill's description never tells the reader to load one. A child skill that sits behind base-prompt guidance simply has no `parent:`.
+- **A helper you ship with a skill fails loudly when its credentials are missing.** A script that swallows a missing key, an absent config file or a refused login and answers "nothing found" reports a clean empty result for as long as nobody checks it, which is worse than an error because nobody ever looks. Resolve a state-directory path through `EASY_STATE_DIR` (the current location first, then any legacy one) rather than hardcoding it, and raise when the credentials are not there.
 
 ## The test
 
@@ -68,6 +69,18 @@ If yes, it's a real specific: a constraint, a preference, a domain quirk, a non-
 Skills bloat fast. Every line of "how to do the basics" is a line the model has to read, weigh, and reconcile against everything it already knows. Worse, it crowds out the lines that actually matter: the specifics only you can supply.
 
 Tell the model what's true about *this* thing. Let it bring the rest.
+
+---
+
+## Keep bookkeeping out of reasoning
+
+A model reasons well and keeps books badly, so an instruction that hands it clerical work gets clerical work done in natural language: identifiers compared one at a time, overlaps hunted by hand, the count re-derived because the last two attempts disagreed. It reads as one short line when you write it and it is the most expensive line in the prompt.
+
+- **Push set logic into the data source.** Search syntax, SQL and filters deduplicate server-side, exactly and for free. Write the queries so what comes back is already **disjoint** (`SAFE -RISK`, `SAFE RISK`, `-SAFE` covers the same ground as three overlapping queries) and there is nothing left to subtract.
+- **A prompt that asks an agent to compare, subtract or reconcile two lists of identifiers is a prompt to rewrite**, not an instruction to word more firmly.
+- **A decision procedure is one ordered walk, first match wins, and says so: "do not revisit".** Criteria that only resolve by holding several lists in mind invite exactly the recounting this rule exists to prevent.
+
+This is not only about prompts. The same instinct belongs in a skill's worked examples and in any recurring task you author: give the agent the answer-shaped query, not the raw sets and an arithmetic problem.
 
 ---
 
