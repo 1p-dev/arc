@@ -70,6 +70,22 @@ export type SurfaceAttachment = {
    */
   meta?: string;
   /**
+   * Which tab the person is looking at, for a browser the Easy Rider extension
+   * has paired. Unlike `meta` this CHANGES while the attachment lives: the
+   * extension reports it when they switch tabs, throttled, and the panel
+   * carries it on its next refresh.
+   *
+   * The host and the title, never the full URL: a query string is where a
+   * document id, a search and a one-time token live, and none of them is
+   * needed to say what somebody is looking at. Absent means there is nothing
+   * to say, which a pause, an Off connection, a tab on the never-capture list
+   * and a browser without the extension all amount to.
+   *
+   * `planning/easy-rider/EXTENSION.md`, "Design: the surface says which tab
+   * the person is on", is where the rules are.
+   */
+  frontTab?: { host: string; title: string; at: string };
+  /**
    * Extra standing-context lines owned by the surface (voice speech stack).
    * For an RPC-attached surface the FIRST line is the environment line the
    * client reported (`formatSurfaceEnvLine`), which is what an entry-worthy
@@ -316,6 +332,23 @@ function descriptorFor(surface: string): SurfaceDescriptor {
 function surfaceLabel(surface: string, meta?: string): string {
   const descriptor = descriptorFor(surface);
   return meta && descriptor.withMeta ? descriptor.withMeta(meta) : descriptor.label;
+}
+
+/**
+ * The same fragment, plus which tab the person is looking at.
+ *
+ * This is the whole point of reporting the tab: an agent asked "what am I
+ * looking at?" can answer from the line it already has, with nothing attached,
+ * no prompt and no debugging banner. It is deliberately the title and the host
+ * and no more, and it says "looking at" rather than "attached to", which is a
+ * different and much stronger claim the `meta` above makes.
+ */
+function surfaceFragment(attachment: { surface: string; label?: string; meta?: string; frontTab?: { host: string; title: string } }): string {
+  const base = attachment.label ?? surfaceLabel(attachment.surface, attachment.meta);
+  const tab = attachment.frontTab;
+  if (!tab) return base;
+  const named = tab.title ? `${tab.title} (${tab.host})` : tab.host;
+  return `${base}; looking at ${named}`;
 }
 
 function sessionMap(sessionKey: string): Map<string, SurfaceAttachment> {
@@ -576,7 +609,7 @@ export function buildSurfaceContext(sessionKey: string, isFirstTurn: boolean): s
     return undefined;
   }
 
-  const fragments = surfaces.map((s) => s.label ?? surfaceLabel(s.surface, s.meta));
+  const fragments = surfaces.map((s) => surfaceFragment(s));
   const lines = [`[Active surfaces: ${fragments.join(" | ")}]`];
 
   for (const s of surfaces) {
