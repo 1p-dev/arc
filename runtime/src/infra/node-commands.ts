@@ -1,4 +1,4 @@
-import { RIDER_BROWSER_VERBS, RIDER_VERBS_BY_TOOL } from "./rider-contract.js";
+import { RIDER_BROWSER_CDP_VERB, RIDER_BROWSER_PROXY_VERB, RIDER_VERBS_BY_TOOL } from "./rider-contract.js";
 
 export const NODE_SYSTEM_RUN_COMMANDS = ["system.run.prepare", "system.run", "system.which"] as const;
 
@@ -31,10 +31,18 @@ export const NODE_SHELL_CLOSE_COMMAND = "shell.close";
 
 export const NODE_SYSTEM_NOTIFY_COMMAND = "system.notify";
 /**
- * The browser proxy verb, owned by `rider-contract.ts` because it is also the
- * one verb the Easy Rider browser surface serves. A headless node host answers
- * the same verb, so this name stays where its callers already look for it.
+ * The browser proxy verb, owned by `rider-contract.ts` because it is also one
+ * of the two verbs the Easy Rider browser surface serves. A headless node host
+ * answers the same verb, so this name stays where its callers already look for
+ * it.
  */
-export const NODE_BROWSER_PROXY_COMMAND = RIDER_BROWSER_VERBS[0];
+export const NODE_BROWSER_PROXY_COMMAND = RIDER_BROWSER_PROXY_VERB;
+
+/**
+ * The raw DevTools Protocol relay verb, owned by `rider-contract.ts` for the
+ * same reason. Only a person's own browser serves it: a headless node host has
+ * a real CDP endpoint already and needs no relay to reach one.
+ */
+export const NODE_BROWSER_CDP_COMMAND = RIDER_BROWSER_CDP_VERB;
 
 export const NODE_EXEC_APPROVALS_COMMANDS = ["system.execApprovals.get", "system.execApprovals.set"] as const;

@@ -3,6 +3,7 @@ import { resolveExecHostRouting } from "../agents/bash-tools.exec-host-routing.j
 import { declaresVaultSubstitute, prepareNodeShellSecrets } from "../agents/bash-tools.exec-node-shell-vault.js";
 import type { EasyConfig } from "../config/config.js";
 import {
+  NODE_BROWSER_CDP_COMMAND,
   NODE_BROWSER_PROXY_COMMAND,
   NODE_OBSERVE_COMMANDS,
   NODE_SHELL_CLOSE_COMMAND,
@@ -16,8 +17,11 @@ import {
   RIDER_BROWSER_LOWEST_MODE_BY_TOOL,
   RIDER_BROWSER_MODES,
   RIDER_BROWSER_TOOLS,
+  RIDER_BROWSER_CDP_VERB,
+  RIDER_BROWSER_PROXY_VERB,
   RIDER_BROWSER_TOOLS_BY_MODE,
   RIDER_BROWSER_VERBS,
+  RIDER_CDP_EVENT,
   RIDER_CLIENT,
   RIDER_DEFAULT_NODE_HOST_POLICY,
   RIDER_DEFAULT_SURFACE,
@@ -770,16 +774,28 @@ describe("the Easy Rider browser surface", () => {
     ).toBe(false);
   });
 
-  it("serves one verb, and it is not a partition of the ticks", () => {
-    // One verb carries the runtime's whole browser route contract, and it is
-    // the ROUTE that says which tick applies, so the tick gate runs in the
-    // extension's dispatcher rather than here. That is the one place the two
-    // surfaces are shaped differently, and it is deliberate.
-    expect([...RIDER_BROWSER_VERBS]).toEqual(["browser.proxy"]);
-    expect(RIDER_BROWSER_VERBS[0], "the node command constant reads from here").toBe(NODE_BROWSER_PROXY_COMMAND);
+  it("serves two verbs, and neither is a partition of the ticks", () => {
+    // `browser.proxy` carries the runtime's whole browser route contract and it
+    // is the ROUTE that says which tick applies; `browser.cdp` carries the
+    // protocol itself and it is the ATTACHMENT that is consented to. Either
+    // way the tick gate runs in the extension's dispatcher rather than here.
+    // That is the one place the two surfaces are shaped differently, and it is
+    // deliberate.
+    expect([...RIDER_BROWSER_VERBS]).toEqual(["browser.proxy", "browser.cdp"]);
+    expect(RIDER_BROWSER_PROXY_VERB, "the node command constant reads from here").toBe(NODE_BROWSER_PROXY_COMMAND);
+    expect(RIDER_BROWSER_CDP_VERB, "the node command constant reads from here").toBe(NODE_BROWSER_CDP_COMMAND);
     for (const verb of RIDER_BROWSER_VERBS) {
       expect(RIDER_VERBS, `${verb} is not a desktop companion verb`).not.toContain(verb);
     }
+  });
+
+  it("names the event that carries CDP frames back up, beside the verb that sends them", () => {
+    // The two halves of the relay are one agreement: a command travels as
+    // `browser.cdp` and an event travels as this. Changing either without the
+    // other silences half the protocol, so they live in one file and are
+    // pinned together here.
+    expect(RIDER_CDP_EVENT).toBe("rider.cdp.event");
+    expect(RIDER_BROWSER_VERBS, "the relay verb").toContain("browser.cdp");
   });
 
   it("declares itself with the companions' own identity", () => {
@@ -822,7 +838,7 @@ describe("the Easy Rider browser surface", () => {
     ).toBe(false);
   });
 
-  it("is allowlisted the browser proxy on every desktop, and nowhere else", () => {
+  it("is allowlisted both browser verbs on every desktop, and nowhere else", () => {
     for (const node of DESKTOP_NODES) {
       const allowlist = resolveNodeCommandAllowlist(EMPTY_CONFIG, node);
       for (const command of RIDER_BROWSER_VERBS) {
