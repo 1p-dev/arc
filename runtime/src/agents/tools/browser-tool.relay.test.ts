@@ -93,7 +93,7 @@ type FakeNode = {
   /** Every `browser.proxy` route the tool asked for, in order. */
   readonly proxyRoutes: string[];
   /** Every route dispatched against the relay's profile, in order. */
-  readonly relayRoutes: Array<{ method: string; path: string; profile: string | null }>;
+  readonly relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }>;
   /** Refuse the next attach with a code of the extension's own. */
   refuseAttach(code: string, message: string): void;
   /** Refuse every `browser.proxy` call with a code of the extension's own. */
@@ -105,7 +105,7 @@ type FakeNode = {
 function installFakeNode(nodes: Array<Record<string, unknown>> = [EXTENSION_NODE]): FakeNode {
   const cdpActions: string[] = [];
   const proxyRoutes: string[] = [];
-  const relayRoutes: Array<{ method: string; path: string; profile: string | null }> = [];
+  const relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }> = [];
   let attachRefusal: { code: string; message: string } | null = null;
   let proxyRefusal: { code: string; message: string } | null = null;
   let relayHook: (() => void | Promise<void>) | null = null;
@@ -141,12 +141,13 @@ function installFakeNode(nodes: Array<Record<string, unknown>> = [EXTENSION_NODE
     throw new Error(`unexpected node command ${invoke.command}`);
   });
 
-  const fetchBrowserJson = vi.fn(async (url: string, init?: { method?: string }) => {
+  const fetchBrowserJson = vi.fn(async (url: string, init?: { method?: string; body?: unknown }) => {
     const parsed = new URL(url, "http://localhost");
     relayRoutes.push({
       method: init?.method ?? "GET",
       path: parsed.pathname,
       profile: parsed.searchParams.get("profile"),
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : (init?.body ?? null),
     });
     await relayHook?.();
     relayHook = null;
@@ -237,6 +238,35 @@ describe("a person talking to Easy from their own browser", () => {
     expect(result?.details).toMatchObject({ via: "relay" });
   });
 
+  // 2026-09-20, live on mai: an agent in the operator's own browser met a date
+  // picker the accessibility outline had nothing clickable for, and went round
+  // it by guessing at the site's own URLs rather than by selector. The routes
+  // were never the limit; the skill's word "never by selector" was. A selector
+  // is what the extension cannot serve itself, which is exactly the refusal
+  // that reaches for the whole protocol, where Playwright finds the cell.
+  it("reaches a page element the outline does not name, by selector, over the protocol", async () => {
+    const node = installFakeNode();
+    node.refuseProxy(
+      "RIDER_UNKNOWN_COMMAND",
+      "What the extension serves itself acts by ref: take a snapshot and use the refs it gives. " +
+        "A CSS selector is served over the whole DevTools protocol instead, which needs Change things with Act on the page.",
+    );
+
+    const result = await toolInTheirBrowser().execute?.("call-1", {
+      action: "act",
+      kind: "click",
+      selector: '[data-date="2026-10-16"]',
+    });
+
+    expect(node.proxyRoutes, "the extension is still asked first").toEqual(["POST /act"]);
+    expect(node.cdpActions[0], "and its refusal is what attaches").toBe("attach");
+    expect(result?.details).toMatchObject({ via: "relay" });
+    expect(
+      node.relayRoutes.at(-1)?.body,
+      "the selector travels whole: the agent wrote it once and nothing on this side rewrote it",
+    ).toMatchObject({ kind: "click", selector: '[data-date="2026-10-16"]' });
+  });
+
   it("is left alone when a different chat asks", async () => {
     const node = installFakeNode();
 
@@ -301,7 +331,9 @@ describe("which path a call to a person's browser takes", () => {
 
     expect(node.cdpActions[0]).toBe("attach");
     expect(node.proxyRoutes, "the relay is not the proxy with extra steps").toEqual([]);
-    expect(node.relayRoutes).toEqual([{ method: "POST", path: "/navigate", profile: cdpRelayProfileName(NODE_ID) }]);
+    expect(node.relayRoutes).toEqual([
+      { method: "POST", path: "/navigate", profile: cdpRelayProfileName(NODE_ID), body: { url: "https://calendar.example/" } },
+    ]);
     expect(result?.details).toMatchObject({ via: "relay" });
     expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);
   });
@@ -399,7 +431,9 @@ describe("a caller who asks for something the extension cannot serve", () => {
 
     expect(node.proxyRoutes, "it asked the cheap path first").toEqual(["POST /navigate"]);
     expect(node.cdpActions[0], "and escalated only after the extension said it could not").toBe("attach");
-    expect(node.relayRoutes).toEqual([{ method: "POST", path: "/navigate", profile: cdpRelayProfileName(NODE_ID) }]);
+    expect(node.relayRoutes).toEqual([
+      { method: "POST", path: "/navigate", profile: cdpRelayProfileName(NODE_ID), body: { url: "https://x.test/" } },
+    ]);
     expect(result?.details).toMatchObject({ via: "relay" });
   });
 
