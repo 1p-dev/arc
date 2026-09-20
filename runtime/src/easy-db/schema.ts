@@ -32,13 +32,14 @@ const A2A_PUBLICATION_PROJECT_SCHEMA_VERSION = A2A_PAIRING_CODE_SALT_SCHEMA_VERS
 const A2A_CONVERSATION_CHAIN_SCHEMA_VERSION = A2A_PUBLICATION_PROJECT_SCHEMA_VERSION + 1;
 const A2A_PAIRING_SAS_SCHEMA_VERSION = A2A_CONVERSATION_CHAIN_SCHEMA_VERSION + 1;
 const A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION = A2A_PAIRING_SAS_SCHEMA_VERSION + 1;
+const A2A_OPEN_PUBLICATIONS_SCHEMA_VERSION = A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION + 1;
 /**
  * The version a boot migrates to. Exported so a test reads it rather than
  * restating it: the chain above is the one owner of this number, and a literal
  * copy of it in a test goes stale on the next migration and reads as a
  * regression in whatever else that commit touched.
  */
-export const EASY_DB_SCHEMA_VERSION = A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION;
+export const EASY_DB_SCHEMA_VERSION = A2A_OPEN_PUBLICATIONS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -449,6 +450,80 @@ function ensureA2aGrantReturnOriginColumn(db: DatabaseSync): void {
   if (!requests.some((column) => column.name === "return_origin")) {
     db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN return_origin TEXT");
   }
+}
+
+/**
+ * The open publication: a sandboxed agent reachable by anybody, with its caps.
+ *
+ * A TABLE OF ITS OWN beside `a2a_published_agents` rather than columns on it,
+ * because the two have different lifecycles. A publication exists the moment an
+ * operator offers an agent and outlives every grant on it; an open publication
+ * is proposed by an agent, confirmed by a person, and taken away the day they
+ * close the link. `publication_id` is the primary key, so one publication can be
+ * open in exactly one way, and the row is the one owner of "is this open, and
+ * why is it not".
+ *
+ * `token_hash` is UNIQUE and the token itself is NEVER stored. The open route
+ * hashes the path segment and looks the row up by that hash, exactly as section
+ * 01 already does for a pairing code that is far weaker and lives for minutes.
+ * SQLite treats NULLs as distinct in a unique index, which is what lets every
+ * `pending` row carry no hash at once.
+ *
+ * The caps are thirteen columns with no SQL default on purpose: the defaults
+ * have ONE owner, `a2a/open/types.ts`, and the insert always supplies them. A
+ * copy of each number here would be a second owner that goes stale the first
+ * time an operator decision moves one.
+ *
+ * `state` has no `closed`: closing revokes the grant terminally and deletes the
+ * row, so re-opening mints a fresh grant and a fresh token rather than reviving
+ * an approval a person ended.
+ */
+function ensureA2aOpenPublications(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS a2a_open_publications (
+      publication_id                         TEXT PRIMARY KEY,
+      state                                  TEXT NOT NULL CHECK (state IN ('pending', 'open', 'suspended')),
+      -- The @open grant, once a person has confirmed. NULL while pending,
+      -- which is what makes a proposal admit nobody.
+      grant_id                               TEXT,
+      -- SHA-256 of the open token, hex. Never the token.
+      token_hash                             TEXT UNIQUE,
+      token_rotated_at                       INTEGER,
+      cap_turns_per_conversation             INTEGER NOT NULL,
+      cap_turns_per_minute_conversation      INTEGER NOT NULL,
+      cap_new_conversations_per_hour_address INTEGER NOT NULL,
+      cap_concurrent_conversations           INTEGER NOT NULL,
+      cap_new_conversations_per_minute       INTEGER NOT NULL,
+      cap_turns_per_minute                   INTEGER NOT NULL,
+      cap_concurrent_streams                 INTEGER NOT NULL,
+      cap_concurrent_streams_per_address     INTEGER NOT NULL,
+      cap_round_trip_ceiling                 INTEGER NOT NULL,
+      cap_stream_deadline_ms                 INTEGER NOT NULL,
+      cap_lane_width                         INTEGER NOT NULL,
+      cap_daily_allowance                    INTEGER NOT NULL,
+      cap_retention_days                     INTEGER NOT NULL,
+      -- Web origins a browser request must arrive from, as a JSON array. NULL
+      -- or empty means any: it is a misconfiguration guard, not a cost control.
+      origin_allowlist_json                  TEXT,
+      -- One line of the operator's own words, carried to a refused visitor.
+      visitor_notice                         TEXT,
+      -- Whether the tools an open turn is denied by default are restored.
+      restore_withheld_tools                 INTEGER NOT NULL DEFAULT 0 CHECK (restore_withheld_tools IN (0, 1)),
+      suspension_reason                      TEXT,
+      suspended_at                           INTEGER,
+      -- The rolling twenty-four hours runs from FIRST USE, not from midnight:
+      -- a shared boundary invites everybody who was refused back at once.
+      allowance_window_started_at            INTEGER,
+      counter_conversations                  INTEGER NOT NULL DEFAULT 0 CHECK (counter_conversations >= 0),
+      counter_turns_used                     INTEGER NOT NULL DEFAULT 0 CHECK (counter_turns_used >= 0),
+      counter_refusals                       INTEGER NOT NULL DEFAULT 0 CHECK (counter_refusals >= 0),
+      last_refusal_reason                    TEXT,
+      last_refusal_at                        INTEGER,
+      opened_at                              INTEGER,
+      created_at                             INTEGER NOT NULL,
+      updated_at                             INTEGER NOT NULL
+    );
+  `);
 }
 
 function ensureA2aPublicationProjectColumn(db: DatabaseSync): void {
@@ -1724,6 +1799,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureA2aPairingSasColumns(db);
   ensureA2aContextChainColumns(db);
   ensureA2aGrantReturnOriginColumn(db);
+  ensureA2aOpenPublications(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);

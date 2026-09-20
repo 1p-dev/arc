@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
-import { migrateEasyDb } from "./schema.js";
+import { EASY_DB_SCHEMA_VERSION, migrateEasyDb } from "./schema.js";
+
+/**
+ * The version is READ, never restated.
+ *
+ * It was a literal `44` in eight places, which is the thing the constant's own
+ * docstring warns against: the next migration turns all eight red and reads as
+ * a regression in whatever else that commit touched. Three lanes appended a
+ * schema version in one round, and each of them would have paid for it.
+ */
 
 describe("easy.db schema", () => {
   it("creates the A2A sharing tables and keeps the live-grant uniqueness", () => {
@@ -22,6 +31,7 @@ describe("easy.db schema", () => {
       { name: "a2a_contexts" },
       { name: "a2a_grants" },
       { name: "a2a_imported_agents" },
+      { name: "a2a_open_publications" },
       { name: "a2a_pairing_requests" },
       { name: "a2a_peers" },
       { name: "a2a_published_agents" },
@@ -39,6 +49,72 @@ describe("easy.db schema", () => {
       (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((column) => column.name);
     expect(columnNames("a2a_grants")).toContain("return_origin");
     expect(columnNames("a2a_pairing_requests")).toContain("return_origin");
+
+    // THE OPEN PUBLICATION, and the three facts about its shape that matter to
+    // anything reading the table with `sqlite3` rather than through the store.
+    //
+    // The caps are columns with no SQL default, because the defaults have ONE
+    // owner in `a2a/open/types.ts` and the insert always supplies them; a copy
+    // here would go stale the first time an operator decision moved one. The
+    // token hash is UNIQUE, so the open route's lookup is an index probe rather
+    // than a scan, and NULL is distinct in a SQLite unique index, which is what
+    // lets every pending row carry no hash at once.
+    const openColumns = columnNames("a2a_open_publications");
+    for (const column of [
+      "state",
+      "grant_id",
+      "token_hash",
+      "cap_daily_allowance",
+      "cap_round_trip_ceiling",
+      "cap_lane_width",
+      "cap_retention_days",
+      "origin_allowlist_json",
+      "visitor_notice",
+      "restore_withheld_tools",
+      "suspension_reason",
+      "allowance_window_started_at",
+      "counter_conversations",
+      "counter_turns_used",
+      "counter_refusals",
+      "last_refusal_reason",
+    ]) {
+      expect(openColumns, column).toContain(column);
+    }
+    const insertOpen = (publicationId: string, tokenHash: string | null): void => {
+      db.prepare(
+        `INSERT INTO a2a_open_publications
+           (publication_id, state, token_hash,
+            cap_turns_per_conversation, cap_turns_per_minute_conversation,
+            cap_new_conversations_per_hour_address, cap_concurrent_conversations,
+            cap_new_conversations_per_minute, cap_turns_per_minute, cap_concurrent_streams,
+            cap_concurrent_streams_per_address, cap_round_trip_ceiling, cap_stream_deadline_ms,
+            cap_lane_width, cap_daily_allowance, cap_retention_days, created_at, updated_at)
+         VALUES (?, 'pending', ?, 20, 6, 10, 50, 20, 60, 50, 2, 12, 120000, 4, 100, 30, 0, 0)`,
+      ).run(publicationId, tokenHash);
+    };
+    insertOpen("p-open-1", null);
+    insertOpen("p-open-2", null);
+    insertOpen("p-open-3", "hash-1");
+    // Two pending rows with no hash coexist; a second row with the SAME hash
+    // cannot, which is what makes the lookup a point query.
+    expect(() => insertOpen("p-open-4", "hash-1")).toThrow();
+    expect(db.prepare("SELECT count(*) AS n FROM a2a_open_publications").get()).toEqual({ n: 3 });
+    // And the state really is constrained, so a build that does not recognise a
+    // value cannot have written one.
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO a2a_open_publications
+             (publication_id, state,
+              cap_turns_per_conversation, cap_turns_per_minute_conversation,
+              cap_new_conversations_per_hour_address, cap_concurrent_conversations,
+              cap_new_conversations_per_minute, cap_turns_per_minute, cap_concurrent_streams,
+              cap_concurrent_streams_per_address, cap_round_trip_ceiling, cap_stream_deadline_ms,
+              cap_lane_width, cap_daily_allowance, cap_retention_days, created_at, updated_at)
+           VALUES ('p-open-6', 'closed', 20, 6, 10, 50, 20, 60, 50, 2, 12, 120000, 4, 100, 30, 0, 0)`,
+        )
+        .run(),
+    ).toThrow();
 
     const insertGrant = db.prepare(
       `INSERT INTO a2a_grants
@@ -77,7 +153,7 @@ describe("easy.db schema", () => {
     expect(() => insertPublication.run("pub-c", "p1")).toThrow();
 
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     db.close();
   });
@@ -151,7 +227,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     expect(db.prepare("PRAGMA table_info(chat_history_offsets)").all()).toEqual(
       expect.arrayContaining([
@@ -266,7 +342,7 @@ describe("easy.db schema", () => {
       ]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     db.close();
   });
@@ -284,7 +360,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "lastExternalUserAt" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     db.close();
   });
@@ -302,7 +378,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "isArchived", dflt_value: "0" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     db.close();
   });
@@ -320,7 +396,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "contextProjectionSource", dflt_value: null })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     db.close();
   });
@@ -677,7 +753,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     db.close();
   });
@@ -1263,7 +1339,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     db.close();
   });
