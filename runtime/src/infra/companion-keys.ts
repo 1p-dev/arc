@@ -8,10 +8,12 @@ import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } f
  * A companion signs in once, through the browser, and the exchange that ends
  * that sign-in hands back two single-use bootstrap tokens: one it spends on its
  * own gateway connect, one it seeds the first chat window with. Both expire ten
- * minutes after they are minted, and the session tokens in the auth service are
- * in memory only, so a chat window opened later -- or a web view whose storage
- * was cleared, or a gateway that restarted -- had nothing left that could mint
- * a replacement and fell back to the login form.
+ * minutes after they are minted, and an auth session token belongs to one
+ * browser device and expires within the day, so a chat window opened a week
+ * later -- or a web view whose storage was cleared -- had nothing left that
+ * could mint a replacement and fell back to the login form. A gateway restart
+ * was on that list too, until `auth-sessions.ts` made sessions outlive the
+ * process.
  *
  * The renewal key is the standing authority that closes that hole. It is
  * persisted beside the bootstrap tokens rather than held in memory, bound to

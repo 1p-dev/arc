@@ -172,11 +172,13 @@ export interface EasyAuthService {
   /**
    * The standing renewal authority a signed-in companion keeps.
    *
-   * Session tokens above this line are in memory and die with the process, and
-   * a bootstrap token is spent within ten minutes of being minted. Neither can
-   * answer "this connection signed in, so it stays signed in": that answer has
-   * to survive a restart and be bound to the device pairing, which is what the
-   * persisted companion key store is. Null when the user is unknown.
+   * A session token above this line outlives the process now, but it still
+   * belongs to one browser device and expires a day after it was issued, and a
+   * bootstrap token is spent within ten minutes of being minted. Neither can
+   * answer "this computer signed in, so it stays signed in" a week later: that
+   * answer has to be bound to the device pairing and outlast every session,
+   * which is what the persisted companion key store is. Null when the user is
+   * unknown.
    */
   issueCompanionKey(params: { userId: string; deviceId: string }): Promise<string | null>;
   /** The user a renewal key belongs to, or null when it is unknown or revoked. */
