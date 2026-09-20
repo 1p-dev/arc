@@ -380,14 +380,17 @@ describe("browser tool managed profiles", () => {
 
   // A model reads this every turn, so what it says about a person's own browser
   // has to be the truth and nothing longer: page work goes there by itself when
-  // they are working from it, it is the one tab in front of them, and they may
-  // refuse. The two incantations it used to teach (`target="node"`, `relay`) are
-  // gone, and the description must not grow them back.
+  // they are working from it, it starts in the tab in front of them, and they
+  // may refuse. The two incantations it used to teach (`target="node"`, `relay`)
+  // are gone, and the description must not grow them back. Since 2026-09-20 it
+  // also has to say that a result names its browser, because an agent that
+  // cannot tell which browser it worked in will say the wrong one in good faith.
   it("says a person's own browser is used when they are working from it, and asks for no incantation", () => {
     const description = createBrowserTool().description;
 
     expect(description).toContain("When the person is talking to you from their own browser");
-    expect(description).toContain("the one tab in front of them");
+    expect(description).toContain("the tab in front of them");
+    expect(description).toContain("browser=<its name>");
     expect(description).toContain("They are asked before it is touched, may refuse");
     expect(description).toContain("Load easy-rider-use before working there");
 

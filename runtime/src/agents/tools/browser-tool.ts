@@ -1,3 +1,5 @@
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import path from "node:path";
 import { withAgentBrowserExecution } from "../../browser/agent-activity.js";
@@ -514,6 +516,42 @@ async function callBrowserProxy(params: {
 const RIDER_UNKNOWN_COMMAND = "RIDER_UNKNOWN_COMMAND";
 
 /**
+ * Which browser this call went to, carried from where that is decided to the
+ * one place every result passes through.
+ *
+ * On 2026-09-20 a transcript could not be read afterwards: the only thing
+ * separating a run in the operator's own browser from one in this instance's
+ * managed browser was the SHAPE of the targetId -- a tab id written out, or
+ * thirty-two hex digits -- and reading it wrong turned a run that never
+ * touched their machine into a claim that it had. An agent has no better way
+ * of knowing than a reader does, so it can say in good faith that it worked in
+ * their browser when it did not.
+ *
+ * `AsyncLocalStorage` rather than a variable in scope, because two tool calls
+ * in one turn interleave and a shared variable would hand one call's answer to
+ * the other. The label is the node's display name, which is what the standing
+ * line and every refusal already call it, so all three agree.
+ */
+type RanIn = { label: string | null };
+const ranInStore = new AsyncLocalStorage<RanIn>();
+
+/** The trusted half of the answer: a line of ours, outside anything a page wrote. */
+function sayWhichBrowser(result: AgentToolResult<unknown>, label: string): AgentToolResult<unknown> {
+  const details =
+    result.details && typeof result.details === "object" && !Array.isArray(result.details)
+      ? { ...(result.details as Record<string, unknown>), browser: label }
+      : result.details;
+  return {
+    ...result,
+    content: [
+      ...(result.content ?? []),
+      { type: "text" as const, text: `This ran in ${label}, the person's own browser.` },
+    ],
+    details,
+  };
+}
+
+/**
  * A node error's own code, which is how a `RIDER_` refusal travels.
  *
  * The gateway keeps the node's error whole under `details.nodeError` and also
@@ -830,7 +868,7 @@ export function createBrowserTool(opts?: {
       "start_login, observe and login_status return the persistent downloadDir and completed downloads with exact sourcePath values. Use login_status after a remote-browser download when the file must be inspected, processed or copied into a workspace.",
       'For the logged-in user browser on the local host, use profile="user". A supported Chromium-based browser (v144+) must be running. Use only when existing logins/cookies matter and the user is present.',
       'When a node-hosted browser proxy is available, the tool may auto-route to it. Pin a node with node=<id|name> or target="node".',
-      "When the person is talking to you from their own browser (Easy Rider in their Chrome, Brave or Edge), page work goes there on its own: the one tab in front of them, signed in as them. They are asked before it is touched, may refuse, and see their browser's debugging banner while it is held. Load easy-rider-use before working there; open, focus and close are refused, and stop lets go of their browser rather than stopping it.",
+      "When the person is talking to you from their own browser (Easy Rider in their Chrome, Brave or Edge), page work goes there on its own: the tab in front of them, signed in as them. They are asked before it is touched, may refuse, and see their browser's debugging banner while it is held. Every result from their browser carries browser=<its name>, so say which browser you worked in rather than assuming. Load easy-rider-use before working there; tabs lists all of their tabs and a targetId from it works in another one, open, focus and close need a tick of their own, and stop lets go of their browser rather than stopping it.",
       "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
       'For actionable, self-resolving refs, use snapshotFormat="ai" with refs="aria" (Playwright aria-ref ids such as e12). snapshotFormat="aria" is inspection-only and returns raw Chrome AX node ids such as ax12, which cannot be passed to act. Requests containing refs are automatically normalised to snapshotFormat="ai".',
       "Use snapshot+act for UI automation. Avoid act:wait by default; use only in exceptional cases when no reliable UI state exists.",
@@ -1139,6 +1177,14 @@ export function createBrowserTool(opts?: {
           throw describeRelayFailure(session, err);
         }
       };
+
+      // Which browser this call went to, told to whoever reads the result.
+      // The store is read by the wrapper at the end of `createBrowserTool`,
+      // which is the one place every action's result passes through.
+      const whereItRan = ranInStore.getStore();
+      if (whereItRan && nodeTarget) {
+        whereItRan.label = nodeTarget.label ?? nodeTarget.nodeId;
+      }
 
       const proxyRequest = nodeTarget
         ? async (request: {
@@ -1536,6 +1582,10 @@ export function createBrowserTool(opts?: {
   };
   const execute = tool.execute;
   tool.execute = async (...args) =>
-    await withAgentBrowserExecution(opts?.agentSessionKey, async () => await execute(...args));
+    await withAgentBrowserExecution(opts?.agentSessionKey, async () => {
+      const where: RanIn = { label: null };
+      const result = await ranInStore.run(where, async () => await execute(...args));
+      return where.label ? sayWhichBrowser(result, where.label) : result;
+    });
   return tool;
 }

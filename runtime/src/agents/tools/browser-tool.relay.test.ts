@@ -267,6 +267,33 @@ describe("a person talking to Easy from their own browser", () => {
     ).toMatchObject({ kind: "click", selector: '[data-date="2026-10-16"]' });
   });
 
+  // 2026-09-20: a transcript could not be read afterwards, because the only
+  // thing separating a run in the operator's own browser from one in this
+  // instance's managed browser was the shape of the targetId. Reading it wrong
+  // turned a run that never touched their machine into a claim that it had.
+  it("says which browser it worked in, on both paths", async () => {
+    const node = installFakeNode();
+
+    // The name is a line of ours, added outside anything the page wrote, and
+    // it is on the details as well for whoever reads those instead.
+    const proxied = await toolInTheirBrowser().execute?.("call-1", { action: "snapshot" });
+    const text = proxied?.content?.map((part) => ("text" in part ? part.text : "")).join("") ?? "";
+    expect(text).toContain("This ran in Brave on Windows, the person's own browser.");
+    expect(proxied?.details).toMatchObject({ browser: "Brave on Windows" });
+
+    node.refuseProxy("RIDER_UNKNOWN_COMMAND", "this browser does not serve /pdf");
+    const relayed = await toolInTheirBrowser().execute?.("call-2", { action: "navigate", url: "https://x.test/" });
+    expect(relayed?.details).toMatchObject({ browser: "Brave on Windows", via: "relay" });
+
+    // And this instance's own managed browser says nothing of the kind, so the
+    // line means what it says rather than appearing on every result.
+    installFakeNode([]);
+    const managed = await createBrowserTool({ agentSessionKey: "agent:main:aa:no-panel" }).execute?.("call-3", {
+      action: "status",
+    });
+    expect(JSON.stringify(managed ?? {})).not.toContain("the person's own browser");
+  });
+
   it("is left alone when a different chat asks", async () => {
     const node = installFakeNode();
 
