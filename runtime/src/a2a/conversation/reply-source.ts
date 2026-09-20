@@ -81,7 +81,8 @@ export type A2aConversationReply = {
 };
 
 export type A2aReplyReadResult =
-  | { ok: true; replies: A2aConversationReply[]; leafEntryId?: string }
+  /** `rowsRead` counts the entries WALKED, including those the projection refused. */
+  | { ok: true; replies: A2aConversationReply[]; leafEntryId?: string; rowsRead: number }
   /**
    * The chat is gone, or its transcript could not be read within the bound.
    *
@@ -197,7 +198,7 @@ export function readA2aConversationReplies(params: {
       replies.push({ entryId: id, parts });
     }
   }
-  return { ok: true, replies, ...(entryId(leaf) ? { leafEntryId: entryId(leaf) } : {}) };
+  return { ok: true, replies, rowsRead: walked.length, ...(entryId(leaf) ? { leafEntryId: entryId(leaf) } : {}) };
 }
 
 /**
@@ -218,6 +219,10 @@ export type A2aConversationOutput =
        */
       reason: "turn_settled" | "deadline" | "unreadable";
       detail?: string;
+      /** Transcript entries walked across the whole watch. */
+      rowsRead?: number;
+      /** Replies yielded across the whole watch. Zero is legitimate, and loud. */
+      projected?: number;
     };
 
 export type A2aReplyWatchDeps = {
@@ -278,6 +283,9 @@ export async function* watchA2aConversationReplies(params: {
   const sent = new Set<string>();
   let mark = params.sinceEntryId;
   let seenInFlight = false;
+  // Counted across the whole watch, not per poll: a caller wants to know what
+  // this turn produced, and a poll that walked nothing says nothing.
+  let rowsRead = 0;
 
   for (;;) {
     const pending = turnInFlight(params.localSessionKey);
@@ -297,6 +305,7 @@ export async function* watchA2aConversationReplies(params: {
         return;
       }
     } else {
+      rowsRead += read.rowsRead;
       for (const reply of read.replies) {
         if (sent.has(reply.entryId)) {
           continue;
@@ -311,14 +320,14 @@ export async function* watchA2aConversationReplies(params: {
     }
 
     if (seenInFlight && !pending) {
-      yield { kind: "settled", reason: "turn_settled" };
+      yield { kind: "settled", reason: "turn_settled", rowsRead, projected: sent.size };
       return;
     }
     if (!seenInFlight && now() - startedAt >= startGraceMs) {
       // The chat never started a turn. That is a settled conversation as far as
       // this exchange is concerned: the message was accepted and produced no
       // work, which a peer is entitled to be told rather than left waiting for.
-      yield { kind: "settled", reason: "turn_settled" };
+      yield { kind: "settled", reason: "turn_settled", rowsRead, projected: sent.size };
       return;
     }
     if (now() - startedAt >= deadlineMs) {

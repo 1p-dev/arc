@@ -38,7 +38,12 @@ import {
   appendAssistantTranscriptMessage,
   appendUserTranscriptMessage,
 } from "../../gateway/server-methods/chat-transcript-append.js";
-import { markA2aConversationLeaf, readA2aConversationReplies } from "./reply-source.js";
+import {
+  markA2aConversationLeaf,
+  readA2aConversationReplies,
+  watchA2aConversationReplies,
+  type A2aConversationOutput,
+} from "./reply-source.js";
 
 const SESSION_KEY = "agent:general:a2a:6b1f0c2d";
 const SESSION_ID = "session-reply-source-1";
@@ -134,6 +139,65 @@ describe("what the conversation's agent has said", () => {
     expect(read.ok).toBe(true);
     const texts = read.ok ? read.replies.flatMap((reply) => reply.parts.map((part) => ("text" in part ? part.text : ""))) : [];
     expect(texts).toEqual(["second answer"]);
+  });
+
+  /**
+   * The counts a settled watch reports, which is what makes "completed and
+   * nothing sent" visible without counting hop chains. Zero projected is a
+   * legitimate outcome, so it is a count rather than an error -- and it was
+   * also the signature of the projection defect, while every other observable
+   * stayed green.
+   */
+  it("says how many rows it walked and how many it projected", async () => {
+    appendUser("please repeat exactly: swordfish");
+    appendAssistant("swordfish");
+
+    const outputs: A2aConversationOutput[] = [];
+    let polls = 0;
+    for await (const output of watchA2aConversationReplies({
+      localSessionKey: SESSION_KEY,
+      deps: {
+        // In flight on the first look, finished on the second: the shortest
+        // honest turn, and the only shape that reaches `turn_settled`.
+        turnInFlight: () => {
+          polls += 1;
+          return polls === 1;
+        },
+        sleep: async () => {},
+      },
+    })) {
+      outputs.push(output);
+    }
+
+    const settled = outputs.at(-1);
+    expect(settled?.kind).toBe("settled");
+    expect(settled?.kind === "settled" ? settled.reason : null).toBe("turn_settled");
+    expect(settled?.kind === "settled" ? settled.projected : null).toBe(1);
+    expect(settled?.kind === "settled" ? (settled.rowsRead ?? 0) : 0).toBeGreaterThan(0);
+  });
+
+  it("reports nothing projected when the agent said nothing, and still settles", async () => {
+    appendUser("please repeat exactly: swordfish");
+
+    const outputs: A2aConversationOutput[] = [];
+    let polls = 0;
+    for await (const output of watchA2aConversationReplies({
+      localSessionKey: SESSION_KEY,
+      deps: {
+        turnInFlight: () => {
+          polls += 1;
+          return polls === 1;
+        },
+        sleep: async () => {},
+      },
+    })) {
+      outputs.push(output);
+    }
+
+    expect(outputs.filter((output) => output.kind === "reply")).toHaveLength(0);
+    const settled = outputs.at(-1);
+    expect(settled?.kind === "settled" ? settled.reason : null).toBe("turn_settled");
+    expect(settled?.kind === "settled" ? settled.projected : null).toBe(0);
   });
 
   it("says the session is missing rather than answering emptily", () => {

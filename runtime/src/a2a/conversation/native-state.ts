@@ -86,6 +86,30 @@ export type A2aExchangeRefusal =
    * wire with everything else a peer may not learn.
    */
   | "nothing_to_send"
+  /**
+   * The agent is reachable and this WAY IN is not built.
+   *
+   * After the flip a direct chat carries a turn to an imported agent and the
+   * answer comes back, so `no_transport` became a lie everywhere else: the
+   * teammate tool and the `agent` method (channels, flows, cron, webhooks)
+   * still have nowhere to send one, because everything after
+   * `resolveAgentChatTarget` addresses a LOCAL target session and an imported
+   * agent has none. A person told "this instance cannot reach it" would go
+   * looking for a broken connection; the connection is fine.
+   */
+  | "direct_chat_only"
+  /**
+   * A conversation the PEER started, from the side that did not start it.
+   *
+   * The hosting instance can answer what a peer sends and cannot yet begin a
+   * message of its own: that needs the requester's return origin, recorded on
+   * the grant in the signed pairing request and disclosed in the approval. A
+   * person typing into the hosted chat must be told so, because the two silent
+   * alternatives are both worse -- a local turn nobody on the other side ever
+   * sees, or those words reaching the peer inside the AGENT's next projected
+   * reply, attributed to the agent.
+   */
+  | "no_return_channel"
   | "peer_unreachable"
   | "peer_refused"
   | "wire_version_unsupported"
@@ -130,6 +154,17 @@ export type A2aTaskStateUpdate = {
   cancelRequested: boolean;
   /** Section 05 reads this to reconcile against its own claim. */
   localJobId?: string;
+  /**
+   * How many conversational messages this instance sent the peer for this task.
+   *
+   * Zero on a `completed` task is a LEGITIMATE outcome -- an agent may end a
+   * turn with a tool call and no text -- so it is a count and not an error. It
+   * is reported because it was also the signature of a defect that hid for a
+   * day: the projection answered null for every transcript row, every task
+   * settled `completed`, and no other observable said a word. "Completed,
+   * nothing sent" should be visible without counting hop chains.
+   */
+  projectedMessages?: number;
   atMs: number;
 };
 

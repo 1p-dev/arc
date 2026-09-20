@@ -33,6 +33,8 @@ import {
   watchA2aConversationReplies,
 } from "../conversation/reply-source.js";
 import type { A2aHopAdvance } from "../conversation/hop-guard.js";
+import { notifyA2aTaskState } from "../conversation/native-state.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { advanceA2aContextChain } from "../store/contexts.js";
 import { recordA2aTaskState } from "../store/tasks.js";
 import type { A2aPublicPart, A2aProjectable } from "../projection/public.js";
@@ -41,6 +43,8 @@ import { writeEasyWireEnvelope } from "../wire/envelope.js";
 import { a2aSdkTaskStateName } from "./sdk-mapping.js";
 import type { A2aSdk } from "./sdk-load.js";
 import { logA2aRefusal } from "./refusals.js";
+
+const log = createSubsystemLogger("a2a-protocol");
 
 /** The generator the stream drives, so a test can hand it a scripted one. */
 export type A2aReplyWatcher = (params: {
@@ -101,6 +105,10 @@ export async function* streamA2aConversationReplies(params: {
   const now = params.deps.now ?? Date.now;
   const watch = params.deps.watchReplies ?? watchA2aConversationReplies;
   const advanceChain = params.deps.advanceChain ?? ((contextKey: string) => advanceA2aContextChain(contextKey));
+  // What this task actually produced, reported at `settle`. Declared before the
+  // frames so the settle closure reads the final counts and not a snapshot.
+  let projected = 0;
+  let rowsRead = 0;
 
   const statusFrame = (state: string, message?: Record<string, unknown>): StreamResponse =>
     sdk.StreamResponse.fromJSON({
@@ -115,13 +123,41 @@ export async function* streamA2aConversationReplies(params: {
       },
     });
 
+  /**
+   * End the task, and say what it produced.
+   *
+   * A TASK THAT COMPLETES HAVING SENT NOTHING IS LEGITIMATE AND MUST NOT BE
+   * INVISIBLE. An agent may end a turn with a tool call and no text, so this is
+   * neither an error nor a refusal; but it is also exactly what a broken
+   * projection looks like, and when that happened every other observable stayed
+   * green -- the task said `completed`, the peer's client saw a clean terminal
+   * frame, and the only tell was a hop chain that had not advanced. One line
+   * and one count, so an operator and a test can see it directly.
+   */
   const settle = async (state: "completed" | "failed"): Promise<StreamResponse> => {
-    await recordA2aTaskState({
+    const stored = await recordA2aTaskState({
       contextKey: params.conversation.contextKey,
       grantId: params.grantId,
       peerTaskId: params.peerTaskId,
       state,
       now,
+    });
+    if (state === "completed" && projected === 0) {
+      log.info(
+        `evt=a2a_task_completed_silent grant=${params.grantId} context=${params.conversation.contextKey}` +
+          ` task=${params.peerTaskId} rowsRead=${rowsRead} projected=0`,
+      );
+    }
+    notifyA2aTaskState({
+      grantId: params.grantId,
+      contextKey: params.conversation.contextKey,
+      taskKey: stored.taskKey,
+      localSessionKey: params.conversation.localSessionKey,
+      state: stored.state,
+      cancelRequested: stored.cancelRequestedAtMs !== undefined,
+      ...(stored.localJobId ? { localJobId: stored.localJobId } : {}),
+      projectedMessages: projected,
+      atMs: now(),
     });
     return statusFrame(a2aSdkTaskStateName(state) ?? "TASK_STATE_UNSPECIFIED", undefined);
   };
@@ -133,6 +169,7 @@ export async function* streamA2aConversationReplies(params: {
     ...(params.deps.watchDeps ? { deps: params.deps.watchDeps } : {}),
   })) {
     if (output.kind === "settled") {
+      rowsRead = output.rowsRead ?? rowsRead;
       if (output.reason === "turn_settled") {
         yield await settle("completed");
       } else if (output.reason === "unreadable") {
@@ -156,6 +193,7 @@ export async function* streamA2aConversationReplies(params: {
       return;
     }
 
+    projected += 1;
     yield statusFrame(a2aSdkTaskStateName("working") ?? "TASK_STATE_WORKING", {
       messageId: output.reply.entryId,
       contextId: params.conversation.peerContextId,

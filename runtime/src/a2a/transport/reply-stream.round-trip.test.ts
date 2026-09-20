@@ -24,6 +24,7 @@ import { openA2aContext } from "../store/contexts.js";
 import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
 import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import type { A2aIngressOutcome } from "../conversation/ingress.js";
+import { registerA2aConversationObserver, type A2aTaskStateUpdate } from "../conversation/native-state.js";
 import type { A2aInboundEvent, A2aTransport } from "./types.js";
 
 let harness: A2aRouteHarness;
@@ -166,6 +167,44 @@ describe("the answer returns on the exchange that asked", () => {
 
     const states = events.filter((event) => event.kind === "task_status").map((event) => event.state);
     expect(states.at(-1)).toBe("completed");
+  });
+
+  /**
+   * A TASK THAT COMPLETES HAVING SENT NOTHING MUST NOT BE INVISIBLE.
+   *
+   * It is a legitimate outcome -- an agent may end a turn with a tool call and
+   * no text -- so it is a count and not an error. It is also exactly what a
+   * broken projection looked like for a day: every task settled `completed`,
+   * the peer's client saw a clean terminal frame, and the only tell was a hop
+   * chain that had not advanced.
+   */
+  it("reports how many messages a completed task actually sent", async () => {
+    const updates: A2aTaskStateUpdate[] = [];
+    const stop = registerA2aConversationObserver({
+      id: "reply-stream-count-test",
+      onTaskState: (update) => {
+        updates.push(update);
+      },
+    });
+    try {
+      await configureWith([{ kind: "settled", reason: "turn_settled", rowsRead: 4, projected: 0 }]);
+      const silent = await streamAndCollect("end without speaking");
+      expect(silent.filter((event) => event.kind === "message")).toHaveLength(0);
+      expect(
+        silent.filter((event) => event.kind === "task_status").map((event) => event.state).at(-1),
+      ).toBe("completed");
+      expect(updates.at(-1)?.projectedMessages, "a silent completed task said nothing about itself").toBe(0);
+
+      // The control, because a counter stuck at zero would pass the case above.
+      await configureWith([
+        { kind: "reply", reply: { entryId: "entry-said", parts: [{ kind: "text", text: "here it is" }] } },
+        { kind: "settled", reason: "turn_settled", rowsRead: 5, projected: 1 },
+      ]);
+      await streamAndCollect("and now answer");
+      expect(updates.at(-1)?.projectedMessages).toBe(1);
+    } finally {
+      stop();
+    }
   });
 
   it("leaves the task un-terminal when the wait ran out, rather than claiming it finished", async () => {
