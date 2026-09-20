@@ -7,8 +7,12 @@
  *   initiating_request       a local actor opens or continues a conversation we
  *                            own as CLIENT; it leaves this instance
  *   return_input             a peer's message arriving into an established
- *                            context; the only kind that wakes an agent
- *   run_output               our own agent's output going back to the peer
+ *                            context, addressed to an agent that runs HERE; the
+ *                            only kind that wakes an agent
+ *   run_output               an agent's own answer crossing the boundary, in
+ *                            either direction: ours going out, or an imported
+ *                            agent's arriving in its own chat here. It is
+ *                            projected into a transcript, never submitted
  *   transcript_replication   a durable mirror row written beside one of the
  *                            above so a person can read it; it never executes
  *

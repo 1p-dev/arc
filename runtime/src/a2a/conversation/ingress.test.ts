@@ -1,0 +1,391 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * If anything on this path ever reaches the channel dispatcher, this throws.
+ *
+ * That is the flow-claim hazard in one line: `dispatchInboundMessage` returns
+ * BEFORE agent dispatch when a flow's `inbound_claim` hook reports handled, so an
+ * accepted shared-chat message routed through it can be swallowed by a flow
+ * declaring `handling: handle`. The ingress must not go near it, and a mock that
+ * throws proves that for the whole loaded graph rather than for one call site.
+ */
+vi.mock("../../auto-reply/dispatch.js", () => ({
+  dispatchInboundMessage: () => {
+    throw new Error("the a2a ingress must never reach the channel dispatcher");
+  },
+}));
+
+import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
+import {
+  SessionInputTargetNotFoundError,
+  type DeliverSessionInputParams,
+  type DeliverSessionInputResult,
+} from "../../agents/session-input/types.js";
+import { resolveAgentLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
+import { getEasyDb } from "../../easy-db/database.js";
+import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
+import { ensureSelfA2aPeer } from "../service.js";
+import { openA2aContext } from "../store/contexts.js";
+import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../store/grants.js";
+import { upsertA2aPeer } from "../store/peers.js";
+import { upsertA2aPublishedAgent } from "../store/publications.js";
+import type { A2aInboundEvent } from "../transport/types.js";
+import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION, readEasyWireEnvelope } from "../wire/envelope.js";
+import { a2aContextKey } from "./correlation.js";
+import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
+import { clearA2aConversationObservers, registerA2aConversationObserver } from "./native-state.js";
+import { receiveA2aPeerMessage } from "./ingress.js";
+
+/**
+ * A peer's message, and what this instance does with it.
+ *
+ * The case that BITES is `does not submit a remote reply back as a prompt`. In a
+ * direct chat with an imported agent the chat's agent IS the remote one, so an
+ * inbound message is that agent's own answer. Deliver it as input and the queue
+ * starts a turn for an agent that runs elsewhere, whose output goes straight back
+ * out as a fresh prompt: a loop that costs both instances a model call per hop
+ * and looks, from either transcript, like a conversation.
+ *
+ * The pins around it are the ways an accepted message can go wrong in the other
+ * direction: an unknown context that creates a chat, a late message that
+ * recreates a deleted one, a revoked grant that keeps talking, a retry that wakes
+ * the agent twice, wording that decides whether an agent runs, and a reply that
+ * escapes the grant and the chat it belongs to.
+ */
+
+const REMOTE = createA2aTestKeys();
+const OTHER = createA2aTestKeys();
+
+let env: A2aTestEnvironment;
+let delivered: DeliverSessionInputParams[];
+
+function fakeDeliver(result: Partial<DeliverSessionInputResult> = {}) {
+  return async (params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> => {
+    delivered.push(params);
+    return { deliveryId: `delivery-${delivered.length}`, status: "queued", ...result };
+  };
+}
+
+function peerMessage(overrides: Partial<Extract<A2aInboundEvent, { kind: "message" }>> = {}) {
+  const envelope = readEasyWireEnvelope({
+    [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "agent", displayName: "Rae" } },
+  });
+  return {
+    kind: "message" as const,
+    peerMessageId: "msg-1",
+    peerContextId: "ctx-1",
+    text: "the quarterly numbers are ready",
+    envelope,
+    ...overrides,
+  };
+}
+
+/** We published `wanda`; one peer holds an approved export grant for it. */
+async function setUpPublished(options?: { sandbox?: boolean; agentId?: string }) {
+  const agentId = options?.agentId ?? "wanda";
+  const self = await ensureSelfA2aPeer();
+  if (!self.ok) {
+    throw new Error("self peer unavailable");
+  }
+  const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
+  const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: agentId });
+  const grant = await createA2aGrant({
+    direction: "export",
+    granteePeerId: peer.peerId,
+    publicationId: publication.publicationId,
+    state: "active",
+  });
+  env.writeAgentsConfig([
+    { id: agentId, ...(options?.sandbox ? { sandbox: { mode: "docker" } } : {}) },
+    { id: "acme-researcher", runtime: { type: "a2a" } },
+  ]);
+  const context = await openA2aContext({
+    grantId: grant.grantId,
+    role: "server",
+    peerContextId: "ctx-1",
+    localSessionKey: `agent:${agentId}:main`,
+    localAgentId: agentId,
+    returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+  });
+  return { peer, publication, grant, context };
+}
+
+/** We imported `acme-researcher`; its own chat is a direct chat with it. */
+async function setUpImportedDirectChat() {
+  const self = await ensureSelfA2aPeer();
+  if (!self.ok) {
+    throw new Error("self peer unavailable");
+  }
+  const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
+  const publication = await upsertA2aPublishedAgent({ hostPeerId: peer.peerId, hostAgentId: "researcher" });
+  const grant = await createA2aGrant({
+    direction: "import",
+    granteePeerId: self.peer.peerId,
+    publicationId: publication.publicationId,
+    state: "active",
+  });
+  await registerA2aImportedAgent({ localAgentId: "acme-researcher", grantId: grant.grantId });
+  env.writeAgentsConfig([{ id: "wanda" }, { id: "acme-researcher", runtime: { type: "a2a" } }]);
+  const context = await openA2aContext({
+    grantId: grant.grantId,
+    role: "client",
+    peerContextId: "ctx-1",
+    localSessionKey: "agent:acme-researcher:main",
+    localAgentId: "acme-researcher",
+    returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+  });
+  return { peer, publication, grant, context };
+}
+
+beforeEach(() => {
+  env = createA2aTestEnvironment("a2a-ingress-");
+  delivered = [];
+});
+
+afterEach(() => {
+  clearA2aConversationObservers();
+  env.dispose();
+});
+
+describe("receiving a peer's message", () => {
+  // THE ONE THAT BITES.
+  it("does not submit a remote reply back as a prompt", async () => {
+    const { grant } = await setUpImportedDirectChat();
+    const outcome = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage({ text: "here they are" }), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    expect(outcome.disposition).toBe("projection");
+    expect(outcome.state).toEqual({ status: "accepted" });
+    expect(outcome.correlation.kind).toBe("run_output");
+    // Nothing was queued, so nothing starts a turn, so nothing goes back out.
+    expect(delivered).toEqual([]);
+  });
+
+  it("wakes a local agent through the queue, whatever the author and whatever the wording", async () => {
+    const { grant } = await setUpPublished();
+    const humanEnvelope = readEasyWireEnvelope({
+      [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName: "Dana" } },
+    });
+    // Wording that reads as addressed to a person, which must not suppress
+    // delivery: the operator rejected language-based recipient inference, and
+    // nothing on this path looks at the text.
+    const fromHuman = await receiveA2aPeerMessage(
+      {
+        grantId: grant.grantId,
+        event: peerMessage({
+          peerMessageId: "msg-human",
+          text: "Dana, can you ask your operator to look at this? Not for the agent.",
+          envelope: humanEnvelope,
+        }),
+        publishedAgentName: "Rae",
+      },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    const fromAgent = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage({ peerMessageId: "msg-agent" }), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+
+    expect(fromHuman.disposition).toBe("input");
+    expect(fromAgent.disposition).toBe("input");
+    expect(fromHuman.author).toEqual({ kind: "human", displayName: "Dana" });
+    expect(fromAgent.author).toEqual({ kind: "agent", displayName: "Rae" });
+    expect(delivered).toHaveLength(2);
+    for (const params of delivered) {
+      expect(params.sessionKey).toBe("agent:wanda:main");
+      // `interrupt` is the whole of "steer an active run, start an idle one":
+      // the queue joins a running turn at its next safe boundary and starts one
+      // when the chat is idle, so the caller never decides which.
+      expect(params.steerMode).toBe("interrupt");
+      expect(params.input.kind).toBe("user");
+      expect(params.input.kind === "user" ? params.input.inputProvenance : undefined).toEqual({
+        kind: "remote_peer",
+        sourceChannel: "a2a",
+        sourceTool: "a2a-adapter",
+        continuationId: a2aContextKey(grant.grantId, "ctx-1"),
+      });
+    }
+    // Two messages, two keys. One message, one key.
+    expect(new Set(delivered.map((params) => params.idempotencyKey)).size).toBe(2);
+  });
+
+  it("wakes the agent once when the transport retries one delivered message", async () => {
+    const { grant } = await setUpPublished();
+    // The real queue store, so the pin is the durable UNIQUE that survives a
+    // restart rather than a fake that agrees with me.
+    const store = createSessionInputQueueStore(getEasyDb());
+    const deliverThroughQueue = async (params: DeliverSessionInputParams) => {
+      delivered.push(params);
+      return store.enqueue(params);
+    };
+    const first = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      { deliverSessionInput: deliverThroughQueue },
+    );
+    const retry = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      { deliverSessionInput: deliverThroughQueue },
+    );
+    expect(first.state).toMatchObject({ status: "delivered" });
+    expect(retry.state).toMatchObject({ status: "duplicate" });
+    expect(delivered[0]?.idempotencyKey).toBe(delivered[1]?.idempotencyKey);
+    const queued = getEasyDb()
+      .prepare("SELECT count(*) AS n FROM session_input_queue WHERE session_key = ?")
+      .get("agent:wanda:main");
+    expect(queued).toEqual({ n: 1 });
+  });
+
+  it("fails closed on a context it has no row for, and creates no chat", async () => {
+    const { grant } = await setUpPublished();
+    const outcome = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage({ peerContextId: "never-opened" }), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    expect(outcome.state).toEqual({ status: "refused", reason: "unknown_context" });
+    expect(delivered).toEqual([]);
+    expect(
+      getEasyDb().prepare("SELECT count(*) AS n FROM a2a_contexts WHERE peer_context_id = 'never-opened'").get(),
+    ).toEqual({ n: 0 });
+  });
+
+  it("does not recreate a chat that has been deleted", async () => {
+    const { grant, context } = await setUpPublished();
+    const gone = async (params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> => {
+      delivered.push(params);
+      // What the real queue throws when the chat's session record is gone.
+      throw new SessionInputTargetNotFoundError();
+    };
+    const late = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      { deliverSessionInput: gone },
+    );
+    expect(late.state).toMatchObject({ status: "refused", reason: "chat_deleted" });
+    expect(delivered).toHaveLength(1);
+
+    // The row now says so, so the next late message refuses without touching
+    // the session store at all.
+    const later = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage({ peerMessageId: "msg-2" }), publishedAgentName: "Rae" },
+      { deliverSessionInput: gone },
+    );
+    expect(later.state).toEqual({ status: "refused", reason: "chat_deleted" });
+    expect(delivered).toHaveLength(1);
+    expect(
+      getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
+    ).toEqual({ state: "deleted" });
+  });
+
+  it("tells the truth on the next exchange after a revocation", async () => {
+    const { grant } = await setUpPublished();
+    await revokeA2aGrant(grant.grantId);
+    const outcome = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    expect(outcome.state).toEqual({ status: "refused", reason: "grant_revoked" });
+    expect(delivered).toEqual([]);
+  });
+
+  it("keeps a return inside the grant and the chat it arrived on", async () => {
+    // Two approved grants with two chats, and a peer that names the same
+    // context and message ids on both.
+    const { grant: ours } = await setUpPublished();
+    const self = await ensureSelfA2aPeer();
+    if (!self.ok) {
+      throw new Error("self peer unavailable");
+    }
+    const otherPeer = await upsertA2aPeer({ publicKey: OTHER.publicKey, label: "other" });
+    const secondPublication = await upsertA2aPublishedAgent({
+      hostPeerId: self.peer.peerId,
+      hostAgentId: "planner",
+    });
+    const theirs = await createA2aGrant({
+      direction: "export",
+      granteePeerId: otherPeer.peerId,
+      publicationId: secondPublication.publicationId,
+      state: "active",
+    });
+    env.writeAgentsConfig([{ id: "wanda" }, { id: "planner" }, { id: "acme-researcher", runtime: { type: "a2a" } }]);
+    await openA2aContext({
+      grantId: theirs.grantId,
+      role: "server",
+      peerContextId: "ctx-1",
+      localSessionKey: "agent:planner:main",
+      localAgentId: "planner",
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+    });
+
+    await receiveA2aPeerMessage(
+      { grantId: ours.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    await receiveA2aPeerMessage(
+      { grantId: theirs.grantId, event: peerMessage(), publishedAgentName: "Pat" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+
+    expect(delivered.map((params) => params.sessionKey)).toEqual(["agent:wanda:main", "agent:planner:main"]);
+    expect(delivered[0]?.idempotencyKey).not.toBe(delivered[1]?.idempotencyKey);
+
+    // And revoking one says nothing about the other.
+    await revokeA2aGrant(ours.grantId);
+    const refused = await receiveA2aPeerMessage(
+      { grantId: ours.grantId, event: peerMessage({ peerMessageId: "msg-2" }), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    const allowed = await receiveA2aPeerMessage(
+      { grantId: theirs.grantId, event: peerMessage({ peerMessageId: "msg-2" }), publishedAgentName: "Pat" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    expect(refused.state).toEqual({ status: "refused", reason: "grant_revoked" });
+    expect(allowed.state).toMatchObject({ status: "delivered" });
+  });
+
+  it("delivers to a published sandboxed agent and leaves its sandbox exactly as it was", async () => {
+    // `docs/architecture.md` wants a sandboxed published agent to have an
+    // authorised external ingress rather than a hole in the guard. The ingress
+    // never calls `checkAgentChatTargetAccess`, which is the LOCAL teammate
+    // guard and is untouched by this lane, and the agent's principal is still
+    // the jail's.
+    const { grant } = await setUpPublished({ sandbox: true });
+    const outcome = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    expect(outcome.state).toMatchObject({ status: "delivered" });
+    expect(resolveAgentLocalResourcePrincipal("wanda")).toBe("sandboxed");
+  });
+
+  it("attributes an envelope it cannot read to the published agent, never to a person", async () => {
+    const { grant } = await setUpPublished();
+    const fromTheFuture = readEasyWireEnvelope({
+      [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION + 1, author: { kind: "human", displayName: "Dana" } },
+    });
+    const outcome = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage({ envelope: fromTheFuture }), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    expect(outcome.author).toEqual({ kind: "agent", displayName: "Rae" });
+    expect(outcome.state).toMatchObject({ status: "delivered" });
+  });
+
+  it("tells its observers what happened without waking anything itself", async () => {
+    const { grant } = await setUpPublished();
+    const seen: string[] = [];
+    registerA2aConversationObserver({
+      id: "test",
+      onExchangeState: (update) => {
+        seen.push(update.state.status);
+        throw new Error("a failing observer must not break a conversation");
+      },
+    });
+    const outcome = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    expect(outcome.state).toMatchObject({ status: "delivered" });
+    expect(seen).toEqual(["delivered"]);
+    expect(delivered).toHaveLength(1);
+  });
+});

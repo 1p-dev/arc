@@ -1,0 +1,294 @@
+/**
+ * A message from a peer, and the one decision that must precede delivering it.
+ *
+ * WHICH PATH IS THIS ON. Two things arrive through the same inbound message and
+ * they are opposites, so the ingress separates them before anything else:
+ *
+ *   input        the peer is talking to an agent that runs HERE; it wakes that
+ *                agent through the durable queue
+ *   projection   the peer's agent is answering in ITS OWN chat here; it is that
+ *                agent's run output and becomes a transcript row, never a prompt
+ *
+ * The discriminant is the chat's own agent, asked through the one resolver that
+ * owns "does this agent run here" (`dispatch/remote-execution.ts`). If the chat
+ * belongs to an imported agent, an inbound message is that agent's reply and
+ * submitting it would send the reply straight back out as a fresh prompt: the
+ * reflection loop `docs/architecture.md` names. If the chat belongs to a local
+ * agent -- a published agent a peer is addressing, or a local agent whose
+ * teammate conversation a remote reply is returning into -- the message is
+ * conversational input and the agent is woken.
+ *
+ * Nothing here reads the text, the author kind, a mention or a perceived
+ * intent. Wording is never the discriminant.
+ *
+ * HOW INPUT IS DELIVERED. `deliverSessionInput`, `input.kind: "user"`,
+ * `steerMode: "interrupt"`, one idempotency key per accepted message, and
+ * nothing else. Exactly what an explicit teammate send does
+ * (`agents/team-chat/runtime-thread.ts`), for the same operator ruling: the queue
+ * starts a turn when the chat is idle and joins an active run at its next safe
+ * steering boundary, so the caller never has to know which it is.
+ *
+ * NOT `dispatchInboundMessage`. The channel path returns BEFORE agent dispatch
+ * when a flow's `inbound_claim` hook reports handled
+ * (`auto-reply/reply/dispatch-from-config.ts`), and `docs/architecture.md`
+ * requires that a flow may observe this exchange and may not consume it in place
+ * of the required interrupt or turn. The session-input queue does not traverse
+ * that early return, so the hazard is closed by the path taken rather than by a
+ * check inside it.
+ *
+ * NOT `checkAgentChatTargetAccess` either. That guard refuses a sandboxed
+ * teammate target and it stays exactly as it is for local callers; a peer
+ * reaching a published agent is not a local agent asking to message another
+ * local agent. The sandbox itself is untouched: a published sandboxed agent
+ * keeps `sandboxed` from the one local-resource-principal resolver, so it runs
+ * with the restrictions it always had.
+ *
+ * A MISSING TARGET IS A REFUSAL, NEVER MAIN. Nothing here passes through
+ * `resolveAgentIdFromSessionKey`, `pickFirstExistingAgentId` or
+ * `resolveSessionReference`, which are the four ways a local lookup reaches
+ * `main`. The chat comes from the stored conversation row, and an absent row is
+ * the end of the matter.
+ */
+
+import {
+  SessionInputTargetNotFoundError,
+  type DeliverSessionInputParams,
+  type DeliverSessionInputResult,
+} from "../../agents/session-input/types.js";
+import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
+import { createPluginRuntime } from "../../plugins/runtime/index.js";
+import type { PluginRuntime } from "../../plugins/runtime/types.js";
+import { resolveA2aExecution } from "../dispatch/remote-execution.js";
+import { findA2aContext, markA2aContextDeleted } from "../store/contexts.js";
+import { getA2aGrant } from "../store/grants.js";
+import { recordA2aTaskState } from "../store/tasks.js";
+import type { A2aContext } from "../store/types.js";
+import type { A2aInboundEvent } from "../transport/types.js";
+import { resolveA2aWireAuthor, type A2aWireAuthor } from "../wire/envelope.js";
+import { a2aContextKey, a2aCorrelationKey, type A2aCorrelation, type A2aCorrelationKind } from "./correlation.js";
+import { type A2aExchangeState, notifyA2aExchangeState } from "./native-state.js";
+
+/** The tool name stamped on every remote turn's provenance. */
+export const A2A_INGRESS_SOURCE_TOOL = "a2a-adapter";
+
+/** The channel name stamped on every remote turn's provenance. */
+export const A2A_INGRESS_SOURCE_CHANNEL = "a2a";
+
+export type A2aInboundDisposition = "input" | "projection";
+
+/**
+ * Input to a local agent, or a remote agent's own output arriving in its chat.
+ *
+ * The chat's agent decides, through the same resolver the dispatch branch uses,
+ * so the two can never disagree about which side of the boundary an agent is on.
+ */
+export function resolveA2aInboundDisposition(context: A2aContext): A2aInboundDisposition {
+  return resolveA2aExecution(context.localAgentId).kind === "local" ? "input" : "projection";
+}
+
+export type A2aIngressDeps = {
+  deliverSessionInput: (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
+  now: () => number;
+};
+
+// Resolved on first use, never at module scope: `plugins/runtime/index.ts`
+// reaches back into this tree, and building the binding while this module is
+// evaluating is the import cycle that produced `__name is not a function` at
+// boot. The binding is process-wide, so caching it keeps one instance.
+let cachedSessionInput: PluginRuntime["sessionInput"] | null = null;
+
+function gatewaySessionInput(): PluginRuntime["sessionInput"] {
+  cachedSessionInput ??= createPluginRuntime({ allowGatewaySessionInputBinding: true }).sessionInput;
+  return cachedSessionInput;
+}
+
+export type A2aIngressMessage = {
+  /** The grant the authenticated request came in on. Ours, never the peer's. */
+  grantId: string;
+  event: Extract<A2aInboundEvent, { kind: "message" }>;
+  /**
+   * What to call the sender when the peer's envelope cannot be read.
+   *
+   * The published agent's display name. An unreadable envelope degrades to an
+   * honest remote agent, never to an invented human and never to the local
+   * operator.
+   */
+  publishedAgentName: string;
+};
+
+export type A2aIngressOutcome = {
+  state: A2aExchangeState;
+  /** Absent when the message was refused before a conversation could be found. */
+  disposition?: A2aInboundDisposition;
+  correlation: A2aCorrelation;
+  correlationKey: string;
+  contextKey: string;
+  localSessionKey?: string;
+  /** Who the message is attributed to, after the degrade rule has run. */
+  author: A2aWireAuthor;
+};
+
+/**
+ * Receive one message from an authenticated peer.
+ *
+ * The caller has already authenticated the peer and authorised the grant
+ * (`a2a/service.ts`). This rechecks the grant by id anyway, because
+ * `docs/access.md` requires every operation to recheck current scope and a
+ * revocation can land between the authorization and the delivery.
+ *
+ * A `projection` outcome is accepted and NOT delivered: chunk B writes the
+ * assistant transcript row for it, with the same correlation key as its
+ * idempotency, so a retried delivery appends once.
+ */
+export async function receiveA2aPeerMessage(
+  message: A2aIngressMessage,
+  deps: Partial<A2aIngressDeps> = {},
+): Promise<A2aIngressOutcome> {
+  const now = deps.now ?? Date.now;
+  const deliverSessionInput = deps.deliverSessionInput ?? ((params) => gatewaySessionInput().deliver(params));
+  const author = resolveA2aWireAuthor(message.event.envelope, message.publishedAgentName);
+
+  const correlationFor = (kind: A2aCorrelationKind): A2aCorrelation => ({
+    kind,
+    grantId: message.grantId,
+    peerContextId: message.event.peerContextId,
+    messageId: message.event.peerMessageId,
+    ...(message.event.peerTaskId ? { peerTaskId: message.event.peerTaskId } : {}),
+  });
+
+  const settle = (
+    state: A2aExchangeState,
+    correlation: A2aCorrelation,
+    contextKey: string,
+    localSessionKey?: string,
+    disposition?: A2aInboundDisposition,
+  ): A2aIngressOutcome => {
+    const outcome: A2aIngressOutcome = {
+      state,
+      correlation,
+      correlationKey: a2aCorrelationKey(correlation),
+      contextKey,
+      author,
+      ...(localSessionKey ? { localSessionKey } : {}),
+      ...(disposition ? { disposition } : {}),
+    };
+    notifyA2aExchangeState({
+      grantId: correlation.grantId,
+      contextKey: outcome.contextKey,
+      ...(outcome.localSessionKey ? { localSessionKey: outcome.localSessionKey } : {}),
+      correlationKey: outcome.correlationKey,
+      state: outcome.state,
+      atMs: now(),
+    });
+    return outcome;
+  };
+
+  // The refusals below are all on the return path, so they are reported under
+  // that kind even when no conversation was found to classify.
+  const onReturnPath = correlationFor("return_input");
+
+  const context = findA2aContext({ grantId: message.grantId, peerContextId: message.event.peerContextId });
+  if (!context) {
+    // FAILS CLOSED. A context this instance has no row for is not a request to
+    // create a conversation (`docs/conversations.md`), and the lookup never
+    // creates one, so nothing has been written by the time we refuse.
+    return settle(
+      { status: "refused", reason: "unknown_context" },
+      onReturnPath,
+      a2aContextKey(message.grantId, message.event.peerContextId),
+    );
+  }
+  if (context.state === "deleted") {
+    return settle({ status: "refused", reason: "chat_deleted" }, onReturnPath, context.contextKey);
+  }
+  if (context.state === "revoked") {
+    return settle({ status: "refused", reason: "grant_revoked" }, onReturnPath, context.contextKey);
+  }
+  const grant = getA2aGrant(message.grantId);
+  if (!grant) {
+    return settle({ status: "refused", reason: "unknown_grant" }, onReturnPath, context.contextKey);
+  }
+  if (!isA2aGrantUsable(grant.state)) {
+    return settle(
+      { status: "refused", reason: grant.state === "revoked" ? "grant_revoked" : "grant_pending" },
+      onReturnPath,
+      context.contextKey,
+      context.localSessionKey,
+    );
+  }
+
+  if (message.event.peerTaskId) {
+    await recordA2aTaskState({
+      contextKey: context.contextKey,
+      grantId: message.grantId,
+      peerTaskId: message.event.peerTaskId,
+      state: "working",
+      ...(message.event.seq !== undefined ? { seq: message.event.seq } : {}),
+      now,
+    });
+  }
+
+  const disposition = resolveA2aInboundDisposition(context);
+  if (disposition === "projection") {
+    // The remote agent answering in its own chat. It is that agent's run output
+    // and it belongs in the transcript; handing it to the queue would submit the
+    // reply back to the peer as a fresh prompt, which is the reflection loop.
+    return settle(
+      { status: "accepted", ...(message.event.peerTaskId ? { peerTaskId: message.event.peerTaskId } : {}) },
+      correlationFor("run_output"),
+      context.contextKey,
+      context.localSessionKey,
+      disposition,
+    );
+  }
+
+  const correlation = onReturnPath;
+  try {
+    const delivery = await deliverSessionInput({
+      sessionKey: context.localSessionKey,
+      idempotencyKey: a2aCorrelationKey(correlation),
+      input: {
+        kind: "user",
+        text: message.event.text,
+        inputProvenance: {
+          kind: "remote_peer",
+          sourceChannel: A2A_INGRESS_SOURCE_CHANNEL,
+          sourceTool: A2A_INGRESS_SOURCE_TOOL,
+          // The conversation, in the one spelling the store uses. A reader that
+          // wants the grant or the peer context splits it there.
+          continuationId: context.contextKey,
+        },
+      },
+      // The frozen destination, so an idle queued turn answers where the
+      // conversation lives rather than wherever the agent last spoke. No
+      // `origin` is passed, exactly as the teammate path passes none: an origin
+      // is matched EXACTLY against an active run's channel and a mismatch
+      // declines the steer, which would turn an interrupt into a queued turn for
+      // the common case of a dashboard chat.
+      ...(context.returnRoute?.delivery.deliver ? { delivery: context.returnRoute.delivery } : {}),
+      steerMode: "interrupt",
+    });
+    const state: A2aExchangeState =
+      delivery.status === "duplicate"
+        ? { status: "duplicate", deliveryId: delivery.deliveryId }
+        : delivery.status === "dropped"
+          ? { status: "failed", reason: "unknown_target", attempts: 1, detail: "the queue dropped the input" }
+          : { status: "delivered", deliveryId: delivery.deliveryId };
+    return settle(state, correlation, context.contextKey, context.localSessionKey, disposition);
+  } catch (error) {
+    if (error instanceof SessionInputTargetNotFoundError) {
+      // The chat or the agent behind this conversation is gone. Record it on the
+      // row so the NEXT late message refuses without touching the session store
+      // at all, and so nothing downstream reads the conversation as live.
+      await markA2aContextDeleted(context.contextKey, now);
+      return settle(
+        { status: "refused", reason: "chat_deleted", detail: error.message },
+        correlation,
+        context.contextKey,
+        context.localSessionKey,
+        disposition,
+      );
+    }
+    throw error;
+  }
+}
