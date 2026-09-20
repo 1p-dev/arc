@@ -31,6 +31,8 @@ import { a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairin
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
 import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
+import { prepareOpenPublication } from "../../a2a/open/lifecycle.js";
+import { isA2aOpenGranteePeerId } from "../../a2a/open/types.js";
 import { resolveImportedA2aTarget } from "../../a2a/service.js";
 import { listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
 import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
@@ -108,7 +110,8 @@ export function createA2aConnectionsTool() {
       "`publish` offers one of this instance's agents and returns the URL to send someone; `unpublish` stops it and ends its access. " +
       "`request` starts a pairing from a URL somebody sent. " +
       "`revoke` ends one grant; `forget` removes an imported agent's roster row. " +
-      "PAIRING CODES ARE NOT AVAILABLE HERE: reading one and entering one are things the person does on the Connections page, and this tool has no action for either.",
+      "`open` proposes opening a SANDBOXED agent to anyone on a public A2A endpoint, with no pairing and no approval needed from the caller: it prepares the terms and sends your operator to Connections to confirm it. " +
+      "PAIRING CODES ARE NOT AVAILABLE HERE, AND NEITHER IS CONFIRMING AN OPEN LINK: reading a code, entering one, and turning a proposal into a public link are things the person does on the Connections page, and this tool has no action for any of them.",
     parameters: {
       type: "object",
       properties: {
@@ -136,6 +139,17 @@ export function createA2aConnectionsTool() {
         grantId: { type: "string", description: "revoke: which grant to end." },
         localAgentId: { type: "string", description: "forget: which imported roster row." },
         requestId: { type: "string", description: "inspect: a pending pairing." },
+        dailyAllowance: { type: "number", description: "open: turns a day this link may spend. Default 100." },
+        retentionDays: { type: "number", description: "open: days a visitor's chat is kept. Default 30." },
+        originAllowlist: {
+          type: "array",
+          items: { type: "string" },
+          description: "open: web origins a browser may reach it from, e.g. https://example.com. Empty means any.",
+        },
+        visitorNotice: {
+          type: "string",
+          description: "open: one line your operator's visitors see when a cap refuses them.",
+        },
       },
       required: ["action"],
       additionalProperties: false,
@@ -244,6 +258,11 @@ export function createA2aConnectionsTool() {
           if (!result.ok) {
             return text(result.reason === "unknown_grant" ? "No such grant." : `Could not revoke: ${result.reason}`);
           }
+          if (isA2aOpenGranteePeerId(result.grant.granteePeerId)) {
+            return text(
+              "Ended. That was a public link: nobody can reach the agent at that address any more, and the conversations it was holding have ended.",
+            );
+          }
           const peer = getA2aPeer(result.grant.granteePeerId);
           return text(
             `Ended. ${peer?.label ?? "That peer"} can no longer use it, and we can no longer reach it through that grant. Anything already sent stays where it went.`,
@@ -259,6 +278,45 @@ export function createA2aConnectionsTool() {
             result.ok
               ? `Removed ${result.localAgentId} from the roster.${result.revokedGrant ? " Its access ended with it." : ""} Anything already sent stays where it went.`
               : `Could not remove it: ${result.reason}. ${result.reason === "not_imported" ? "That is not an agent from another installation." : "Ask the operator."}`,
+          );
+        }
+
+        case "open": {
+          if (!args.publicationId) {
+            return text("open needs the publicationId of one of this instance's own published agents. `list` shows them.");
+          }
+          const result = await prepareOpenPublication({
+            publicationId: args.publicationId,
+            proposal: {
+              ...(typeof args.dailyAllowance === "number" ? { dailyAllowance: args.dailyAllowance } : {}),
+              ...(typeof args.retentionDays === "number" ? { retentionDays: args.retentionDays } : {}),
+              ...(args.originAllowlist ? { originAllowlist: args.originAllowlist } : {}),
+              ...(args.visitorNotice ? { visitorNotice: args.visitorNotice } : {}),
+            },
+            caller: AGENT_CALLER,
+          });
+          if (!result.ok) {
+            // A refusal is a routing decision, so each of these says what to do
+            // next rather than only that the answer is no.
+            if (result.reason === "not_sandboxed") {
+              return text(
+                `Cannot open that one: ${result.detail ?? "only a sandboxed agent can be opened to anyone"}. ` +
+                  "Everything an open link admits is a stranger, so the agent behind it has to be in the jail first.",
+              );
+            }
+            if (result.reason === "already_open") {
+              return text("That publication already has a public link. Your operator can suspend, rotate or close it on the Connections page.");
+            }
+            return text(
+              `Could not prepare it: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`,
+            );
+          }
+          return text(
+            `Prepared, and it admits nobody yet. Tell your operator to open Connections and confirm it: ` +
+              `${result.open.caps.dailyAllowance} turns a day, up to ${result.open.caps.roundTripCeiling} model round trips in a turn, ` +
+              `${result.open.caps.turnsPerConversation} turns per conversation, chats kept ${result.open.caps.retentionDays} days` +
+              `${result.open.originAllowlist.length > 0 ? `, browsers only from ${result.open.originAllowlist.join(", ")}` : ""}. ` +
+              "Only they can turn it into a link, and only they see the address. Implementers then talk to it with an ordinary A2A client.",
           );
         }
 

@@ -104,7 +104,15 @@ export const A2aGrantRowSchema = Type.Object(
   {
     grantId: NonEmptyString,
     direction: GrantDirection,
+    /**
+     * The peer this grant names, or the reserved literal `@open`.
+     *
+     * An open publication's grant has no peer behind it: it is one approval, by
+     * the operator, for anybody. `granteeKind` beside it is what lets a page
+     * render that truthfully instead of putting `@open` in a peer column.
+     */
     granteePeerId: NonEmptyString,
+    granteeKind: Type.String({ enum: ["peer", "open"] }),
     publicationId: NonEmptyString,
     state: GrantState,
     approvedAtMs: Type.Optional(Timestamp),
@@ -500,5 +508,236 @@ export const A2aImportedRemoveParamsSchema = Type.Object(
 
 export const A2aImportedRemoveResultSchema = Type.Object(
   { localAgentId: NonEmptyString, revokedGrant: Type.Boolean() },
+  { additionalProperties: false },
+);
+
+// ---------------------------------------------------------------------------
+// Open publications: the second admission class
+// ---------------------------------------------------------------------------
+
+/**
+ * The caps, on the wire, in the same thirteen names the row carries.
+ *
+ * Integers with a floor of one and no ceiling stated here: the ceilings are the
+ * runtime's, they include one that is DERIVED from the causal-hop bound rather
+ * than chosen, and a copy of them in a schema would be a second owner that goes
+ * stale the day an operator decision moves one. The handler refuses an
+ * out-of-range value with `invalid_settings` and names the field.
+ */
+const OpenCapInteger = Type.Integer({ minimum: 1 });
+
+export const A2aOpenCapsSchema = Type.Object(
+  {
+    turnsPerConversation: OpenCapInteger,
+    turnsPerMinutePerConversation: OpenCapInteger,
+    newConversationsPerHourPerAddress: OpenCapInteger,
+    concurrentConversations: OpenCapInteger,
+    newConversationsPerMinute: OpenCapInteger,
+    turnsPerMinute: OpenCapInteger,
+    concurrentStreams: OpenCapInteger,
+    concurrentStreamsPerAddress: OpenCapInteger,
+    roundTripCeiling: OpenCapInteger,
+    streamDeadlineMs: OpenCapInteger,
+    dailyAllowance: OpenCapInteger,
+    retentionDays: OpenCapInteger,
+  },
+  { additionalProperties: false },
+);
+
+/** What the page shows an operator about a link they opened. */
+export const A2aOpenCountersSchema = Type.Object(
+  {
+    conversations: Type.Integer({ minimum: 0 }),
+    turnsUsed: Type.Integer({ minimum: 0 }),
+    refusals: Type.Integer({ minimum: 0 }),
+    lastRefusalReason: Type.Optional(Type.String()),
+    lastRefusalAtMs: Type.Optional(Timestamp),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * One open publication.
+ *
+ * THE TOKEN IS NOT HERE AND NEITHER IS ITS HASH. Only whether a link exists,
+ * because that is the whole of what a page needs to decide what to show. The
+ * address is handed back once by `a2a.open.confirm` and once by
+ * `a2a.open.rotate`, and an operator who loses it rotates.
+ */
+export const A2aOpenPublicationRowSchema = Type.Object(
+  {
+    publicationId: NonEmptyString,
+    /** The local agent behind it, so a page need not join two lists. */
+    hostAgentId: NonEmptyString,
+    state: Type.String({ enum: ["pending", "open", "suspended"] }),
+    /** True once a person has confirmed it and an address exists. */
+    hasLink: Type.Boolean(),
+    grantId: Type.Optional(NonEmptyString),
+    caps: A2aOpenCapsSchema,
+    counters: A2aOpenCountersSchema,
+    originAllowlist: Type.Array(Type.String()),
+    /** True when the stored list will not read, which is not the same as empty. */
+    originAllowlistUnreadable: Type.Boolean(),
+    visitorNotice: Type.Optional(Type.String()),
+    restoreWithheldTools: Type.Boolean(),
+    suspensionReason: Type.Optional(Type.String({ enum: ["operator", "not_sandboxed"] })),
+    suspendedAtMs: Type.Optional(Timestamp),
+    allowanceWindowStartedAtMs: Type.Optional(Timestamp),
+    openedAtMs: Type.Optional(Timestamp),
+    /**
+     * Whether the agent behind it answers `sandboxed` RIGHT NOW.
+     *
+     * Resolved on every read rather than stored, because an operator can take an
+     * agent out of the jail at any moment and a column would record a fact that
+     * stopped being true with nothing to tell the row. It is what lets the page
+     * show its control disabled with a reason rather than letting a person click
+     * something that will refuse.
+     */
+    eligible: Type.Boolean(),
+    createdAtMs: Timestamp,
+    updatedAtMs: Timestamp,
+  },
+  { additionalProperties: false },
+);
+
+/** What a person may change. Every field optional; absent leaves it alone. */
+export const A2aOpenSettingsSchema = Type.Object(
+  {
+    ...Type.Partial(A2aOpenCapsSchema).properties,
+    originAllowlist: Type.Optional(Type.Array(Type.String())),
+    /** Null clears it. */
+    visitorNotice: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    restoreWithheldTools: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Propose one. Admits nobody: no grant, no token, nothing to reach.
+ *
+ * The four terms an agent may propose are the four the design says an operator
+ * sets when they open the link. The other nine caps take their defaults and are
+ * the operator's to edit, because an agent proposing a per-minute rate teaches a
+ * person nothing and widens what a model can be argued into asking for.
+ */
+export const A2aOpenPrepareParamsSchema = Type.Object(
+  {
+    publicationId: NonEmptyString,
+    dailyAllowance: Type.Optional(OpenCapInteger),
+    retentionDays: Type.Optional(OpenCapInteger),
+    originAllowlist: Type.Optional(Type.Array(Type.String())),
+    visitorNotice: Type.Optional(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
+export const A2aOpenPrepareResultSchema = Type.Object(
+  { open: A2aOpenPublicationRowSchema },
+  { additionalProperties: false },
+);
+
+/**
+ * A person opens it, and this is the ONE result in this family that carries a
+ * secret.
+ *
+ * Beside `a2a.pair.code`, and for the same reason: only the hash is stored, so
+ * this response and the one from `a2a.open.rotate` are the only two places the
+ * address ever exists. A caller that does not show it to the person in front of
+ * it has lost the link, and the answer to that is to rotate.
+ */
+export const A2aOpenConfirmParamsSchema = Type.Object(
+  {
+    publicationId: NonEmptyString,
+    /**
+     * The `updatedAtMs` the page read, required.
+     *
+     * `prepare` is management authority and replaces a pending proposal's terms,
+     * so between the page reading the card and the operator clicking it, an
+     * agent could change the allowance, the retention, the allowlist and the
+     * notice. This makes the card mean what it says: if the row moved, the call
+     * is refused and the page reads it again.
+     */
+    expectedUpdatedAtMs: Timestamp,
+    settings: Type.Optional(A2aOpenSettingsSchema),
+  },
+  { additionalProperties: false },
+);
+
+export const A2aOpenConfirmResultSchema = Type.Object(
+  {
+    open: A2aOpenPublicationRowSchema,
+    /** The address to send somebody. It contains the credential. */
+    url: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
+export const A2aOpenUpdateParamsSchema = Type.Object(
+  { publicationId: NonEmptyString, settings: A2aOpenSettingsSchema },
+  { additionalProperties: false },
+);
+
+export const A2aOpenUpdateResultSchema = Type.Object(
+  { open: A2aOpenPublicationRowSchema },
+  { additionalProperties: false },
+);
+
+export const A2aOpenListParamsSchema = Type.Object({}, { additionalProperties: false });
+
+export const A2aOpenListResultSchema = Type.Object(
+  { open: Type.Array(A2aOpenPublicationRowSchema) },
+  { additionalProperties: false },
+);
+
+export const A2aOpenSuspendParamsSchema = Type.Object(
+  { publicationId: NonEmptyString },
+  { additionalProperties: false },
+);
+
+export const A2aOpenSuspendResultSchema = Type.Object(
+  { open: A2aOpenPublicationRowSchema },
+  { additionalProperties: false },
+);
+
+export const A2aOpenResumeParamsSchema = Type.Object(
+  { publicationId: NonEmptyString },
+  { additionalProperties: false },
+);
+
+export const A2aOpenResumeResultSchema = Type.Object(
+  { open: A2aOpenPublicationRowSchema },
+  { additionalProperties: false },
+);
+
+/** A new address. The old one stops working and its conversations end. */
+export const A2aOpenRotateParamsSchema = Type.Object(
+  { publicationId: NonEmptyString },
+  { additionalProperties: false },
+);
+
+export const A2aOpenRotateResultSchema = Type.Object(
+  {
+    open: A2aOpenPublicationRowSchema,
+    url: NonEmptyString,
+    /** Conversations the old address was holding, all of them now ended. */
+    endedConversations: Type.Integer({ minimum: 0 }),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * End it for good. The grant is revoked terminally and the row goes.
+ *
+ * Re-opening afterwards mints a fresh grant and a fresh address rather than
+ * reviving an approval a person ended, which is what keeps `revoked` meaning
+ * revoked.
+ */
+export const A2aOpenCloseParamsSchema = Type.Object(
+  { publicationId: NonEmptyString },
+  { additionalProperties: false },
+);
+
+export const A2aOpenCloseResultSchema = Type.Object(
+  { publicationId: NonEmptyString, revokedGrant: Type.Boolean() },
   { additionalProperties: false },
 );

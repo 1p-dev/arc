@@ -17,6 +17,7 @@ import { randomUUID } from "node:crypto";
 import { startEasyInstance, waitForProvisionedAgent, type EasyInstance } from "./easy-instance.js";
 import {
   HARNESS_RESPONSES_MODEL,
+  putHarnessScenario,
   reserveHarnessProvider,
   waitForResponsiveInstance,
   type HarnessProvider,
@@ -49,6 +50,41 @@ export type PairedConversation = {
    */
   stop: (options?: { keepHome?: boolean }) => Promise<void>;
 };
+
+/**
+ * Script what the HOST's agent answers, so its reply is not an echo of the ask.
+ *
+ * WHY THIS EXISTS, AND WHAT IT UNLOCKS. The harness's default behaviour is to
+ * echo the text its model was handed, which is what makes a sentinel proof that
+ * a message crossed and reached a model on the other instance. It is also why
+ * the REPLY direction's privacy could not be asserted at all: an echo repeats
+ * whatever was in that model's input, including the host's own typed system
+ * entries with their `[system]` prefix, so a forbidden word in the reply says
+ * the host's model quoted its own context rather than that the projection let
+ * something through. `{02q}` recorded the gap and the way out -- "a future
+ * fixture could close this honestly by scripting the host's reply with a second
+ * nonce, so the sentinel proves the crossing and the nonce proves the reply,
+ * with neither echoing the input".
+ *
+ * This is that fixture. The reply is a `text` step, so its bytes are the
+ * caller's and nothing of the request is in them: a word from the host's own
+ * context appearing on the importer's side is then the projection, and nothing
+ * else.
+ *
+ * ONE STEP CONSUMES ONE PROVIDER REQUEST, so a scenario has to be posted per
+ * turn the host is expected to take, and the key is the hosted chat's session
+ * key, which the embedded runner puts on every harness request.
+ */
+export async function scriptHostReply(
+  paired: Pick<PairedConversation, "ownerHarness" | "hostedChatKey">,
+  params: { text: string },
+): Promise<void> {
+  await putHarnessScenario({
+    origin: paired.ownerHarness.origin,
+    key: paired.hostedChatKey,
+    steps: [{ type: "text", text: params.text }],
+  });
+}
 
 type SessionRow = { key?: string; sessionKey?: string };
 type SessionsList = { sessions?: SessionRow[]; items?: SessionRow[] };

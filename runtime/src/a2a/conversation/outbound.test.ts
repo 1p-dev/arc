@@ -17,7 +17,10 @@
  * there and the shapes that are cheap to pin here.
  */
 
+import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcript-append.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer, resolveImportedA2aTarget, type A2aImportedTarget } from "../service.js";
 import { createA2aGrant, registerA2aImportedAgent } from "../store/grants.js";
@@ -26,7 +29,7 @@ import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { getA2aContext, listA2aContextsForSession, recordA2aContextChain } from "../store/contexts.js";
 import { A2A_MAX_CAUSAL_HOPS } from "./hop-guard.js";
 import type { A2aOutboundMessage, A2aSendResult, A2aTransport } from "../transport/types.js";
-import { sendA2aDirectChatMessage } from "./outbound.js";
+import { sendA2aDirectChatMessage, type A2aOutboundDeps } from "./outbound.js";
 
 const REMOTE = createA2aTestKeys();
 const LOCAL_AGENT = "acme-researcher";
@@ -34,10 +37,20 @@ const CHAT = `agent:${LOCAL_AGENT}:main`;
 
 let env: A2aTestEnvironment;
 let sent: A2aOutboundMessage[];
+let fetched: number;
+let resubscribed: number;
 
-/** A transport that records and accepts, so the assertions are about the caller. */
+/**
+ * A transport that records and accepts, so the assertions are about the caller.
+ *
+ * Its default answer carries a TERMINAL task state, because that is what a
+ * healthy stream reports: the host's reply stream ends with a `completed`
+ * frame, and an exchange that did not end with one is the case the outbound
+ * path now chases. A double that left the state out would put every ordinary
+ * case through reconciliation and hide the one that needs it.
+ */
 function recordingTransport(result?: A2aSendResult): A2aTransport {
-  const answer = result ?? { status: "accepted" as const, peerTaskId: "peer-task-1" };
+  const answer = result ?? { status: "accepted" as const, peerTaskId: "peer-task-1", taskState: "completed" as const };
   return {
     send: async (message) => {
       sent.push(message);
@@ -47,9 +60,61 @@ function recordingTransport(result?: A2aSendResult): A2aTransport {
       sent.push(message);
       return answer;
     },
+    resubscribe: async () => {
+      resubscribed += 1;
+      return { status: "accepted", peerTaskId: "peer-task-1", taskState: "completed" };
+    },
     cancel: async () => ({ status: "refused", reason: "peer_unreachable" }),
-    fetchTask: async () => ({ status: "absent" as const }),
+    fetchTask: async () => {
+      fetched += 1;
+      return { status: "absent" as const };
+    },
   };
+}
+
+/**
+ * The typed delivery notices this chat holds, oldest first.
+ *
+ * Read off the transcript the real appender wrote, not off a spy: the claim is
+ * that the person sees something in their chat, and a spy would prove only that
+ * a function was called.
+ */
+function deliveryNotices(): Array<{ state: string; text: string }> {
+  const { entry, storePath } = loadSessionEntry(CHAT);
+  const sessionId = entry?.sessionId;
+  if (!sessionId) {
+    return [];
+  }
+  const transcriptPath = resolveTranscriptPath({ sessionId, storePath, sessionFile: entry?.sessionFile });
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) {
+    return [];
+  }
+  const notices: Array<{ state: string; text: string }> = [];
+  for (const line of fs.readFileSync(transcriptPath, "utf8").split("\n")) {
+    if (!line.trim()) {
+      continue;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const message = (parsed as { message?: { openclawSystem?: { type?: string; data?: { a2aDelivery?: string } }; content?: unknown } })
+      ?.message;
+    const system = message?.openclawSystem;
+    if (system?.type !== "a2a-delivery-failed") {
+      continue;
+    }
+    const content = message?.content;
+    const text = Array.isArray(content)
+      ? content.map((part) => (part as { text?: string })?.text ?? "").join("")
+      : typeof content === "string"
+        ? content
+        : "";
+    notices.push({ state: system.data?.a2aDelivery ?? "", text });
+  }
+  return notices;
 }
 
 async function setUpImport(): Promise<A2aImportedTarget> {
@@ -84,8 +149,23 @@ async function send(params: {
   transport?: A2aTransport;
   human?: boolean;
   idempotencyKey?: string;
+  /** Replace the ingress, for a case about a frame that cannot be recorded. */
+  receiveMessage?: A2aOutboundDeps["receiveMessage"];
+  /**
+   * Wait for everything the send starts in the background.
+   *
+   * The send returns as soon as the exchange has STARTED -- the caller is an
+   * RPC that must not hold a socket open for a turn -- so a case about what
+   * lands in the chat afterwards has to wait for it. `onSettled` fires after
+   * the outcome has been reported, which is the point the notices exist.
+   */
+  settled?: boolean;
 }) {
-  return await sendA2aDirectChatMessage({
+  let resolveSettled: (() => void) | undefined;
+  const waited = new Promise<void>((resolve) => {
+    resolveSettled = resolve;
+  });
+  const result = await sendA2aDirectChatMessage({
     sessionKey: CHAT,
     target: params.target,
     transport: params.transport ?? recordingTransport(),
@@ -95,11 +175,25 @@ async function send(params: {
       params.human === false
         ? { kind: "inter_session", sourceChannel: "webchat" }
         : { kind: "external_user", sourceChannel: "webchat" },
+    ...(params.settled || params.receiveMessage
+      ? {
+          deps: {
+            ...(params.settled ? { onSettled: () => resolveSettled?.() } : {}),
+            ...(params.receiveMessage ? { receiveMessage: params.receiveMessage } : {}),
+          },
+        }
+      : {}),
   });
+  if (params.settled && result.status === "started") {
+    await waited;
+  }
+  return result;
 }
 
 beforeEach(() => {
   sent = [];
+  fetched = 0;
+  resubscribed = 0;
   env = createA2aTestEnvironment("a2a-outbound-");
 });
 
@@ -186,5 +280,199 @@ describe("a message leaving for an imported agent", () => {
     const target = await setUpImport();
     await send({ target, text: "from an agent", human: false });
     expect(sent[0]?.author.kind).toBe("agent");
+  });
+});
+
+/**
+ * F5: none of these may end as the person's message and nothing else.
+ *
+ * THE CASE THAT BITES is `a stream that ends without a terminal state is not a
+ * finished exchange`. Its inversion is the first one below: an ordinary
+ * exchange must stay silent, because a chat that says "pending" after every
+ * successful answer teaches a person to ignore the word.
+ */
+describe("what the chat is told when the answer does not simply arrive", () => {
+  it("says nothing at all when the exchange finished", async () => {
+    const target = await setUpImport();
+    await send({ target, text: "an ordinary question", settled: true });
+    expect(deliveryNotices(), JSON.stringify(deliveryNotices())).toHaveLength(0);
+    expect(fetched, "an exchange that finished was reconciled anyway").toBe(0);
+  });
+
+  it("says the send is pending and then what became of it, when the peer's answer was lost", async () => {
+    const target = await setUpImport();
+    const transport = recordingTransport({ status: "uncertain", detail: "socket hang up", peerTaskId: "peer-task-1" });
+    await send({ target, text: "did this arrive", transport, settled: true });
+
+    // Pending first, because that is what was known at the time; then the
+    // answer from the only party that can give one.
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "failed"]);
+    expect(deliveryNotices()[0]?.text).toContain("socket hang up");
+    // `absent` from the peer is a FACT about delivery, and the only thing it
+    // means: this double's `fetchTask` says the peer has no such task.
+    expect(deliveryNotices()[1]?.text).toContain("did not reach the other instance");
+    expect(fetched).toBe(1);
+    expect(sent, "reconciliation resent the message").toHaveLength(1);
+  });
+
+  it("treats a stream that ended with no terminal state as unfinished, not as done", async () => {
+    // THE HOST'S DEADLINE, AND A DROPPED STREAM, ARE THIS SHAPE. The host ends
+    // a stream it gave up on with nothing terminal, on purpose; the importer
+    // read that as `accepted` and stopped. `working` is not terminal.
+    const target = await setUpImport();
+    const transport = recordingTransport({ status: "accepted", peerTaskId: "peer-task-1", taskState: "working" });
+    await send({ target, text: "a long answer", transport, settled: true });
+
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "failed"]);
+    expect(deliveryNotices()[0]?.text).toContain("without a final state");
+    expect(fetched).toBe(1);
+  });
+
+  it("reads the answer back and says recovered, when the other instance still has it", async () => {
+    const target = await setUpImport();
+    const transport: A2aTransport = {
+      ...recordingTransport({ status: "accepted", peerTaskId: "peer-task-1", taskState: "working" }),
+      fetchTask: async () => {
+        fetched += 1;
+        return {
+          status: "found",
+          task: { peerTaskId: "peer-task-1", peerContextId: "ctx-1", state: "completed" },
+        };
+      },
+    };
+    await send({ target, text: "it did finish", transport, settled: true });
+
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "recovered"]);
+    // EXACTLY ONCE. The answer is read back by re-attaching to a task the peer
+    // already has, never by sending the message again.
+    expect(resubscribed).toBe(1);
+    expect(sent, "the message was sent a second time to recover the answer").toHaveLength(1);
+  });
+
+  it("says unknown rather than guessing, when the other instance cannot be asked", async () => {
+    const target = await setUpImport();
+    const transport: A2aTransport = {
+      ...recordingTransport({ status: "uncertain", detail: "socket hang up", peerTaskId: "peer-task-1" }),
+      fetchTask: async () => {
+        fetched += 1;
+        return { status: "unavailable", reason: "peer_unreachable", detail: "ECONNREFUSED" };
+      },
+    };
+    await send({ target, text: "nobody home", transport, settled: true });
+
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "unknown"]);
+    expect(deliveryNotices()[1]?.text).toContain("ECONNREFUSED");
+    expect(resubscribed, "a task that could not be read was resubscribed to anyway").toBe(0);
+  });
+
+  it("says unknown when the peer never named a task, because nothing can be asked after", async () => {
+    // The uncertain send that lost its response before a task id came back.
+    // There is no handle: `listTasks` is refused by design on that surface.
+    const target = await setUpImport();
+    const transport = recordingTransport({ status: "uncertain", detail: "no response" });
+    await send({ target, text: "no handle", transport, settled: true });
+
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "unknown"]);
+    expect(fetched, "a task with no id was asked after").toBe(0);
+  });
+
+  it("says unknown rather than failed when ASKING the other instance throws", async () => {
+    // The inversion of the case above, and the one the send's own `catch` gets
+    // wrong for free: a transport that throws instead of answering must not be
+    // reported as "did not reach the other instance", which is a fact nobody
+    // established.
+    const target = await setUpImport();
+    const transport: A2aTransport = {
+      ...recordingTransport({ status: "uncertain", detail: "socket hang up", peerTaskId: "peer-task-1" }),
+      fetchTask: async () => {
+        fetched += 1;
+        throw new Error("the card cache exploded");
+      },
+    };
+    await send({ target, text: "ask and fail", transport, settled: true });
+
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "unknown"]);
+    expect(deliveryNotices()[1]?.text).toContain("the card cache exploded");
+    expect(fetched).toBe(1);
+  });
+
+  it("says so when the other instance settled the exchange FAILED", async () => {
+    // TERMINAL IS NOT SUCCESSFUL. The host settles `failed` for two reasons of
+    // its own -- its chat gone, and its reply hitting the causal bound -- and
+    // reading the whole terminal set as "finished" put F5's own sentence back
+    // inside the branch the F5 fix created. Found by the independent review
+    // (K3).
+    const target = await setUpImport();
+    const transport = recordingTransport({ status: "accepted", peerTaskId: "peer-task-1", taskState: "failed" });
+    await send({ target, text: "it broke over there", transport, settled: true });
+
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["failed"]);
+    expect(deliveryNotices()[0]?.text).toContain("failed");
+    // Nothing to reconcile: the other instance has said how it ended.
+    expect(fetched, "a state the host reported was reconciled anyway").toBe(0);
+  });
+
+  it("says nothing when the exchange was CANCELED, because that is what was asked for", async () => {
+    // The carve-out, named rather than inferred from the terminal set: a person
+    // who stopped their own turn does not need telling that it stopped.
+    const target = await setUpImport();
+    const transport = recordingTransport({ status: "accepted", peerTaskId: "peer-task-1", taskState: "canceled" });
+    await send({ target, text: "never mind", transport, settled: true });
+
+    expect(deliveryNotices()).toHaveLength(0);
+  });
+
+  it("does not say the message failed when a frame could not be recorded HERE", async () => {
+    // The sibling of the throw `bd0d95706` closed, owed to the function next
+    // door: a frame that could not be written on this side says nothing about
+    // whether the message reached the other instance, and "did not reach" is
+    // the most alarming of the four states. Found by the independent review
+    // (K4).
+    const target = await setUpImport();
+    const base = recordingTransport({ status: "accepted", peerTaskId: "peer-task-1", taskState: "completed" });
+    const transport: A2aTransport = {
+      ...base,
+      // The other instance still HAS it, which is the point: the frame this
+      // side could not record says nothing about whether the message arrived.
+      fetchTask: async () => {
+        fetched += 1;
+        return { status: "found", task: { peerTaskId: "peer-task-1", peerContextId: "ctx-1", state: "completed" } };
+      },
+      stream: async (message, onEvent) => {
+        sent.push(message);
+        onEvent({
+          kind: "message",
+          peerMessageId: "peer-m-1",
+          peerContextId: "ctx-1",
+          peerTaskId: "peer-task-1",
+          text: "the answer",
+          envelope: { ok: false, reason: "absent" },
+        });
+        return { status: "accepted", peerTaskId: "peer-task-1", taskState: "completed" };
+      },
+    };
+    await send({
+      target,
+      text: "answer me",
+      transport,
+      settled: true,
+      receiveMessage: async () => {
+        throw new Error("the store was busy");
+      },
+    });
+
+    // Pending, then the truth from the other instance -- never straight to
+    // "did not reach", which is what the send's own catch used to say.
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "recovered"]);
+  });
+
+  it("still says failed when the send was refused outright", async () => {
+    const target = await setUpImport();
+    const transport = recordingTransport({ status: "refused", reason: "peer_unreachable", detail: "ENOTFOUND" });
+    await send({ target, text: "no such host", transport, settled: true });
+
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["failed"]);
+    expect(deliveryNotices()[0]?.text).toContain("ENOTFOUND");
+    expect(fetched, "a refused send was reconciled").toBe(0);
   });
 });

@@ -1,0 +1,302 @@
+/**
+ * What the person is told when the other instance stops answering, and what
+ * the host's own reply proves once it is not an echo.
+ *
+ * Author: lane `{02c}` (section 02 chunk C). The fixture, the pairing and the
+ * model harness are other lanes'; nothing here edits them beyond the one
+ * scripted-reply helper.
+ *
+ * THE CASE THAT BITES is `the host goes away mid-turn and the chat says so`.
+ * Before chunk C, three separate paths ended with the person's message in the
+ * chat and nothing else, for ever: a send whose response was lost, a host turn
+ * that outlived the peer's deadline, and a stream that dropped mid-answer. Two
+ * real instances are what it takes to show the third one honestly, because
+ * killing a gateway mid-turn is a fault you cannot fake in process: the socket
+ * really goes, the task row really survives on the other side, and the
+ * importer really has to decide what to say about it.
+ *
+ * WHAT IS PROVED HERE AND WHAT IS PROVED ELSEWHERE, said plainly rather than
+ * implied. The FOUR states and the exactly-once recovery are pinned over a real
+ * socket in `src/a2a/transport/recovery.round-trip.test.ts` (two real HTTP
+ * endpoints, the real route, the real client, the real authorisation) and as a
+ * state machine in `src/a2a/conversation/outbound.test.ts`. The ten-minute
+ * deadline's own behaviour is pinned there too. Neither is re-run here: the
+ * deadline would cost this suite ten minutes of wall clock for a fact already
+ * held, and a stream cannot be dropped mid-flight between two full instances
+ * without interposing a proxy, which the key binding correctly refuses.
+ */
+
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { waitForProvisionedAgent } from "./easy-instance.js";
+import { waitForAssistantText, waitForResponsiveInstance } from "./harness-provider.js";
+import { scriptHostReply, startPairedConversation, type PairedConversation } from "./paired-conversation.js";
+import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
+
+const SUITE_TIMEOUT_MS = 30 * 60 * 1000;
+const CASE_TIMEOUT_MS = 12 * 60 * 1000;
+
+let paired: PairedConversation;
+
+type HistoryRow = {
+  role?: string;
+  provenance?: { kind?: string };
+  content?: string | Array<{ type?: string; text?: string }>;
+  [key: string]: unknown;
+};
+
+async function history(params: { which: "requester" | "owner"; sessionKey: string }): Promise<HistoryRow[]> {
+  const instance = params.which === "requester" ? paired.requester : paired.owner;
+  const reply = await instance.rpc<{ messages?: HistoryRow[] }>("chat.history", {
+    sessionKey: params.sessionKey,
+    limit: 100,
+  });
+  return reply.messages ?? [];
+}
+
+/** The text a row carries, whichever shape its writer used. */
+function textOf(rows: HistoryRow[]): string {
+  return rows
+    .flatMap((row) => {
+      const content = row.content;
+      if (typeof content === "string") {
+        return [content];
+      }
+      return Array.isArray(content) ? content.map((part) => part?.text ?? "") : [];
+    })
+    .join("\n");
+}
+
+/**
+ * The typed delivery notices in the importer's chat, oldest first.
+ *
+ * Matched on the SENTENCES the runtime writes rather than on a metadata field,
+ * because what this file is about is what a person reads.
+ */
+function deliveryNotices(rows: HistoryRow[]): string[] {
+  const wanted = [
+    "has not been confirmed yet",
+    "cannot be established",
+    "did not reach the other instance",
+    "did reach the other instance after all",
+  ];
+  const found: string[] = [];
+  for (const row of rows) {
+    const text = textOf([row]);
+    const hit = wanted.find((sentence) => text.includes(sentence));
+    if (hit) {
+      found.push(hit);
+    }
+  }
+  return found;
+}
+
+/**
+ * Poll the importer's chat until it says something NEW about a message.
+ *
+ * `after` is what the chat already held, and it is load-bearing: this chat
+ * accumulates notices across cases, so a wait that returned as soon as ANY
+ * notice existed would return the previous case's and pass vacuously. It is the
+ * same instrument failure as a poller that renders a failed read as an
+ * unchanged value -- it reports success while telling you nothing.
+ */
+async function waitForDeliveryNotice(params: { deadlineMs: number; after: number }): Promise<string[]> {
+  const until = Date.now() + params.deadlineMs;
+  let seen: string[] = [];
+  while (Date.now() < until) {
+    try {
+      seen = deliveryNotices(await history({ which: "requester", sessionKey: paired.directChatKey }));
+      if (seen.length > params.after) {
+        return seen.slice(params.after);
+      }
+    } catch {
+      // A socket that went away is a retry, not an answer.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+  }
+  return seen.slice(params.after);
+}
+
+/** How many delivery notices this chat already holds. The baseline for a wait. */
+async function deliveryNoticeCount(): Promise<number> {
+  return deliveryNotices(await history({ which: "requester", sessionKey: paired.directChatKey })).length;
+}
+
+beforeAll(async () => {
+  paired = await startPairedConversation({ timeoutMs: SUITE_TIMEOUT_MS, names: ["host", "importer"], capture: false });
+}, SUITE_TIMEOUT_MS);
+
+let anyCaseFailed = false;
+afterEach((ctx) => {
+  if (ctx.task.result?.state === "fail") {
+    anyCaseFailed = true;
+  }
+});
+
+afterAll(async () => {
+  await paired?.stop({ keepHome: anyCaseFailed });
+});
+
+describe("what the chat says when the other instance stops answering", () => {
+  it(
+    "answers with a nonce of its own, which is what lets the reply direction be read at all",
+    async () => {
+      // The control for everything below, and the fixture the privacy claim
+      // needed: the host's reply is SCRIPTED, so it repeats nothing of the ask.
+      const ask = `ask-${randomUUID().slice(0, 8)}`;
+      const answer = `answer-${randomUUID().slice(0, 8)}`;
+      await scriptHostReply(paired, { text: `Quite so: ${answer}` });
+
+      const got = await waitForAssistantText({
+        instance: paired.requester,
+        sessionKey: paired.directChatKey,
+        message: `a question containing ${ask}`,
+        idempotencyKey: `nonce-${ask}`,
+        contains: answer,
+        deadlineMs: 8 * 60 * 1000,
+      });
+
+      // The reply carries the host's nonce and NOT the question, so the two
+      // directions are now separable: what came back is the host's own speech.
+      expect(got).toContain(answer);
+      expect(got, "the reply was an echo after all, so it proves nothing about the projection").not.toContain(ask);
+
+      // AND NOW THE REPLY DIRECTION'S PRIVACY CAN BE ASSERTED -- OF THE
+      // SCRIPTED ROW, AND ONLY OF IT.
+      //
+      // This is the whole reason the fixture exists, and asserting over every
+      // assistant row in the chat gets it wrong in a way that looks like a
+      // leak. The chat also holds replies to EARLIER exchanges, and those were
+      // answered by the harness's default behaviour, which echoes the text its
+      // model was handed -- including the host's own `[system] time: ... [/system]`
+      // entry. That is the accepted limitation, stated in `docs/conversations.md`:
+      // the projection is an allowlist over RECORD KINDS and never over
+      // content, so an agent that restates its own context gets it projected.
+      // A first version of this case swept those rows in and failed on
+      // "[system]", which is the echo doing exactly what `{02q}` recorded and
+      // not the projection letting anything through.
+      //
+      // The scripted row repeats nothing of its input, so a forbidden word in
+      // THAT row is the projection and nothing else.
+      const back = (await history({ which: "requester", sessionKey: paired.directChatKey })).filter(
+        (row) => row.role === "assistant" && textOf([row]).includes(answer),
+      );
+      const backText = textOf(back).toLowerCase();
+      expect(back, "the scripted reply is not in the chat, so there is nothing to assert about").toHaveLength(1);
+      for (const forbidden of [
+        "thinking",
+        "reasoning",
+        "tool_call",
+        "tool_result",
+        "openclawsystem",
+        "[system]",
+        "internal_system",
+        "team-chat-guidance",
+      ]) {
+        expect(backText, `"${forbidden}" crossed back to the importer`).not.toContain(forbidden);
+      }
+      // The host's own session key is its private identifier and has no
+      // business on this side.
+      expect(backText).not.toContain(paired.hostedChatKey.toLowerCase());
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  it(
+    "says the message did not arrive when the other instance is down",
+    async () => {
+      // The simplest of the three silences, and the one with a certain answer:
+      // nothing left, so nothing is in doubt.
+      const before = await deliveryNoticeCount();
+      await paired.owner.stop({ keepHome: true });
+      const missed = `missed-${randomUUID().slice(0, 8)}`;
+      const ack = await paired.requester.rpc<{ status?: string }>("chat.send", {
+        sessionKey: paired.directChatKey,
+        message: `please repeat exactly: ${missed}`,
+        idempotencyKey: `down-${missed}`,
+      });
+      expect(ack.status).toBe("started");
+
+      const notices = await waitForDeliveryNotice({ deadlineMs: 4 * 60 * 1000, after: before });
+
+      expect(notices, "the chat went quiet instead of saying anything").not.toHaveLength(0);
+      // TERMINAL, and which of the two is not this code's to decide. A gateway
+      // that is down usually refuses the connection, which `failure.ts` can
+      // prove means the request never left -- "did not reach". If the OS
+      // answers some other way the request may have left, and the honest answer
+      // is then "cannot be established". Both are a chat that said something;
+      // asserting one of them would be asserting about an errno.
+      expect(["did not reach the other instance", "cannot be established"]).toContain(notices.at(-1));
+      expect(notices, "the chat is still only saying it is waiting").not.toEqual(["has not been confirmed yet"]);
+      // And the person's own words are still there: a chat that swallowed the
+      // question and showed only the refusal would be lying about what happened.
+      const mine = await history({ which: "requester", sessionKey: paired.directChatKey });
+      expect(textOf(mine)).toContain(missed);
+      // Nothing was invented in place of an answer.
+      expect(
+        mine.filter((row) => row.role === "assistant" && textOf([row]).includes(missed)),
+        "an answer appeared for a message that never left",
+      ).toHaveLength(0);
+
+      // Brought back HERE rather than at the top of the next case, so each case
+      // leaves the fixture as it found it and nothing ever calls `stop` twice.
+      await paired.owner.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
+      await waitForProvisionedAgent(paired.owner, { agentId: PROVISIONED_AGENT_ID });
+      await waitForResponsiveInstance(paired.owner);
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps one turn on the host when a message crossed and the answer did not come back",
+    async () => {
+      // THE NO-DUPLICATE PROPERTY, which is the load-bearing half of an
+      // uncertain send that in fact arrived. The host is brought back, takes a
+      // message, and is killed while the turn is in flight: the importer's
+      // stream dies with it and the importer cannot confirm anything. What must
+      // NOT happen is the importer resending -- a second turn on another
+      // machine is the one failure that costs somebody else money and cannot be
+      // taken back. The host is up: the case before it brought it back.
+      const before = await deliveryNoticeCount();
+      const inFlight = `inflight-${randomUUID().slice(0, 8)}`;
+      const ack = await paired.requester.rpc<{ status?: string }>("chat.send", {
+        sessionKey: paired.directChatKey,
+        message: `please repeat exactly: ${inFlight}`,
+        idempotencyKey: `flight-${inFlight}`,
+      });
+      expect(ack.status).toBe("started");
+
+      // Wait until the host has genuinely taken it, so the kill lands mid-turn
+      // rather than before the message arrived.
+      const until = Date.now() + 5 * 60 * 1000;
+      let arrived = false;
+      while (Date.now() < until && !arrived) {
+        try {
+          arrived = textOf(await history({ which: "owner", sessionKey: paired.hostedChatKey })).includes(inFlight);
+        } catch {
+          // Retry: a busy full-boot instance drops sockets.
+        }
+        if (!arrived) {
+          await new Promise((resolve) => setTimeout(resolve, 2_000));
+        }
+      }
+      expect(arrived, "the message never reached the host, so this case proves nothing").toBe(true);
+
+      await paired.owner.stop({ keepHome: true });
+      const notices = await waitForDeliveryNotice({ deadlineMs: 4 * 60 * 1000, after: before });
+      expect(notices, "a dropped stream left the chat silent").not.toHaveLength(0);
+
+      // Back up, and the host's record is the assertion: ONE user row for that
+      // message. A reconciliation that resent it would have made two.
+      await paired.owner.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
+      await waitForProvisionedAgent(paired.owner, { agentId: PROVISIONED_AGENT_ID });
+      await waitForResponsiveInstance(paired.owner);
+      const hosted = await history({ which: "owner", sessionKey: paired.hostedChatKey });
+      expect(
+        hosted.filter((row) => row.role === "user" && textOf([row]).includes(inFlight)),
+        "the message was delivered to the host more than once",
+      ).toHaveLength(1);
+    },
+    CASE_TIMEOUT_MS,
+  );
+});

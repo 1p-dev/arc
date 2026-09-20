@@ -18,7 +18,11 @@
  * THE CORRELATION KEY IS THE IDEMPOTENCY KEY. `transcriptHasIdempotencyKey`
  * scans the transcript rather than a cache, so a retried delivery appends once
  * even across a restart, which is exactly what a peer that did not see our
- * acknowledgement will do. This is also why `chat.inject` could not be used:
+ * acknowledgement will do. It scans the transcript's last megabyte and not the
+ * whole of it -- that module is explicit that it is not a uniqueness index --
+ * so the guarantee is "once within the trailing megabyte", which is every
+ * retry a peer makes of a recent delivery and is not a promise about a reply
+ * from long ago. This is also why `chat.inject` could not be used:
  * its schema forbids an idempotency key, so a retry would append twice.
  *
  * NO LABEL, AND NO BRACKETED PREFIX. `appendAssistantTranscriptMessage` renders

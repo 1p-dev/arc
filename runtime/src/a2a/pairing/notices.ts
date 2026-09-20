@@ -91,7 +91,19 @@ export type A2aPairingNotice =
       requestId: string;
     })
   | (A2aPairingNoticeCommon & { kind: "approved"; grantId: string })
-  | (A2aPairingNoticeCommon & { kind: "revoked"; grantId: string });
+  | (A2aPairingNoticeCommon & {
+      kind: "revoked";
+      grantId: string;
+      /**
+       * WHO lost access, when the answer is not a peer.
+       *
+       * An open publication's grantee is the reserved literal `@open` and there
+       * is no peer row behind it, so `peerLabel` falls back to "a peer" and an
+       * operator closing a public link is told a grant to "a peer" was revoked.
+       * Absent means a peer, which is every pairing.
+       */
+      grantee?: "peer" | "open";
+    });
 
 /** The card's profile, or undefined when there is nothing to draw with. */
 function noticeProfile(notice: A2aPairingNotice): A2aPairCardProfile | undefined {
@@ -114,6 +126,9 @@ function noticeText(notice: A2aPairingNotice): string {
     return notice.direction === "export"
       ? `${notice.peerLabel} can now use ${agentLabel}.`
       : `${agentLabel} on ${notice.peerLabel} is now available here.`;
+  }
+  if (notice.grantee === "open") {
+    return `The public link to ${agentLabel} is closed. Nobody can reach it at that address any more, and the conversations it was holding have ended.`;
   }
   return notice.direction === "export"
     ? `${notice.peerLabel} can no longer use ${agentLabel}. Anything already sent to them stays with them.`
