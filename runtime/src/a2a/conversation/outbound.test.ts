@@ -432,6 +432,12 @@ describe("what the chat is told when the answer does not simply arrive", () => {
     const base = recordingTransport({ status: "accepted", peerTaskId: "peer-task-1", taskState: "completed" });
     const transport: A2aTransport = {
       ...base,
+      // The other instance still HAS it, which is the point: the frame this
+      // side could not record says nothing about whether the message arrived.
+      fetchTask: async () => {
+        fetched += 1;
+        return { status: "found", task: { peerTaskId: "peer-task-1", peerContextId: "ctx-1", state: "completed" } };
+      },
       stream: async (message, onEvent) => {
         sent.push(message);
         onEvent({
@@ -455,9 +461,9 @@ describe("what the chat is told when the answer does not simply arrive", () => {
       },
     });
 
-    const states = deliveryNotices().map((notice) => notice.state);
-    expect(states, "a frame this side could not record was reported as never arriving").not.toContain("failed");
-    expect(states[0], "a frame that could not be recorded said nothing at all").toBe("pending");
+    // Pending, then the truth from the other instance -- never straight to
+    // "did not reach", which is what the send's own catch used to say.
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "recovered"]);
   });
 
   it("still says failed when the send was refused outright", async () => {

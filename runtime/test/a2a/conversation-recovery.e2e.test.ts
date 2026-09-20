@@ -161,15 +161,28 @@ describe("what the chat says when the other instance stops answering", () => {
       expect(got).toContain(answer);
       expect(got, "the reply was an echo after all, so it proves nothing about the projection").not.toContain(ask);
 
-      // AND NOW THE REPLY DIRECTION'S PRIVACY CAN BE ASSERTED. Every assistant
-      // row in this chat is a projected reply -- the chat's agent runs on the
-      // other instance and no local turn may write here -- and none of it is an
-      // echo, so a forbidden word here is the projection and nothing else.
+      // AND NOW THE REPLY DIRECTION'S PRIVACY CAN BE ASSERTED -- OF THE
+      // SCRIPTED ROW, AND ONLY OF IT.
+      //
+      // This is the whole reason the fixture exists, and asserting over every
+      // assistant row in the chat gets it wrong in a way that looks like a
+      // leak. The chat also holds replies to EARLIER exchanges, and those were
+      // answered by the harness's default behaviour, which echoes the text its
+      // model was handed -- including the host's own `[system] time: ... [/system]`
+      // entry. That is the accepted limitation, stated in `docs/conversations.md`:
+      // the projection is an allowlist over RECORD KINDS and never over
+      // content, so an agent that restates its own context gets it projected.
+      // A first version of this case swept those rows in and failed on
+      // "[system]", which is the echo doing exactly what `{02q}` recorded and
+      // not the projection letting anything through.
+      //
+      // The scripted row repeats nothing of its input, so a forbidden word in
+      // THAT row is the projection and nothing else.
       const back = (await history({ which: "requester", sessionKey: paired.directChatKey })).filter(
-        (row) => row.role === "assistant",
+        (row) => row.role === "assistant" && textOf([row]).includes(answer),
       );
       const backText = textOf(back).toLowerCase();
-      expect(back.length, "nothing came back, so the absences below are about an empty record").toBeGreaterThan(0);
+      expect(back, "the scripted reply is not in the chat, so there is nothing to assert about").toHaveLength(1);
       for (const forbidden of [
         "thinking",
         "reasoning",

@@ -192,9 +192,15 @@ describe("re-attaching to a task whose stream was lost", () => {
   });
 
   it("spends no hop, because the same answer arriving twice is one causal step", async () => {
+    // THE TASK MUST STAY UNFINISHED, or this case tests nothing. A finished
+    // task returns before `reattachChain` is reached (K7), so a version of
+    // this written against a completed task passed even with the chain
+    // advancing -- which the mutation battery caught by NOT going red. A
+    // deadline leaves the task working, which is also the real shape of a
+    // reconnect: you reconnect to work that has not finished.
     await configureWith([
       { kind: "reply", reply: { entryId: "entry-one", parts: [{ kind: "text", text: "first" }] } },
-      { kind: "settled", reason: "turn_settled" },
+      { kind: "settled", reason: "deadline" },
     ]);
     const first = await streamAndCollect("say something", "m-hop");
     const afterStream = getA2aContext(hostedContextKey())?.chain;
