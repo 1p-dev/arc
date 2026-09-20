@@ -728,18 +728,25 @@ describe("the Easy Rider browser surface", () => {
     expect([...RIDER_MODES_BY_SURFACE.desktop], "the desktop ladder is untouched").toEqual([...RIDER_MODES]);
   });
 
-  it("has two ticks: see the page, and act on it", () => {
-    expect([...RIDER_BROWSER_TOOLS]).toEqual(["page", "act"]);
-    expect([...RIDER_TOOLS_BY_SURFACE.browser]).toEqual(["page", "act"]);
+  it("has three ticks: see the page, act on it, and open and close tabs", () => {
+    expect([...RIDER_BROWSER_TOOLS]).toEqual(["page", "act", "tabs"]);
+    expect([...RIDER_TOOLS_BY_SURFACE.browser]).toEqual(["page", "act", "tabs"]);
     expect([...RIDER_TOOLS_BY_SURFACE.desktop], "the desktop ticks are untouched").toEqual([...RIDER_TOOLS]);
     expect(RIDER_BROWSER_LOWEST_MODE_BY_TOOL.page, "seeing the page reads and changes nothing").toBe("observe");
     expect(RIDER_BROWSER_LOWEST_MODE_BY_TOOL.act).toBe("control");
+    // Beside `act` rather than under it: they are independent ticks of the
+    // same mode, so a person may allow one without the other (operator,
+    // 2026-09-20).
+    expect(RIDER_BROWSER_LOWEST_MODE_BY_TOOL.tabs).toBe("control");
   });
 
   it("says which ticks each browser mode may offer, and acting implies seeing", () => {
     expect(RIDER_BROWSER_TOOLS_BY_MODE.off, "Off admits nothing").toEqual([]);
     expect(RIDER_BROWSER_TOOLS_BY_MODE.observe).toEqual(["page"]);
-    expect(RIDER_BROWSER_TOOLS_BY_MODE.control, "acting implies seeing").toEqual(["page", "act"]);
+    // Every tick Change things MAY offer, which is not the same as what a
+    // connection has: `tabs` is offered here and is off in every preset, the
+    // way Run commands is on a computer.
+    expect(RIDER_BROWSER_TOOLS_BY_MODE.control, "acting implies seeing").toEqual(["page", "act", "tabs"]);
   });
 
   it("refuses a browser offering shell and a desktop offering page, by the same reading", () => {

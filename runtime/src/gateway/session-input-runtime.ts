@@ -69,6 +69,39 @@ function claimsRemotePeerAuthorship(params: DeliverSessionInputParams): boolean 
 const REMOTE_PEER_NOT_AUTHORIZED =
   "remote peer attribution is not authorized for this caller.";
 
+const A2A_PEER_DELIVERY_REQUIRED =
+  "the A2A peer door takes a remote_peer delivery with an attributed peer, and nothing else.";
+
+/**
+ * The positive check the door's name implies.
+ *
+ * "Its only caller is A2A's own conversation layer" was a docstring with
+ * nothing behind it: this function asserted nothing about what it forwarded,
+ * so any future caller in core could have enqueued an ordinary turn through
+ * the one door that is allowed to carry a peer's name. That is exactly what
+ * F8 was corrected for next door (`gateway/session-input-target.ts`), and the
+ * independent re-review of chunk B raised it here (R7).
+ *
+ * TWO FACTS, because the door exists for both: the provenance kind says an
+ * authenticated peer said this, and the `remoteAuthor` names the person or
+ * agent on the far side that the model and the chat are then told authored it.
+ * A delivery with the kind and no attribution reaches both as the local
+ * operator's own words, which is the impersonation `docs/access.md` forbids,
+ * so this door refuses it rather than passing it on. `a2a/conversation/ingress.ts`
+ * derives the peer id from the grant the signed request arrived on, and an
+ * incoming grant always carries its grantee, so the one caller always supplies
+ * both; the one chain that can break -- an import grant whose publication row
+ * cannot be read, reaching the input arm because that import's registration
+ * was also removed -- is refused with a token by the ingress before it gets
+ * here, and this is the backstop behind that.
+ */
+function assertA2aPeerDelivery(params: DeliverSessionInputParams): void {
+  const provenance = params.input.kind === "user" ? params.input.inputProvenance : undefined;
+  if (provenance?.kind !== "remote_peer" || !provenance.remoteAuthor?.peerId) {
+    throw new Error(A2A_PEER_DELIVERY_REQUIRED);
+  }
+}
+
 /**
  * The A2A ingress's own door onto the durable queue.
  *
@@ -92,7 +125,9 @@ const REMOTE_PEER_NOT_AUTHORIZED =
  *
  * Bound by `createGatewayBoundSessionInputRuntime`, which the gateway calls
  * once with the constructed queue, so the two doors can never be wired to
- * different queues.
+ * different queues. And it carries the positive check its name implies
+ * (`assertA2aPeerDelivery`), because a named door with nothing behind the name
+ * is the defect F8 was corrected for one module over.
  */
 let a2aPeerTarget: GatewaySessionInputDeliveryTarget | null = null;
 
@@ -102,6 +137,7 @@ export async function deliverA2aPeerSessionInput(
   if (!a2aPeerTarget) {
     throw new Error("Plugin runtime sessionInput is only available while the gateway is running.");
   }
+  assertA2aPeerDelivery(params);
   return await a2aPeerTarget.deliver(params);
 }
 

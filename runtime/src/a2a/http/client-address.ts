@@ -25,7 +25,7 @@
  */
 
 import type { IncomingMessage } from "node:http";
-import { normalizeRateLimitClientIp } from "../../gateway/auth-rate-limit.js";
+import { normalizeRateLimitClientIp, type RateLimitSubject } from "../../gateway/auth-rate-limit.js";
 import { resolveRequestClientIp } from "../../gateway/net.js";
 import { loadConfig } from "../../config/config.js";
 
@@ -38,10 +38,15 @@ import { loadConfig } from "../../config/config.js";
  * Such callers share one bucket, which fails closed -- they can lock each other
  * out and nobody else -- rather than being keyed on the proxy, which is the
  * shared bucket the finding was about.
+ *
+ * AN IDENTITY, NOT A STRING THAT LOOKS LIKE ONE. It was the literal
+ * `"proxy-unvouched"`, which the limiter resolved as an address, failed to
+ * read, and filed under `"unknown"` -- the same bucket every paired peer's key
+ * also collapsed into. The bucket is now named rather than arrived at.
  */
-const UNVOUCHED_CLIENT_KEY = "proxy-unvouched";
+const UNVOUCHED_CLIENT_SUBJECT: RateLimitSubject = { identity: "proxy-unvouched" };
 
-export function resolveA2aClientAddress(req: IncomingMessage): string {
+export function resolveA2aClientAddress(req: IncomingMessage): RateLimitSubject {
   try {
     const gateway = loadConfig().gateway;
     const trustedProxies = Array.isArray(gateway?.trustedProxies) ? gateway.trustedProxies : [];
@@ -49,7 +54,7 @@ export function resolveA2aClientAddress(req: IncomingMessage): string {
     if (resolved) {
       return normalizeRateLimitClientIp(resolved);
     }
-    return trustedProxies.length > 0 ? UNVOUCHED_CLIENT_KEY : normalizeRateLimitClientIp(req.socket?.remoteAddress);
+    return trustedProxies.length > 0 ? UNVOUCHED_CLIENT_SUBJECT : normalizeRateLimitClientIp(req.socket?.remoteAddress);
   } catch {
     // A route must still be able to refuse when the config cannot be read, and
     // the socket peer is the only fact left. Narrower than the old behaviour
@@ -66,7 +71,16 @@ export function resolveA2aClientAddress(req: IncomingMessage): string {
  * cannot lock it out, and its own successful traffic cannot clear a counter a
  * stranger contributed to. Its key is its peer id, which is this instance's own
  * row for the key the request was signed with, never anything off the wire.
+ *
+ * AN IDENTITY, AND THAT IS THE WHOLE POINT. This returned the plain string
+ * `peer:<uuid>`, and every key the limiter takes used to be resolved as an
+ * address: a uuid is not one, so it normalised to the literal `"unknown"` and
+ * EVERY peer on the instance shared that single bucket. One peer's ten
+ * refusals locked out every other peer, and any peer's success cleared the lot
+ * -- both directions of the defect F2 was raised for, one layer down, and
+ * invisible because no case ever drove two peers. Found by the independent
+ * re-review of chunk B (R1). The limiter now takes an identity as itself.
  */
-export function a2aPeerRateLimitKey(peerId: string): string {
-  return `peer:${peerId}`;
+export function a2aPeerRateLimitKey(peerId: string): RateLimitSubject {
+  return { identity: `peer:${peerId}` };
 }

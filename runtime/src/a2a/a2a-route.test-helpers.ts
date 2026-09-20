@@ -41,6 +41,14 @@ export type A2aRouteHarness = {
   selfPeerId: string;
   publicationId: string;
   grantId: string;
+  /**
+   * A SECOND paired peer on the same publication, with its own key and grant.
+   *
+   * Anything keyed on "which peer is this" needs two of them, and no case had
+   * two: the peer-side rate-limit bucket was one bucket for every peer on the
+   * instance and nothing could see it.
+   */
+  addPeer: (label?: string) => Promise<{ keys: A2aTestKeys; peerId: string; grantId: string }>;
   /** POST a body, signed by the peer unless told otherwise. */
   post: (params: {
     body: string;
@@ -124,6 +132,20 @@ export async function startA2aRouteHarness(options?: {
     selfPeerId: selfResult.peer.peerId,
     publicationId: publication?.publicationId ?? "",
     grantId: grant?.grantId ?? "",
+    addPeer: async (label = "harness-second") => {
+      if (!publication) {
+        throw new Error("a second peer needs a publication to be granted on");
+      }
+      const keys = createA2aTestKeys();
+      const added = await upsertA2aPeer({ publicKey: keys.publicKey, label });
+      const addedGrant = await createA2aGrant({
+        direction: A2A_INCOMING_GRANT_DIRECTION,
+        granteePeerId: added.peerId,
+        publicationId: publication.publicationId,
+        state: "active",
+      });
+      return { keys, peerId: added.peerId, grantId: addedGrant.grantId };
+    },
     post: async (params) => {
       const url = params.agentId === undefined ? agentUrl() : agentUrl(params.agentId);
       const signer = params.signer === undefined ? peerKeys : params.signer;

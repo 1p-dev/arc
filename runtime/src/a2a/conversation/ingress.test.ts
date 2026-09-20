@@ -621,6 +621,45 @@ describe("receiving a peer's message", () => {
     expect(delivered).toEqual([]);
   });
 
+  it("refuses rather than delivering a turn it cannot attribute to a peer", async () => {
+    // A BROKEN CHAIN, BOTH HALVES AT ONCE. `resolveA2aGrantPeerId` answers null
+    // only when an import grant's publication row cannot be read, and that
+    // reaches the INPUT arm only when the import's registration has also gone,
+    // which makes the chat's agent local again. Delivered anyway, the turn
+    // reaches the model and the chat as the local operator's own words, which
+    // is exactly what the author block exists to prevent. Raised alongside the
+    // re-review's R7, which gave the queue door the same refusal as a backstop.
+    const self = await ensureSelfA2aPeer();
+    if (!self.ok) {
+      throw new Error("self peer unavailable");
+    }
+    const grant = await createA2aGrant({
+      direction: "import",
+      granteePeerId: self.peer.peerId,
+      publicationId: "a-publication-row-this-instance-no-longer-has",
+      state: "active",
+    });
+    env.writeAgentsConfig([{ id: "wanda" }]);
+    await openA2aContext({
+      grantId: grant.grantId,
+      role: "client",
+      peerContextId: "ctx-1",
+      // A LOCAL agent, because the import registration is gone: that is what
+      // routes this to the input arm rather than the projection arm.
+      localSessionKey: "agent:wanda:main",
+      localAgentId: "wanda",
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+    });
+
+    const outcome = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+
+    expect(outcome.state).toMatchObject({ status: "refused", reason: "unknown_target" });
+    expect(delivered).toEqual([]);
+  });
+
   it("does not lose an async observer's failure to an unhandled rejection", async () => {
     const { grant } = await setUpPublished();
     const logged: string[] = [];
