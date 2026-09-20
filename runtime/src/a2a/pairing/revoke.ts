@@ -17,8 +17,9 @@
  */
 
 import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
+import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { revokeA2aGrantById } from "../service.js";
-import { getA2aGrant } from "../store/grants.js";
+import { getA2aGrant, getA2aImportedAgentByGrant } from "../store/grants.js";
 import { getA2aPeer } from "../store/peers.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aGrant } from "../store/types.js";
@@ -56,6 +57,16 @@ export async function revokeA2aGrantForCaller(input: {
       agentLabel: publication?.displayName ?? publication?.hostAgentId ?? "an agent",
       direction: grant.direction,
     });
+    // An import grant is the only thing that makes a rostered agent usable, so
+    // ending one changes what the roster means even though the row stays. The
+    // pages that draw that row are told, the same way an import and a removal
+    // tell them. Asked of the registration rather than of the direction: a
+    // grant we hold for somebody else's agent is the export side and changes no
+    // row here, and the store already answers which is which.
+    const imported = getA2aImportedAgentByGrant(grant.grantId);
+    if (imported) {
+      emitAgentsUpdated({ action: "a2a_import_revoked", agentId: imported.localAgentId });
+    }
   }
   return { ok: true, grant, alreadyEnded };
 }
