@@ -348,9 +348,11 @@ export function resolveImportedA2aTarget(localAgentId: string): A2aTargetResolut
     return { ok: false, reason: "unknown_peer" };
   }
   // Two questions, and both have to say yes. The grant is authority, and the
-  // transport is capability: a live grant with nothing to carry the work is
-  // `no_transport` until section 02 lands, and neither answer stands in for the
-  // other.
+  // build's transport is capability: a live grant in a build that cannot carry
+  // the work is `no_transport`, and neither answer stands in for the other.
+  // Whether THIS process has a transport bound is a third fact, asked by
+  // `dispatch/remote-execution.ts` at the moment of dispatch rather than here,
+  // because a roster row is read far more often than a turn is sent.
   const authorized = isA2aGrantUsable(grant.state);
   const reason = !authorized
     ? grant.state === "revoked"

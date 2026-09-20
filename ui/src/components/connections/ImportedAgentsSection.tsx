@@ -26,9 +26,10 @@ import {
  * access stops the authority, removing forgets the row, and doing the second
  * without the first would leave a live grant nobody can see.
  *
- * `dispatchable` is reported honestly, including the case that is true of every
- * row today: nothing here can message a shared agent until the conversation
- * work lands. A row that cannot be used says why rather than going quiet.
+ * `dispatchable` is reported honestly, and it is a claim about AUTHORITY rather
+ * than about reachability: a live grant a person approved says true while the
+ * other installation is switched off, and an unreachable peer is learned by
+ * trying. A row that cannot be used says why rather than going quiet.
  */
 export function ImportedAgentsSection({
   imported,

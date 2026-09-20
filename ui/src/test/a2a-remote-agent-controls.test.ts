@@ -66,10 +66,11 @@ describe("why a shared agent cannot be used", () => {
   it("names the cause the runtime gave, and the three causes differ", () => {
     expect(importedUnavailableReason({ ...IMPORTED, reason: "grant_revoked" })).toMatch(/has ended/);
     expect(importedUnavailableReason({ ...IMPORTED, reason: "grant_pending" })).toMatch(/approve/);
-    // True of every imported agent until section 02 lands, and the runtime's
-    // own word for it rather than a guess this page makes.
+    // The runtime's own word rendered, never a guess this page makes. It no
+    // longer means the feature is missing: it means this installation cannot
+    // carry the work, which is a different remedy.
     expect(importedUnavailableReason({ ...IMPORTED, reason: "no_transport" })).toMatch(
-      /cannot be messaged/,
+      /cannot reach shared agents/,
     );
   });
 

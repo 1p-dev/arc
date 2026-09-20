@@ -734,7 +734,11 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
       const a2aExecution = resolveA2aExecution(candidate);
       if (a2aExecution.kind !== "local") {
-        const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("no_transport" as const);
+        // `direct_chat_only` and not `no_transport`: a reachable imported agent
+      // answers in a direct chat, and this surface simply has nowhere to send
+      // a turn. Saying the instance cannot reach it would send a person after
+      // a connection that is working.
+      const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("direct_chat_only" as const);
         respond(
           false,
           undefined,

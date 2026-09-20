@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
 import { resetA2aChainsForLocalTurn } from "../../a2a/conversation/local-actor.js";
 import { sendA2aDirectChatMessage } from "../../a2a/conversation/outbound.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
@@ -1217,6 +1218,26 @@ export const chatHandlers: GatewayRequestHandlers = {
         return;
       }
       respond(true, { status: "started" as const, sessionKey, contextKey: sent.context.contextKey });
+      return;
+    }
+    // THE OTHER SIDE OF THE SAME CHAT, and it is refused rather than run. This
+    // chat belongs to a conversation ANOTHER instance started with an agent
+    // this one published, and this instance has no way to begin a message into
+    // it: that needs the requester's return origin, which travels in the signed
+    // pairing request and is recorded on the grant. Running the local turn
+    // instead is the worst of the three answers available -- the person would
+    // watch a reply that the peer never sees, and if a task stream happens to
+    // be open their words reach the peer inside the AGENT's next projected
+    // reply, attributed to the agent. So they are told, in the chat they are
+    // looking at, that it does not go anywhere yet.
+    if (findA2aHostedConversation(sessionKey)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, describeA2aExecutionRefusal("no_return_channel", sessionAgentId), {
+          details: { reason: "no_return_channel" },
+        }),
+      );
       return;
     }
     const authoritySessionKey = rawSessionKey.toLowerCase().startsWith("agent:") ? rawSessionKey : sessionKey;

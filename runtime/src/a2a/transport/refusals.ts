@@ -118,6 +118,10 @@ export const A2A_EXCHANGE_REFUSAL_WIRE_TOKEN = {
   // Never reaches a peer: it is refused before anything leaves. Mapped anyway,
   // because the exhaustiveness above is what makes that claim checkable.
   nothing_to_send: "unknown_context",
+  // Both are refusals of a LOCAL caller on a surface this instance has not
+  // built yet, so no peer is waiting on either. Same reason they collapse.
+  direct_chat_only: "unknown_context",
+  no_return_channel: "unknown_context",
   peer_unreachable: "unknown_context",
   peer_refused: "unknown_context",
   wire_version_unsupported: "wire_version_unsupported",

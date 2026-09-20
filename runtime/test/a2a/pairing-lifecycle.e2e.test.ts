@@ -34,8 +34,10 @@
  * WHAT IT DOES NOT PROVE. An expired request is not faked here: the TTL is ten
  * minutes and a test that waits it out is a test nobody runs. Expiry is pinned
  * where it can be driven honestly, in `src/a2a/store/pairing-requests.test.ts`
- * (a prune on read, with an injected clock). And `dispatchable` stays false
- * throughout, because section 02 owns the transport.
+ * (a prune on read, with an injected clock). And `dispatchable` here is about
+ * AUTHORITY, not reachability: section 02 chunk B landed the transport, so a
+ * live grant says true even while the other instance is switched off. Whether a
+ * message actually crosses is `conversation-round-trip.e2e.test.ts`.
  */
 
 import { randomUUID } from "node:crypto";
@@ -220,7 +222,11 @@ describe("two instances that import each other", () => {
       await alpha.stop({ keepHome: true });
       const whileOffline = await beta.rpc<ImportedList>("a2a.imported.list", {});
       expect(whileOffline.imported).toHaveLength(1);
-      expect(whileOffline.imported[0].dispatchable).toBe(false);
+      // Still dispatchable, and that is the truthful answer rather than a stale
+      // one: the roster reports the AUTHORITY a person granted, which a
+      // switched-off peer has not withdrawn. Reachability is learned by trying,
+      // and an unreachable peer answers `peer_unreachable` on the exchange.
+      expect(whileOffline.imported[0].dispatchable).toBe(true);
       await alpha.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
       await waitForProvisionedAgent(alpha, { agentId: PROVISIONED_AGENT_ID });
 
@@ -248,11 +254,11 @@ describe("two instances that import each other", () => {
       expect(revoked?.state).toBe("revoked");
       expect(grantsFor(afterRestart, "import")[0].state).toBe("active");
 
-      // The roster row survived with it, still not dispatchable.
+      // The roster row survived with it, and its live grant still says so.
       const importedAfterRestart = await alpha.rpc<ImportedList>("a2a.imported.list", {});
       expect(importedAfterRestart.imported).toHaveLength(1);
       expect(importedAfterRestart.imported[0].localAgentId).toBe(alphaImportsBeta.localAgentId);
-      expect(importedAfterRestart.imported[0].dispatchable).toBe(false);
+      expect(importedAfterRestart.imported[0].dispatchable).toBe(true);
 
       // The share link is still there for the operator who reopens the page.
       // It is derived, not stored, so this also says the restarted process

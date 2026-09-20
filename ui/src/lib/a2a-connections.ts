@@ -215,9 +215,13 @@ export function grantStateWords(state: A2aGrantState): string {
  *
  * Three different answers with three different remedies, and collapsing them
  * into one grey "unavailable" destroys the only thing the operator needed
- * (`dev-skills/ui-design`, report at the true level). `no_transport` is the one
- * true of every imported agent today and it is the runtime's word, not a guess
- * this file makes on its behalf.
+ * (`dev-skills/ui-design`, report at the true level). Every sentence is the
+ * runtime's word rendered, never a guess this file makes on its behalf.
+ *
+ * `no_transport` stopped meaning "the feature does not exist yet" when section
+ * 02 chunk B landed. It now means this installation cannot carry the work --
+ * an older build, or a process that did not install its routes -- which is a
+ * different remedy and says so.
  *
  * The last group is a broken chain behind the registration -- the row exists
  * and what it pointed at does not. Nothing an operator can fix from the outside,
@@ -226,7 +230,7 @@ export function grantStateWords(state: A2aGrantState): string {
 const IMPORT_UNAVAILABLE_SENTENCES: Record<A2aImportUnavailableReason, string> = {
   grant_revoked: "Access to this agent has ended. Ask the other side to share it again.",
   grant_pending: "Waiting for the other side to approve. Nothing can be sent yet.",
-  no_transport: "Shared agents cannot be messaged from this installation yet.",
+  no_transport: "This installation cannot reach shared agents right now. If it keeps saying this, it needs updating.",
   not_imported: "This agent did not come from another installation.",
   unmapped: "Easy has lost the link between this agent and the installation it came from. Remove it and pair again.",
   unknown_grant: "The approval behind this agent is gone. Remove it and pair again.",

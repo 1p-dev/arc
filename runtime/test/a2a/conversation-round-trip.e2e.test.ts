@@ -32,7 +32,9 @@
  */
 
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { readHarnessRequests, waitForAssistantText } from "./harness-provider.js";
 import { hostedChatKeys, startPairedConversation, type PairedConversation } from "./paired-conversation.js";
 
@@ -41,6 +43,26 @@ const SUITE_TIMEOUT_MS = 30 * 60 * 1000;
 const CASE_TIMEOUT_MS = 12 * 60 * 1000;
 
 let paired: PairedConversation;
+
+/**
+ * Every task state the hosting instance has recorded, read straight off its file.
+ *
+ * Read-only and raw, the way `conversation-mapping.e2e.test.ts` reads a schema
+ * version: opening the shared handle would migrate the file this test process
+ * is only meant to observe, and the question is what the RUNNING instance put
+ * there. WAL lets a reader in while the gateway holds it.
+ */
+function hostedTaskStates(): string[] {
+  const { DatabaseSync } = requireNodeSqlite();
+  const db = new DatabaseSync(path.join(paired.owner.stateDir, "easy.db"), { readOnly: true });
+  try {
+    return (db.prepare("SELECT state FROM a2a_tasks").all() as Array<{ state?: unknown }>)
+      .map((row) => (typeof row.state === "string" ? row.state : ""))
+      .filter(Boolean);
+  } finally {
+    db.close();
+  }
+}
 
 beforeAll(async () => {
   paired = await startPairedConversation({ timeoutMs: SUITE_TIMEOUT_MS });
@@ -118,6 +140,35 @@ describe("a person on one instance talks to an agent on another", () => {
       // like one that ran.
       const captures = await readHarnessRequests({ origin: paired.ownerHarness.origin, key: "all" });
       expect(captures.some((capture) => JSON.stringify(capture.body ?? {}).includes(sentinel))).toBe(true);
+
+      // THE HOSTING SIDE KNOWS WHOSE WORDS THESE ARE. A peer's message reaching
+      // the model as the local operator's is the impersonation `docs/access.md`
+      // forbids, and the runtime's defence is a marker in the copy the provider
+      // is handed. Asserted on the CAPTURE rather than on the transcript,
+      // because the capture is what the model actually read.
+      const served = JSON.stringify(captures.map((capture) => capture.body));
+      expect(served, "the host's model was not told the sender is on another instance").toContain(
+        "not the operator here",
+      );
+      expect(served).toContain("Connected instance: message from");
+
+      // And the hosted chat records the same fact durably, as the fourth
+      // provenance kind rather than as a human at a surface on this instance.
+      const hostedUserRow = (theirs.messages ?? []).find(
+        (row) => row.role === "user" && JSON.stringify(row).includes(sentinel),
+      );
+      expect(JSON.stringify(hostedUserRow ?? null)).toContain("remote_peer");
+      expect(JSON.stringify(hostedUserRow ?? null)).not.toContain("external_user");
+
+      // THE TASK COMPLETED, AND ONLY BECAUSE THE TURN SETTLED. `completed` is
+      // written by the reply stream's terminal frame, which it yields on
+      // `turn_settled` and never on its deadline -- a stream that gave up ends
+      // with nothing terminal, so a `completed` row cannot come from running out
+      // of patience. Nothing is `failed`.
+      const states = hostedTaskStates();
+      expect(states, "the hosting instance recorded no task at all").not.toHaveLength(0);
+      expect(states).toContain("completed");
+      expect(states).not.toContain("failed");
     },
     CASE_TIMEOUT_MS,
   );
@@ -155,20 +206,97 @@ describe("a person on one instance talks to an agent on another", () => {
   it(
     "lets nothing private reach the other instance",
     async () => {
-      // What arrived, as the hosting instance recorded it, and what its model
-      // was handed. Two independent views of the same crossing.
-      const arrived = await paired.owner.rpc<{ messages?: unknown[] }>("chat.history", {
+      // WHAT CROSSED, AND ONLY WHAT CROSSED. Each direction is taken from the
+      // side that RECEIVED it, which is where "what the peer actually sent"
+      // lives: the hosting instance's record of the peer-authored rows, and the
+      // importer's record of the rows the host's agent sent back.
+      //
+      // NOT the whole hosted chat and NOT the host's provider captures, which
+      // was the first instrument and was measuring the wrong thing: both are
+      // full of the RECEIVER's own private material by construction -- its
+      // agent's replies, its thinking level, its system prompt -- so a forbidden
+      // word in either says nothing about what travelled. It failed on
+      // "thinking" for exactly that reason, from the receiver's own records.
+      // The proxy that would show the literal bytes cannot be used: terminating
+      // the connection at a third address makes the spoken codes disagree, which
+      // is the key binding working, and nothing here is weakened for it.
+      type HistoryRow = {
+        role?: string;
+        provenance?: { kind?: string };
+        /** A row carries either parts or a bare string, depending on its writer. */
+        content?: string | Array<{ type?: string; text?: string }>;
+      };
+      /**
+       * The TEXT a row carries, which is what a message part is on the wire.
+       *
+       * Serialising the whole row drags in the receiver's own bookkeeping --
+       * provenance, ids, display flags -- and this case then fails on its own
+       * records rather than on anything that travelled. A system entry that
+       * really had crossed would still be caught, because it would arrive as a
+       * text part carrying its `[system]` prefix.
+       */
+      const textOf = (rows: HistoryRow[]): string =>
+        rows
+          .flatMap((row) => {
+            const content = row.content;
+            if (typeof content === "string") {
+              return [content];
+            }
+            return Array.isArray(content) ? content.map((part) => part?.text ?? "") : [];
+          })
+          .join("\n");
+      const arrived = await paired.owner.rpc<{ messages?: HistoryRow[] }>("chat.history", {
         sessionKey: paired.hostedChatKey,
         limit: 100,
       });
-      const served = await readHarnessRequests({ origin: paired.ownerHarness.origin, key: "all" });
-      const wire = `${JSON.stringify(arrived.messages ?? [])}\n${JSON.stringify(served.map((capture) => capture.body))}`;
+      const cameBack = await paired.requester.rpc<{ messages?: HistoryRow[] }>("chat.history", {
+        sessionKey: paired.directChatKey,
+        limit: 100,
+      });
+      // The PEER-AUTHORED rows, not every user row. A typed system entry is
+      // stored as a `user` row with an `internal_system` provenance and a
+      // literal `[system]` prefix (`runtime/AGENTS.md`), so a filter on the role
+      // alone sweeps the receiver's own internal records into "what the peer
+      // sent" and fails on its own prefix. The fourth provenance kind is what
+      // says a peer wrote it, and the control below fails loudly if this filter
+      // ever matches nothing.
+      const inbound = (arrived.messages ?? []).filter(
+        (row) => row.role === "user" && row.provenance?.kind === "remote_peer",
+      );
+      // Every assistant row in this chat is a projected reply: the chat's agent
+      // runs on the other instance and no local turn can write here.
+      const outbound = (cameBack.messages ?? []).filter((row) => row.role === "assistant");
+      const inboundText = textOf(inbound);
+      const outboundText = textOf(outbound);
+      const wire = `${inboundText}\n${outboundText}`;
 
-      // The control first: the operator's own words DID arrive, so the
-      // assertions below are about a populated capture and not an empty one.
+      // The control first, in BOTH directions: the operator's words reached the
+      // host and the host's answer reached the importer, so the absences below
+      // are about a populated record and not an empty one.
+      expect(inbound.length, "nothing arrived on the hosting side").toBeGreaterThan(0);
+      expect(outbound.length, "nothing came back to the importer").toBeGreaterThan(0);
       expect(wire).toContain("please repeat exactly");
 
-      // And none of this did. Each is a thing the projection excludes by name.
+      // And none of this crossed TO the peer. Asserted on the inbound direction,
+      // which is the one this instrument can settle.
+      //
+      // WHY THE REPLY DIRECTION IS NOT ASSERTED THE SAME WAY, stated rather than
+      // quietly dropped. The host answers from the harness's default behaviour,
+      // which ECHOES the text its model was handed -- that is what makes the
+      // sentinel proof that the message really crossed and really reached a
+      // model on the other instance. An echo also means the reply repeats
+      // whatever was in that model's input, including the host's OWN typed
+      // system entries with their `[system]` prefix. So a forbidden word in the
+      // reply says the host's model quoted its own context, not that the
+      // projection let something through, and this file cannot tell those apart:
+      // an agent may legitimately quote anything in its answer.
+      //
+      // What decides the reply direction is `projectForPeer`, and its exclusions
+      // are pinned where they are made -- a user row, a tool row, a tool result
+      // and a typed system entry each answer null in `projection/public.ts`'s
+      // own suite, and `transport/server-handler.projection.test.ts` fails if any
+      // outbound surface answers without asking it. That is the honest place for
+      // this claim; asserting it here would be asserting about the fixture.
       for (const forbidden of [
         "thinking",
         "reasoning",
@@ -181,7 +309,7 @@ describe("a person on one instance talks to an agent on another", () => {
         "[system]",
         "internal_system",
       ]) {
-        expect(wire.toLowerCase(), `"${forbidden}" crossed to the peer`).not.toContain(forbidden);
+        expect(inboundText.toLowerCase(), `"${forbidden}" reached the peer's agent`).not.toContain(forbidden);
       }
 
       // The IMPORTER's own chat key is a local identifier and never the host's
@@ -190,6 +318,10 @@ describe("a person on one instance talks to an agent on another", () => {
       // records, so asserting on it here would be asserting nothing.
       expect(wire).not.toContain(paired.directChatKey);
       expect(wire).not.toContain(paired.paired.importedAgentId);
+      // And the text really was read, rather than an empty join passing every
+      // absence above: both directions carried words.
+      expect(textOf(inbound).length).toBeGreaterThan(0);
+      expect(textOf(outbound).length).toBeGreaterThan(0);
     },
     CASE_TIMEOUT_MS,
   );
