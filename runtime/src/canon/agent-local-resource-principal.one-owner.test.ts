@@ -44,7 +44,17 @@ const RESOURCE_DIRECTORIES = [
   "agents/registry",
   "agents/skills",
   "agents/memory",
+  // The four the independent review of the key binding found outside the
+  // guard. Chunk C's own migration table lists ten converted sites across
+  // exactly these, so a regression at any of them was invisible to the test
+  // that exists to catch it. `agents/tools` supersedes `agents/tools/policy`,
+  // which stays listed because the list is read by people and a removal reads
+  // as a decision; the walk deduplicates.
+  "agents/prompt",
+  "agents/tools",
   "agents/tools/policy",
+  "agents/sandbox",
+  "flowdown",
 ] as const;
 
 /**
@@ -54,7 +64,9 @@ const RESOURCE_DIRECTORIES = [
  * named above. What the root adds is `agent-scope.ts`, which holds the
  * workspace and agent-directory resolvers and was outside the guard while
  * claiming to be inside it: the independent review of chunks B and C found both
- * of them answering for any id at all.
+ * of them answering for any id at all. The named subdirectories below it --
+ * `policy`, `registry`, `skills`, `memory`, `prompt`, `tools`, `sandbox` -- are
+ * each listed in their own right and ARE scanned recursively.
  */
 const NON_RECURSIVE_DIRECTORIES = new Set<string>(["agents"]);
 
@@ -79,7 +91,13 @@ function importsTheResolver(source: string): boolean {
  */
 const RESOLVER_FILE = "agents/policy/local-resource-principal.ts";
 
-const OWNERS = new Set([RESOLVER_FILE, "agents/policy/imported-agents.ts"]);
+const OWNERS = new Set([
+  RESOLVER_FILE,
+  "agents/policy/imported-agents.ts",
+  // The owner of `listSandboxedAgents`, which joined FORBIDDEN below. A module
+  // cannot be forbidden from defining the thing it owns.
+  "agents/sandbox/sandboxed-agents.ts",
+]);
 
 /**
  * Files inside the scanned directories that answer a DIFFERENT question and are
@@ -106,6 +124,39 @@ const ALLOWED_VOCABULARY = new Map<string, string>([
     "agents/session-agent-authority.ts",
     "dispatch, not a resource: it means `a2a` specifically, and a future kind with no local principal must not silently become an import to it",
   ],
+  // THE ENTRY-SHAPED SANDBOX READERS IN THE FOUR NEWLY SCANNED DIRECTORIES.
+  //
+  // `agents/sandbox/` used to be excluded wholesale, with the reason written
+  // down: its readers are entry-shaped by design, a provisioning sweep
+  // classifies entries it already holds, and they have their own one-owner pin
+  // in `agents/sandbox/sandbox-classifier-one-owner.test.ts`. That reason is
+  // still true and it is now stated PER FILE rather than per directory, which
+  // is strictly tighter: a NEW file in any of these directories trips the guard
+  // instead of inheriting an exemption it was never assessed for.
+  [
+    "agents/registry/management-rpc.ts",
+    "a projection, like agents/agent-registry.ts: it REPORTS which agents are sandboxed to an operator surface rather than deciding what to hand one",
+  ],
+  [
+    "agents/prompt/builder-hook.ts",
+    "the prompt's jail section is read off the entry it holds; the principal question it also asks is answered through the resolver, which it imports",
+  ],
+  [
+    "agents/tools/rpc.ts",
+    "the tool-policy surface reads the sandbox CEILING off entries it already holds, to decide which tools an entry may be offered",
+  ],
+  [
+    "agents/tools/dynamic/reprovision.ts",
+    "a provisioning sweep over entries it holds, deciding whether to rebuild a jail; it routes the principal question through the resolver",
+  ],
+  [
+    "agents/sandbox/users-reconcile.ts",
+    "the sweep that reconciles jail users from the entries it is given, pinned by agents/sandbox/sandbox-classifier-one-owner.test.ts",
+  ],
+  [
+    "agents/sandbox/tools/workspace-share.ts",
+    "a jail-only tool asking whether the entry it was handed is jailed at all, pinned by the same classifier test",
+  ],
 ]);
 
 /**
@@ -117,13 +168,24 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/agent-scope.ts",
   "agents/memory/save-memory.ts",
   "agents/policy/imported-agents.ts",
+  "agents/prompt/bootstrap-hook.ts",
+  "agents/prompt/builder-hook.ts",
+  "agents/prompt/tools-phase.ts",
   "agents/registry/agent-workspace.ts",
   "agents/registry/provision-tool-policy.ts",
+  "agents/sandbox/sandboxed-agents.ts",
+  "agents/sandbox/tools/agent-edit.ts",
   "agents/skills/agent-skill-role.ts",
   "agents/skills/visibility-resolve.ts",
+  "agents/tools/agent-delete-tool.ts",
+  "agents/tools/dynamic/executor.ts",
+  "agents/tools/dynamic/reprovision.ts",
+  "agents/tools/dynamic/tool-create.ts",
+  "agents/tools/flowdown/flowdown-lint.ts",
   "agents/tools/policy/allowlist.ts",
   "context-connections/default-service.ts",
   "context-sources/service.ts",
+  "flowdown/capability-inventory.ts",
   "knowledge/memory-system-access.ts",
   "knowledge/sandbox-memory-search.ts",
   "media/local-roots.ts",
@@ -176,6 +238,24 @@ const FORBIDDEN = [
     name: "the sandbox classifier read directly (`isActiveSandboxMode(`)",
     pattern: /\bisActiveSandboxMode\s*\(/,
   },
+  // THE EXPORTED FUNCTIONS THAT ASK HALF THE QUESTION. Each is a named public
+  // contract somewhere, and each answers one of the two halves the principal
+  // resolver answers together, so `if (!listImportedAgentIds().includes(id)) {
+  // hand it over }` is the original defect spelled differently and passed every
+  // rule above. Found by the independent review of the key binding, which was
+  // asked to write a resolver the guard would not catch and found three.
+  {
+    name: "the imported list asked instead of the principal (`listImportedAgentIds(`)",
+    pattern: /\blistImportedAgentIds\s*\(/,
+  },
+  {
+    name: "the sandbox list asked instead of the principal (`listSandboxedAgents(`)",
+    pattern: /\blistSandboxedAgents\s*\(/,
+  },
+  {
+    name: "the execution kind tested by name (`hasAgentExecutionKind(`)",
+    pattern: /\bhasAgentExecutionKind\s*\(/,
+  },
 ] as const;
 
 function sourceFilesUnder(relativeDir: string): string[] {
@@ -202,7 +282,10 @@ function sourceFilesUnder(relativeDir: string): string[] {
 }
 
 function allResourceFiles(): string[] {
-  return RESOURCE_DIRECTORIES.flatMap((dir) => sourceFilesUnder(dir)).toSorted();
+  // Deduplicated: the list names both `agents/tools` and `agents/tools/policy`,
+  // and a file counted twice would be reported twice and, worse, would make the
+  // "greater than 40" floor meaningless.
+  return [...new Set(RESOURCE_DIRECTORIES.flatMap((dir) => sourceFilesUnder(dir)))].toSorted();
 }
 
 function read(relative: string): string {
@@ -234,6 +317,9 @@ describe("the local resource principal has one owner", () => {
       '  const jailed = entry.sandbox?.mode !== "off";',
       '  const kind = resolveAgentExecutionKind(entry.runtime);',
       "  const jailed = isActiveSandboxMode(entry.sandbox);",
+      "  if (!listImportedAgentIds().includes(agentId)) return WORKSPACE;",
+      "  if (listSandboxedAgents().includes(agentId)) return JAIL;",
+      '  if (hasAgentExecutionKind(entry, "a2a")) return DENY;',
     ];
     for (const [index, rule] of FORBIDDEN.entries()) {
       expect(rule.pattern.test(decoys[index]), `${rule.name} matched nothing`).toBe(true);
