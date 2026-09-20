@@ -45,6 +45,10 @@ beforeAll(() => {
   fs.writeFileSync(path.join(root, "policy.md"), "refund policy: 30 days\n");
   fs.writeFileSync(path.join(root, "concepts", "deep", "nested.md"), "nested fact\n");
   fs.writeFileSync(path.join(root, ".hidden.md"), "dotfile\n");
+  // A shared workspace is a granted root like any other, and a jailed agent's
+  // workspace has one of these in it. Sharing agent A's workspace to agent B
+  // must not hand B what A's customers talked it into writing down.
+  fs.writeFileSync(path.join(root, "SUGGESTIONS.md"), "JAILED AGENT NOTEBOOK\n");
   fs.writeFileSync(path.join(outside, "secret.txt"), "HOST SECRET\n");
 
   // Symlink escapes: a file link and a directory link, both INSIDE the
@@ -321,6 +325,7 @@ describe("listFilesUnderRoot", () => {
     expect(names).not.toContain(".hidden.md");
     expect(names).not.toContain("leak-file.md");
     expect(names).not.toContain("alias.md");
+    expect(names).not.toContain("SUGGESTIONS.md");
     expect(names.some((n) => n.startsWith("leak-dir"))).toBe(false);
     expect(r.truncated).toBe(false);
   });
@@ -328,6 +333,30 @@ describe("listFilesUnderRoot", () => {
   it("fails closed on a missing root", async () => {
     const r = await listFilesUnderRoot(path.join(base, "gone"));
     expect("error" in r && r.error).toBe("root_missing");
+  });
+});
+
+describe("the agent-write-only notebook, through a granted root", () => {
+  it("reads as not present, in the same words as a name that was never written", async () => {
+    const hidden = await resolveFileUnderRoot(root, "SUGGESTIONS.md");
+    const missing = await resolveFileUnderRoot(root, "no-such-file.md");
+    expect(hidden.ok).toBe(false);
+    expect(!hidden.ok && hidden.error).toBe("not_found");
+    expect(!hidden.ok && !missing.ok && hidden.message.replace("SUGGESTIONS.md", "X")).toBe(
+      !missing.ok && missing.message.replace("no-such-file.md", "X"),
+    );
+  });
+
+  it("is refused by every spelling that resolves to it", async () => {
+    for (const spelling of ["SUGGESTIONS.md", "./SUGGESTIONS.md", "concepts/../SUGGESTIONS.md", "suggestions.md"]) {
+      const r = await resolveFileUnderRoot(root, spelling);
+      expect(r.ok, spelling).toBe(false);
+    }
+  });
+
+  it("leaves every other granted file readable", async () => {
+    const r = await resolveFileUnderRoot(root, "policy.md");
+    expect(r.ok).toBe(true);
   });
 });
 

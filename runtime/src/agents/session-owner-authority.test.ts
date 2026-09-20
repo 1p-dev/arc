@@ -3,6 +3,7 @@ import { ADMIN_SCOPE, WRITE_SCOPE } from "../gateway/method-scopes.js";
 import {
   connectionCarriesOwnerAuthority,
   resolveSessionOwnerAuthority,
+  senderIsRemotePeer,
   shouldStampSessionOwnerAuthority,
 } from "./session-owner-authority.js";
 
@@ -136,5 +137,85 @@ describe("the oc_cron owner-only flip", () => {
   it("refuses a non-owner session on both ingresses", () => {
     expect(chatSendTurn({ stamp: undefined, scopes: [WRITE_SCOPE] })).toEqual({ isOwner: false, source: "none" });
     expect(internalReEntryTurn({ stamp: undefined })).toEqual({ isOwner: false, source: "none" });
+  });
+});
+
+/**
+ * A remote peer's turn, which is the one sender no local fact can speak for.
+ *
+ * `remote_peer` is deliberately a fourth provenance kind and NOT
+ * `external_user` (`sessions/input-provenance.ts`), and the resolver used to
+ * suppress the session-stamp arm on `external_user` alone. So a peer's turn
+ * into a session that had ever carried the stamp resolved `isOwner: true` and
+ * was handed the owner-only tools, while three docstrings promised it could
+ * not. The rule is flat now, and these are what hold it flat.
+ */
+describe("a remote peer is never the session owner", () => {
+  it("refuses the session-stamp arm whatever the stamp says", () => {
+    expect(
+      resolveSessionOwnerAuthority({
+        sessionOwnerAuthority: true,
+        connection: { scopes: [WRITE_SCOPE] },
+        senderProvenanceKind: "remote_peer",
+      }),
+    ).toEqual({ isOwner: false, source: "none" });
+  });
+
+  it("refuses the connection arm too, on every fact that arm reads", () => {
+    for (const connection of [
+      { scopes: [ADMIN_SCOPE] },
+      { senderIsOwner: true },
+      { trustedRunAuthority: true },
+    ]) {
+      expect(
+        resolveSessionOwnerAuthority({
+          sessionOwnerAuthority: true,
+          connection,
+          senderProvenanceKind: "remote_peer",
+        }),
+      ).toEqual({ isOwner: false, source: "none" });
+    }
+  });
+
+  it("never mints the sticky stamp for a peer's turn", () => {
+    const authority = resolveSessionOwnerAuthority({
+      connection: { scopes: [ADMIN_SCOPE] },
+      senderProvenanceKind: "remote_peer",
+    });
+    expect(shouldStampSessionOwnerAuthority(authority)).toBe(false);
+  });
+
+  it("leaves the other three kinds exactly as they were", () => {
+    // The control. A rule that refused everything would pass the three cases
+    // above and break every platform re-entry.
+    expect(
+      resolveSessionOwnerAuthority({
+        sessionOwnerAuthority: true,
+        connection: { scopes: [WRITE_SCOPE] },
+        senderProvenanceKind: "internal_system",
+      }),
+    ).toEqual({ isOwner: true, source: "session-stamp" });
+    expect(
+      resolveSessionOwnerAuthority({
+        sessionOwnerAuthority: true,
+        connection: { scopes: [WRITE_SCOPE] },
+        senderProvenanceKind: "inter_session",
+      }),
+    ).toEqual({ isOwner: true, source: "session-stamp" });
+    expect(
+      resolveSessionOwnerAuthority({
+        sessionOwnerAuthority: true,
+        connection: { scopes: [WRITE_SCOPE] },
+        senderProvenanceKind: "external_user",
+        senderIsExternalUser: true,
+      }),
+    ).toEqual({ isOwner: false, source: "none" });
+  });
+
+  it("names the rule as a fact rather than a comparison in the resolver", () => {
+    expect(senderIsRemotePeer("remote_peer")).toBe(true);
+    for (const kind of ["external_user", "inter_session", "internal_system", undefined] as const) {
+      expect(senderIsRemotePeer(kind)).toBe(false);
+    }
   });
 });

@@ -24,6 +24,7 @@ import { ensureSelfA2aPeer } from "./service.js";
 import { createA2aGrant } from "./store/grants.js";
 import { upsertA2aPeer } from "./store/peers.js";
 import { upsertA2aPublishedAgent } from "./store/publications.js";
+import { resetA2aGrantBudgetForTests } from "./transport/grant-budget.js";
 import type { A2aGrantState } from "../canon/a2a-grant-state.js";
 
 export const A2A_TEST_HOST_AGENT = "general";
@@ -68,6 +69,9 @@ export async function startA2aRouteHarness(options?: {
 }): Promise<A2aRouteHarness> {
   const env = createA2aTestEnvironment("a2a-route-");
   resetA2aProtocolRateLimitForTests();
+  // The per-grant budget is module state like the limiter, and a case that
+  // inherited a spent one would pass for the wrong reason.
+  resetA2aGrantBudgetForTests();
   const previousPublicUrl = process.env.EASY_GATEWAY_PUBLIC_URL;
 
   const server = createServer((req, res) => {
@@ -142,6 +146,7 @@ export async function startA2aRouteHarness(options?: {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       resetA2aProtocolRateLimitForTests();
+      resetA2aGrantBudgetForTests();
       if (previousPublicUrl === undefined) {
         delete process.env.EASY_GATEWAY_PUBLIC_URL;
       } else {

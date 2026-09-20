@@ -100,6 +100,8 @@ export function describeA2aExecutionRefusal(reason: A2aExchangeRefusal, agentId:
     case "unknown_publication":
     case "unknown_peer":
       return `"${agentId}" is registered as a remote agent and the connection behind it is incomplete. Remove it or pair again.`;
+    case "grant_budget_exceeded":
+      return `"${agentId}" runs on another instance, which is limiting how much this connection may ask of it right now. Try again shortly.`;
     case "peer_unreachable":
       return `"${agentId}" runs on another instance that did not answer.`;
     case "peer_refused":

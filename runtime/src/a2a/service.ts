@@ -30,6 +30,7 @@
  */
 
 import { isImportedAgentId } from "../agents/policy/imported-agents.js";
+import { getA2aTransport } from "./transport/types.js";
 import {
   A2A_INCOMING_GRANT_DIRECTION,
   A2A_OUTGOING_GRANT_DIRECTION,
@@ -477,18 +478,23 @@ export function resolveImportedA2aTarget(localAgentId: string): A2aTargetResolut
   if (!peer) {
     return { ok: false, reason: "unknown_peer" };
   }
-  // Two questions, and both have to say yes. The grant is authority, and the
-  // build's transport is capability: a live grant in a build that cannot carry
-  // the work is `no_transport`, and neither answer stands in for the other.
-  // Whether THIS process has a transport bound is a third fact, asked by
-  // `dispatch/remote-execution.ts` at the moment of dispatch rather than here,
-  // because a roster row is read far more often than a turn is sent.
+  // Three questions, and all three have to say yes. The grant is authority,
+  // the build's constant is capability, and a transport BOUND IN THIS PROCESS
+  // is the third: a roster row that says reachable in a process that never
+  // installed the routes is a badge a person acts on and a send that cannot
+  // happen. `dispatch/remote-execution.ts` asks the same three at the moment of
+  // dispatch, so the refusal was always truthful and only the row over-claimed
+  // -- which is the half a person reads. Asking here costs a module-level read
+  // (`getA2aTransport` returns a bound variable), so the old reason for leaving
+  // it out, that a roster row is read far more often than a turn is sent, does
+  // not buy anything.
   const authorized = isA2aGrantUsable(grant.state);
+  const canDispatch = A2A_REMOTE_DISPATCH_AVAILABLE && getA2aTransport() !== null;
   const reason = !authorized
     ? grant.state === "revoked"
       ? A2A_TARGET_UNAVAILABLE_REASONS.grantRevoked
       : A2A_TARGET_UNAVAILABLE_REASONS.grantPending
-    : A2A_REMOTE_DISPATCH_AVAILABLE
+    : canDispatch
       ? undefined
       : A2A_TARGET_UNAVAILABLE_REASONS.noTransport;
   return {
@@ -499,7 +505,7 @@ export function resolveImportedA2aTarget(localAgentId: string): A2aTargetResolut
       peer,
       publication,
       grant,
-      dispatchable: authorized && A2A_REMOTE_DISPATCH_AVAILABLE,
+      dispatchable: authorized && canDispatch,
       ...(reason ? { reason } : {}),
     },
   };

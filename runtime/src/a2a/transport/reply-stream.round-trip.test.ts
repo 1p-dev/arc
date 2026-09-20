@@ -157,6 +157,36 @@ describe("the answer returns on the exchange that asked", () => {
     expect(envelope?.ok ? envelope.envelope.chain?.hop : undefined).toBeGreaterThan(0);
   });
 
+  /**
+   * ONE HOP PER TURN, NOT PER ROW.
+   *
+   * A local teammate send takes exactly one hop (`nextWakeChain`), and a
+   * host's answer to a peer is one causal step whether the agent wrote it in
+   * one assistant row or five. Advancing per projected ROW made an ordinary
+   * turn cost five, so a bound meant as a loop guard measured conversation
+   * length -- and a hosted conversation, which has no local human to reset the
+   * chain, ran out of it for good.
+   */
+  it("spends one hop for a turn that answered in three rows", async () => {
+    await configureWith([
+      { kind: "reply", reply: { entryId: "entry-a", parts: [{ kind: "text", text: "first" }] } },
+      { kind: "reply", reply: { entryId: "entry-b", parts: [{ kind: "text", text: "second" }] } },
+      { kind: "reply", reply: { entryId: "entry-c", parts: [{ kind: "text", text: "third" }] } },
+      { kind: "settled", reason: "turn_settled" },
+    ]);
+
+    const events = await streamAndCollect("say it in three parts");
+
+    const chains = events
+      .filter((event) => event.kind === "message")
+      .map((event) => (event.kind === "message" && event.envelope.ok ? event.envelope.envelope.chain : undefined));
+    expect(chains).toHaveLength(3);
+    for (const chain of chains) {
+      expect(chain?.hop).toBe(1);
+      expect(chain?.id).toBe(chains[0]?.id);
+    }
+  });
+
   it("reports the task completed only when the turn has settled", async () => {
     await configureWith([
       { kind: "reply", reply: { entryId: "entry-8", parts: [{ kind: "text", text: "done" }] } },

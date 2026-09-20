@@ -38,6 +38,7 @@ import {
   isSupportedA2aPairingWireVersion,
 } from "../contract.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "../../gateway/auth-rate-limit.js";
+import { resolveA2aClientAddress } from "./client-address.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
 import { a2aPairingDecoyFor } from "./pairing-decoy.js";
@@ -102,10 +103,16 @@ export function resetA2aPairingRateLimitForTests(): void {
  *
  * Every request counts, not just the failures: on this route the WRITE is the
  * cost, so a successful probe is the expensive one.
+ *
+ * THE ADDRESS IS THE VOUCHED ONE, not the socket peer. Both of the operator's
+ * instances run behind a reverse proxy, where the socket peer is the proxy, so
+ * keying on it put every caller in the world into one bucket and ten requests
+ * a minute from anywhere took pairing offline for everybody. Same resolver as
+ * the protocol route (`client-address.ts`), which is the platform's own.
  */
 function withinRateLimit(req: IncomingMessage, res: ServerResponse): boolean {
   const limiter = pairingRateLimiter();
-  const ip = req.socket?.remoteAddress;
+  const ip = resolveA2aClientAddress(req);
   const verdict = limiter.check(ip, PAIRING_RATE_LIMIT_SCOPE);
   if (!verdict.allowed) {
     res.setHeader("retry-after", String(Math.ceil(verdict.retryAfterMs / 1000)));
