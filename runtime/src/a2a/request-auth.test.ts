@@ -193,6 +193,43 @@ describe("A2A request signing", () => {
     expect(result).toMatchObject({ ok: false, reason: "stale_signature" });
   });
 
+  it("refuses a request whose query was rewritten in flight", async () => {
+    // Without @query in the signed set this passes: same method, same path,
+    // different object. Measured on this profile before @query was added.
+    const url = `${URL_UNDER_TEST}?task=1&role=reader`;
+    const headers = await signed({ url });
+    expect(
+      await verifyA2aRequestSignature({
+        method: "POST",
+        url,
+        headers,
+        body: BODY,
+        lookupPeerPublicKey: directory(ALICE),
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await verifyA2aRequestSignature({
+        method: "POST",
+        url: `${URL_UNDER_TEST}?task=2&role=admin`,
+        headers,
+        body: BODY,
+        lookupPeerPublicKey: directory(ALICE),
+      }),
+    ).toMatchObject({ ok: false, reason: "bad_signature" });
+  });
+
+  it("refuses the same request downgraded to plain http", async () => {
+    const headers = await signed();
+    const result = await verifyA2aRequestSignature({
+      method: "POST",
+      url: URL_UNDER_TEST.replace("https://", "http://"),
+      headers,
+      body: BODY,
+      lookupPeerPublicKey: directory(ALICE),
+    });
+    expect(result).toMatchObject({ ok: false, reason: "bad_signature" });
+  });
+
   it("refuses a request whose path was rewritten in flight", async () => {
     const headers = await signed();
     const result = await verifyA2aRequestSignature({
@@ -278,6 +315,76 @@ describe("A2A request signing", () => {
       lookupPeerPublicKey: directory(ALICE),
     });
     expect(result).toEqual({ ok: false, reason: "digest_mismatch" });
+  });
+});
+
+/**
+ * The verifier's required set is load-bearing and, until this block, untested:
+ * the reviewer's mutation run set `requiredFields` and `requiredParams` to `[]`
+ * and the whole suite stayed green, while a signature carrying no `created` and
+ * no `expires` verified. A peer chooses what it signs, so anything the profile
+ * does not REQUIRE is a field the other side can simply leave out.
+ */
+describe("every covered component is required, not merely offered", () => {
+  /** Sign with an arbitrary subset, the way a peer that omits things would. */
+  async function signWith(fields: readonly string[], params: readonly string[]) {
+    const signer = createSigner(crypto.createPrivateKey(ALICE.privateKeyPem), "ed25519", ALICE.keyId);
+    const now = Date.now();
+    const message = await httpbis.signMessage(
+      {
+        key: signer,
+        name: A2A_SIGNATURE_NAME,
+        fields: [...fields],
+        params: [...params],
+        paramValues: {
+          created: new Date(now),
+          expires: new Date(now + 60_000),
+          nonce: `n-${fields.length}-${params.length}-${Math.random()}`,
+          tag: A2A_SIGNATURE_TAG,
+        },
+      },
+      {
+        method: "POST",
+        url: URL_UNDER_TEST,
+        headers: { "content-type": "application/json", "content-digest": contentDigestHeaderValue(BODY) },
+      },
+    );
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(message.headers)) {
+      headers[name.toLowerCase()] = Array.isArray(value) ? value.join(", ") : value;
+    }
+    return headers;
+  }
+
+  async function verify(headers: Record<string, string>) {
+    return await verifyA2aRequestSignature({
+      method: "POST",
+      url: URL_UNDER_TEST,
+      headers,
+      body: BODY,
+      lookupPeerPublicKey: directory(ALICE),
+    });
+  }
+
+  it("accepts the full set (control: the matrix can pass)", async () => {
+    expect(await verify(await signWith(A2A_SIGNED_FIELDS, A2A_SIGNATURE_PARAMS))).toMatchObject({ ok: true });
+  });
+
+  it.each([...A2A_SIGNED_FIELDS])("refuses a signature that leaves out %s", async (dropped) => {
+    const fields = A2A_SIGNED_FIELDS.filter((field) => field !== dropped);
+    expect(await verify(await signWith(fields, A2A_SIGNATURE_PARAMS))).toMatchObject({ ok: false });
+  });
+
+  it.each([...A2A_SIGNATURE_PARAMS])("refuses a signature that leaves out the %s parameter", async (dropped) => {
+    const params = A2A_SIGNATURE_PARAMS.filter((param) => param !== dropped);
+    expect(await verify(await signWith(A2A_SIGNED_FIELDS, params))).toMatchObject({ ok: false });
+  });
+
+  it("refuses a signature carrying no created and no expires at all", async () => {
+    // The sharpest case the coverage hole allowed: with no freshness parameters
+    // the window cannot be applied, so the signature never goes stale.
+    const params = A2A_SIGNATURE_PARAMS.filter((param) => param !== "created" && param !== "expires");
+    expect(await verify(await signWith(A2A_SIGNED_FIELDS, params))).toMatchObject({ ok: false });
   });
 });
 

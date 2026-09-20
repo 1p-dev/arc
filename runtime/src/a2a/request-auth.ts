@@ -55,7 +55,25 @@ export const A2A_SIGNATURE_TAG = "easy-a2a-v1";
 
 export const A2A_SIGNATURE_ALG = "ed25519";
 
-export const A2A_SIGNED_FIELDS = ["@method", "@authority", "@path", "content-type", "content-digest"] as const;
+/**
+ * What the signature covers.
+ *
+ * `@scheme` and `@query` are here because leaving them out binds less than it
+ * looks like it binds. Without `@query` a signature minted for `?task=1` is
+ * valid at `?task=2`, which on a REST-shaped surface is a different object;
+ * without `@scheme` the same signature is valid over plain HTTP. Both were
+ * measured on this profile before they were added. It is a wire constant, so
+ * the list is fixed at the moment a peer first verifies against it.
+ */
+export const A2A_SIGNED_FIELDS = [
+  "@method",
+  "@scheme",
+  "@authority",
+  "@path",
+  "@query",
+  "content-type",
+  "content-digest",
+] as const;
 
 export const A2A_SIGNATURE_PARAMS = ["created", "expires", "keyid", "alg", "nonce", "tag"] as const;
 
