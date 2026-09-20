@@ -109,7 +109,9 @@ function deliveryNotices(): Array<{ state: string; text: string }> {
     const content = message?.content;
     const text = Array.isArray(content)
       ? content.map((part) => (part as { text?: string })?.text ?? "").join("")
-      : String(content ?? "");
+      : typeof content === "string"
+        ? content
+        : "";
     notices.push({ state: system.data?.a2aDelivery ?? "", text });
   }
   return notices;
@@ -363,6 +365,26 @@ describe("what the chat is told when the answer does not simply arrive", () => {
 
     expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "unknown"]);
     expect(fetched, "a task with no id was asked after").toBe(0);
+  });
+
+  it("says unknown rather than failed when ASKING the other instance throws", async () => {
+    // The inversion of the case above, and the one the send's own `catch` gets
+    // wrong for free: a transport that throws instead of answering must not be
+    // reported as "did not reach the other instance", which is a fact nobody
+    // established.
+    const target = await setUpImport();
+    const transport: A2aTransport = {
+      ...recordingTransport({ status: "uncertain", detail: "socket hang up", peerTaskId: "peer-task-1" }),
+      fetchTask: async () => {
+        fetched += 1;
+        throw new Error("the card cache exploded");
+      },
+    };
+    await send({ target, text: "ask and fail", transport, settled: true });
+
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "unknown"]);
+    expect(deliveryNotices()[1]?.text).toContain("the card cache exploded");
+    expect(fetched).toBe(1);
   });
 
   it("still says failed when the send was refused outright", async () => {

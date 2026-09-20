@@ -152,11 +152,19 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // it cannot retract what the peer already received, and the entry says so
   // rather than implying a recall.
   "a2a-pair-revoked",
-  // An A2A exchange is terminally undeliverable: an outbound send that ran out
-  // of its bounded retries, or an accepted inbound message that could not reach
-  // its chat. PASSIVE, and modelled on `session-input-failed`, which is the same
-  // fact one layer down. Appended, never delivered: a notice that woke the agent
-  // would be inviting it to retry a send the runtime has already given up on.
+  // What became of one A2A message, which is more than the name says. It began
+  // as the terminal case -- an outbound send that ran out of its bounded
+  // retries, or an accepted inbound message that could not reach its chat --
+  // and chunk C gave it the three states that precede or replace that one,
+  // carried in `data.a2aDelivery`: `pending` (it left and has not been
+  // confirmed), `unknown` (reconciliation could not establish what happened),
+  // `failed`, `recovered` (it arrived after all). The name is kept because it
+  // is written into durable transcripts and renaming it would rewrite the
+  // meaning of rows already on disk. `a2a/conversation/delivery-state.ts` is
+  // the one writer. PASSIVE, and modelled on `session-input-failed`, which is
+  // the same fact one layer down. Appended, never delivered: a notice that woke
+  // the agent would be inviting it to retry a send the runtime is already
+  // reconciling.
   "a2a-delivery-failed",
   // A file crossed, or failed to cross, an A2A connection. Owned here by section
   // 02 so this file is touched once for the feature; emitted by section 03, which

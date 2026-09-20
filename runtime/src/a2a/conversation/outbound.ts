@@ -53,7 +53,7 @@ import { ensureA2aImportedChat } from "./local-chat.js";
 import { receiveA2aPeerMessage } from "./ingress.js";
 import { resolveA2aLocalActor, takeA2aOutboundHop } from "./local-actor.js";
 import type { A2aExchangeRefusal } from "./native-state.js";
-import { absorbA2aInboundEvent, reconcileA2aExchange } from "./reconcile.js";
+import { absorbA2aInboundEvent, reconcileA2aExchange, type A2aExchangeReconciliation } from "./reconcile.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
 import { isTerminalA2aTaskState } from "./task-state.js";
 
@@ -378,15 +378,30 @@ async function reportOutcome(params: {
     state: "pending",
     detail,
   });
-  const reconciled = await params.reconcile({
-    context: params.context,
-    ...(result.peerTaskId ? { peerTaskId: result.peerTaskId } : {}),
-    messageId: params.messageId,
-    transport: params.transport,
-    publishedAgentName: params.publishedAgentName,
-    receive: params.receive,
-    now: params.now,
-  });
+  // A RECONCILIATION THAT THROWS IS `unknown`, NEVER `failed`. The real
+  // transport answers rather than throwing -- that is the whole point of
+  // `A2aTaskFetchResult`'s third arm -- but the send's own `catch` is right
+  // there, and letting a throw fall into it would report "did not reach the
+  // other instance" about an exchange nobody established anything about. The
+  // three states are only worth having if the failure mode of asking is one of
+  // them rather than the most alarming one.
+  let reconciled: A2aExchangeReconciliation;
+  try {
+    reconciled = await params.reconcile({
+      context: params.context,
+      ...(result.peerTaskId ? { peerTaskId: result.peerTaskId } : {}),
+      messageId: params.messageId,
+      transport: params.transport,
+      publishedAgentName: params.publishedAgentName,
+      receive: params.receive,
+      now: params.now,
+    });
+  } catch (error) {
+    reconciled = {
+      state: "unknown",
+      detail: `asking the other instance about it failed: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
   log.info(
     `evt=a2a_exchange_reconciled context=${params.context.contextKey} state=${reconciled.state}` +
       ` detail=${JSON.stringify(reconciled.detail)}`,

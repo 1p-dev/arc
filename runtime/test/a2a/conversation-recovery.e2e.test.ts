@@ -91,22 +91,35 @@ function deliveryNotices(rows: HistoryRow[]): string[] {
   return found;
 }
 
-/** Poll the importer's chat until it says something about a message, or give up. */
-async function waitForDeliveryNotice(params: { deadlineMs: number }): Promise<string[]> {
+/**
+ * Poll the importer's chat until it says something NEW about a message.
+ *
+ * `after` is what the chat already held, and it is load-bearing: this chat
+ * accumulates notices across cases, so a wait that returned as soon as ANY
+ * notice existed would return the previous case's and pass vacuously. It is the
+ * same instrument failure as a poller that renders a failed read as an
+ * unchanged value -- it reports success while telling you nothing.
+ */
+async function waitForDeliveryNotice(params: { deadlineMs: number; after: number }): Promise<string[]> {
   const until = Date.now() + params.deadlineMs;
   let seen: string[] = [];
   while (Date.now() < until) {
     try {
       seen = deliveryNotices(await history({ which: "requester", sessionKey: paired.directChatKey }));
-      if (seen.length > 0) {
-        return seen;
+      if (seen.length > params.after) {
+        return seen.slice(params.after);
       }
     } catch {
       // A socket that went away is a retry, not an answer.
     }
     await new Promise((resolve) => setTimeout(resolve, 3_000));
   }
-  return seen;
+  return seen.slice(params.after);
+}
+
+/** How many delivery notices this chat already holds. The baseline for a wait. */
+async function deliveryNoticeCount(): Promise<number> {
+  return deliveryNotices(await history({ which: "requester", sessionKey: paired.directChatKey })).length;
 }
 
 beforeAll(async () => {
@@ -181,6 +194,7 @@ describe("what the chat says when the other instance stops answering", () => {
     async () => {
       // The simplest of the three silences, and the one with a certain answer:
       // nothing left, so nothing is in doubt.
+      const before = await deliveryNoticeCount();
       await paired.owner.stop({ keepHome: true });
       const missed = `missed-${randomUUID().slice(0, 8)}`;
       const ack = await paired.requester.rpc<{ status?: string }>("chat.send", {
@@ -190,10 +204,17 @@ describe("what the chat says when the other instance stops answering", () => {
       });
       expect(ack.status).toBe("started");
 
-      const notices = await waitForDeliveryNotice({ deadlineMs: 4 * 60 * 1000 });
+      const notices = await waitForDeliveryNotice({ deadlineMs: 4 * 60 * 1000, after: before });
 
       expect(notices, "the chat went quiet instead of saying anything").not.toHaveLength(0);
-      expect(notices.at(-1)).toBe("did not reach the other instance");
+      // TERMINAL, and which of the two is not this code's to decide. A gateway
+      // that is down usually refuses the connection, which `failure.ts` can
+      // prove means the request never left -- "did not reach". If the OS
+      // answers some other way the request may have left, and the honest answer
+      // is then "cannot be established". Both are a chat that said something;
+      // asserting one of them would be asserting about an errno.
+      expect(["did not reach the other instance", "cannot be established"]).toContain(notices.at(-1));
+      expect(notices, "the chat is still only saying it is waiting").not.toEqual(["has not been confirmed yet"]);
       // And the person's own words are still there: a chat that swallowed the
       // question and showed only the refusal would be lying about what happened.
       const mine = await history({ which: "requester", sessionKey: paired.directChatKey });
@@ -203,6 +224,12 @@ describe("what the chat says when the other instance stops answering", () => {
         mine.filter((row) => row.role === "assistant" && textOf([row]).includes(missed)),
         "an answer appeared for a message that never left",
       ).toHaveLength(0);
+
+      // Brought back HERE rather than at the top of the next case, so each case
+      // leaves the fixture as it found it and nothing ever calls `stop` twice.
+      await paired.owner.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
+      await waitForProvisionedAgent(paired.owner, { agentId: PROVISIONED_AGENT_ID });
+      await waitForResponsiveInstance(paired.owner);
     },
     CASE_TIMEOUT_MS,
   );
@@ -216,11 +243,8 @@ describe("what the chat says when the other instance stops answering", () => {
       // stream dies with it and the importer cannot confirm anything. What must
       // NOT happen is the importer resending -- a second turn on another
       // machine is the one failure that costs somebody else money and cannot be
-      // taken back.
-      await paired.owner.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
-      await waitForProvisionedAgent(paired.owner, { agentId: PROVISIONED_AGENT_ID });
-      await waitForResponsiveInstance(paired.owner);
-
+      // taken back. The host is up: the case before it brought it back.
+      const before = await deliveryNoticeCount();
       const inFlight = `inflight-${randomUUID().slice(0, 8)}`;
       const ack = await paired.requester.rpc<{ status?: string }>("chat.send", {
         sessionKey: paired.directChatKey,
@@ -246,7 +270,7 @@ describe("what the chat says when the other instance stops answering", () => {
       expect(arrived, "the message never reached the host, so this case proves nothing").toBe(true);
 
       await paired.owner.stop({ keepHome: true });
-      const notices = await waitForDeliveryNotice({ deadlineMs: 4 * 60 * 1000 });
+      const notices = await waitForDeliveryNotice({ deadlineMs: 4 * 60 * 1000, after: before });
       expect(notices, "a dropped stream left the chat silent").not.toHaveLength(0);
 
       // Back up, and the host's record is the assertion: ONE user row for that
