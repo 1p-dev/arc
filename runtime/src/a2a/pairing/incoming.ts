@@ -256,6 +256,7 @@ export async function recordIncomingPairingReveal(input: {
   let code: string;
   try {
     code = deriveA2aSasCode({
+      role: "owner",
       privateKeyPem: request.sasPrivateKeyPem,
       peerEphemeralPublicKey: input.ephemeralPublicKey,
       requesterKeyId,

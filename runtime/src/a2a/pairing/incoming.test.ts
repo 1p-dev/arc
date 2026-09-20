@@ -110,6 +110,9 @@ async function reveal(
     throw new Error("self peer unavailable");
   }
   return deriveA2aSasCode({
+    // This helper stands in for the REQUESTER: it holds the ephemeral the
+    // reveal above sent, and the owner's contribution came back to it.
+    role: "requester",
     privateKeyPem: ephemeral.privateKeyPem,
     peerEphemeralPublicKey: raised.ephemeralPublicKey,
     requesterKeyId: deriveA2aPeerKeyId(publicKey),
