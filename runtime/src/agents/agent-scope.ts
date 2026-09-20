@@ -1,4 +1,7 @@
-import { isImportedAgentId } from "./policy/imported-agents.js";
+import {
+  agentHasLocalResourcePrincipal,
+  assertAgentHasLocalResourcePrincipal,
+} from "./policy/local-resource-principal.js";
 import fs from "node:fs";
 import path from "node:path";
 import { isWithin } from "../canon/paths.js";
@@ -113,7 +116,7 @@ export function isRegisteredAgentId(cfg: EasyConfig, agentId: string): boolean {
 export function resolveDefaultAgentId(cfg: EasyConfig): string {
   const agents = listCanonicalAgentEntries(cfg).filter((agent) => {
     const id = agent?.id?.trim();
-    return !id || !isImportedAgentId(id);
+    return !id || agentHasLocalResourcePrincipal(id);
   });
   if (agents.length === 0) {
     return DEFAULT_AGENT_ID;
@@ -293,6 +296,11 @@ export function hasConfiguredModelFallbacks(params: {
 
 export function resolveAgentWorkspaceDir(cfg: EasyConfig, agentId: string) {
   const id = normalizeAgentId(agentId);
+  // A directory keyed on an agent id is a local resource, and this resolver
+  // answered for any id at all. `registry/agent-workspace.ts` already refuses
+  // here and this one did not, which is the deny-list shape the principal
+  // exists to end: the same job, two resolvers, one of them asking.
+  assertAgentHasLocalResourcePrincipal(id, "runs on another instance and has no workspace here");
   const configured = resolveAgentConfig(cfg, id)?.workspace?.trim();
   if (configured) {
     return stripNullBytes(resolveUserPath(configured));
@@ -368,6 +376,8 @@ export function resolveAgentIdByWorkspacePath(cfg: EasyConfig, workspacePath: st
 
 export function resolveAgentDir(cfg: EasyConfig, agentId: string, env: NodeJS.ProcessEnv = process.env) {
   const id = normalizeAgentId(agentId);
+  // Same rule as the workspace above: a per-agent directory on this machine.
+  assertAgentHasLocalResourcePrincipal(id, "runs on another instance and has no directory here");
   const configured = resolveAgentConfig(cfg, id)?.agentDir?.trim();
   if (configured) {
     return resolveUserPath(configured, env);

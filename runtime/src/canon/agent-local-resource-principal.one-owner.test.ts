@@ -35,9 +35,11 @@ const RESOURCE_DIRECTORIES = [
   "workspaces",
   "knowledge",
   "media",
+  "memory",
   "context-sources",
   "context-connections",
   "search",
+  "agents",
   "agents/policy",
   "agents/registry",
   "agents/skills",
@@ -46,11 +48,30 @@ const RESOURCE_DIRECTORIES = [
 ] as const;
 
 /**
- * The resolver module, matched on its filename: a sibling in `agents/policy`
- * imports it as `./local-resource-principal.js` and everything else by a
- * relative path with more of the tree in front of it.
+ * `agents` is scanned at its ROOT only.
+ *
+ * Its subtree is most of the runtime, and the resource resolvers in it are
+ * named above. What the root adds is `agent-scope.ts`, which holds the
+ * workspace and agent-directory resolvers and was outside the guard while
+ * claiming to be inside it: the independent review of chunks B and C found both
+ * of them answering for any id at all.
  */
-const RESOLVER_MODULE = "local-resource-principal.js";
+const NON_RECURSIVE_DIRECTORIES = new Set<string>(["agents"]);
+
+/**
+ * An IMPORT of the resolver, not a mention of it.
+ *
+ * It was `source.includes("local-resource-principal.js")`, so a file that named
+ * the module in a comment and never called it was recorded as routed. Matched
+ * as a statement instead: static at the top, or the dynamic form the two
+ * lazy call sites use.
+ */
+function importsTheResolver(source: string): boolean {
+  return (
+    /^import\s[^;]*from\s+["'][^"']*local-resource-principal\.js["'];/m.test(source) ||
+    /\bimport\s*\(\s*["'][^"']*local-resource-principal\.js["']\s*\)/.test(source)
+  );
+}
 
 /**
  * Files that answer the principal question for everybody else, so they are
@@ -61,11 +82,39 @@ const RESOLVER_FILE = "agents/policy/local-resource-principal.ts";
 const OWNERS = new Set([RESOLVER_FILE, "agents/policy/imported-agents.ts"]);
 
 /**
+ * Files inside the scanned directories that answer a DIFFERENT question and are
+ * allowed the vocabulary, each with the reason.
+ *
+ * `agents/sandbox/` is deliberately NOT scanned: the sandbox classifier's own
+ * readers are entry-shaped by design -- a provisioning sweep classifies entries
+ * it already holds -- and they have their own one-owner pin in
+ * `agents/sandbox/sandbox-classifier-one-owner.test.ts`. That is the remaining
+ * gap in this guard and it is named rather than papered over.
+ */
+const ALLOWED_VOCABULARY = new Map<string, string>([
+  ["agents/agent-registry.ts", "the roster projection: it REPORTS the sandbox flag rather than deciding on it"],
+  [
+    "agents/registry/provision.ts",
+    "a classifier reader, entry-shaped by design: it sweeps entries it already holds, and is pinned by agents/sandbox/sandbox-classifier-one-owner.test.ts",
+  ],
+  ["agents/registry/delete.ts", "the same sweep, deciding whether to deprovision a jail it is deleting"],
+  [
+    "agents/tools/policy/allowlist.ts",
+    "the sandbox CEILING is read off the entry it holds; the principal question it also asks is answered through the resolver, above",
+  ],
+  [
+    "agents/session-agent-authority.ts",
+    "dispatch, not a resource: it means `a2a` specifically, and a future kind with no local principal must not silently become an import to it",
+  ],
+]);
+
+/**
  * Every file under the resource directories that routes through the resolver,
  * recorded so that BOTH directions fail: a new resolver that does not route
  * through it, and an existing one that quietly stops.
  */
 const ROUTED_THROUGH_THE_RESOLVER = [
+  "agents/agent-scope.ts",
   "agents/memory/save-memory.ts",
   "agents/policy/imported-agents.ts",
   "agents/registry/agent-workspace.ts",
@@ -116,16 +165,30 @@ const FORBIDDEN = [
     name: 'a hand-rolled sandbox test (`.sandbox.mode !== "off"`)',
     pattern: /\.sandbox\s*\??\.\s*mode\s*[!=]==\s*["']off["']/,
   },
+  {
+    // The ENTRY-SHAPED hole. A resolver that takes an entry rather than an id
+    // can ask either half directly and pass every rule above while asking half
+    // the question.
+    name: "the execution kind read directly (`resolveAgentExecutionKind(`)",
+    pattern: /\bresolveAgentExecutionKind\s*\(/,
+  },
+  {
+    name: "the sandbox classifier read directly (`isActiveSandboxMode(`)",
+    pattern: /\bisActiveSandboxMode\s*\(/,
+  },
 ] as const;
 
 function sourceFilesUnder(relativeDir: string): string[] {
   const root = path.join(runtimeSrc, relativeDir);
   const out: string[] = [];
+  const recurse = !NON_RECURSIVE_DIRECTORIES.has(relativeDir);
   const walk = (dir: string): void => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        walk(full);
+        if (recurse) {
+          walk(full);
+        }
         continue;
       }
       if (!entry.name.endsWith(".ts") || entry.name.includes(".test.")) {
@@ -145,8 +208,10 @@ function allResourceFiles(): string[] {
 function read(relative: string): string {
   const source = fs.readFileSync(path.join(runtimeSrc, relative), "utf-8");
   // A by-path reader that silently read a moved or empty file would assert the
-  // absence of an idiom from nothing at all.
-  expect(source.length, `${relative} is empty or missing`).toBeGreaterThan(100);
+  // absence of an idiom from nothing at all. The floor is one line, not a
+  // paragraph: `agents/context-tokens.runtime.ts` is a 52-byte re-export and is
+  // a real file.
+  expect(source.length, `${relative} is empty or missing`).toBeGreaterThan(20);
   return source;
 }
 
@@ -167,6 +232,8 @@ describe("the local resource principal has one owner", () => {
       "  if (isImportedAgentId(agentId)) return [];",
       '  if (entry.runtime?.type === "a2a") return DENY;',
       '  const jailed = entry.sandbox?.mode !== "off";',
+      '  const kind = resolveAgentExecutionKind(entry.runtime);',
+      "  const jailed = isActiveSandboxMode(entry.sandbox);",
     ];
     for (const [index, rule] of FORBIDDEN.entries()) {
       expect(rule.pattern.test(decoys[index]), `${rule.name} matched nothing`).toBe(true);
@@ -183,7 +250,7 @@ describe("the local resource principal has one owner", () => {
   it("finds no resource resolver asking half the question", () => {
     const offences: string[] = [];
     for (const relative of allResourceFiles()) {
-      if (OWNERS.has(relative)) {
+      if (OWNERS.has(relative) || ALLOWED_VOCABULARY.has(relative)) {
         continue;
       }
       const source = read(relative);
@@ -201,7 +268,7 @@ describe("the local resource principal has one owner", () => {
   it("records exactly the files that route through the resolver", () => {
     const routed = allResourceFiles().filter(
       // The resolver names itself, and a module cannot route through itself.
-      (relative) => relative !== RESOLVER_FILE && read(relative).includes(RESOLVER_MODULE),
+      (relative) => relative !== RESOLVER_FILE && importsTheResolver(read(relative)),
     );
     const recorded: string[] = [...ROUTED_THROUGH_THE_RESOLVER].toSorted();
     const added = routed.filter((file) => !recorded.includes(file));
