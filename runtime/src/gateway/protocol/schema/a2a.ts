@@ -451,7 +451,6 @@ export const A2aOpenCapsSchema = Type.Object(
     concurrentStreamsPerAddress: OpenCapInteger,
     roundTripCeiling: OpenCapInteger,
     streamDeadlineMs: OpenCapInteger,
-    laneWidth: OpenCapInteger,
     dailyAllowance: OpenCapInteger,
     retentionDays: OpenCapInteger,
   },
@@ -490,6 +489,8 @@ export const A2aOpenPublicationRowSchema = Type.Object(
     caps: A2aOpenCapsSchema,
     counters: A2aOpenCountersSchema,
     originAllowlist: Type.Array(Type.String()),
+    /** True when the stored list will not read, which is not the same as empty. */
+    originAllowlistUnreadable: Type.Boolean(),
     visitorNotice: Type.Optional(Type.String()),
     restoreWithheldTools: Type.Boolean(),
     suspensionReason: Type.Optional(Type.String({ enum: ["operator", "not_sandboxed"] })),
@@ -558,7 +559,20 @@ export const A2aOpenPrepareResultSchema = Type.Object(
  * it has lost the link, and the answer to that is to rotate.
  */
 export const A2aOpenConfirmParamsSchema = Type.Object(
-  { publicationId: NonEmptyString, settings: Type.Optional(A2aOpenSettingsSchema) },
+  {
+    publicationId: NonEmptyString,
+    /**
+     * The `updatedAtMs` the page read, required.
+     *
+     * `prepare` is management authority and replaces a pending proposal's terms,
+     * so between the page reading the card and the operator clicking it, an
+     * agent could change the allowance, the retention, the allowlist and the
+     * notice. This makes the card mean what it says: if the row moved, the call
+     * is refused and the page reads it again.
+     */
+    expectedUpdatedAtMs: Timestamp,
+    settings: Type.Optional(A2aOpenSettingsSchema),
+  },
   { additionalProperties: false },
 );
 

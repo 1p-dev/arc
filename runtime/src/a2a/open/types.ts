@@ -157,8 +157,6 @@ export type A2aOpenCaps = {
   roundTripCeiling: number;
   /** How long one open stream may be held, in milliseconds. */
   streamDeadlineMs: number;
-  /** Open turns executing at once: the width the open lane asks for. */
-  laneWidth: number;
   /** Accepted turns in one rolling twenty-four hours from first use. */
   dailyAllowance: number;
   /** Days a conversation with no message survives before it is deleted. */
@@ -196,7 +194,6 @@ export const A2A_OPEN_CAP_BUCKETS = {
   retentionDays: "publication",
   roundTripCeiling: "turn",
   streamDeadlineMs: "stream",
-  laneWidth: "instance",
 } as const satisfies Record<keyof A2aOpenCaps, string>;
 
 export type A2aOpenCapBucket = (typeof A2A_OPEN_CAP_BUCKETS)[keyof typeof A2A_OPEN_CAP_BUCKETS];
@@ -212,7 +209,6 @@ export const A2A_OPEN_CAP_KEYS = [
   "concurrentStreamsPerAddress",
   "roundTripCeiling",
   "streamDeadlineMs",
-  "laneWidth",
   "dailyAllowance",
   "retentionDays",
 ] as const satisfies readonly (keyof A2aOpenCaps)[];
@@ -235,7 +231,6 @@ export const A2A_OPEN_DEFAULT_CAPS: A2aOpenCaps = {
   concurrentStreamsPerAddress: 2,
   roundTripCeiling: 12,
   streamDeadlineMs: 120_000,
-  laneWidth: 4,
   dailyAllowance: 100,
   retentionDays: 30,
 };
@@ -270,10 +265,29 @@ export const A2A_OPEN_CAP_MAXIMA: A2aOpenCaps = {
   concurrentStreamsPerAddress: A2A_OPEN_CAP_GENERAL_MAXIMUM,
   roundTripCeiling: 100,
   streamDeadlineMs: 600_000,
-  laneWidth: 32,
   dailyAllowance: 10_000,
   retentionDays: 365,
 };
+
+/**
+ * How many open turns may execute at once, for the whole instance.
+ *
+ * NOT A PER-PUBLICATION FACT, and it was one. A global lane has ONE static
+ * width, so a column per publication is a second owner by construction, and the
+ * obvious reconciliation is the wrong one: largest-wins would let one
+ * publication raise the concurrency another publication's operator deliberately
+ * lowered, which makes every other number in the caps table a ceiling and this
+ * one not a ceiling at all. If anything ever does read per-publication numbers
+ * for this, it takes the MINIMUM.
+ *
+ * Conservative by default: open visitors serialise against one another four at
+ * a time, which is the point. Under load a stranger waits and the operator does
+ * not.
+ */
+export const A2A_OPEN_DEFAULT_LANE_WIDTH = 4;
+
+/** The widest an operator may make it. Beyond this the lane stops being one. */
+export const A2A_OPEN_MAX_LANE_WIDTH = 32;
 
 /** What the page shows an operator about a link they opened. */
 export type A2aOpenCounters = {
@@ -316,6 +330,17 @@ export type A2aOpenPublication = {
    * browser and anything that is not a browser sets it to whatever it likes.
    */
   originAllowlist: string[];
+  /**
+   * TRUE when the stored list could not be read, which is not the same as empty.
+   *
+   * The column only ever NARROWS what may reach the endpoint, so a value this
+   * build cannot parse collapsing to `[]` would read as "no browser
+   * restriction": the fail-OPEN direction for the one control an operator set
+   * deliberately. Admission refuses outright instead, and the flag is what says
+   * why. Empty and unreadable are two different facts and only one of them is
+   * the operator's.
+   */
+  originAllowlistUnreadable: boolean;
   /** One line of the operator's own words, carried to a refused visitor. */
   visitorNotice?: string;
   /**

@@ -46,7 +46,6 @@ const CAP_COLUMNS: Record<keyof A2aOpenCaps, string> = {
   concurrentStreamsPerAddress: "cap_concurrent_streams_per_address",
   roundTripCeiling: "cap_round_trip_ceiling",
   streamDeadlineMs: "cap_stream_deadline_ms",
-  laneWidth: "cap_lane_width",
   dailyAllowance: "cap_daily_allowance",
   retentionDays: "cap_retention_days",
 };
@@ -54,20 +53,32 @@ const CAP_COLUMNS: Record<keyof A2aOpenCaps, string> = {
 /** The columns the migration creates, in the order the insert writes them. */
 export const A2A_OPEN_CAP_COLUMNS: Readonly<Record<keyof A2aOpenCaps, string>> = CAP_COLUMNS;
 
-function parseOriginAllowlist(value: unknown): string[] {
+/**
+ * The stored allowlist, or NULL when the column will not read.
+ *
+ * Three states, not two: unset, a list, and unreadable. Collapsing the third
+ * into the first was the fail-OPEN direction, because the column only ever
+ * narrows what may reach the endpoint, so an unparseable value becoming `[]`
+ * reads as "any origin" for the one browser control an operator set
+ * deliberately. The caller refuses instead.
+ */
+function parseOriginAllowlist(value: unknown): string[] | null {
+  if (value === null || value === undefined) {
+    return [];
+  }
   if (typeof value !== "string" || value.trim().length === 0) {
     return [];
   }
   try {
     const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === "string" && !!entry) : [];
+    if (!Array.isArray(parsed)) {
+      return null;
+    }
+    const entries = parsed.filter((entry): entry is string => typeof entry === "string" && !!entry);
+    // A list that was an array of something else is not an empty list either.
+    return entries.length === parsed.length ? entries : null;
   } catch {
-    // An unreadable list is an EMPTY list and not "any origin": the column only
-    // ever narrows what may reach the endpoint, so the safe reading of a value
-    // this build cannot parse is the one that admits nothing by mistake. The
-    // caller treats an empty list as "unset", so this reads as no browser
-    // restriction, which is what a publication with no list configured is.
-    return [];
+    return null;
   }
 }
 
@@ -108,7 +119,8 @@ export function rowToA2aOpenPublication(row: Row): A2aOpenPublication | null {
       lastRefusalReason: optionalText(row.last_refusal_reason),
       lastRefusalAtMs: optionalNumber(row.last_refusal_at),
     },
-    originAllowlist: parseOriginAllowlist(row.origin_allowlist_json),
+    originAllowlist: parseOriginAllowlist(row.origin_allowlist_json) ?? [],
+    originAllowlistUnreadable: parseOriginAllowlist(row.origin_allowlist_json) === null,
     visitorNotice: optionalText(row.visitor_notice),
     restoreWithheldTools: Number(row.restore_withheld_tools) === 1,
     ...(isA2aOpenSuspensionReason(suspensionReason) ? { suspensionReason } : {}),
@@ -343,25 +355,122 @@ export async function deleteA2aOpenPublication(publicationId: string): Promise<b
 }
 
 /**
- * Count one refused caller, and remember why.
+ * Add a batch of refusals to the row. Called by the tally's flush, never by a
+ * request.
  *
- * Only for a refusal that FOUND a row. An unknown token has no row to write to,
- * which is also what keeps a stranger with a wrong token from buying a database
- * write per request.
+ * A REQUEST MUST NOT REACH THIS. Counting a refusal with a database write meant
+ * a refusal on a KNOWN token cost one `UPDATE` through the instance's single
+ * write slot while a refusal on an unknown token cost nothing, ahead of every
+ * cap: a stranger holding a real token for a suspended link bought a write per
+ * request, and the difference was measurable from outside without a fine clock,
+ * which says "this token is real". The tally is in memory and this is its flush.
  */
-export async function recordA2aOpenPublicationRefusal(params: {
+export async function addA2aOpenPublicationRefusals(params: {
   publicationId: string;
+  count: number;
   reason: string;
-  now?: () => number;
+  atMs: number;
 }): Promise<void> {
-  const now = (params.now ?? Date.now)();
+  if (params.count <= 0) {
+    return;
+  }
   await runEasyDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_open_publications
-            SET counter_refusals = counter_refusals + 1, last_refusal_reason = ?, last_refusal_at = ?, updated_at = ?
+            SET counter_refusals = counter_refusals + ?, last_refusal_reason = ?, last_refusal_at = ?, updated_at = ?
           WHERE publication_id = ?`,
       )
-      .run(params.reason, now, now, params.publicationId),
+      .run(params.count, params.reason, params.atMs, params.atMs, params.publicationId),
   );
+}
+
+// ---------------------------------------------------------------------------
+// The conversation: the primary cap bucket, and the one count that is durable
+// ---------------------------------------------------------------------------
+
+export type A2aOpenConversation = {
+  /** `<grantId>:<peerContextId>`, the key `conversation/correlation.ts` mints. */
+  contextKey: string;
+  publicationId: string;
+  turnsUsed: number;
+  firstTurnAtMs?: number;
+  lastTurnAtMs?: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+};
+
+function rowToA2aOpenConversation(row: Row): A2aOpenConversation {
+  return {
+    contextKey: String(row.context_key),
+    publicationId: String(row.publication_id),
+    turnsUsed: optionalNumber(row.turns_used) ?? 0,
+    firstTurnAtMs: optionalNumber(row.first_turn_at),
+    lastTurnAtMs: optionalNumber(row.last_turn_at),
+    createdAtMs: Number(row.created_at),
+    updatedAtMs: Number(row.updated_at),
+  };
+}
+
+export function getA2aOpenConversation(contextKey: string): A2aOpenConversation | null {
+  const row = db().prepare("SELECT * FROM a2a_open_conversations WHERE context_key = ?").get(contextKey) as
+    | Row
+    | undefined;
+  return row ? rowToA2aOpenConversation(row) : null;
+}
+
+/** How many turns this conversation has spent. Survives a restart. */
+export function a2aOpenConversationTurnsUsed(contextKey: string): number {
+  return getA2aOpenConversation(contextKey)?.turnsUsed ?? 0;
+}
+
+/** For the per-publication concurrent-conversation cap, which counts rows. */
+export function countA2aOpenConversations(publicationId: string): number {
+  const row = db()
+    .prepare("SELECT count(*) AS n FROM a2a_open_conversations WHERE publication_id = ?")
+    .get(publicationId) as { n?: number } | undefined;
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * Count one ACCEPTED turn, and answer with the new total.
+ *
+ * On the accept path, never on a refusal: this is work the instance agreed to
+ * do, so the write is paid for by a turn rather than by a stranger's failed
+ * request. Upserts, so the first turn creates the row.
+ */
+export async function recordA2aOpenConversationTurn(params: {
+  contextKey: string;
+  publicationId: string;
+  now?: () => number;
+}): Promise<number> {
+  const now = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `INSERT INTO a2a_open_conversations
+           (context_key, publication_id, turns_used, first_turn_at, last_turn_at, created_at, updated_at)
+         VALUES (?, ?, 1, ?, ?, ?, ?)
+         ON CONFLICT(context_key) DO UPDATE SET
+           turns_used = turns_used + 1,
+           last_turn_at = excluded.last_turn_at,
+           updated_at = excluded.updated_at`,
+      )
+      .run(params.contextKey, params.publicationId, now, now, now, now),
+  );
+  return a2aOpenConversationTurnsUsed(params.contextKey);
+}
+
+/**
+ * Forget every conversation of one publication.
+ *
+ * Called where the conversations themselves end: closing the link, and rotating
+ * its address. Leaving the counts behind would charge a new visitor for an old
+ * one's turns the day a context key were ever reused.
+ */
+export async function deleteA2aOpenConversations(publicationId: string): Promise<number> {
+  const result = await runEasyDbWrite(() =>
+    db().prepare("DELETE FROM a2a_open_conversations WHERE publication_id = ?").run(publicationId),
+  );
+  return Number((result as { changes?: number } | undefined)?.changes ?? 0);
 }

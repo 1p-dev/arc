@@ -31,6 +31,7 @@ describe("easy.db schema", () => {
       { name: "a2a_contexts" },
       { name: "a2a_grants" },
       { name: "a2a_imported_agents" },
+      { name: "a2a_open_conversations" },
       { name: "a2a_open_publications" },
       { name: "a2a_pairing_requests" },
       { name: "a2a_peers" },
@@ -66,7 +67,6 @@ describe("easy.db schema", () => {
       "token_hash",
       "cap_daily_allowance",
       "cap_round_trip_ceiling",
-      "cap_lane_width",
       "cap_retention_days",
       "origin_allowlist_json",
       "visitor_notice",
@@ -88,8 +88,8 @@ describe("easy.db schema", () => {
             cap_new_conversations_per_hour_address, cap_concurrent_conversations,
             cap_new_conversations_per_minute, cap_turns_per_minute, cap_concurrent_streams,
             cap_concurrent_streams_per_address, cap_round_trip_ceiling, cap_stream_deadline_ms,
-            cap_lane_width, cap_daily_allowance, cap_retention_days, created_at, updated_at)
-         VALUES (?, 'pending', ?, 20, 6, 10, 50, 20, 60, 50, 2, 12, 120000, 4, 100, 30, 0, 0)`,
+            cap_daily_allowance, cap_retention_days, created_at, updated_at)
+         VALUES (?, 'pending', ?, 20, 6, 10, 50, 20, 60, 50, 2, 12, 120000, 100, 30, 0, 0)`,
       ).run(publicationId, tokenHash);
     };
     insertOpen("p-open-1", null);
@@ -110,8 +110,37 @@ describe("easy.db schema", () => {
               cap_new_conversations_per_hour_address, cap_concurrent_conversations,
               cap_new_conversations_per_minute, cap_turns_per_minute, cap_concurrent_streams,
               cap_concurrent_streams_per_address, cap_round_trip_ceiling, cap_stream_deadline_ms,
-              cap_lane_width, cap_daily_allowance, cap_retention_days, created_at, updated_at)
-           VALUES ('p-open-6', 'closed', 20, 6, 10, 50, 20, 60, 50, 2, 12, 120000, 4, 100, 30, 0, 0)`,
+              cap_daily_allowance, cap_retention_days, created_at, updated_at)
+           VALUES ('p-open-6', 'closed', 20, 6, 10, 50, 20, 60, 50, 2, 12, 120000, 100, 30, 0, 0)`,
+        )
+        .run(),
+    ).toThrow();
+
+    // THE PER-CONVERSATION TURN COUNT, which is the one that must survive a
+    // restart: it is the primary cap bucket, and counting it in memory lets a
+    // visitor take 20 turns, survive a restart, take 20 more, and cross the
+    // causal hop bound the derived ceiling exists to keep them under.
+    const openConversationColumns = columnNames("a2a_open_conversations");
+    for (const column of ["context_key", "publication_id", "turns_used", "first_turn_at", "last_turn_at"]) {
+      expect(openConversationColumns, column).toContain(column);
+    }
+    db.prepare(
+      `INSERT INTO a2a_open_conversations (context_key, publication_id, turns_used, created_at, updated_at)
+       VALUES ('g1:v1', 'p-open-1', 3, 0, 0)`,
+    ).run();
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO a2a_open_conversations (context_key, publication_id, turns_used, created_at, updated_at)
+           VALUES ('g1:v1', 'p-open-1', 0, 0, 0)`,
+        )
+        .run(),
+    ).toThrow();
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO a2a_open_conversations (context_key, publication_id, turns_used, created_at, updated_at)
+           VALUES ('g1:v2', 'p-open-1', -1, 0, 0)`,
         )
         .run(),
     ).toThrow();

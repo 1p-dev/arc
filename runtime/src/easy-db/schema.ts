@@ -499,7 +499,6 @@ function ensureA2aOpenPublications(db: DatabaseSync): void {
       cap_concurrent_streams_per_address     INTEGER NOT NULL,
       cap_round_trip_ceiling                 INTEGER NOT NULL,
       cap_stream_deadline_ms                 INTEGER NOT NULL,
-      cap_lane_width                         INTEGER NOT NULL,
       cap_daily_allowance                    INTEGER NOT NULL,
       cap_retention_days                     INTEGER NOT NULL,
       -- Web origins a browser request must arrive from, as a JSON array. NULL
@@ -523,6 +522,41 @@ function ensureA2aOpenPublications(db: DatabaseSync): void {
       created_at                             INTEGER NOT NULL,
       updated_at                             INTEGER NOT NULL
     );
+
+    -- ONE OPEN CONVERSATION, AND THE ONE COUNT THAT MUST SURVIVE A RESTART.
+    --
+    -- The conversation is the PRIMARY cap bucket: it is the per-visitor token an
+    -- open publication already has, and keying on the address alone rate limits
+    -- addresses behind carrier-grade NAT three times as often as anything else
+    -- while their bot rate is identical.
+    --
+    -- turns_used is durable for the same reason a2a_contexts.chain_hop is. An
+    -- open conversation has no local human in it, so nothing ever resets its
+    -- causal chain: count the turns in memory and a visitor takes 20, survives a
+    -- gateway restart, takes 20 more, and crosses TEAM_CHAT_MAX_CAUSAL_HOPS --
+    -- which is the silent death the derived per-conversation ceiling exists to
+    -- prevent. A ceiling pinned against a counter that forgets is not a ceiling.
+    --
+    -- A TABLE OF ITS OWN rather than a column on a2a_contexts, because paired
+    -- conversations do not need it and that store has its own owner. The key is
+    -- the context key the correlation module already mints, <grantId>:<peerId>,
+    -- so nothing new has to agree about what identifies a conversation.
+    --
+    -- The per-MINUTE rate is deliberately not here: a window that resets when the
+    -- process does is honest for a rate and wrong for a lifetime count.
+    CREATE TABLE IF NOT EXISTS a2a_open_conversations (
+      context_key    TEXT PRIMARY KEY,
+      publication_id TEXT NOT NULL,
+      turns_used     INTEGER NOT NULL DEFAULT 0 CHECK (turns_used >= 0),
+      first_turn_at  INTEGER,
+      last_turn_at   INTEGER,
+      created_at     INTEGER NOT NULL,
+      updated_at     INTEGER NOT NULL
+    );
+
+    -- For the per-publication concurrent-conversation cap, which counts rows.
+    CREATE INDEX IF NOT EXISTS idx_a2a_open_conversations_publication
+      ON a2a_open_conversations(publication_id, updated_at);
   `);
 }
 

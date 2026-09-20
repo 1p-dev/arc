@@ -123,11 +123,19 @@ export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [
  * AND THE FOUR OPEN ONES, under a rule rather than a judgement each.
  *
  * Anything that ADMITS the public or RAISES what it may spend is a person's;
- * anything that NARROWS or ENDS access is management an agent may do on its
- * operator's behalf. `confirm` admits, `update` may raise the allowance,
- * `resume` undoes a safety act somebody took deliberately, and `rotate` hands
- * back the credential itself. `prepare`, `list`, `suspend` and `close` are on
- * the other side of that line, which is why an agent may reach them.
+ * anything that NARROWS or ENDS access is management. `confirm` admits, `update`
+ * may raise the allowance, `resume` undoes a safety act somebody took
+ * deliberately, and `rotate` hands back the credential itself. `prepare`,
+ * `list`, `suspend` and `close` are on the other side of that line.
+ *
+ * WHAT AN AGENT CAN ACTUALLY REACH TODAY IS `prepare`, AND NOTHING ELSE. The
+ * management tool is the only agent-facing surface -- a model-driven turn never
+ * reaches a gateway RPC by name -- and its action union contains exactly `open`,
+ * which maps to `prepare`. So the rule above describes which side of the line
+ * each method sits on; it does not describe a surface an agent has. Section 08's
+ * platform skill must route the operator to the page to suspend a link rather
+ * than tell an agent to do it, because a skill that names an action the tool
+ * does not have is a refusal that teaches nothing.
  *
  * The operator's ruling this implements is that agents should "offer that kind
  * of sharing", which is preparing and explaining rather than deciding.

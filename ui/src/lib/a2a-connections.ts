@@ -225,7 +225,6 @@ export type A2aOpenCaps = {
   concurrentStreamsPerAddress: number;
   roundTripCeiling: number;
   streamDeadlineMs: number;
-  laneWidth: number;
   dailyAllowance: number;
   retentionDays: number;
 };
@@ -250,6 +249,8 @@ export type A2aOpenPublicationRow = {
   caps: A2aOpenCaps;
   counters: A2aOpenCounters;
   originAllowlist: string[];
+  /** True when the stored list will not read. Not the same as empty. */
+  originAllowlistUnreadable: boolean;
   visitorNotice?: string;
   restoreWithheldTools: boolean;
   suspensionReason?: "operator" | "not_sandboxed";

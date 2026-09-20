@@ -240,6 +240,9 @@ function openRow(open: A2aOpenPublication) {
       ...(open.counters.lastRefusalAtMs === undefined ? {} : { lastRefusalAtMs: open.counters.lastRefusalAtMs }),
     },
     originAllowlist: open.originAllowlist,
+    // Three states, not two: a list that will not read is not an empty one, and
+    // admission refuses outright rather than widening to any origin.
+    originAllowlistUnreadable: open.originAllowlistUnreadable,
     ...(open.visitorNotice ? { visitorNotice: open.visitorNotice } : {}),
     restoreWithheldTools: open.restoreWithheldTools,
     ...(open.suspensionReason ? { suspensionReason: open.suspensionReason } : {}),
@@ -602,8 +605,14 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       invalid(respond, "invalid a2a.open.confirm params: publicationId is required");
       return;
     }
+    const expectedUpdatedAtMs = (params as { expectedUpdatedAtMs?: unknown } | undefined)?.expectedUpdatedAtMs;
+    if (typeof expectedUpdatedAtMs !== "number") {
+      invalid(respond, "invalid a2a.open.confirm params: expectedUpdatedAtMs is required");
+      return;
+    }
     const result = await confirmOpenPublication({
       publicationId,
+      expectedUpdatedAtMs,
       ...(settingsParam(params) ? { settings: settingsParam(params)! } : {}),
       origin: resolveA2aExpectedOrigin(),
       caller: callerFor(client),

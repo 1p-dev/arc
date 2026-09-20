@@ -97,6 +97,10 @@ export async function openTheLink(
   }
   const confirmed = await confirmOpenPublication({
     publicationId: harness.publicationId,
+    // The stamp the page would have read, which is what the freshness check
+    // compares against. A helper that made one up would defeat the check it is
+    // meant to exercise, so it reads the row the prepare just wrote.
+    expectedUpdatedAtMs: prepared.open.updatedAtMs,
     origin: OPEN_TEST_ORIGIN,
     caller: OPERATOR,
   });

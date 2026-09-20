@@ -11,6 +11,12 @@
  * act, and an agent that could undo it would defeat the switch; rotating is
  * there because it hands back the credential and ends every live conversation.
  *
+ * WHAT THE AUTHORISERS HERE ARE WORTH. `requirePerson` is a real boundary on the
+ * in-process tool path, where the caller is `{kind: "agent"}`, and a scope check
+ * on the gateway path, where `callerFor` returns `{kind: "human"}`
+ * unconditionally and the client-mode wrapper is what actually refuses. Two
+ * mechanisms, one per path.
+ *
  * SUSPENDING IS NOT REVOKING. `revoked` is terminal in the grant vocabulary and
  * takes every conversation with it, which is exactly what an operator flipping a
  * switch because something looks odd does not want. So suspension is a state on
@@ -31,8 +37,10 @@ import {
 } from "./lifecycle.js";
 import { validateA2aOpenSettings } from "./settings.js";
 import {
+  deleteA2aOpenConversations,
   deleteA2aOpenPublication,
   getA2aOpenPublication,
+  listA2aOpenPublications,
   resumeA2aOpenPublication as markA2aOpenPublicationResumed,
   rotateA2aOpenPublicationTokenHash,
   suspendA2aOpenPublication,
@@ -216,10 +224,19 @@ export async function rotateOpenPublicationToken(input: {
     tokenHash: minted.tokenHash,
     now: input.now,
   });
-  if (!rotated) {
-    return refuse("not_open");
+  // CHECK THE WRITE LANDED, not that the row still reads. The UPDATE names the
+  // states it will move, so a row in any other state matches nothing and the
+  // read-back still returns a perfectly good row: the operator would be told
+  // the address rotated, the new token would name nothing, and the OLD token
+  // would still admit the whole internet. Unreachable with three states and
+  // fail-open the day a fourth is added.
+  if (!rotated || rotated.tokenHash !== minted.tokenHash) {
+    return refuse("not_open", { detail: "the link changed state while it was being rotated" });
   }
   const endedConversations = await markA2aContextsRevoked(open.grantId, input.now ?? Date.now);
+  // The turn counts go with the conversations they counted. Leaving them would
+  // charge a later visitor for an earlier one's turns.
+  await deleteA2aOpenConversations(input.publicationId);
   return {
     ok: true,
     open: rotated,
@@ -266,6 +283,7 @@ export async function closeOpenPublication(input: {
       await appendA2aOpenClosedNotice(input.publicationId, open.grantId);
     }
   }
+  await deleteA2aOpenConversations(input.publicationId);
   await deleteA2aOpenPublication(input.publicationId);
   return { ok: true, publicationId: input.publicationId, revokedGrant };
 }
@@ -290,4 +308,44 @@ async function appendA2aOpenClosedNotice(publicationId: string, grantId: string)
     agentLabel: publication?.displayName ?? publication?.hostAgentId ?? "an agent",
     direction: "export",
   });
+}
+
+/**
+ * Close every public link pointed at one agent id, because that agent is going.
+ *
+ * WHY DELETING AN AGENT IS NOT ENOUGH ON ITS OWN. The open row's only binding to
+ * an agent is `a2a_published_agents.host_agent_id`, a string. Delete the agent
+ * and the link fails closed, because the resolver answers `local` for an id it
+ * has no registration for and the publication suspends itself. Delete it and
+ * re-create a SANDBOXED agent under the same id and the resolver answers
+ * `sandboxed` again, so the published link keeps admitting and now serves a
+ * different agent's ROLE.md and KNOWLEDGE/ to the internet, under a consent the
+ * operator gave for the agent that used to have that name. There is no other
+ * identity to check: an agent entry has no uuid and no created-at, and the
+ * deletion tombstone is cleared on re-creation.
+ *
+ * So the link is CLOSED rather than suspended. Suspending leaves something an
+ * operator can resume without being told the agent underneath it changed, and
+ * the design's consent is per agent. Closing revokes the grant terminally, so
+ * re-opening is a fresh decision with a fresh address.
+ *
+ * System authority: the caller is the teardown path, which is already the
+ * operator's act. There is no `A2aPairingCaller` to pass, and inventing one
+ * would be a second spelling of an authorisation that already happened.
+ */
+export async function closeOpenPublicationsForAgent(agentId: string): Promise<string[]> {
+  const closed: string[] = [];
+  for (const open of listA2aOpenPublications()) {
+    const publication = getA2aPublishedAgent(open.publicationId);
+    if (!publication || publication.hostAgentId !== agentId) {
+      continue;
+    }
+    if (open.grantId) {
+      await revokeA2aGrantById(open.grantId, Date.now);
+    }
+    await deleteA2aOpenConversations(open.publicationId);
+    await deleteA2aOpenPublication(open.publicationId);
+    closed.push(open.publicationId);
+  }
+  return closed;
 }

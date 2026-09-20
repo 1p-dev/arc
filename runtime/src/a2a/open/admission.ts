@@ -34,13 +34,15 @@ import { getA2aGrant } from "../store/grants.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aGrant, A2aPublishedAgent } from "../store/types.js";
 import { resolveA2aOpenEligibility } from "./eligibility.js";
-import {
-  findA2aOpenPublicationByTokenHash,
-  recordA2aOpenPublicationRefusal,
-  suspendA2aOpenPublication,
-} from "./store.js";
+import { findA2aOpenPublicationByTokenHash, suspendA2aOpenPublication } from "./store.js";
+import { recordA2aOpenRefusal } from "./refusal-tally.js";
 import { a2aOpenTokenHashMatches, hashA2aOpenToken } from "./token.js";
-import { A2A_OPEN_GRANTEE_PEER_ID, A2A_OPEN_GRANT_DIRECTION, type A2aOpenPublication } from "./types.js";
+import {
+  A2A_OPEN_GRANTEE_PEER_ID,
+  A2A_OPEN_GRANT_DIRECTION,
+  isA2aOpenGranteePeerId,
+  type A2aOpenPublication,
+} from "./types.js";
 
 export type A2aOpenAdmissionDenialReason =
   /** The token names nothing: never minted, rotated away, or a link now closed. */
@@ -54,7 +56,15 @@ export type A2aOpenAdmissionDenialReason =
   /** The publication row behind it has gone. A broken chain, which fails closed. */
   | "unknown_publication"
   /** The agent stopped answering `sandboxed`. The publication suspends itself. */
-  | "not_sandboxed";
+  | "not_sandboxed"
+  /**
+   * The stored origin allowlist will not read.
+   *
+   * Refused rather than widened. The column only ever narrows what may reach the
+   * endpoint, so treating an unparseable value as "no restriction" would be the
+   * fail-open direction for the one browser control an operator set on purpose.
+   */
+  | "origin_allowlist_unreadable";
 
 export const A2A_OPEN_ADMISSION_DENIAL_REASONS: readonly A2aOpenAdmissionDenialReason[] = [
   "unknown_open_token",
@@ -63,6 +73,7 @@ export const A2A_OPEN_ADMISSION_DENIAL_REASONS: readonly A2aOpenAdmissionDenialR
   "grant_unusable",
   "unknown_publication",
   "not_sandboxed",
+  "origin_allowlist_unreadable",
 ];
 
 /**
@@ -113,12 +124,24 @@ export type A2aOpenAdmissionResult =
        * about an identity nobody has.
        */
       status: 404;
-      /** Operator-facing, logged on this side, never returned. Never the token. */
-      detail?: string;
+      /**
+       * THE OPERATOR'S FACTS, AND A FUNCTION SO THEY CANNOT REACH THE WIRE.
+       *
+       * These are exactly what the one-token rule exists to hide: whether a
+       * person suspended the link or it suspended itself, that a grant was
+       * revoked, what principal the agent now answers. Any one of them tells a
+       * caller their token is real. Saying "never returned" in a comment did not
+       * stop a handler spreading the refusal into a body, so it is a function
+       * instead: `JSON.stringify` drops function-valued properties, so a careless
+       * spread emits NOTHING rather than the operator's facts.
+       *
+       * Chunk B calls it for the log line and never for the reply.
+       */
+      operatorDetail?: () => string;
     };
 
 function deny(reason: A2aOpenAdmissionDenialReason, detail?: string): A2aOpenAdmissionResult {
-  return { ok: false, reason, status: 404, ...(detail ? { detail } : {}) };
+  return { ok: false, reason, status: 404, ...(detail ? { operatorDetail: () => detail } : {}) };
 }
 
 /**
@@ -146,16 +169,24 @@ export async function admitOpenA2aRequest(input: {
     return deny("unknown_open_token");
   }
 
+  // EVERY REFUSAL FROM HERE ON COSTS THE SAME. The tally is in memory, so a
+  // caller holding a real token for a suspended link pays exactly what a caller
+  // holding nonsense pays: one map lookup. It used to be a database write on the
+  // instance's single write slot, which was both a denial-of-service surface on
+  // a public endpoint and a timing distinguisher that said "your token is real".
+  const refuse = (reason: A2aOpenAdmissionDenialReason, detail?: string): A2aOpenAdmissionResult => {
+    recordA2aOpenRefusal({ publicationId: open.publicationId, reason, atMs: now() });
+    return deny(reason, detail);
+  };
+
   if (open.state === "pending") {
     // Unreachable through the hash lookup as things stand, because a pending row
     // has no token. It is here because "no token yet" and "admits nobody" are
     // two facts, and only one of them is enforced by the absence of a column.
-    await recordA2aOpenPublicationRefusal({ publicationId: open.publicationId, reason: "publication_pending", now });
-    return deny("publication_pending");
+    return refuse("publication_pending");
   }
   if (open.state === "suspended") {
-    await recordA2aOpenPublicationRefusal({ publicationId: open.publicationId, reason: "publication_suspended", now });
-    return deny(
+    return refuse(
       "publication_suspended",
       open.suspensionReason === "not_sandboxed"
         ? "the agent behind this link stopped being sandboxed, so the link suspended itself"
@@ -163,28 +194,50 @@ export async function admitOpenA2aRequest(input: {
     );
   }
 
+  // FAIL CLOSED ON A LIST THAT WILL NOT READ, before anything else about the
+  // request is considered. The column only ever narrows what may reach this
+  // endpoint, so an unparseable value must not become "any origin".
+  if (open.originAllowlistUnreadable) {
+    return refuse(
+      "origin_allowlist_unreadable",
+      "this link's origin allowlist could not be read, so nothing is admitted until an operator sets it again",
+    );
+  }
+
   const grant = open.grantId ? getA2aGrant(open.grantId) : null;
-  if (!grant || grant.direction !== A2A_OPEN_GRANT_DIRECTION || !isA2aGrantUsable(grant.state)) {
+  if (
+    !grant ||
+    grant.direction !== A2A_OPEN_GRANT_DIRECTION ||
+    !isA2aGrantUsable(grant.state) ||
+    // THE BELT THE PAIRED ARM WEARS, worn on this side too. Nothing should ever
+    // put a paired grant's id on an open row, and if anything did, admission
+    // would hand chunk B an `admitted` whose `granteePeerId` says `@open` while
+    // its grant belongs to a peer somebody approved: a conversation keyed on a
+    // paired grant, with a visitor author built for an approval.
+    !isA2aOpenGranteePeerId(grant.granteePeerId)
+  ) {
     // Unpublishing revokes every live export grant, and this is one of them, so
     // a link whose publication was withdrawn refuses here even if nothing got
     // round to taking its row away.
-    await recordA2aOpenPublicationRefusal({ publicationId: open.publicationId, reason: "grant_unusable", now });
-    return deny("grant_unusable", "the grant behind this link is revoked or missing");
+    return refuse("grant_unusable", "the grant behind this link is revoked, missing, or not an open grant");
   }
 
   const publication = getA2aPublishedAgent(grant.publicationId);
   if (!publication || publication.publicationId !== open.publicationId) {
-    await recordA2aOpenPublicationRefusal({ publicationId: open.publicationId, reason: "unknown_publication", now });
-    return deny("unknown_publication", "the publication behind this link has gone");
+    return refuse("unknown_publication", "the publication behind this link has gone");
   }
 
   const eligibility = resolveA2aOpenEligibility(publication.hostAgentId);
   if (!eligibility.eligible) {
     // SUSPEND FIRST, then refuse. The operator has to be able to find out why
     // their link stopped working, and the next request is what tells them.
+    //
+    // This is the ONE refusal that writes, and it is a state transition rather
+    // than a counter: it happens once, on the first request after an agent
+    // leaves the jail, and every request after it takes the `suspended` arm
+    // above with no write at all. A caller cannot ask for it twice.
     await suspendA2aOpenPublication({ publicationId: open.publicationId, reason: "not_sandboxed", now });
-    await recordA2aOpenPublicationRefusal({ publicationId: open.publicationId, reason: "not_sandboxed", now });
-    return deny(
+    return refuse(
       "not_sandboxed",
       `the agent behind this link answers "${eligibility.principal}" rather than "sandboxed", so the link suspended itself`,
     );
