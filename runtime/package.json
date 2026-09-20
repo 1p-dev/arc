@@ -211,6 +211,10 @@
       "types": "./dist/plugin-sdk/feishu.d.ts",
       "default": "./dist/plugin-sdk/feishu.js"
     },
+    "./plugin-sdk/forwarded-url": {
+      "types": "./dist/plugin-sdk/forwarded-url.d.ts",
+      "default": "./dist/plugin-sdk/forwarded-url.js"
+    },
     "./plugin-sdk/gateway-restart": {
       "types": "./dist/plugin-sdk/gateway-restart.d.ts",
       "default": "./dist/plugin-sdk/gateway-restart.js"
