@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
+import { isImportedAgentId } from "../agents/policy/imported-agents.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import type { EnsureSessionInputTargetParams, EnsureSessionInputTargetResult } from "../agents/session-input/types.js";
 import { loadConfig } from "../config/config.js";
@@ -61,6 +62,15 @@ export async function ensureSessionInputTarget(
  * accident. Its only caller is A2A's own conversation layer
  * (`a2a/conversation/local-chat.ts`); anything that intends to START work on
  * the named agent must go through `ensureSessionInputTarget` and be refused.
+ *
+ * AND IT CARRIES THE POSITIVE CHECK ITS NAME IMPLIES. "Its only caller is
+ * A2A's" was a docstring and nothing else: the function would have created a
+ * store entry, a transcript binding and a catalogue row for a LOCAL agent id,
+ * an unregistered id, or an id that names nothing -- everything
+ * `isAuthorizedSessionAgent` refuses next door. The harm was bounded (a chat
+ * that can never run) and the second named door for creating one is not a
+ * place to leave a contract unenforced. Found by the independent review of
+ * section 02 chunk B (F8).
  */
 export async function ensureImportedAgentSessionRecord(
   params: EnsureSessionInputTargetParams,
@@ -73,6 +83,9 @@ export async function ensureImportedAgentSessionRecord(
   const target = resolveGatewaySessionStoreTarget({ cfg, key: requestedKey, scanLegacyKeys: false });
   if (isEngramAgentId(target.agentId)) {
     throw new Error(ENGRAM_ADMISSION_REQUIRED_ERROR);
+  }
+  if (!isImportedAgentId(target.agentId)) {
+    throw new Error(`imported agent session record unknown agent id "${target.agentId}"`);
   }
   return await createSessionRecordInLane(target);
 }

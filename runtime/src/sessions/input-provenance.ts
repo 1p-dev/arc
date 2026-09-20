@@ -38,9 +38,19 @@ export type InputProvenance = {
    * already reaches the provider boundary on every later request -- so one
    * addition attributes a peer's words live, on replay and in the UI, with no
    * second carrier to keep in step. `sessions/remote-author.ts` owns what it
-   * means and how it is rendered; it is attribution and never authority, and
-   * it is deliberately absent from the wire schema
-   * (`gateway/protocol/schema/primitives.ts`), so no client can mint one.
+   * means and how it is rendered; it is attribution and never authority.
+   *
+   * WHO MAY SET IT. The field IS on the wire schema
+   * (`gateway/protocol/schema/primitives.ts`), because the same schema
+   * validates the runtime's own in-process dispatch and an A2A turn that has
+   * to WAKE an idle agent goes through it. Two guards stand in its place: the
+   * `agent` method refuses it from any connection without
+   * `allowRemoteAuthorAttribution`, whose only grantor is a validated durable
+   * session-input row, and the queue binding refuses to WRITE such a row
+   * unless the caller came through the A2A door
+   * (`gateway/session-input-runtime.ts`). An earlier version of this
+   * paragraph said the field was absent from the wire schema, which stopped
+   * being true on 2026-09-20.
    */
   remoteAuthor?: TeamChatRemoteAuthor;
 };

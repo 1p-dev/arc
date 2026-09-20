@@ -73,11 +73,23 @@ export type A2aCorrelation = {
 };
 
 /**
+ * The longest an id read off the wire may be.
+ *
+ * There was no bound at all, and a context or task id becomes a durable
+ * PRIMARY KEY here: within the route's 256 KiB body cap a peer could make a
+ * quarter-megabyte key, and a matching conversation row and chat with it. A
+ * uuid is 36 characters and every id this protocol has ever carried is a uuid
+ * or shorter, so 256 is generous by a factor of seven and still bounded.
+ */
+export const A2A_MAX_KEY_SEGMENT_CHARS = 256;
+
+/**
  * May this string be part of a key?
  *
  * Asked BEFORE building one, by any caller reading ids off the wire. A control
- * character would make one durable identity readable as two, and an empty
- * segment makes a key that names nothing; both arrive from a peer, so a caller
+ * character would make one durable identity readable as two, an empty segment
+ * makes a key that names nothing, and an unbounded one makes a database key out
+ * of whatever fits in a request body; all three arrive from a peer, so a caller
  * that can refuse should refuse rather than let the builder throw at it.
  */
 export function isKeyableSegment(value: string | null | undefined): boolean {
@@ -85,7 +97,7 @@ export function isKeyableSegment(value: string | null | undefined): boolean {
     return false;
   }
   const trimmed = value.trim();
-  return trimmed.length > 0 && !/[\p{Cc}]/u.test(trimmed);
+  return trimmed.length > 0 && trimmed.length <= A2A_MAX_KEY_SEGMENT_CHARS && !/[\p{Cc}]/u.test(trimmed);
 }
 
 function requireSegment(name: string, value: string): string {

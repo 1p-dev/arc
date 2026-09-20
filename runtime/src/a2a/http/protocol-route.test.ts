@@ -16,7 +16,10 @@
  * real one.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { clearConfigCache } from "../../config/io.js";
 import {
   a2aRpcBody,
   a2aTestEnvelope,
@@ -60,6 +63,21 @@ function rpcErrorCode(reply: { body: string }): number | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Put the instance behind a reverse proxy, as both of the operator's are.
+ *
+ * The harness listens on loopback, so the socket peer of every request is
+ * 127.0.0.1 -- which is exactly the deployment the finding was about: trust
+ * that hop, and `x-forwarded-for` is what says who the caller really is.
+ */
+function trustLoopbackProxy(): void {
+  fs.writeFileSync(
+    path.join(harness.env.directory, "easy.json"),
+    `${JSON.stringify({ agents: { list: [] }, gateway: { trustedProxies: ["127.0.0.1"] } })}\n`,
+  );
+  clearConfigCache();
 }
 
 /** An ingress that accepts everything, so the route's own denials are what is measured. */
@@ -224,6 +242,69 @@ describe("the A2A protocol route refuses before it does anything", () => {
       }
     }
     expect(lastToken).toBe("too_many_requests");
+  });
+
+  /**
+   * THE CASE THAT BITES FOR THE LIMITER, and it needs two callers.
+   *
+   * The key was `req.socket.remoteAddress` with no forwarded headers and no
+   * trusted-proxy list, so behind a reverse proxy -- which is how both of the
+   * operator's instances run -- every caller in the world shared one bucket.
+   * Ten deliberately bad requests from anywhere put it into a sixty-second
+   * lockout and every authorised peer's message was refused 429 before its
+   * signature was looked at, at ten requests a minute from an unauthenticated
+   * position. Found by the independent review of chunk B (F2).
+   */
+  it("keeps a stranger's lockout off another caller behind the same proxy", async () => {
+    trustLoopbackProxy();
+    const stranger = createA2aTestKeys();
+    let strangerLockedOut = false;
+    for (let attempt = 0; attempt < 12 && !strangerLockedOut; attempt += 1) {
+      const reply = await harness.post({
+        body: a2aRpcBody({ messageId: `m-${attempt}` }),
+        signer: stranger,
+        headers: { "x-forwarded-for": "10.0.0.1" },
+      });
+      strangerLockedOut = reply.status === 429;
+    }
+    expect(strangerLockedOut, "the stranger was never locked out, so this proves nothing").toBe(true);
+
+    const paired = await harness.post({
+      body: a2aRpcBody({ messageId: "m-paired", metadata: a2aTestEnvelope() }),
+      headers: { "x-forwarded-for": "10.0.0.2" },
+    });
+    expect(paired.status).not.toBe(429);
+    expect(tokenOf(paired)).not.toBe("too_many_requests");
+  });
+
+  it("never lets an authorised caller clear a counter it did not fill", async () => {
+    // `limiter.reset(ip, scope)` on every successful authorization deleted the
+    // SHARED bucket, so a legitimate peer's ordinary traffic continuously wiped
+    // an attacker's counter and the stranger never accumulated. The reset is
+    // keyed on the peer now, so it can only ever clear the peer's own.
+    trustLoopbackProxy();
+    const stranger = createA2aTestKeys();
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await harness.post({
+        body: a2aRpcBody({ messageId: `m-${attempt}` }),
+        signer: stranger,
+        headers: { "x-forwarded-for": "10.0.0.1" },
+      });
+    }
+
+    const paired = await harness.post({
+      body: a2aRpcBody({ messageId: "m-paired", metadata: a2aTestEnvelope() }),
+      headers: { "x-forwarded-for": "10.0.0.2" },
+    });
+    expect(paired.status).not.toBe(429);
+
+    const afterLaundering = await harness.post({
+      body: a2aRpcBody({ messageId: "m-again" }),
+      signer: stranger,
+      headers: { "x-forwarded-for": "10.0.0.1" },
+    });
+    expect(afterLaundering.status).toBe(429);
+    expect(tokenOf(afterLaundering)).toBe("too_many_requests");
   });
 
   it("answers an unknown JSON-RPC method with the protocol's own refusal", async () => {

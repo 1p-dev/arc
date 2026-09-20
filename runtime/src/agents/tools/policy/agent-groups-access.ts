@@ -294,8 +294,15 @@ export const SANDBOX_BUILTINS = [
   "operator_notify",
   "onboarding_complete",
   // One-way append to the caller's own workspace SUGGESTIONS.md. The jail's
-  // record of what it met: the owner reads it, the agent never reads it back,
-  // so nothing written here can steer a later turn.
+  // record of what it met: the owner reads it, the agent cannot read it back,
+  // so nothing written here can steer a later turn -- or a later customer's.
+  // "Cannot" as of 2026-09-20 and not before: this entry said "never reads it
+  // back" while `read` and `sandbox_search`, two lines below, were anchored to
+  // the same workspace and would return the file to anyone who named it. The
+  // name is the canon's (canon/agent-write-only-workspace-files.ts) and the
+  // enforcement is one wrapper on the fs bridge
+  // (agents/sandbox/write-only-files.ts), which is what makes the sentence
+  // above a property rather than a hope.
   "suggestion_record",
   // Workspace-scoped filename+content search, through the fs bridge, reading
   // hits via the same guarded readFile as `read`.

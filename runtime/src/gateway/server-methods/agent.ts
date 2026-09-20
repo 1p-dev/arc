@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { isRegisteredAgentId } from "../../agents/agent-scope.js";
@@ -460,6 +461,11 @@ export const agentHandlers: GatewayRequestHandlers = {
       scopes: client?.connect?.scopes,
       trustedRunAuthority: inputSystemEntry !== undefined && client?.internal?.trustedRunAuthority === "owner",
     };
+    // What the CALLER declared, read here rather than beside its other uses
+    // below, because the FIRST owner-authority resolve is above them and a
+    // remote peer must never be the owner on either of the two calls. The
+    // default classification is computed further down and decides nothing.
+    const declaredInputProvenance = normalizeInputProvenance(request.inputProvenance);
     // Effective owner authority for this run. Platform-initiated turns (job
     // completion callbacks, needs-input prompts, announce turns) re-enter an
     // existing session on a synthetic WRITE-scope client, so the client check
@@ -467,6 +473,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     // against the session's established authority once the entry is loaded below.
     let ownerAuthority: SessionOwnerAuthority = resolveSessionOwnerAuthority({
       connection: ownerAuthorityConnection,
+      ...(declaredInputProvenance ? { senderProvenanceKind: declaredInputProvenance.kind } : {}),
     });
     let senderIsOwner = ownerAuthority.isOwner;
     const allowModelOverride = resolveAllowModelOverrideFromClient(client);
@@ -581,7 +588,6 @@ export const agentHandlers: GatewayRequestHandlers = {
     // about the sender, and that claim suppresses the session's owner-authority
     // stamp. The default is a classification of the transport and decides
     // nothing about tool policy.
-    const declaredInputProvenance = normalizeInputProvenance(request.inputProvenance);
     const declaredExternalUser = declaredInputProvenance?.kind === "external_user";
     const inputProvenance =
       declaredInputProvenance ??
@@ -744,6 +750,38 @@ export const agentHandlers: GatewayRequestHandlers = {
           undefined,
           errorShape(ErrorCodes.INVALID_REQUEST, describeA2aExecutionRefusal(reason, candidate), {
             details: { reason },
+          }),
+        );
+        return;
+      }
+    }
+
+    // A HOSTED CONVERSATION'S CHAT TAKES A TURN FROM ITS PEER AND FROM NOBODY
+    // ELSE. `chat.send` already refuses a person typing into the chat another
+    // instance opened (`no_return_channel`: there is no way to push their
+    // words back, and with a task stream open those words leave anyway inside
+    // the AGENT's next projected reply). This method had no such guard, and it
+    // is the one every other local entry arrives through -- the CLI's
+    // `agent-via-gateway`, a channel, a flow, cron, a webhook -- so the same
+    // words leaked the same way, and an admin-scoped turn ALSO stamped the
+    // session's sticky owner authority on the way past. Two facts are allowed
+    // through: the peer's own message, which is what the conversation is, and
+    // the platform's own re-entry into a turn it started (a job callback, a
+    // needs-input prompt), which is this agent's own work finishing rather
+    // than a second participant.
+    //
+    // The shape check runs before the store read, so an ordinary chat pays a
+    // string split.
+    if (requestedSessionKeyRaw && findA2aHostedConversation(requestedSessionKeyRaw)) {
+      const fromPeer = declaredInputProvenance?.kind === "remote_peer";
+      const platformReEntry = inputSystemEntry !== undefined && allowInternalSystemEntry;
+      if (!fromPeer && !platformReEntry) {
+        const hostedAgentId = resolveAgentIdFromSessionKey(requestedSessionKeyRaw) ?? "";
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, describeA2aExecutionRefusal("no_return_channel", hostedAgentId), {
+            details: { reason: "no_return_channel" },
           }),
         );
         return;
@@ -955,6 +993,10 @@ export const agentHandlers: GatewayRequestHandlers = {
         sessionOwnerAuthority: entry?.ownerAuthority,
         connection: ownerAuthorityConnection,
         senderIsExternalUser: declaredExternalUser,
+        // A peer on another instance is never this session's owner, whatever
+        // the stamp says and whatever connection carried the turn. The rule is
+        // the resolver's; this is the fact it needs.
+        ...(declaredInputProvenance ? { senderProvenanceKind: declaredInputProvenance.kind } : {}),
       });
       senderIsOwner = ownerAuthority.isOwner;
       const deliveryFields = normalizeSessionDeliveryFields(entry);

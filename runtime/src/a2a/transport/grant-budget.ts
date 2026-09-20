@@ -1,0 +1,175 @@
+/**
+ * What one approved peer may spend on the host, per grant.
+ *
+ * A human approved this peer to talk to one published agent. That is not the
+ * same as approving it to spend the host's model budget, storage and file
+ * descriptors without bound, and nothing anywhere enforced the difference: one
+ * peer could send N messages with N fresh `contextId`s and get N chats, N
+ * session-input rows and N model turns on the host, each with an SSE stream
+ * polling the transcript every 750 ms for up to ten minutes. Found by the
+ * independent review of section 02 chunk B (F6).
+ *
+ * WHY HERE AND NOT AT THE ROUTE. The route's limiter counts REFUSALS by
+ * address, which is the right shape for a stranger and the wrong one for a
+ * peer: this budget is about work accepted on behalf of an identity a person
+ * approved, so it is keyed on the grant and checked where the grant is known.
+ * The two do not overlap -- a caller that trips this one was authorised.
+ *
+ * THE NUMBERS, AND WHERE THEY COME FROM. Each is a measured cost, not a round
+ * number picked for looking safe.
+ *
+ *   openConversations 64       each open conversation is a chat record, a
+ *                              transcript file, a catalogue row and a project
+ *                              assignment on the host, created at admission and
+ *                              kept until the grant is revoked. A real
+ *                              conversation between two instances uses ONE
+ *                              (the paired end-to-end runs use one per
+ *                              scenario), so this is two orders of magnitude
+ *                              above observed use and still a bounded number of
+ *                              files per peer.
+ *   concurrentStreams 4        each open stream is one `readTranscriptTailBranch`
+ *                              of the chat's active branch every 750 ms for up
+ *                              to ten minutes: 800 bounded tail reads, each a
+ *                              64 KiB first window grown only as far as the walk
+ *                              needs. Four is 5.3 reads a second per grant, and
+ *                              a peer has no legitimate reason to hold more
+ *                              than one per conversation it is waiting on.
+ *   newConversationsPerMinute 6  a conversation is opened by a person on the
+ *                              other instance deciding to start one. Six a
+ *                              minute is faster than anybody types and slower
+ *                              than any loop.
+ *   turnsPerMinute 30          one accepted turn is one model call on the host,
+ *                              which is the host's money. Thirty a minute is
+ *                              above anything a person drives and well under a
+ *                              runaway exchange, which the causal-hop bound
+ *                              stops at 100 in any case.
+ *
+ * WHY NOT `gateway/auth-rate-limit.ts`. It was the first choice and it is the
+ * wrong tool for this key: every one of its entries goes through
+ * `normalizeRateLimitClientIp`, which resolves the key AS AN IP ADDRESS and
+ * answers the literal string "unknown" for anything that is not one. A grant
+ * id is a uuid, so every grant on the instance would have shared one bucket --
+ * which is precisely the defect F2 was about, reintroduced one module over.
+ * The window below is twenty lines and keyed on what it says it is keyed on.
+ */
+
+export const A2A_GRANT_BUDGET = {
+  openConversations: 64,
+  concurrentStreams: 4,
+  newConversationsPerMinute: 6,
+  turnsPerMinute: 30,
+  /** The window both per-minute bounds slide over, and their cooldown. */
+  windowMs: 60_000,
+} as const;
+
+/**
+ * Refused with the reason for the log line. The peer gets a token and never
+ * the sentence, exactly as everywhere else on this surface.
+ */
+export type A2aGrantBudgetDecision = { ok: true } | { ok: false; detail: string };
+
+/**
+ * A sliding window per grant, with no timer of its own.
+ *
+ * Pruned where it is read, which is enough: an entry only exists for a grant
+ * that sent something, and the next thing that grant sends drops whatever has
+ * fallen out of the window. A grant that stops sending leaves at most one
+ * small array behind until the process restarts or the map is reset.
+ */
+type Window = Map<string, number[]>;
+
+const conversationWindow: Window = new Map();
+const turnWindow: Window = new Map();
+const openStreams = new Map<string, number>();
+
+function withinWindow(window: Window, key: string, limit: number, now: () => number): boolean {
+  const at = now();
+  const cutoff = at - A2A_GRANT_BUDGET.windowMs;
+  const recent = (window.get(key) ?? []).filter((stamp) => stamp > cutoff);
+  if (recent.length >= limit) {
+    window.set(key, recent);
+    return false;
+  }
+  recent.push(at);
+  window.set(key, recent);
+  return true;
+}
+
+/**
+ * May this grant open another conversation?
+ *
+ * Two bounds, and the durable one is checked first because it is the one a
+ * restart does not forget. `openConversations` is supplied by the caller
+ * rather than read here, so this module counts and the handler keeps the store
+ * reads it already has.
+ */
+export function admitA2aGrantConversation(params: {
+  grantId: string;
+  openConversations: number;
+  now?: () => number;
+}): A2aGrantBudgetDecision {
+  const now = params.now ?? Date.now;
+  if (params.openConversations >= A2A_GRANT_BUDGET.openConversations) {
+    return {
+      ok: false,
+      detail: `${params.openConversations} open conversations, limit ${A2A_GRANT_BUDGET.openConversations}`,
+    };
+  }
+  if (!withinWindow(conversationWindow, params.grantId, A2A_GRANT_BUDGET.newConversationsPerMinute, now)) {
+    return { ok: false, detail: `more than ${A2A_GRANT_BUDGET.newConversationsPerMinute} new conversations a minute` };
+  }
+  return { ok: true };
+}
+
+/** May this grant start another turn on the host? */
+export function admitA2aGrantTurn(grantId: string, now: () => number = Date.now): A2aGrantBudgetDecision {
+  if (!withinWindow(turnWindow, grantId, A2A_GRANT_BUDGET.turnsPerMinute, now)) {
+    return { ok: false, detail: `more than ${A2A_GRANT_BUDGET.turnsPerMinute} turns a minute` };
+  }
+  return { ok: true };
+}
+
+/**
+ * Take a streaming slot, or refuse.
+ *
+ * The release is handed back rather than looked up again, so the only way to
+ * hold a slot is to be holding the function that frees it, and a caller that
+ * puts that call in a `finally` cannot leak one.
+ */
+export function openA2aGrantStream(
+  grantId: string,
+): { ok: true; release: () => void } | { ok: false; detail: string } {
+  const current = openStreams.get(grantId) ?? 0;
+  if (current >= A2A_GRANT_BUDGET.concurrentStreams) {
+    return { ok: false, detail: `${current} open streams, limit ${A2A_GRANT_BUDGET.concurrentStreams}` };
+  }
+  openStreams.set(grantId, current + 1);
+  let released = false;
+  return {
+    ok: true,
+    release: () => {
+      if (released) {
+        return;
+      }
+      released = true;
+      const remaining = (openStreams.get(grantId) ?? 1) - 1;
+      if (remaining > 0) {
+        openStreams.set(grantId, remaining);
+      } else {
+        openStreams.delete(grantId);
+      }
+    },
+  };
+}
+
+/** How many streams this grant is holding. For a test and for a log line. */
+export function countA2aGrantStreams(grantId: string): number {
+  return openStreams.get(grantId) ?? 0;
+}
+
+/** For a test that wants the next case to start from an empty budget. */
+export function resetA2aGrantBudgetForTests(): void {
+  conversationWindow.clear();
+  turnWindow.clear();
+  openStreams.clear();
+}
