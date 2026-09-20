@@ -49,7 +49,7 @@ import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "../../browse
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/proxy-files.js";
 import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
-import { chooseRiderBrowserNodeForChat } from "../../browser/rider-browser-choice.js";
+import { chatIsLiveInPersonsBrowser, chooseRiderBrowserNodeForChat } from "../../browser/rider-browser-choice.js";
 import type { NativeBrowserRuntimeInfo } from "../../browser/server-context.js";
 import {
   claimTrackedTargetForSession,
@@ -394,6 +394,22 @@ async function resolveBrowserNodeTarget(params: {
     if (params.target === "node" || params.requestedNode) {
       throw new Error("No connected browser-capable nodes.");
     }
+    // Nothing is connected -- but the panel may have opened a moment ago and
+    // its extension may still be on its way. Live on mai, 2026-09-20: the
+    // first call after opening the panel answered with a managed browser's
+    // empty tab list and said nothing about why, and an empty answer that does
+    // not explain itself is how an agent comes to tell somebody they have no
+    // tabs open. This used to return before the question was even asked.
+    if (chatIsLiveInPersonsBrowser(params.agentSessionKey)) {
+      const store = ranInStore.getStore();
+      if (store) {
+        store.note =
+          "This did NOT run in the person's own browser: this chat is open in its Easy Rider panel, but that " +
+          "browser's extension is not connected to this instance yet. It usually arrives within a few seconds of " +
+          "the panel opening. Say what you were going to do and try once more rather than treating this answer " +
+          "as theirs.";
+      }
+    }
     return null;
   }
 
@@ -428,6 +444,21 @@ async function resolveBrowserNodeTarget(params: {
   // in it were somebody else's. The rule is not changed by this; what changes
   // is that the caller can tell what happened and say so, or name the browser.
   const theirs = browserNodes.filter((node) => isRiderBrowserSurfaceNode(node));
+  if (theirs.length === 0 && theirBrowser.reason === "none-connected") {
+    // They ARE in their browser -- the panel is open on this chat -- and its
+    // extension has not finished connecting. Live on mai, 2026-09-20: the
+    // first call after opening the panel went to a managed browser, answered
+    // with an empty tab list, and said nothing about why. An empty answer that
+    // explains itself is the difference between waiting a moment and
+    // concluding the person has no tabs open.
+    const store = ranInStore.getStore();
+    if (store) {
+      store.note =
+        "This did NOT run in the person's own browser: this chat is open in its Easy Rider panel, but that browser's " +
+        "extension is not connected to this instance yet. It usually arrives within a few seconds of the panel " +
+        "opening. Say what you were going to do and try once more rather than treating this answer as theirs.";
+    }
+  }
   if (theirs.length > 0) {
     const named = theirs.map((node) => node.displayName ?? node.nodeId).join(", ");
     const store = ranInStore.getStore();
