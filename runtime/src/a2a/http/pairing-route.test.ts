@@ -20,6 +20,7 @@ import { createA2aGrant } from "../store/grants.js";
 import { listA2aPeers, upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
+import { mintA2aShareToken } from "../share-token.js";
 import { generateA2aPairingCodeSalt } from "../pairing-code.js";
 import { a2aSasCommitment, generateA2aSasKeyPair } from "../pairing/sas.js";
 import { deleteA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
@@ -102,7 +103,10 @@ async function post(path: string, keys: Keys, body: unknown): Promise<{ status: 
   return { status: response.status, body: text ? (JSON.parse(text) as RouteReply) : {} };
 }
 
-/** Publish one of this instance's agents, the way `a2a.publish` does. */
+/**
+ * Publish one of this instance's agents, the way `a2a.publish` does -- with a
+ * share token, because that is what the wire addresses a publication by now.
+ */
 async function publish(hostAgentId: string, displayName?: string) {
   const self = await ensureSelfA2aPeer();
   if (!self.ok) {
@@ -111,8 +115,14 @@ async function publish(hostAgentId: string, displayName?: string) {
   return await upsertA2aPublishedAgent({
     hostPeerId: self.peer.peerId,
     hostAgentId,
+    shareToken: mintA2aShareToken(),
     ...(displayName ? { displayName } : {}),
   });
+}
+
+/** A token in the right shape that nothing here has published. */
+function unknownShareToken(): string {
+  return mintA2aShareToken();
 }
 
 describe("POST /__a2a__/pair/status", () => {
@@ -133,7 +143,7 @@ describe("POST /__a2a__/pair/status", () => {
     const reply = await post("/__a2a__/pair/status", peerKeys, {
       publicKey: peerKeys.publicKey,
       requestId: "00000000-0000-4000-8000-000000000000",
-      hostAgentId: secretary.hostAgentId,
+      shareToken: secretary.shareToken,
     });
 
     expect(reply.status).toBe(200);
@@ -157,17 +167,21 @@ describe("POST /__a2a__/pair/status", () => {
     const reply = await post("/__a2a__/pair/status", peerKeys, {
       publicKey: peerKeys.publicKey,
       requestId: "00000000-0000-4000-8000-000000000000",
-      hostAgentId: "researcher",
+      shareToken: researcher.shareToken,
     });
-    expect(reply.body).toMatchObject({ state: "approved", hostAgentId: "researcher", displayName: "Rae" });
+    expect(reply.body).toMatchObject({ state: "approved", hostAgentId: "researcher" });
+    // AND NO NAME. It used to ride here, which made this reply a second owner
+    // of a fact the share card owns; the importer refreshes the whole profile
+    // from the card instead.
+    expect(reply.body.displayName).toBeUndefined();
   });
 
   it("answers pending while the request the caller quoted is live", async () => {
     const peerKeys = createA2aTestKeys();
-    await publish("researcher", "Rae");
+    const researcher = await publish("researcher", "Rae");
     const requested = await post("/__a2a__/pair/request", peerKeys, {
       publicKey: peerKeys.publicKey,
-      hostAgentId: "researcher",
+      shareToken: researcher.shareToken,
       ...commitment(),
     });
     expect(requested.status).toBe(200);
@@ -175,18 +189,18 @@ describe("POST /__a2a__/pair/status", () => {
     const reply = await post("/__a2a__/pair/status", peerKeys, {
       publicKey: peerKeys.publicKey,
       requestId: requested.body.requestId,
-      hostAgentId: "researcher",
+      shareToken: researcher.shareToken,
     });
     expect(reply.body).toMatchObject({ state: "pending", hostAgentId: "researcher" });
   });
 
   it("tells an unknown peer nothing", async () => {
-    await publish("researcher", "Rae");
+    const researcher = await publish("researcher", "Rae");
     const stranger = createA2aTestKeys();
     const reply = await post("/__a2a__/pair/status", stranger, {
       publicKey: stranger.publicKey,
       requestId: "00000000-0000-4000-8000-000000000000",
-      hostAgentId: "researcher",
+      shareToken: researcher.shareToken,
     });
     expect(reply.body.state).toBe("unknown");
     expect(reply.body.hostAgentId).toBe("");
@@ -194,45 +208,50 @@ describe("POST /__a2a__/pair/status", () => {
 });
 
 describe("POST /__a2a__/pair/request", () => {
-  it("does not say whether an agent id is published", async () => {
-    await publish("researcher", "Rae");
+  it("does not say whether a share token names anything", async () => {
+    const researcher = await publish("researcher", "Rae");
     const known = createA2aTestKeys();
     const stranger = createA2aTestKeys();
     const onPublished = await post("/__a2a__/pair/request", known, {
       publicKey: known.publicKey,
-      hostAgentId: "researcher",
+      shareToken: researcher.shareToken,
       ...commitment(),
     });
     const onNothing = await post("/__a2a__/pair/request", stranger, {
       publicKey: stranger.publicKey,
-      hostAgentId: "no-such-agent",
+      shareToken: unknownShareToken(),
       ...commitment(),
     });
     // Before a person has approved anything, the two must be one answer: the
     // status, the shape and the fields. Only the owner's own page knows which
-    // of its agents exist.
+    // of its links are live -- which now matters for a ROTATED link, whose
+    // former holder must not learn from the refusal that it was rotated.
     expect(onNothing.status).toBe(onPublished.status);
     expect(Object.keys(onNothing.body).toSorted()).toEqual(Object.keys(onPublished.body).toSorted());
-    expect(onNothing.body.hostAgentId).toBe("no-such-agent");
+    // And the decoy names an agent, because a real reply does and an empty
+    // string would be the tell the 409 used to be.
+    expect(typeof onNothing.body.hostAgentId).toBe("string");
+    expect(String(onNothing.body.hostAgentId).length).toBeGreaterThan(0);
   });
 
   // THE SECOND ORACLE, and the one the shape check above cannot see because it
   // probes two DIFFERENT names once each.
-  it("answers a repeated probe the same way whether the agent is published or not", async () => {
-    await publish("researcher", "Rae");
+  it("answers a repeated probe the same way whether the token names anything or not", async () => {
+    const researcher = await publish("researcher", "Rae");
     const asker = createA2aTestKeys();
     const stranger = createA2aTestKeys();
-    const body = (keys: ReturnType<typeof createA2aTestKeys>, hostAgentId: string) => ({
+    const ghost = unknownShareToken();
+    const body = (keys: ReturnType<typeof createA2aTestKeys>, shareToken: string | undefined) => ({
       publicKey: keys.publicKey,
-      hostAgentId,
+      shareToken,
       ...commitment(),
     });
 
     // The SAME signed body twice, which is what a prober sends.
-    const publishedFirst = await post("/__a2a__/pair/request", asker, body(asker, "researcher"));
-    const publishedAgain = await post("/__a2a__/pair/request", asker, body(asker, "researcher"));
-    const decoyFirst = await post("/__a2a__/pair/request", stranger, body(stranger, "no-such-agent"));
-    const decoyAgain = await post("/__a2a__/pair/request", stranger, body(stranger, "no-such-agent"));
+    const publishedFirst = await post("/__a2a__/pair/request", asker, body(asker, researcher.shareToken));
+    const publishedAgain = await post("/__a2a__/pair/request", asker, body(asker, researcher.shareToken));
+    const decoyFirst = await post("/__a2a__/pair/request", stranger, body(stranger, ghost));
+    const decoyAgain = await post("/__a2a__/pair/request", stranger, body(stranger, ghost));
 
     // A real publication dedups: same request id, same expiry, same
     // contribution. The decoy minted fresh ones every time, so three stable
@@ -252,14 +271,15 @@ describe("POST /__a2a__/pair/request", () => {
   it("gives a different caller a different decoy, as a real request would", async () => {
     const one = createA2aTestKeys();
     const two = createA2aTestKeys();
+    const ghost = unknownShareToken();
     const first = await post("/__a2a__/pair/request", one, {
       publicKey: one.publicKey,
-      hostAgentId: "no-such-agent",
+      shareToken: ghost,
       ...commitment(),
     });
     const second = await post("/__a2a__/pair/request", two, {
       publicKey: two.publicKey,
-      hostAgentId: "no-such-agent",
+      shareToken: ghost,
       ...commitment(),
     });
     // Remembering must be per (caller, agent), like the dedup it imitates. One
@@ -269,13 +289,13 @@ describe("POST /__a2a__/pair/request", () => {
     expect(second.body.ephemeralPublicKey).not.toBe(first.body.ephemeralPublicKey);
   });
 
-  it("records nothing for an agent it does not publish", async () => {
+  it("records nothing for a token it does not know", async () => {
     await publish("researcher", "Rae");
     const before = { peers: listA2aPeers().length, requests: listA2aPairingRequests().length };
     const stranger = createA2aTestKeys();
     await post("/__a2a__/pair/request", stranger, {
       publicKey: stranger.publicKey,
-      hostAgentId: "no-such-agent",
+      shareToken: unknownShareToken(),
       ...commitment(),
     });
     // The reply above is indistinguishable from a real one. Behind it, nothing
@@ -286,13 +306,13 @@ describe("POST /__a2a__/pair/request", () => {
   });
 
   it("stops answering a caller that probes it in a loop", async () => {
-    await publish("researcher", "Rae");
+    const researcher = await publish("researcher", "Rae");
     const statuses: number[] = [];
     for (let index = 0; index < 14; index += 1) {
       const keys = createA2aTestKeys();
       const reply = await post("/__a2a__/pair/request", keys, {
         publicKey: keys.publicKey,
-        hostAgentId: "researcher",
+        shareToken: researcher.shareToken,
         ...commitment(),
       });
       statuses.push(reply.status);
@@ -306,11 +326,11 @@ describe("POST /__a2a__/pair/request", () => {
   });
 
   it("keeps no peer row once an unapproved request has gone", async () => {
-    await publish("researcher", "Rae");
+    const researcher = await publish("researcher", "Rae");
     const keys = createA2aTestKeys();
     const requested = await post("/__a2a__/pair/request", keys, {
       publicKey: keys.publicKey,
-      hostAgentId: "researcher",
+      shareToken: researcher.shareToken,
       ...commitment(),
     });
     expect(listA2aPeers().some((peer) => peer.keyId === keys.keyId)).toBe(true);
@@ -323,16 +343,16 @@ describe("POST /__a2a__/pair/request", () => {
   });
 
   it("does not fire a second card while the same peer is already waiting", async () => {
-    await publish("researcher", "Rae");
-    await publish("secretary");
+    const researcher = await publish("researcher", "Rae");
+    const secretary = await publish("secretary");
     const keys = createA2aTestKeys();
     const notices: string[] = [];
     const unhook = setA2aPairingNoticeSinkForTests((notice) => notices.push(notice.kind));
     try {
-      for (const hostAgentId of ["researcher", "secretary"]) {
+      for (const shareToken of [researcher.shareToken, secretary.shareToken]) {
         await post("/__a2a__/pair/request", keys, {
           publicKey: keys.publicKey,
-          hostAgentId,
+          shareToken,
           ...commitment(),
         });
       }
@@ -349,9 +369,9 @@ describe("POST /__a2a__/pair/request", () => {
     const keys = createA2aTestKeys();
     const url = `${origin}/__a2a__/pair/request`;
     const raw = JSON.stringify({
-      v: 99,
+      v: A2A_PAIRING_WIRE_VERSION + 97,
       publicKey: keys.publicKey,
-      hostAgentId: "researcher",
+      shareToken: unknownShareToken(),
       ...commitment(),
     });
     const headers = await signA2aRequest({
@@ -375,7 +395,7 @@ describe("POST /__a2a__/pair/request", () => {
     const keys = createA2aTestKeys();
     const reply = await post("/__a2a__/pair/request", keys, {
       publicKey: keys.publicKey,
-      hostAgentId: "researcher",
+      shareToken: unknownShareToken(),
       ...commitment(),
       padding: "x".repeat(32 * 1024),
     });

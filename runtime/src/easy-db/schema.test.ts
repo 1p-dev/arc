@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
-import { migrateEasyDb } from "./schema.js";
+import { EASY_DB_SCHEMA_VERSION, migrateEasyDb } from "./schema.js";
 
 describe("easy.db schema", () => {
   it("creates the A2A sharing tables and keeps the live-grant uniqueness", () => {
@@ -77,8 +77,37 @@ describe("easy.db schema", () => {
     expect(() => insertPublication.run("pub-c", "p1")).toThrow();
 
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
+    db.close();
+  });
+
+  it("gives a publication a share token and a description, and refuses two rows the same token", () => {
+    // The unguessable link, and the words on the card behind it. The index is
+    // the load-bearing part and it is PARTIAL on purpose: a publication written
+    // before share tokens existed has none, and every one of those rows would
+    // collide with every other on NULL under an ordinary unique index.
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    migrateEasyDb(db);
+
+    const columns = (
+      db.prepare("PRAGMA table_info(a2a_published_agents)").all() as Array<{ name: string }>
+    ).map((column) => column.name);
+    expect(columns).toEqual(expect.arrayContaining(["share_token", "share_description"]));
+
+    const insert = db.prepare(
+      `INSERT INTO a2a_published_agents
+         (publication_id, host_peer_id, host_agent_id, share_token, share_description, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 1, 1)`,
+    );
+    insert.run("pub-a", "peer-1", "alpha", "t".repeat(43), "for the people we share it with");
+    // Two rows with no token are ordinary, and a partial index is what allows it.
+    insert.run("pub-b", "peer-1", "beta", null, null);
+    insert.run("pub-c", "peer-1", "gamma", null, null);
+    // The same token twice is not.
+    expect(() => insert.run("pub-d", "peer-2", "delta", "t".repeat(43), null)).toThrow();
+
     db.close();
   });
 
@@ -151,7 +180,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     expect(db.prepare("PRAGMA table_info(chat_history_offsets)").all()).toEqual(
       expect.arrayContaining([
@@ -266,7 +295,7 @@ describe("easy.db schema", () => {
       ]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     db.close();
   });
@@ -284,7 +313,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "lastExternalUserAt" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     db.close();
   });
@@ -302,7 +331,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "isArchived", dflt_value: "0" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     db.close();
   });
@@ -320,7 +349,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "contextProjectionSource", dflt_value: null })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     db.close();
   });
@@ -677,7 +706,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     db.close();
   });
@@ -1263,7 +1292,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "44",
+      value: String(EASY_DB_SCHEMA_VERSION),
     });
     db.close();
   });

@@ -18,9 +18,10 @@
  * row is wrong, not the rule.
  */
 
-/** The fifteen method names, exactly as the gateway advertises them. */
+/** The sixteen method names, exactly as the gateway advertises them. */
 export const A2A_RPC = {
   publish: "a2a.publish",
+  sharePreview: "a2a.share.preview",
   unpublish: "a2a.unpublish",
   publicationList: "a2a.publication.list",
   pairRequest: "a2a.pair.request",

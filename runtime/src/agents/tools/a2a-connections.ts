@@ -120,7 +120,19 @@ export function createA2aConnectionsTool() {
         agentId: { type: "string", description: "publish: a local agent id." },
         publicationId: { type: "string", description: "unpublish, inspect: a published agent." },
         url: { type: "string", description: "request: the URL the other person sent." },
-        label: { type: "string", description: "request: your own name for the other instance." },
+        label: {
+          type: "string",
+          description: "publish: the name people who open the link see. request: your own name for the other instance.",
+        },
+        description: {
+          type: "string",
+          description:
+            "publish: a short description for the people this agent is shared with. Written for them, not copied from the agent's own configuration.",
+        },
+        newLink: {
+          type: "boolean",
+          description: "publish: mint a new link, so the one already given out stops working.",
+        },
         grantId: { type: "string", description: "revoke: which grant to end." },
         localAgentId: { type: "string", description: "forget: which imported roster row." },
         requestId: { type: "string", description: "inspect: a pending pairing." },
@@ -141,14 +153,19 @@ export function createA2aConnectionsTool() {
               return text("No such published agent.");
             }
             // The link, for the job an agent is actually asked to do: send it
-            // to somebody. Ours is derived the same way `publish` derives it.
+            // to somebody. It is the SHARE link, built from the token on the
+            // row, and never `cardUrl`, which is the protocol endpoint a paired
+            // peer posts JSON-RPC at and grants nothing to whoever holds it.
             const origin = resolveA2aExpectedOrigin();
             const link =
-              publication.cardUrl ??
-              (origin ? a2aShareUrl({ origin, hostAgentId: publication.hostAgentId }) : null);
+              origin && publication.shareToken
+                ? a2aShareUrl({ origin, shareToken: publication.shareToken })
+                : null;
             return text(
               `${publication.hostAgentId} on peer ${publication.hostPeerId}${publication.displayName ? ` ("${publication.displayName}")` : ""}` +
-                (link ? `\n${link}` : "\nNo link: this instance has no configured public URL."),
+                (link
+                  ? `\n${link}`
+                  : "\nNo link: this instance has no configured public URL, or this publication has never been given one."),
             );
           }
           if (args.requestId) {
@@ -168,7 +185,14 @@ export function createA2aConnectionsTool() {
           }
           const result = await publishLocalAgent({
             agentId: args.agentId,
+            // The profile the people this link is sent to will see. Authored
+            // for the share, and it is the one thing on it this tool may set:
+            // there is deliberately no way here to say "use the agent's own
+            // description", because that is the internal fact the operator's
+            // ruling keeps off a public card.
             ...(args.label ? { displayName: args.label } : {}),
+            ...(args.description ? { description: args.description } : {}),
+            ...(args.newLink ? { newLink: true } : {}),
             origin: resolveA2aExpectedOrigin(),
             caller: AGENT_CALLER,
           });

@@ -52,7 +52,7 @@ import {
   listA2aPairingRequests,
 } from "../store/pairing-requests.js";
 import { deriveA2aPeerKeyId, getA2aPeer, getA2aPeerByKeyId, upsertA2aPeer } from "../store/peers.js";
-import { findA2aPublishedAgent, getA2aPublishedAgent } from "../store/publications.js";
+import { findA2aPublishedAgentByShareToken, getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aGrant, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../store/types.js";
 import { authorizeA2aPairingConfirmation, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
@@ -86,8 +86,14 @@ export type RecordIncomingPairingRequestInput = {
   requesterPublicKey: string;
   /** Operator-facing name for the peer. Mutable, never identity. */
   requesterLabel?: string;
-  /** The local agent the requester addressed, from the ROUTE. */
-  hostAgentId: string;
+  /**
+   * THE SHARE TOKEN the requester presented, from its SIGNED body.
+   *
+   * It replaced the agent id when the share link stopped naming one. The owner
+   * resolves it to one of its own publications; a token it does not know is
+   * `unknown_publication`, which the route answers with the decoy.
+   */
+  shareToken: string;
   /** The requester's S256 commitment to the code its human will read out. */
   /** The requester's commitment to its ephemeral key. Checked at the reveal. */
   sasCommitment: string;
@@ -135,7 +141,12 @@ export async function recordIncomingPairingRequest(
     return { ok: false, reason: "self_peer" };
   }
 
-  const publication = findA2aPublishedAgent(self.peer.peerId, input.hostAgentId);
+  const byToken = findA2aPublishedAgentByShareToken(input.shareToken);
+  // OURS, and not merely a row in the table. The same table holds the
+  // publications peers host, carrying the tokens our own person pasted, and
+  // accepting a pairing request against one of those would be this instance
+  // granting access to somebody else's agent.
+  const publication = byToken && byToken.hostPeerId === self.peer.peerId ? byToken : null;
   if (!publication) {
     return { ok: false, reason: "unknown_publication" };
   }
@@ -277,6 +288,11 @@ export async function recordIncomingPairingReveal(input: {
       peerEphemeralPublicKey: input.ephemeralPublicKey,
       requesterKeyId,
       ownerKeyId: self.peer.keyId,
+      // Both terms of what the token names: the token the requester's person
+      // pasted, and our own id for the agent behind it. From OUR row in both
+      // cases -- a reveal cannot restate either, because they are terms the
+      // code already covers.
+      shareToken: publication.shareToken ?? "",
       hostAgentId: publication.hostAgentId,
       // From OUR row, which took it from the signed request body. A reveal
       // cannot restate it: the address is a term the code already covers.

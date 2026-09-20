@@ -56,7 +56,30 @@ export const A2aPublicationRowSchema = Type.Object(
     hostAgentId: NonEmptyString,
     /** True when this instance is the host, i.e. it is one of ours. */
     isLocal: Type.Boolean(),
+    /**
+     * The name on the SHARE CARD, authored for the people this link is sent to
+     * (operator ruling, 2026-09-20). Never the name its owning operator uses
+     * privately, and never derived from the agent's configuration.
+     */
     displayName: Type.Optional(Type.String()),
+    /** The light description on the same card, authored the same way. */
+    description: Type.Optional(Type.String()),
+    /**
+     * THE LINK an operator sends somebody, carrying an unguessable token.
+     *
+     * Present for one of OURS once it has been published with a token and this
+     * instance has a public URL; absent for a peer's publication, where the
+     * link is theirs to give out and not ours to show back.
+     */
+    shareUrl: Type.Optional(Type.String()),
+    /**
+     * A path on THIS instance for the imported picture, beginning with a slash.
+     *
+     * Only for a peer's publication whose picture this instance has fetched and
+     * kept. Never an absolute URL: the browser must not be handed an address on
+     * somebody else's host.
+     */
+    avatarPath: Type.Optional(Type.String()),
     /**
      * Which project this publication's conversations belong to, chosen by the
      * PUBLISHER. Absent means the instance's default project, resolved where a
@@ -64,10 +87,12 @@ export const A2aPublicationRowSchema = Type.Object(
      */
     projectId: Type.Optional(NonEmptyString),
     /**
-     * Where this publication is reachable: the URL a peer sent us for theirs,
-     * the URL we would send somebody for ours. Optional for one reason only --
-     * an instance with no public URL configured has no link to give, and
-     * saying so is better than inventing one.
+     * The A2A PROTOCOL endpoint, where JSON-RPC goes once there is a grant.
+     *
+     * NOT the share link, which is `shareUrl` above; the two were one field
+     * until the link became a token. Optional for one reason only -- an
+     * instance with no public URL configured has no address to give, and saying
+     * so is better than inventing one.
      */
     cardUrl: Type.Optional(Type.String()),
     createdAtMs: Timestamp,
@@ -161,8 +186,20 @@ export const A2aPublishParamsSchema = Type.Object(
   {
     /** A locally registered agent id. An imported agent cannot be re-published. */
     agentId: NonEmptyString,
-    /** Operator-facing name a peer sees. Mutable, never identity. */
+    /**
+     * The name on the share card. Mutable, never identity. The empty string
+     * clears it, which shows the neutral name rather than anything internal.
+     */
     displayName: Type.Optional(Type.String()),
+    /** The description on the share card. The empty string clears it. */
+    description: Type.Optional(Type.String()),
+    /**
+     * Mint a new link, so the one already given out stops working.
+     *
+     * Absent keeps the link, so an operator fixing a typo in the description
+     * does not silently break a link somebody is holding.
+     */
+    newLink: Type.Optional(Type.Boolean()),
     /**
      * The publisher's choice of project for this agent's conversations.
      * Null clears it back to the instance's default; absent leaves it alone.
@@ -175,8 +212,58 @@ export const A2aPublishParamsSchema = Type.Object(
 export const A2aPublishResultSchema = Type.Object(
   {
     publication: A2aPublicationRowSchema,
-    /** The URL the operator sends to the other person. */
+    /** The URL the operator sends to the other person. Carries the share token. */
     shareUrl: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
+// ---------------------------------------------------------------------------
+// The card behind a pasted link
+// ---------------------------------------------------------------------------
+
+/**
+ * One share card, in the shape every surface renders.
+ *
+ * NO A2A IN THE UI. The runtime fetches, sanitises and stores; this is the
+ * native result, with a LOCAL path for the picture and a name that is always
+ * present. A component that received a peer's JSON would be a component that
+ * had to know this protocol.
+ */
+export const A2aShareCardSchema = Type.Object(
+  {
+    /** Always present: a neutral name when the other operator wrote none. */
+    displayName: NonEmptyString,
+    description: Type.Optional(Type.String()),
+    /** A path on THIS instance, beginning with a slash. Never a peer's URL. */
+    avatarPath: Type.Optional(Type.String()),
+    /**
+     * False when the other instance could not be reached or answered with
+     * something this build cannot read. The page still offers to ask.
+     */
+    fetched: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Look at the card behind a pasted link before asking for access.
+ *
+ * DISCLOSES NOTHING AND GRANTS NOTHING. It is one GET by this instance's
+ * runtime, through the outbound destination guard, at an address its own person
+ * pasted. Management rather than confirmation, so the page may call it the
+ * moment a link is pasted and an agent may call it too.
+ */
+export const A2aSharePreviewParamsSchema = Type.Object(
+  { url: NonEmptyString },
+  { additionalProperties: false },
+);
+
+export const A2aSharePreviewResultSchema = Type.Object(
+  {
+    card: A2aShareCardSchema,
+    /** The link, echoed as the runtime parsed it, so the page asks with the same one. */
+    url: NonEmptyString,
   },
   { additionalProperties: false },
 );

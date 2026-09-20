@@ -35,8 +35,32 @@ export type A2aPublishedAgent = {
   hostPeerId: string;
   /** The agent id on the host. Namespaced by `hostPeerId`, never global. */
   hostAgentId: string;
+  /**
+   * The A2A PROTOCOL endpoint, `<origin>/__a2a__/agent/<hostAgentId>`.
+   *
+   * Not the share link any more, and the distinction is load-bearing:
+   * `transport/target.ts` resolves a grant to this URL and posts JSON-RPC at
+   * it, while what a person is sent and pastes is `shareToken` below. On a
+   * PEER'S row it is derived from the origin our person pasted plus the agent
+   * id the owner answered with, which the spoken code binds.
+   */
   cardUrl?: string;
+  /**
+   * The name on the share card. Authored FOR THE SHARE, never the name the
+   * owning operator uses privately (operator ruling, 2026-09-20).
+   */
   displayName?: string;
+  /** The light description on the share card. Authored the same way. */
+  description?: string;
+  /**
+   * The unguessable half of the share link.
+   *
+   * Ours to mint on our own publications and rotate on unpublish or "new link";
+   * on a peer's row it is the token our person pasted, kept so a profile
+   * refresh can ask again. Absent on a row written before share tokens existed,
+   * which simply has no link to show.
+   */
+  shareToken?: string;
   /**
    * Which project this publication's conversations belong to, chosen by the
    * PUBLISHER. Absent means the instance's default project, resolved at read

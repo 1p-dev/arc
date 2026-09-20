@@ -27,7 +27,19 @@ import { getProject, listProjectsForEntity } from "../../projects/store.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { listA2aGrants, revokeA2aGrant } from "../store/grants.js";
 import { getA2aPeer } from "../store/peers.js";
-import { getA2aPublishedAgent, listA2aPublishedAgents, upsertA2aPublishedAgent } from "../store/publications.js";
+import {
+  A2A_DISPLAY_NAME_MAX_CHARS,
+  A2A_SHARE_DESCRIPTION_MAX_CHARS,
+  readA2aDisplayName,
+  readA2aShareDescription,
+} from "../peer-text.js";
+import { mintA2aShareToken } from "../share-token.js";
+import {
+  findA2aPublishedAgent,
+  getA2aPublishedAgent,
+  listA2aPublishedAgents,
+  upsertA2aPublishedAgent,
+} from "../store/publications.js";
 import type { A2aPublishedAgent } from "../store/types.js";
 import { authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
@@ -35,6 +47,8 @@ import { a2aShareUrl } from "./peer-client.js";
 
 export type A2aPublishFailure =
   | "missing_scope"
+  /** The name or the description is not text this instance will put on a card. */
+  | "invalid_profile"
   /** The project named is not one this caller may publish into. */
   | "unknown_project"
   /** No such agent on this instance. */
@@ -51,7 +65,21 @@ export type A2aPublishResult =
 
 export async function publishLocalAgent(input: {
   agentId: string;
+  /**
+   * THE PROFILE, AUTHORED FOR THE SHARE. What the people this link is sent to
+   * see, and nothing derived from the agent itself (operator ruling,
+   * 2026-09-20). Absent leaves what is there; the empty string clears it.
+   */
   displayName?: string;
+  description?: string;
+  /**
+   * Mint a new share token, invalidating the link already given out.
+   *
+   * A publish that is not asked for one keeps the link it has, so an operator
+   * fixing a typo in the description does not silently break a link somebody is
+   * holding. "New link" asks for one, and unpublishing does it too.
+   */
+  newLink?: boolean;
   /**
    * Which project this publication's conversations belong to.
    *
@@ -108,14 +136,29 @@ export async function publishLocalAgent(input: {
     }
   }
 
+  // BOUNDED AND SANITISED ON THE WAY IN, through the same rule a peer's text
+  // goes through. The operator is TOLD rather than silently corrected: a name
+  // with a bidi override in it, or a description longer than a card holds, is
+  // something they typed or pasted and they can see what happened to it.
+  const profile = readProfileInput(input);
+  if (!profile.ok) {
+    return { ok: false, reason: "invalid_profile", detail: profile.detail };
+  }
+
   const self = await ensureSelfA2aPeer(input.now);
   if (!self.ok) {
     return { ok: false, reason: "identity_unavailable", detail: self.detail };
   }
+  const existing = findA2aPublishedAgent(self.peer.peerId, input.agentId);
+  // A token is minted when there is none -- a first publish, or a row from
+  // before share tokens existed -- and rotated only when asked for.
+  const shareToken = !existing?.shareToken || input.newLink ? mintA2aShareToken() : existing.shareToken;
   const publication = await upsertA2aPublishedAgent({
     hostPeerId: self.peer.peerId,
     hostAgentId: input.agentId,
-    ...(input.displayName ? { displayName: input.displayName } : {}),
+    shareToken,
+    ...(profile.displayName === undefined ? {} : { displayName: profile.displayName }),
+    ...(profile.description === undefined ? {} : { description: profile.description }),
     ...(input.projectId === undefined
       ? {}
       : { projectId: typeof input.projectId === "string" && input.projectId.trim() ? input.projectId.trim() : null }),
@@ -124,8 +167,50 @@ export async function publishLocalAgent(input: {
   return {
     ok: true,
     publication,
-    shareUrl: a2aShareUrl({ origin: input.origin, hostAgentId: publication.hostAgentId }),
+    shareUrl: a2aShareUrl({ origin: input.origin, shareToken }),
   };
+}
+
+/**
+ * The profile fields, read through the peer-text rule, or a refusal.
+ *
+ * The empty string is a real instruction and is not the same as absent: it
+ * clears a field the operator had written, which is how they remove a
+ * description. `undefined` leaves what is there.
+ */
+function readProfileInput(input: { displayName?: string; description?: string }):
+  | { ok: true; displayName?: string; description?: string }
+  | { ok: false; detail: string } {
+  const result: { ok: true; displayName?: string; description?: string } = { ok: true };
+  if (input.displayName !== undefined) {
+    if (input.displayName.trim() === "") {
+      result.displayName = "";
+    } else {
+      const name = readA2aDisplayName(input.displayName);
+      if (!name) {
+        return {
+          ok: false,
+          detail: `the name people see must be plain text of at most ${A2A_DISPLAY_NAME_MAX_CHARS} characters`,
+        };
+      }
+      result.displayName = name;
+    }
+  }
+  if (input.description !== undefined) {
+    if (input.description.trim() === "") {
+      result.description = "";
+    } else {
+      const description = readA2aShareDescription(input.description);
+      if (!description) {
+        return {
+          ok: false,
+          detail: `the description must be plain text of at most ${A2A_SHARE_DESCRIPTION_MAX_CHARS} characters`,
+        };
+      }
+      result.description = description;
+    }
+  }
+  return result;
 }
 
 /**
@@ -166,6 +251,18 @@ export async function unpublishLocalAgent(input: {
     // stopping our own access to it is a revoke, which is a different verb.
     return { ok: false, reason: "not_local" };
   }
+
+  // "STOP SHARING THIS" MEANS THE LINK STOPS WORKING TOO. Revoking the grants
+  // stops the peers who were approved; rotating the token stops everyone who
+  // was merely sent the link, which is the larger group and the one an operator
+  // is thinking about. The row stays, as it always did, because grants and
+  // conversations reference it.
+  await upsertA2aPublishedAgent({
+    hostPeerId: publication.hostPeerId,
+    hostAgentId: publication.hostAgentId,
+    shareToken: mintA2aShareToken(),
+    now: input.now,
+  });
 
   let revoked = 0;
   for (const grant of listA2aGrants({ direction: A2A_INCOMING_GRANT_DIRECTION })) {

@@ -1,0 +1,248 @@
+/**
+ * Where a peer's picture lives once this instance has imported it.
+ *
+ * THE POINT OF KEEPING IT LOCAL. The operator's ruling asked for the shared
+ * agent's face in the local chat, and the honest way to give it is to copy the
+ * bytes, not to hand the browser a URL on somebody else's host. A remote `<img
+ * src>` is a request from the operator's machine to a peer every time a chat
+ * renders: a tracking pixel by construction, a way to learn when somebody is
+ * reading, and a picture that can change under an approval nobody gave again.
+ * `{02n}` already refused absolute and data URLs in
+ * `ui/src/lib/remoteAuthorPresentation.ts` for exactly this reason; this module
+ * is the other half -- the thing that makes a same-origin path possible.
+ *
+ * A LEAF, DELIBERATELY. `gateway/session-utils.ts` builds the roster's avatar
+ * URLs on every `agents.list`, so it has to be able to ask this module whether
+ * a file exists without dragging the A2A store, the database or anything else
+ * into that graph. Nothing here imports beyond `node:fs`, `node:path` and the
+ * canon path resolver, and `plugin-graph-budget.test.ts` is what keeps it that
+ * way.
+ *
+ * THE PATH GOES THROUGH THE CANON RESOLVER, because AGENTS.md says every path
+ * does: the state directory is `/data/state` on k8s and somewhere under the
+ * user's home on bare metal, and a check that passed on one proves nothing
+ * about the other.
+ *
+ * TWO KINDS OF KEY, ONE DIRECTORY. A pairing that has not happened yet has no
+ * local agent id, and the person pasting the link still has to see the picture
+ * before they ask for access -- so a preview is keyed on a FINGERPRINT of the
+ * share token (never the token: a filename is not a place for a secret) and
+ * pruned on age, and an imported agent is keyed on its own local agent id and
+ * lives as long as the roster row does.
+ */
+
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import path from "node:path";
+import { easyStatePath, isWithin } from "../../canon/paths.js";
+
+/** Under the state dir, beside the other A2A state. */
+const SHARED_AVATAR_DIRNAME = "shared-avatars";
+
+/** The prefix that marks a key as belonging to a link nobody has paired with yet. */
+export const A2A_PENDING_AVATAR_KEY_PREFIX = "pending-";
+
+/**
+ * The only three image types a peer may send, and the only three extensions
+ * that can appear on disk.
+ *
+ * No SVG, which is the whole reason this is a list rather than "whatever the
+ * peer's content-type said": an SVG is a document with script and external
+ * references in it, served from this instance's own origin once it is local,
+ * which is the shape of a stored cross-site scripting hole. GIF is left out
+ * too -- nothing needs an animated face, and every format admitted is another
+ * decoder a stranger's bytes reach.
+ */
+export const A2A_SHARED_AVATAR_TYPES = [
+  { contentType: "image/png", ext: ".png" },
+  { contentType: "image/jpeg", ext: ".jpg" },
+  { contentType: "image/webp", ext: ".webp" },
+] as const;
+
+export type A2aSharedAvatarType = (typeof A2A_SHARED_AVATAR_TYPES)[number];
+
+/**
+ * A key is a filename, so it is held to what a filename may be.
+ *
+ * Local agent ids are already normalized to this shape by `normalizeAgentId`
+ * and a pending key is built here, so nothing legitimate is refused; the check
+ * is here because a path segment that came from anywhere else must never be
+ * able to leave this directory.
+ */
+const KEY_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+export function isA2aSharedAvatarKey(value: unknown): value is string {
+  return typeof value === "string" && KEY_RE.test(value);
+}
+
+/** The key a link that has not been paired with yet stores its preview under. */
+export function pendingA2aSharedAvatarKey(shareTokenFingerprint: string): string {
+  return `${A2A_PENDING_AVATAR_KEY_PREFIX}${shareTokenFingerprint.toLowerCase()}`;
+}
+
+function sharedAvatarDir(): string {
+  return easyStatePath("a2a", SHARED_AVATAR_DIRNAME);
+}
+
+/** The file for a key and a type, checked to be inside the directory it names. */
+function sharedAvatarPath(key: string, ext: string): string | null {
+  const root = path.resolve(sharedAvatarDir());
+  const candidate = path.resolve(root, `${key}${ext}`);
+  // Belt and braces over `KEY_RE`: the containment check is the one that has to
+  // hold if the shape check is ever loosened.
+  return isWithin(root, candidate) ? candidate : null;
+}
+
+export type A2aSharedAvatarFile = {
+  filePath: string;
+  contentType: string;
+  modifiedMs: number;
+  size: number;
+};
+
+/**
+ * The stored picture for a key, or null.
+ *
+ * Synchronous, and that is the reason this function exists in this shape: it is
+ * called once per imported agent while `agents.list` is being built, which is
+ * already a synchronous pass that stats one file per agent
+ * (`session-utils.ts`'s `buildAgentAvatarUrl`). Three stats in the worst case,
+ * on a handful of rows.
+ */
+export function findA2aSharedAvatar(key: string): A2aSharedAvatarFile | null {
+  if (!isA2aSharedAvatarKey(key)) {
+    return null;
+  }
+  for (const type of A2A_SHARED_AVATAR_TYPES) {
+    const filePath = sharedAvatarPath(key, type.ext);
+    if (!filePath) {
+      continue;
+    }
+    try {
+      const stat = fs.statSync(filePath);
+      if (stat.isFile()) {
+        return { filePath, contentType: type.contentType, modifiedMs: stat.mtimeMs, size: stat.size };
+      }
+    } catch {
+      // Not this extension.
+    }
+  }
+  return null;
+}
+
+/**
+ * Write a picture, replacing whatever was there.
+ *
+ * Every other extension for the same key is removed first, so a peer that
+ * changes format between two refreshes leaves one file rather than two, and
+ * `findA2aSharedAvatar` cannot start answering with the older one because it
+ * happens to come first in the list.
+ */
+export async function writeA2aSharedAvatar(params: {
+  key: string;
+  bytes: Buffer;
+  type: A2aSharedAvatarType;
+}): Promise<A2aSharedAvatarFile | null> {
+  const filePath = isA2aSharedAvatarKey(params.key) ? sharedAvatarPath(params.key, params.type.ext) : null;
+  if (!filePath) {
+    return null;
+  }
+  await fsp.mkdir(path.dirname(filePath), { recursive: true });
+  await removeA2aSharedAvatar(params.key, { except: params.type.ext });
+  await fsp.writeFile(filePath, params.bytes);
+  const stat = await fsp.stat(filePath);
+  return { filePath, contentType: params.type.contentType, modifiedMs: stat.mtimeMs, size: stat.size };
+}
+
+/** Forget a key's picture. Safe when there is none. */
+export async function removeA2aSharedAvatar(key: string, options?: { except?: string }): Promise<void> {
+  if (!isA2aSharedAvatarKey(key)) {
+    return;
+  }
+  for (const type of A2A_SHARED_AVATAR_TYPES) {
+    if (options?.except === type.ext) {
+      continue;
+    }
+    const filePath = sharedAvatarPath(key, type.ext);
+    if (!filePath) {
+      continue;
+    }
+    await fsp.rm(filePath, { force: true });
+  }
+}
+
+/**
+ * Drop previews for links nobody went on to pair with.
+ *
+ * A preview is written by anybody who can paste a URL into the page, so it is
+ * bounded by time rather than left to accumulate. Only the pending prefix is
+ * touched: an imported agent's picture belongs to its roster row and is removed
+ * with it.
+ */
+export async function pruneA2aSharedAvatarPreviews(params: {
+  olderThanMs: number;
+  now?: () => number;
+}): Promise<number> {
+  const at = (params.now ?? Date.now)();
+  const root = sharedAvatarDir();
+  let removed = 0;
+  let entries: string[];
+  try {
+    entries = await fsp.readdir(root);
+  } catch {
+    return 0;
+  }
+  for (const entry of entries) {
+    if (!entry.startsWith(A2A_PENDING_AVATAR_KEY_PREFIX)) {
+      continue;
+    }
+    const filePath = path.resolve(root, entry);
+    if (!isWithin(path.resolve(root), filePath)) {
+      continue;
+    }
+    try {
+      const stat = await fsp.stat(filePath);
+      if (at - stat.mtimeMs > params.olderThanMs) {
+        await fsp.rm(filePath, { force: true });
+        removed += 1;
+      }
+    } catch {
+      // Gone under us, which is the outcome anyway.
+    }
+  }
+  return removed;
+}
+
+/**
+ * Where the browser asks this instance for an imported picture.
+ *
+ * On the LEAF rather than on the service, because three very different callers
+ * need it and only one of them may pull in a database: the route that serves
+ * it, this feature's service, and `gateway/session-utils.ts`, which builds
+ * every roster row's avatar URL on every `agents.list` and must not import the
+ * A2A store to do it.
+ *
+ * It sits under `/__avatars__` beside the project avatars, which is the same
+ * trick for the same reason: the UI already turns a leading-slash path into a
+ * request at the gateway (`ui/src/lib/agentAvatar.ts`), so nothing new has to
+ * learn anything.
+ */
+export const A2A_SHARED_AVATAR_URL_PREFIX = "/__avatars__/shared";
+
+/**
+ * The path for a key, fingerprinted by the file's mtime.
+ *
+ * The `?v=` is the avatar cache contract's (`agents/avatar-cache.ts`), not a
+ * spelling of our own: a request whose stamp matches the file is answered
+ * immutably and a refresh changes the URL, so a new picture cannot be hidden
+ * behind a cached old one.
+ */
+export function a2aSharedAvatarPath(key: string, modifiedMs: number): string {
+  return `${A2A_SHARED_AVATAR_URL_PREFIX}/${encodeURIComponent(key)}?v=${Math.floor(modifiedMs).toString(36)}`;
+}
+
+/** The path for whatever is stored under a key right now, or null. */
+export function findA2aSharedAvatarPath(key: string): string | null {
+  const found = findA2aSharedAvatar(key);
+  return found ? a2aSharedAvatarPath(key, found.modifiedMs) : null;
+}
