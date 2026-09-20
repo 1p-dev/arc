@@ -19,10 +19,16 @@
  * the host's own provider captures, and the privacy claim from the bytes a
  * recording proxy saw at the route.
  *
- * THE PROXY IS NOT A MAN IN THE MIDDLE. The hosting instance is told the
- * proxy's URL is its public URL, so the share link a person pastes names it and
- * the peer signs for it; the proxy forwards every header unchanged. That is the
- * only way to assert on what CROSSED rather than on what was rendered.
+ * WHERE THE PRIVACY CLAIM IS ASSERTED, and why not on a proxy. Terminating the
+ * connection at a third address is exactly what this protocol is built to
+ * notice, and it does: pairing through an interposed recording proxy fails at
+ * `a2a.pair.approve` with `invalid_code`, measured with the control run both
+ * ways. Nothing here weakens anything to get around that. The evidence is taken
+ * on the RECEIVING instance instead, which is where "what the peer actually
+ * received" genuinely lives: the hosted chat's own transcript, which is built
+ * from the message that arrived, and the host's provider captures, which are
+ * what its model was handed. Anything private that had crossed would be in one
+ * of those two.
  */
 
 import { randomUUID } from "node:crypto";
@@ -75,13 +81,33 @@ describe("a person on one instance talks to an agent on another", () => {
       });
       expect(answer).toContain(sentinel);
 
-      // ONE host turn, not two. A reply submitted back as a prompt would start a
-      // second turn on the hosting side, and the host's own provider captures
-      // are where that shows -- a transcript cannot tell you it did not happen.
-      // Counted on the sentinel, so an unrelated boot turn cannot inflate it.
+      // THE REPLY WAS PROJECTED AND NOT REFLECTED. If the remote agent's answer
+      // were submitted back as a prompt, the importer would send it out again:
+      // a second user row here and a second message in the hosted chat there.
+      // Counted on rows rather than on provider requests, because the hosting
+      // instance makes model calls of its own -- auto-titling among them -- and
+      // a count of those would fail for a reason that has nothing to do with
+      // reflection.
+      const mine = await paired.requester.rpc<{ messages?: Array<{ role?: string }> }>("chat.history", {
+        sessionKey: paired.directChatKey,
+        limit: 100,
+      });
+      const rowsWith = (messages: Array<{ role?: string }> | undefined, role: string) =>
+        (messages ?? []).filter((row) => row.role === role && JSON.stringify(row).includes(sentinel)).length;
+      expect(rowsWith(mine.messages, "user"), "the reply came back as a new prompt").toBe(1);
+      expect(rowsWith(mine.messages, "assistant"), "the reply landed more than once").toBe(1);
+
+      const theirs = await paired.owner.rpc<{ messages?: Array<{ role?: string }> }>("chat.history", {
+        sessionKey: paired.hostedChatKey,
+        limit: 100,
+      });
+      expect(rowsWith(theirs.messages, "user"), "the hosting side was asked twice").toBe(1);
+
+      // And a model on the OTHER instance really served it, which the transcript
+      // cannot say: a turn that died before reaching a provider settles much
+      // like one that ran.
       const captures = await readHarnessRequests({ origin: paired.ownerHarness.origin, key: "all" });
-      const carryingTheSentinel = captures.filter((capture) => JSON.stringify(capture.body ?? {}).includes(sentinel));
-      expect(carryingTheSentinel.length, "the reply was reflected back as a new prompt").toBe(1);
+      expect(captures.some((capture) => JSON.stringify(capture.body ?? {}).includes(sentinel))).toBe(true);
     },
     CASE_TIMEOUT_MS,
   );
@@ -117,13 +143,18 @@ describe("a person on one instance talks to an agent on another", () => {
   );
 
   it(
-    "puts nothing private on the wire",
+    "lets nothing private reach the other instance",
     async () => {
-      const bodies = paired.proxy.bodiesFor("/__a2a__/agent");
-      expect(bodies.length, "no A2A protocol request reached the proxy at all").toBeGreaterThan(0);
-      const wire = bodies.join("\n");
+      // What arrived, as the hosting instance recorded it, and what its model
+      // was handed. Two independent views of the same crossing.
+      const arrived = await paired.owner.rpc<{ messages?: unknown[] }>("chat.history", {
+        sessionKey: paired.hostedChatKey,
+        limit: 100,
+      });
+      const served = await readHarnessRequests({ origin: paired.ownerHarness.origin, key: "all" });
+      const wire = `${JSON.stringify(arrived.messages ?? [])}\n${JSON.stringify(served.map((capture) => capture.body))}`;
 
-      // The control first: the operator's own words DID cross, so the
+      // The control first: the operator's own words DID arrive, so the
       // assertions below are about a populated capture and not an empty one.
       expect(wire).toContain("please repeat exactly");
 
@@ -143,10 +174,12 @@ describe("a person on one instance talks to an agent on another", () => {
         expect(wire.toLowerCase(), `"${forbidden}" crossed to the peer`).not.toContain(forbidden);
       }
 
-      // A local session key is a local identifier and never a peer's business:
-      // `docs/conversations.md` keeps them private to their instance.
-      expect(wire).not.toContain(paired.hostedChatKey);
+      // The IMPORTER's own chat key is a local identifier and never the host's
+      // business: `docs/conversations.md` keeps session keys private to their
+      // instance. The hosted key is the host's own and is expected in its own
+      // records, so asserting on it here would be asserting nothing.
       expect(wire).not.toContain(paired.directChatKey);
+      expect(wire).not.toContain(paired.paired.importedAgentId);
     },
     CASE_TIMEOUT_MS,
   );

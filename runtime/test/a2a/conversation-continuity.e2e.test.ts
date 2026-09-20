@@ -102,13 +102,16 @@ describe("a conversation outlives a restart and ends with a revocation", () => {
       expect(ack.status).toBe("started");
 
       const until = Date.now() + 4 * 60 * 1000;
-      let history = "";
+      let messages: Array<{ role?: string }> = [];
       while (Date.now() < until) {
         const page = await paired.requester
-          .rpc<{ messages?: unknown[] }>("chat.history", { sessionKey: paired.directChatKey, limit: 100 })
-          .catch(() => ({ messages: [] }));
-        history = JSON.stringify(page.messages ?? []);
-        if (history.includes("did not reach the other instance")) {
+          .rpc<{ messages?: Array<{ role?: string }> }>("chat.history", {
+            sessionKey: paired.directChatKey,
+            limit: 100,
+          })
+          .catch(() => ({ messages: [] as Array<{ role?: string }> }));
+        messages = page.messages ?? [];
+        if (JSON.stringify(messages).includes("did not reach the other instance")) {
           break;
         }
         await new Promise((resolve) => setTimeout(resolve, 3_000));
@@ -116,11 +119,17 @@ describe("a conversation outlives a restart and ends with a revocation", () => {
       // A refusal the person can see, in the chat they are looking at, rather
       // than a message that vanished. And the agent was NOT woken to explain
       // it: `a2a-delivery-failed` is a passive entry.
-      expect(history, "no delivery failure reached the chat after the grant was revoked").toContain(
-        "did not reach the other instance",
+      expect(
+        JSON.stringify(messages),
+        "no delivery failure reached the chat after the grant was revoked",
+      ).toContain("did not reach the other instance");
+      // And no answer arrived, because the exchange was refused. Counted on the
+      // rows rather than searched for in a serialised blob: the sentinel is in
+      // the operator's OWN row either way, so only the role tells them apart.
+      const answers = messages.filter(
+        (row) => row.role === "assistant" && JSON.stringify(row).includes(afterRevoke),
       );
-      // And the reply never arrived, because the exchange was refused.
-      expect(history).not.toContain(`repeat exactly: ${afterRevoke}\\", \\"role\\": \\"assistant`);
+      expect(answers, "the revoked exchange was answered anyway").toHaveLength(0);
 
       // The owner's side says the same thing from outside: the grant is gone.
       const grants = await paired.owner.rpc<{ grants: Array<{ grantId: string; state: string }> }>("a2a.peer.list", {});

@@ -84,16 +84,24 @@ export async function startPairedConversation(options: {
   timeoutMs: number;
   names?: [string, string];
   /**
-   * Put the recording proxy in front of the owner. On by default.
+   * Put the recording proxy in front of the owner. OFF by default.
    *
-   * A scenario that does not assert on the bytes should not pay for another
-   * process in the path of every signed request, and turning it off is also
-   * the control that tells a pairing failure IN the proxy from one behind it.
+   * A pairing does not survive it. The spoken code is derived from a transcript
+   * both sides build independently and the signed profile binds the authority,
+   * so terminating the connection at a third address is a thing this protocol
+   * is built to notice: pairing through the proxy fails at `a2a.pair.approve`
+   * with `invalid_code`, and pairing without it succeeds. That is measured,
+   * with the control run both ways, and NOTHING here weakens anything to get
+   * around it.
+   *
+   * So the wire is asserted where it is legitimate: on the RECEIVING instance,
+   * which is where "what the peer actually received" lives anyway -- its hosted
+   * chat's transcript, and its provider captures.
    */
   capture?: boolean;
 }): Promise<PairedConversation> {
   const [ownerName, requesterName] = options.names ?? ["owner", "requester"];
-  const capture = options.capture ?? true;
+  const capture = options.capture ?? false;
   // One provider per instance, never one per pair: two instances on the shared
   // default port share one scenario space and one capture store, and steps are
   // consumed in arrival order, so a suite reads as flaky rather than as wrong.
@@ -163,12 +171,19 @@ export async function startPairedConversation(options: {
     // Set on the SESSION, not the agent: `agents.update` writes the config and
     // the watcher answers a `plugins` change with a restart, which costs a full
     // boot in the middle of a suite (`dev-skills/testing-fixtures`).
+    // `key`, not `sessionKey`: `sessions.patch` is one of the few methods that
+    // spells it that way, and the schema refuses the other outright.
     const patched = await owner.rpc<Record<string, unknown>>("sessions.patch", {
-      sessionKey: hostedChatKey,
+      key: hostedChatKey,
       model: HARNESS_RESPONSES_MODEL,
     });
-    if (!JSON.stringify(patched).includes(HARNESS_RESPONSES_MODEL)) {
-      throw new Error(`a2a setup step "host model" did not resolve ${HARNESS_RESPONSES_MODEL}: ${JSON.stringify(patched)}`);
+    // The reply carries the provider and the model as SEPARATE fields, so the
+    // joined reference never appears in it as one string. Both halves, because
+    // either one alone is a session pointed at something that cannot answer.
+    const [harnessProvider, harnessModel] = HARNESS_RESPONSES_MODEL.split("/");
+    const confirmed = JSON.stringify(patched);
+    if (!harnessProvider || !harnessModel || !confirmed.includes(harnessProvider) || !confirmed.includes(harnessModel)) {
+      throw new Error(`a2a setup step "host model" did not resolve ${HARNESS_RESPONSES_MODEL}: ${confirmed}`);
     }
 
     return {
