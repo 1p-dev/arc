@@ -90,8 +90,10 @@ const A2A_PEER_DELIVERY_REQUIRED =
  * so this door refuses it rather than passing it on. `a2a/conversation/ingress.ts`
  * derives the peer id from the grant the signed request arrived on, and an
  * incoming grant always carries its grantee, so the one caller always supplies
- * both; a broken publication chain becomes a thrown delivery here rather than
- * an unattributed turn, which is the direction to fail in.
+ * both; the one chain that can break -- an import grant whose publication row
+ * cannot be read, reaching the input arm because that import's registration
+ * was also removed -- is refused with a token by the ingress before it gets
+ * here, and this is the backstop behind that.
  */
 function assertA2aPeerDelivery(params: DeliverSessionInputParams): void {
   const provenance = params.input.kind === "user" ? params.input.inputProvenance : undefined;
