@@ -48,6 +48,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { AgentCard, Message, SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { a2aTaskKey, isKeyableSegment, parseA2aContextKey } from "../conversation/correlation.js";
@@ -67,6 +68,8 @@ import { readEasyWireEnvelope } from "../wire/envelope.js";
 import { a2aExchangeRefusalToken, logA2aRefusal } from "./refusals.js";
 import { A2A_SDK_TASK_STATE_UNSPECIFIED, a2aSdkPartsText, a2aSdkTaskStateName, mapA2aSdkTaskStateName } from "./sdk-mapping.js";
 import type { A2aSdk } from "./sdk-load.js";
+
+const log = createSubsystemLogger("a2a-protocol");
 
 /** The key the route stamps the authenticated caller under. Ours, not the SDK's. */
 export const A2A_CALL_STATE_KEY = "easy.a2a.call";
@@ -143,6 +146,20 @@ export type A2aServerHandlerDeps = {
   replyWatchDeps?: A2aReplyWatchDeps;
   /** The transcript mark taken before a message is admitted. Injected for tests. */
   markLeaf?: (localSessionKey: string) => string | undefined;
+  /**
+   * Stop the turn running in a hosted conversation's chat. Answers whether one
+   * was running.
+   *
+   * INJECTED, BECAUSE THE ABORT LIVES ON THE OTHER SIDE OF A GRAPH BOUNDARY.
+   * The only thing that can stop a turn is the embedded runner, and importing
+   * it here would drag the whole agent execution graph into every process that
+   * merely answers A2A -- which is what `plugin-graph-budget` measures. So the
+   * gateway passes it in where the route is registered, the same way admission
+   * arrives. With no hook the cancel is still RECORDED, which is the honest
+   * degradation: the peer is told the request was taken and the state column
+   * keeps saying what the task is actually doing.
+   */
+  stopLocalTurn?: (localSessionKey: string) => boolean;
   now?: () => number;
 };
 
@@ -453,6 +470,22 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       // untouched, because the two facts disagree until the work actually stops
       // and a late completion has to stay visible.
       const updated = (await markA2aTaskCancelRequested(taskKey, now)) ?? row;
+      // AND THE WORK ACTUALLY STOPS. Recording the request and letting the turn
+      // run to completion would spend this instance's model budget on an answer
+      // the peer has said it no longer wants, and `docs/conversations.md` maps
+      // cancellation onto "the peer's supported task operation" -- which is
+      // only supported if it does something. The conversation's chat is the
+      // one place that turn can be running, and the hosted-chat door keeps that
+      // chat to this peer's own exchange, so stopping it cannot reach anybody
+      // else's work.
+      const conversation = findA2aConversationForTask(row.contextKey);
+      if (conversation && deps.stopLocalTurn) {
+        const stopped = deps.stopLocalTurn(conversation.localSessionKey);
+        log.info(
+          `evt=a2a_cancel_requested grant=${call.grantId} context=${row.contextKey}` +
+            ` task=${row.peerTaskId} stoppedLocalTurn=${stopped}`,
+        );
+      }
       return taskFor({
         peerTaskId: updated.peerTaskId,
         peerContextId: peerContextIdOf(updated.contextKey),

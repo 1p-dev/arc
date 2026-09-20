@@ -33,6 +33,8 @@ import {
   configureA2aProtocolRoute,
 } from "../../a2a/http/protocol-route.js";
 import { admitA2aHostedContext } from "../../a2a/conversation/admission.js";
+import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
+import { loadSessionEntry } from "../session-utils.lookup.js";
 import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
 import { jobsHttpHandler } from "./handler.js";
@@ -195,7 +197,17 @@ export function installEasyHttpRoutes(): void {
   // conversation can never begin. Both are idempotent, which an in-process
   // gateway restart needs.
   bindA2aSdkTransport();
-  configureA2aProtocolRoute({ admitContext: admitA2aHostedContext });
+  configureA2aProtocolRoute({
+    admitContext: admitA2aHostedContext,
+    // The peer's cancel has to reach the run, and the run is the embedded
+    // runner's. It is passed in from here rather than imported inside the A2A
+    // feature because the agent execution graph must not follow the protocol
+    // route into every process that merely answers one.
+    stopLocalTurn: (localSessionKey: string): boolean => {
+      const sessionId = loadSessionEntry(localSessionKey).entry?.sessionId;
+      return sessionId ? abortEmbeddedPiRun(sessionId) : false;
+    },
+  });
 
   const oauthCallbackHandler = async (req: any, res: any) => {
     const parsedUrl = new URL(req.url ?? "/", "http://localhost");
