@@ -1,6 +1,24 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 
-export const INPUT_PROVENANCE_KIND_VALUES = ["external_user", "inter_session", "internal_system"] as const;
+/**
+ * Where a turn's input came from, as the one vocabulary every reader compares
+ * against.
+ *
+ * `remote_peer` is an A2A peer on another Easy instance, and it is a fourth
+ * kind rather than a reuse of either neighbour. Not `external_user`: that kind
+ * is the flag `chat.send` reads to suppress a session's owner-authority
+ * inheritance, and it is also what the external-user activity index and the
+ * auto-titler take as "a human typed this into the dashboard". Not
+ * `inter_session`: the UI and the team-chat context builder read that kind as
+ * "another LOCAL agent sent this", and a peer is not a local session. A remote
+ * peer must be false for both readings, which is exactly what a fourth kind is.
+ */
+export const INPUT_PROVENANCE_KIND_VALUES = [
+  "external_user",
+  "inter_session",
+  "internal_system",
+  "remote_peer",
+] as const;
 
 export type InputProvenanceKind = (typeof INPUT_PROVENANCE_KIND_VALUES)[number];
 
@@ -65,6 +83,18 @@ export function applyInputProvenanceToUserMessage(
 
 export function isInterSessionInputProvenance(value: unknown): boolean {
   return normalizeInputProvenance(value)?.kind === "inter_session";
+}
+
+/**
+ * True when this input came from an authenticated A2A peer.
+ *
+ * The one question a consumer asks about the fourth kind. It never confers
+ * local authority: `senderIsExternalUser` is minted only from a declared
+ * `external_user`, so a remote peer can neither claim nor inherit the session's
+ * owner authority, and that is asserted rather than assumed.
+ */
+export function isRemotePeerInputProvenance(value: unknown): boolean {
+  return normalizeInputProvenance(value)?.kind === "remote_peer";
 }
 
 export function isToolsLoadContinuationInputProvenance(value: unknown): boolean {
