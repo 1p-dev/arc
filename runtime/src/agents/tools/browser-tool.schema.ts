@@ -108,7 +108,7 @@ export const BrowserToolSchema = Type.Object({
   relay: Type.Optional(
     Type.Boolean({
       description:
-        "Drive a person's own browser over the whole DevTools protocol instead of their extension's one-round-trip routes. Attaches to their tab and raises their browser's debugging banner.",
+        "Debugging override for a person's own browser; omit it and each call takes the path it needs. true drives their tab over the whole DevTools protocol from the first call; false holds to their extension's own routes and lets its refusal through.",
     }),
   ),
   profile: Type.Optional(Type.String()),

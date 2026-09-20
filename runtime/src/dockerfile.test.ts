@@ -103,3 +103,48 @@ describe("Dockerfile", () => {
     );
   });
 });
+
+/**
+ * The UI image bundles three runtime modules on their own, with esbuild and a
+ * hand-written list of COPY lines, and a module those three import has to be
+ * on that list or esbuild cannot resolve it. That list went stale the day the
+ * extension ids gained an owner (9501ce6a2): the stage failed with
+ * `Could not resolve "../infra/rider-extension-ids.js"`, and nothing caught it,
+ * because a bare-metal deploy does not build this image. A tagged release
+ * would have.
+ *
+ * So the closure is walked here instead: start at the generator, follow every
+ * relative import it reaches, and assert each file is copied. It reads the
+ * imports rather than type-checking them, which is enough, because the rule it
+ * enforces is about files being present.
+ */
+describe("Dockerfile.ui's policy generator", () => {
+  const uiDockerfilePath = resolve(repoRoot, "..", "Dockerfile.ui");
+  const entry = join(repoRoot, "scripts/generate-ui-nginx-policy.ts");
+
+  async function importClosure(from: string, seen = new Set<string>()): Promise<Set<string>> {
+    if (seen.has(from)) {
+      return seen;
+    }
+    seen.add(from);
+    const source = await readFile(from, "utf8");
+    for (const match of source.matchAll(/from\s+"(\.[^"]+)"/gu)) {
+      const specifier = match[1].replace(/\.js$/u, ".ts");
+      await importClosure(resolve(join(from, ".."), specifier), seen);
+    }
+    return seen;
+  }
+
+  it("copies every file the generator imports, however deep", async () => {
+    const dockerfile = await readFile(uiDockerfilePath, "utf8");
+    const copied = new Set(
+      [...dockerfile.matchAll(/^COPY\s+(runtime\/\S+\.ts)\s/gmu)].map((match) => resolve(repoRoot, "..", match[1])),
+    );
+    const needed = await importClosure(entry);
+    const missing = [...needed].filter((file) => !copied.has(file));
+    expect(
+      missing.map((file) => file.replace(`${resolve(repoRoot, "..")}/`, "")),
+      "add a COPY line for each of these to Dockerfile.ui's policy-generator stage",
+    ).toEqual([]);
+  });
+});

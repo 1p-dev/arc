@@ -112,6 +112,13 @@ function resolveBrowserNodeTarget(params: {
   // per-call target, so there is nothing here that can ask for a node the way
   // the agent tool's `target="node"` does: an extension is reachable from this
   // method only by being configured above.
+  //
+  // The agent tool's resolver now DOES choose a person's browser, when the chat
+  // asking is the one open in its side panel (`browser/rider-browser-choice.ts`).
+  // That rule stops at the tool on purpose. This method is what the CLI's
+  // browser commands call, and it carries no chat: there is no session key here
+  // to hold a surface record, so there is nothing that could say whose browser
+  // this is, and a command typed on the box must not walk into somebody's tab.
   const candidates = browserNodes.filter((node) => !isRiderBrowserSurfaceNode(node));
   if (candidates.length === 1) {
     return candidates[0] ?? null;

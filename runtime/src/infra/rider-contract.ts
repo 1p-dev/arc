@@ -397,8 +397,14 @@ export function readRiderSurfaceFromCaps(caps: readonly string[] | undefined): R
  * resolvers hand every untargeted call to the one browser-capable node when
  * there is exactly one. Left alone, installing the extension would silently
  * move every agent's browsing into the person's signed-in browser. So a browser
- * surface is skipped by the automatic choice and reached only when it is named
- * or when the call asks for a node.
+ * surface is skipped by the automatic choice.
+ *
+ * With one exception, and it is the whole point of the capability rather than a
+ * hole in it: the chat a person has open in that browser's own side panel. The
+ * tool's resolver asks `browser/rider-browser-choice.ts` first, and that module
+ * is the only place the exception lives. `browser.request` has no chat and keeps
+ * the rule whole. Naming a node (`node=<id|name>`) or a configured
+ * `gateway.nodes.browser.node` still reaches a browser from either, as before.
  */
 export function isRiderBrowserSurfaceNode(node: { caps?: readonly string[] } | undefined): boolean {
   return readRiderSurfaceFromCaps(node?.caps) === "browser";
@@ -422,17 +428,23 @@ export const RIDER_MODES_BY_SURFACE = {
 } as const satisfies Record<RiderSurface, readonly RiderMode[]>;
 
 /**
- * The browser's two ticks, in the order the panel and the standing line render
- * them: **See the page** and **Act on the page**.
+ * The browser's three ticks, in the order the panel and the standing line
+ * render them: **See the page**, **Act on the page** and **Open and close
+ * tabs**.
  *
  * `page` is the browser's `screen`: the outline of the page, a screenshot, and
  * which tab it is. `act` is the same word the desktop uses and means the same
  * kind of thing one surface further in -- click, type, keys, navigate -- so it
- * is deliberately not renamed. Running script in the page is the browser's
- * nearest thing to a shell and is not served at all; if it ever is, it is a tick
- * of its own, off by default, the way Run commands is.
+ * is deliberately not renamed.
+ *
+ * `tabs` is the operator's ruling of 2026-09-20: opening, closing and
+ * switching tabs is allowed, and it is a tick in the Change things list rather
+ * than a prompt of its own. It is off by default, the way Run commands is on a
+ * computer, because a tab Easy closes is gone and what was typed into it goes
+ * with it. It grants no reading and no acting by itself: those are the two
+ * ticks above, and the person is still asked before a page is used.
  */
-export const RIDER_BROWSER_TOOLS = ["page", "act"] as const;
+export const RIDER_BROWSER_TOOLS = ["page", "act", "tabs"] as const;
 export type RiderBrowserTool = (typeof RIDER_BROWSER_TOOLS)[number];
 
 /** Every tick either surface has. A cap may name one; the surface says which. */
@@ -456,12 +468,15 @@ export const RIDER_TOOLS_BY_SURFACE = {
  * The lowest mode that may offer each browser tick.
  *
  * Seeing the page reads and changes nothing, so Observe only offers it; acting
- * needs Change things. Acting implies seeing, which falls out of the ladder
- * rather than being written down twice.
+ * needs Change things, and so does moving a person's tabs about. Acting implies
+ * seeing, which falls out of the ladder rather than being written down twice.
+ * `tabs` sits beside `act` rather than under it: they are independent ticks of
+ * the same mode, so a person may allow one without the other.
  */
 export const RIDER_BROWSER_LOWEST_MODE_BY_TOOL = {
   page: "observe",
   act: "control",
+  tabs: "control",
 } as const satisfies Record<RiderBrowserTool, RiderMode>;
 
 function browserToolsOfferedBy(mode: RiderMode): readonly RiderBrowserTool[] {

@@ -1,7 +1,7 @@
 ---
 name: easy-rider-use
 parent: rider-router
-description: "Operating manual for a computer paired through Easy Rider: screenshots, reading a window's elements, clicking, typing, scrolling, dragging and drawing, the granted folders, and exec on the host node with a persistent shell. Also for the browser the extension pairs: snapshots and acting by ref in the tab in front of the person, the consent prompt, masking, the never-capture list and every browser refusal. Load when a computer or a browser is connected and you need to see or act on it."
+description: "Operating manual for a computer paired through Easy Rider: screenshots, reading a window's elements, clicking, typing, scrolling, dragging and drawing, the granted folders, and exec on the host node with a persistent shell. Also for the browser the extension pairs: snapshots and acting in a tab they have open, listing and switching tabs, the consent prompt, masking, the never-capture list and every browser refusal. Load when a computer or a browser is connected and you need to see or act on it."
 tier: deferred
 tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references, browser, extension, my-browser, page, tab, snapshot, ref, chrome, brave, edge, masking, never-capture, consent, take-control]
 metadata:
@@ -169,27 +169,37 @@ The Easy Rider extension pairs the browser a person is using, and its standing l
 [Easy Rider in Brave on Windows: Change things: page, act]
 ```
 
-Three accesses, not four: **Off**, **Observe only**, **Change things**. Two ticks: **See the page** (`page`) is the snapshot, a screenshot and which tab it is; **Act on the page** (`act`) is clicking, typing, keys and navigating, and ticking it ticks See the page. There is no Full access, no shell and no folders, so `exec` and every `oc_nodes` action are for computers and a browser answers none of them.
+Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ticks: **See the page** (`page`) is the snapshot, a screenshot and which tab it is; **Act on the page** (`act`) is clicking, typing, keys and navigating, and ticking it ticks See the page; **Open and close tabs** (`tabs`) is opening one, closing one and bringing one to the front, and it is neither implied by Act nor implies it. The third is off unless they tick it, the way Run commands is on a computer, because a tab you close is gone and whatever they had typed into it goes too. There is no Full access, no shell and no folders, so `exec` and every `oc_nodes` action are for computers and a browser answers none of them.
 
-**Page work goes here first** while that line is in your prompt: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Easy's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
+**Page work goes here first** while that line is in your prompt, whether it lands there by itself or you name it: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Easy's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
 
-**Ask for it by name.** A person's browser is never the automatic choice, so an untargeted `browser` call lands on a headless host or on this instance's own managed browser instead:
+**It happens by itself.** While they are chatting with you from that browser, an ordinary `browser` call lands on the tab in front of them. There is nothing to pass and nothing to name:
 
 ```
-browser { action: "snapshot", target: "node" }
-browser { action: "act", node: "Brave on Windows", kind: "click", ref: "e13" }
+browser { action: "snapshot" }
+browser { action: "act", kind: "click", ref: "e13" }
 ```
 
-`node` matters only when a headless browser host is attached as well.
+Two cases still take a name, and both are `node` with the browser's own:
+
+- **That line is in your prompt but they are writing from somewhere else** -- the web app on another machine, a message from their phone, a job that runs while they sleep. Their browser is paired but nobody is sitting in front of it, so it is not the automatic choice and a headless host or a managed browser answers instead.
+- **Two browsers are paired.** Nothing on this side says which one they are at, so neither is chosen.
+
+```
+browser { action: "snapshot", node: "Brave on Windows" }
+```
 
 ### What is different here
 
-- **One tab, the one they are looking at.** The active tab of the window they used last, and only that. Easy cannot open, close or switch tabs, and `tabs` reports that one tab and never their others. A page you need is a page they open.
-- **Act by ref, never by selector.** Snapshot, then act on the refs it gives. A CSS selector is refused on every route that takes one, `wait` included.
+- **One tab at a time, and you may say which.** `tabs` lists every ordinary tab in every window they have open, and listing attaches nothing and raises no prompt. Each row says which window it is in, whether it is that window's selected tab (`active`, always known) and whether it is the tab the person is looking at (`inFront`, set only where the browser said which window has focus). When no window has focus, nothing is marked `inFront` and the answer says so: read `active` and say which tab you mean rather than assuming. Pass a row's `targetId` to work in that tab; pass none and the tab Easy is already in is the one, or the tab in front when it holds none. Naming another tab moves the one attachment, which refuses every ref from the snapshot before it. Tabs on a site they never let Easy see are not in the list and are not counted, because counting them would name the site.
+- **Opening, closing and switching a tab needs its own tick.** With **Open and close tabs** on: `open` puts a page in a new background tab, `focus` brings a tab to the front, `close` closes one. Without it they are refused and the refusal names the tick. A tab opens in the background deliberately: being allowed to open a page is not being given their screen. Ask before closing a tab you did not open.
+- **A selector scopes a snapshot too.** On a page too big to read whole, pass a selector and the outline comes back for that part alone, with the page's own refs, so `e7` from it is the same `e7` and clicks. Do this rather than reading a heavy page with script.
+- **Act by ref first, by selector when the outline does not reach it.** Snapshot, then act on the refs it gives: that is the path their extension serves itself, in one round trip. What the outline leaves out is not out of reach. A date picker drawn as plain cells, a canvas, a custom control a site never labelled: act on it by CSS selector and the call is reissued over the whole DevTools protocol, where it is found the way the browser's own developer tools find it. You ask for none of that and the answer does not say which path served it. What it costs is Change things with **Act on the page** ticked, and the refusal says so if it is not. Do not work around a page you can see but cannot reach by ref, and do not fall back to guessing at the site's own URLs before you have tried a selector.
 - **They may be asked first.** A request no standing allowance covers puts a prompt in front of them naming the tab, and they answer **Allow once**, **Allow always** or **Deny**. An Allow once covers the run, standing for two minutes past the last request it let through, so expect one prompt and not one per call. A Deny is an answer, not a failure: say what you wanted the page for and leave it with them.
 - **Some sites are never seen.** A site on their never-capture list is refused before anything attaches. The refusal names that site and no other, and the rest of the list is theirs: do not ask what is on it.
 - **Secrets come back masked.** Passwords, one-time codes and card numbers read `[masked]` in the snapshot. A screenshot still shows a code or a card number as typed, and a code a site prints as ordinary text is not in a field to mask. It is a reduction, not a guarantee.
-- **The page is let go thirty seconds after the last request.** The browser's "is debugging this browser" banner is up while it is held and comes down with it. Refs belong to the attachment they came from, so a ref older than that is refused rather than misapplied; the answer is always a fresh snapshot and never the same call again.
+- **The path is chosen per call, and the deeper one carries no mask.** A read their extension serves itself goes over it in one round trip and is masked as above, which is what Observe only can serve. A call it does not serve is reissued over the whole DevTools protocol, which needs Change things with Act on the page: the page then reads as the browser's own developer tools read it, passwords and one-time codes included. You choose neither; the same prompt and the same banner stand in front of both.
+- **The page is let go two minutes after the last request**, the same two minutes an Allow once stands for, so the attachment lives exactly as long as the permission that admitted it. The browser's "is debugging this browser" banner is up while it is held and comes down with it. Refs belong to the attachment they came from, so a ref older than that is refused rather than misapplied; the answer is always a fresh snapshot and never the same call again.
 - **They can take control at any moment**, by cancelling that banner or pressing Stop in the panel. Everything is refused until they hand back, and the first act after a hand back is refused until you have taken a new snapshot, as on a computer.
 
 ### Snapshot the whole page first
@@ -208,7 +218,7 @@ On a site you do not know, ask for the snapshot with no filters at all. A small 
 | `RIDER_PAUSED_BY_USER` | They have taken control. Stop, and say what you were part-way through. |
 | `RIDER_REOBSERVE_REQUIRED` | They handed back and the page may have moved. Take a fresh snapshot before acting. |
 | `RIDER_STALE_ELEMENT` | Those refs came from a snapshot taken before the current attachment. Take a fresh snapshot and use its refs. |
-| `RIDER_UNKNOWN_COMMAND` | A route, an act kind or a variant a browser does not serve, and no tick admits it: opening, focusing or closing tabs, downloads, uploads, PDF, tracing, cookies, site storage, the console and network logs, `evaluate`, and acting by selector. The message says why. Do it another way, or ask them to. |
+| `RIDER_UNKNOWN_COMMAND` | A route or an act kind their extension does not serve itself. Most of these never reach you, because the call is reissued over the whole DevTools protocol instead; what is left is what a browser genuinely has no answer for. The message says why. Do it another way, or ask them to. |
 
 Every one of them names the browser it came from, so with two paired you can say which refused.
 

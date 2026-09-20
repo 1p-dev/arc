@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const appendSystemEntry = vi.hoisted(() => vi.fn((_params: Record<string, unknown>) => ({ ok: true })));
+vi.mock("../system-entry.js", () => ({ appendSystemEntry }));
+
 import type { EasyConfig } from "../../config/config.js";
+import { refreshSurface, RIDER_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
 import type { NodeSession } from "../node-registry.js";
 import { __testing } from "./browser.js";
 
@@ -105,5 +110,16 @@ describe("browser.request node selection skips a person's own browser", () => {
   it("decides from the capability, not from the browser's name", () => {
     const misnamed = node({ ...HEADLESS_NODE, displayName: "Brave on Windows" });
     expect(resolveBrowserNodeTarget({ cfg: cfg(), nodes: [misnamed] })).toBe(misnamed);
+  });
+
+  // The agent tool's resolver now DOES choose a person's browser, for the one
+  // chat their side panel has open. That exception stops at the tool: this
+  // method has no session key, so it cannot know whose browser anything is, and
+  // a `browser` command typed on the box must not walk into somebody's tab.
+  it("is unmoved by a chat that is live in somebody's own browser", () => {
+    refreshSurface("agent:main:aa:panel-open", { surface: RIDER_BROWSER_SURFACE, instanceId: "panel-1" });
+
+    expect(resolveBrowserNodeTarget({ cfg: cfg(), nodes: [EXTENSION_NODE] })).toBeNull();
+    expect(resolveBrowserNodeTarget({ cfg: cfg(), nodes: [HEADLESS_NODE, EXTENSION_NODE] })).toBe(HEADLESS_NODE);
   });
 });

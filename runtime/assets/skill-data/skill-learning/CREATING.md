@@ -91,7 +91,9 @@ After the frontmatter, the body tells the model what to do once the skill fires.
 - **Examples to pattern-match.** One or two realistic good examples in `examples/` beat ten mediocre ones. Link them from the body.
 - **The contract.** What the skill delivers and what it does not, so the caller knows it gets them A → B, not A → C.
 
-Keep the body to the surface, the contract, and the quirks. The rules for what to *leave out* (don't re-teach the fundamentals, don't prescribe rigid steps, who the output is for) live in `skill-first-principles`.
+Keep the body to the surface, the contract, and the quirks. The rules live in `skill-first-principles` -- both what to *leave out* (don't re-teach the fundamentals, don't prescribe rigid steps, who the output is for) and how to shape what you do write.
+
+**Check each step as you draft it:** no instruction asks the agent to compare, subtract or reconcile lists, the data source does the selecting, and a decision procedure is one ordered walk. `skill-first-principles` carries the rule and why it costs what it costs.
 
 ## Keep it lean
 
@@ -100,6 +102,8 @@ Target 100-150 lines for SKILL.md. Past that, split: the core decisions stay in 
 ## Use scripts for determinism
 
 Skills are probabilistic. For anything that must be byte-identical — data transforms, exact API calls, format conversions — write a script and have the skill call it. Reserve the skill itself for reasoning, judgement, and synthesis.
+
+A script you ship is bound by the rules too: make it fail loudly when its credentials or its config are missing, and resolve a state-directory path rather than hardcoding one (`skill-first-principles`). A helper that answers "nothing found" because it never connected is a false negative nobody goes looking for.
 
 ## Testing and validating skills
 

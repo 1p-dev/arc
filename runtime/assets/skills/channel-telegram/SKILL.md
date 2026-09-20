@@ -49,6 +49,8 @@ Telegram supports native inline buttons through `oc_message`. Prefer them when a
 
 The optional styles are `success`, `primary`, and `danger`. `secondary` is not supported. If the live `oc_message` schema does not expose `buttons`, or the configured chat scope rejects them, use a concise text fallback.
 
+**While `buttons` is in the live schema it is a required property, so every send carries it -- a plain message passes `"buttons": []`.** Omitting the field is rejected before anything is sent, with `must have required property 'buttons'`, and a scheduled task whose only delivery path is an `oc_message` send then fails with nothing in the chat to explain it. An empty array is the explicit no-buttons form and produces an ordinary message with no keyboard.
+
 For cron and other saved prompts, require the buttons explicitly and include the payload shape. A generic instruction to 'send a Telegram message' may produce plain text. When `oc_message` sends the visible reply, do not repeat the same message in the ordinary assistant response.
 
 Use `user-prompt` for form semantics that buttons cannot provide, such as multiple fields or secure secret entry. Never collect a secret in Telegram text or `callback_data`.
