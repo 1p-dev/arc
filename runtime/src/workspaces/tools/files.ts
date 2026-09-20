@@ -24,6 +24,7 @@ import {
   WorkspaceSearchInput,
   WorkspaceWriteFileInput,
 } from "../../agents/tools/registry/tool-schemas.js";
+import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-workspace-files.js";
 import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
 import { updatePlanTimestampForWorkspace } from "../../jobs/store/jobs.js";
 import type { WorkspaceRef } from "../../orchestration/types.js";
@@ -254,7 +255,10 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
  */
 function isProtectedSandboxPath(relPath: string): boolean {
   const normalised = relPath.replace(/^\.?\//, "").toLowerCase();
-  if (normalised === "suggestions.md") {
+  // The name is the canon's, not this file's: the same fact gates the fs
+  // bridge's read side, and two spellings is how one of them ends up covering
+  // a path the other does not.
+  if (isAgentWriteOnlyWorkspaceFile(normalised)) {
     return true;
   }
   if (normalised === "agents.md" || normalised === "role.md") {

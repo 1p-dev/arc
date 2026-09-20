@@ -17,6 +17,7 @@ import { resolveSandboxRuntimeStatus } from "./runtime-status.js";
 import { resolveSandboxScopeKey, resolveSandboxWorkspaceDir } from "./shared.js";
 import type { SandboxContext, SandboxDockerConfig, SandboxWorkspaceInfo } from "./types.js";
 import { ensureSandboxWorkspace } from "./workspace.js";
+import { hideWriteOnlyWorkspaceFiles } from "./write-only-files.js";
 
 async function ensureSandboxWorkspaceLayout(params: {
   cfg: ReturnType<typeof resolveSandboxConfigForAgent>;
@@ -203,8 +204,12 @@ export async function resolveSandboxContext(params: {
     backend,
   };
 
-  sandboxContext.fsBridge =
-    backend.createFsBridge?.({ sandbox: sandboxContext }) ?? createSandboxFsBridge({ sandbox: sandboxContext });
+  // The one site where a sandbox's bridge is built, local or remote, so the
+  // write-only files are hidden here once rather than at each tool that reads
+  // through it. See `./write-only-files.ts`.
+  sandboxContext.fsBridge = hideWriteOnlyWorkspaceFiles(
+    backend.createFsBridge?.({ sandbox: sandboxContext }) ?? createSandboxFsBridge({ sandbox: sandboxContext }),
+  );
 
   return sandboxContext;
 }

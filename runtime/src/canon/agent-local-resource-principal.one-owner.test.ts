@@ -150,6 +150,10 @@ const ALLOWED_VOCABULARY = new Map<string, string>([
     "a provisioning sweep over entries it holds, deciding whether to rebuild a jail; it routes the principal question through the resolver",
   ],
   [
+    "agents/tools/agents-list-tool.ts",
+    "a projection, like agents/registry/management-rpc.ts: it DESCRIBES to a coordinator why an agent on another instance cannot take team or task work, and hands nothing over; it means `a2a` specifically, as session-agent-authority.ts does",
+  ],
+  [
     "agents/sandbox/users-reconcile.ts",
     "the sweep that reconciles jail users from the entries it is given, pinned by agents/sandbox/sandbox-classifier-one-owner.test.ts",
   ],
@@ -315,7 +319,7 @@ describe("the local resource principal has one owner", () => {
       "  if (isImportedAgentId(agentId)) return [];",
       '  if (entry.runtime?.type === "a2a") return DENY;',
       '  const jailed = entry.sandbox?.mode !== "off";',
-      '  const kind = resolveAgentExecutionKind(entry.runtime);',
+      "  const kind = resolveAgentExecutionKind(entry.runtime);",
       "  const jailed = isActiveSandboxMode(entry.sandbox);",
       "  if (!listImportedAgentIds().includes(agentId)) return WORKSPACE;",
       "  if (listSandboxedAgents().includes(agentId)) return JAIL;",
