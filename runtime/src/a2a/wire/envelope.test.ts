@@ -76,8 +76,17 @@ describe("the Easy A2A wire envelope", () => {
     const tooNew = requireReadableEasyWireEnvelope(
       readEasyWireEnvelope({ [A2A_EASY_METADATA_KEY]: { v: 99, author: { kind: "agent", displayName: "Rae" } } }),
     );
-    expect(tooNew.ok).toBe(false);
+    expect(tooNew).toMatchObject({ ok: false, reason: "wire_version_unsupported" });
     expect(tooNew.ok ? "" : tooNew.detail).toContain("99");
     expect(requireReadableEasyWireEnvelope(readEasyWireEnvelope(CURRENT)).ok).toBe(true);
+  });
+
+  it("gives each way of not understanding its own token", () => {
+    expect(requireReadableEasyWireEnvelope(readEasyWireEnvelope({}))).toMatchObject({
+      reason: "wire_envelope_absent",
+    });
+    expect(
+      requireReadableEasyWireEnvelope(readEasyWireEnvelope({ [A2A_EASY_METADATA_KEY]: { author: {} } })),
+    ).toMatchObject({ reason: "wire_envelope_malformed" });
   });
 });

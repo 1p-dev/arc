@@ -14,6 +14,12 @@
  * `unknown` is a member on purpose. A peer may name a state this build has never
  * heard of, and the honest record of that is a row that says so, not a coerced
  * `working` that a reader would act on.
+ *
+ * AND IT DENIES WHERE IT COUNTS. Keeping an unreadable state is a record, not a
+ * permission: every DECISION taken on this vocabulary has to fall the safe way
+ * for `unknown`, which here means `isTerminalA2aTaskState` answering false. A
+ * task this build cannot classify is one nobody may declare finished, so a
+ * reconnect keeps reconciling it instead of abandoning live work.
  */
 
 export const A2A_PUBLIC_TASK_STATES = [

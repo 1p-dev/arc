@@ -76,6 +76,12 @@ export type A2aSendResult =
  * transport event: `docs/conversations.md` says streaming fragments and protocol
  * receipts are not additional conversational messages, and this union is how
  * that is decided by a discriminant rather than by inspection.
+ *
+ * A READER OF THIS UNION ENDS IN A REFUSAL, never in a default. The `kind` comes
+ * from a peer, so a build that meets a kind it does not know has met something it
+ * cannot classify, and the one safe thing to do with an unclassified event is
+ * nothing. A `default:` that falls through to the message arm would hand a peer a
+ * way to reach the queue with whatever it liked.
  */
 export type A2aInboundEvent =
   | {

@@ -144,25 +144,44 @@ export function resolveA2aWireAuthor(read: A2aWireEnvelopeRead, publishedAgentNa
 }
 
 /**
+ * Every token a wire refusal can carry.
+ *
+ * A machine token beside the sentence, for the same reason every other refusal
+ * in this feature has one: a peer, a page or a log reader has to branch on the
+ * cause, and a sentence is not something to branch on. `wire_version_unsupported`
+ * is also a member of `conversation/native-state.ts`'s exchange-refusal
+ * vocabulary, so the two surfaces say one word for one cause.
+ */
+export const A2A_WIRE_REFUSAL_REASONS = [
+  "wire_envelope_absent",
+  "wire_envelope_malformed",
+  "wire_version_unsupported",
+] as const;
+
+export type A2aWireRefusalReason = (typeof A2A_WIRE_REFUSAL_REASONS)[number];
+
+/**
  * The envelope, or a refusal.
  *
  * For a caller whose behaviour depends on understanding it. Attribution degrades;
- * a fact that decides where something goes or what it may do does not.
+ * a fact that decides where something goes or what it may do does not, and an
+ * instance too old to read a newer peer says exactly that rather than acting on
+ * half of it.
  */
 export function requireReadableEasyWireEnvelope(
   read: A2aWireEnvelopeRead,
-): { ok: true; envelope: A2aWireEnvelope } | { ok: false; detail: string } {
+): { ok: true; envelope: A2aWireEnvelope } | { ok: false; reason: A2aWireRefusalReason; detail: string } {
   if (read.ok) {
     return read;
   }
   if (read.reason === "unsupported_version") {
     return {
       ok: false,
+      reason: "wire_version_unsupported",
       detail: `this instance reads Easy A2A envelope versions ${A2A_EASY_WIRE_MIN_READABLE_VERSION} to ${A2A_EASY_WIRE_VERSION}; the peer sent ${read.observedVersion}`,
     };
   }
-  return {
-    ok: false,
-    detail: read.reason === "absent" ? "the peer sent no Easy A2A envelope" : "the peer's Easy A2A envelope could not be read",
-  };
+  return read.reason === "absent"
+    ? { ok: false, reason: "wire_envelope_absent", detail: "the peer sent no Easy A2A envelope" }
+    : { ok: false, reason: "wire_envelope_malformed", detail: "the peer's Easy A2A envelope could not be read" };
 }
