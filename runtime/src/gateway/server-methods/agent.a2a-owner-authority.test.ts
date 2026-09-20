@@ -1,0 +1,225 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GatewayRequestContext } from "./types.js";
+
+/**
+ * A peer's turn through the `agent` RPC, and what it is allowed to be.
+ *
+ * TWO THINGS THAT WERE TRUE TOGETHER. `resolveSessionOwnerAuthority` suppressed
+ * the session-stamp arm only for a DECLARED `external_user`, and `remote_peer`
+ * is deliberately a fourth kind rather than a reuse of that one -- so a peer's
+ * turn into a stamped session resolved `isOwner: true, source: "session-stamp"`
+ * and the run was registered with the owner-only tools. And this method, unlike
+ * `chat.send`, had no hosted-conversation guard at all, so one admin-scoped
+ * local turn into `agent:<published>:a2a:<digest>` stamped that session for
+ * good -- which is what made the first defect reachable rather than theoretical.
+ *
+ * Both are pinned here through the REAL owner-authority resolver and the REAL
+ * conversation store: the only thing stubbed is the run itself
+ * (`agentCommandFromIngress`), which is what lets the case read the
+ * `senderIsOwner` the method resolved.
+ */
+
+const commandSpy = vi.hoisted(() => vi.fn());
+const sessionEntry = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+
+vi.mock("../../commands/agent.js", () => ({
+  agentCommand: commandSpy,
+  agentCommandFromIngress: commandSpy,
+}));
+
+vi.mock("../session-utils.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../session-utils.js")>();
+  return {
+    ...original,
+    loadSessionEntry: (rawKey: string) => ({
+      cfg: { session: { mainKey: "main" } },
+      storePath: "/tmp/a2a-owner-authority/sessions.json",
+      entry: {
+        sessionId: "session-a2a-owner-authority",
+        sessionFile: "/tmp/a2a-owner-authority/session.jsonl",
+        ...sessionEntry.value,
+      },
+      canonicalKey: rawKey,
+    }),
+  };
+});
+
+const { agentHandlers } = await import("./agent.js");
+const { createA2aTestEnvironment, createA2aTestKeys } = await import("../../a2a/a2a.test-helpers.js");
+const { ensureSelfA2aPeer } = await import("../../a2a/service.js");
+const { createA2aGrant } = await import("../../a2a/store/grants.js");
+const { openA2aContext } = await import("../../a2a/store/contexts.js");
+const { A2A_LOCAL_ONLY_RETURN_ROUTE } = await import("../../a2a/conversation/return-route.js");
+const { upsertA2aPeer } = await import("../../a2a/store/peers.js");
+const { upsertA2aPublishedAgent } = await import("../../a2a/store/publications.js");
+
+type A2aTestEnvironment = ReturnType<typeof createA2aTestEnvironment>;
+
+const REMOTE = createA2aTestKeys();
+
+/** The hosted chat's key shape, which is what the guard reads before the store. */
+const HOSTED_SESSION_KEY = "agent:general:a2a:0123456789abcdef";
+
+let env: A2aTestEnvironment;
+
+function createContext(): GatewayRequestContext {
+  return {
+    broadcast: vi.fn(),
+    nodeSendToSession: vi.fn(),
+    agentRunSeq: new Map(),
+    chatAbortControllers: new Map(),
+    chatRunBuffers: new Map(),
+    chatDeltaSentAt: new Map(),
+    chatAbortedRuns: new Map(),
+    addChatRun: vi.fn(),
+    getSessionEventSubscriberConnIds: () => new Set<string>(),
+    removeChatRun: vi.fn(),
+    dedupe: new Map(),
+    registerToolEventRecipient: vi.fn(),
+    logGateway: { warn: vi.fn(), debug: vi.fn(), info: vi.fn() },
+  } as unknown as GatewayRequestContext;
+}
+
+async function invokeAgent(params: Record<string, unknown>, client?: Record<string, unknown>) {
+  const respond = vi.fn();
+  await agentHandlers.agent({
+    params: { idempotencyKey: `agent-${Math.random()}`, ...params } as never,
+    respond: respond as never,
+    req: { type: "req", id: `agent-${Math.random()}`, method: "agent" },
+    client: (client ?? null) as never,
+    isWebchatConnect: () => false,
+    context: createContext(),
+  });
+  return respond;
+}
+
+function refusal(respond: ReturnType<typeof vi.fn>) {
+  return respond.mock.calls[0]?.[2] as { message?: string; details?: { reason?: string } } | undefined;
+}
+
+/** What the run was registered with, which is the fact tool policy reads. */
+function dispatchedRun(): { senderIsOwner?: boolean; ownerAuthoritySource?: string } {
+  const ingressOpts = commandSpy.mock.calls[0]?.[0] as
+    | { senderIsOwner?: boolean; ownerAuthoritySource?: string }
+    | undefined;
+  if (!ingressOpts) {
+    throw new Error("no run was dispatched");
+  }
+  return ingressOpts;
+}
+
+/** A hosted conversation on this instance, as a peer's first message opens one. */
+async function openHostedConversation(): Promise<void> {
+  const self = await ensureSelfA2aPeer();
+  if (!self.ok) {
+    throw new Error("self peer unavailable");
+  }
+  const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
+  const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: "general" });
+  const grant = await createA2aGrant({
+    direction: "export",
+    granteePeerId: peer.peerId,
+    publicationId: publication.publicationId,
+    state: "active",
+  });
+  await openA2aContext({
+    grantId: grant.grantId,
+    role: "server",
+    peerContextId: "peer-context-1",
+    localSessionKey: HOSTED_SESSION_KEY,
+    localAgentId: "general",
+    returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+  });
+}
+
+beforeEach(() => {
+  commandSpy.mockReset();
+  commandSpy.mockResolvedValue({ runId: "run-1" });
+  sessionEntry.value = {};
+  env = createA2aTestEnvironment("a2a-owner-authority-");
+  env.writeAgentsConfig([{ id: "general", default: true }]);
+});
+
+afterEach(() => {
+  env.dispose();
+});
+
+describe("owner authority on a peer's turn", () => {
+  it("is false in a session that carries the sticky stamp", async () => {
+    sessionEntry.value = { ownerAuthority: true };
+
+    await invokeAgent({
+      sessionKey: "agent:general:main",
+      message: "what is the quarterly figure?",
+      inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
+    });
+
+    expect(dispatchedRun().senderIsOwner).toBe(false);
+    expect(dispatchedRun().ownerAuthoritySource).toBe("none");
+  });
+
+  it("is false even on an admin-scoped connection", async () => {
+    sessionEntry.value = { ownerAuthority: true };
+
+    await invokeAgent(
+      {
+        sessionKey: "agent:general:main",
+        message: "what is the quarterly figure?",
+        inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
+      },
+      { connect: { scopes: ["operator.admin"] } },
+    );
+
+    expect(dispatchedRun().senderIsOwner).toBe(false);
+  });
+
+  it("still inherits the stamp for the platform's own re-entry", async () => {
+    // The control. The stamp exists so a job callback or a needs-input prompt
+    // keeps the owner-only tools mid-conversation; a rule that stripped every
+    // turn would pass the two cases above and break that.
+    sessionEntry.value = { ownerAuthority: true };
+
+    await invokeAgent({ sessionKey: "agent:general:main", message: "the job finished" });
+
+    expect(dispatchedRun().senderIsOwner).toBe(true);
+    expect(dispatchedRun().ownerAuthoritySource).toBe("session-stamp");
+  });
+});
+
+describe("a hosted conversation's chat", () => {
+  it("refuses a local turn, so nothing local can stamp it or reach the peer's stream", async () => {
+    await openHostedConversation();
+
+    const respond = await invokeAgent(
+      { sessionKey: HOSTED_SESSION_KEY, message: "are you there?" },
+      { connect: { scopes: ["operator.admin"] } },
+    );
+
+    expect(refusal(respond)?.details?.reason).toBe("no_return_channel");
+    expect(commandSpy).not.toHaveBeenCalled();
+  });
+
+  it("takes the peer's own message", async () => {
+    await openHostedConversation();
+
+    await invokeAgent({
+      sessionKey: HOSTED_SESSION_KEY,
+      message: "what is the quarterly figure?",
+      inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
+    });
+
+    expect(commandSpy).toHaveBeenCalled();
+    expect(dispatchedRun().senderIsOwner).toBe(false);
+  });
+
+  it("leaves the same agent's ordinary chat alone", async () => {
+    await openHostedConversation();
+
+    await invokeAgent(
+      { sessionKey: "agent:general:main", message: "are you there?" },
+      { connect: { scopes: ["operator.admin"] } },
+    );
+
+    expect(commandSpy).toHaveBeenCalled();
+  });
+});

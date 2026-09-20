@@ -56,9 +56,28 @@
  * stamp names the session's owner, and such an ingress has just said the sender
  * is somebody else.
  *
+ * A REMOTE PEER IS NEVER THE OWNER, BY EITHER ARM, and that rule lives here
+ * because here is the only place every reader of owner authority passes
+ * through. `remote_peer` is an authenticated A2A peer on ANOTHER instance
+ * (`sessions/input-provenance.ts`), and no fact available in this process
+ * speaks for it: the connection carrying such a turn is the runtime's own
+ * durable session-input dispatch, and the session's sticky stamp names THIS
+ * instance's owner. Suppressing only the session arm would not have been
+ * enough either, because the dispatch may legitimately hold a trusted run
+ * authority for other reasons; the honest rule is the flat one.
+ *
+ * It was not flat before, and the hole was reachable. The `agent` RPC
+ * suppressed the stamp on `kind === "external_user"` alone, and `remote_peer`
+ * is deliberately a fourth kind rather than a reuse of that one -- so a peer's
+ * turn into a session that had ever been stamped resolved `isOwner: true`,
+ * `source: "session-stamp"`, and was handed the owner-only tools. Three
+ * docstrings stated the opposite as a guarantee. Found by the independent
+ * review of A2A section 02 chunk B, 2026-09-20.
+ *
  * Fails closed: no stamp and no owner-bearing connection is `none`, and a run
  * that resolved `none` gets the owner-only tools stripped exactly as before.
  */
+import type { InputProvenanceKind } from "../sessions/input-provenance.js";
 import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
 
 /** Which of the two arms made this turn an owner turn, for the run's log line. */
@@ -115,7 +134,16 @@ export function resolveSessionOwnerAuthority(params: {
    * the session owner's. A DEFAULT classification is not that statement.
    */
   senderIsExternalUser?: boolean;
+  /**
+   * The provenance kind the ingress DECLARED for this turn's input, when it
+   * declared one. A default classification is not a declaration, and an
+   * ingress with nothing to say passes nothing.
+   */
+  senderProvenanceKind?: InputProvenanceKind;
 }): SessionOwnerAuthority {
+  if (senderIsRemotePeer(params.senderProvenanceKind)) {
+    return { isOwner: false, source: "none" };
+  }
   if (connectionCarriesOwnerAuthority(params.connection)) {
     return { isOwner: true, source: "connection" };
   }
@@ -123,6 +151,17 @@ export function resolveSessionOwnerAuthority(params: {
     return { isOwner: true, source: "session-stamp" };
   }
   return { isOwner: false, source: "none" };
+}
+
+/**
+ * Is this turn's sender an authenticated peer on another instance?
+ *
+ * Exported so a reader looking for "why is this run not the owner" finds the
+ * rule as a named fact rather than a string comparison inside the resolver,
+ * and so a test can pin it without reaching for a session.
+ */
+export function senderIsRemotePeer(kind: InputProvenanceKind | undefined): boolean {
+  return kind === "remote_peer";
 }
 
 /**

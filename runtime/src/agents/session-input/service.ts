@@ -282,8 +282,12 @@ function assertSteerRetry(
  * Eligibility is not authority and not rendering. A remote peer's steer is
  * attributed as a remote author wherever the model can see it
  * (`agents/steering.ts`, `sessions/remote-author.ts`); it can neither claim nor
- * inherit the session's owner authority, because `senderIsExternalUser` is
- * minted only from a declared `external_user`.
+ * inherit the session's owner authority, because
+ * `agents/session-owner-authority.ts` answers `isOwner: false` for a declared
+ * `remote_peer` provenance whatever the session's stamp says. (Until
+ * 2026-09-20 this paragraph credited `senderIsExternalUser` for that, which was
+ * the inversion the independent review found: `remote_peer` is not
+ * `external_user`, so that condition was what let the stamp be inherited.)
  *
  * Operator input is deliberately NOT eligible: the browser's own steer has its
  * own acknowledgement contract (#481).
