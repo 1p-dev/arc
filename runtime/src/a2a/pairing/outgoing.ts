@@ -21,6 +21,7 @@
  */
 
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
 import {
   A2A_PAIRING_CODE_TTL_MS,
   a2aPairingCodeCommitment,
@@ -121,6 +122,7 @@ export async function startOutgoingPairingRequest(input: {
 
   const code = generateA2aPairingCode();
   const sent = await input.transport.requestPairing(target, {
+    v: A2A_PAIRING_WIRE_VERSION,
     publicKey: self.peer.publicKey,
     ...(input.label ? { label: input.label } : {}),
     hostAgentId: target.hostAgentId,
@@ -141,7 +143,21 @@ export async function startOutgoingPairingRequest(input: {
   // substitute this key in both the reply and the later status reply; that is
   // recorded as a known gap rather than papered over, and closing it means the
   // owner signing its replies, which is 02's transport to design.
-  const peerKeyId = deriveA2aPeerKeyId(sent.reply.peerPublicKey);
+  // The reply is somebody else's JSON. A missing or non-string key threw out of
+  // this function and out of the RPC behind it; it is a refusal, like every
+  // other thing a peer can get wrong.
+  if (typeof sent.reply.peerPublicKey !== "string" || !sent.reply.peerPublicKey.trim()) {
+    return { ok: false, reason: "peer_refused", detail: "the other instance sent no public key" };
+  }
+  if (typeof sent.reply.requestId !== "string" || !sent.reply.requestId.trim()) {
+    return { ok: false, reason: "peer_refused", detail: "the other instance sent no request id" };
+  }
+  let peerKeyId: string;
+  try {
+    peerKeyId = deriveA2aPeerKeyId(sent.reply.peerPublicKey);
+  } catch {
+    return { ok: false, reason: "peer_refused", detail: "the other instance sent an unreadable public key" };
+  }
   if (peerKeyId === self.peer.keyId) {
     return { ok: false, reason: "self_peer" };
   }
@@ -271,6 +287,7 @@ export async function claimOutgoingPairingRequest(input: {
   const status = await input.transport.pollPairing(
     { origin: originOf(publication.cardUrl), hostAgentId: publication.hostAgentId },
     {
+      v: A2A_PAIRING_WIRE_VERSION,
       publicKey: self.peer.publicKey,
       requestId: request.remoteRequestId,
       hostAgentId: publication.hostAgentId,
@@ -279,14 +296,19 @@ export async function claimOutgoingPairingRequest(input: {
   if (!status.ok) {
     return { ok: false, reason: "peer_refused", detail: status.detail };
   }
-  if (status.reply.state === "pending") {
-    return { ok: true, state: "pending" };
-  }
+  // DEFAULT-DENY ON THE STATE. It used to test `pending`, then `unknown`, and
+  // fall through to the grant-creating branch, so a state value this build does
+  // not know -- from a newer instance, or a peer that answers something else
+  // entirely -- was treated as APPROVED. Approved is now the only value that
+  // reaches the grant.
   if (status.reply.state === "unknown") {
     // Expired, rejected or never there: the owner does not say which, so we do
     // not either. Our own row goes, so the operator can start again cleanly.
     await deleteA2aPairingRequest(request.requestId);
     return { ok: false, reason: "expired" };
+  }
+  if (status.reply.state !== "approved") {
+    return { ok: true, state: "pending" };
   }
 
   const existingGrant = findLiveA2aGrant({

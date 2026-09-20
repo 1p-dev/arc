@@ -27,6 +27,11 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import {
+  A2A_PAIRING_WIRE_VERSION,
+  A2A_UNSUPPORTED_WIRE_VERSION,
+  isSupportedA2aPairingWireVersion,
+} from "../contract.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "../../gateway/auth-rate-limit.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
@@ -213,6 +218,13 @@ async function verifyPeerRequest<TBody extends { publicKey?: unknown }>(params: 
     refuse(res, 400, "malformed_body");
     return null;
   }
+  // The version before the content. A build that does not speak this wire is
+  // told so by name, rather than getting `malformed_body` for a field it has
+  // never heard of.
+  if (!isSupportedA2aPairingWireVersion((body as { v?: unknown }).v)) {
+    refuse(res, 400, A2A_UNSUPPORTED_WIRE_VERSION, `this instance speaks pairing wire ${A2A_PAIRING_WIRE_VERSION}`);
+    return null;
+  }
   const publicKey = typeof body.publicKey === "string" ? body.publicKey : "";
   if (!publicKey) {
     refuse(res, 400, "missing_public_key");
@@ -309,6 +321,7 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
     // which is what a request nobody approved reads like anyway.
     log.info(`a2a pairing decoy: no publication for "${body.hostAgentId}"`);
     sendJson(res, 200, {
+      v: A2A_PAIRING_WIRE_VERSION,
       requestId: randomUUID(),
       expiresAtMs: Date.now() + A2A_PAIRING_CODE_TTL_MS,
       peerPublicKey: identity.identity.publicKey,
@@ -326,6 +339,7 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
   // The same four fields the decoy above sends, in the same order, for the same
   // reason: before a person has approved, the two answers must be one answer.
   const reply: A2aPairingRequestReply = {
+    v: A2A_PAIRING_WIRE_VERSION,
     requestId: recorded.request.requestId,
     expiresAtMs: recorded.request.expiresAtMs,
     peerPublicKey: identity.identity.publicKey,
@@ -353,6 +367,7 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
   }
   const peer = getA2aPeerByKeyId(verified.keyId);
   const unknown: A2aPairingStatusReply = {
+    v: A2A_PAIRING_WIRE_VERSION,
     state: "unknown",
     peerPublicKey: identity.identity.publicKey,
     hostAgentId: "",
@@ -385,6 +400,7 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
     pending.publicationId === named.publicationId
   ) {
     sendJson(res, 200, {
+      v: A2A_PAIRING_WIRE_VERSION,
       state: "pending",
       peerPublicKey: identity.identity.publicKey,
       hostAgentId: named.hostAgentId,
@@ -410,6 +426,7 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
     return;
   }
   sendJson(res, 200, {
+    v: A2A_PAIRING_WIRE_VERSION,
     state: "approved",
     peerPublicKey: identity.identity.publicKey,
     hostAgentId: named.hostAgentId,

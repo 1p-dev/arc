@@ -20,6 +20,10 @@
  * request will be.
  */
 
+import {
+  A2A_PAIRING_WIRE_VERSION,
+  isSupportedA2aPairingWireVersion,
+} from "../contract.js";
 import { createA2aSignedFetch } from "../signed-fetch.js";
 import type { A2aInstanceIdentity } from "../identity.js";
 
@@ -83,7 +87,10 @@ export function parseA2aShareUrl(raw: string): A2aPeerTarget | null {
 // Wire shapes
 // ---------------------------------------------------------------------------
 
-export type A2aPairingRequestBody = {
+/** Every pairing body and reply carries the wire version. See the contract. */
+export type A2aPairingWireEnvelope = { v: number };
+
+export type A2aPairingRequestBody = A2aPairingWireEnvelope & {
   /** The requester's raw Ed25519 public key, base64url. Proved by the signature. */
   publicKey: string;
   /** What the requester calls itself. Advisory; the owner may rename it. */
@@ -94,7 +101,7 @@ export type A2aPairingRequestBody = {
   codeCommitment: string;
 };
 
-export type A2aPairingRequestReply = {
+export type A2aPairingRequestReply = A2aPairingWireEnvelope & {
   /** The id the OWNER assigned. The requester quotes it when it polls. */
   requestId: string;
   expiresAtMs: number;
@@ -117,7 +124,7 @@ export type A2aPairingRequestReply = {
    */
 };
 
-export type A2aPairingStatusBody = {
+export type A2aPairingStatusBody = A2aPairingWireEnvelope & {
   publicKey: string;
   /** The owner's id for the request, from the reply above. */
   requestId: string;
@@ -132,7 +139,7 @@ export type A2aPairingStatusBody = {
   hostAgentId: string;
 };
 
-export type A2aPairingStatusReply = {
+export type A2aPairingStatusReply = A2aPairingWireEnvelope & {
   /**
    * `unknown` covers an id that never existed, one that expired and one whose
    * attempts ran out: the owner does not tell a caller which, and neither does
@@ -150,7 +157,9 @@ export type A2aPeerCallFailure =
   /** Reached it and it refused. */
   | "refused"
   /** Reached it and could not make sense of the answer. */
-  | "malformed_reply";
+  | "malformed_reply"
+  /** Reached it and it speaks a pairing wire this build does not. */
+  | "unsupported_wire_version";
 
 export type A2aPeerCallResult<TReply> =
   | { ok: true; reply: TReply }
@@ -194,11 +203,23 @@ async function postSigned<TReply>(params: {
     // than the status code, so it travels rather than being flattened.
     return { ok: false, reason: "refused", detail: text.slice(0, 500) || `HTTP ${response.status}` };
   }
+  let parsed: unknown;
   try {
-    return { ok: true, reply: JSON.parse(text) as TReply };
+    parsed = JSON.parse(text);
   } catch {
     return { ok: false, reason: "malformed_reply", detail: text.slice(0, 200) };
   }
+  // A reply from a build that does not speak this wire is refused HERE, once,
+  // rather than read field by field by callers that assume what is in it.
+  const version = (parsed as { v?: unknown } | null)?.v;
+  if (!isSupportedA2aPairingWireVersion(version)) {
+    return {
+      ok: false,
+      reason: "unsupported_wire_version",
+      detail: `the other instance answered pairing wire ${String(version)}; this one speaks ${A2A_PAIRING_WIRE_VERSION}`,
+    };
+  }
+  return { ok: true, reply: parsed as TReply };
 }
 
 /**
@@ -219,13 +240,13 @@ export function createHttpA2aPeerPairingTransport(params: {
       await postSigned<A2aPairingRequestReply>({
         fetchImpl: signedFetch,
         url: a2aPairingRequestUrl(target.origin),
-        body,
+        body: { ...body, v: A2A_PAIRING_WIRE_VERSION },
       }),
     pollPairing: async (target, body) =>
       await postSigned<A2aPairingStatusReply>({
         fetchImpl: signedFetch,
         url: a2aPairingStatusUrl(target.origin),
-        body,
+        body: { ...body, v: A2A_PAIRING_WIRE_VERSION },
       }),
   };
 }

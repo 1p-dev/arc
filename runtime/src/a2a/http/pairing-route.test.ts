@@ -18,6 +18,7 @@ import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant } from "../store/grants.js";
 import { listA2aPeers, upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
+import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
 import { a2aPairingCodeCommitment, generateA2aPairingCode } from "../pairing-code.js";
 import { deleteA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
 import { pruneUnapprovedA2aPeers } from "../store/peers.js";
@@ -68,7 +69,7 @@ type Keys = ReturnType<typeof createA2aTestKeys>;
 
 async function post(path: string, keys: Keys, body: unknown): Promise<{ status: number; body: any }> {
   const url = `${origin}${path}`;
-  const raw = JSON.stringify(body);
+  const raw = JSON.stringify({ v: A2A_PAIRING_WIRE_VERSION, ...(body as Record<string, unknown>) });
   const headers = await signA2aRequest({
     method: "POST",
     url,
@@ -268,6 +269,32 @@ describe("POST /__a2a__/pair/request", () => {
     // One peer, two agents, one card: the operator is told somebody is waiting,
     // not told once per thing they asked for.
     expect(notices).toEqual(["requested"]);
+  });
+
+  it("refuses a pairing wire it does not speak, by name", async () => {
+    await publish("researcher", "Rae");
+    const keys = createA2aTestKeys();
+    const url = `${origin}/__a2a__/pair/request`;
+    const raw = JSON.stringify({
+      v: 99,
+      publicKey: keys.publicKey,
+      hostAgentId: "researcher",
+      codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+    });
+    const headers = await signA2aRequest({
+      method: "POST",
+      url,
+      body: raw,
+      keyId: keys.keyId,
+      privateKeyPem: keys.privateKeyPem,
+    });
+    const response = await fetch(url, { method: "POST", headers, body: raw });
+    // A version this build does not know is told so by name. Before this the
+    // wire carried no version at all, so an instance a release ahead got
+    // `malformed_body` about a field it had never heard of -- or worse, was
+    // understood well enough to be wrong.
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "unsupported_wire_version" });
   });
 
   it("delivers its refusal for a body that is too large", async () => {

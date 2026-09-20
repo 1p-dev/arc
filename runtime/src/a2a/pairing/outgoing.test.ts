@@ -10,6 +10,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
+import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
 import { listA2aPairingRequests } from "../store/pairing-requests.js";
 import type { A2aPairingCaller } from "./authz.js";
 import type { A2aPeerPairingTransport } from "./peer-client.js";
@@ -32,6 +33,7 @@ function fakeOwner(): A2aPeerPairingTransport {
       return {
         ok: true,
         reply: {
+          v: A2A_PAIRING_WIRE_VERSION,
           requestId: assigned,
           expiresAtMs: Date.now() + 600_000,
           peerPublicKey: OWNER.publicKey,
@@ -41,7 +43,7 @@ function fakeOwner(): A2aPeerPairingTransport {
     },
     pollPairing: async () => ({
       ok: true,
-      reply: { state: "pending", peerPublicKey: OWNER.publicKey, hostAgentId: "researcher" },
+      reply: { v: A2A_PAIRING_WIRE_VERSION, state: "pending", peerPublicKey: OWNER.publicKey, hostAgentId: "researcher" },
     }),
   };
 }
@@ -53,6 +55,42 @@ beforeEach(() => {
 
 afterEach(() => {
   env.dispose();
+});
+
+describe("what the requester does with a reply it cannot trust", () => {
+  function owner(reply: Record<string, unknown>): A2aPeerPairingTransport {
+    return {
+      requestPairing: async () => ({ ok: true, reply: reply as never }),
+      pollPairing: async () => ({ ok: true, reply: reply as never }),
+    };
+  }
+
+  it("refuses a reply with no public key rather than throwing out of the call", async () => {
+    const result = await startOutgoingPairingRequest({
+      url: SHARE_URL,
+      caller: HUMAN,
+      transport: owner({ v: A2A_PAIRING_WIRE_VERSION, requestId: "r1", expiresAtMs: Date.now() + 1000 }),
+    });
+    // `deriveA2aPeerKeyId(undefined)` threw, and the throw came out of the RPC
+    // as a crash rather than a refusal an operator can read.
+    expect(result).toMatchObject({ ok: false, reason: "peer_refused" });
+  });
+
+  it("refuses a reply with no request id", async () => {
+    const result = await startOutgoingPairingRequest({
+      url: SHARE_URL,
+      caller: HUMAN,
+      transport: owner({
+        v: A2A_PAIRING_WIRE_VERSION,
+        expiresAtMs: Date.now() + 1000,
+        peerPublicKey: OWNER.publicKey,
+        hostAgentId: "researcher",
+      }),
+    });
+    // The id is what every later poll quotes. A row that stored `undefined` for
+    // it would poll for a request the owner cannot resolve, for ever.
+    expect(result).toMatchObject({ ok: false, reason: "peer_refused" });
+  });
 });
 
 describe("startOutgoingPairingRequest", () => {

@@ -148,6 +148,35 @@ export const A2A_TOOL_HUMAN_ONLY_REFUSAL =
   "Tell them to open Connections in Easy; the code and the approve button are there.";
 
 // ---------------------------------------------------------------------------
+// The pairing wire
+// ---------------------------------------------------------------------------
+
+/**
+ * The version every pairing body and reply carries.
+ *
+ * Instances upgrade independently, and the pairing wire had NO version at all:
+ * an old requester omitting a field a new owner requires was a `malformed_body`
+ * with no hint which field, a new requester's extra field was silently ignored
+ * by an old owner -- so a new REQUIRED field was a silent downgrade -- and a
+ * reply missing a field threw out of the RPC rather than refusing. The
+ * independent review of chunks B and C tabulated it.
+ *
+ * One integer, refused when it is not this one, with a token that says so.
+ * Adding it is free exactly once, which is now: nothing has paired outside a
+ * test. A version this side does not know is not a negotiation, because there
+ * is nothing yet to negotiate WITH; when there is, this is where the range
+ * goes.
+ */
+export const A2A_PAIRING_WIRE_VERSION = 1;
+
+/** What a peer is told when its pairing wire is not this one. */
+export const A2A_UNSUPPORTED_WIRE_VERSION = "unsupported_wire_version";
+
+export function isSupportedA2aPairingWireVersion(value: unknown): boolean {
+  return value === A2A_PAIRING_WIRE_VERSION;
+}
+
+// ---------------------------------------------------------------------------
 // Dispatch
 // ---------------------------------------------------------------------------
 
