@@ -111,14 +111,26 @@ describe("the A2A operator surface", () => {
     }
   });
 
-  it("marks the three calls only a person may make", () => {
+  it("marks the calls only a person may make, and no others", () => {
+    // Three of them are the pairing code and the two confirmations. The other
+    // four are open publications, under the rule the contract states beside the
+    // list: anything that ADMITS the public or RAISES what it may spend is a
+    // person's, and anything that narrows or ends access is management.
     expect([...A2A_HUMAN_ONLY_RPC_METHODS].toSorted()).toEqual([
+      "a2a.open.confirm",
+      "a2a.open.resume",
+      "a2a.open.rotate",
+      "a2a.open.update",
       "a2a.pair.approve",
       "a2a.pair.claim",
       "a2a.pair.code",
     ]);
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairApprove)).toBe(true);
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairList)).toBe(false);
+    // Preparing one is not admitting anybody, so an agent may do it.
+    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openPrepare)).toBe(false);
+    // And stopping one must never wait for a person.
+    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openSuspend)).toBe(false);
   });
 
   // The pair of them, stated together, because the whole defect was that ONE
@@ -154,6 +166,10 @@ describe("the management tool", () => {
       "forget",
       "inspect",
       "list",
+      // Proposes an open publication. There is deliberately no action that
+      // turns a proposal into a link, exactly as there is none that reads or
+      // confirms a pairing code.
+      "open",
       "publish",
       "request",
       "revoke",

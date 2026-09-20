@@ -75,7 +75,17 @@ type CacheSlot<TProjection> = {
 export function createAgentEntryCache<TProjection>(params: {
   /** A `Symbol.for` key, so both module graphs share one slot. */
   stateKey: symbol;
-  project: (entries: readonly AgentEntryRecord[]) => TProjection;
+  /**
+   * `defaults` is `agents.defaults` from the same read.
+   *
+   * Passed because a fact about an agent is not always on the agent's own entry:
+   * `agents.defaults.sandbox` is what the call-time tool gate falls back to
+   * (`agents/sandbox/reachability.ts`), so a projection that reads only
+   * `entry.sandbox` disagrees with the runtime about every agent that has no
+   * block of its own. Optional in the signature so a projection that does not
+   * care ignores it.
+   */
+  project: (entries: readonly AgentEntryRecord[], defaults?: AgentEntryRecord) => TProjection;
   /** What to answer before any successful read. */
   empty: () => TProjection;
 }): AgentEntryCache<TProjection> {
@@ -109,17 +119,19 @@ export function createAgentEntryCache<TProjection>(params: {
       return { value: state.cache.value, stale: false };
     }
     let entries: readonly AgentEntryRecord[];
+    let defaults: AgentEntryRecord | undefined;
     try {
       const config = composeAgentsIntoConfig(JSON.parse(fs.readFileSync(configPath, "utf-8"))) as {
-        agents?: { list?: AgentEntryRecord[] };
+        agents?: { list?: AgentEntryRecord[]; defaults?: AgentEntryRecord };
       };
       entries = Array.isArray(config.agents?.list) ? config.agents.list : [];
+      defaults = config.agents?.defaults;
     } catch {
       return lastGood();
     }
     let value: TProjection;
     try {
-      value = params.project(entries);
+      value = params.project(entries, defaults);
     } catch {
       return lastGood();
     }

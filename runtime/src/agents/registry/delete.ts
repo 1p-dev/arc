@@ -375,6 +375,27 @@ export async function teardownAgentRegistration(params: {
     }
   }
 
+  // 6b) Any PUBLIC A2A link pointed at this id, closed before the id can be
+  //     re-used. An open publication binds to an agent by NAME, so deleting the
+  //     agent fails closed (the resolver answers `local` and the link suspends
+  //     itself) while deleting it and re-creating a sandboxed agent under the
+  //     same id re-points a live public address at a different agent's role and
+  //     knowledge, under a consent the operator gave for the one that is gone.
+  //     Closed rather than suspended: re-opening must be a fresh decision with a
+  //     fresh address. Dynamically imported to match this file's deferred-db
+  //     idiom, and best-effort like every other step after the prune.
+  try {
+    const { closeOpenPublicationsForAgent } = await import("../../a2a/open/manage.js");
+    const closed = await closeOpenPublicationsForAgent(agentId);
+    record(
+      "a2a_open_publications",
+      true,
+      closed.length === 0 ? "no public link pointed at this agent" : `${closed.length} public link(s) closed`,
+    );
+  } catch (err) {
+    record("a2a_open_publications", false, String(err));
+  }
+
   // 7) Persisted profile.json. Disk is the only source of truth now -- there
   //    is no in-memory registry to unregister from -- but drop the runtime's
   //    cached copy too so a recreated agent on the same id cannot inherit the
