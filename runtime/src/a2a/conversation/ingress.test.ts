@@ -343,6 +343,29 @@ describe("receiving a peer's message", () => {
     expect(delivered).toEqual([]);
   });
 
+  it("marks the grant's conversations revoked in the same operator action", async () => {
+    const { grant, context } = await setUpPublished();
+    expect(
+      getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
+    ).toEqual({ state: "active" });
+
+    await revokeA2aGrant(grant.grantId);
+
+    // Not on the next exchange, and not on a sweep somebody remembers to run:
+    // the row an operator reads says revoked as soon as the grant does.
+    expect(
+      getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
+    ).toEqual({ state: "revoked" });
+
+    // And the refusal now comes off the conversation itself, before the grant
+    // is even looked at.
+    const outcome = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    expect(outcome.state).toEqual({ status: "refused", reason: "grant_revoked" });
+  });
+
   it("keeps a return inside the grant and the chat it arrived on", async () => {
     // Two approved grants with two chats, and a peer that names the same
     // context and message ids on both.

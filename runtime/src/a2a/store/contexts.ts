@@ -145,8 +145,10 @@ export async function markA2aContextDeleted(contextKey: string, now: () => numbe
 /**
  * Every live conversation on a revoked grant stops.
  *
- * Called beside `revokeA2aGrantById` so a revocation reaches conversations in
- * the same operator action. A deleted conversation stays deleted: the update
+ * Called from `revokeA2aGrant` itself rather than beside one of its callers, so
+ * a revocation reaches conversations in the same operator action whichever door
+ * it came through -- the operator RPC, the roster removal, or a third caller
+ * nobody has written yet. A deleted conversation stays deleted: the update
  * names `state = 'active'`, so revocation cannot overwrite the more specific
  * fact.
  */

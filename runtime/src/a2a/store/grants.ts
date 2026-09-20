@@ -15,6 +15,7 @@
 import crypto from "node:crypto";
 import type { A2aGrantDirection, A2aGrantState } from "../../canon/a2a-grant-state.js";
 import { runEasyDbWrite } from "../../easy-db/database.js";
+import { markA2aContextsRevoked } from "./contexts.js";
 import { db, type Row, rowToGrant } from "./rows.js";
 import type { A2aGrant, A2aImportedAgent } from "./types.js";
 
@@ -150,7 +151,20 @@ export async function activateA2aGrant(grantId: string, now: () => number = Date
   return grant?.state === "active" ? grant : null;
 }
 
-/** Revoke a grant. Terminal, and idempotent: revoking twice is not an error. */
+/**
+ * Revoke a grant. Terminal, and idempotent: revoking twice is not an error.
+ *
+ * The grant's live conversations end with it, in the same write. This is the
+ * one place every revocation passes through -- the operator RPC and the roster
+ * removal both reach it -- so the fact "a revoked grant has no live
+ * conversations" has one owner and cannot be forgotten by a future third
+ * caller. `markA2aContextsRevoked` had no production caller at all while its
+ * own comment claimed one, which left every conversation on a revoked grant
+ * reading `active` to an operator; nothing could act on it, because the ingress
+ * rechecks the grant, but a cached state that disagrees with the authority
+ * behind it is exactly the column a later outbound path is tempted to read
+ * instead of rechecking.
+ */
 export async function revokeA2aGrant(grantId: string, now: () => number = Date.now): Promise<A2aGrant | null> {
   const at = now();
   await runEasyDbWrite(() =>
@@ -158,6 +172,7 @@ export async function revokeA2aGrant(grantId: string, now: () => number = Date.n
       .prepare("UPDATE a2a_grants SET state = 'revoked', revoked_at = ?, updated_at = ? WHERE grant_id = ? AND state <> 'revoked'")
       .run(at, at, grantId),
   );
+  await markA2aContextsRevoked(grantId, now);
   return getA2aGrant(grantId);
 }
 
