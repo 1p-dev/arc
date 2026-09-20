@@ -360,14 +360,21 @@ test.describe("two instances pair through the Connections page", () => {
       // and that "no request here" means stop.
       await expect(beta.getByText(/did a request from you arrive/)).toBeVisible();
       await expect(beta.getByText(/stop here and do not finish it/)).toBeVisible();
-      // Nothing has arrived yet, which is the whole point of the split.
-      await expect(beta.getByText(/cannot be messaged from this installation yet/)).toHaveCount(0);
+      // NOTHING HAS ARRIVED YET, which is the whole point of the split. The
+      // roster block is empty rather than holding a shared agent.
+      await expect(beta.getByText("Nobody has shared an agent with you yet.")).toBeVisible();
       await capture(beta, "beta-approved-awaiting-confirmation");
     });
 
     await test.step("beta's person confirms the code was accepted, and the agent arrives", async () => {
       await beta.getByRole("button", { name: "They said the code was accepted" }).click();
-      await expect(beta.getByText(/cannot be messaged from this installation yet/)).toBeVisible({
+      // THE AGENT IS THERE. This step used to assert the sentence "cannot be
+      // messaged from this installation yet", which was true when nothing
+      // could carry a turn to a peer; the constant was flipped when the
+      // conversation transport landed, and the spec is opt-in so nobody ran it
+      // in between. The honest assertion is that the roster block now holds
+      // the agent rather than its empty state.
+      await expect(beta.getByText("Nobody has shared an agent with you yet.")).toHaveCount(0, {
         timeout: 60_000,
       });
       await capture(beta, "beta-imported");
