@@ -237,14 +237,32 @@ describe("sanitizeChatSendMessageInput", () => {
 
 describe("gateway chat transcript writes (guardrail)", () => {
   it("routes transcript writes through helper and SessionManager parentId append", () => {
-    const chatTs = fileURLToPath(new URL("./chat.ts", import.meta.url));
-    const chatSrc = fs.readFileSync(chatTs, "utf-8");
-    const helperTs = fileURLToPath(new URL("./chat-transcript-inject.ts", import.meta.url));
-    const helperSrc = fs.readFileSync(helperTs, "utf-8");
+    // FOLLOWS THE SYMBOL, NOT THE PATH. This read `chat.ts` and asserted the
+    // injection call was in it. The call moved to `chat-transcript-append.ts`
+    // when that module was extracted, and the guardrail went red about a file
+    // rather than about the rule it guards: nothing in the server methods
+    // writes a transcript itself, and whoever injects goes through the helper.
+    // Both halves are now asked of every server method, so the next split
+    // costs nothing.
+    const methodsDir = fileURLToPath(new URL(".", import.meta.url));
+    const HELPER = "chat-transcript-inject.ts";
+    const sources = fs
+      .readdirSync(methodsDir)
+      .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+      .map((name) => ({ name, text: fs.readFileSync(path.join(methodsDir, name), "utf-8") }));
 
-    expect(chatSrc.includes("fs.appendFileSync(transcriptPath")).toBe(false);
-    expect(chatSrc).toContain("appendInjectedAssistantMessageToTranscript(");
+    for (const source of sources) {
+      expect(
+        source.text.includes("fs.appendFileSync(transcriptPath"),
+        `${source.name} appends to a transcript itself instead of going through ${HELPER}`,
+      ).toBe(false);
+    }
+    const callers = sources
+      .filter((source) => source.name !== HELPER && source.text.includes("appendInjectedAssistantMessageToTranscript("))
+      .map((source) => source.name);
+    expect(callers.length, `nothing under server-methods/ calls the injection helper any more`).toBeGreaterThan(0);
 
+    const helperSrc = sources.find((source) => source.name === HELPER)?.text ?? "";
     expect(helperSrc.includes("fs.appendFileSync(params.transcriptPath")).toBe(false);
     expect(helperSrc).toContain("SessionManager.open(params.transcriptPath)");
     expect(helperSrc).toContain("appendMessage(messageBody)");

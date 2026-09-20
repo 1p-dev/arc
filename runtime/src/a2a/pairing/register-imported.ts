@@ -27,6 +27,7 @@ import { applyAgentConfig, findAgentEntryIndex, listAgentEntries } from "../../c
 import { loadConfig } from "../../config/config.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "../../config/io.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
+import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { invalidateImportedAgentCache } from "../../agents/policy/imported-agents.js";
 import { getA2aImportedAgentByGrant, registerA2aImportedAgent } from "../store/grants.js";
 import type { A2aImportedAgent, A2aPeer, A2aPublishedAgent } from "../store/types.js";
@@ -122,5 +123,12 @@ export async function registerImportedAgent(params: {
     grantId: params.grantId,
     now: params.now,
   });
+  // The roster just changed, so it is announced the way every other agent
+  // mutation announces it -- `agents.create`, `agent.delete` and the forge all
+  // call this one publisher, and the open pages refetch from it. Without it the
+  // only thing that moves a page is the config-file watcher noticing the write,
+  // which is a race the importer loses by seeing their new agent with no shared
+  // badge until they reload.
+  emitAgentsUpdated({ action: "a2a_import_registered", agentId: localAgentId });
   return { registration, created: true };
 }

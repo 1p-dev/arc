@@ -348,6 +348,23 @@ export async function receiveA2aPeerMessage(
   const remoteAuthor = peerId
     ? toTeamChatRemoteAuthor({ envelope: message.event.envelope, peerId, publishedAgentName: message.publishedAgentName })
     : undefined;
+  if (!remoteAuthor) {
+    // A BROKEN CHAIN, REFUSED WITH A TOKEN RATHER THAN DELIVERED UNATTRIBUTED.
+    // `resolveA2aGrantPeerId` answers null only when an import grant's
+    // publication row cannot be read, which reaches this arm when that import's
+    // registration has also been removed. Delivering anyway would put the turn
+    // in front of the model and in the chat as the LOCAL OPERATOR's own words,
+    // which is what the author block exists to prevent -- and the door onto the
+    // queue now refuses it outright (`gateway/session-input-runtime.ts`), so
+    // without this the peer would get a fault instead of a reason.
+    return settle(
+      { status: "refused", reason: "unknown_target", detail: "the grant names no peer this instance can attribute to" },
+      correlation,
+      context.contextKey,
+      context.localSessionKey,
+      disposition,
+    );
+  }
   try {
     const delivery = await deliverSessionInput({
       sessionKey: context.localSessionKey,
@@ -366,7 +383,7 @@ export async function receiveA2aPeerMessage(
           // turn reaches both as the local operator's own words, which is the
           // impersonation `docs/access.md` forbids. The peer is derived from
           // the grant, so a peer cannot name itself under another connection.
-          ...(remoteAuthor ? { remoteAuthor } : {}),
+          remoteAuthor,
         },
       },
       // The frozen destination, so an idle queued turn answers where the

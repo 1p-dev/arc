@@ -180,6 +180,15 @@ export async function* streamA2aConversationReplies(params: {
   })) {
     if (output.kind === "settled") {
       rowsRead = output.rowsRead ?? rowsRead;
+      if (output.resynced) {
+        // Not a refusal: the answer still crossed. It is the one observable for
+        // a chat being compacted, rewound or simply written faster than one
+        // read walks while a peer is waiting on it, so it is reported.
+        log.info(
+          `evt=a2a_reply_mark_resynchronised grant=${params.grantId} context=${params.conversation.contextKey}` +
+            ` task=${params.peerTaskId} times=${output.resynced}`,
+        );
+      }
       if (output.reason === "turn_settled") {
         yield await settle("completed");
       } else if (output.reason === "unreadable") {

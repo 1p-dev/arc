@@ -772,8 +772,20 @@ export const agentHandlers: GatewayRequestHandlers = {
     //
     // The shape check runs before the store read, so an ordinary chat pays a
     // string split.
+    //
+    // AND "FROM THE PEER" IS THE DOOR, NOT THE DECLARATION. The guard admitted
+    // any turn that SAID `inputProvenance: { kind: "remote_peer" }`, and that
+    // kind is on the wire schema with no privilege check of its own, so any
+    // write-scoped connection that knew a hosted session key could take a turn
+    // in a chat a peer opened by adding one field. Provenance on the wire is a
+    // claim; the privileged fact is `allowRemoteAuthorAttribution`, which only
+    // a validated durable session-input row carries (`gateway/server-plugins.ts`)
+    // -- the same fact F4 moved this boundary onto next door. The peer's own
+    // message and the queue's retry of it both arrive through that row, so both
+    // still pass. Found by the independent re-review of chunk B (R3).
     if (requestedSessionKeyRaw && findA2aHostedConversation(requestedSessionKeyRaw)) {
-      const fromPeer = declaredInputProvenance?.kind === "remote_peer";
+      const fromPeer =
+        declaredInputProvenance?.kind === "remote_peer" && resolveAllowRemoteAuthorFromClient(client);
       const platformReEntry = inputSystemEntry !== undefined && allowInternalSystemEntry;
       if (!fromPeer && !platformReEntry) {
         const hostedAgentId = resolveAgentIdFromSessionKey(requestedSessionKeyRaw) ?? "";

@@ -1,10 +1,23 @@
 /**
  * In-memory sliding-window rate limiter for runtime authentication attempts.
  *
- * Tracks failed auth attempts by {scope, clientIp}. A scope lets callers keep
+ * Tracks failed auth attempts by {scope, subject}. A scope lets callers keep
  * independent counters for different credential classes (for example, shared
  * runtime token/password vs device-token auth) while still sharing one
  * limiter instance.
+ *
+ * A SUBJECT IS AN ADDRESS OR AN IDENTITY, AND THE TWO ARE DIFFERENT KINDS OF
+ * FACT. Everything here began as "which IP is this", so every key was resolved
+ * AS an address and anything that was not one collapsed to the literal string
+ * `"unknown"` -- one bucket for every caller the resolver could not read. That
+ * is fine while every caller is an address and silently wrong the moment one is
+ * not: A2A's protocol route counts an AUTHENTICATED peer's refusals under its
+ * peer id, and every peer on the instance shared one bucket, so one peer's
+ * failures locked out every other and one peer's success cleared them all
+ * (found by the independent re-review of section 02 chunk B, R1). So a caller
+ * may now hand this limiter `{ identity }` instead of an address; an identity
+ * is used verbatim, is never resolved as an address, and is never loopback
+ * exempt, because loopback is a property of addresses.
  *
  * Design decisions:
  * - Pure in-memory Map – no external dependencies; suitable for a single
@@ -35,6 +48,24 @@ export interface RateLimitConfig {
   pruneIntervalMs?: number;
 }
 
+/**
+ * Who a counter is kept for.
+ *
+ * A bare string (or `undefined`) is an ADDRESS and is canonicalized through
+ * `normalizeRateLimitClientIp`, which is what every caller here has always
+ * passed. `{ identity }` is a caller this instance has authenticated and can
+ * name -- a peer id, not an address -- and it is taken as it stands.
+ *
+ * Deliberately a shape rather than a prefix convention on the string: a prefix
+ * is a rule a caller has to remember and a reader has to recognise, and the
+ * defect this replaced was exactly a string that looked like a key and was
+ * resolved as an address.
+ */
+export type RateLimitSubject = string | undefined | { identity: string };
+
+/** Keeps an identity's bucket from ever colliding with an address's. */
+const IDENTITY_KEY_PREFIX = "id:";
+
 export const AUTH_RATE_LIMIT_SCOPE_DEFAULT = "default";
 export const AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET = "shared-secret";
 export const AUTH_RATE_LIMIT_SCOPE_DEVICE_TOKEN = "device-token";
@@ -58,13 +89,13 @@ export interface RateLimitCheckResult {
 }
 
 export interface AuthRateLimiter {
-  /** Check whether `ip` is currently allowed to attempt authentication. */
-  check(ip: string | undefined, scope?: string): RateLimitCheckResult;
-  /** Record a failed authentication attempt for `ip`. */
-  recordFailure(ip: string | undefined, scope?: string): void;
-  /** Reset the rate-limit state for `ip` (e.g. after a successful login). */
-  reset(ip: string | undefined, scope?: string): void;
-  /** Return the current number of tracked IPs (useful for diagnostics). */
+  /** Check whether `subject` is currently allowed to attempt authentication. */
+  check(subject: RateLimitSubject, scope?: string): RateLimitCheckResult;
+  /** Record a failed authentication attempt for `subject`. */
+  recordFailure(subject: RateLimitSubject, scope?: string): void;
+  /** Reset the rate-limit state for `subject` (e.g. after a successful login). */
+  reset(subject: RateLimitSubject, scope?: string): void;
+  /** Return the current number of tracked subjects (useful for diagnostics). */
   size(): number;
   /** Remove expired entries and release memory. */
   prune(): void;
@@ -118,19 +149,21 @@ export function createAuthRateLimiter(config?: RateLimitConfig): AuthRateLimiter
   }
 
   function resolveKey(
-    rawIp: string | undefined,
+    subject: RateLimitSubject,
     rawScope: string | undefined,
   ): {
     key: string;
-    ip: string;
+    exempt: boolean;
   } {
-    const ip = normalizeIp(rawIp);
     const scope = normalizeScope(rawScope);
-    return { key: `${scope}:${ip}`, ip };
-  }
-
-  function isExempt(ip: string): boolean {
-    return exemptLoopback && isLoopbackAddress(ip);
+    if (typeof subject === "object") {
+      // An identity is not resolved, not normalized and not exempt: it is this
+      // instance's own name for a caller it authenticated, and loopback is a
+      // property of addresses.
+      return { key: `${scope}:${IDENTITY_KEY_PREFIX}${subject.identity}`, exempt: false };
+    }
+    const ip = normalizeIp(subject);
+    return { key: `${scope}:${ip}`, exempt: exemptLoopback && isLoopbackAddress(ip) };
   }
 
   function slideWindow(entry: RateLimitEntry, now: number): void {
@@ -139,9 +172,9 @@ export function createAuthRateLimiter(config?: RateLimitConfig): AuthRateLimiter
     entry.attempts = entry.attempts.filter((ts) => ts > cutoff);
   }
 
-  function check(rawIp: string | undefined, rawScope?: string): RateLimitCheckResult {
-    const { key, ip } = resolveKey(rawIp, rawScope);
-    if (isExempt(ip)) {
+  function check(subject: RateLimitSubject, rawScope?: string): RateLimitCheckResult {
+    const { key, exempt } = resolveKey(subject, rawScope);
+    if (exempt) {
       return { allowed: true, remaining: maxAttempts, retryAfterMs: 0 };
     }
 
@@ -172,9 +205,9 @@ export function createAuthRateLimiter(config?: RateLimitConfig): AuthRateLimiter
     return { allowed: remaining > 0, remaining, retryAfterMs: 0 };
   }
 
-  function recordFailure(rawIp: string | undefined, rawScope?: string): void {
-    const { key, ip } = resolveKey(rawIp, rawScope);
-    if (isExempt(ip)) {
+  function recordFailure(subject: RateLimitSubject, rawScope?: string): void {
+    const { key, exempt } = resolveKey(subject, rawScope);
+    if (exempt) {
       return;
     }
 
@@ -199,8 +232,8 @@ export function createAuthRateLimiter(config?: RateLimitConfig): AuthRateLimiter
     }
   }
 
-  function reset(rawIp: string | undefined, rawScope?: string): void {
-    const { key } = resolveKey(rawIp, rawScope);
+  function reset(subject: RateLimitSubject, rawScope?: string): void {
+    const { key } = resolveKey(subject, rawScope);
     entries.delete(key);
   }
 

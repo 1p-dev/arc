@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
-import { migrateEasyDb } from "../easy-db/schema.js";
+import { EASY_DB_SCHEMA_VERSION, migrateEasyDb } from "../easy-db/schema.js";
 import {
   API_KEY_TOKEN_PREFIX,
   HISTORY_READ_SERVICE_KEY_NAME,
@@ -48,9 +48,17 @@ describe("api_keys migration", () => {
     });
     // Idempotency: re-running the migration must not advance the stamp.
     expect(readSchemaVersion()).toBe(afterFirstMigration);
-    // Current head of the chain, EASY_DB_SCHEMA_VERSION in src/easy-db/schema.ts
-    // (unexported, so this literal has to be bumped alongside a new migration).
-    expect(readSchemaVersion()).toBe("36");
+    // The head of the chain, ASKED rather than copied. This was the literal
+    // "36" and a comment saying the constant was unexported and the number had
+    // to be bumped by hand alongside every new migration. It is exported, it
+    // was not bumped, and three A2A migrations took it to 44 while this file
+    // went quietly red. A copy of a number is a copy that drifts; what this
+    // case is about is that migrating twice does not advance the stamp, which
+    // the assertion above it makes, and that the stamp the runtime wrote is the
+    // one the code says it should be, which is this. The deliberate tripwire
+    // that a new migration must be acknowledged by a person lives in
+    // `easy-db/schema.test.ts`, where it is the subject rather than a detail.
+    expect(readSchemaVersion()).toBe(String(EASY_DB_SCHEMA_VERSION));
   });
 });
 
