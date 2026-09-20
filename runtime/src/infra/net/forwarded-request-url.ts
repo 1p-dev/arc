@@ -85,6 +85,25 @@ export interface ForwardedUrlOptions {
    * The IP address of the incoming request (for proxy validation).
    */
   remoteIP?: string;
+  /**
+   * The scheme to assume when no trusted forwarding header says otherwise.
+   *
+   * Defaults to `https`, which is right for a public webhook and wrong for
+   * anything reached over plain HTTP: a loopback caller reconstructs as
+   * `https://...` and every comparison against its real origin fails. The A2A
+   * ingress passes the scheme it is configured for.
+   */
+  defaultScheme?: "http" | "https";
+  /**
+   * Keep the port from the host header.
+   *
+   * Off by default, which is what the telephony webhooks assumed: their public
+   * URLs are on 443 and the port never appears. A caller that compares the
+   * reconstruction against a configured origin has to keep it, or every
+   * instance not on a default port fails to recognise its own address. Found
+   * by the two-instance A2A end-to-end test, which runs on ephemeral ports.
+   */
+  preservePort?: boolean;
 }
 
 /**
@@ -160,6 +179,39 @@ function normalizeAllowedHosts(allowedHosts?: string[]): Set<string> | null {
   return normalized.size > 0 ? normalized : null;
 }
 
+/** The host:port a URL carries, for the port fallback below. */
+function hostFromContextUrl(raw: string): string | undefined {
+  try {
+    return new URL(raw).host;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The port from a host header value, if it names one.
+ *
+ * IPv6 literals wrap the address in brackets, so the port is whatever follows
+ * the closing one; everything else is the tail after the single colon, and a
+ * value with several colons and no brackets is not a host:port at all.
+ */
+function extractPort(hostHeader: string | undefined): string | null {
+  if (!hostHeader) {
+    return null;
+  }
+  const first = hostHeader.split(",")[0]?.trim();
+  if (!first) {
+    return null;
+  }
+  const afterBracket = first.startsWith("[") ? first.slice(first.indexOf("]") + 1) : first;
+  const colon = afterBracket.lastIndexOf(":");
+  if (colon < 0 || (!first.startsWith("[") && afterBracket.indexOf(":") !== colon)) {
+    return null;
+  }
+  const port = afterBracket.slice(colon + 1);
+  return /^[0-9]{1,5}$/.test(port) ? port : null;
+}
+
 /**
  * Reconstruct the URL a request was addressed to, from its headers.
  *
@@ -202,7 +254,7 @@ export function reconstructForwardedRequestUrl(
   const isAllowedForwardedHost = (host: string): boolean => !allowedHosts || allowedHosts.has(host);
 
   // Determine protocol - only trust X-Forwarded-Proto from trusted proxies
-  let proto = "https";
+  let proto: string = options?.defaultScheme ?? "https";
   if (shouldTrustForwardingHeaders) {
     const forwardedProto = getHeader(headers, "x-forwarded-proto");
     if (forwardedProto === "http" || forwardedProto === "https") {
@@ -258,13 +310,36 @@ export function reconstructForwardedRequestUrl(
     host = "";
   }
 
-  // Extract path from the context URL (fallback to "/" on parse failure)
+  // The port, when the caller asked to keep it. Taken from the same header the
+  // host came from, and only after that host was validated and allowed.
+  if (options?.preservePort && host) {
+    const portSource =
+      (shouldTrustForwardingHeaders ? getHeader(headers, "x-forwarded-host") : undefined) ??
+      getHeader(headers, "host") ??
+      hostFromContextUrl(ctx.url);
+    const port = extractPort(portSource);
+    if (port) {
+      host = `${host}:${port}`;
+    }
+  }
+
+  // The path and query, from the URL this process saw.
+  //
+  // THE BASE IS LOAD-BEARING. On a raw `node:http` request `ctx.url` is a PATH
+  // ("/__a2a__/pair/request"), and `new URL` with no base throws on it, so the
+  // reconstruction silently fell back to "/" and returned an origin with the
+  // path cut off. Harmless where the caller only compares hosts, which is what
+  // the telephony webhooks do; fatal where the path is inside a signature base,
+  // because the verifier then reconstructs a URL the peer never signed and
+  // every A2A request fails as `bad_signature`. Nothing from the base reaches
+  // the result -- an absolute `ctx.url` ignores it, and the host comes from the
+  // headers above.
   let path = "/";
   try {
-    const parsed = new URL(ctx.url);
+    const parsed = new URL(ctx.url, "http://invalid.invalid");
     path = parsed.pathname + parsed.search;
   } catch {
-    // URL parsing failed
+    // Neither a URL nor a path. Keep "/".
   }
 
   return `${proto}://${host}${path}`;
