@@ -96,7 +96,18 @@ export function ImportedAgentsSection({
                     {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
                   </p>
                   {unavailable ? (
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">{unavailable}</p>
+                    // Attributed, not just styled: "this agent is usable" is a
+                    // fact the journey has to assert, and the sentence itself
+                    // is the wrong handle for it. The e2e spec pinned the
+                    // pre-flip wording and went red the day remote dispatch
+                    // became available, because the sentence it waited for had
+                    // been deleted rather than changed.
+                    <p
+                      className="mt-0.5 text-[11px] text-muted-foreground"
+                      data-a2a-imported-unavailable={row.localAgentId}
+                    >
+                      {unavailable}
+                    </p>
                   ) : null}
                 </div>
                 <Button
