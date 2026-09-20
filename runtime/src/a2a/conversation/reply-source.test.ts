@@ -165,22 +165,71 @@ describe("what the conversation's agent has said", () => {
     expect(read.ok ? null : read.reason).toBe("mark_not_on_branch");
   });
 
-  it("ends the watch when the mark has left the branch", async () => {
+  /**
+   * AND THE WATCH RESYNCHRONISES RATHER THAN SETTLING.
+   *
+   * The refusal above is right at the READ. Making it terminal in the WATCH
+   * traded a possible duplicate for a certain lost answer: the peer was told
+   * its task failed while the host's reply sat finished in the transcript, and
+   * the log line called it `chat_deleted`, which it was not. The condition is
+   * not only a compaction or a rewind either -- the read walks a bounded
+   * number of entries, so a turn writing more rows than that between two polls
+   * puts the mark out of reach with nothing wrong at all. The `sent` set
+   * exists for exactly this, and its own comment says so.
+   */
+  it("resynchronises a mark that has left the branch rather than losing the answer", async () => {
     appendUser("first question");
     appendAssistant("first answer");
+    appendUser("second question");
+    appendAssistant("second answer");
 
+    let polls = 0;
     const outputs: A2aConversationOutput[] = [];
     for await (const output of watchA2aConversationReplies({
       localSessionKey: SESSION_KEY,
       sinceEntryId: "an-entry-this-branch-never-had",
+      // In flight for the first poll, finished by the second: the ordinary
+      // shape of a turn that has already written its answer.
+      deps: { turnInFlight: () => (polls += 1) <= 1, sleep: async () => {} },
+    })) {
+      outputs.push(output);
+    }
+
+    const texts = outputs.flatMap((output) =>
+      output.kind === "reply" ? output.reply.parts.map((part) => ("text" in part ? part.text : "")) : [],
+    );
+    // The answer crossed, and each row exactly once.
+    expect(texts).toEqual(["first answer", "second answer"]);
+    const settled = outputs.at(-1);
+    expect(settled?.kind === "settled" ? settled.reason : null).toBe("turn_settled");
+    // Reported rather than swallowed: it is the one observable for a chat being
+    // rewritten under a live exchange.
+    expect(settled?.kind === "settled" ? settled.resynced : null).toBe(1);
+  });
+
+  it("still ends the watch when the chat itself is gone", async () => {
+    // The control. A watch that recovered from everything would pass the case
+    // above and keep polling a chat that no longer exists. The session lookup
+    // is the file's one double, so a missing chat is a lookup with no entry --
+    // which is what the store answers for a chat that has been deleted.
+    doubles.loadSessionEntry.mockReturnValue({
+      cfg: {},
+      storePath: path.join(home, "sessions.json"),
+      entry: undefined,
+      canonicalKey: SESSION_KEY,
+    });
+
+    const outputs: A2aConversationOutput[] = [];
+    for await (const output of watchA2aConversationReplies({
+      localSessionKey: SESSION_KEY,
       deps: { turnInFlight: () => true, sleep: async () => {} },
     })) {
       outputs.push(output);
     }
 
-    expect(outputs.filter((output) => output.kind === "reply")).toHaveLength(0);
     const settled = outputs.at(-1);
     expect(settled?.kind === "settled" ? settled.reason : null).toBe("unreadable");
+    expect(outputs.filter((output) => output.kind === "reply")).toHaveLength(0);
   });
 
   /**

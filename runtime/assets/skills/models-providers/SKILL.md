@@ -116,6 +116,8 @@ endpoints:
 | Mistral | `https://api.mistral.ai/v1` |
 | Ollama (local) | `http://localhost:11434/v1` |
 
+`localhost` in that last row is this instance. A model on the person's own computer (Ollama, LM Studio) has no address this instance can reach until a tunnel gives it one: `cloudflare-quick-tunnel`.
+
 For anything not listed, web-search "`<provider>` OpenAI compatible base URL" —
 that lookup is your job, not the operator's. Then ask them for just the API key,
 and **use it to test the connection**: the `discover` call below IS the test —

@@ -1,7 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { setImmediate as setImmediatePromise } from "node:timers/promises";
-import { listAgentIds, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import {
+  isBootstrapAgentRegistration,
+  listAgentIds,
+  resolveAgentWorkspaceDir,
+  resolveDefaultAgentId,
+} from "../agents/agent-scope.js";
 import { AVATAR_VERSION_PARAM, buildAvatarVersion } from "../agents/avatar-cache.js";
 import { findA2aSharedAvatarPath } from "../a2a/profile/avatar-store.js";
 import { lookupContextTokens, resolveContextTokensForModel } from "../agents/context.js";
@@ -546,15 +551,22 @@ export function listAgentsForGateway(cfg: EasyConfig): {
       executionKind,
     });
   }
+  // The ONE id that exists with no entry behind it: an installation that has
+  // registered nothing of its own still answers with the platform's bootstrap
+  // `main`, and that agent runs here. Any OTHER id with no readable entry is an
+  // id this projection cannot describe, and describing it as local is the
+  // permissive answer -- the same field decides the roster badge, the controls
+  // the detail page withholds and whether the composer says a message leaves
+  // this instance. An unclassifiable id reports no kind and every reader fails
+  // closed on it.
+  const bootstrapOnly = isBootstrapAgentRegistration(cfg);
   const agents = listAgentIds(cfg).map((id) => {
     const meta = configuredById.get(id);
     return {
       id,
       name: meta?.name,
       identity: meta?.identity,
-      // An id with no config entry is a files-only registration, which is
-      // embedded by definition: nothing but an entry can declare another kind.
-      executionKind: meta?.executionKind ?? (meta ? undefined : DEFAULT_AGENT_EXECUTION_KIND),
+      executionKind: meta ? meta.executionKind : bootstrapOnly ? DEFAULT_AGENT_EXECUTION_KIND : undefined,
     };
   });
   return { defaultId, mainKey, scope, agents };

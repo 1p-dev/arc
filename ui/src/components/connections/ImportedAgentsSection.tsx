@@ -87,14 +87,25 @@ export function ImportedAgentsSection({
                 {/* The card its operator wrote, with the picture this
                     installation imported and keeps. The same component the
                     person saw before they asked, so what they approved and what
-                    they got are visibly the same thing. */}
+                    they got are visibly the same thing.
+
+                    The unavailable sentence keeps `{roster}`'s attribute: "this
+                    agent is usable" is a fact the browser journey asserts, and
+                    the sentence is the wrong handle for it -- the spec pinned
+                    the pre-flip wording and went red the day remote dispatch
+                    became available, because the words it waited for had been
+                    deleted rather than changed. */}
                 <ShareCard
                   card={publicationCard(publicationById.get(row.publicationId))}
                   footnote={
                     <>
                       {peerName(peer, row.peerId)}
                       {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
-                      {unavailable ? <span className="block">{unavailable}</span> : null}
+                      {unavailable ? (
+                        <span className="block" data-a2a-imported-unavailable={row.localAgentId}>
+                          {unavailable}
+                        </span>
+                      ) : null}
                     </>
                   }
                   actions={

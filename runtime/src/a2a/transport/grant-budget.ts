@@ -44,13 +44,22 @@
  *                              runaway exchange, which the causal-hop bound
  *                              stops at 100 in any case.
  *
- * WHY NOT `gateway/auth-rate-limit.ts`. It was the first choice and it is the
- * wrong tool for this key: every one of its entries goes through
- * `normalizeRateLimitClientIp`, which resolves the key AS AN IP ADDRESS and
- * answers the literal string "unknown" for anything that is not one. A grant
- * id is a uuid, so every grant on the instance would have shared one bucket --
- * which is precisely the defect F2 was about, reintroduced one module over.
- * The window below is twenty lines and keyed on what it says it is keyed on.
+ * WHY NOT `gateway/auth-rate-limit.ts`. It was the first choice, and the reason
+ * it was rejected has since been FIXED at that module rather than worked
+ * around here: every key it took used to be resolved as an IP address and
+ * anything that was not one collapsed to the literal "unknown", so a uuid grant
+ * id would have put every grant on the instance in one bucket. It now takes an
+ * identity as itself (`RateLimitSubject`), which is what the A2A route's peer
+ * key uses, so that objection no longer stands and this docstring no longer
+ * claims it does.
+ *
+ * What still stands is the shape. That limiter is ONE counter with one
+ * threshold, one sliding window and a lockout, built for "too many failed
+ * credentials". This is four bounds of three different shapes -- a durable
+ * count the store owns, a live slot count, and two sliding windows with no
+ * lockout at all -- over work that was ACCEPTED rather than refused. Expressing
+ * that as four limiter instances with four scopes would be more code than the
+ * twenty lines below and would still not hold a slot.
  */
 
 export const A2A_GRANT_BUDGET = {

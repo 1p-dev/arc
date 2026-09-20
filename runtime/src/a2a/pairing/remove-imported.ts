@@ -27,6 +27,7 @@
  */
 
 import { invalidateImportedAgentCache } from "../../agents/policy/imported-agents.js";
+import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { pruneAgentConfig } from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "../../config/io.js";
@@ -89,6 +90,9 @@ export async function removeImportedAgent(input: {
   // different jobs.
   await writeConfigFile(pruned.config, { ...baseline.writeOptions, agentFileDeleteIds: [input.localAgentId] });
   invalidateImportedAgentCache();
+  // Same announcement as `agent.delete`: a row left the roster, so every open
+  // page refetches instead of holding an agent that no longer exists.
+  emitAgentsUpdated({ action: "a2a_import_removed", agentId: input.localAgentId });
 
   return { ok: true, localAgentId: input.localAgentId, revokedGrant };
 }

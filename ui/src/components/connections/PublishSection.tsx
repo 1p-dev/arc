@@ -20,6 +20,7 @@ import {
   type A2aPublicationRow,
   type A2aShareCard as A2aShareCardData,
 } from "@/lib/a2a-connections";
+import { agentRunsLocally } from "@/lib/agent-detail-policy";
 import { useAgentList } from "@/monitors/hooks";
 
 import { ShareLink } from "./ShareLink";
@@ -40,10 +41,11 @@ import { ShareLink } from "./ShareLink";
  * and the sentence above it says in plain words what a holder of the link can
  * see and what they cannot do until somebody here approves them.
  *
- * Only local agents are offered. An imported agent runs on the instance that
- * shared it and re-publishing one would be this instance claiming to host
- * something it does not, so the picker filters on the execution kind the roster
- * already carries rather than on a naming convention.
+ * Only agents the roster says run HERE are offered. An imported agent runs on
+ * the instance that shared it and re-publishing one would be this instance
+ * claiming to host something it does not, so the picker asks the shared
+ * execution-kind predicate rather than a naming convention or a hand-written
+ * comparison of its own.
  */
 export function PublishSection({
   publications,
@@ -62,7 +64,12 @@ export function PublishSection({
   const [freshUrl, setFreshUrl] = useState<string | null>(null);
 
   const ours = useMemo(() => publications.filter((row) => row.isLocal), [publications]);
-  const localAgents = useMemo(() => roster.filter((agent) => agent.executionKind !== "a2a"), [roster]);
+  // Publishing offers an agent this instance HOSTS, so the test is the positive
+  // one. The old `!== "a2a"` read the vocabulary itself, which made this a
+  // second owner of the decision, and it answered "yes, local" for a roster row
+  // whose kind had not arrived -- offering to share an agent we cannot say we
+  // run.
+  const localAgents = useMemo(() => roster.filter((agent) => agentRunsLocally(agent)), [roster]);
   const alreadyPublished = useMemo(() => ours.map((row) => row.hostAgentId), [ours]);
   const chosen = useMemo(() => localAgents.find((agent) => agent.id === agentId), [localAgents, agentId]);
 

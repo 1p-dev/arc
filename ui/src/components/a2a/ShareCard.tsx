@@ -1,5 +1,4 @@
-import { Globe } from "lucide-react";
-
+import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { A2A_NEUTRAL_SHARE_NAME, type A2aShareCard as A2aShareCardData } from "@/lib/a2a-connections";
 import { cn } from "@/lib/utils";
@@ -74,15 +73,14 @@ export function ShareCard({
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">
           <p className="truncate text-sm font-medium text-foreground">{displayName}</p>
-          {/* Where it RUNS, in words rather than in a tint, the way the roster
-              and the picker already say it. */}
-          <span
-            className="inline-flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-px text-[10px] font-medium text-muted-foreground"
-            data-a2a-share-card-remote="true"
-          >
-            <Globe className="h-2.5 w-2.5" aria-hidden="true" />
-            Runs elsewhere
-          </span>
+          {/* THE ROSTER'S OWN BADGE, not a second one. This drew its own span
+              saying "Runs elsewhere" until the merge with `{roster}`'s work
+              showed the cost: one fact had two wordings, and the browser
+              journey selects the marker by `data-remote-agent-badge` precisely
+              because selecting it by its prose is what left a step waiting on a
+              sentence somebody had deleted. Using the component gives both the
+              attribute and the one wording. */}
+          <RemoteAgentBadge />
         </div>
         {card.description ? (
           <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-muted-foreground">{card.description}</p>

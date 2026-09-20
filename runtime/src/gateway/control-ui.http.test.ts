@@ -4,6 +4,7 @@ import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { RIDER_EXTENSION_ORIGINS } from "../infra/rider-extension-ids.js";
 import { CONTROL_UI_BOOTSTRAP_CONFIG_PATH } from "./control-ui-contract.js";
 import { handleControlUiAvatarRequest, handleControlUiHttpRequest } from "./control-ui.js";
 import { makeMockHttpResponse } from "./test-http-response.js";
@@ -52,6 +53,10 @@ describe("handleControlUiHttpRequest", () => {
     return { res, end, handled };
   }
 
+  // The unpacked build's, which is the one this case configures a second time
+  // on purpose. The whole list is imported rather than spelled out, so adding
+  // an id to `infra/rider-extension-ids.ts` cannot leave this stale -- which is
+  // exactly what happened when the store's id landed (2026-09-20).
   const RIDER_EXTENSION_ORIGIN = "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb";
 
   /** The headers one request produced, with the CSP the browser would obey
@@ -174,8 +179,15 @@ describe("handleControlUiHttpRequest", () => {
             rootPath: tmp,
             frameAncestors: [ADDED_ORIGIN, RIDER_EXTENSION_ORIGIN],
           });
-          expect(csp).toContain(`frame-ancestors ${RIDER_EXTENSION_ORIGIN} ${ADDED_ORIGIN}`);
-          expect(csp.split(RIDER_EXTENSION_ORIGIN).length - 1).toBe(1);
+          // Our own extension origins come first, in the order the one array
+          // names them, and the configured one follows. There is more than one
+          // of ours since the Chrome Web Store issued its own id beside the
+          // unpacked build's, so this asserts the SHAPE rather than counting
+          // them: every id in `rider-extension-ids.ts`, then the addition.
+          expect(csp).toContain(`frame-ancestors ${RIDER_EXTENSION_ORIGINS.join(" ")} ${ADDED_ORIGIN}`);
+          // The point of the case: an origin that is already ours is not
+          // repeated because somebody also configured it.
+          expect(csp.split(RIDER_EXTENSION_ORIGIN).length - 1, "listed once, not twice").toBe(1);
         },
       });
     });

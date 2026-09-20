@@ -1,5 +1,18 @@
 import { Type } from "@sinclair/typebox";
+import { AGENT_EXECUTION_KINDS, type AgentExecutionKind } from "../../../canon/agent-execution-kind.js";
 import { NonEmptyString } from "./primitives.js";
+
+/**
+ * The execution-kind vocabulary on the wire, built FROM the canon list rather
+ * than restated beside it. `Type.Unsafe` is what keeps both halves true at
+ * once: the runtime schema is generated from the canon array, and the static
+ * type the client reads is the canon union instead of the bare `string` a
+ * mapped `Type.Union` would infer. `agent-execution-kind.protocol-parity.test.ts`
+ * beside the canon module fails if this ever drifts back into a literal list.
+ */
+const AgentExecutionKindSchema = Type.Unsafe<AgentExecutionKind>(
+  Type.Union(AGENT_EXECUTION_KINDS.map((kind) => Type.Literal(kind))),
+);
 
 export const ModelChoiceSchema = Type.Object(
   {
@@ -47,6 +60,17 @@ export const AgentSummarySchema = Type.Object(
         { additionalProperties: false },
       ),
     ),
+    /**
+     * What executes this agent's turns, as `listAgentsForGateway` resolved it.
+     *
+     * Optional because ABSENT IS A REAL ANSWER and the consequential one: the
+     * gateway leaves it off an id it cannot classify, and a client must then
+     * withhold whatever it would only offer a local agent. It is not a hint the
+     * client may default -- the field decides the roster's shared badge, the
+     * controls a shared agent's page hides, and whether the composer says a
+     * message leaves this instance.
+     */
+    executionKind: Type.Optional(AgentExecutionKindSchema),
   },
   { additionalProperties: false },
 );

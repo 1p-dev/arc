@@ -307,6 +307,97 @@ describe("the A2A protocol route refuses before it does anything", () => {
     expect(tokenOf(afterLaundering)).toBe("too_many_requests");
   });
 
+  /**
+   * THE CASE THAT BITES FOR THE PEER'S OWN BUCKET, and it needs two PEERS.
+   *
+   * Past the signature and the grant, every refusal is charged to the caller's
+   * peer id -- and that key was the plain string `peer:<uuid>`, which the
+   * limiter resolved as an address, failed to read, and filed under the literal
+   * "unknown". So every paired peer on the instance shared one bucket in both
+   * directions. Neither address case above can see it: both use one peer.
+   * Found by the independent re-review of chunk B (R1).
+   */
+  it("keeps one paired peer's lockout off another paired peer", async () => {
+    const second = await harness.addPeer();
+    let firstLockedOut = false;
+    for (let attempt = 0; attempt < 12 && !firstLockedOut; attempt += 1) {
+      // Signed by a paired peer, so it is authorised, and unreadable as
+      // JSON-RPC, so it is refused AFTER the grant is known and charged to the
+      // peer rather than to the address.
+      const reply = await harness.post({ body: `not json ${attempt}` });
+      firstLockedOut = reply.status === 429;
+    }
+    expect(firstLockedOut, "the first peer was never locked out, so this proves nothing").toBe(true);
+
+    const other = await harness.post({ body: "not json either", signer: second.keys });
+
+    expect(other.status).not.toBe(429);
+    expect(tokenOf(other)).toBe("malformed_body");
+  });
+
+  it("never lets one peer's success clear another peer's counter", async () => {
+    const second = await harness.addPeer();
+    let firstLockedOut = false;
+    for (let attempt = 0; attempt < 12 && !firstLockedOut; attempt += 1) {
+      const reply = await harness.post({ body: `not json ${attempt}` });
+      firstLockedOut = reply.status === 429;
+    }
+    expect(firstLockedOut, "the first peer was never locked out, so this proves nothing").toBe(true);
+
+    const accepted = await harness.post({
+      body: a2aRpcBody({ messageId: "m-second", metadata: a2aTestEnvelope() }),
+      signer: second.keys,
+    });
+    expect(accepted.status).toBe(200);
+
+    const stillLocked = await harness.post({ body: "not json again" });
+    expect(stillLocked.status).toBe(429);
+    expect(tokenOf(stillLocked)).toBe("too_many_requests");
+  });
+
+  /**
+   * R2: the peer's bucket was emptied by every request that reached it.
+   *
+   * `limiter.reset(peerKey)` sat immediately after the authorization and before
+   * every refusal that charges the peer, so at most one failure was ever in the
+   * bucket and the peer-side check could not refuse with ten attempts. The
+   * reset is now the last line of the vetting, once the request has been
+   * accepted. Put it back where it was and the case above never locks out.
+   */
+  it("clears a peer's counter when a request is accepted, and not when one is refused", async () => {
+    // Nine refusals, then one ACCEPTED request, then nine more: with the reset
+    // in the right place the tenth refusal after the accepted one is still
+    // inside the bound, so the peer is not locked out.
+    for (let attempt = 0; attempt < 9; attempt += 1) {
+      expect((await harness.post({ body: `not json ${attempt}` })).status).toBe(400);
+    }
+    const accepted = await harness.post({
+      body: a2aRpcBody({ messageId: "m-clears", metadata: a2aTestEnvelope() }),
+    });
+    expect(accepted.status).toBe(200);
+
+    for (let attempt = 0; attempt < 9; attempt += 1) {
+      expect(
+        (await harness.post({ body: `not json again ${attempt}` })).status,
+        `refusal ${attempt} after an accepted request should still be inside the bound`,
+      ).toBe(400);
+    }
+  });
+
+  it("charges an authenticated peer for an id no key can be built from", async () => {
+    // F11's own refusal was free: an authenticated peer could send unkeyable
+    // ids at line rate for ever, each costing a body read and an Ed25519
+    // verification, and neither the limiter nor the grant budget saw it.
+    let lockedOut = false;
+    for (let attempt = 0; attempt < 12 && !lockedOut; attempt += 1) {
+      const reply = await harness.post({
+        body: a2aRpcBody({ messageId: `m-${attempt}`, contextId: "  ", metadata: a2aTestEnvelope() }),
+      });
+      lockedOut = reply.status === 429;
+    }
+    expect(lockedOut).toBe(true);
+  });
+
   it("answers an unknown JSON-RPC method with the protocol's own refusal", async () => {
     const reply = await harness.post({ body: a2aRpcBody({ method: "DoSomethingElse" }) });
     expect(reply.status).toBe(200);

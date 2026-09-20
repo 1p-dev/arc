@@ -360,34 +360,74 @@ test.describe("two instances pair through the Connections page", () => {
       // and that "no request here" means stop.
       await expect(beta.getByText(/did a request from you arrive/)).toBeVisible();
       await expect(beta.getByText(/stop here and do not finish it/)).toBeVisible();
-      // NOTHING HAS ARRIVED YET, which is the whole point of the split. The
-      // roster block is empty rather than holding a shared agent.
-      await expect(beta.getByText("Nobody has shared an agent with you yet.")).toBeVisible();
+      // Nothing has arrived yet, which is the whole point of the split. Asked
+      // of the roster row itself: this used to read `getByText(/cannot be
+      // messaged from this installation yet/)` and count zero, which the flip
+      // to available dispatch turned into an assertion that cannot fail,
+      // because the sentence it counted no longer exists anywhere.
+      await expect(beta.locator("[data-a2a-imported]")).toHaveCount(0);
       await capture(beta, "beta-approved-awaiting-confirmation");
     });
 
+    let importedAgentId = "";
+    let importedAgentName = "";
+
     await test.step("beta's person confirms the code was accepted, and the agent arrives", async () => {
       await beta.getByRole("button", { name: "They said the code was accepted" }).click();
-      // THE AGENT IS THERE. This step used to assert the sentence "cannot be
-      // messaged from this installation yet", which was true when nothing
-      // could carry a turn to a peer; the constant was flipped when the
-      // conversation transport landed, and the spec is opt-in so nobody ran it
-      // in between. The honest assertion is that the roster block now holds
-      // the agent rather than its empty state.
-      await expect(beta.getByText("Nobody has shared an agent with you yet.")).toHaveCount(0, {
-        timeout: 60_000,
-      });
+
+      // What arriving MEANS, asserted on the row rather than on a sentence.
+      // Until 2026-09-20 this waited for "cannot be messaged from this
+      // installation yet", which was true only while remote dispatch was
+      // unavailable; the flip in section 02 chunk B deleted that wording, so
+      // the step waited sixty seconds for a string no build can produce.
+      const importedRow = beta.locator("[data-a2a-imported]").first();
+      await expect(importedRow).toBeVisible({ timeout: 60_000 });
+      await expect(importedRow.locator("[data-remote-agent-badge]")).toBeVisible();
+      // And it is USABLE: dispatch is available now, so the row carries no
+      // unavailable sentence at all. This is the assertion the old one was
+      // trying to make, in the direction the product moved.
+      await expect(importedRow.locator("[data-a2a-imported-unavailable]")).toHaveCount(0);
+
+      importedAgentId = (await importedRow.getAttribute("data-a2a-imported")) ?? "";
+      expect(importedAgentId).not.toBe("");
+      importedAgentName = (await importedRow.locator("p").first().innerText()).trim();
+      // Both guarded, and the name is the one that matters: the next step
+      // asserts the composer's notice CONTAINS this string, and `toContainText("")`
+      // passes against anything at all.
+      expect(importedAgentName).not.toBe("");
       await capture(beta, "beta-imported");
     });
 
+    await test.step("its chat says the messages leave this instance", async () => {
+      // A new chat pre-selected to the imported agent: `/chat/<agent-id>` is a
+      // deep link to a BLANK chat (Index.tsx disambiguates the splat), so this
+      // opens no session, sends nothing and needs no model -- there is none in
+      // this harness. The composer's notice is the other half of the badge:
+      // the same execution kind decides both, and this one is what a person
+      // reads before they type.
+      await beta.goto(`/chat/${encodeURIComponent(importedAgentId)}`, {
+        waitUntil: "domcontentloaded",
+      });
+      const notice = beta.locator("[data-external-audience-notice]");
+      await expect(notice).toBeVisible({ timeout: 60_000 });
+      // Under the roster's own display name, read from the row rather than
+      // hard-coded, so a rename on either side cannot make this pass by luck.
+      await expect(notice).toContainText(importedAgentName);
+      await capture(beta, "beta-composer-external-audience");
+    });
+
     await test.step("the shared agent carries its share name and beta's own copy of the picture", async () => {
-      // AFTER PAIRING, ON THE ROSTER. The name is the one alpha authored for
-      // the share, and the face is the copy beta imported and keeps: the
-      // `src` is a path on beta's own gateway, not an address on alpha's.
+      // AFTER PAIRING, ON THE ROSTER. The name is the one alpha AUTHORED for
+      // the share -- not alpha's own id for the agent -- and the face is the
+      // copy beta imported and keeps, so the `src` is a path on beta's own
+      // gateway rather than an address on alpha's. A browser that fetched the
+      // picture from alpha would be reporting to alpha every time this chat
+      // rendered.
       await beta.goto("/admin/connections", { waitUntil: "domcontentloaded" });
       const importedCard = beta.locator("[data-a2a-imported] [data-a2a-share-card]").first();
       await expect(importedCard).toBeVisible({ timeout: 60_000 });
       await expect(importedCard).toContainText(SHARE_NAME);
+      await expect(importedCard).not.toContainText(instances.alpha.agentId);
       const importedSrc = (await importedCard.locator("img").first().getAttribute("src")) ?? "";
       expect(importedSrc).not.toContain(instances.alpha.httpUrl);
       expect(importedSrc).toContain("/__avatars__/shared/");
@@ -402,7 +442,10 @@ test.describe("two instances pair through the Connections page", () => {
       // document, then say where we are, so a failure names the real one.
       await beta.goto("/agents", { waitUntil: "domcontentloaded" });
       await expect(beta).toHaveURL(/\/agents$/, { timeout: 30_000 });
-      const badge = beta.getByText("Shared with you").first();
+      // By the attribute the badge carries for exactly this, not by its words:
+      // selecting a marker by its prose is what left step 8 waiting on a
+      // deleted sentence.
+      const badge = beta.locator("[data-remote-agent-badge]").first();
       await expect(badge).toBeVisible({ timeout: 60_000 });
       // The page scrolls inside its own container, so `fullPage` captures one
       // viewport and the badge can sit below it. Bring it into view, or the

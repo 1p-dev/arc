@@ -10,6 +10,7 @@ import {
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import { clearConfigCache, writeConfigFile } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
+import { composeAgentsIntoConfig } from "../config/mutate.js";
 import { saveSessionStore, type SessionEntry } from "../config/sessions.js";
 import { setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
@@ -1775,6 +1776,89 @@ describe("loadCombinedSessionStoreForGateway includes disk-only agents (#32804)"
       const { store } = loadCombinedSessionStoreForGateway(cfg, "test");
       expect(store["agent:main:main"]).toBeDefined();
       expect(store["agent:codex:acp-task"]).toBeDefined();
+    });
+  });
+});
+
+/**
+ * What `agents.list` says about WHERE each agent runs.
+ *
+ * One field, four consequences: the "Shared with you" badge on the gallery and
+ * the picker, the controls a shared agent's detail page withholds, and whether
+ * the composer tells the operator their message leaves this instance. All four
+ * read this projection and nothing else, so the permissive answer -- "local" --
+ * is the dangerous one, and an id this function cannot describe has to report
+ * no kind rather than the default.
+ *
+ * The one id that legitimately has no entry to read is the platform's bootstrap
+ * `main`, which an installation that has registered nothing still answers with.
+ * That agent runs here, and saying so is not a guess.
+ */
+describe("listAgentsForGateway execution kinds", () => {
+  test("an installation with no registrations of its own still calls its bootstrap main local", () => {
+    const { agents } = listAgentsForGateway({} as EasyConfig);
+    expect(agents.map((agent) => [agent.id, agent.executionKind])).toEqual([["main", "embedded"]]);
+  });
+
+  test("reads each kind off its own entry, and an imported agent is not local", () => {
+    const cfg = {
+      agents: {
+        list: [{ id: "main", default: true }, { id: "harness", runtime: { type: "acp" } }, {
+          id: "acme-researcher",
+          runtime: { type: "a2a" },
+        }],
+      },
+    } as EasyConfig;
+
+    expect(listAgentsForGateway(cfg).agents.map((agent) => [agent.id, agent.executionKind])).toEqual([
+      // No runtime block means embedded, because that is what every entry
+      // written before the block existed means.
+      ["main", "embedded"],
+      ["harness", "acp"],
+      ["acme-researcher", "a2a"],
+    ]);
+  });
+
+  test("reports NO kind for an entry naming a kind this build does not know", () => {
+    const cfg = { agents: { list: [{ id: "future", runtime: { type: "quantum" } }] } } as unknown as EasyConfig;
+    const row = listAgentsForGateway(cfg).agents[0];
+    expect(row?.id).toBe("future");
+    // Not "embedded". A newer config naming a kind we cannot reason about must
+    // not be handed this instance's model, tools and workspace controls.
+    expect(row?.executionKind).toBeUndefined();
+  });
+
+  test("keeps the kinds through the per-agent files that are the production storage model", async () => {
+    // `agentFilesMode` defaults to "only" outside vitest: the on-disk config
+    // carries no `agents.list` at all and every entry lives in
+    // `<state>/agents/<id>/agent.json`. If that round trip dropped the runtime
+    // block, an imported agent would come back looking local on the next
+    // composed read -- which is a restart away, and exactly the symptom this
+    // lane was sent after.
+    await withStateDirEnv("easy-agent-files-kinds-", async ({ stateDir }) => {
+      withEnv({ EASY_AGENT_FILES: "only" }, () => {
+        for (const entry of [{ id: "main", default: true }, { id: "acme-researcher", runtime: { type: "a2a" } }]) {
+          const dir = path.join(stateDir, "agents", entry.id);
+          fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(
+            path.join(dir, "agent.json"),
+            JSON.stringify({ schemaVersion: 1, agent: entry }, null, 2),
+            "utf8",
+          );
+        }
+
+        // Exactly what the disk holds in this mode, composed the way every
+        // real reader composes it.
+        const composed = composeAgentsIntoConfig({ session: { mainKey: "main" } } as EasyConfig);
+        const { agents } = listAgentsForGateway(composed);
+
+        // Sorted, because composition appends file-only agents in id order and
+        // this case is about the kinds, not the ordering.
+        expect(agents.map((agent) => [agent.id, agent.executionKind]).toSorted()).toEqual([
+          ["acme-researcher", "a2a"],
+          ["main", "embedded"],
+        ]);
+      });
     });
   });
 });

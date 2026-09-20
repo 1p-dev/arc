@@ -43,12 +43,23 @@
  * Two keys, because there are two kinds of caller. Everything decided BEFORE
  * the grant is known is charged to the caller's vouched address
  * (`client-address.ts`, through the platform's own trusted-proxy resolver);
- * everything after it is charged to the peer id, and a successful
- * authorization clears THAT key only. Before this the key was the socket peer
- * and the success cleared it, so behind a reverse proxy ten bad requests from
- * anywhere took the whole surface offline and any authorised peer's ordinary
- * traffic continuously wiped an attacker's counter. Neither key is ever reset
- * by a caller that did not fill it.
+ * everything after it is charged to the peer's own identity. Before this the
+ * key was the socket peer and the success cleared it, so behind a reverse
+ * proxy ten bad requests from anywhere took the whole surface offline and any
+ * authorised peer's ordinary traffic continuously wiped an attacker's counter.
+ * Neither key is ever reset by a caller that did not fill it.
+ *
+ * AND THE PEER'S KEY IS CLEARED AT THE END, NOT AT AUTHORIZATION. The reset
+ * sat immediately after the authorization, BEFORE every refusal that charges
+ * the peer, so the bucket was emptied by every request that reached it and at
+ * most one failure was ever in it: the check below could not refuse, and the
+ * peer-side limiter was dead code even once its key worked (found by the
+ * independent re-review of chunk B, R2). One success is recorded in ONE place
+ * -- the last line of `vetRequest`, once every check in this list has passed
+ * -- so a peer that sends a well-formed request clears its own counter and a
+ * peer that sends malformed bodies or unkeyable ids accumulates until it is
+ * locked out. Getting a signature verified is not the success; getting a
+ * request accepted is.
  *
  * WHAT AN UNPAIRED CALLER LEARNS: nothing it did not bring. The card is the
  * same bytes for an agent this instance publishes and one it does not
@@ -265,11 +276,16 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
     refuseA2aRequest(res, { status: 429, reason: A2A_ROUTE_REFUSALS.tooManyRequests, stage: "rate_limit_peer" });
     return null;
   }
-  limiter.reset(key, RATE_LIMIT_SCOPE);
 
   const raw = read.body.toString("utf8");
   const peek = peekA2aRpcRequest(raw);
   if (!peek.ok) {
+    // CHARGED, like every other refusal past the grant. A body this cannot
+    // read still cost a 256 KiB read and an Ed25519 verification, and an
+    // authenticated peer sending them at line rate was met by nothing at all:
+    // this arm and the key-grammar arm below were the two the peer's bucket
+    // never saw.
+    spend();
     refuseA2aRequest(res, { status: 400, reason: A2A_ROUTE_REFUSALS.malformedBody, stage: "peek" });
     return null;
   }
@@ -316,6 +332,7 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
       { what: "task", value: peek.taskId },
     ]) {
       if (candidate.value !== undefined && !isKeyableSegment(candidate.value)) {
+        spend();
         refuseA2aRequest(res, {
           status: 400,
           reason: "unknown_context",
@@ -338,6 +355,13 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
       return null;
     }
   }
+
+  // THE ONE SUCCESS. Every check in the list at the top of this file has
+  // passed, so this request is accepted and the peer's refusal counter is
+  // cleared -- its own and nothing else's. Resetting the address key here
+  // would hand a stranger who happens to share it a cleared counter, which is
+  // what the old code did.
+  limiter.reset(key, RATE_LIMIT_SCOPE);
 
   return {
     raw,

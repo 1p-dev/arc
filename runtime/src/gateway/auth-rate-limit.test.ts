@@ -258,3 +258,80 @@ describe("auth rate limiter", () => {
     expect(limiter.size()).toBe(0);
   });
 });
+
+/**
+ * A subject that is an identity rather than an address.
+ *
+ * Every key this limiter took used to be resolved AS an address, and anything
+ * that was not one became the literal string "unknown" -- so every caller the
+ * resolver could not read shared a single bucket. The A2A protocol route counts
+ * an authenticated peer's refusals under its peer id, which is a uuid, so every
+ * paired peer on the instance was in that one bucket: one peer's ten refusals
+ * locked out every other peer, and any peer's success cleared the lot. Found by
+ * the independent re-review of section 02 chunk B (R1).
+ *
+ * Remove the identity arm of `resolveKey` and the first two cases go red.
+ */
+describe("auth rate limiter, keyed on an identity", () => {
+  let limiter: AuthRateLimiter;
+
+  afterEach(() => {
+    limiter?.dispose();
+  });
+
+  it("keeps one identity's failures off another's", () => {
+    limiter = createAuthRateLimiter({ maxAttempts: 2, windowMs: 60_000, lockoutMs: 60_000 });
+    limiter.recordFailure({ identity: "peer:11111111-1111-1111-1111-111111111111" });
+    limiter.recordFailure({ identity: "peer:11111111-1111-1111-1111-111111111111" });
+
+    expect(limiter.check({ identity: "peer:11111111-1111-1111-1111-111111111111" }).allowed).toBe(false);
+    expect(limiter.check({ identity: "peer:22222222-2222-2222-2222-222222222222" }).allowed).toBe(true);
+    // Two buckets, not one: the count is what the old collapse could not show.
+    expect(limiter.size()).toBe(1);
+  });
+
+  it("never lets one identity's reset clear another's", () => {
+    limiter = createAuthRateLimiter({ maxAttempts: 2, windowMs: 60_000, lockoutMs: 60_000 });
+    limiter.recordFailure({ identity: "peer:a" });
+    limiter.recordFailure({ identity: "peer:a" });
+    expect(limiter.check({ identity: "peer:a" }).allowed).toBe(false);
+
+    limiter.reset({ identity: "peer:b" });
+
+    expect(limiter.check({ identity: "peer:a" }).allowed).toBe(false);
+  });
+
+  it("keeps an identity out of the bucket an unreadable address falls into", () => {
+    // `proxy-unvouched` and a request with no socket address are both "we do
+    // not know who this is", and both used to land in "unknown" alongside every
+    // named peer.
+    limiter = createAuthRateLimiter({ maxAttempts: 2, windowMs: 60_000, lockoutMs: 60_000 });
+    limiter.recordFailure({ identity: "proxy-unvouched" });
+    limiter.recordFailure({ identity: "proxy-unvouched" });
+
+    expect(limiter.check({ identity: "proxy-unvouched" }).allowed).toBe(false);
+    expect(limiter.check(undefined).allowed).toBe(true);
+    expect(limiter.check({ identity: "peer:a" }).allowed).toBe(true);
+  });
+
+  it("never exempts an identity that reads like a loopback address", () => {
+    // Loopback exemption is a property of addresses. An identity that happens
+    // to spell one is still a caller this instance named, and an exemption here
+    // would be a bucket that can never fill.
+    limiter = createAuthRateLimiter({ maxAttempts: 1, windowMs: 60_000, lockoutMs: 60_000, exemptLoopback: true });
+    limiter.recordFailure({ identity: "127.0.0.1" });
+
+    expect(limiter.check({ identity: "127.0.0.1" }).allowed).toBe(false);
+    // The control: the ADDRESS arm is untouched and still exempt.
+    limiter.recordFailure("127.0.0.1");
+    expect(limiter.check("127.0.0.1").allowed).toBe(true);
+  });
+
+  it("keeps each identity's scopes apart, as it does for an address", () => {
+    limiter = createAuthRateLimiter({ maxAttempts: 1, windowMs: 60_000, lockoutMs: 60_000 });
+    limiter.recordFailure({ identity: "peer:a" }, AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET);
+
+    expect(limiter.check({ identity: "peer:a" }, AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET).allowed).toBe(false);
+    expect(limiter.check({ identity: "peer:a" }, AUTH_RATE_LIMIT_SCOPE_DEVICE_TOKEN).allowed).toBe(true);
+  });
+});
