@@ -42,6 +42,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { A2A_PAIRING_WIRE_VERSION } from "../../src/a2a/contract.js";
 import { normalizeA2aPairingCode } from "../../src/a2a/pairing-code.js";
 import { signA2aRequest } from "../../src/a2a/request-auth.js";
 import { publicKeyRawBase64UrlFromPem } from "../../src/infra/device-identity.js";
@@ -64,6 +65,13 @@ export type PublishedAgent = {
   hostAgentId: string;
   /** The link a person pastes into the other instance. */
   shareUrl: string;
+  /**
+   * The unguessable token on that link.
+   *
+   * On the wire a peer names a publication by this and never by the owner's
+   * own agent id, so a helper that makes a signed call needs it.
+   */
+  shareToken: string;
 };
 
 export type PairedAgents = PublishedAgent & {
@@ -123,6 +131,11 @@ export async function publishAgent(params: {
     publicationId: require(published.publication?.publicationId, "publish", "publicationId"),
     hostAgentId: require(published.publication?.hostAgentId, "publish", "hostAgentId"),
     shareUrl: require(published.shareUrl, "publish", "shareUrl"),
+    shareToken: require(
+      require(published.shareUrl, "publish", "shareUrl").split("/__a2a__/share/")[1],
+      "publish",
+      "share token on the link",
+    ),
   };
 }
 
@@ -270,6 +283,8 @@ export async function signedPairingStatus(params: {
   owner: EasyInstance;
   requester: EasyInstance;
   requestId: string;
+  /** Which publication the answer is about, as the wire names one. */
+  shareToken: string;
 }): Promise<{ state: string }> {
   const { readFile } = await import("node:fs/promises");
   const { join } = await import("node:path");
@@ -279,8 +294,10 @@ export async function signedPairingStatus(params: {
 
   const url = `${params.owner.httpUrl}/__a2a__/pair/status`;
   const body = JSON.stringify({
+    v: A2A_PAIRING_WIRE_VERSION,
     publicKey: publicKeyRawBase64UrlFromPem(identity.publicKeyPem),
     requestId: params.requestId,
+    shareToken: params.shareToken,
   });
   const headers = await signA2aRequest({
     method: "POST",
