@@ -77,6 +77,7 @@ describe("cron session callbacks", () => {
 
     const firstDelete = applyJobResult(state, job, {
       status: first.status,
+      deliveryOutcome: "not-requested",
       startedAt: Date.parse("2026-07-23T12:01:00.000Z"),
       endedAt: Date.parse("2026-07-23T12:01:01.000Z"),
     });
@@ -93,11 +94,13 @@ describe("cron session callbacks", () => {
     const job = createJob(2);
     const first = applyJobResult(state, job, {
       status: "ok",
+      deliveryOutcome: "not-requested",
       startedAt: Date.parse("2026-07-23T12:01:00.000Z"),
       endedAt: Date.parse("2026-07-23T12:01:01.000Z"),
     });
     const second = applyJobResult(state, job, {
       status: "ok",
+      deliveryOutcome: "not-requested",
       startedAt: Date.parse("2026-07-23T12:02:00.000Z"),
       endedAt: Date.parse("2026-07-23T12:02:01.000Z"),
     });
@@ -115,6 +118,7 @@ describe("cron session callbacks", () => {
     const shouldDelete = applyJobResult(state, job, {
       status: result.status,
       error: result.error,
+      deliveryOutcome: "not-requested",
       startedAt: Date.parse("2026-07-23T12:01:00.000Z"),
       endedAt: Date.parse("2026-07-23T12:01:01.000Z"),
     });

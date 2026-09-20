@@ -589,10 +589,12 @@ export async function dispatchCronDelivery(params: DispatchCronDeliveryParams): 
   if (params.deliveryRequested && !params.skipHeartbeatDelivery && !skipMessagingToolDelivery) {
     if (!params.resolvedDelivery.ok) {
       if (!params.deliveryBestEffort) {
+        // Settled on its own line, not as the first property of the object
+        // below: `failDeliveryTarget` also sets `deliveryOutcome`, and an
+        // object literal that reads it would depend on property order.
+        const result = failDeliveryTarget(params.resolvedDelivery.error.message);
         return {
-          // `result` first: failDeliveryTarget settles the outcome, and object
-          // properties evaluate in source order.
-          result: failDeliveryTarget(params.resolvedDelivery.error.message),
+          result,
           delivered,
           deliveryAttempted,
           deliveryOutcome,

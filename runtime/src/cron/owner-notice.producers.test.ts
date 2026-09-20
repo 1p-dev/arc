@@ -59,7 +59,9 @@ async function runDelivery(params: {
   runStartedAt: number;
   deliveryBestEffort?: boolean;
   runSessionId: string;
-}): Promise<CronRunDeliveryOutcome> {
+  /** Unresolvable, the way a multi-channel runtime answers an unpinned job. */
+  deliveryTargetError?: string;
+}): Promise<{ deliveryOutcome: CronRunDeliveryOutcome; status?: string; errorKind?: string }> {
   const state = await dispatchCronDelivery({
     cfg: {} as never,
     cfgWithAgentDefaults: {} as never,
@@ -71,7 +73,9 @@ async function runDelivery(params: {
     runStartedAt: params.runStartedAt,
     runEndedAt: params.runStartedAt + 1_000,
     timeoutMs: 600_000,
-    resolvedDelivery: { ok: true, channel: "telegram", to: "19098680", mode: "explicit" },
+    resolvedDelivery: params.deliveryTargetError
+      ? { ok: false, mode: "explicit", error: new Error(params.deliveryTargetError) }
+      : { ok: true, channel: "telegram", to: "19098680", mode: "explicit" },
     deliveryRequested: true,
     skipHeartbeatDelivery: false,
     deliveryBestEffort: params.deliveryBestEffort === true,
@@ -86,7 +90,11 @@ async function runDelivery(params: {
     abortReason: () => "aborted",
     withRunSession: (result) => ({ ...result, sessionId: params.runSessionId, sessionKey: "k" }),
   });
-  return state.deliveryOutcome;
+  return {
+    deliveryOutcome: state.deliveryOutcome,
+    status: state.result?.status,
+    errorKind: state.result?.errorKind,
+  };
 }
 
 /** One forced run through the real applyJobResult, answering with the notices. */
@@ -140,7 +148,7 @@ describe("owner notice, through the real producers", () => {
     // its delivery on purpose. That is startup catch-up after a node roll or an
     // overnight outage, on every job with a delivery target at once.
     const scheduledAtMs = Date.UTC(2026, 8, 20, 6, 0, 0);
-    const deliveryOutcome = await runDelivery({
+    const { deliveryOutcome } = await runDelivery({
       job: makeJob({ state: { nextRunAtMs: scheduledAtMs } }),
       runStartedAt: scheduledAtMs + THREE_HOURS_MS + 60_000,
       runSessionId: "stale-1",
@@ -164,7 +172,7 @@ describe("owner notice, through the real producers", () => {
     // `delivery.bestEffort: true` is the documented "send it if you can, raise
     // nothing if you cannot".
     mocks.deliverOutboundPayloads.mockRejectedValue(new Error("telegram: 502 bad gateway"));
-    const deliveryOutcome = await runDelivery({
+    const { deliveryOutcome } = await runDelivery({
       job: makeJob({ delivery: { mode: "announce", channel: "telegram", to: "19098680", bestEffort: true } }),
       runStartedAt: Date.now(),
       deliveryBestEffort: true,
@@ -182,7 +190,7 @@ describe("owner notice, through the real producers", () => {
 
   it("reports a requested delivery that was tried and did not land", async () => {
     mocks.deliverOutboundPayloads.mockResolvedValue([]);
-    const deliveryOutcome = await runDelivery({
+    const { deliveryOutcome } = await runDelivery({
       job: makeJob(),
       runStartedAt: Date.now(),
       runSessionId: "missed-1",
@@ -218,6 +226,49 @@ describe("owner notice, through the real producers", () => {
     expect(notices[0]?.timeoutSeconds).toBeUndefined();
     expect(notices[0]?.reason).not.toBe("timeout");
     expect(state?.lastErrorReason).not.toBe("timeout");
+  });
+
+  it("reports a run that had nowhere valid to deliver at all", async () => {
+    // The `announce` job on a multi-channel runtime with no channel pinned.
+    // The helper resolved a target on every other case, so this branch --
+    // the one that settles its outcome inside `failDeliveryTarget` -- was
+    // never driven.
+    const resolution = await runDelivery({
+      job: makeJob(),
+      runStartedAt: Date.now(),
+      runSessionId: "no-target-1",
+      deliveryTargetError: "Channel is required when multiple channels are configured",
+    });
+
+    expect(resolution).toMatchObject({ deliveryOutcome: "missed", status: "error", errorKind: "delivery-target" });
+    expect(mocks.deliverOutboundPayloads).not.toHaveBeenCalled();
+
+    const { notices } = await noticesForRun({
+      status: "error",
+      error: "Channel is required when multiple channels are configured",
+      errorKind: "delivery-target",
+      deliveryOutcome: resolution.deliveryOutcome,
+    });
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ outcome: "delivery-failed", failureCount: 1 });
+  });
+
+  it("raises nothing when the same unresolvable target is best effort", async () => {
+    const resolution = await runDelivery({
+      job: makeJob({ delivery: { mode: "announce", channel: "telegram", to: "19098680", bestEffort: true } }),
+      runStartedAt: Date.now(),
+      deliveryBestEffort: true,
+      runSessionId: "no-target-2",
+      deliveryTargetError: "Channel is required when multiple channels are configured",
+    });
+
+    expect(resolution).toMatchObject({ deliveryOutcome: "best-effort-missed", status: "ok" });
+
+    const { notices } = await noticesForRun(
+      { status: "ok", summary: "12 messages triaged", deliveryOutcome: resolution.deliveryOutcome },
+      { delivery: { mode: "announce", channel: "telegram", to: "19098680", bestEffort: true } },
+    );
+    expect(notices).toEqual([]);
   });
 
   it("still names the ceiling when the ceiling is what fired", async () => {
