@@ -28,6 +28,10 @@
 export const RIDER_EXTENSION_IDS: readonly string[] = [
   // The pinned development and unpacked build, from `key` in the manifest.
   "mgbdfalmfeebcdbdkcjpjiekeebegdfb",
+  // The Chrome Web Store's own, issued when the item was created on
+  // 2026-09-20. It arrives here before the listing goes live, which is the
+  // whole reason this array exists.
+  "flnabefpklgfgenlnjgkibgiieliholn",
 ];
 
 /** The same extensions as origins, which is how both sides compare them. */
