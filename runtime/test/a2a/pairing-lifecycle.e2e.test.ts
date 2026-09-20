@@ -23,7 +23,11 @@
  *     their states, and the roster row; the revoked grant stays revoked, which
  *     is the direction that matters -- a resurrection would be access nobody
  *     granted twice.
- *  4. A pairing that has not been approved yet survives a restart of the
+ *  4. A registration survives a profile change on the other side, and stays
+ *     in the roster while that side is off: an import is a registration and
+ *     not a connection, and an operator who cannot see it cannot decide
+ *     anything about it.
+ *  5. A pairing that has not been approved yet survives a restart of the
  *     REQUESTER, code and all, and can still be approved and claimed
  *     afterwards.
  *
@@ -186,6 +190,27 @@ describe("two instances that import each other", () => {
       // Each side rostered exactly one agent from the other.
       expect((await alpha.rpc<ImportedList>("a2a.imported.list", {})).imported).toHaveLength(1);
       expect((await beta.rpc<ImportedList>("a2a.imported.list", {})).imported).toHaveLength(1);
+
+      // --- a profile change does not disturb a registration ----------------
+      // The local id is minted once, from the grant, and never recomputed: a
+      // rename on the other side, a retry or a reconnect all find the row that
+      // exists. Re-publishing under a new name is the only profile change an
+      // operator can make from here, so it is the one worth asserting.
+      await alpha.rpc("a2a.publish", { agentId: PROVISIONED_AGENT_ID, displayName: "Alpha renamed" });
+      const betaRoster = await beta.rpc<ImportedList>("a2a.imported.list", {});
+      expect(betaRoster.imported).toHaveLength(1);
+      expect(betaRoster.imported[0].localAgentId).toBe(betaImportsAlpha.localAgentId);
+
+      // --- visible while the other side is off ------------------------------
+      // An import is a registration, not a connection. It stays in the roster
+      // with the peer unreachable, because an operator who cannot see it cannot
+      // decide anything about it.
+      await alpha.stop({ keepHome: true });
+      const whileOffline = await beta.rpc<ImportedList>("a2a.imported.list", {});
+      expect(whileOffline.imported).toHaveLength(1);
+      expect(whileOffline.imported[0].dispatchable).toBe(false);
+      await alpha.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
+      await waitForProvisionedAgent(alpha, { agentId: PROVISIONED_AGENT_ID });
 
       // --- ending one does not end the other -------------------------------
       await alpha.rpc("a2a.grant.revoke", { grantId: betaImportsAlpha.grantId });
