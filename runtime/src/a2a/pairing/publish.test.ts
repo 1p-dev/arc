@@ -8,7 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createProject } from "../../projects/store.js";
+import { createProject, linkEntity } from "../../projects/store.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import { getA2aPublicationProjectId } from "../store/publications.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
@@ -87,5 +87,65 @@ describe("publishing into a project", () => {
     // Absent is not "no project": it is the instance's default, resolved where
     // a conversation is filed rather than stamped on the row.
     expect(cleared.ok && getA2aPublicationProjectId(cleared.publication.publicationId)).toBeNull();
+  });
+});
+
+describe("which projects a caller may publish into", () => {
+  it("refuses an agent a project it is not a member of", async () => {
+    const project = createProject({ name: "Finance" });
+    // Management authority is granted to an agent unconditionally, and the
+    // check behind `unknown_project` was `getProject`, which answers existence.
+    // So an agent could file its own publication's conversations into any
+    // project on the instance -- and section 02 is what reads `projectId`.
+    const result = await publishLocalAgent({
+      agentId: "researcher",
+      origin: ORIGIN,
+      projectId: project.id,
+      caller: { kind: "agent", agentId: "researcher" },
+    });
+    expect(result).toMatchObject({ ok: false, reason: "unknown_project" });
+  });
+
+  it("refuses an agent caller this instance cannot even name", async () => {
+    const project = createProject({ name: "Finance" });
+    // No agent id is no membership. An unidentifiable caller has nothing to
+    // check, so it is refused rather than waved through.
+    const result = await publishLocalAgent({
+      agentId: "researcher",
+      origin: ORIGIN,
+      projectId: project.id,
+      caller: { kind: "agent" },
+    });
+    expect(result).toMatchObject({ ok: false, reason: "unknown_project" });
+  });
+
+  it("lets an agent publish into a project it belongs to", async () => {
+    const project = createProject({ name: "Research" });
+    linkEntity("agent", "researcher", project.id);
+    const result = await publishLocalAgent({
+      agentId: "researcher",
+      origin: ORIGIN,
+      projectId: project.id,
+      caller: { kind: "agent", agentId: "researcher" },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.publication.projectId).toBe(project.id);
+  });
+
+  it("still lets the operator publish into any project this instance has", async () => {
+    const project = createProject({ name: "Finance" });
+    // The person holds the instance's pairing scope. Membership is a rule about
+    // what an AGENT may reach on its operator's behalf, not a rule about the
+    // operator.
+    const result = await publishLocalAgent({
+      agentId: "researcher",
+      origin: ORIGIN,
+      projectId: project.id,
+      caller: OPERATOR,
+    });
+    expect(result.ok).toBe(true);
   });
 });

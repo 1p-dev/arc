@@ -166,19 +166,30 @@ describe("two instances pair through their people", () => {
       });
       expect(approved.grant).toMatchObject({ direction: "export", state: "active" });
 
-      // --- BETA claims and gets a roster row -------------------------------
-      const claimed = await beta.rpc<ClaimResult>("a2a.pair.claim", { requestId: requested.request.requestId });
+      // --- BETA'S PERSON CONFIRMS, and gets a roster row -------------------
+      //
+      // AS THE PERSON, like reading the code out and typing it in. The
+      // independent review of the key binding found that this side used to
+      // claim by itself on an unsigned "approved", which left the spoken code
+      // protecting only the owner; `a2a.pair.claim` is the third human-only
+      // call now, so it goes through the person's client and the fixture's
+      // cli-mode one is refused here exactly as it is for the code and the
+      // approval.
+      const claimed = await personRpc<ClaimResult>(beta, "a2a.pair.claim", {
+        requestId: requested.request.requestId,
+      });
       expect(claimed.state).toBe("approved");
       expect(claimed.imported?.localAgentId).toBeTruthy();
 
       const imported = await beta.rpc<ImportedList>("a2a.imported.list", {});
       expect(imported.imported).toHaveLength(1);
-      // Registered and rostered, and NOT dispatchable: the grant authorises it,
-      // and section 02 owns the adapter that would carry a turn. Until that
-      // exists the roster says `no_transport` rather than claiming a reach it
-      // does not have.
-      expect(imported.imported[0].dispatchable).toBe(false);
-      expect(imported.imported[0].reason).toBe("no_transport");
+      // Registered, rostered and dispatchable: the grant authorises it and
+      // section 02 chunk B landed the adapter that carries a turn. The roster
+      // claims nothing more than that -- whether a message actually crosses is
+      // proven in `conversation-round-trip.e2e.test.ts`, which is the file the
+      // flip of this claim landed with.
+      expect(imported.imported[0].dispatchable).toBe(true);
+      expect(imported.imported[0].reason).toBeUndefined();
 
       // It really is in the canonical registration, as an `a2a` agent.
       const roster = await beta.rpc<{ agents: Array<{ id: string; executionKind?: string }> }>("agents.list", {});
@@ -188,9 +199,9 @@ describe("two instances pair through their people", () => {
       // The claim consumes the request, so a second one is refused -- and the
       // part that matters is what it does NOT do: a double click on a page that
       // stayed open produces no second roster row.
-      await expect(beta.rpc("a2a.pair.claim", { requestId: requested.request.requestId })).rejects.toThrow(
-        /unknown_request/,
-      );
+      await expect(
+        personRpc(beta, "a2a.pair.claim", { requestId: requested.request.requestId }),
+      ).rejects.toThrow(/unknown_request/);
       expect((await beta.rpc<ImportedList>("a2a.imported.list", {})).imported).toHaveLength(1);
 
       // --- ALPHA revokes, and BETA's next signed request is refused --------

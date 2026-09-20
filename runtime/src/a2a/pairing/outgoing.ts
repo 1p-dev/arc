@@ -314,6 +314,7 @@ export async function startOutgoingPairingRequest(input: {
   let code: string;
   try {
     code = deriveA2aSasCode({
+      role: "requester",
       privateKeyPem: ephemeral.privateKeyPem,
       peerEphemeralPublicKey: sent.reply.ephemeralPublicKey,
       requesterKeyId: self.peer.keyId,

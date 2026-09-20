@@ -243,6 +243,7 @@ describe("a key substituted in the middle", () => {
     // instead of succeeding around them.
     const self = await ensureSelfA2aPeer();
     const ownersCode = deriveA2aSasCode({
+      role: "owner",
       privateKeyPem: ownerEphemeral.privateKeyPem,
       peerEphemeralPublicKey: revealedEphemeral,
       requesterKeyId: self.ok ? self.peer.keyId : "",

@@ -93,6 +93,23 @@ describe("reconstructForwardedRequestUrl", () => {
     expect(reconstructForwardedRequestUrl({ headers: { host: "[::1]" }, url: "/p" })).toBe("https://[::1]/p");
   });
 
+  it("refuses a multi-colon host header that is not an IPv6 address", () => {
+    // The bare-IPv6 branch was "more than two colons and no bracket, return it
+    // verbatim", out of a function whose docstring says it prevents injection
+    // via malformed values: the one branch in it that believed its input. Both
+    // callers today pass an `allowedHosts` list, so the allowlist was what
+    // saved them, and the next caller that does not would have found out the
+    // hard way.
+    expect(reconstructForwardedRequestUrl({ headers: { host: "a:b:c" }, url: "/p" })).toBe("https:///p");
+    expect(reconstructForwardedRequestUrl({ headers: { host: "evil.test:1:2" }, url: "/p" })).toBe("https:///p");
+    // And a genuine bare literal, as `new URL(...).hostname` hands it over,
+    // still works: the point is validating it, not refusing the shape.
+    expect(reconstructForwardedRequestUrl({ headers: { host: "::1" }, url: "/p" })).toBe("https://[::1]/p");
+    expect(reconstructForwardedRequestUrl({ headers: { host: "fe80::1ff:fe23:4567:890a" }, url: "/p" })).toBe(
+      "https://[fe80::1ff:fe23:4567:890a]/p",
+    );
+  });
+
   it("refuses a host header carrying user info", () => {
     // `attacker.test:80@example.test` reads as example.test to a careless
     // parser. The host falls back to nothing, not to the attacker's name.
