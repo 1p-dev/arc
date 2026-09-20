@@ -18,61 +18,20 @@
  * transitive-import defect the plugin-graph budget guard exists to catch. This
  * module imports the canon vocabulary and the config reader, nothing else.
  *
- * Cached on the config source key, like the sandbox flag, so a per-turn lookup
- * is cheap and a freshly registered import is visible without a restart. The
- * cache lives on a `Symbol.for` slot because the plugin loader evaluates parts
- * of this tree in a second module registry, and two module-scoped caches would
- * mean an invalidation clearing only one of them.
+ * The cache is the shared one in `./agent-entry-cache.ts`, which is also where
+ * the fail-open this reader used to carry is fixed: on a config it cannot
+ * parse it now serves the last projection that DID parse, rather than an empty
+ * set that reads as "no agent is remote" at exactly the moment the instance
+ * has least idea what is true.
  */
 
-import * as fs from "node:fs";
 import { resolveAgentExecutionKind } from "../../canon/agent-execution-kind.js";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
-import { configSourceCacheKey } from "../../config/config-source-key.js";
-import { composeAgentsIntoConfig } from "../../config/mutate.js";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { createAgentIdSetCache } from "./agent-entry-cache.js";
 
-interface CacheState {
-  key: string;
-  importedIds: Set<string>;
-}
-
-const IMPORTED_AGENT_STATE_KEY = Symbol.for("easy.agents.a2a.imported-cache");
-
-const state = resolveGlobalSingleton<{ cache: CacheState | null }>(IMPORTED_AGENT_STATE_KEY, () => ({
-  cache: null,
-}));
-
-function readAndCache(): CacheState {
-  const configPath = resolveEasyConfigPath();
-  const key = configSourceCacheKey(configPath);
-  if (key === null) {
-    return { key: "", importedIds: new Set() };
-  }
-  if (state.cache && state.cache.key === key) {
-    return state.cache;
-  }
-
-  let config: { agents?: { list?: Array<{ id?: string; runtime?: { type?: unknown } }> } } = {};
-  try {
-    config = composeAgentsIntoConfig(JSON.parse(fs.readFileSync(configPath, "utf-8")));
-  } catch {
-    return { key, importedIds: new Set() };
-  }
-
-  const ids = new Set<string>();
-  const list = Array.isArray(config.agents?.list) ? config.agents.list : [];
-  for (const entry of list) {
-    if (typeof entry?.id !== "string" || !entry.id) {
-      continue;
-    }
-    if (resolveAgentExecutionKind(entry.runtime) === "a2a") {
-      ids.add(entry.id);
-    }
-  }
-  state.cache = { key, importedIds: ids };
-  return state.cache;
-}
+const importedAgents = createAgentIdSetCache({
+  stateKey: Symbol.for("easy.agents.a2a.imported-cache"),
+  matches: (entry) => resolveAgentExecutionKind(entry.runtime as { type?: unknown } | undefined) === "a2a",
+});
 
 /**
  * Is this agent id registered as an imported (`a2a`) agent?
@@ -80,18 +39,16 @@ function readAndCache(): CacheState {
  * An id that is not registered at all answers false, which is correct: a
  * forged caller id names nothing, and the boundaries that ask this go on to
  * refuse it for not existing rather than for being imported. The one thing this
- * must never do is answer false for an id that IS registered as `a2a`.
+ * must never do is answer false for an id that IS registered as `a2a`, which is
+ * why an unreadable config keeps the previous answer instead of forgetting.
  */
 export function isImportedAgentId(agentId: string | null | undefined): boolean {
-  if (!agentId) {
-    return false;
-  }
-  return readAndCache().importedIds.has(agentId);
+  return importedAgents.has(agentId);
 }
 
 /** Snapshot of every imported agent id, sorted. */
 export function listImportedAgentIds(): string[] {
-  return Array.from(readAndCache().importedIds).toSorted();
+  return importedAgents.list();
 }
 
 /**
@@ -123,5 +80,5 @@ export function assertNotImportedAgent(agentId: string | null | undefined): void
  * want the next read to be unambiguous.
  */
 export function invalidateImportedAgentCache(): void {
-  state.cache = null;
+  importedAgents.invalidate();
 }
