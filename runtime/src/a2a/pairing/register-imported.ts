@@ -9,6 +9,11 @@
  * agent that fails closed at every dispatch; the mapping without registration
  * is a row nothing can address. Both, or neither.
  *
+ * THE NAME IS THE SHARE'S, NEVER THE HOST'S OWN. See `importedAgentName`: a
+ * roster row named after the other operator's internal id is the one thing the
+ * share profile exists to prevent, and it is what an unreachable card used to
+ * produce.
+ *
  * THE LOCAL ID IS LOCAL AND IT IS STABLE. The peer's id is not used as ours --
  * `docs/access.md` is explicit that host ids are namespaced by authenticated
  * peer and canonical imported ids are local. It is derived once, from the peer
@@ -29,6 +34,7 @@ import { readConfigFileSnapshotForWrite, writeConfigFile } from "../../config/io
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { invalidateImportedAgentCache } from "../../agents/policy/imported-agents.js";
 import { getA2aImportedAgentByGrant, registerA2aImportedAgent } from "../store/grants.js";
+import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
 import type { A2aImportedAgent, A2aPeer, A2aPublishedAgent } from "../store/types.js";
 
 const WRITER_LABEL = "a2a-import-register";
@@ -47,7 +53,7 @@ const MAX_LOCAL_AGENT_ID_LENGTH = 48;
  */
 export function buildImportedLocalAgentId(params: { peer: A2aPeer; publication: A2aPublishedAgent }): string {
   const peerPart = normalizeAgentId(params.peer.label?.trim() || `peer-${params.peer.keyId.slice(0, 8)}`);
-  const agentPart = normalizeAgentId(params.publication.displayName?.trim() || params.publication.hostAgentId);
+  const agentPart = normalizeAgentId(importedAgentName(params.publication));
   const combined = [peerPart, agentPart].filter(Boolean).join("-") || `peer-${params.peer.keyId.slice(0, 8)}`;
   return combined.slice(0, MAX_LOCAL_AGENT_ID_LENGTH);
 }
@@ -72,6 +78,27 @@ function firstFreeAgentId(cfg: ReturnType<typeof loadConfig>, candidate: string)
     }
   }
   throw new Error(`a2a: could not find a free local agent id near "${candidate}"`);
+}
+
+/**
+ * What this instance calls an imported agent.
+ *
+ * THE SHARE NAME OR A NEUTRAL ONE, AND NEVER `hostAgentId`. The host's own id
+ * for its agent is the name its operator uses privately, and the operator's
+ * ruling of 2026-09-20 keeps that off a shared surface: a share profile is
+ * authored for the people it is shared with, and a field left empty shows a
+ * neutral default rather than falling back to internal data.
+ *
+ * It falls back here more often than it looks. A publication whose card could
+ * not be fetched at the moment of the claim -- the other instance slow, behind
+ * a network fault, briefly down -- has no display name on its row, and the old
+ * fallback put the host's internal id straight into this instance's roster and
+ * into the local agent id derived from it. Section 04's refresh button fixes
+ * the name afterwards; the id it was derived from is minted once and never
+ * recomputed, which is exactly why the fallback has to be right the first time.
+ */
+function importedAgentName(publication: A2aPublishedAgent): string {
+  return publication.displayName?.trim() || A2A_NEUTRAL_SHARE_NAME;
 }
 
 export type RegisterImportedAgentResult = {
@@ -105,7 +132,7 @@ export async function registerImportedAgent(params: {
   const baseline = await readConfigFileSnapshotForWrite({ writerLabel: WRITER_LABEL });
   const nextConfig = applyAgentConfig(cfg, {
     agentId: localAgentId,
-    name: params.publication.displayName?.trim() || params.publication.hostAgentId,
+    name: importedAgentName(params.publication),
     // The discriminator, and the whole reason this agent is not a local one.
     // No sub-object: the peer and the publication have one owner, the store.
     runtime: { type: "a2a" },

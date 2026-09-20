@@ -210,10 +210,20 @@ describe("two instances pair through their people", () => {
       expect(imported.imported[0].dispatchable).toBe(true);
       expect(imported.imported[0].reason).toBeUndefined();
 
-      // It really is in the canonical registration, as an `a2a` agent.
-      const roster = await beta.rpc<{ agents: Array<{ id: string; executionKind?: string }> }>("agents.list", {});
+      // It really is in the canonical registration, as an `a2a` agent -- and it
+      // is registered under the name ALPHA AUTHORED FOR THE SHARE, not under
+      // alpha's own id for it. That distinction was a live defect: the profile
+      // refresh used to run after the registration, so the roster carried the
+      // other operator's internal name, and only this assertion could see it
+      // (the Connections card reads the publication row, which was updated).
+      const roster = await beta.rpc<{ agents: Array<{ id: string; name?: string; executionKind?: string }> }>(
+        "agents.list",
+        {},
+      );
       const row = roster.agents.find((agent) => agent.id === claimed.imported?.localAgentId);
       expect(row?.executionKind).toBe("a2a");
+      expect(row?.name).toBe("Alpha's helper");
+      expect(row?.name).not.toContain(PROVISIONED_AGENT_ID);
 
       // The claim consumes the request, so a second one is refused -- and the
       // part that matters is what it does NOT do: a double click on a page that
