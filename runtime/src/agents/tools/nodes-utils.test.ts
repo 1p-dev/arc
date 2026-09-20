@@ -79,3 +79,31 @@ describe("listNodes", () => {
     expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith("node.list", {}, {});
   });
 });
+
+// A browser serves screens, input, shells and files not at all, so picked by
+// default it answers every nodes call RIDER_UNKNOWN_COMMAND, and on an
+// instance whose only connected node is somebody's extension that is every
+// call. The browser tool and the gateway's browser route already skip it.
+describe("a person's own browser is never the default node", () => {
+  // A real browser node advertises its surface and its access, and nothing
+  // else; a computer advertises the canvas this picker asks for. So the
+  // capability filter already skipped it, and the guard added beside it is
+  // there for the day a caller asks for no capability at all.
+  const browser = {
+    nodeId: "ext-1",
+    connected: true,
+    caps: ["rider.surface:browser", "rider.mode:observe"],
+    displayName: "Brave on Windows",
+  };
+  const computer = { nodeId: "pc-1", connected: true, caps: ["canvas"], displayName: "host.example.com" };
+
+  it("is skipped when the caller named none", () => {
+    expect(resolveNodeIdFromList([browser, computer] as never, undefined, true)).toBe("pc-1");
+    expect(resolveNodeIdFromList([computer, browser] as never, undefined, true)).toBe("pc-1");
+  });
+
+  it("is still reached when it is named, because naming it is a decision", () => {
+    expect(resolveNodeIdFromList([browser, computer] as never, "ext-1", true)).toBe("ext-1");
+    expect(resolveNodeIdFromList([browser, computer] as never, "Brave on Windows", true)).toBe("ext-1");
+  });
+});

@@ -1,6 +1,7 @@
 import { parseNodeList, parsePairingList } from "../../shared/node-list-parse.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { resolveNodeFromNodeList, resolveNodeIdFromNodeList } from "../../shared/node-resolve.js";
+import { isRiderBrowserSurfaceNode } from "../../infra/rider-contract.js";
 import { callGatewayTool, type GatewayCallOptions } from "./gateway.js";
 
 export type { NodeListNode };
@@ -125,12 +126,27 @@ export function selectDefaultNodeFromList(
   return ordered[0] ?? null;
 }
 
+/**
+ * The node this tool falls back to when the caller named none.
+ *
+ * A person's own browser is never it. The nodes tool speaks screens, input,
+ * shells and files, and a browser serves none of them: picked by default it
+ * answers every call `RIDER_UNKNOWN_COMMAND`, and on an instance whose only
+ * connected node is somebody's extension that is every call. This is the same
+ * rule the browser tool and the gateway's own browser route already follow
+ * (`isRiderBrowserSurfaceNode`); it was missed here, where the fallback is
+ * "first" rather than a capability. A browser named outright still resolves,
+ * because naming it is a decision and the refusal that follows is an answer.
+ */
 function pickDefaultNode(nodes: NodeListNode[]): NodeListNode | null {
-  return selectDefaultNodeFromList(nodes, {
-    capability: "canvas",
-    fallback: "first",
-    preferLocalMac: true,
-  });
+  return selectDefaultNodeFromList(
+    nodes.filter((node) => !isRiderBrowserSurfaceNode(node)),
+    {
+      capability: "canvas",
+      fallback: "first",
+      preferLocalMac: true,
+    },
+  );
 }
 
 export async function listNodes(opts: GatewayCallOptions): Promise<NodeListNode[]> {
