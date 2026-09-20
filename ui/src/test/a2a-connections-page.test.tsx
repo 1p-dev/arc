@@ -402,5 +402,13 @@ describe("Connections page", () => {
     expect(within(section as HTMLElement).getByText(/cannot reach shared agents right now/))
       .toBeVisible();
     expect(within(section as HTMLElement).getAllByText("Shared with you").length).toBeGreaterThan(0);
+    // The POSITIVE CONTROL for the live journey, which asserts the absence of
+    // this element to mean "the shared agent is usable". An absence assertion
+    // whose selector matches nothing anywhere passes for the wrong reason and
+    // says nothing -- that is precisely how the old wording check survived the
+    // flip as a test that could not fail. This proves the selector can match.
+    const sentence = (section as HTMLElement).querySelector("[data-a2a-imported-unavailable]");
+    expect(sentence).not.toBeNull();
+    expect(sentence?.getAttribute("data-a2a-imported-unavailable")).toBe(IMPORTED.localAgentId);
   });
 });
