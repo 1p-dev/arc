@@ -1,6 +1,7 @@
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../src/easy-db/database.js";
+import { EASY_DB_SCHEMA_VERSION } from "../../src/easy-db/schema.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { a2aContextKey, a2aTaskKey } from "../../src/a2a/conversation/correlation.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../../src/a2a/conversation/return-route.js";
@@ -109,9 +110,12 @@ afterAll(async () => {
 
 describe("the conversation mapping across a restart", () => {
   it("is migrated by a real boot and outlives both instances", async () => {
-    // The boot, not this process, put the tables there.
-    expect(readSchemaVersionFromDisk(easyDbPath(alpha))).toBe("39");
-    expect(readSchemaVersionFromDisk(easyDbPath(beta))).toBe("39");
+    // The boot, not this process, put the tables there. Read from the chain
+    // rather than restated: a literal here goes stale on the next migration and
+    // then reads as a regression in whatever else that commit touched, which is
+    // what it did for three schema bumps after this test was written.
+    expect(readSchemaVersionFromDisk(easyDbPath(alpha))).toBe(String(EASY_DB_SCHEMA_VERSION));
+    expect(readSchemaVersionFromDisk(easyDbPath(beta))).toBe(String(EASY_DB_SCHEMA_VERSION));
 
     await writeMapping(alpha, "alpha-agent");
     await writeMapping(beta, "beta-agent");
