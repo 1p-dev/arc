@@ -26,6 +26,8 @@ import * as nodePath from "path";
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
+import { a2aHttpHandler } from "../../a2a/http/pairing-route.js";
+import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
 import { jobsHttpHandler } from "./handler.js";
 
 /**
@@ -149,6 +151,18 @@ export function installEasyHttpRoutes(): void {
   api.registerHttpRoute({
     path: "/__avatar-pool__",
     handler: avatarPoolHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
+
+  // A2A agent sharing. `auth: "plugin"` because a PEER reaches this and has no
+  // operator token and never will: the route owns its whole denial path, which
+  // is the RFC 9421 signature, the configured-origin check and the human
+  // pairing behind it. Section 02 adds the protocol path under the same prefix
+  // rather than a second registration.
+  api.registerHttpRoute({
+    path: A2A_HTTP_ROUTE_PREFIX,
+    handler: a2aHttpHandler,
     auth: "plugin",
     match: "prefix",
   });

@@ -1,0 +1,402 @@
+/**
+ * The A2A operator RPCs.
+ *
+ * The keys are literals rather than references into `a2a/contract.ts`, because
+ * a computed key defeats the handler map's index signature and every parameter
+ * in the file loses its type. `a2a.contract-parity.test.ts` compares the two
+ * sets instead, so the contract stays the single source and the drift the
+ * literals could cause is what goes red.
+ *
+ * Every one of these is driven by a PERSON at the connections page. The two
+ * that touch a pairing code -- `a2a.pair.code` and `a2a.pair.approve` -- are
+ * refused to anything else, and that refusal is not the scope check: a tool
+ * runs on its session's authority and a session an operator drove carries
+ * operator scopes, so scope alone cannot tell a person from a model. What tells
+ * them apart is the caller kind, and a gateway connection is a person by
+ * construction while the management tool passes `{ kind: "agent" }`.
+ *
+ * The handlers are thin on purpose. Every decision lives in `../../a2a/pairing`
+ * so the tool, these RPCs and section 02's route reach one implementation; what
+ * is here is parameter validation, the scope the connection holds, and the
+ * projection into the wire rows the contract promised.
+ */
+
+import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
+import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
+import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
+import type { A2aPairingCaller } from "../../a2a/pairing/authz.js";
+import { approveIncomingPairingRequest, rejectIncomingPairingRequest } from "../../a2a/pairing/incoming.js";
+import {
+  claimOutgoingPairingRequest,
+  readOutgoingPairingCode,
+  startOutgoingPairingRequest,
+} from "../../a2a/pairing/outgoing.js";
+import { createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
+import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
+import { resolveImportedA2aTarget, revokeA2aGrantById } from "../../a2a/service.js";
+import { listA2aGrants, getA2aGrant, listA2aImportedAgents } from "../../a2a/store/grants.js";
+import { getA2aPeer, getSelfA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
+import { getA2aPublishedAgent } from "../../a2a/store/publications.js";
+import type { A2aGrant, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../../a2a/store/types.js";
+import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
+import { appendA2aPairingNotice } from "../../a2a/pairing/notices.js";
+import { ErrorCodes, errorShape } from "../protocol/index.js";
+import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+
+/**
+ * The connection is a PERSON.
+ *
+ * Every caller of these handlers is an authenticated gateway connection, which
+ * is what the operator UI is. The management tool never arrives here; it calls
+ * the same pairing functions directly with `{ kind: "agent" }`, which is what
+ * makes the two human-only operations impossible for it.
+ */
+function callerFor(
+  client: { connect?: { role?: string; scopes?: readonly string[] } } | null | undefined,
+): A2aPairingCaller {
+  return {
+    kind: "human",
+    role: client?.connect?.role ?? "operator",
+    scopes: Array.isArray(client?.connect?.scopes) ? [...client.connect.scopes] : [],
+  };
+}
+
+function peerRow(peer: A2aPeer) {
+  return {
+    peerId: peer.peerId,
+    keyId: peer.keyId,
+    ...(peer.label ? { label: peer.label } : {}),
+    isSelf: peer.isSelf,
+    createdAtMs: peer.createdAtMs,
+  };
+}
+
+function publicationRow(publication: A2aPublishedAgent, selfPeerId: string | undefined) {
+  return {
+    publicationId: publication.publicationId,
+    hostPeerId: publication.hostPeerId,
+    hostAgentId: publication.hostAgentId,
+    isLocal: publication.hostPeerId === selfPeerId,
+    ...(publication.displayName ? { displayName: publication.displayName } : {}),
+    ...(publication.cardUrl ? { cardUrl: publication.cardUrl } : {}),
+    createdAtMs: publication.createdAtMs,
+  };
+}
+
+function grantRow(grant: A2aGrant) {
+  return {
+    grantId: grant.grantId,
+    direction: grant.direction,
+    granteePeerId: grant.granteePeerId,
+    publicationId: grant.publicationId,
+    state: grant.state,
+    ...(grant.approvedAtMs === undefined ? {} : { approvedAtMs: grant.approvedAtMs }),
+    ...(grant.revokedAtMs === undefined ? {} : { revokedAtMs: grant.revokedAtMs }),
+    createdAtMs: grant.createdAtMs,
+  };
+}
+
+/** A pending request WITHOUT its secret. `holdsCode` says which side we are. */
+function requestRow(request: A2aPairingRequest) {
+  return {
+    requestId: request.requestId,
+    direction: request.direction,
+    granteePeerId: request.granteePeerId,
+    publicationId: request.publicationId,
+    attempts: request.attempts,
+    createdAtMs: request.createdAtMs,
+    expiresAtMs: request.expiresAtMs,
+    holdsCode: Boolean(request.code),
+  };
+}
+
+function invalid(respond: RespondFn, message: string): void {
+  respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message));
+}
+
+function stringParam(params: unknown, key: string): string | null {
+  const value = (params as Record<string, unknown> | undefined)?.[key];
+  return typeof value === "string" && value.trim().length > 0 ? value : null;
+}
+
+/** The signing transport, or null when this instance cannot read its own key. */
+function peerTransport() {
+  const identity = loadA2aInstanceIdentity();
+  return identity.ok ? createHttpA2aPeerPairingTransport({ identity: identity.identity }) : null;
+}
+
+export const a2aHandlers: GatewayRequestHandlers = {
+  "a2a.publish": async ({ params, respond, client }) => {
+    const agentId = stringParam(params, "agentId");
+    if (!agentId) {
+      invalid(respond, "invalid a2a.publish params: agentId is required");
+      return;
+    }
+    const result = await publishLocalAgent({
+      agentId,
+      ...(stringParam(params, "displayName") ? { displayName: stringParam(params, "displayName")! } : {}),
+      origin: resolveA2aExpectedOrigin(),
+      caller: callerFor(client),
+    });
+    if (!result.ok) {
+      invalid(respond, `${result.reason}${result.detail ? `: ${result.detail}` : ""}`);
+      return;
+    }
+    const self = getSelfA2aPeer();
+    respond(
+      true,
+      { publication: publicationRow(result.publication, self?.peerId), shareUrl: result.shareUrl },
+      undefined,
+    );
+  },
+
+  "a2a.unpublish": async ({ params, respond, client }) => {
+    const publicationId = stringParam(params, "publicationId");
+    if (!publicationId) {
+      invalid(respond, "invalid a2a.unpublish params: publicationId is required");
+      return;
+    }
+    const result = await unpublishLocalAgent({ publicationId, caller: callerFor(client) });
+    if (!result.ok) {
+      invalid(respond, result.reason);
+      return;
+    }
+    respond(true, { publicationId: result.publicationId, revokedGrants: result.revokedGrants }, undefined);
+  },
+
+  "a2a.publication.list": ({ respond }) => {
+    const self = getSelfA2aPeer();
+    respond(true, { publications: listA2aPublications().map((row) => publicationRow(row, self?.peerId)) }, undefined);
+  },
+
+  "a2a.pair.request": async ({ params, respond, client }) => {
+    const url = stringParam(params, "url");
+    if (!url) {
+      invalid(respond, "invalid a2a.pair.request params: url is required");
+      return;
+    }
+    const transport = peerTransport();
+    if (!transport) {
+      invalid(respond, "identity_unavailable");
+      return;
+    }
+    const result = await startOutgoingPairingRequest({
+      url,
+      ...(stringParam(params, "label") ? { label: stringParam(params, "label")! } : {}),
+      caller: callerFor(client),
+      transport,
+    });
+    if (!result.ok) {
+      invalid(respond, `${result.reason}${result.detail ? `: ${result.detail}` : ""}`);
+      return;
+    }
+    const self = getSelfA2aPeer();
+    respond(
+      true,
+      {
+        request: requestRow(result.request),
+        peer: peerRow(result.peer),
+        publication: publicationRow(result.publication, self?.peerId),
+      },
+      undefined,
+    );
+  },
+
+  // A PERSON only. The tool has no action that reaches this.
+  "a2a.pair.code": ({ params, respond, client }) => {
+    const requestId = stringParam(params, "requestId");
+    if (!requestId) {
+      invalid(respond, "invalid a2a.pair.code params: requestId is required");
+      return;
+    }
+    const result = readOutgoingPairingCode({ requestId, caller: callerFor(client) });
+    if (!result.ok) {
+      invalid(respond, result.reason);
+      return;
+    }
+    respond(true, { requestId: result.requestId, code: result.code, expiresAtMs: result.expiresAtMs }, undefined);
+  },
+
+  "a2a.pair.claim": async ({ params, respond, client }) => {
+    const requestId = stringParam(params, "requestId");
+    if (!requestId) {
+      invalid(respond, "invalid a2a.pair.claim params: requestId is required");
+      return;
+    }
+    const transport = peerTransport();
+    if (!transport) {
+      invalid(respond, "identity_unavailable");
+      return;
+    }
+    const result = await claimOutgoingPairingRequest({ requestId, caller: callerFor(client), transport });
+    if (!result.ok) {
+      invalid(respond, `${result.reason}${result.detail ? `: ${result.detail}` : ""}`);
+      return;
+    }
+    if (result.state === "pending") {
+      respond(true, { state: "pending" }, undefined);
+      return;
+    }
+    const target = resolveImportedA2aTarget(result.imported.localAgentId);
+    respond(
+      true,
+      {
+        state: "approved",
+        imported: {
+          localAgentId: result.imported.localAgentId,
+          grantId: result.imported.grantId,
+          peerId: result.peer.peerId,
+          publicationId: result.publication.publicationId,
+          dispatchable: target.ok ? target.target.dispatchable : false,
+          ...(target.ok && target.target.reason ? { reason: target.target.reason } : {}),
+          createdAtMs: result.imported.createdAtMs,
+        },
+      },
+      undefined,
+    );
+  },
+
+  "a2a.pair.list": ({ params, respond }) => {
+    const direction = stringParam(params, "direction");
+    const requests = listA2aPairingRequests(
+      direction === "import" || direction === "export" ? { direction } : undefined,
+    );
+    const self = getSelfA2aPeer();
+    respond(
+      true,
+      {
+        requests: requests.map(requestRow),
+        peers: listA2aPeers().map(peerRow),
+        publications: listA2aPublications().map((row) => publicationRow(row, self?.peerId)),
+      },
+      undefined,
+    );
+  },
+
+  "a2a.pair.get": ({ params, respond }) => {
+    const requestId = stringParam(params, "requestId");
+    const request = requestId ? listA2aPairingRequests().find((row) => row.requestId === requestId) : null;
+    const publication = request ? getA2aPublishedAgent(request.publicationId) : null;
+    const peer = request ? getA2aPeer(request.granteePeerId) : null;
+    if (!request || !publication || !peer) {
+      invalid(respond, "unknown_request");
+      return;
+    }
+    const self = getSelfA2aPeer();
+    respond(
+      true,
+      { request: requestRow(request), peer: peerRow(peer), publication: publicationRow(publication, self?.peerId) },
+      undefined,
+    );
+  },
+
+  // A PERSON only, and the one place a typed code is accepted.
+  "a2a.pair.approve": async ({ params, respond, client }) => {
+    const requestId = stringParam(params, "requestId");
+    const code = (params as { code?: unknown })?.code;
+    if (!requestId || typeof code !== "string") {
+      invalid(respond, "invalid a2a.pair.approve params: requestId and code are required");
+      return;
+    }
+    const result = await approveIncomingPairingRequest({ requestId, code, caller: callerFor(client) });
+    if (!result.ok) {
+      invalid(respond, result.reason);
+      return;
+    }
+    const self = getSelfA2aPeer();
+    respond(
+      true,
+      {
+        grant: grantRow(result.grant),
+        peer: peerRow(result.peer),
+        publication: publicationRow(result.publication, self?.peerId),
+      },
+      undefined,
+    );
+  },
+
+  "a2a.pair.reject": async ({ params, respond, client }) => {
+    const requestId = stringParam(params, "requestId");
+    if (!requestId) {
+      invalid(respond, "invalid a2a.pair.reject params: requestId is required");
+      return;
+    }
+    const result = await rejectIncomingPairingRequest({ requestId, caller: callerFor(client) });
+    if (!result.ok) {
+      invalid(respond, result.reason);
+      return;
+    }
+    respond(true, { requestId }, undefined);
+  },
+
+  "a2a.peer.list": ({ respond }) => {
+    respond(true, { peers: listA2aPeers().map(peerRow), grants: listA2aGrants().map(grantRow) }, undefined);
+  },
+
+  "a2a.grant.revoke": async ({ params, respond }) => {
+    const grantId = stringParam(params, "grantId");
+    if (!grantId) {
+      invalid(respond, "invalid a2a.grant.revoke params: grantId is required");
+      return;
+    }
+    const before = getA2aGrant(grantId);
+    const grant = await revokeA2aGrantById(grantId);
+    if (!grant) {
+      invalid(respond, "unknown_grant");
+      return;
+    }
+    if (before && isA2aGrantUsable(before.state)) {
+      const publication = getA2aPublishedAgent(grant.publicationId);
+      const peer = getA2aPeer(grant.granteePeerId);
+      await appendA2aPairingNotice({
+        kind: "revoked",
+        grantId: grant.grantId,
+        peerLabel: peer?.label ?? peer?.keyId.slice(0, 12) ?? "a peer",
+        agentLabel: publication?.displayName ?? publication?.hostAgentId ?? "an agent",
+        direction: grant.direction,
+      });
+    }
+    respond(true, { grant: grantRow(grant) }, undefined);
+  },
+
+  "a2a.imported.list": ({ respond }) => {
+    const self = getSelfA2aPeer();
+    const imported = listA2aImportedAgents().flatMap((row) => {
+      const resolved = resolveImportedA2aTarget(row.localAgentId);
+      if (!resolved.ok) {
+        // Registered with no usable chain behind it. Shown, never dispatchable:
+        // hiding it would lose the row that tells an operator to clean it up.
+        return [
+          {
+            localAgentId: row.localAgentId,
+            grantId: row.grantId,
+            peerId: "",
+            publicationId: "",
+            dispatchable: false,
+            createdAtMs: row.createdAtMs,
+          },
+        ];
+      }
+      return [
+        {
+          localAgentId: row.localAgentId,
+          grantId: row.grantId,
+          peerId: resolved.target.peer.peerId,
+          publicationId: resolved.target.publication.publicationId,
+          dispatchable: resolved.target.dispatchable,
+          ...(resolved.target.reason ? { reason: resolved.target.reason } : {}),
+          createdAtMs: row.createdAtMs,
+        },
+      ];
+    });
+    respond(
+      true,
+      {
+        imported,
+        peers: listA2aPeers().map(peerRow),
+        publications: listA2aPublications().map((row) => publicationRow(row, self?.peerId)),
+      },
+      undefined,
+    );
+  },
+};

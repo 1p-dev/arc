@@ -1,0 +1,204 @@
+/**
+ * Talking to the other instance during a pairing, and the wire shapes both
+ * sides agree on.
+ *
+ * Two calls and no more. `request` hands the owner our public key and a
+ * COMMITMENT to the code our human will read out; `status` asks whether a
+ * person over there has approved yet. Neither carries a code, and the owner
+ * never sends us one -- it only ever says yes or not yet.
+ *
+ * SELF-CERTIFYING, DELIBERATELY. At first contact neither side knows the
+ * other's key, so each presents its key in the body and signs the request with
+ * it, and the receiver checks that the key id in the signature matches the key
+ * in the body. That proves possession of the key being presented, which is all
+ * it can prove and all it needs to: it says nothing about WHO holds it. The
+ * human code is what turns a proved key into an identity somebody vouched for.
+ *
+ * The transport is an interface so the pairing logic can be driven without a
+ * server. The HTTP one signs with the RFC 9421 profile through the shared
+ * signed fetch, so a pairing request is authenticated the same way every later
+ * request will be.
+ */
+
+import { createA2aSignedFetch } from "../signed-fetch.js";
+import type { A2aInstanceIdentity } from "../identity.js";
+
+/** Where a published agent lives: the instance's origin and its id there. */
+export type A2aPeerTarget = {
+  /** `https://host[:port]`, normalised. */
+  origin: string;
+  /** The agent id on the HOST. Never becomes our local id. */
+  hostAgentId: string;
+};
+
+export const A2A_HTTP_ROUTE_PREFIX = "/__a2a__";
+
+/** Where a peer's pairing endpoints are, given its origin. */
+export function a2aPairingRequestUrl(origin: string): string {
+  return `${origin}${A2A_HTTP_ROUTE_PREFIX}/pair/request`;
+}
+
+export function a2aPairingStatusUrl(origin: string): string {
+  return `${origin}${A2A_HTTP_ROUTE_PREFIX}/pair/status`;
+}
+
+/** The URL an operator sends to the other person. */
+export function a2aShareUrl(params: { origin: string; hostAgentId: string }): string {
+  return `${params.origin}${A2A_HTTP_ROUTE_PREFIX}/agent/${encodeURIComponent(params.hostAgentId)}`;
+}
+
+/**
+ * Read a share URL back into a target.
+ *
+ * Tolerant of what a person actually pastes: a trailing slash, a query string,
+ * the agent card path appended by a browser. Returns null rather than guessing
+ * when there is no agent id in it, because pairing with the wrong agent is
+ * worse than being asked to paste the link again.
+ */
+export function parseA2aShareUrl(raw: string): A2aPeerTarget | null {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return null;
+  }
+  const segments = url.pathname.split("/").filter(Boolean);
+  const marker = segments.indexOf(A2A_HTTP_ROUTE_PREFIX.replaceAll("/", ""));
+  const hostAgentId = marker >= 0 && segments[marker + 1] === "agent" ? segments[marker + 2] : undefined;
+  if (!hostAgentId) {
+    return null;
+  }
+  const defaultPort = url.protocol === "https:" ? "443" : "80";
+  const port = url.port && url.port !== defaultPort ? `:${url.port}` : "";
+  return {
+    origin: `${url.protocol}//${url.hostname.toLowerCase()}${port}`,
+    hostAgentId: decodeURIComponent(hostAgentId),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Wire shapes
+// ---------------------------------------------------------------------------
+
+export type A2aPairingRequestBody = {
+  /** The requester's raw Ed25519 public key, base64url. Proved by the signature. */
+  publicKey: string;
+  /** What the requester calls itself. Advisory; the owner may rename it. */
+  label?: string;
+  /** The published agent being asked for. */
+  hostAgentId: string;
+  /** S256 of the code the requester's human will read out. Never the code. */
+  codeCommitment: string;
+};
+
+export type A2aPairingRequestReply = {
+  /** The id the OWNER assigned. The requester quotes it when it polls. */
+  requestId: string;
+  expiresAtMs: number;
+  /** The owner's own public key, proved by its signature on this reply. */
+  peerPublicKey: string;
+  hostAgentId: string;
+  displayName?: string;
+};
+
+export type A2aPairingStatusBody = {
+  publicKey: string;
+  /** The owner's id for the request, from the reply above. */
+  requestId: string;
+};
+
+export type A2aPairingStatusReply = {
+  /**
+   * `unknown` covers an id that never existed, one that expired and one whose
+   * attempts ran out: the owner does not tell a caller which, and neither does
+   * this type.
+   */
+  state: "pending" | "approved" | "unknown";
+  peerPublicKey: string;
+  hostAgentId: string;
+  displayName?: string;
+};
+
+export type A2aPeerCallFailure =
+  /** Could not reach the peer at all. */
+  | "unreachable"
+  /** Reached it and it refused. */
+  | "refused"
+  /** Reached it and could not make sense of the answer. */
+  | "malformed_reply";
+
+export type A2aPeerCallResult<TReply> =
+  | { ok: true; reply: TReply }
+  | { ok: false; reason: A2aPeerCallFailure; detail?: string };
+
+export type A2aPeerPairingTransport = {
+  requestPairing(
+    target: A2aPeerTarget,
+    body: A2aPairingRequestBody,
+  ): Promise<A2aPeerCallResult<A2aPairingRequestReply>>;
+  pollPairing(target: A2aPeerTarget, body: A2aPairingStatusBody): Promise<A2aPeerCallResult<A2aPairingStatusReply>>;
+};
+
+// ---------------------------------------------------------------------------
+// The HTTP transport
+// ---------------------------------------------------------------------------
+
+async function postSigned<TReply>(params: {
+  fetchImpl: typeof fetch;
+  url: string;
+  body: unknown;
+}): Promise<A2aPeerCallResult<TReply>> {
+  let response: Response;
+  try {
+    response = await params.fetchImpl(params.url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(params.body),
+    });
+  } catch (error) {
+    return { ok: false, reason: "unreachable", detail: (error as Error).message };
+  }
+  const text = await response.text().catch(() => "");
+  if (!response.ok) {
+    // The peer's own reason, when it gave one, is more useful to an operator
+    // than the status code, so it travels rather than being flattened.
+    return { ok: false, reason: "refused", detail: text.slice(0, 500) || `HTTP ${response.status}` };
+  }
+  try {
+    return { ok: true, reply: JSON.parse(text) as TReply };
+  } catch {
+    return { ok: false, reason: "malformed_reply", detail: text.slice(0, 200) };
+  }
+}
+
+/**
+ * The real transport: every call signed with this instance's key through the
+ * shared signed fetch, so a pairing request is authenticated exactly the way
+ * every later request will be and there is no unsigned first hop.
+ */
+export function createHttpA2aPeerPairingTransport(params: {
+  identity: Pick<A2aInstanceIdentity, "keyId" | "privateKeyPem">;
+  fetchImpl?: typeof fetch;
+}): A2aPeerPairingTransport {
+  const signedFetch = createA2aSignedFetch({
+    identity: params.identity,
+    ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
+  });
+  return {
+    requestPairing: async (target, body) =>
+      await postSigned<A2aPairingRequestReply>({
+        fetchImpl: signedFetch,
+        url: a2aPairingRequestUrl(target.origin),
+        body,
+      }),
+    pollPairing: async (target, body) =>
+      await postSigned<A2aPairingStatusReply>({
+        fetchImpl: signedFetch,
+        url: a2aPairingStatusUrl(target.origin),
+        body,
+      }),
+  };
+}

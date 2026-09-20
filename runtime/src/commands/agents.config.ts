@@ -102,6 +102,14 @@ export function applyAgentConfig(
     model?: string;
     emoji?: string;
     avatar?: string;
+    /**
+     * The execution kind. Only ever set when an agent is created as something
+     * other than the default embedded runtime -- today, an A2A import, whose
+     * approval writes the entry and the store mapping together. Omitting it
+     * leaves whatever the entry already had, so an ordinary update cannot turn
+     * an imported agent into a local one by silence.
+     */
+    runtime?: AgentEntry["runtime"];
   },
 ): EasyConfig {
   const agentId = normalizeAgentId(params.agentId);
@@ -121,6 +129,7 @@ export function applyAgentConfig(
     ...(params.workspace ? { workspace: params.workspace } : {}),
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
     ...(params.model ? { model: params.model } : {}),
+    ...(params.runtime ? { runtime: params.runtime } : {}),
     ...(identity ? { identity } : {}),
   };
   const nextList = [...list];

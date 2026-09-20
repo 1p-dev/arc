@@ -1,0 +1,281 @@
+/**
+ * The REQUESTER's half of a pairing: we paste a URL somebody sent and ask.
+ *
+ * `docs/access.md` steps 2, 3 and 5. The operator has a URL and nothing else,
+ * and that is all they should need: the runtimes exchange keys and prove
+ * possession from there. We mint a code, commit to it, send the commitment, and
+ * hold the code for our own human to read out. When the other person has
+ * approved, we claim, and only then does an imported agent appear in the
+ * roster.
+ *
+ * Three refusals worth naming. The URL must parse to a published agent, or we
+ * would be pairing with whatever the paste happened to be. The peer must not
+ * be us: self-sharing is one owner's two instances, and an instance importing
+ * its own publication is a loop. And reading the code is refused to anything
+ * that is not an authenticated person, whatever scopes its session carries --
+ * a code a model can read has stopped being the thing that makes the other
+ * human agree.
+ *
+ * Claiming is idempotent on the grant, so a retried poll, a double click or a
+ * reconnect all land on the registration that already exists.
+ */
+
+import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import {
+  A2A_PAIRING_CODE_TTL_MS,
+  a2aPairingCodeCommitment,
+  formatA2aPairingCode,
+  generateA2aPairingCode,
+} from "../pairing-code.js";
+import { ensureSelfA2aPeer } from "../service.js";
+import { createA2aGrant, findLiveA2aGrant } from "../store/grants.js";
+import {
+  createA2aPairingRequest,
+  deleteA2aPairingRequest,
+  getA2aPairingRequest,
+} from "../store/pairing-requests.js";
+import { deriveA2aPeerKeyId, getA2aPeer, getA2aPeerByKeyId, upsertA2aPeer } from "../store/peers.js";
+import { getA2aPublishedAgent, upsertA2aPublishedAgent } from "../store/publications.js";
+import type { A2aImportedAgent, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../store/types.js";
+import { authorizeA2aPairingConfirmation, authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
+import { appendA2aPairingNotice } from "./notices.js";
+import { parseA2aShareUrl, type A2aPeerPairingTransport } from "./peer-client.js";
+import { registerImportedAgent } from "./register-imported.js";
+
+export type A2aStartRequestFailure =
+  | "missing_scope"
+  /** The paste is not a share URL for a published agent. */
+  | "bad_url"
+  /** The URL points at this instance. */
+  | "self_peer"
+  /** We already have a live grant or a live request for it. */
+  | "already_requested"
+  | "identity_unavailable"
+  /** The peer could not be reached, or refused. Its own words travel in `detail`. */
+  | "peer_refused";
+
+export type A2aStartRequestResult =
+  | { ok: true; request: A2aPairingRequest; peer: A2aPeer; publication: A2aPublishedAgent }
+  | { ok: false; reason: A2aStartRequestFailure; scope?: string; detail?: string };
+
+/**
+ * Start a request from a pasted URL.
+ *
+ * The code is generated here, stored here and NOT returned: whoever called
+ * this may be a tool, and the code belongs to the person. They fetch it from
+ * `readOutgoingPairingCode`, which is a separate authenticated call.
+ */
+export async function startOutgoingPairingRequest(input: {
+  url: string;
+  label?: string;
+  caller: A2aPairingCaller;
+  transport: A2aPeerPairingTransport;
+  now?: () => number;
+}): Promise<A2aStartRequestResult> {
+  const now = input.now ?? Date.now;
+
+  const authorized = authorizeA2aPairingManagement(input.caller);
+  if (!authorized.ok) {
+    return { ok: false, reason: "missing_scope", scope: "scope" in authorized ? authorized.scope : undefined };
+  }
+
+  const target = parseA2aShareUrl(input.url);
+  if (!target) {
+    return { ok: false, reason: "bad_url" };
+  }
+
+  const self = await ensureSelfA2aPeer(now);
+  if (!self.ok) {
+    return { ok: false, reason: "identity_unavailable", detail: self.detail };
+  }
+
+  const code = generateA2aPairingCode();
+  const sent = await input.transport.requestPairing(target, {
+    publicKey: self.peer.publicKey,
+    ...(input.label ? { label: input.label } : {}),
+    hostAgentId: target.hostAgentId,
+    codeCommitment: a2aPairingCodeCommitment(code),
+  });
+  if (!sent.ok) {
+    return { ok: false, reason: "peer_refused", detail: sent.detail };
+  }
+
+  // The owner's key as IT presented it, recorded unverified. Be precise about
+  // what that is worth: our request was signed, so the owner knows who asked,
+  // but the reply is a plain JSON body and nothing here proves the key in it
+  // belongs to whoever answered. What proves it is the owner's NEXT signed
+  // request to us, which fails closed against this row if the key is wrong.
+  // Nothing is granted on the strength of it either: the grant is created only
+  // after a person on each side has agreed on a code out of band. The residual
+  // exposure is an active MITM inside TLS during the pairing itself, who could
+  // substitute this key in both the reply and the later status reply; that is
+  // recorded as a known gap rather than papered over, and closing it means the
+  // owner signing its replies, which is 02's transport to design.
+  const peerKeyId = deriveA2aPeerKeyId(sent.reply.peerPublicKey);
+  if (peerKeyId === self.peer.keyId) {
+    return { ok: false, reason: "self_peer" };
+  }
+  const peer =
+    getA2aPeerByKeyId(peerKeyId) ??
+    (await upsertA2aPeer({ publicKey: sent.reply.peerPublicKey, label: input.label, now }));
+  const publication = await upsertA2aPublishedAgent({
+    hostPeerId: peer.peerId,
+    hostAgentId: sent.reply.hostAgentId,
+    cardUrl: input.url,
+    ...(sent.reply.displayName ? { displayName: sent.reply.displayName } : {}),
+    now,
+  });
+
+  if (
+    findLiveA2aGrant({
+      direction: A2A_OUTGOING_GRANT_DIRECTION,
+      granteePeerId: self.peer.peerId,
+      publicationId: publication.publicationId,
+    })
+  ) {
+    return { ok: false, reason: "already_requested" };
+  }
+
+  const request = await createA2aPairingRequest({
+    direction: A2A_OUTGOING_GRANT_DIRECTION,
+    granteePeerId: self.peer.peerId,
+    publicationId: publication.publicationId,
+    codeHash: a2aPairingCodeCommitment(code),
+    // Our own row holds the code: our human has to read it out, possibly
+    // minutes later. The owner's row never does.
+    code,
+    remoteRequestId: sent.reply.requestId,
+    expiresAtMs: Math.min(sent.reply.expiresAtMs, now() + A2A_PAIRING_CODE_TTL_MS),
+    now,
+  });
+  await appendA2aPairingNotice({
+    kind: "requested",
+    requestId: request.requestId,
+    peerLabel: peer.label ?? peer.keyId.slice(0, 12),
+    agentLabel: publication.displayName ?? publication.hostAgentId,
+    direction: "import",
+  });
+  return { ok: true, request, peer, publication };
+}
+
+export type A2aReadCodeResult =
+  | { ok: true; requestId: string; code: string; expiresAtMs: number }
+  | { ok: false; reason: "human_confirmation_required" | "missing_scope" | "unknown_request"; scope?: string };
+
+/**
+ * The code for one of OUR outgoing requests.
+ *
+ * The only place a code leaves this runtime, and only to an authenticated
+ * person. Formatted for reading aloud rather than for copying, because reading
+ * it aloud is what it is for.
+ */
+export function readOutgoingPairingCode(input: {
+  requestId: string;
+  caller: A2aPairingCaller;
+  now?: () => number;
+}): A2aReadCodeResult {
+  const authorized = authorizeA2aPairingConfirmation(input.caller);
+  if (!authorized.ok) {
+    return authorized.reason === "missing_scope"
+      ? { ok: false, reason: "missing_scope", scope: authorized.scope }
+      : { ok: false, reason: "human_confirmation_required" };
+  }
+  const request = getA2aPairingRequest(input.requestId, input.now ?? Date.now);
+  if (!request || request.direction !== A2A_OUTGOING_GRANT_DIRECTION || !request.code) {
+    return { ok: false, reason: "unknown_request" };
+  }
+  return {
+    ok: true,
+    requestId: request.requestId,
+    code: formatA2aPairingCode(request.code),
+    expiresAtMs: request.expiresAtMs,
+  };
+}
+
+export type A2aClaimResult =
+  | { ok: true; state: "approved"; imported: A2aImportedAgent; peer: A2aPeer; publication: A2aPublishedAgent }
+  | { ok: true; state: "pending" }
+  | { ok: false; reason: "missing_scope" | "unknown_request" | "expired" | "peer_refused"; detail?: string };
+
+/**
+ * Ask the peer whether a person has approved, and finish the import if so.
+ *
+ * Safe to call repeatedly. The registration is keyed on the grant, so a second
+ * claim returns the roster row the first one made rather than a second row --
+ * which is the duplicate-roster defect `docs/access.md` names by hand.
+ */
+export async function claimOutgoingPairingRequest(input: {
+  requestId: string;
+  caller: A2aPairingCaller;
+  transport: A2aPeerPairingTransport;
+  now?: () => number;
+}): Promise<A2aClaimResult> {
+  const now = input.now ?? Date.now;
+
+  const authorized = authorizeA2aPairingManagement(input.caller);
+  if (!authorized.ok) {
+    return { ok: false, reason: "missing_scope" };
+  }
+
+  const request = getA2aPairingRequest(input.requestId, now);
+  if (!request || request.direction !== A2A_OUTGOING_GRANT_DIRECTION || !request.remoteRequestId) {
+    return { ok: false, reason: "unknown_request" };
+  }
+  const publication = getA2aPublishedAgent(request.publicationId);
+  const peer = publication ? getA2aPeer(publication.hostPeerId) : null;
+  const self = await ensureSelfA2aPeer(now);
+  if (!publication || !peer || !self.ok) {
+    return { ok: false, reason: "unknown_request" };
+  }
+
+  const status = await input.transport.pollPairing(
+    { origin: originOf(publication.cardUrl), hostAgentId: publication.hostAgentId },
+    { publicKey: self.peer.publicKey, requestId: request.remoteRequestId },
+  );
+  if (!status.ok) {
+    return { ok: false, reason: "peer_refused", detail: status.detail };
+  }
+  if (status.reply.state === "pending") {
+    return { ok: true, state: "pending" };
+  }
+  if (status.reply.state === "unknown") {
+    // Expired, rejected or never there: the owner does not say which, so we do
+    // not either. Our own row goes, so the operator can start again cleanly.
+    await deleteA2aPairingRequest(request.requestId);
+    return { ok: false, reason: "expired" };
+  }
+
+  const existingGrant = findLiveA2aGrant({
+    direction: A2A_OUTGOING_GRANT_DIRECTION,
+    granteePeerId: self.peer.peerId,
+    publicationId: publication.publicationId,
+  });
+  const grant =
+    existingGrant ??
+    (await createA2aGrant({
+      direction: A2A_OUTGOING_GRANT_DIRECTION,
+      granteePeerId: self.peer.peerId,
+      publicationId: publication.publicationId,
+      state: "active",
+      now,
+    }));
+
+  const registered = await registerImportedAgent({ grantId: grant.grantId, peer, publication, now });
+  await deleteA2aPairingRequest(request.requestId);
+  if (registered.created) {
+    await appendA2aPairingNotice({
+      kind: "approved",
+      grantId: grant.grantId,
+      peerLabel: peer.label ?? peer.keyId.slice(0, 12),
+      agentLabel: publication.displayName ?? publication.hostAgentId,
+      direction: "import",
+    });
+  }
+  return { ok: true, state: "approved", imported: registered.registration, peer, publication };
+}
+
+/** The origin a publication was reached at, from the URL we stored for it. */
+function originOf(cardUrl: string | undefined): string {
+  const parsed = cardUrl ? parseA2aShareUrl(cardUrl) : null;
+  return parsed?.origin ?? "";
+}

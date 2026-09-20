@@ -1,3 +1,4 @@
+import { a2aHandlers } from "./server-methods/a2a.js";
 import { promptConfigHandlers } from "../agents/prompt-config/rpc.js";
 import { agentManagementHandlers } from "../agents/registry/management-rpc.js";
 import { skillsRpcHandlers } from "../agents/skills/rpc.js";
@@ -223,6 +224,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...sidebarHandlers,
   ...usageHandlers,
   ...agentHandlers,
+  ...a2aHandlers,
   ...agentsHandlers,
   ...agentTagsHandlers,
   ...apiKeysHandlers,

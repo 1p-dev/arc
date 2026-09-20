@@ -1,0 +1,139 @@
+/**
+ * Offering one of this instance's own agents at an A2A URL.
+ *
+ * Publishing is not sharing. It creates the thing a URL points at and nothing
+ * else: no peer gets access until a person on each side has agreed on a code.
+ * `docs/access.md` says it plainly -- a public URL never grants access,
+ * including to the same owner -- and this module is where that has to be true
+ * rather than merely intended.
+ *
+ * Two agents cannot be published. An IMPORTED agent, because it is somebody
+ * else's and re-publishing it would make this instance a silent relay for a
+ * peer that never agreed to it. And an id that is not registered here, because
+ * registration is the only thing that makes an agent exist and publishing one
+ * that does not would create a URL answering for nothing.
+ *
+ * Unpublishing revokes every live export grant and LEAVES the row. Grants and
+ * conversations reference it, and `docs/access.md` keeps removal separate from
+ * revocation; what an operator means by "stop sharing this" is that nobody may
+ * use it any more, which is exactly the revocation.
+ */
+
+import { isRegisteredAgentId } from "../../agents/agent-scope.js";
+import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
+import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { loadConfig } from "../../config/config.js";
+import { ensureSelfA2aPeer } from "../service.js";
+import { listA2aGrants, revokeA2aGrant } from "../store/grants.js";
+import { getA2aPeer } from "../store/peers.js";
+import { getA2aPublishedAgent, listA2aPublishedAgents, upsertA2aPublishedAgent } from "../store/publications.js";
+import type { A2aPublishedAgent } from "../store/types.js";
+import { authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
+import { appendA2aPairingNotice } from "./notices.js";
+import { a2aShareUrl } from "./peer-client.js";
+
+export type A2aPublishFailure =
+  | "missing_scope"
+  /** No such agent on this instance. */
+  | "unknown_agent"
+  /** Somebody else's agent. Publishing it would make this instance a relay. */
+  | "imported_agent"
+  /** No configured origin, so there is no URL to give anybody. */
+  | "no_origin"
+  | "identity_unavailable";
+
+export type A2aPublishResult =
+  | { ok: true; publication: A2aPublishedAgent; shareUrl: string }
+  | { ok: false; reason: A2aPublishFailure; scope?: string; detail?: string };
+
+export async function publishLocalAgent(input: {
+  agentId: string;
+  displayName?: string;
+  /** The origin to build the share URL from. The caller resolves it. */
+  origin: string | null;
+  caller: A2aPairingCaller;
+  now?: () => number;
+}): Promise<A2aPublishResult> {
+  const authorized = authorizeA2aPairingManagement(input.caller);
+  if (!authorized.ok) {
+    return { ok: false, reason: "missing_scope", scope: "scope" in authorized ? authorized.scope : undefined };
+  }
+  if (!input.origin) {
+    return {
+      ok: false,
+      reason: "no_origin",
+      detail:
+        "this instance has no configured public URL (gateway.remote.publicUrl), so there is no address to give the other person",
+    };
+  }
+  if (isImportedAgentId(input.agentId)) {
+    return { ok: false, reason: "imported_agent" };
+  }
+  if (!isRegisteredAgentId(loadConfig(), input.agentId)) {
+    return { ok: false, reason: "unknown_agent" };
+  }
+
+  const self = await ensureSelfA2aPeer(input.now);
+  if (!self.ok) {
+    return { ok: false, reason: "identity_unavailable", detail: self.detail };
+  }
+  const publication = await upsertA2aPublishedAgent({
+    hostPeerId: self.peer.peerId,
+    hostAgentId: input.agentId,
+    ...(input.displayName ? { displayName: input.displayName } : {}),
+    now: input.now,
+  });
+  return {
+    ok: true,
+    publication,
+    shareUrl: a2aShareUrl({ origin: input.origin, hostAgentId: publication.hostAgentId }),
+  };
+}
+
+export type A2aUnpublishResult =
+  | { ok: true; publicationId: string; revokedGrants: number }
+  | { ok: false; reason: "missing_scope" | "unknown_publication" | "not_local"; scope?: string };
+
+export async function unpublishLocalAgent(input: {
+  publicationId: string;
+  caller: A2aPairingCaller;
+  now?: () => number;
+}): Promise<A2aUnpublishResult> {
+  const authorized = authorizeA2aPairingManagement(input.caller);
+  if (!authorized.ok) {
+    return { ok: false, reason: "missing_scope", scope: "scope" in authorized ? authorized.scope : undefined };
+  }
+  const publication = getA2aPublishedAgent(input.publicationId);
+  if (!publication) {
+    return { ok: false, reason: "unknown_publication" };
+  }
+  const self = await ensureSelfA2aPeer(input.now);
+  if (!self.ok || publication.hostPeerId !== self.peer.peerId) {
+    // Unpublishing a PEER's publication is meaningless: we do not host it and
+    // stopping our own access to it is a revoke, which is a different verb.
+    return { ok: false, reason: "not_local" };
+  }
+
+  let revoked = 0;
+  for (const grant of listA2aGrants({ direction: A2A_INCOMING_GRANT_DIRECTION })) {
+    if (grant.publicationId !== publication.publicationId || grant.state === "revoked") {
+      continue;
+    }
+    await revokeA2aGrant(grant.grantId, input.now);
+    revoked += 1;
+    const peer = getA2aPeer(grant.granteePeerId);
+    await appendA2aPairingNotice({
+      kind: "revoked",
+      grantId: grant.grantId,
+      peerLabel: peer?.label ?? peer?.keyId.slice(0, 12) ?? "a peer",
+      agentLabel: publication.displayName ?? publication.hostAgentId,
+      direction: "export",
+    });
+  }
+  return { ok: true, publicationId: publication.publicationId, revokedGrants: revoked };
+}
+
+/** Everything this instance offers and everything it knows a peer offers. */
+export function listA2aPublications(): A2aPublishedAgent[] {
+  return listA2aPublishedAgents();
+}
