@@ -184,8 +184,22 @@ export type A2aApprovalResult =
 /**
  * Approve a pending request by typing the code the other person read out.
  *
- * Every refusal below is the same refusal from outside: a caller cannot learn
- * whether an id exists, whether it expired, or how many tries are left.
+ * WHAT THE REFUSALS DO AND DO NOT HIDE. An expired request, one whose attempts
+ * ran out and one that never existed are all `unknown_request`: expiry deletes
+ * the row and the last wrong code burns it, so absence is the only state any
+ * of them has. What is NOT hidden is live-but-wrong: a wrong code on a real
+ * request answers `invalid_code` and on a made-up id `unknown_request`, so the
+ * two are distinguishable. That is deliberate -- it is the difference between
+ * "you typed it wrong, try again" and "that request is gone, start over", and
+ * an operator needs both -- and it is safe here because the caller is already
+ * an authenticated person who can list their own requests, and the ids are v4
+ * UUIDs. The docstring used to claim otherwise; the independent review of
+ * chunks B and C measured the difference.
+ *
+ * Two orderings below are load-bearing. The authorization check runs BEFORE
+ * the attempt is charged, so a model cannot burn a pending request by guessing
+ * at it; and the request is consumed before the grant is created, so a retry
+ * cannot grant twice.
  */
 export async function approveIncomingPairingRequest(input: {
   requestId: string;
