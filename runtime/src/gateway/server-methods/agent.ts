@@ -126,6 +126,10 @@ function resolveAllowInternalSystemEntryFromClient(client: GatewayRequestHandler
   return client?.internal?.allowInternalSystemEntry === true;
 }
 
+function resolveAllowRemoteAuthorFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
+  return client?.internal?.allowRemoteAuthorAttribution === true;
+}
+
 function resolveCanResetSessionFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   return resolveSenderIsOwnerFromClient(client);
 }
@@ -488,6 +492,23 @@ export const agentHandlers: GatewayRequestHandlers = {
         false,
         undefined,
         errorShape(ErrorCodes.INVALID_REQUEST, "internal system-entry turns are not authorized for this caller."),
+      );
+      return;
+    }
+    // Attribution nothing on this connection can vouch for. A remote author
+    // names a person or an agent on ANOTHER instance, and only the runtime's
+    // own durable session-input dispatch has an authenticated peer behind that
+    // name: `a2a/conversation/ingress.ts` derives it from the grant the signed
+    // request arrived on, never from anything the sender said about itself. A
+    // connection supplying one would be attributing its own words to a peer it
+    // invented, which is the impersonation `docs/access.md` forbids -- so it is
+    // refused rather than quietly dropped, because a caller that believed it
+    // was attributing a message deserves to be told it was not.
+    if (request.inputProvenance?.remoteAuthor !== undefined && !resolveAllowRemoteAuthorFromClient(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "remote author attribution is not authorized for this caller."),
       );
       return;
     }

@@ -34,6 +34,7 @@ vi.mock("../../gateway/session-utils.lookup.js", async (importOriginal) => ({
 import fs from "node:fs";
 import path from "node:path";
 import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
+import { validateAgentParams } from "../../gateway/protocol/index.js";
 import { createSessionTranscriptHeader } from "../../config/sessions.js";
 import {
   SessionInputTargetNotFoundError,
@@ -313,6 +314,26 @@ describe("receiving a peer's message", () => {
         sourceTool: "a2a-adapter",
         continuationId: a2aContextKey(grant.grantId, "ctx-1"),
       });
+    }
+    // AND IT SURVIVES THE DISPATCH, which is the half this file could not see.
+    // An idle target's turn is STARTED by re-entering the gateway's `agent`
+    // method in process, and that method validates its params against the wire
+    // schema. While `remoteAuthor` was absent from `InputProvenanceSchema`,
+    // every delivery this file builds was refused with
+    // `unexpected property 'remoteAuthor'` and dead-lettered after three
+    // attempts -- on a real instance, with this file green, because the queue
+    // here is real and the thing that rejects was not in the test. The steer
+    // path never validates, so only a message reaching an IDLE agent died,
+    // which is every first message of a conversation.
+    for (const params of delivered) {
+      const provenance = params.input.kind === "user" ? params.input.inputProvenance : undefined;
+      const valid = validateAgentParams({
+        message: "irrelevant",
+        sessionKey: params.sessionKey,
+        idempotencyKey: params.idempotencyKey,
+        ...(provenance ? { inputProvenance: provenance } : {}),
+      });
+      expect(valid, JSON.stringify(validateAgentParams.errors)).toBe(true);
     }
     // Two messages, two keys. One message, one key.
     expect(new Set(delivered.map((params) => params.idempotencyKey)).size).toBe(2);

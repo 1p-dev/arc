@@ -353,6 +353,58 @@ async function invokeAgentIdentityGet(
 }
 
 describe("gateway agent handler", () => {
+  it("refuses a remote author from a connection and takes one from the runtime's own dispatch", async () => {
+    const inputProvenance = {
+      kind: "remote_peer" as const,
+      sourceChannel: "a2a",
+      sourceTool: "a2a-adapter",
+      remoteAuthor: { kind: "human" as const, displayName: "Dana", peerId: "peer-alpha" },
+    };
+
+    // A connection may not name somebody on another instance. The field is in
+    // the wire schema only because the runtime's own in-process dispatch is
+    // validated against that same schema; who may send one is decided here.
+    mocks.agentCommand.mockClear();
+    const refused = await invokeAgent({
+      message: "hello",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      idempotencyKey: "remote-author-from-a-connection",
+      inputProvenance,
+    });
+    expect(refused).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: "remote author attribution is not authorized for this caller." }),
+    );
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+
+    // And the A2A ingress's delivery, which re-enters this method in process
+    // with the author it derived from the grant, is not refused. While the
+    // field was absent from the schema this was `invalid agent params: at
+    // /inputProvenance: unexpected property 'remoteAuthor'` and every peer
+    // message that had to wake an agent was dead-lettered after three tries.
+    mockMainSessionEntry({});
+    mocks.agentCommand.mockClear();
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }] });
+    await invokeAgent(
+      {
+        message: "hello",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "remote-author-from-the-runtime",
+        inputProvenance,
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+          internal: { allowRemoteAuthorAttribution: true },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+  });
+
   it("rejects an invalid explicit agent id before dispatch", async () => {
     mocks.agentCommand.mockClear();
     const respond = await invokeAgent({
