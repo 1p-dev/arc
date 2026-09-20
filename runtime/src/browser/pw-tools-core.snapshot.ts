@@ -110,14 +110,29 @@ export async function snapshotRoleViaPlaywright(opts: {
   ensurePageState(page);
 
   if (opts.refsMode === "aria") {
-    if (opts.selector?.trim() || opts.frameSelector?.trim()) {
-      throw new Error("refs=aria does not support selector/frame snapshots yet.");
+    // A frame needs no selector of its own: the whole-page snapshot already
+    // descends into every frame and prefixes those refs with the frame they
+    // came from (`(f2)e13`), so a frameSelector would be a second way of asking
+    // for something already in the answer.
+    if (opts.frameSelector?.trim()) {
+      throw new Error(
+        "refs=aria needs no frame selector: a snapshot already descends into every frame, and a ref inside one " +
+          "carries its frame, such as (f2)e13. Snapshot the page and use those refs.",
+      );
     }
+    // A selector DOES something here, and refusing it cost a live run on
+    // 2026-09-20: an agent working in the Google Cloud console could not ask
+    // for one part of a very heavy page, so it fell back to reading the page
+    // with small evaluate calls. Playwright will snapshot a locator's subtree
+    // exactly as it snapshots a page, and the refs it hands back resolve
+    // against the page the same way, so scoping is one locator away.
+    const scope = opts.selector?.trim();
+    const target = scope ? page.locator(scope) : page;
     const snapshot = await withRendererDiagnosis({
       page,
       step: "ariaSnapshot",
       waitedMs: 5000,
-      run: () => page.ariaSnapshot({ mode: "ai", timeout: 5000 }),
+      run: () => target.ariaSnapshot({ mode: "ai", timeout: 5000 }),
     });
     const built = buildRoleSnapshotFromAiSnapshot(snapshot, opts.options);
     storeRoleRefsForTarget({
