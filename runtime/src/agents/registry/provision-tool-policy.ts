@@ -7,7 +7,7 @@
  * only additions are the imports this file needs and the `export` keyword on
  * the constants `provision.ts` and `agent-entry-canon.ts` still read.
  */
-import { isImportedAgentId } from "../policy/imported-agents.js";
+import { agentHasLocalResourcePrincipal } from "../policy/local-resource-principal.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
@@ -112,7 +112,7 @@ export function resolveAgentTools(
   // An imported agent is resolved to no tools at all, and it comes before the
   // sandbox pin because it is the stronger statement: a sandboxed agent runs
   // here with a floor, an imported one does not run here.
-  if (isImportedAgentId(agentId)) {
+  if (!agentHasLocalResourcePrincipal(agentId)) {
     return { allow: [], deny: [] } as ResolvedToolConfig;
   }
   // Sandbox is non-negotiable: ALWAYS support group, no stored overrides.

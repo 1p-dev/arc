@@ -15,7 +15,8 @@
  * becomes dispatchable live -- no restart, no new session.
  */
 import { mutateConfigFile, SKIP_WRITE } from "../../../config/mutate.js";
-import { isActiveSandboxMode, isAgentSandboxed } from "../../sandbox/sandboxed-agents.js";
+import { isAgentJailed } from "../../policy/local-resource-principal.js";
+import { isActiveSandboxMode } from "../../sandbox/sandboxed-agents.js";
 import { sameResolvedConfig } from "../policy/agent-groups.js";
 import { resolveSandboxAgentTools } from "../policy/sandbox-agent-tools.js";
 
@@ -37,7 +38,7 @@ type Logger = { info: (m: string) => void; warn: (m: string) => void };
  * a soft snapshot-refresh failure (still corrected on the next boot).
  */
 export async function reprovisionSandboxAgentTools(agentId: string, log?: Logger): Promise<boolean> {
-  if (!isAgentSandboxed(agentId)) {
+  if (!isAgentJailed(agentId)) {
     return false;
   }
   try {

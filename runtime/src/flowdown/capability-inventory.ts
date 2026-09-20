@@ -1,5 +1,5 @@
 import { getAgentProfile } from "../agents/registry/profiles.js";
-import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { resolveSkillWithContext } from "../agents/skills/resolution.js";
 import { readAgentToolAllowlist } from "../agents/tools/policy/allowlist.js";
 import { getTool } from "../agents/tools/registry/catalog.js";
@@ -104,7 +104,7 @@ async function isAuthoritativelyAvailable(
           agentId: context.agentId,
           sessionKey: context.sessionKey,
           projectId: context.projectId,
-          sandbox: context.agentId ? isAgentSandboxed(context.agentId) : false,
+          sandbox: context.agentId ? isAgentJailed(context.agentId) : false,
         }),
       );
     } catch {

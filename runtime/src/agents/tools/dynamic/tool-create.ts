@@ -15,7 +15,7 @@ import { resolveEasyConfigPath } from "../../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../../config/mutate.js";
 import type { EasyConfig } from "../../../config/types.js";
 import { isToolReachableBySandboxAgent } from "../../sandbox/reachability.js";
-import { isAgentSandboxed } from "../../sandbox/sandboxed-agents.js";
+import { isAgentJailed } from "../../policy/local-resource-principal.js";
 import { aliasTargetRejectionReason } from "./alias-targets.js";
 import { executeDynamicTool, previewResolvedRequest } from "./executor.js";
 import { registerOne, snapshotCatalogue, unregisterOne } from "./registrar.js";
@@ -66,7 +66,7 @@ function sandboxPrefixCheck(def: DynamicToolDefinition) {
   }
   const jailedAgent = (def.availableToAgents ?? []).find((id) => {
     try {
-      return isAgentSandboxed(id);
+      return isAgentJailed(id);
     } catch {
       return false;
     }
@@ -651,7 +651,7 @@ export function createToolReachableTool(callerAgentId: string) {
 
       const cfg = loadComposedConfig();
       const reachable = isToolReachableBySandboxAgent(cfg, targetAgentId, name);
-      const sandboxed = isAgentSandboxed(targetAgentId);
+      const sandboxed = isAgentJailed(targetAgentId);
       const def = await readDefinition(name);
 
       const hints: string[] = [];

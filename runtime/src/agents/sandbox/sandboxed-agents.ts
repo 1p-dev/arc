@@ -1,50 +1,36 @@
 /**
- * Sandbox-flag lookup for agents.
+ * The sandbox arm of the local resource principal, for the callers that are
+ * genuinely jail-shaped.
  *
- * Reads the config file and returns whether the target agent declares its OWN
- * active `sandbox` block. Deliberately not `resolveSandboxConfigForAgent`,
- * which merges the global sandbox defaults in: this answers "is this agent
- * jailed", not "what sandbox settings apply to it". Used by:
- *   - context_search (clamp to sandbox scope)
- *   - workspace_write_file (enforce protected paths)
- *   - the UI (lock icon)
+ * WHAT MOVED, AND WHY. This module used to own two things: a cache projecting
+ * the sandbox flag off `agents.list`, and `isActiveSandboxMode`, the classifier
+ * that reads one entry's `sandbox` block. The cache is gone -- it asked half of
+ * a three-part question, and a resolver that asked only "is it jailed" read
+ * `false` for an agent that runs on another instance and handed it the full
+ * local surface. Both halves now come from one answer:
+ * `canon/agent-local-resource-principal.ts` owns the fact and
+ * `agents/policy/local-resource-principal.ts` is the one accessor. The
+ * classifier moved to the canon beside the fact it feeds, and is re-exported
+ * here so its nine entry-shaped readers, and the source-level guard that pins
+ * them (`sandbox-classifier-one-owner.test.ts`), are untouched.
  *
- * The cache is the shared one in `../policy/agent-entry-cache.ts`, keyed on
- * `configSourceCacheKey()` so it moves for a root-config edit, for an agent
- * directory appearing or disappearing, and for any config write this process
- * commits. The root config's mtime alone was NOT enough: under files-only agent
- * storage a create writes `<state>/agents/<id>/agent.json` and never touches
- * openclaw.json, so a freshly forged sandboxed agent read as not-sandboxed
- * until a restart and its first turn was built on the operator prompt.
- *
- * That shared cache is also where the fail-open this reader carried is fixed:
- * a config it cannot parse used to read as "no agent is jailed", which is the
- * permissive answer at the worst possible moment. It now serves the last
- * projection that DID parse.
+ * `isAgentSandboxed` is gone rather than delegating. A caller deciding whether
+ * to hand over a resource must see `none` as a case; leaving a boolean in place
+ * is how it would go on not seeing it.
  */
 
-import { type AgentIdSetCache, createAgentIdSetCache } from "../policy/agent-entry-cache.js";
+import {
+  invalidateAgentLocalResourcePrincipalCache,
+  listAgentIdsWithPrincipal,
+} from "../policy/local-resource-principal.js";
 
-// Built on first use, never at module scope: see the note in
-// `../policy/agent-entry-cache.ts` on the import cycle this module sits in.
-let sandboxedAgentsCache: AgentIdSetCache | null = null;
-
-function sandboxedAgents(): AgentIdSetCache {
-  sandboxedAgentsCache ??= createAgentIdSetCache({
-    stateKey: Symbol.for("easy.agents.sandbox.flag-cache"),
-    matches: (entry) => isActiveSandboxMode(entry.sandbox),
-  });
-  return sandboxedAgentsCache;
-}
-
-/** Return true if the named agent declares an active `sandbox` block. */
-export function isAgentSandboxed(agentId: string): boolean {
-  return sandboxedAgents().has(agentId);
-}
+// The classifier lives in the canon now, beside the principal it feeds. Named
+// re-export rather than `export *` so this module's surface stays readable.
+export { isActiveSandboxMode } from "../../canon/agent-local-resource-principal.js";
 
 /** Snapshot of all sandboxed agent ids. */
 export function listSandboxedAgents(): string[] {
-  return sandboxedAgents().list();
+  return listAgentIdsWithPrincipal("sandboxed");
 }
 
 /**
@@ -53,29 +39,6 @@ export function listSandboxedAgents(): string[] {
  * tests that write a fixture and want the next read to be unambiguous.
  */
 export function invalidateSandboxCache(): void {
-  sandboxedAgents().invalidate();
+  invalidateAgentLocalResourcePrincipalCache();
 }
 
-/**
- * Inspect an agent entry's `sandbox` block and return true only when it
- * actually isolates the agent. `{mode: "off"}` is a valid not-sandboxed
- * marker. Anything else with a recognised isolation mode counts as
- * sandboxed. Exported so the provisioning sweep can classify entries it
- * already holds without paying the file-read cost of isAgentSandboxed().
- */
-export function isActiveSandboxMode(sandbox: unknown): boolean {
-  if (!sandbox || typeof sandbox !== "object") {
-    return false;
-  }
-  const mode = (sandbox as { mode?: unknown }).mode;
-  if (mode === undefined || mode === null) {
-    // Legacy configs that set sandbox = {} with no mode. Historically these
-    // were treated as active; keep that behaviour rather than flipping it
-    // silently.
-    return true;
-  }
-  if (typeof mode !== "string") {
-    return false;
-  }
-  return mode !== "off" && mode !== "none" && mode !== "disabled";
-}

@@ -2,10 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { invalidateSandboxCache, isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
+import { invalidateSandboxCache } from "../sandbox/sandboxed-agents.js";
 import { invalidateAgentRoleCache, resolveAgentSkillRole } from "../skills/agent-skill-role.js";
 import { createAgentIdSetCache } from "./agent-entry-cache.js";
 import { invalidateImportedAgentCache, isImportedAgentId } from "./imported-agents.js";
+import { isAgentJailed } from "./local-resource-principal.js";
 
 /**
  * Reading a fact off the canonical registration when the config is damaged.
@@ -81,7 +82,7 @@ afterEach(() => {
 describe("the three registration readers", () => {
   it("read the registration (control: the fixture reaches them)", () => {
     expect(isImportedAgentId(IMPORTED)).toBe(true);
-    expect(isAgentSandboxed(JAILED)).toBe(true);
+    expect(isAgentJailed(JAILED)).toBe(true);
     expect(resolveAgentSkillRole(MAIN)).toBe("main");
   });
 
@@ -94,13 +95,13 @@ describe("the three registration readers", () => {
     // Prime every reader from a good config, then damage it. None of them may
     // widen what the instance believes on a read it could not complete.
     expect(isImportedAgentId(IMPORTED)).toBe(true);
-    expect(isAgentSandboxed(JAILED)).toBe(true);
+    expect(isAgentJailed(JAILED)).toBe(true);
     expect(resolveAgentSkillRole(MAIN)).toBe("main");
 
     fs.writeFileSync(configPath, damaged);
 
     expect(isImportedAgentId(IMPORTED)).toBe(true);
-    expect(isAgentSandboxed(JAILED)).toBe(true);
+    expect(isAgentJailed(JAILED)).toBe(true);
     expect(resolveAgentSkillRole(MAIN)).toBe("main");
   });
 

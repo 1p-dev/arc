@@ -53,8 +53,8 @@ export async function resolveSkillVisibility(
   // nano-agent-security) and see no hints.
   let isSandbox = false;
   try {
-    const { isAgentSandboxed } = await import("../sandbox/sandboxed-agents.js");
-    isSandbox = isAgentSandboxed(agentId);
+    const { isAgentJailed } = await import("../policy/local-resource-principal.js");
+    isSandbox = isAgentJailed(agentId);
   } catch {
     /* fall through */
   }

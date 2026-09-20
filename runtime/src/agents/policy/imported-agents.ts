@@ -18,27 +18,26 @@
  * transitive-import defect the plugin-graph budget guard exists to catch. This
  * module imports the canon vocabulary and the config reader, nothing else.
  *
- * The cache is the shared one in `./agent-entry-cache.ts`, which is also where
- * the fail-open this reader used to carry is fixed: on a config it cannot
- * parse it now serves the last projection that DID parse, rather than an empty
- * set that reads as "no agent is remote" at exactly the moment the instance
- * has least idea what is true.
+ * WHAT THIS IS NOW. The execution-kind arm of one answer. The cache and the
+ * projection moved to `./local-resource-principal.ts`, which reads the entries
+ * once and answers three questions off them; this module keeps the a2a-shaped
+ * accessors its callers were written against, and the refusal every boundary
+ * raises. The kind is asked rather than the principal because `a2a` is what
+ * these callers mean: a future execution kind with no local principal must not
+ * quietly become "imported".
+ *
+ * The fail-open this reader used to carry is fixed there too: on a config it
+ * cannot parse it serves the last projection that DID parse, rather than an
+ * empty set that reads as "no agent is remote" at exactly the moment the
+ * instance has least idea what is true.
  */
 
-import { resolveAgentExecutionKind } from "../../canon/agent-execution-kind.js";
-import { type AgentIdSetCache, createAgentIdSetCache } from "./agent-entry-cache.js";
-
-// Built on first use, never at module scope: see the note in
-// `./agent-entry-cache.ts` on the import cycle and `__name is not a function`.
-let importedAgentsCache: AgentIdSetCache | null = null;
-
-function importedAgents(): AgentIdSetCache {
-  importedAgentsCache ??= createAgentIdSetCache({
-    stateKey: Symbol.for("easy.agents.a2a.imported-cache"),
-    matches: (entry) => resolveAgentExecutionKind(entry.runtime as { type?: unknown } | undefined) === "a2a",
-  });
-  return importedAgentsCache;
-}
+import { LOCAL_RESOURCE_PRINCIPAL_DENIAL } from "../../canon/agent-local-resource-principal.js";
+import {
+  agentExecutionKindForPrincipal,
+  invalidateAgentLocalResourcePrincipalCache,
+  listAgentIdsWithExecutionKind,
+} from "./local-resource-principal.js";
 
 /**
  * Is this agent id registered as an imported (`a2a`) agent?
@@ -50,21 +49,23 @@ function importedAgents(): AgentIdSetCache {
  * why an unreadable config keeps the previous answer instead of forgetting.
  */
 export function isImportedAgentId(agentId: string | null | undefined): boolean {
-  return importedAgents().has(agentId);
+  return agentExecutionKindForPrincipal(agentId) === "a2a";
 }
 
 /** Snapshot of every imported agent id, sorted. */
 export function listImportedAgentIds(): string[] {
-  return importedAgents().list();
+  return listAgentIdsWithExecutionKind("a2a");
 }
 
 /**
- * The refusal code every local-resource boundary raises for an imported agent.
+ * The refusal code every local-resource boundary raises.
  *
  * One string, so the UI, the tools and the tests recognise the same refusal
- * instead of pattern-matching prose.
+ * instead of pattern-matching prose. Owned by the canon now, because a boundary
+ * refusing a principal it does not have is no longer only about an import; kept
+ * under this name for the callers and the frozen contract written against it.
  */
-export const IMPORTED_AGENT_LOCAL_RESOURCE_DENIAL = "imported_agent_no_local_resources";
+export { LOCAL_RESOURCE_PRINCIPAL_DENIAL as IMPORTED_AGENT_LOCAL_RESOURCE_DENIAL } from "../../canon/agent-local-resource-principal.js";
 
 /**
  * Throw the canonical refusal when the caller is an imported agent.
@@ -76,7 +77,7 @@ export const IMPORTED_AGENT_LOCAL_RESOURCE_DENIAL = "imported_agent_no_local_res
 export function assertNotImportedAgent(agentId: string | null | undefined): void {
   if (isImportedAgentId(agentId)) {
     throw new Error(
-      `${IMPORTED_AGENT_LOCAL_RESOURCE_DENIAL}: agent "${agentId}" runs on another instance and has no local memory, workspaces, tools or credentials`,
+      `${LOCAL_RESOURCE_PRINCIPAL_DENIAL}: agent "${agentId}" runs on another instance and has no local memory, workspaces, tools or credentials`,
     );
   }
 }
@@ -87,5 +88,5 @@ export function assertNotImportedAgent(agentId: string | null | undefined): void
  * want the next read to be unambiguous.
  */
 export function invalidateImportedAgentCache(): void {
-  importedAgents().invalidate();
+  invalidateAgentLocalResourcePrincipalCache();
 }

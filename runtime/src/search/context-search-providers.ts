@@ -314,7 +314,7 @@ export async function searchAgentsProvider(
   projectScope?: ProjectContextSearchScope,
 ): Promise<UnifiedResult[]> {
   const { tokenise, SYNONYMS, scoreAgent } = await import("../agents/forge/template-search.js");
-  const { isAgentSandboxed } = await import("../agents/sandbox/sandboxed-agents.js");
+  const { resolveAgentLocalResourcePrincipal } = await import("../agents/policy/local-resource-principal.js");
   const { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } = await import("../agents/policy/system-agents.js");
   const profiles = getAllAgentProfiles();
   if (profiles.length === 0) {
@@ -349,8 +349,10 @@ export async function searchAgentsProvider(
     // shell, no workspace browse) -- assigning them produces an
     // immediate fail. Every agents_list entry still carries a `sandbox`
     // flag so the operator can find and configure them, but routing
-    // searches treat them as "not an option".
-    if (isAgentSandboxed(p.agentId)) {
+    // searches treat them as "not an option". The same goes for an agent
+    // with no local principal at all: it is somebody else's, and section
+    // 02 owns whether anything can be sent to it.
+    if (resolveAgentLocalResourcePrincipal(p.agentId) !== "local") {
       continue;
     }
     const score = scoreAgent(p, tokens, SYNONYMS);

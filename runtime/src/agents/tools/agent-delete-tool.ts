@@ -38,7 +38,7 @@ import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { listMemorySystems } from "../../knowledge/memory-systems.js";
 import { isCoreAgentId } from "../registry/agent-entry-canon.js";
 import { teardownAgentRegistration } from "../registry/delete.js";
-import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 
 function jsonText(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -210,7 +210,7 @@ export function createAgentDeleteTool() {
         return err("protected_agent", `'${agentId}' is the default agent and cannot be deleted.`);
       }
 
-      const sandboxed = isAgentSandboxed(agentId);
+      const sandboxed = isAgentJailed(agentId);
       const workspace = typeof entry.workspace === "string" ? entry.workspace : undefined;
       const leftBehind = describeLeftovers(agentId, workspace);
       const { routes: deadBindings, pins: removedPins } = bindingsForAgent(config, agentId);

@@ -33,7 +33,7 @@
  * lists; even if invoked, every check keys on the caller's own agent id, so
  * nothing widens.
  */
-import { isImportedAgentId } from "../agents/policy/imported-agents.js";
+import { agentHasLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { truncateForModel } from "../infra/truncate-for-model.js";
@@ -98,7 +98,7 @@ export function jailReadAccess(row: MemorySystemRow, agentId: string | undefined
   // `resolveMemorySystemAccess` denies an imported agent everything including
   // its own primary; a jail reader that still honoured an owners entry would be
   // the one path back in.
-  if (isImportedAgentId(agentId)) {
+  if (!agentHasLocalResourcePrincipal(agentId)) {
     return null;
   }
   if (row.access_json.owners.includes(agentId)) {

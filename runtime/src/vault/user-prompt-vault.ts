@@ -1,4 +1,4 @@
-import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import { resolveAgentLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
 import { getVaultService } from "./runtime.js";
 import type { VaultService } from "./service.js";
 import {
@@ -89,7 +89,11 @@ function persistenceContext(
 }
 
 function canGrantAgent(agentId: string | undefined): agentId is string {
-  return Boolean(agentId && agentId !== PASSTHROUGH_AGENT_ID && !isAgentSandboxed(agentId));
+  // A grant is a credential handed to a local agent. Jailed and remote both
+  // answer no, from one question.
+  return Boolean(
+    agentId && agentId !== PASSTHROUGH_AGENT_ID && resolveAgentLocalResourcePrincipal(agentId) === "local",
+  );
 }
 
 function hasAgentGrant(grants: readonly VaultGrant[], agentId: string, projectId?: string): boolean {

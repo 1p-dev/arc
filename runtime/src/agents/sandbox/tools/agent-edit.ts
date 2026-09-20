@@ -21,7 +21,7 @@ import { resolveAgentWorkspaceDir } from "../../registry/agent-workspace.js";
 import { isKnownGroup } from "../../tools/policy/agent-groups.js";
 import { deleteAgentToolConfig, setAgentToolConfig } from "../../tools/registry/agent-tool-config.js";
 import { assertOwnerOrThrow } from "../ownership.js";
-import { isAgentSandboxed } from "../sandboxed-agents.js";
+import { isAgentJailed } from "../../policy/local-resource-principal.js";
 type Edits = {
   group?: string;
   alsoAllow?: string[];
@@ -132,7 +132,7 @@ export function createSandboxAgentEditTool(callerAgentId: string, config?: unkno
         return err("not_owner", e instanceof Error ? e.message : String(e));
       }
 
-      if (!isAgentSandboxed(agentId)) {
+      if (!isAgentJailed(agentId)) {
         return err("not_sandboxed", `agent '${agentId}' is not sandboxed; use the regular edit tools instead`);
       }
 

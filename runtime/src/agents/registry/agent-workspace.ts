@@ -23,7 +23,7 @@
  * Moved out of `plugin/src/agent-workspace.ts` by chunk 13; plugin code
  * reaches it through `easy/plugin-sdk/easy-agent-workspace`.
  */
-import { IMPORTED_AGENT_LOCAL_RESOURCE_DENIAL, isImportedAgentId } from "../policy/imported-agents.js";
+import { assertAgentHasLocalResourcePrincipal } from "../policy/local-resource-principal.js";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
@@ -88,11 +88,7 @@ export function resolveAgentWorkspaceDirSync(agentId: string, options: Workspace
   // directory on this instance named for somebody else's agent and hand a
   // caller a path it is entitled to write, which is the resource boundary
   // breached by accident rather than by decision.
-  if (isImportedAgentId(agentId)) {
-    throw new Error(
-      `${IMPORTED_AGENT_LOCAL_RESOURCE_DENIAL}: agent "${agentId}" runs on another instance and has no workspace here`,
-    );
-  }
+  assertAgentHasLocalResourcePrincipal(agentId, "runs on another instance and has no workspace here");
   const runtimeWorkspace = usableWorkspace(options.runtimeWorkspaceDir);
   if (runtimeWorkspace) {
     return runtimeWorkspace;

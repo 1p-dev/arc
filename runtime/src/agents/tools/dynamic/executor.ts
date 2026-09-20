@@ -15,7 +15,7 @@
 import { createHash, randomUUID } from "crypto";
 import { getOrchestrationDb as getDb, sqlParams } from "../../../easy-db/orchestration-store.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
-import { isAgentSandboxed } from "../../sandbox/sandboxed-agents.js";
+import { isAgentJailed } from "../../policy/local-resource-principal.js";
 import { AliasTimeoutError, invokeAliasTarget, isAliasableTarget } from "./alias-targets.js";
 import type { DynamicToolDefinition, HttpMethod } from "./schema.js";
 import { buildAliasArgs, extractTemplateTokens, referencedSecretNames, resolveFixedOrigin } from "./schema.js";
@@ -315,7 +315,7 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
   // parameters would flail in front of a customer. The owner (tool_test
   // path) is not sandboxed, so testing itself always passes this gate.
   // Legacy definitions without a `verification` field are grandfathered.
-  if (definition.verification?.status === "pending" && isAgentSandboxed(agentId)) {
+  if (definition.verification?.status === "pending" && isAgentJailed(agentId)) {
     return finish(
       {
         ok: false,

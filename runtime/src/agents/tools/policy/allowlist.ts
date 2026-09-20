@@ -21,7 +21,7 @@
  * agent.
  */
 
-import { isImportedAgentId } from "../../policy/imported-agents.js";
+import { agentHasLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 import { promises as fsp, readFileSync, statSync } from "node:fs";
 import { resolveEasyConfigPath } from "../../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../../config/mutate.js";
@@ -112,7 +112,7 @@ export function allowlistFromConfig(config: ConfigShape | null, agentId: string)
   // An imported agent has no tool surface here at all. An empty set is the
   // enforcement ceiling, not the absence of a policy: null would mean "no
   // policy for this agent", which the callers read as unclamped.
-  if (isImportedAgentId(agentId)) {
+  if (!agentHasLocalResourcePrincipal(agentId)) {
     return new Set();
   }
   const entry = agentEntryFromConfig(config, agentId);

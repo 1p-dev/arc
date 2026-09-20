@@ -1,7 +1,10 @@
 import path from "node:path";
 import { assertNotImportedAgent, isImportedAgentId } from "../agents/policy/imported-agents.js";
 import { ENGRAM_AGENT_ID, isRequiredSystemAgentId, isSystemAgentTag } from "../agents/policy/system-agents.js";
-import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import {
+  agentHasLocalResourcePrincipal,
+  resolveAgentLocalResourcePrincipal,
+} from "../agents/policy/local-resource-principal.js";
 import { getAgentTags } from "../agents/tags/store.js";
 import { isSamePath, isWithin, relativeWithin } from "../canon/paths.js";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
@@ -88,7 +91,9 @@ function directAgentProjectIds(context: WorkspaceCallerContext): string[] {
   if (
     !agentId ||
     context.sandboxed !== false ||
-    isAgentSandboxed(agentId) ||
+    // An ORDINARY local agent, and nothing else: a jailed one is scoped to its
+    // jail and a remote one holds nothing here at all.
+    resolveAgentLocalResourcePrincipal(agentId) !== "local" ||
     agentId === "main" ||
     isRequiredSystemAgentId(agentId) ||
     getAgentTags(agentId).some(isSystemAgentTag)
@@ -202,7 +207,7 @@ function isCanonicalOwner(workspace: Workspace, context: WorkspaceCallerContext)
  * `manage` from here, so a future caller that only asks for a verdict is
  * covered without remembering to add a guard.
  */
-const IMPORTED_AGENT_NO_WORKSPACE_ACCESS: EffectiveProjectResourceAccess = {
+const NO_LOCAL_PRINCIPAL_NO_WORKSPACE_ACCESS: EffectiveProjectResourceAccess = {
   use: false,
   manage: false,
   scope: "none",
@@ -213,8 +218,8 @@ export function resolveWorkspaceCallerAccess(input: {
   context: WorkspaceCallerContext;
   connection?: ResolvedEntityLink | null;
 }): EffectiveProjectResourceAccess {
-  if (isImportedAgentId(input.context.agentId)) {
-    return IMPORTED_AGENT_NO_WORKSPACE_ACCESS;
+  if (!agentHasLocalResourcePrincipal(input.context.agentId)) {
+    return NO_LOCAL_PRINCIPAL_NO_WORKSPACE_ACCESS;
   }
   return resolveProjectResourceAccess({
     owner: isCanonicalOwner(input.workspace, input.context),
@@ -223,7 +228,7 @@ export function resolveWorkspaceCallerAccess(input: {
 }
 
 export async function listAccessibleWorkspaces(context: WorkspaceCallerContext): Promise<AccessibleWorkspace[]> {
-  if (isImportedAgentId(context.agentId)) {
+  if (!agentHasLocalResourcePrincipal(context.agentId)) {
     return [];
   }
   const workspaces = await workspaceList();

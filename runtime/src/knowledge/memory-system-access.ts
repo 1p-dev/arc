@@ -1,5 +1,4 @@
-import { isImportedAgentId } from "../agents/policy/imported-agents.js";
-import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import { resolveAgentLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
 import type { AccessJson } from "./memory-systems.js";
 export type MemorySystemScopePolicy = {
   /** The shared Memory Space is connected to the active project. */
@@ -120,7 +119,8 @@ export function resolveMemorySystemAccess(input: ResolveMemorySystemAccessInput)
   // that would hand a remote peer a local memory by naming one. So this denies
   // everything, primary included, and it comes before `primaryOwner` is even
   // computed. Project membership cannot reopen it, because nothing below runs.
-  if (isImportedAgentId(agentId)) {
+  const principal = resolveAgentLocalResourcePrincipal(agentId);
+  if (principal === "none") {
     return { ...NO_MEMORY_SYSTEM_ACCESS };
   }
 
@@ -134,7 +134,7 @@ export function resolveMemorySystemAccess(input: ResolveMemorySystemAccessInput)
   // platform-tests/unit/memory-system-effective-access.test.ts). It keeps: its own
   // primary, explicit named grants, and the `*` fallback for
   // `audience: "public"` systems (read/search only, never write).
-  const sandboxed = input.sandboxed ?? isAgentSandboxed(agentId);
+  const sandboxed = input.sandboxed ?? principal === "sandboxed";
   if (sandboxed && !primaryOwner) {
     const named = input.access.agents[agentId];
     // A named entry DECIDES, even all-false: an explicit `r: false` beats the
