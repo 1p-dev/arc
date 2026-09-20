@@ -102,6 +102,8 @@ export function describeA2aExecutionRefusal(reason: A2aExchangeRefusal, agentId:
       return `"${agentId}" runs on another instance, which refused the request.`;
     case "wire_version_unsupported":
       return `"${agentId}" runs on another instance speaking a version of the connection this one cannot read.`;
+    case "hop_limit_exceeded":
+      return `This exchange with "${agentId}" has gone back and forth too many times and was stopped. Start it again with what you need.`;
     case "unknown_context":
       return `That conversation with "${agentId}" is not one this instance knows.`;
     case "chat_deleted":

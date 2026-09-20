@@ -52,7 +52,9 @@ export type A2aExchangeRefusal =
   | "unknown_target"
   | "peer_unreachable"
   | "peer_refused"
-  | "wire_version_unsupported";
+  | "wire_version_unsupported"
+  /** The exchange ran past the causal-chain bound. Refused, never dropped. */
+  | "hop_limit_exceeded";
 
 /**
  * The state of one exchange: one message going one way.

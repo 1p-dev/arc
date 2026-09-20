@@ -28,6 +28,8 @@
  * authority fact is the same as guessing it.
  */
 
+import { readA2aHopChain } from "../conversation/hop-guard.js";
+
 /** The single key Easy writes into an A2A metadata bag. */
 export const A2A_EASY_METADATA_KEY = "easy.a2a";
 
@@ -46,6 +48,16 @@ export const A2A_EASY_WIRE_MIN_READABLE_VERSION = 1;
  */
 export const A2A_EASY_CARD_EXTENSION_URI = "https://host.example.com/a2a/ext/conversation/v1";
 
+/**
+ * The causal chain, so a remote loop is bounded like a local one.
+ *
+ * Carried inside the versioned envelope rather than as a field of its own,
+ * because a build that cannot read the envelope must not read a bound out of it
+ * either: a half-understood hop count is worse than none, since it reads as
+ * "plenty left".
+ */
+export type A2aWireChain = { id: string; hop: number };
+
 /** Who actually said this, as the sending instance describes them. */
 export type A2aWireAuthor = {
   kind: "human" | "agent";
@@ -58,6 +70,8 @@ export type A2aWireEnvelope = {
   author: A2aWireAuthor;
   /** The peer's own context id, echoed so a mismatch is visible rather than silent. */
   contextId?: string;
+  /** Absent when a human broke the chain, which is the loop's natural end. */
+  chain?: A2aWireChain;
 };
 
 export type A2aWireEnvelopeRead =
@@ -118,7 +132,13 @@ export function readEasyWireEnvelope(metadata: unknown): A2aWireEnvelopeRead {
     return { ok: false, reason: "malformed", observedVersion: version };
   }
   const contextId = typeof row.contextId === "string" && row.contextId.trim() ? row.contextId.trim() : undefined;
-  return { ok: true, envelope: { version, author, ...(contextId ? { contextId } : {}) } };
+  // Through the runtime's own normaliser, so a peer cannot post a chain shape
+  // this build would read differently from the local path that made one.
+  const chain = readA2aHopChain(row.chain);
+  return {
+    ok: true,
+    envelope: { version, author, ...(contextId ? { contextId } : {}), ...(chain ? { chain } : {}) },
+  };
 }
 
 /** The bag this build writes. */
@@ -128,6 +148,7 @@ export function writeEasyWireEnvelope(envelope: Omit<A2aWireEnvelope, "version">
       v: A2A_EASY_WIRE_VERSION,
       author: envelope.author,
       ...(envelope.contextId ? { contextId: envelope.contextId } : {}),
+      ...(envelope.chain ? { chain: envelope.chain } : {}),
     },
   };
 }
