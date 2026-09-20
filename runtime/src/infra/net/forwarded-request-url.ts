@@ -35,6 +35,8 @@
  * extension and a raw socket read by the gateway. voice-call re-exports these
  * two through the seam rather than keeping its own copy.
  */
+import { isIPv6 } from "node:net";
+
 export type HttpHeaderMap = Record<string, string | string[] | undefined>;
 
 export function getHeader(headers: HttpHeaderMap, name: string): string | undefined {
@@ -167,8 +169,16 @@ function extractHostname(hostHeader: string): string | null {
   // reconstructing `http://::1:8080` -- so an instance whose public URL is an
   // IPv6 address refused every peer request. Recognised here and re-bracketed
   // where the URL is assembled.
+  //
+  // VALIDATED, and it was not. "more than two colons and no bracket" returned
+  // ANY such value verbatim, out of a function whose docstring says it prevents
+  // injection via malformed values -- the one branch in it that believed its
+  // input. Both callers today pass an `allowedHosts` list, so the allowlist was
+  // what saved them rather than anything here, and the next caller that does
+  // not pass one would have found that out the hard way. `net.isIPv6` is the
+  // platform's own parser and is the whole fix.
   if (hostHeader.split(":").length > 2 && !hostHeader.includes("[")) {
-    return hostHeader.toLowerCase();
+    return isIPv6(hostHeader) ? hostHeader.toLowerCase() : null;
   }
 
   hostname = hostHeader.split(":")[0];
