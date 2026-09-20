@@ -129,8 +129,10 @@ function readDisplayName(value: unknown): string | null {
     return null;
   }
   // Code points, not UTF-16 units, so an astral character counts once and a
-  // name made of them is not cut to half the length of a Latin one.
-  return [...trimmed].length > A2A_DISPLAY_NAME_MAX_CHARS ? null : trimmed;
+  // name made of them is not held to half the length of a Latin one. Not
+  // graphemes: this is a bound on how much a peer may send, and a joined
+  // sequence costing several is the honest count for that question.
+  return Array.from(trimmed).length > A2A_DISPLAY_NAME_MAX_CHARS ? null : trimmed;
 }
 
 function readAuthor(value: unknown): A2aWireAuthor | null {
