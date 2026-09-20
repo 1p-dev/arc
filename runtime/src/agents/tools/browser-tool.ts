@@ -422,6 +422,26 @@ async function resolveBrowserNodeTarget(params: {
     return { nodeId: node.nodeId, label: node.displayName ?? node.remoteIp ?? node.nodeId };
   }
 
+  // It declined, and WHY is worth saying out loud whenever a person's browser
+  // was paired and did not get the work. Discarding it is how an agent came to
+  // snapshot a managed browser on 2026-09-20 and only notice because the pages
+  // in it were somebody else's. The rule is not changed by this; what changes
+  // is that the caller can tell what happened and say so, or name the browser.
+  const theirs = browserNodes.filter((node) => isRiderBrowserSurfaceNode(node));
+  if (theirs.length > 0) {
+    const named = theirs.map((node) => node.displayName ?? node.nodeId).join(", ");
+    const store = ranInStore.getStore();
+    if (store) {
+      store.note =
+        theirBrowser.reason === "several-connected"
+          ? `This did NOT run in the person's own browser: ${theirs.length} of their browsers are paired (${named}), ` +
+            "so Easy did not guess which one they are sitting at. Name one with node=<id|name> to work in it."
+          : `This did NOT run in the person's own browser, although ${named} is paired: this chat is not open in its ` +
+            "Easy Rider side panel, which is the only thing that says the person is in front of it. Ask them to open " +
+            "this chat in the panel, or name the browser with node=<id|name>.";
+    }
+  }
+
   // They are not, so a person's own browser is not the automatic choice and
   // never was (`infra/rider-contract.ts`). `target="node"` still reaches one,
   // but only when no headless browser node could serve the call instead: an
@@ -532,21 +552,27 @@ const RIDER_UNKNOWN_COMMAND = "RIDER_UNKNOWN_COMMAND";
  * the other. The label is the node's display name, which is what the standing
  * line and every refusal already call it, so all three agree.
  */
-type RanIn = { label: string | null };
+type RanIn = { label: string | null; note: string | null };
 const ranInStore = new AsyncLocalStorage<RanIn>();
 
 /** The trusted half of the answer: a line of ours, outside anything a page wrote. */
-function sayWhichBrowser(result: AgentToolResult<unknown>, label: string): AgentToolResult<unknown> {
+function sayWhichBrowser(result: AgentToolResult<unknown>, where: RanIn): AgentToolResult<unknown> {
+  const lines = [
+    ...(where.label ? [`This ran in ${where.label}, the person's own browser.`] : []),
+    ...(where.note ? [where.note] : []),
+  ];
+  if (lines.length === 0) return result;
   const details =
     result.details && typeof result.details === "object" && !Array.isArray(result.details)
-      ? { ...(result.details as Record<string, unknown>), browser: label }
+      ? {
+          ...(result.details as Record<string, unknown>),
+          ...(where.label ? { browser: where.label } : {}),
+          ...(where.note ? { routing: where.note } : {}),
+        }
       : result.details;
   return {
     ...result,
-    content: [
-      ...(result.content ?? []),
-      { type: "text" as const, text: `This ran in ${label}, the person's own browser.` },
-    ],
+    content: [...(result.content ?? []), { type: "text" as const, text: lines.join(" ") }],
     details,
   };
 }
@@ -1583,9 +1609,9 @@ export function createBrowserTool(opts?: {
   const execute = tool.execute;
   tool.execute = async (...args) =>
     await withAgentBrowserExecution(opts?.agentSessionKey, async () => {
-      const where: RanIn = { label: null };
+      const where: RanIn = { label: null, note: null };
       const result = await ranInStore.run(where, async () => await execute(...args));
-      return where.label ? sayWhichBrowser(result, where.label) : result;
+      return sayWhichBrowser(result, where);
     });
   return tool;
 }

@@ -294,6 +294,27 @@ describe("a person talking to Easy from their own browser", () => {
     expect(JSON.stringify(managed ?? {})).not.toContain("the person's own browser");
   });
 
+  // 2026-09-20, reported from a live run: an agent's first snapshot went to a
+  // managed browser with somebody else's pages open, and it only noticed
+  // because it recognised the pages. The rule that declined was right; throwing
+  // away WHY it declined was not.
+  it("says so when their browser is paired and did not get the work", async () => {
+    installFakeNode();
+
+    // A chat with no panel presence: the web app in an ordinary tab, or a
+    // scheduled turn. Their browser is paired all the same.
+    const result = await Promise.resolve(
+      createBrowserTool({ agentSessionKey: "agent:main:aa:no-panel" }).execute?.("call-1", { action: "status" }),
+    ).catch(() => null);
+
+    const said = JSON.stringify(result ?? {});
+    expect(said, "it must not be silent about working somewhere else").toContain(
+      "did NOT run in the person's own browser",
+    );
+    expect(said).toContain("Brave on Windows");
+    expect(said, "and it must say what would reach it").toContain("node=<id|name>");
+  });
+
   it("is left alone when a different chat asks", async () => {
     const node = installFakeNode();
 
