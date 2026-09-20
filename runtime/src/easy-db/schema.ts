@@ -487,6 +487,7 @@ function ensureA2aShareProfileColumns(db: DatabaseSync): void {
   db.exec(
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_a2a_published_share_token ON a2a_published_agents(share_token) WHERE share_token IS NOT NULL",
   );
+}
 
 /**
  * The open publication: a sandboxed agent reachable by anybody, with its caps.
