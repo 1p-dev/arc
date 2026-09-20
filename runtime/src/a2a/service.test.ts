@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "./a2a.test-helpers.js";
+import { A2A_REMOTE_DISPATCH_AVAILABLE } from "./contract.js";
 import { loadA2aInstanceIdentity, resolveA2aIdentityPath, rotateA2aInstanceIdentity } from "./identity.js";
 import { signA2aRequest } from "./request-auth.js";
 import {
@@ -431,7 +432,13 @@ describe("resolveImportedA2aTarget", () => {
     expect(resolved.target.publication.publicationId).toBe(publication.publicationId);
     expect(resolved.target.publication.hostAgentId).toBe("researcher");
     expect(resolved.target.grant.grantId).toBe(grant.grantId);
-    expect(resolved.target.dispatchable).toBe(true);
+    // Authorised and still not dispatchable. Section 02 owns the adapter that
+    // would carry a turn, and a roster that claimed reach it does not have is
+    // worse than one that says why. The first line fails deliberately the day
+    // 02 flips the constant, which is the moment this expectation changes.
+    expect(A2A_REMOTE_DISPATCH_AVAILABLE).toBe(false);
+    expect(resolved.target.dispatchable).toBe(false);
+    expect(resolved.target.reason).toBe("no_transport");
   });
 
   it("keeps a revoked import in the roster but not dispatchable", async () => {

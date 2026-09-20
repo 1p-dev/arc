@@ -148,6 +148,45 @@ export const A2A_TOOL_HUMAN_ONLY_REFUSAL =
   "Tell them to open Connections in Easy; the code and the approve button are there.";
 
 // ---------------------------------------------------------------------------
+// Dispatch
+// ---------------------------------------------------------------------------
+
+/**
+ * Why an imported agent is registered and still cannot be sent work.
+ *
+ * Tokens rather than sentences because three readers need the same answer: the
+ * roster, the management tool and the Connections page. A machine token is what
+ * they can agree on; the wording around it is each one's own.
+ */
+export const A2A_TARGET_UNAVAILABLE_REASONS = {
+  /** A person on the owning side ended the grant. */
+  grantRevoked: "grant_revoked",
+  /** The grant exists and is not yet usable. */
+  grantPending: "grant_pending",
+  /** Nothing on this instance can carry the work. See below. */
+  noTransport: "no_transport",
+} as const;
+
+export type A2aTargetUnavailableReason =
+  (typeof A2A_TARGET_UNAVAILABLE_REASONS)[keyof typeof A2A_TARGET_UNAVAILABLE_REASONS];
+
+/**
+ * Whether work can actually be sent to a peer from this instance.
+ *
+ * FALSE, and deliberately: section 01 pairs, authorises and registers, and
+ * section 02 owns the adapter that would carry a turn over the wire. Until that
+ * exists, every imported agent is registered and not dispatchable, and it says
+ * so with `no_transport`. A roster that claimed otherwise would be lying about
+ * what it can do, and a caller that dispatched on the registration existing
+ * would reach a local runtime with somebody else's agent id.
+ *
+ * ONE OWNER. Section 02 flips this line and the roster, the tool and the page
+ * all change together. Typed `boolean` rather than `false` on purpose: the
+ * branches that read it must stay live code and not be narrowed away.
+ */
+export const A2A_REMOTE_DISPATCH_AVAILABLE: boolean = false;
+
+// ---------------------------------------------------------------------------
 // Card data
 // ---------------------------------------------------------------------------
 

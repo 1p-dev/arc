@@ -35,6 +35,11 @@ import {
   type A2aGrantDirection,
   isA2aGrantUsable,
 } from "../canon/a2a-grant-state.js";
+import {
+  A2A_REMOTE_DISPATCH_AVAILABLE,
+  A2A_TARGET_UNAVAILABLE_REASONS,
+  type A2aTargetUnavailableReason,
+} from "./contract.js";
 import { type A2aIdentityUnavailableReason, loadA2aInstanceIdentity } from "./identity.js";
 import { type A2aSignatureDenialReason, verifyA2aRequestSignature } from "./request-auth.js";
 import { consumeA2aNonce } from "./store/nonces.js";
@@ -289,7 +294,8 @@ export async function revokeA2aGrantById(grantId: string, now: () => number = Da
   return await revokeA2aGrant(grantId, now);
 }
 
-export type A2aTargetUnavailableReason = "grant_revoked" | "grant_pending";
+/** Owned by the contract, re-exported here because the target type carries it. */
+export type { A2aTargetUnavailableReason };
 
 export type A2aImportedTarget = {
   localAgentId: string;
@@ -341,7 +347,18 @@ export function resolveImportedA2aTarget(localAgentId: string): A2aTargetResolut
   if (!peer) {
     return { ok: false, reason: "unknown_peer" };
   }
-  const dispatchable = isA2aGrantUsable(grant.state);
+  // Two questions, and both have to say yes. The grant is authority, and the
+  // transport is capability: a live grant with nothing to carry the work is
+  // `no_transport` until section 02 lands, and neither answer stands in for the
+  // other.
+  const authorized = isA2aGrantUsable(grant.state);
+  const reason = !authorized
+    ? grant.state === "revoked"
+      ? A2A_TARGET_UNAVAILABLE_REASONS.grantRevoked
+      : A2A_TARGET_UNAVAILABLE_REASONS.grantPending
+    : A2A_REMOTE_DISPATCH_AVAILABLE
+      ? undefined
+      : A2A_TARGET_UNAVAILABLE_REASONS.noTransport;
   return {
     ok: true,
     target: {
@@ -350,8 +367,8 @@ export function resolveImportedA2aTarget(localAgentId: string): A2aTargetResolut
       peer,
       publication,
       grant,
-      dispatchable,
-      reason: dispatchable ? undefined : grant.state === "revoked" ? "grant_revoked" : "grant_pending",
+      dispatchable: authorized && A2A_REMOTE_DISPATCH_AVAILABLE,
+      ...(reason ? { reason } : {}),
     },
   };
 }
