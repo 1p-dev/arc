@@ -102,9 +102,9 @@ vi.mock("../../runtime/src/projects/skills-store.js", async (importOriginal) => 
 
 // Doubles follow the code: the wrapper moved into the runtime and imports
 // these modules directly, so a double on the seam it no longer uses is inert.
-vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  isAgentSandboxed: (agentId: string) => stubs.sandboxed.has(agentId),
+vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: (agentId: string) => stubs.sandboxed.has(agentId),
 }));
 
 // The wrapper reached these through the plugin's skills-sync, which only

@@ -1,3 +1,4 @@
+import { createA2aConnectionsTool } from "../agents/tools/a2a-connections.js";
 import { describe, expect, it } from "vitest";
 import { ProtocolSchemas } from "../gateway/protocol/schema/protocol-schemas.js";
 import {
@@ -120,6 +121,11 @@ describe("the A2A operator surface", () => {
 describe("the management tool", () => {
   it("is named without a prefix", () => {
     expect(A2A_MANAGEMENT_TOOL_NAME).toBe("a2a_connections");
+    // And the tool itself carries the same name as a LITERAL, because the
+    // reachability inventory in platform-tests reads tool factories with the
+    // TypeScript AST and cannot follow an imported constant. The copy is here
+    // to be pinned, not to be a second owner.
+    expect(createA2aConnectionsTool().name).toBe(A2A_MANAGEMENT_TOOL_NAME);
     expect(A2A_MANAGEMENT_TOOL_NAME).not.toMatch(/^oc_/);
   });
 

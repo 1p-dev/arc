@@ -18,10 +18,10 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isAgentJailed } from "../../runtime/src/agents/policy/local-resource-principal.js";
 import {
   invalidateSandboxCache,
   isActiveSandboxMode,
-  isAgentSandboxed,
   listSandboxedAgents,
 } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
 
@@ -105,15 +105,15 @@ describe("isActiveSandboxMode", () => {
   });
 });
 
-describe("isAgentSandboxed", () => {
+describe("isAgentJailed", () => {
   it("answers false for an empty agent id without reading anything", () => {
-    expect(isAgentSandboxed("")).toBe(false);
+    expect(isAgentJailed("")).toBe(false);
   });
 
   it("reports an agent with an active sandbox block", () => {
     writeConfig([{ id: "jailed", sandbox: { mode: "all" } }]);
 
-    expect(isAgentSandboxed("jailed")).toBe(true);
+    expect(isAgentJailed("jailed")).toBe(true);
   });
 
   it("does not report an agent that opted out with mode off", () => {
@@ -122,31 +122,31 @@ describe("isAgentSandboxed", () => {
       { id: "jailed", sandbox: { mode: "all" } },
     ]);
 
-    expect(isAgentSandboxed("main")).toBe(false);
-    expect(isAgentSandboxed("jailed")).toBe(true);
+    expect(isAgentJailed("main")).toBe(false);
+    expect(isAgentJailed("jailed")).toBe(true);
   });
 
   it("does not report an agent with no sandbox block at all", () => {
     writeConfig([{ id: "worker" }]);
 
-    expect(isAgentSandboxed("worker")).toBe(false);
+    expect(isAgentJailed("worker")).toBe(false);
   });
 
   it("does not report an unknown agent id", () => {
     writeConfig([{ id: "jailed", sandbox: { mode: "all" } }]);
 
-    expect(isAgentSandboxed("ghost")).toBe(false);
+    expect(isAgentJailed("ghost")).toBe(false);
   });
 
   it("fails closed when the config file is missing", () => {
-    expect(isAgentSandboxed("jailed")).toBe(false);
+    expect(isAgentJailed("jailed")).toBe(false);
     expect(listSandboxedAgents()).toEqual([]);
   });
 
   it("fails closed when the config file cannot be parsed", () => {
     fs.writeFileSync(configPath, "{not json\n");
 
-    expect(isAgentSandboxed("jailed")).toBe(false);
+    expect(isAgentJailed("jailed")).toBe(false);
   });
 
   it("skips list entries whose id is not a string", () => {
@@ -180,7 +180,7 @@ describe("isAgentSandboxed", () => {
     );
     fs.writeFileSync(configPath, "{}\n");
 
-    expect(isAgentSandboxed("file-jailed")).toBe(true);
+    expect(isAgentJailed("file-jailed")).toBe(true);
   });
 });
 

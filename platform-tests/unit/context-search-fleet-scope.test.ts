@@ -63,7 +63,7 @@ const contextSourceMocks = vi.hoisted(() => ({
   searchTools: vi.fn(),
   searchSkills: vi.fn(),
   searchForgeTemplates: vi.fn(),
-  isAgentSandboxed: vi.fn(),
+  isAgentJailed: vi.fn(),
 }));
 
 vi.mock("../../runtime/src/context-sources/service.js", async (importOriginal) => ({
@@ -71,9 +71,17 @@ vi.mock("../../runtime/src/context-sources/service.js", async (importOriginal) =
   getClientForSource: contextSourceMocks.getClientForSource,
 }));
 
-vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../runtime/src/agents/sandbox/sandboxed-agents.js")>()),
-  isAgentSandboxed: contextSourceMocks.isAgentSandboxed,
+// One fake, two accessors. The jail arm and the three-answer resolver are the
+// same fact read two ways -- `context-sources/service.js` asks the first and
+// `search/context-search-providers.js` the second -- so a mock that supplied
+// only one would leave half the code under test running against the real
+// config, which is how the old `isAgentSandboxed` mock stopped testing
+// anything when the function moved.
+vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: contextSourceMocks.isAgentJailed,
+  resolveAgentLocalResourcePrincipal: (agentId: string) =>
+    contextSourceMocks.isAgentJailed(agentId) ? "sandboxed" : "local",
 }));
 
 vi.mock("../../runtime/src/agents/tools/registry/catalog.js", async (importOriginal) => ({
@@ -423,7 +431,7 @@ beforeEach(async () => {
   contextSourceMocks.getClientForSource
     .mockReset()
     .mockImplementation(async () => new FoldClient(baseUrl, "fixture-token"));
-  contextSourceMocks.isAgentSandboxed.mockReset().mockReturnValue(false);
+  contextSourceMocks.isAgentJailed.mockReset().mockReturnValue(false);
   contextSourceMocks.searchTools.mockReset().mockReturnValue([]);
   contextSourceMocks.searchSkills.mockReset().mockReturnValue([]);
   contextSourceMocks.searchForgeTemplates.mockReset().mockResolvedValue([]);
@@ -509,7 +517,7 @@ describe("the fleet fixture", () => {
 describe("automatic fan-out, per agent, on the fleet fixture", () => {
   for (const row of FLEET_AGENTS) {
     it(`${row.agent}: ${row.note}`, async () => {
-      contextSourceMocks.isAgentSandboxed.mockImplementation((agentId: string) => agentId === "kiosk");
+      contextSourceMocks.isAgentJailed.mockImplementation((agentId: string) => agentId === "kiosk");
 
       const result = await handleSearchWithHits(row.agent, { query: QUERY }, undefined, DEFAULT_PROJECT_ID);
 
@@ -534,7 +542,7 @@ describe("automatic fan-out, per agent, on the fleet fixture", () => {
 describe("an explicit pin of another agent's engram", () => {
   for (const row of FLEET_AGENTS) {
     it(`${row.agent} pinning fold:${row.pin} is ${row.pinOutcome}`, async () => {
-      contextSourceMocks.isAgentSandboxed.mockImplementation((agentId: string) => agentId === "kiosk");
+      contextSourceMocks.isAgentJailed.mockImplementation((agentId: string) => agentId === "kiosk");
 
       const result = await handleSearchWithHits(
         row.agent,

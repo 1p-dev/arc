@@ -227,9 +227,9 @@ vi.mock("../../runtime/src/agents/pi-embedded-runner/turn-timing-hooks.js", asyn
   recordPromptBuildPhase: () => undefined,
   turnTimingEnabled: () => false,
 }));
-vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../runtime/src/agents/sandbox/sandboxed-agents.js")>()),
-  isAgentSandboxed: () => promptState.sandboxed,
+vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: () => promptState.sandboxed,
 }));
 vi.mock("../../runtime/src/agents/registry/profiles.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/agents/registry/profiles.js")>()),
