@@ -28,6 +28,17 @@
  * code out and claims. They are not symmetrical and the names say so: a
  * reciprocal import is two runs of this with the roles swapped, which is the
  * shape `docs/conversations.md` requires for separate mappings.
+ *
+ * ## Close the person's client before the instances go
+ *
+ * Two steps here connect as a PERSON rather than through the fixture's own
+ * client, so a caller acquires a socket it did not open and the fixture's
+ * `stop()` does not know about it -- `instance.stop()` drains only the clients
+ * `connect()` handed out. A socket still open when the gateway dies takes the
+ * RST on a `ws` instance that has dropped its error handler, which is an
+ * uncaught `read ECONNRESET` with no async stack that ends the whole test
+ * process. `stopPeople` is re-exported here so one import covers both halves;
+ * call it in `afterAll` before stopping the pair.
  */
 
 import { randomUUID } from "node:crypto";
@@ -35,7 +46,7 @@ import { normalizeA2aPairingCode } from "../../src/a2a/pairing-code.js";
 import { signA2aRequest } from "../../src/a2a/request-auth.js";
 import { publicKeyRawBase64UrlFromPem } from "../../src/infra/device-identity.js";
 import type { EasyInstance } from "./easy-instance.js";
-import { personRpc } from "./person-client.js";
+import { personRpc, stopPersonClient } from "./person-client.js";
 
 /**
  * An agent a full boot really registers.
@@ -85,6 +96,16 @@ function require<T>(value: T | undefined | null, step: string, what: string): T 
     throw new Error(`a2a pairing step "${step}" produced no ${what}`);
   }
   return value;
+}
+
+/**
+ * Close the person-shaped clients `pairInstances` opened, on both instances.
+ *
+ * Safe to call when no pairing happened and safe to call twice. It is the other
+ * half of this module's contract: see the header.
+ */
+export async function stopPeople(...instances: EasyInstance[]): Promise<void> {
+  await Promise.allSettled(instances.map(async (instance) => await stopPersonClient(instance)));
 }
 
 /** The owner publishes one of its agents and gets the link back. */
@@ -205,6 +226,9 @@ export async function pairInstances(params: {
   displayName?: string;
   label?: string;
 }): Promise<PairedAgents> {
+  // Reading the code out and typing it in open a person's client on each side.
+  // Finish with `stopPeople(owner, requester)` before stopping the instances,
+  // for the reason in the header.
   const published = await publishAgent({
     owner: params.owner,
     agentId: params.agentId,
