@@ -26,13 +26,19 @@
  * (K8) is right about that.
  *
  * A remote turn has no local run, so there is no `ownerDeviceId` or
- * `ownerConnId` to compare and the local test cannot be applied as it stands.
- * The consequence is real and is stated rather than implied: a SECOND DEVICE on
- * this instance, which the local rule would refuse, can stop a remote turn in a
- * chat it can reach. The durable fix is to record the requesting device or
- * connection on the task row when the send is made and compare it here; that is
- * a schema slot, so it belongs with part 2 rather than being improvised now.
- * Until then this is a deliberate widening, named against the rule it widens.
+ * `ownerConnId` to compare. The answer is to record the ones that DO exist:
+ * `outbound.ts` stamps the requesting device and connection on the task row at
+ * send time, and `mayRequesterCancelA2aTask` below compares them by exactly the
+ * local rule -- an admin may stop anything, otherwise the device or the
+ * connection must match, and a row with neither recorded allows, which is what
+ * `canRequesterAbortChatRun` does for a run with no owner. A second device on
+ * this instance is now refused the remote Stop for the same reason it is
+ * refused the local one, and the two halves of one RPC agree.
+ *
+ * A CALLER THAT PASSES NO REQUESTER GETS THE OLD BEHAVIOUR, deliberately and
+ * narrowly: the platform's own paths (a revocation, a chat deletion) have no
+ * device and no connection, and refusing them would be refusing the instance
+ * itself. Only `chat.abort` has a requester, and it passes one.
  */
 
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -51,7 +57,55 @@ export type A2aCancelSummary = {
   settled: number;
   /** Tasks whose cancel could not be delivered or was refused. */
   unreachable: number;
+  /** Tasks another device started, which this requester may not stop. */
+  notYours: number;
 };
+
+/**
+ * Who is asking, in the shape `chat.abort` already resolves for the local rule.
+ *
+ * The same three fields `canRequesterAbortChatRun` reads, so the two rules
+ * cannot drift into disagreeing about one person.
+ */
+export type A2aCancelRequester = { deviceId?: string; connId?: string; isAdmin?: boolean };
+
+/**
+ * May this requester stop this task? The local rule, against the stamped row.
+ *
+ * Exported because the pin for it belongs beside the rule rather than behind a
+ * transport double: what must not regress is the DECISION, and a test that can
+ * only reach it through a cancel that also has to be delivered is a test about
+ * two things.
+ */
+export function mayRequesterCancelA2aTask(params: {
+  task: { requesterDeviceId?: string; requesterConnId?: string };
+  requester?: A2aCancelRequester;
+}): boolean {
+  const requester = params.requester;
+  if (!requester) {
+    // No requester means no connection behind the call: the platform's own
+    // paths, which are not a second person.
+    return true;
+  }
+  if (requester.isAdmin) {
+    return true;
+  }
+  const ownerDeviceId = params.task.requesterDeviceId;
+  const ownerConnId = params.task.requesterConnId;
+  if (!ownerDeviceId && !ownerConnId) {
+    // Nothing was recorded, so there is nobody to be a second device to. The
+    // local rule answers the same way for a run with no owner, and a row from
+    // before the columns existed is exactly that case.
+    return true;
+  }
+  if (ownerDeviceId && requester.deviceId && ownerDeviceId === requester.deviceId) {
+    return true;
+  }
+  if (ownerConnId && requester.connId && ownerConnId === requester.connId) {
+    return true;
+  }
+  return false;
+}
 
 /**
  * Ask the other instance to stop every turn this chat has in flight.
@@ -64,12 +118,14 @@ export type A2aCancelSummary = {
  */
 export async function cancelA2aDirectChatTurns(params: {
   sessionKey: string;
+  /** Who asked. Absent means the platform itself, which is not a second device. */
+  requester?: A2aCancelRequester;
   /** The bound transport by default; a test passes its own. */
   transport?: A2aTransport | null;
   now?: () => number;
 }): Promise<A2aCancelSummary> {
   const now = params.now ?? Date.now;
-  const summary: A2aCancelSummary = { requested: 0, settled: 0, unreachable: 0 };
+  const summary: A2aCancelSummary = { requested: 0, settled: 0, unreachable: 0, notYours: 0 };
   const transport = params.transport ?? getA2aTransport();
   if (!transport) {
     return summary;
@@ -83,6 +139,14 @@ export async function cancelA2aDirectChatTurns(params: {
   for (const context of contexts) {
     for (const task of listA2aTasksForContext(context.contextKey)) {
       if (isTerminalA2aTaskState(task.state)) {
+        continue;
+      }
+      // THE SAME QUESTION THE LOCAL ABORT ASKS, against the device recorded on
+      // the row rather than against a run owner a remote turn does not have.
+      // Asked BEFORE the network, so a requester who may not stop this exchange
+      // cannot even make the other instance spend a request on it.
+      if (!mayRequesterCancelA2aTask({ task, ...(params.requester ? { requester: params.requester } : {}) })) {
+        summary.notYours += 1;
         continue;
       }
       let outcome;
