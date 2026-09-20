@@ -240,7 +240,7 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
   if (!verified) {
     return;
   }
-  if (typeof verified.body.requestId !== "string") {
+  if (typeof verified.body.requestId !== "string" || typeof verified.body.hostAgentId !== "string") {
     refuse(res, 400, "malformed_body");
     return;
   }
@@ -262,33 +262,58 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
     return;
   }
 
+  // THE ANSWER IS ABOUT ONE AGENT, THE ONE THE CALLER NAMED.
+  //
+  // It used to be about the caller: any live grant to this peer answered
+  // `approved`, whatever the caller had asked about. A peer holding one grant
+  // could therefore ask for a second agent, be ignored or refused, poll, read
+  // `approved`, and register an import nobody granted -- which is
+  // `docs/access.md`'s "reusing identity never reuses approval" broken by the
+  // endpoint that exists to report approval. Found by the independent review of
+  // chunks B and C. The publication is resolved from the id in the body, and
+  // every answer below is about that publication alone.
+  const named = findSelfPublicationByAgentId(verified.body.hostAgentId);
+
   // A pending request first: while one is live the answer is `pending`
   // whatever else is true.
   const pending = getA2aPairingRequest(verified.body.requestId);
-  if (pending && pending.direction === A2A_INCOMING_GRANT_DIRECTION && pending.granteePeerId === peer.peerId) {
-    const publication = findPublicationForStatus(pending.publicationId);
+  if (
+    named &&
+    pending &&
+    pending.direction === A2A_INCOMING_GRANT_DIRECTION &&
+    pending.granteePeerId === peer.peerId &&
+    pending.publicationId === named.publicationId
+  ) {
     sendJson(res, 200, {
       state: "pending",
       peerPublicKey: identity.identity.publicKey,
-      hostAgentId: publication?.hostAgentId ?? "",
-      ...(publication?.displayName ? { displayName: publication.displayName } : {}),
+      hostAgentId: named.hostAgentId,
+      ...(named.displayName ? { displayName: named.displayName } : {}),
     } satisfies A2aPairingStatusReply);
     return;
   }
 
-  // The request is gone. Approved shows as a live grant for this peer; anything
-  // else is `unknown`, and the caller is not told which of the several
-  // "anything else"s it was.
-  const approved = findApprovedForPeer(peer.peerId);
-  if (!approved) {
+  // The request is gone. Approved is a live grant for THIS peer on THAT
+  // publication; anything else is `unknown`, and the caller is not told which
+  // of the several "anything else"s it was -- an id that never existed, one
+  // that expired, one that was rejected, and an agent this instance does not
+  // publish all read the same.
+  const grant = named
+    ? findLiveA2aGrant({
+        direction: A2A_INCOMING_GRANT_DIRECTION,
+        granteePeerId: peer.peerId,
+        publicationId: named.publicationId,
+      })
+    : null;
+  if (!named || grant?.state !== "active") {
     sendJson(res, 200, unknown);
     return;
   }
   sendJson(res, 200, {
     state: "approved",
     peerPublicKey: identity.identity.publicKey,
-    hostAgentId: approved.hostAgentId,
-    ...(approved.displayName ? { displayName: approved.displayName } : {}),
+    hostAgentId: named.hostAgentId,
+    ...(named.displayName ? { displayName: named.displayName } : {}),
   } satisfies A2aPairingStatusReply);
 }
 
@@ -308,20 +333,7 @@ function selfPublications(): A2aPublishedAgent[] {
   return self ? listA2aPublishedAgents(self.peerId) : [];
 }
 
-function findPublicationForStatus(publicationId: string): A2aPublishedAgent | null {
-  return selfPublications().find((publication) => publication.publicationId === publicationId) ?? null;
-}
-
-function findApprovedForPeer(peerId: string): A2aPublishedAgent | null {
-  for (const publication of selfPublications()) {
-    const grant = findLiveA2aGrant({
-      direction: A2A_INCOMING_GRANT_DIRECTION,
-      granteePeerId: peerId,
-      publicationId: publication.publicationId,
-    });
-    if (grant?.state === "active") {
-      return publication;
-    }
-  }
-  return null;
+/** The publication a caller named, among OURS. Null for anything else. */
+function findSelfPublicationByAgentId(hostAgentId: string): A2aPublishedAgent | null {
+  return selfPublications().find((publication) => publication.hostAgentId === hostAgentId) ?? null;
 }

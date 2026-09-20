@@ -108,6 +108,15 @@ export type A2aPairingStatusBody = {
   publicKey: string;
   /** The owner's id for the request, from the reply above. */
   requestId: string;
+  /**
+   * WHICH AGENT the caller is asking about, and the answer is about that one.
+   *
+   * Without it the owner answered from the caller's grants alone, so a peer
+   * holding one approval read `approved` for every other agent it asked after.
+   * The requester knows the id: it is in the reply to its own request and on
+   * the publication row it keeps.
+   */
+  hostAgentId: string;
 };
 
 export type A2aPairingStatusReply = {

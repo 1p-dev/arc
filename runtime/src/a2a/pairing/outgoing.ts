@@ -230,7 +230,11 @@ export async function claimOutgoingPairingRequest(input: {
 
   const status = await input.transport.pollPairing(
     { origin: originOf(publication.cardUrl), hostAgentId: publication.hostAgentId },
-    { publicKey: self.peer.publicKey, requestId: request.remoteRequestId },
+    {
+      publicKey: self.peer.publicKey,
+      requestId: request.remoteRequestId,
+      hostAgentId: publication.hostAgentId,
+    },
   );
   if (!status.ok) {
     return { ok: false, reason: "peer_refused", detail: status.detail };
