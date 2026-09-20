@@ -1,0 +1,486 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CdpRelayAttachResult, CdpServerFrame } from "../../browser/cdp-relay/contract.js";
+import {
+  failCdpRelayEndpointForNode,
+  getCdpRelayEndpointForNode,
+  releaseCdpRelayEndpointsForSessions,
+  stopAllCdpRelayEndpoints,
+} from "../../browser/cdp-relay/registry.js";
+import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
+import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
+import { __testing as browserToolTesting, createBrowserTool } from "./browser-tool.js";
+
+/**
+ * A browser tool call aimed at a person's own browser, against a fake node that
+ * speaks `browser.cdp`.
+ *
+ * The relay registry and its endpoint are the real ones here: the node is fake,
+ * but the loopback CDP endpoint really starts, really holds the attachment
+ * across calls and really ends. What stands in is the far side of the wire
+ * (`node.invoke`) and the browser routes themselves, so what this file pins is
+ * the ROUTE -- who gets the relay, who gets the proxy, and when the attachment
+ * begins and ends. `cdp-relay/route.chromium.test.ts` drives a real page
+ * through the same seam.
+ */
+
+const NODE_ID = "rider-browser-1";
+const SESSION_KEY = "agent:main:relay-test";
+
+const EXTENSION_NODE = {
+  nodeId: NODE_ID,
+  displayName: "Brave on Windows",
+  connected: true,
+  caps: ["rider.surface:browser", "rider.mode:control", "rider.tool:page", "rider.tool:act"],
+  commands: ["browser.proxy", "browser.cdp"],
+};
+
+const HEADLESS_NODE = {
+  nodeId: "node-host-1",
+  displayName: "Headless Host",
+  connected: true,
+  caps: ["system", "browser"],
+  commands: ["system.run", "browser.proxy"],
+};
+
+const ATTACH: CdpRelayAttachResult = {
+  targetId: "TAB-TARGET-1",
+  sessionId: "TAB-SESSION-1",
+  url: "https://calendar.example/",
+  title: "Calendar",
+  browser: {
+    product: "Chrome/141.0.0.0",
+    protocolVersion: "1.3",
+    userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/141.0.0.0 Safari/537.36",
+  },
+};
+
+/**
+ * What a browser route answers, in the shape its own caller unpacks.
+ *
+ * The routes are the runtime's and are exercised for real against a page in
+ * `route.chromium.test.ts`; here they only have to be well formed, and to say
+ * which of the two paths produced them.
+ */
+function routeBody(path: string, via: "proxy" | "relay"): Record<string, unknown> {
+  if (path === "/snapshot") {
+    return {
+      ok: true,
+      format: "ai",
+      targetId: ATTACH.targetId,
+      url: ATTACH.url,
+      snapshot: `- heading "Calendar" [ref=e1]`,
+      refs: {},
+      via,
+    };
+  }
+  if (path === "/tabs") {
+    return { tabs: [{ targetId: ATTACH.targetId, title: ATTACH.title, url: ATTACH.url, type: "page" }], via };
+  }
+  return { ok: true, via };
+}
+
+/** A refusal exactly as the gateway renders a node's own error to a caller. */
+function nodeRefusal(code: string, message: string): Error {
+  const err = new Error(`${code}: ${message}`);
+  Object.assign(err, { details: { nodeError: { code, message } } });
+  return err;
+}
+
+type FakeNode = {
+  /** Every `browser.cdp` action the relay asked for, in order. */
+  readonly cdpActions: string[];
+  /** Every `browser.proxy` route the tool asked for, in order. */
+  readonly proxyRoutes: string[];
+  /** Every route dispatched against the relay's profile, in order. */
+  readonly relayRoutes: Array<{ method: string; path: string; profile: string | null }>;
+  /** Refuse the next attach with a code of the extension's own. */
+  refuseAttach(code: string, message: string): void;
+  /** Refuse every `browser.proxy` call with a code of the extension's own. */
+  refuseProxy(code: string, message: string): void;
+  /** Run this before the next relay dispatch answers. */
+  beforeRelayDispatch(hook: () => void | Promise<void>): void;
+};
+
+function installFakeNode(nodes: Array<Record<string, unknown>> = [EXTENSION_NODE]): FakeNode {
+  const cdpActions: string[] = [];
+  const proxyRoutes: string[] = [];
+  const relayRoutes: Array<{ method: string; path: string; profile: string | null }> = [];
+  let attachRefusal: { code: string; message: string } | null = null;
+  let proxyRefusal: { code: string; message: string } | null = null;
+  let relayHook: (() => void | Promise<void>) | null = null;
+
+  const callGatewayTool = vi.fn(async (method: string, _opts: unknown, params?: unknown) => {
+    if (method !== "node.invoke") {
+      throw new Error(`unexpected gateway method ${method}`);
+    }
+    const invoke = params as { command: string; params: Record<string, unknown> };
+    if (invoke.command === "browser.cdp") {
+      const action = String(invoke.params.action);
+      cdpActions.push(action);
+      if (action === "attach") {
+        if (attachRefusal) {
+          throw nodeRefusal(attachRefusal.code, attachRefusal.message);
+        }
+        return { payload: ATTACH };
+      }
+      if (action === "send") {
+        const frame = invoke.params.message as { id: number };
+        return { payload: { message: { id: frame.id, result: {} } satisfies CdpServerFrame } };
+      }
+      return { payload: { ok: true } };
+    }
+    if (invoke.command === "browser.proxy") {
+      const route = `${String(invoke.params.method)} ${String(invoke.params.path)}`;
+      proxyRoutes.push(route);
+      if (proxyRefusal) {
+        throw nodeRefusal(proxyRefusal.code, proxyRefusal.message);
+      }
+      return { payload: { result: routeBody(String(invoke.params.path), "proxy") } };
+    }
+    throw new Error(`unexpected node command ${invoke.command}`);
+  });
+
+  const fetchBrowserJson = vi.fn(async (url: string, init?: { method?: string }) => {
+    const parsed = new URL(url, "http://localhost");
+    relayRoutes.push({
+      method: init?.method ?? "GET",
+      path: parsed.pathname,
+      profile: parsed.searchParams.get("profile"),
+    });
+    await relayHook?.();
+    relayHook = null;
+    return routeBody(parsed.pathname, "relay");
+  });
+
+  browserToolTesting.setDepsForTest({
+    loadConfig: (() => ({ browser: {} })) as never,
+    listNodes: (async () => nodes) as never,
+    callGatewayTool: callGatewayTool as never,
+    fetchBrowserJson: fetchBrowserJson as never,
+    getSessionProjectId: (() => "project-1") as never,
+    getProjectDefaultBrowserProfile: (() => null) as never,
+    listProjectBrowserProfiles: (() => []) as never,
+    isBrowserLoginActive: (() => false) as never,
+    listChromeMcpSessions: (() => []) as never,
+    listNativeBrowserRuntimes: (() => []) as never,
+  });
+  browserToolActionsTesting.setDepsForTest({
+    loadConfig: (() => ({ browser: {} })) as never,
+  });
+
+  return {
+    cdpActions,
+    proxyRoutes,
+    relayRoutes,
+    refuseAttach: (code, message) => {
+      attachRefusal = { code, message };
+    },
+    refuseProxy: (code, message) => {
+      proxyRefusal = { code, message };
+    },
+    beforeRelayDispatch: (hook) => {
+      relayHook = hook;
+    },
+  };
+}
+
+function relayTool() {
+  return createBrowserTool({ agentSessionKey: SESSION_KEY });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+afterEach(async () => {
+  await stopAllCdpRelayEndpoints("test finished");
+  browserToolTesting.setDepsForTest(null);
+  browserToolActionsTesting.setDepsForTest(null);
+});
+
+describe("which path a call to a person's browser takes", () => {
+  it("goes through their extension by default, attaching to nothing", async () => {
+    const node = installFakeNode();
+
+    await relayTool().execute?.("call-1", { action: "snapshot", target: "node" });
+
+    expect(node.proxyRoutes).toEqual(["GET /snapshot"]);
+    expect(node.cdpActions, "no relay means no banner and no consent prompt").toEqual([]);
+    expect(getCdpRelayEndpointForNode(NODE_ID)).toBeUndefined();
+  });
+
+  it("takes the relay when the caller asks for it, and drives the person's tab through its profile", async () => {
+    const node = installFakeNode();
+
+    const result = await relayTool().execute?.("call-1", {
+      action: "navigate",
+      target: "node",
+      relay: true,
+      url: "https://calendar.example/",
+    });
+
+    expect(node.cdpActions[0]).toBe("attach");
+    expect(node.proxyRoutes, "the relay is not the proxy with extra steps").toEqual([]);
+    expect(node.relayRoutes).toEqual([{ method: "POST", path: "/navigate", profile: cdpRelayProfileName(NODE_ID) }]);
+    expect(result?.details).toMatchObject({ via: "relay" });
+    expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);
+  });
+
+  it("attaches once for the whole piece of work, not once per call", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+
+    await tool.execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+    await tool.execute?.("call-2", {
+      action: "act",
+      target: "node",
+      relay: true,
+      request: { kind: "click", ref: "e12" },
+    });
+
+    expect(
+      node.cdpActions.filter((action) => action === "attach"),
+      "a snapshot and the click that uses its refs are one consent to the person watching",
+    ).toHaveLength(1);
+    expect(node.relayRoutes.map((route) => route.path)).toEqual(["/snapshot", "/act"]);
+  });
+
+  it("refuses the relay where there is no person's browser to reach", async () => {
+    installFakeNode();
+
+    await expect(relayTool().execute?.("call-1", { action: "snapshot", relay: true })).rejects.toThrow(
+      /relay drives a person's own browser/,
+    );
+  });
+
+  it("refuses the relay on a headless browser host, and says which it is", async () => {
+    const node = installFakeNode([HEADLESS_NODE]);
+
+    await expect(relayTool().execute?.("call-1", { action: "snapshot", target: "node", relay: true })).rejects.toThrow(
+      /"Headless Host" is a headless browser host/,
+    );
+    expect(node.cdpActions, "a node host is never sent a verb it does not serve").toEqual([]);
+  });
+
+  it("refuses the relay on a browser whose extension does not carry the protocol", async () => {
+    const node = installFakeNode([{ ...EXTENSION_NODE, commands: ["browser.proxy"] }]);
+
+    await expect(relayTool().execute?.("call-1", { action: "snapshot", target: "node", relay: true })).rejects.toThrow(
+      /does not relay the DevTools protocol/,
+    );
+    expect(node.cdpActions).toEqual([]);
+  });
+
+  it("says whether it is attached without attaching to find out", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+
+    const before = await tool.execute?.("call-1", { action: "status", target: "node", relay: true });
+    expect(before?.details).toMatchObject({ attached: false, browser: "Brave on Windows" });
+    expect(node.cdpActions, "a question about the banner does not raise one").toEqual([]);
+    expect(node.proxyRoutes).toEqual([]);
+
+    await tool.execute?.("call-2", { action: "snapshot", target: "node", relay: true });
+    const after = await tool.execute?.("call-3", { action: "status", target: "node" });
+
+    expect(after?.details).toMatchObject({
+      attached: true,
+      targetId: ATTACH.targetId,
+      product: ATTACH.browser.product,
+    });
+  });
+
+  it("refuses the tab routes a person's browser has no answer for, by name", async () => {
+    installFakeNode();
+    const tool = relayTool();
+
+    await expect(
+      tool.execute?.("call-1", { action: "open", target: "node", relay: true, url: "https://example.test/" }),
+    ).rejects.toThrow(/open is not served over a person's own browser/);
+    await expect(
+      tool.execute?.("call-2", { action: "focus", target: "node", relay: true, targetId: "t1" }),
+    ).rejects.toThrow(/focus is not served over a person's own browser/);
+    await expect(tool.execute?.("call-3", { action: "close", target: "node", relay: true })).rejects.toThrow(
+      /close is not served over a person's own browser/,
+    );
+  });
+});
+
+describe("a caller who asks for something the extension cannot serve", () => {
+  it("is given the relay without having to know which path it took", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("RIDER_UNKNOWN_COMMAND", "this browser does not serve /pdf");
+
+    const result = await relayTool().execute?.("call-1", {
+      action: "navigate",
+      target: "node",
+      url: "https://x.test/",
+    });
+
+    expect(node.proxyRoutes, "it asked the cheap path first").toEqual(["POST /navigate"]);
+    expect(node.cdpActions[0], "and escalated only after the extension said it could not").toBe("attach");
+    expect(node.relayRoutes).toEqual([{ method: "POST", path: "/navigate", profile: cdpRelayProfileName(NODE_ID) }]);
+    expect(result?.details).toMatchObject({ via: "relay" });
+  });
+
+  it("is told the person's own refusal instead, when that is what came back", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("RIDER_MODE_REFUSED", "choose Change things on this browser");
+
+    await expect(relayTool().execute?.("call-1", { action: "snapshot", target: "node" })).rejects.toThrow(
+      /RIDER_MODE_REFUSED: choose Change things on this browser/,
+    );
+    expect(node.cdpActions, "a gate that is shut is not a gap the relay closes").toEqual([]);
+  });
+
+  it("does not escalate a route the relay refuses either", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("RIDER_UNKNOWN_COMMAND", "this browser does not open tabs");
+
+    await expect(
+      relayTool().execute?.("call-1", { action: "open", target: "node", url: "https://example.test/" }),
+    ).rejects.toThrow(/RIDER_UNKNOWN_COMMAND/);
+    expect(node.cdpActions).toEqual([]);
+  });
+});
+
+describe("a RIDER_ refusal reaching the agent", () => {
+  it("arrives as the person's gate speaking, not as a broken socket", async () => {
+    const node = installFakeNode();
+    node.refuseAttach("RIDER_MODE_REFUSED", "choose Change things on this browser to let the agent act");
+
+    await expect(
+      relayTool().execute?.("call-1", { action: "snapshot", target: "node", relay: true }),
+    ).rejects.toMatchObject({
+      code: "RIDER_MODE_REFUSED",
+      message: "choose Change things on this browser to let the agent act",
+    });
+    expect(getCdpRelayEndpointForNode(NODE_ID), "a refused attach leaves nothing listening").toBeUndefined();
+    expect(node.relayRoutes).toEqual([]);
+  });
+
+  it("is the same when the never-capture list is what refused", async () => {
+    const node = installFakeNode();
+    node.refuseAttach("RIDER_NEVER_CAPTURE", "this site is on the never-capture list");
+
+    await expect(
+      relayTool().execute?.("call-1", { action: "snapshot", target: "node", relay: true }),
+    ).rejects.toMatchObject({ code: "RIDER_NEVER_CAPTURE" });
+    expect(node.cdpActions).toEqual(["attach"]);
+  });
+});
+
+describe("the attachment's life", () => {
+  it("ends when the chat lets go, and detaches the person's browser doing it", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    await tool.execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+
+    const result = await tool.execute?.("call-2", { action: "stop", target: "node" });
+
+    expect(result?.details).toMatchObject({ detached: true, nodeId: NODE_ID });
+    expect(node.cdpActions.at(-1), "letting go is a detach, so their banner goes down").toBe("detach");
+    expect(getCdpRelayEndpointForNode(NODE_ID)).toBeUndefined();
+    expect(node.proxyRoutes, "stop on a person's browser never means stop their browser").toEqual([]);
+  });
+
+  it("ends when the chat does", async () => {
+    const node = installFakeNode();
+    await relayTool().execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+    expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);
+
+    const released = await releaseCdpRelayEndpointsForSessions({
+      sessionKeys: [SESSION_KEY],
+      reason: "the chat ended",
+    });
+
+    expect(released).toBe(1);
+    expect(getCdpRelayEndpointForNode(NODE_ID)).toBeUndefined();
+    expect(node.cdpActions.at(-1)).toBe("detach");
+  });
+
+  it("stays up for a chat that is still holding it", async () => {
+    installFakeNode();
+    await relayTool().execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+    await createBrowserTool({ agentSessionKey: "agent:main:other" }).execute?.("call-2", {
+      action: "snapshot",
+      target: "node",
+      relay: true,
+    });
+
+    const released = await releaseCdpRelayEndpointsForSessions({
+      sessionKeys: [SESSION_KEY],
+      reason: "the chat ended",
+    });
+
+    expect(released).toBe(0);
+    expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);
+  });
+
+  it("is not ended by a chat that never held it", async () => {
+    installFakeNode();
+    await relayTool().execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+
+    await releaseCdpRelayEndpointsForSessions({ sessionKeys: ["agent:main:someone-else"], reason: "the chat ended" });
+
+    expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);
+  });
+
+  it("fails the call in flight with the reason it ended, not with Playwright's words", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    await tool.execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+
+    node.beforeRelayDispatch(async () => {
+      // What the person pressing Stop looks like from here: the extension's
+      // gate moves under a connection that was already open.
+      await failCdpRelayEndpointForNode(NODE_ID, "RIDER_PAUSED_BY_USER: the person took control");
+      throw new Error("Target page, context or browser has been closed");
+    });
+
+    await expect(
+      tool.execute?.("call-2", { action: "act", target: "node", relay: true, request: { kind: "click", ref: "e12" } }),
+    ).rejects.toThrow(/ended: RIDER_PAUSED_BY_USER: the person took control/);
+  });
+
+  it("attaches again on the next call, so the person's gate answers rather than a stale socket", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+    await tool.execute?.("call-1", { action: "snapshot", target: "node", relay: true });
+    await failCdpRelayEndpointForNode(NODE_ID, "the browser disconnected");
+
+    await tool.execute?.("call-2", { action: "snapshot", target: "node", relay: true });
+
+    expect(node.cdpActions.filter((action) => action === "attach")).toHaveLength(2);
+    expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);
+  });
+});
+
+describe("the proxy path, unchanged", () => {
+  it("still carries every route to the extension when nobody asked for the relay", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+
+    await tool.execute?.("call-1", { action: "status", target: "node" });
+    await tool.execute?.("call-2", { action: "tabs", target: "node" });
+    await tool.execute?.("call-3", { action: "navigate", target: "node", url: "https://x.test/" });
+    await tool.execute?.("call-4", {
+      action: "act",
+      target: "node",
+      request: { kind: "type", ref: "e1", text: "hello" },
+    });
+
+    expect(node.proxyRoutes).toEqual(["GET /", "GET /tabs", "POST /navigate", "POST /act"]);
+    expect(node.cdpActions).toEqual([]);
+    expect(node.relayRoutes).toEqual([]);
+  });
+
+  it("still means stop the browser on a node that has no relay attached", async () => {
+    const node = installFakeNode([HEADLESS_NODE]);
+
+    await relayTool().execute?.("call-1", { action: "stop", target: "node" });
+
+    expect(node.proxyRoutes).toEqual(["POST /stop", "GET /"]);
+    expect(node.cdpActions).toEqual([]);
+  });
+});

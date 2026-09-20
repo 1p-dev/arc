@@ -152,6 +152,12 @@ add_header Content-Security-Policy $easy_content_security_policy always;
 add_header X-Frame-Options $easy_x_frame_options always;
 add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "no-referrer" always;
+# The control UI is an application behind a login, never a page to be found in
+# search. Sent on every host this image answers for: the tenant address, a
+# bare-metal host, anything. The response header rather than robots.txt,
+# because robots.txt only asks a crawler not to fetch and cannot take out what
+# is already indexed.
+add_header X-Robots-Tag "noindex, nofollow" always;
 `;
 
   return { maps, headers };

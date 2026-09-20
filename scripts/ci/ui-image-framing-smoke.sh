@@ -122,7 +122,7 @@ header_of() {
 # and a dot-segment case that curl has already normalised proves nothing.
 check() {
   local path="$1" want_csp="$2" want_xfo="$3"
-  local headers csp xfo status
+  local headers csp xfo status robots
   headers="$(curl -sS -D - -o /dev/null --path-as-is "${BASE}${path}")"
   status="$(printf '%s\n' "$headers" | head -1 | tr -d '\r')"
   csp="$(header_of "$headers" "Content-Security-Policy")"
@@ -146,6 +146,17 @@ check() {
     echo "FAIL ${path}" >&2
     echo "  X-Frame-Options expected: ${want_xfo}" >&2
     echo "                  received: ${xfo:-<absent>}" >&2
+    fails=$((fails + 1))
+    return
+  fi
+  # The control UI is never meant to be found in search. The same included file
+  # carries it, so it goes missing on exactly the Cache-Control locations above
+  # if an `include` is dropped -- the reason every path checks it, not just "/".
+  robots="$(header_of "$headers" "X-Robots-Tag")"
+  if [ "$robots" != "noindex, nofollow" ]; then
+    echo "FAIL ${path}" >&2
+    echo "  X-Robots-Tag expected: noindex, nofollow" >&2
+    echo "               received: ${robots:-<absent>}" >&2
     fails=$((fails + 1))
     return
   fi

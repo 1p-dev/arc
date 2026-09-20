@@ -1,6 +1,13 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { withAgentBrowserExecution } from "../../browser/agent-activity.js";
+import type { CdpRelayEndpoint } from "../../browser/cdp-relay/endpoint.js";
+import {
+  ensureCdpRelayEndpointForNode,
+  getCdpRelayEndpointForNode,
+  stopCdpRelayEndpointForNode,
+  type CdpRelayNodeInvoke,
+} from "../../browser/cdp-relay/registry.js";
 import { isInsideDirectory } from "../../browser/chrome-mcp-orphans.js";
 import { listChromeMcpSessions, type ChromeMcpSessionInfo } from "../../browser/chrome-mcp.js";
 import {
@@ -11,6 +18,7 @@ import {
   browserPdfSave,
   browserScreenshotAction,
 } from "../../browser/client-actions.js";
+import { fetchBrowserJson } from "../../browser/client-fetch.js";
 import {
   browserCloseTab,
   browserCreateProfile,
@@ -38,6 +46,7 @@ import {
 import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "../../browser/paths.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/proxy-files.js";
+import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
 import type { NativeBrowserRuntimeInfo } from "../../browser/server-context.js";
 import {
   claimTrackedTargetForSession,
@@ -46,6 +55,7 @@ import {
 } from "../../browser/session-tab-registry.js";
 import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS, resolveBrowserTransportTimeoutMs } from "../../browser/timeouts.js";
 import { loadConfig } from "../../config/config.js";
+import { NODE_BROWSER_CDP_COMMAND } from "../../infra/node-commands.js";
 import { isRiderBrowserSurfaceNode } from "../../infra/rider-contract.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -116,6 +126,9 @@ const browserToolDeps = {
   claimTrackedTargetForSession,
   trackSessionBrowserTab,
   untrackSessionBrowserTab,
+  // The relay's own transport: one browser route, run against the loopback CDP
+  // endpoint this runtime serves for a person's browser.
+  fetchBrowserJson,
 };
 
 const MANAGED_BROWSER_ROOT = path.join(CONFIG_DIR, "browser");
@@ -206,6 +219,7 @@ export const __testing = {
       claimTrackedTargetForSession: typeof claimTrackedTargetForSession;
       trackSessionBrowserTab: typeof trackSessionBrowserTab;
       untrackSessionBrowserTab: typeof untrackSessionBrowserTab;
+      fetchBrowserJson: typeof fetchBrowserJson;
     }> | null,
   ) {
     browserToolDeps.browserAct = overrides?.browserAct ?? browserAct;
@@ -250,6 +264,7 @@ export const __testing = {
       overrides?.claimTrackedTargetForSession ?? claimTrackedTargetForSession;
     browserToolDeps.trackSessionBrowserTab = overrides?.trackSessionBrowserTab ?? trackSessionBrowserTab;
     browserToolDeps.untrackSessionBrowserTab = overrides?.untrackSessionBrowserTab ?? untrackSessionBrowserTab;
+    browserToolDeps.fetchBrowserJson = overrides?.fetchBrowserJson ?? fetchBrowserJson;
   },
   /**
    * Which node an untargeted or targeted browser call lands on. Exposed so the
@@ -470,6 +485,213 @@ async function callBrowserProxy(params: {
   return parsed;
 }
 
+/**
+ * The extension's own word for "I do not serve that route".
+ *
+ * It is the one refusal that names a gap the relay closes, and taking it from
+ * the extension rather than keeping a list of routes here is deliberate: a list
+ * drawn on this side is exactly the hole the ruling of 2026-09-20 warned about,
+ * and it would go stale the first time either half grew a route.
+ */
+const RIDER_UNKNOWN_COMMAND = "RIDER_UNKNOWN_COMMAND";
+
+/**
+ * A node error's own code, which is how a `RIDER_` refusal travels.
+ *
+ * The gateway keeps the node's error whole under `details.nodeError` and also
+ * renders it into the message as `CODE: sentence`; read the structured half
+ * first and fall back to the rendered one, so a refusal is recognised either
+ * way. Codes only, never the sentence: the sentence is the person's own words.
+ */
+function readNodeErrorCode(err: unknown): string {
+  const details = err && typeof err === "object" ? (err as { details?: unknown }).details : undefined;
+  const nodeError =
+    details && typeof details === "object" ? (details as { nodeError?: { code?: unknown } }).nodeError : undefined;
+  const structured = typeof nodeError?.code === "string" ? nodeError.code.trim() : "";
+  if (structured) {
+    return structured;
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  return /^([A-Z][A-Z0-9_]{2,}):\s/.exec(message)?.[1] ?? "";
+}
+
+function withoutLeadingCode(message: string, code: string): string {
+  const prefix = `${code}: `;
+  return code && message.startsWith(prefix) ? message.slice(prefix.length) : message;
+}
+
+/**
+ * `browser.cdp` over the gateway, in the shape the relay registry expects.
+ *
+ * `callGatewayTool` throws where `NodeRegistry.invoke` answers, so the throw is
+ * turned back into the node's own `{ok: false, error}`: that is what carries a
+ * `RIDER_` code intact through the relay and out to the agent as itself,
+ * instead of arriving as a broken socket.
+ */
+function createBrowserNodeInvoke(nodeId: string): CdpRelayNodeInvoke {
+  return async ({ command, params, timeoutMs, idempotencyKey }) => {
+    const nodeTimeoutMs = timeoutMs ?? DEFAULT_BROWSER_PROXY_TIMEOUT_MS;
+    try {
+      const payload = await browserToolDeps.callGatewayTool<{ payload?: unknown; payloadJSON?: string | null }>(
+        "node.invoke",
+        { timeoutMs: nodeTimeoutMs + BROWSER_PROXY_GATEWAY_TIMEOUT_SLACK_MS },
+        {
+          nodeId,
+          command,
+          params,
+          timeoutMs: nodeTimeoutMs,
+          idempotencyKey,
+        },
+      );
+      return {
+        ok: true,
+        payload: payload?.payload,
+        payloadJSON: payload?.payloadJSON ?? null,
+      };
+    } catch (err) {
+      const code = readNodeErrorCode(err);
+      const message = err instanceof Error ? err.message : String(err);
+      return { ok: false, error: { code, message: withoutLeadingCode(message, code) } };
+    }
+  };
+}
+
+/** One attached browser, as the tool holds it for the length of a call. */
+type BrowserRelaySession = {
+  /** The runtime-owned profile that names the relay's endpoint. */
+  profile: string;
+  endpoint: CdpRelayEndpoint;
+  /** What the person's browser is called, for anything they will read. */
+  label: string;
+};
+
+/**
+ * Refuse the routes a person's own browser has no answer for, by name.
+ *
+ * v1 works in the tab they attached and only there, so none of these is a
+ * capability the relay is withholding: there is no second tab to focus and no
+ * tab of ours to close. Refusing here rather than letting `/json/new` come back
+ * 404 is the difference between a sentence and an HTTP status.
+ */
+const BROWSER_RELAY_REFUSED_ACTIONS = new Map<string, string>([
+  ["open", "it works in the tab the person attached and opens none of its own"],
+  ["focus", "it serves that one tab, which is already the one in front of them"],
+  ["close", "the person's tabs are theirs to close"],
+]);
+
+/**
+ * Is this node a person's own browser, and does it relay the protocol?
+ *
+ * Asked once per attachment rather than per call, and only when no endpoint is
+ * up yet. A headless node host is refused here instead of being sent a verb it
+ * does not serve, because "that is a headless browser host" is something the
+ * caller can act on and `RIDER_UNKNOWN_COMMAND` from a node host is not.
+ */
+async function assertNodeRelaysCdp(nodeId: string, label: string): Promise<void> {
+  const nodes = await browserToolDeps.listNodes({});
+  const node = nodes.find((entry) => entry.nodeId === nodeId);
+  if (!node) {
+    throw new Error(`Node "${label}" is no longer connected.`);
+  }
+  if (!isRiderBrowserSurfaceNode(node)) {
+    throw new Error(
+      `relay drives a person's own browser, and "${label}" is a headless browser host. ` +
+        "Drop relay, or name their browser with node=<id|name>.",
+    );
+  }
+  const commands = Array.isArray(node.commands) ? node.commands : [];
+  if (!commands.includes(NODE_BROWSER_CDP_COMMAND)) {
+    throw new Error(
+      `"${label}" does not relay the DevTools protocol. Update Easy Rider in that browser, ` +
+        "or drop relay to use the routes its extension serves itself.",
+    );
+  }
+}
+
+/**
+ * Attach to the person's browser, or join the attachment that is already up.
+ *
+ * Attaching is what raises their prompt and puts the browser's debugging banner
+ * up, so it happens once and the endpoint stays for the calls that follow: a
+ * snapshot and the click that uses its refs are one piece of work to the person
+ * watching, not two consents.
+ */
+async function openBrowserRelay(params: {
+  nodeTarget: BrowserNodeTarget;
+  agentSessionKey?: string;
+}): Promise<BrowserRelaySession> {
+  const { nodeId } = params.nodeTarget;
+  const label = params.nodeTarget.label ?? nodeId;
+  if (!getCdpRelayEndpointForNode(nodeId)) {
+    await assertNodeRelaysCdp(nodeId, label);
+  }
+  const ownerSessionKey = params.agentSessionKey?.trim();
+  const endpoint = await ensureCdpRelayEndpointForNode({
+    nodeId,
+    label,
+    invoke: createBrowserNodeInvoke(nodeId),
+    ...(ownerSessionKey ? { ownerSessionKey } : {}),
+  });
+  return { profile: cdpRelayProfileName(nodeId), endpoint, label };
+}
+
+/**
+ * One browser route, run against the relay's own loopback endpoint.
+ *
+ * Deliberately the SAME request shape the node proxy takes, because both are
+ * the runtime's own route contract (`browser/routes/`): one carries it to the
+ * extension and this one hands it to the dispatcher in this process, whose
+ * profile happens to be a person's browser. That is what lets every action
+ * below stay exactly as it is, and what lets a refused proxy call be reissued
+ * over the relay without the caller knowing which path it took.
+ */
+async function callBrowserRelay(params: {
+  profile: string;
+  method: string;
+  path: string;
+  query?: Record<string, string | number | boolean | undefined>;
+  body?: unknown;
+  timeoutMs?: number;
+}): Promise<unknown> {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params.query ?? {})) {
+    if (value === undefined || key === "profile") {
+      continue;
+    }
+    search.set(key, String(value));
+  }
+  // Last, and never from the caller: the profile IS the attachment here, and a
+  // query the caller composed must not be able to point this call at another
+  // browser on this instance.
+  search.set("profile", params.profile);
+  return await browserToolDeps.fetchBrowserJson<unknown>(`${params.path}?${search.toString()}`, {
+    method: params.method,
+    ...(params.body === undefined ? {} : { body: JSON.stringify(params.body) }),
+    timeoutMs:
+      typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)
+        ? Math.max(1, Math.floor(params.timeoutMs))
+        : DEFAULT_BROWSER_PROXY_TIMEOUT_MS,
+  });
+}
+
+/**
+ * A failure over a relay that has since ended, said as what it is.
+ *
+ * Playwright's own words for a browser that went are about targets and
+ * contexts, and none of them names the person who pressed Stop. The endpoint
+ * knows why it closed, so that reason is what the agent reads.
+ */
+function describeRelayFailure(session: BrowserRelaySession, err: unknown): Error {
+  if (!session.endpoint.closed) {
+    return err instanceof Error ? err : new Error(String(err));
+  }
+  return new Error(
+    `The DevTools relay to ${session.label} ended: ${session.endpoint.closedReason ?? "closed"}. ` +
+      "Ask again to reach that browser; the person is prompted before it attaches.",
+    err instanceof Error ? { cause: err } : undefined,
+  );
+}
+
 async function persistProxyFiles(files: BrowserProxyFile[] | undefined) {
   return await persistBrowserProxyFiles(files);
 }
@@ -590,6 +812,8 @@ export function createBrowserTool(opts?: {
       "start_login, observe and login_status return the persistent downloadDir and completed downloads with exact sourcePath values. Use login_status after a remote-browser download when the file must be inspected, processed or copied into a workspace.",
       'For the logged-in user browser on the local host, use profile="user". A supported Chromium-based browser (v144+) must be running. Use only when existing logins/cookies matter and the user is present.',
       'When a node-hosted browser proxy is available, the tool may auto-route to it. Pin a node with node=<id|name> or target="node".',
+      'A person\'s own browser (Easy Rider in their Chrome, Brave or Edge) is never auto-routed: reach it with target="node" or node=<id|name>, and load easy-rider-use first, since it serves only the tab in front of them.',
+      "There, calls go through their extension in one round trip, which is what Observe only can serve. Pass relay=true for the whole DevTools protocol instead (evaluate, console, pdf, upload, dialog): it attaches to their tab, so their browser raises its debugging banner and they need Change things with Act on the page. A call their extension does not serve escalates to the relay by itself, so you need not choose; open, focus and close are refused on both paths, and stop lets go of their browser rather than stopping it.",
       "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
       'For actionable, self-resolving refs, use snapshotFormat="ai" with refs="aria" (Playwright aria-ref ids such as e12). snapshotFormat="aria" is inspection-only and returns raw Chrome AX node ids such as ax12, which cannot be passed to act. Requests containing refs are automatically normalised to snapshotFormat="ai".',
       "Use snapshot+act for UI automation. Avoid act:wait by default; use only in exceptional cases when no reliable UI state exists.",
@@ -805,6 +1029,58 @@ export function createBrowserTool(opts?: {
         sandboxBridgeUrl: opts?.sandboxBridgeUrl,
       });
 
+      const wantsRelay = params.relay === true;
+      const relayRefusal = BROWSER_RELAY_REFUSED_ACTIONS.get(action);
+      if (wantsRelay && !nodeTarget) {
+        throw new Error(
+          "relay drives a person's own browser (Easy Rider in their Chrome, Brave or Edge): " +
+            'reach it with target="node" or node=<id|name>.',
+        );
+      }
+      if (wantsRelay && relayRefusal) {
+        throw new Error(`${action} is not served over a person's own browser: ${relayRefusal}.`);
+      }
+      if (wantsRelay && explicitProfile) {
+        throw new Error("profile names a browser on this instance, and relay drives the person's own. Drop one.");
+      }
+
+      // Asking what the state is must not seize a person's browser: a status
+      // read that attached would put their debugging banner up to answer a
+      // question about whether it is up. The attachment itself is the honest
+      // answer and needs no round trip at all.
+      if (nodeTarget && action === "status" && (wantsRelay || getCdpRelayEndpointForNode(nodeTarget.nodeId))) {
+        const attached = getCdpRelayEndpointForNode(nodeTarget.nodeId);
+        return jsonResult({
+          ok: true,
+          nodeId: nodeTarget.nodeId,
+          browser: nodeTarget.label ?? nodeTarget.nodeId,
+          attached: Boolean(attached),
+          ...(attached
+            ? {
+                targetId: attached.targetId,
+                product: attached.browser.product,
+                driving: attached.clientConnected,
+              }
+            : {}),
+        });
+      }
+
+      // Letting go is not stopping: a person's browser keeps running, and what
+      // ends is our attachment to it, banner and all. Whoever asks for a stop
+      // on that node means this whether or not they passed relay.
+      if (nodeTarget && action === "stop" && getCdpRelayEndpointForNode(nodeTarget.nodeId)) {
+        await stopCdpRelayEndpointForNode(nodeTarget.nodeId, "the chat finished with this browser");
+        return jsonResult({ ok: true, nodeId: nodeTarget.nodeId, detached: true });
+      }
+
+      let relay: BrowserRelaySession | null =
+        nodeTarget && wantsRelay
+          ? await openBrowserRelay({
+              nodeTarget,
+              ...(opts?.agentSessionKey ? { agentSessionKey: opts.agentSessionKey } : {}),
+            })
+          : null;
+
       const resolvedTarget = target === "node" ? undefined : target;
       const baseUrl = nodeTarget
         ? undefined
@@ -817,8 +1093,27 @@ export function createBrowserTool(opts?: {
               (action === "profiles" || isProjectProfile(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME)),
           });
 
+      const runOverRelay = async (
+        session: BrowserRelaySession,
+        request: {
+          method: string;
+          path: string;
+          query?: Record<string, string | number | boolean | undefined>;
+          body?: unknown;
+          timeoutMs?: number;
+        },
+      ) => {
+        try {
+          // The profile goes last: the request carries the caller's own, which
+          // is undefined on this path and would otherwise blank the attachment.
+          return await callBrowserRelay({ ...request, profile: session.profile });
+        } catch (err) {
+          throw describeRelayFailure(session, err);
+        }
+      };
+
       const proxyRequest = nodeTarget
-        ? async (opts: {
+        ? async (request: {
             method: string;
             path: string;
             query?: Record<string, string | number | boolean | undefined>;
@@ -826,18 +1121,39 @@ export function createBrowserTool(opts?: {
             timeoutMs?: number;
             profile?: string;
           }) => {
-            const proxy = await callBrowserProxy({
-              nodeId: nodeTarget.nodeId,
-              method: opts.method,
-              path: opts.path,
-              query: opts.query,
-              body: opts.body,
-              timeoutMs: opts.timeoutMs,
-              profile: opts.profile,
-            });
-            const mapping = await persistProxyFiles(proxy.files);
-            applyProxyPaths(proxy.result, mapping);
-            return proxy.result;
+            if (relay) {
+              return await runOverRelay(relay, request);
+            }
+            try {
+              const proxy = await callBrowserProxy({
+                nodeId: nodeTarget.nodeId,
+                method: request.method,
+                path: request.path,
+                query: request.query,
+                body: request.body,
+                timeoutMs: request.timeoutMs,
+                profile: request.profile,
+              });
+              const mapping = await persistProxyFiles(proxy.files);
+              applyProxyPaths(proxy.result, mapping);
+              return proxy.result;
+            } catch (err) {
+              // The extension answers what it serves itself in one round trip,
+              // and says so by name when it serves none. That refusal is the
+              // only honest signal that this call needs the whole protocol, so
+              // it is what escalates -- and the person's own gate still decides
+              // whether the attachment happens, exactly as if relay was asked
+              // for. Anything else is their refusal or a real failure and is
+              // passed straight up.
+              if (relayRefusal || readNodeErrorCode(err) !== RIDER_UNKNOWN_COMMAND) {
+                throw err;
+              }
+              relay = await openBrowserRelay({
+                nodeTarget,
+                ...(opts?.agentSessionKey ? { agentSessionKey: opts.agentSessionKey } : {}),
+              });
+              return await runOverRelay(relay, request);
+            }
           }
         : null;
 

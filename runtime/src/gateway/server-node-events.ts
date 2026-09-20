@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
+import { parseRiderCdpEventPayload } from "../browser/cdp-relay/contract.js";
+import { deliverCdpRelayEventForNode, failCdpRelayEndpointForNode } from "../browser/cdp-relay/registry.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
@@ -13,7 +15,12 @@ import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { resolveOutboundTarget } from "../infra/outbound/targets.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
-import { RIDER_DEFAULT_SURFACE, readRiderSurfaceFromCaps, type RiderSurface } from "../infra/rider-contract.js";
+import {
+  RIDER_CDP_EVENT,
+  RIDER_DEFAULT_SURFACE,
+  readRiderSurfaceFromCaps,
+  type RiderSurface,
+} from "../infra/rider-contract.js";
 import {
   parseRiderMode,
   parseRiderTools,
@@ -649,6 +656,12 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
             : "") +
           (closed ? `; ${closed} shell session(s) closed` : ""),
       );
+      // Off, and Pause all access, detach the browser at the far end, so the
+      // relay endpoint is holding a socket onto nothing. End it here with the
+      // reason rather than leaving the next command to discover it.
+      if (mode === "off") {
+        void failCdpRelayEndpointForNode(nodeId, "the person turned access off");
+      }
       // The standing prompt line only reaches a chat on its next turn, so the
       // sessions that were driving this computer are told directly.
       announceRiderModeChange({
@@ -660,6 +673,21 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
         ...(previousTools ? { previousTools } : {}),
         ...(closed !== undefined ? { closedShellSessions: closed } : {}),
       });
+      return;
+    }
+    case RIDER_CDP_EVENT: {
+      // One raw CDP event frame from the tab a person let the agent into, on
+      // its way to the Playwright connected to this node's relay endpoint
+      // (`browser/cdp-relay/`). Written straight out in the order it arrived:
+      // the relay must not reorder what the browser sent, so there is no queue
+      // and nothing awaited between here and the socket. A frame for a node
+      // with no endpoint is dropped, which is what an event that overtook a
+      // detach looks like.
+      const frame = parseRiderCdpEventPayload(parsePayloadObject(evt.payloadJSON));
+      if (!frame) {
+        return;
+      }
+      deliverCdpRelayEventForNode(nodeId, frame);
       return;
     }
     case "shell.output":

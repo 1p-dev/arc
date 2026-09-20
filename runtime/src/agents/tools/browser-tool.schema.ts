@@ -105,6 +105,12 @@ export const BrowserToolSchema = Type.Object({
   action: stringEnum(BROWSER_TOOL_ACTIONS),
   target: optionalStringEnum(BROWSER_TARGETS),
   node: Type.Optional(Type.String()),
+  relay: Type.Optional(
+    Type.Boolean({
+      description:
+        "Drive a person's own browser over the whole DevTools protocol instead of their extension's one-round-trip routes. Attaches to their tab and raises their browser's debugging banner.",
+    }),
+  ),
   profile: Type.Optional(Type.String()),
   color: Type.Optional(Type.String()),
   cdpUrl: Type.Optional(Type.String()),

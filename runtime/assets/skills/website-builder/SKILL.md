@@ -332,6 +332,8 @@ The operator sees the site and asks for changes. The loop:
 
 ### 7. Tear down (when done)
 
+Before the operator calls the site finished, go through the **launch checklist** below with them.
+
 When the session is over or the user is satisfied:
 
 ```bash
@@ -340,6 +342,50 @@ hosting({ action: "unmount", id: "<host-site-id>" })
 ```
 
 The workspace files persist. The user can pick up the project later.
+
+## Launch checklist: before the site is called ready
+
+When the operator says the site is done, do not just agree. Check every item below yourself first, fix what you can, then show the operator the list with each item marked done or needing them. The site is ready for the public only when every line is ticked.
+
+**Search and sharing**
+
+- [ ] Every page has its own `<title>` (about 50 to 60 characters) and `<meta name="description">` (about 150 to 160), written for that page, not copied across.
+- [ ] One `<h1>` per page, and headings in order.
+- [ ] Open Graph tags on every page: `og:title`, `og:description`, `og:image`, `og:url`, `og:type`, plus `<meta name="twitter:card" content="summary_large_image">`.
+- [ ] The `og:image` is 1200 x 630 pixels, under 300 KB, and an absolute `https://` URL on the final domain.
+- [ ] `<link rel="canonical">` points at the page's address on the final domain.
+- [ ] `<html lang="...">` is set.
+- [ ] Favicon and an `apple-touch-icon` (180 x 180) are in place.
+- [ ] `robots.txt` allows crawling and names the sitemap; `sitemap.xml` lists the final-domain URLs.
+
+**Images**
+
+- [ ] No image is bigger than it is shown. Nothing wider than twice its displayed width; a hero no wider than about 2000 px, other images about 1600 px at most.
+- [ ] Compressed: WebP or AVIF where possible. Most images under 200 KB, the hero under 500 KB.
+- [ ] Every `<img>` has `width` and `height`, so the page does not jump as it loads.
+- [ ] Meaningful images have real `alt` text; decorative ones have `alt=""`.
+- [ ] Images below the first screen use `loading="lazy"`. The hero does not.
+
+**Content**
+
+- [ ] No lorem ipsum, placeholder names ("Your Company"), sample phone numbers or leftover TODOs.
+- [ ] Contact details, prices and dates are correct, and the spelling is checked.
+- [ ] Every link goes somewhere real: no `#`, no `localhost`, no preview or `/__files__/` links.
+- [ ] A privacy page, and a cookie notice if the site uses analytics or collects anything.
+
+**Works for everyone**
+
+- [ ] Checked at phone width (375 px) and on desktop, with no sideways scrolling.
+- [ ] Every form submits, and the message actually arrives where it should.
+- [ ] There is a proper 404 page.
+- [ ] Mobile PageSpeed (Lighthouse) performance is 80 or better.
+
+**Going live**
+
+- [ ] The customer's own domain is connected, the site loads there over HTTPS with no mixed-content warnings, and everything above was checked on that address.
+- [ ] Analytics is installed, if the customer wants it.
+
+Search engines only ever find the site on the customer's **own domain**. The platform's temporary `*.my.host.example.com` address is deliberately kept out of search (it sends `X-Robots-Tag: noindex`), so a site with no custom domain will not appear in Google however good its tags are. Say so if the operator expects search traffic and has not connected a domain yet.
 
 ## Design quality
 

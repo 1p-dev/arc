@@ -1,8 +1,8 @@
 ---
 name: rider-router
-description: "Router for any computer with Easy Rider installed and paired to this instance, the user's own or another they name: its desktop, screen, files and apps, PC or Mac. Use when they say on my machine, on my computer, on the office PC, on the NAS, my desktop, my screen, run this locally, look at my screen, install Easy Rider, connect my computer."
+description: "Router for any computer with Easy Rider installed and paired to this instance, the user's own or another they name: its desktop, screen, files and apps, PC or Mac, and for the browser they are using when the Easy Rider extension has paired it. Use when they say on my machine, on my computer, on the office PC, on the NAS, my desktop, my screen, my browser, this page, the tab I am looking at, run this locally, look at my screen, install Easy Rider, connect my computer."
 tier: core
-tags: [easy-rider, rider, desktop, computer, my-machine, my-computer, pc, mac, laptop, screen, local, install, connect, node, nas, office-pc, locally, apps, files, side-panel, setup, troubleshooting, manual]
+tags: [easy-rider, rider, desktop, computer, my-machine, my-computer, pc, mac, laptop, screen, local, install, connect, node, nas, office-pc, locally, apps, files, side-panel, setup, troubleshooting, manual, browser, extension, my-browser, this-page, tab, chrome, brave, edge]
 metadata:
   easy:
     emoji: "🖥️"
@@ -18,9 +18,12 @@ Easy Rider is the companion app that pairs a Windows PC or Mac to this instance.
 ```
 [Easy Rider on Frank's PC (Dell XPS 15 9530, Intel Core i7-13700H, 32 GB): Full access, PowerShell 7]
 [Easy Rider on host.example.com: Change things: screen, act, files (Documents rw, Projects r)]
+[Easy Rider in Brave on Windows: Change things: page, act]
 ```
 
 The name is the computer, and the machine itself follows it when the companion said what it is, which is how you know whether a heavy job belongs there at all. The middle is the access its owner chose, the bracket is what they ticked and which folders they shared, and the last part is the shell. Four accesses: **Off** admits nothing; **Observe only** reads (`screen`, `files` read-only); **Change things** does what is ticked (`screen`, `act`, `shell`, `files`); **Full access** has everything on. Read the line before you plan: a tool not listed is not ticked, and the person is the only one who can change that, on the connection's page in the app.
+
+A line that reads **in** rather than **on** is the browser the person is using, paired by the Easy Rider extension rather than by the app. Three accesses there, not four, since a browser has no shell and no files, and two ticks: `page` (see the page) and `act` (click, type, keys, navigate, which implies seeing). It answers the `browser` tool and nothing else, so `exec` and `oc_nodes` are for computers only. It is never the automatic choice, so ask for it by name: `browser { target: "node" }`, or `node` with the browser's name when a headless browser host is attached as well. **Page work goes there first** while that line is in your prompt, then a paired computer's acting tools, then a managed browser of Easy's own. What is different in a browser is in `easy-rider-use`, and reading it first saves turns.
 
 ## Using a connected computer
 
@@ -28,7 +31,7 @@ The name is the computer, and the machine itself follows it when the companion s
 - **Seeing** is `oc_nodes`: `displays`, `windows`, then `screen_capture` with a display id or part of a window title. You are looking at someone's own desktop, mail and documents included: say what you are looking for first, and describe what answers the question.
 - **Acting** is `oc_nodes` too: `ui_snapshot` lists a window's elements with tokens, then `input_click`, `input_type`, `input_key`, `input_scroll` and `input_drag` act on them. A click or a key comes back **delivered, not proven**; `ui_verify` or a fresh snapshot is what proves it, and never a second press.
 - **Files** are the `fs_list`, `fs_stat`, `fs_read` and `fs_write` actions on the folders in the line, and a read-only grant is a decision to respect, not to route round through the shell.
-- **Their browser** is on that desktop too. For a sign-in, a 2FA prompt or a page they need to see, offer their own browser through the acting tools before a managed browser: it already holds their logins, and nothing is handed over. `browser-login` says when each applies.
+- **Their browser** is on that desktop too. For a sign-in, a 2FA prompt or a page they need to see, offer their own browser before a managed browser: it already holds their logins, and nothing is handed over. The extension's own line is the better route where there is one, and the acting tools are the answer otherwise, for Safari and Firefox, and for the browser's own chrome and the native dialogs a page opens. `browser-login` says when each applies.
 - **Full access** is the person's own account with no sandbox. Say what you are about to do, prefer the reversible step, and check before deleting, overwriting or installing.
 
 The `oc_nodes` tool's `run` and `invoke` actions are for headless node hosts and fail on an Easy Rider computer: every shell command goes through `exec`.
@@ -43,9 +46,9 @@ A person chatting from Easy Rider is in its side panel at the edge of their scre
 
 | Need | Load |
 |---|---|
-| Every parameter, the output limits and paging, the Vault rules, what bites per Windows app, the worked examples, managing pairings | `easy-rider-use` |
-| Getting the app from **rider.host.example.com**, installing it, signing in, pairing, and choosing the access and its ticks | `easy-rider-setup` |
-| A refusal, a computer that will not connect or has gone, a missing OS permission, a stale pairing | `easy-rider-troubleshoot` |
+| Every parameter, the output limits and paging, the Vault rules, what bites per Windows app, the worked examples, managing pairings, and everything that is different in a person's own browser | `easy-rider-use` |
+| Getting the app from **rider.host.example.com**, installing it, installing the browser extension, signing in, pairing, and choosing the access and its ticks | `easy-rider-setup` |
+| A refusal, a computer that will not connect or has gone, a missing OS permission, a stale pairing, an instance too old to sign a browser in, a snapshot that came back blank | `easy-rider-troubleshoot` |
 | Where a control is in the app itself: the menu, the Connections and Connection pages, the Access section and its tick boxes, the take control prompt, the setup wizard and the Mac's Permissions card, updates | `ui-rider-app` |
 | The side panel and chat windows the app opens, where a Rider person chats with you: the agent chips and picker, the chat list, the pin, Open in browser, where a link or a preview opens | `ui-rider-panel` |
 

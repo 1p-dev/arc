@@ -8,6 +8,7 @@ import {
 } from "./navigation-guard.js";
 import {
   buildRoleSnapshotFromAiSnapshot,
+  emptyFilterExplanation,
   buildRoleSnapshotFromAriaSnapshot,
   getRoleSnapshotStats,
   type RoleSnapshotOptions,
@@ -126,8 +127,11 @@ export async function snapshotRoleViaPlaywright(opts: {
       refs: built.refs,
       mode: "aria",
     });
+    // A filter that removes every element answers with why, not with nothing:
+    // a blank snapshot reads as a page that cannot be seen.
+    const explanation = emptyFilterExplanation(snapshot, built.refs, opts.options ?? {});
     return {
-      snapshot: built.snapshot,
+      snapshot: explanation ?? built.snapshot,
       refs: built.refs,
       stats: getRoleSnapshotStats(built.snapshot, built.refs),
     };

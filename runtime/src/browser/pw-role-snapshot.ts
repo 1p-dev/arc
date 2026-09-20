@@ -9,6 +9,27 @@ export type RoleRef = {
 
 export type RoleRefMap = Record<string, RoleRef>;
 
+/**
+ * A ref exactly as Playwright's AI snapshot writes it: `e13` for an element in the page itself,
+ * `f1e3` for one inside a frame, where `f<n>` is that frame's sequence number within the page.
+ * The prefix never nests: an element two frames deep reads `f3e1`, not `f1f2e1`. The sequence
+ * follows the order frames attached rather than the frame tree, and both numbers are per-frame
+ * counters with gaps in them, so nothing may be read out of the digits.
+ *
+ * This is the grammar Playwright itself accepts in `aria-ref=`, so a ref that fails it cannot
+ * resolve to an element. Every ref check in the browser layer goes through here: one that keeps
+ * its own copy is one that starts refusing frame refs again.
+ */
+const REF_PATTERN = "(?:f\\d+)?e\\d+";
+const REF_EXACT = new RegExp(`^${REF_PATTERN}$`);
+const REF_IN_SUFFIX = new RegExp(`\\[ref=(${REF_PATTERN})\\]`);
+const REF_MARKER_IN_SUFFIX = new RegExp(`\\s*\\[ref=${REF_PATTERN}\\]`);
+
+/** Whether a ref is one Playwright can resolve, frame refs included. */
+export function isSnapshotRef(value: string): boolean {
+  return REF_EXACT.test(value);
+}
+
 export type RoleSnapshotStats = {
   lines: number;
   chars: number;
@@ -221,7 +242,8 @@ function buildInteractiveSnapshotLines(params: {
   options: RoleSnapshotOptions;
   resolveRef: (parsed: InteractiveSnapshotLine) => { ref: string; nth?: number } | null;
   recordRef: (parsed: InteractiveSnapshotLine, ref: string, nth?: number) => void;
-  includeSuffix: (suffix: string) => boolean;
+  /** What to append after the ref, given the rest of the source line. */
+  renderSuffix: (suffix: string) => string;
 }): string[] {
   const out: string[] = [];
   for (const line of params.lines) {
@@ -246,9 +268,7 @@ function buildInteractiveSnapshotLines(params: {
     if ((resolved.nth ?? 0) > 0) {
       enhanced += ` [nth=${resolved.nth}]`;
     }
-    if (params.includeSuffix(parsed.suffix)) {
-      enhanced += parsed.suffix;
-    }
+    enhanced += params.renderSuffix(parsed.suffix);
     out.push(enhanced);
   }
   return out;
@@ -264,7 +284,7 @@ export function parseRoleRef(raw: string): string | null {
     : trimmed.startsWith("ref=")
       ? trimmed.slice(4)
       : trimmed;
-  return /^e\d+$/.test(normalized) ? normalized : null;
+  return isSnapshotRef(normalized) ? normalized : null;
 }
 
 export function buildRoleSnapshotFromAriaSnapshot(
@@ -298,7 +318,7 @@ export function buildRoleSnapshotFromAriaSnapshot(
           nth,
         };
       },
-      includeSuffix: (suffix) => suffix.includes("["),
+      renderSuffix: (suffix) => (suffix.includes("[") ? suffix : ""),
     });
 
     removeNthFromNonDuplicates(refs, tracker);
@@ -327,7 +347,7 @@ export function buildRoleSnapshotFromAriaSnapshot(
 }
 
 function parseAiSnapshotRef(suffix: string): string | null {
-  const match = suffix.match(/\[ref=(e\d+)\]/i);
+  const match = suffix.match(REF_IN_SUFFIX);
   return match ? match[1] : null;
 }
 
@@ -353,7 +373,8 @@ export function buildRoleSnapshotFromAiSnapshot(
       recordRef: ({ role, name }, ref) => {
         refs[ref] = { role, ...(name ? { name } : {}) };
       },
-      includeSuffix: () => true,
+      // The ref is re-rendered above, so drop Playwright's own marker rather than print it twice.
+      renderSuffix: (suffix) => suffix.replace(REF_MARKER_IN_SUFFIX, ""),
     });
     return {
       snapshot: out.join("\n") || "(no interactive elements)",
@@ -399,4 +420,48 @@ export function buildRoleSnapshotFromAiSnapshot(
     snapshot: options.compact ? compactTree(tree) : tree,
     refs,
   };
+}
+
+/**
+ * What to say when the filters emptied a page that is not empty.
+ *
+ * A snapshot that comes back blank reads to a model as a page it cannot see,
+ * and the next thing it reaches for is a CSS selector. Measured on x.com
+ * (2026-09-20): a `depth` of 3 keeps no element at all on a site that nests
+ * them seventeen levels deep, and the agent reported the tab as undrivable
+ * while the page was in front of the person. Returns null when there is
+ * nothing to explain: the filters kept something, or the page really is empty.
+ */
+export function emptyFilterExplanation(
+  fullSnapshot: string,
+  keptRefs: RoleRefMap,
+  options: RoleSnapshotOptions,
+): string | null {
+  if (Object.keys(keptRefs).length > 0) {
+    return null;
+  }
+  const all = buildRoleSnapshotFromAiSnapshot(fullSnapshot);
+  const total = Object.keys(all.refs).length;
+  if (total === 0) {
+    return null;
+  }
+  let deepest = 0;
+  for (const line of fullSnapshot.split("\n")) {
+    if (!line.includes("[ref=")) {
+      continue;
+    }
+    deepest = Math.max(deepest, getIndentLevel(line));
+  }
+  const asked = [
+    options.maxDepth !== undefined ? `depth=${options.maxDepth}` : null,
+    options.interactive ? "interactive=true" : null,
+    options.compact ? "compact=true" : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const advice =
+    options.maxDepth !== undefined && options.maxDepth < deepest
+      ? ` This page nests its elements ${deepest} levels deep, so ask for depth=${deepest} or leave depth out.`
+      : " Ask for the snapshot again without those filters.";
+  return `# No element survived the filters you asked for (${asked}). The page has ${total} elements with refs and is readable.${advice}`;
 }

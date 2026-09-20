@@ -79,20 +79,26 @@ export function createProfileAvailability({
       remoteHandshakeTimeoutMs: state().resolved.remoteCdpHandshakeTimeoutMs,
     });
 
+  const isHttpReachable = async (timeoutMs?: number) => {
+    if (capabilities.usesChromeMcp) {
+      return isChromeMcpSessionReady(profile.name, profile.userDataDir);
+    }
+    const { httpTimeoutMs } = resolveTimeouts(timeoutMs);
+    return await isChromeReachable(profile.cdpUrl, httpTimeoutMs, state().resolved.ssrfPolicy);
+  };
+
   const isReachable = async (timeoutMs?: number) => {
     if (capabilities.usesChromeMcp) {
       return isChromeMcpSessionReady(profile.name, profile.userDataDir);
     }
+    // A CDP relay has one client slot and the agent's Playwright is in it, so
+    // the websocket probe below would answer "gone" about a browser it is
+    // driving right now (`profile-capabilities.ts`).
+    if (capabilities.readinessIsHttpOnly) {
+      return await isHttpReachable(timeoutMs);
+    }
     const { httpTimeoutMs, wsTimeoutMs } = resolveTimeouts(timeoutMs);
     return await isChromeCdpReady(profile.cdpUrl, httpTimeoutMs, wsTimeoutMs, state().resolved.ssrfPolicy);
-  };
-
-  const isHttpReachable = async (timeoutMs?: number) => {
-    if (capabilities.usesChromeMcp) {
-      return await isReachable(timeoutMs);
-    }
-    const { httpTimeoutMs } = resolveTimeouts(timeoutMs);
-    return await isChromeReachable(profile.cdpUrl, httpTimeoutMs, state().resolved.ssrfPolicy);
   };
 
   const stoppingByRunning = new WeakMap<NonNullable<ProfileRuntimeState["running"]>, Promise<void>>();

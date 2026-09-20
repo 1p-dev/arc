@@ -722,6 +722,18 @@ describe("device sign-in endpoints", () => {
     platform: "windows",
   };
 
+  // A browser extension has no loopback port, so it is handed back at the
+  // address the browser reserves for its own id.
+  const EXTENSION_ID = "nkjfmhcjdnbakpgkhlmldcgkhbanjfpo";
+  const OTHER_EXTENSION_ID = "abcdefghijklmnopabcdefghijklmnop";
+  const extensionApproval = {
+    state: "state-nonce-value-from-rider",
+    codeChallenge: CHALLENGE,
+    redirectUri: `https://${EXTENSION_ID}.chromiumapp.org/`,
+    deviceName: "Easy Rider in Brave on Windows",
+    platform: "browser",
+  };
+
   let baseDir: string;
   let clock = 0;
 
@@ -867,6 +879,56 @@ describe("device sign-in endpoints", () => {
     expect(parseJson(expired)).toEqual({ error: "Invalid or expired code" });
   });
 
+  // A browser extension cannot listen on a loopback port, and Chromium refuses
+  // a page's navigation to an extension's own page, so the instance may send
+  // the browser back to its own /connect-device with the code in the query.
+  // Same origin, that one path, and nothing else.
+  it("mints a code for its own connect-device page, and only for that exact address", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const headers = { authorization: `Bearer ${sessionToken}`, origin: "https://instance.example" };
+
+    const ok = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers,
+      body: { ...approval, platform: "browser", redirectUri: "https://instance.example/connect-device" },
+    });
+    expect(ok.status).toBe(200);
+
+    for (const redirectUri of [
+      "https://other.example/connect-device",
+      "http://instance.example/connect-device",
+      "https://instance.example/connect-device?code=stolen",
+      "https://instance.example/connect-device#fragment",
+      "https://instance.example/",
+      "https://instance.example/connect-device/extra",
+      "https://instance.example:8443/connect-device",
+    ]) {
+      const refused = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-code",
+        headers,
+        body: { ...approval, platform: "browser", redirectUri },
+      });
+      expect(refused.status, redirectUri).toBe(400);
+    }
+  });
+
+  it("will not take its own page as a return address when nothing says which host it is", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const refused = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-code",
+      headers: { authorization: `Bearer ${sessionToken}` },
+      body: { ...approval, platform: "browser", redirectUri: "https://instance.example/connect-device" },
+    });
+    expect(refused.status).toBe(400);
+  });
+
   it("mints nothing for a redirect that is not the companion's own loopback", async () => {
     const service = await createDeviceCodeService();
     const handler = createEasyAuthHttpHandler({ service });
@@ -884,6 +946,111 @@ describe("device sign-in endpoints", () => {
       expect(parseJson(refused)).toEqual({ error: "Invalid request" });
     }
     expect(storedCodes()).toEqual({});
+  });
+
+  it("issues a code for the browser extension's own address and exchanges it the same way", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+
+    const issued = await requestCode(handler, sessionToken, extensionApproval);
+    expect(issued.status).toBe(200);
+    const { code } = parseJson(issued) as { code: string };
+
+    // The extension's own address and platform are what the record is bound
+    // to; nothing about a computer is claimed on its behalf.
+    expect(Object.values(storedCodes())[0]).toMatchObject({
+      userId: "seed-user",
+      challenge: CHALLENGE,
+      redirectUri: `https://${EXTENSION_ID}.chromiumapp.org/`,
+      deviceName: "Easy Rider in Brave on Windows",
+      platform: "browser",
+    });
+
+    const exchanged = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code, codeVerifier: VERIFIER, deviceId: "rider-extension-1" },
+    });
+    expect(exchanged.status).toBe(200);
+    expect(parseJson(exchanged)).toMatchObject({
+      gatewayUrl: "wss://gateway.example.test",
+      bootstrapToken: "node-bootstrap",
+      bootstrapRole: "node",
+      operatorBootstrapToken: "operator-bootstrap",
+    });
+    expect(storedCodes()).toEqual({});
+  });
+
+  it("mints nothing for an address that is not exactly the extension's own", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+
+    for (const redirectUri of [
+      // Chromium ids are 32 characters of a to p: `q` is not one of them.
+      `https://${"a".repeat(31)}q.chromiumapp.org/`,
+      `https://${"a".repeat(31)}.chromiumapp.org/`,
+      `https://${"a".repeat(33)}.chromiumapp.org/`,
+      `https://${EXTENSION_ID}.chromiumapp.org:8443/`,
+      `https://${EXTENSION_ID}.chromiumapp.org/?code=stolen`,
+      `https://${EXTENSION_ID}.chromiumapp.org/#fragment`,
+      `http://${EXTENSION_ID}.chromiumapp.org/`,
+      `https://sub.${EXTENSION_ID}.chromiumapp.org/`,
+      "https://chromiumapp.org/",
+      `https://${EXTENSION_ID}.chromiumapp.org.evil.test/`,
+      `https://user:secret@${EXTENSION_ID}.chromiumapp.org/`,
+    ]) {
+      const refused = await requestCode(handler, sessionToken, { ...extensionApproval, redirectUri });
+      expect(refused.status, redirectUri).toBe(400);
+      expect(parseJson(refused), redirectUri).toEqual({ error: "Invalid request" });
+    }
+    expect(storedCodes()).toEqual({});
+  });
+
+  /**
+   * Two extensions, two flows. The store holds a record per code and the
+   * browser hands a `chromiumapp.org` address to the one extension whose id it
+   * spells, so a code issued to one is delivered nowhere else; and if it were,
+   * redemption still wants the verifier that extension chose. Neither the
+   * address nor the id is presented again at the exchange, so this -- the
+   * record plus PKCE -- is the whole of what binds a code to an extension.
+   */
+  it("does not let one extension redeem the code issued to another", async () => {
+    const service = await createDeviceCodeService();
+    const handler = createEasyAuthHttpHandler({ service });
+    const sessionToken = await signIn(handler);
+    const otherVerifier = "a-second-extension-verifier-long-enough-1234";
+
+    const mine = parseJson(await requestCode(handler, sessionToken, extensionApproval)) as { code: string };
+    const theirs = parseJson(
+      await requestCode(handler, sessionToken, {
+        ...extensionApproval,
+        codeChallenge: deriveCodeChallenge(otherVerifier),
+        redirectUri: `https://${OTHER_EXTENSION_ID}.chromiumapp.org/`,
+      }),
+    ) as { code: string };
+    expect(mine.code).not.toBe(theirs.code);
+    expect(Object.values(storedCodes()).map((record) => record.redirectUri)).toEqual([
+      `https://${EXTENSION_ID}.chromiumapp.org/`,
+      `https://${OTHER_EXTENSION_ID}.chromiumapp.org/`,
+    ]);
+
+    const stolen = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code: mine.code, codeVerifier: otherVerifier, deviceId: "rider-extension-2" },
+    });
+    expect(stolen.status).toBe(400);
+    expect(parseJson(stolen)).toEqual({ error: "Invalid or expired code" });
+
+    // And the extension it was issued to is untouched by the attempt.
+    const redeemed = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/device-exchange",
+      body: { code: mine.code, codeVerifier: VERIFIER, deviceId: "rider-extension-1" },
+    });
+    expect(redeemed.status).toBe(200);
   });
 
   it("refuses a malformed approval before it reaches the store", async () => {

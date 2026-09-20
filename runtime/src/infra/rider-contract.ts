@@ -478,18 +478,62 @@ export const RIDER_BROWSER_TOOLS_BY_MODE: Record<RiderBrowserMode, readonly Ride
 };
 
 /**
- * Every verb a browser surface serves, which is one: `browser.proxy`.
+ * The whole browser route contract in one verb: a snapshot, a click, a
+ * screenshot, carried to the extension's own Playwright.
+ *
+ * `NODE_BROWSER_PROXY_COMMAND` in `infra/node-commands.ts` is this same verb,
+ * read from here. A headless node host answers it too, which is why that name
+ * stays where its callers already look for it.
+ */
+export const RIDER_BROWSER_PROXY_VERB = "browser.proxy";
+
+/**
+ * Raw Chrome DevTools Protocol frames, to and from the tab the extension
+ * attached (operator ruling 2026-09-20, `planning/easy-rider/EXTENSION.md`).
+ *
+ * The relay is the platform's shape for a person's own browser: the extension
+ * carries the FULL protocol, and Easy's own Playwright dials a CDP endpoint the
+ * runtime serves over this verb (`browser/cdp-relay/`). So an agent working in
+ * somebody's browser has the power it has on a managed one, with nothing cut
+ * down, and nothing of the browser layer is rewritten to get it.
+ *
+ * Three actions, and the wire shapes are in `browser/cdp-relay/contract.ts`:
+ *
+ * - `{action: "attach", tabId?}` -> `{targetId, sessionId, url, title, browser}`.
+ *   Attaching is what raises Chrome's debugging banner, so it is what passes
+ *   the extension's consent, never-capture and access gates: expect a refusal
+ *   with a `RIDER_` code and surface it as itself.
+ * - `{action: "send", message}` -> `{message}`, one raw CDP frame each way.
+ * - `{action: "detach"}` -> `{ok: true}`.
+ *
+ * Events come the other way as the node event `RIDER_CDP_EVENT`, one frame per
+ * event. A headless node host does NOT serve this verb: it already has a real
+ * CDP endpoint of its own, and the relay exists for the browser that has none.
+ */
+export const RIDER_BROWSER_CDP_VERB = "browser.cdp";
+
+/**
+ * The node event that carries one CDP event frame up from a person's browser.
+ *
+ * Named here with the verb it belongs to, because the two halves of a relay are
+ * one agreement: a command travels as `browser.cdp` and an event travels as
+ * this, and changing either without the other silences half the protocol.
+ */
+export const RIDER_CDP_EVENT = "rider.cdp.event";
+
+/**
+ * Every verb a browser surface serves.
  *
  * Unlike the desktop's verbs these are not a partition of the ticks, and they
- * cannot be: one verb carries the runtime's whole browser route contract
- * (`browser/routes/`), and it is the ROUTE -- a snapshot or a click -- that says
- * which tick applies. So the tick gate for a browser runs in the extension's
- * own dispatcher, on routes, exactly as the companion's gate runs on verbs, and
- * the gateway's per-platform allowlist only ever says that `browser.proxy` may
- * be sent at all. `NODE_BROWSER_PROXY_COMMAND` in `infra/node-commands.ts` is
- * this same verb, read from here.
+ * cannot be: `browser.proxy` carries the runtime's whole browser route contract
+ * (`browser/routes/`) and it is the ROUTE -- a snapshot or a click -- that says
+ * which tick applies, while `browser.cdp` carries the protocol itself and it is
+ * the ATTACHMENT that is consented to. So the tick gate for a browser runs in
+ * the extension's own dispatcher, exactly as the companion's gate runs on
+ * verbs, and the gateway's per-platform allowlist only ever says that these may
+ * be sent at all.
  */
-export const RIDER_BROWSER_VERBS = ["browser.proxy"] as const;
+export const RIDER_BROWSER_VERBS = [RIDER_BROWSER_PROXY_VERB, RIDER_BROWSER_CDP_VERB] as const;
 
 /**
  * What the browser declares itself to be, and what it does not.

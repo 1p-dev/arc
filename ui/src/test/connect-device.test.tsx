@@ -16,17 +16,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   createDeviceCode: vi.fn(),
   navigate: vi.fn(),
+  // The session this tab holds. Empty is the case the instance's own restart
+  // leaves behind, since its sessions live in memory.
+  sessionToken: "session-token",
+  login: vi.fn(),
 }));
 
 vi.mock("@/gateway/settings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/settings")>()),
   getEasyAuthUrl: () => "https://instance.example.test",
-  loadConfig: () => ({ sidecarToken: "session-token" }),
+  loadConfig: () => ({ sidecarToken: state.sessionToken }),
+  saveConfig: vi.fn(),
+  resolveGatewayUrl: (url: string) => url,
 }));
 
 vi.mock("@/gateway/easyAuthApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/easyAuthApi")>()),
-  createEasyAuthApi: () => ({ createDeviceCode: state.createDeviceCode }),
+  createEasyAuthApi: () => ({ createDeviceCode: state.createDeviceCode, login: state.login }),
 }));
 
 vi.mock("@/lib/device-connect", async (importOriginal) => ({
@@ -35,11 +41,20 @@ vi.mock("@/lib/device-connect", async (importOriginal) => ({
 }));
 
 import ConnectDevice from "@/pages/ConnectDevice";
-import { buildDeviceRedirect, parseDeviceConnectQuery, parseLoopbackRedirect } from "@/lib/device-connect";
+import {
+  buildDeviceRedirect,
+  parseDeviceConnectQuery,
+  parseDeviceRedirect,
+  parseLoopbackRedirect,
+  platformLabel,
+  parseSelfReturnRedirect,
+} from "@/lib/device-connect";
 
 const STATE = "state-nonce-value-from-rider";
 const CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const REDIRECT = "http://127.0.0.1:53125/callback";
+const EXTENSION_ID = "nkjfmhcjdnbakpgkhlmldcgkhbanjfpo";
+const EXTENSION_REDIRECT = `https://${EXTENSION_ID}.chromiumapp.org/`;
 
 function connectQuery(overrides: Record<string, string> = {}): string {
   const params = new URLSearchParams({
@@ -53,6 +68,15 @@ function connectQuery(overrides: Record<string, string> = {}): string {
   return `/connect-device?${params.toString()}`;
 }
 
+function extensionQuery(overrides: Record<string, string> = {}): string {
+  return connectQuery({
+    redirect_uri: EXTENSION_REDIRECT,
+    device: "Brave on Windows",
+    platform: "browser",
+    ...overrides,
+  });
+}
+
 function renderPage(url: string) {
   return render(
     <MemoryRouter initialEntries={[url]}>
@@ -64,6 +88,8 @@ function renderPage(url: string) {
 }
 
 beforeEach(() => {
+  state.sessionToken = "session-token";
+  state.login.mockReset();
   state.createDeviceCode.mockReset();
   state.navigate.mockReset();
 });
@@ -88,6 +114,32 @@ describe("the redirect guard", () => {
       "",
     ]) {
       expect(parseLoopbackRedirect(refused), refused).toBeNull();
+      // Making room for the extension widened nothing here.
+      expect(parseDeviceRedirect(refused), refused).toBeNull();
+    }
+  });
+
+  it("accepts the extension's own address and nothing that merely resembles it", () => {
+    expect(parseDeviceRedirect(EXTENSION_REDIRECT)?.hostname).toBe(`${EXTENSION_ID}.chromiumapp.org`);
+    expect(parseDeviceRedirect(`https://${EXTENSION_ID}.chromiumapp.org/callback`)?.hostname).toBe(
+      `${EXTENSION_ID}.chromiumapp.org`,
+    );
+
+    for (const refused of [
+      // Chromium ids are 32 characters of a to p: `q` is not one of them.
+      `https://${"a".repeat(31)}q.chromiumapp.org/`,
+      `https://${"a".repeat(31)}.chromiumapp.org/`,
+      `https://${"a".repeat(33)}.chromiumapp.org/`,
+      `https://${EXTENSION_ID}.chromiumapp.org:8443/`,
+      `https://${EXTENSION_ID}.chromiumapp.org/?code=stolen`,
+      `https://${EXTENSION_ID}.chromiumapp.org/#fragment`,
+      `http://${EXTENSION_ID}.chromiumapp.org/`,
+      `https://sub.${EXTENSION_ID}.chromiumapp.org/`,
+      "https://chromiumapp.org/",
+      `https://${EXTENSION_ID}.chromiumapp.org.evil.test/`,
+      `https://user:secret@${EXTENSION_ID}.chromiumapp.org/`,
+    ]) {
+      expect(parseDeviceRedirect(refused), refused).toBeNull();
     }
   });
 
@@ -100,6 +152,16 @@ describe("the redirect guard", () => {
       "http://localhost:53125/callback?keep=1&error=access_denied",
     );
     expect(buildDeviceRedirect("https://evil.example.test/callback", { code: "abc" })).toBeNull();
+    expect(buildDeviceRedirect(EXTENSION_REDIRECT, { code: "abc", state: STATE })).toBe(
+      `${EXTENSION_REDIRECT}?code=abc&state=${STATE}`,
+    );
+  });
+
+  it("names each platform, the extension included", () => {
+    expect(platformLabel("windows")).toBe("Windows");
+    expect(platformLabel("macos")).toBe("macOS");
+    expect(platformLabel("linux")).toBe("Linux");
+    expect(platformLabel("browser")).toBe("Browser extension");
   });
 
   it("refuses a request that is missing or malformed", () => {
@@ -179,11 +241,140 @@ describe("the consent page", () => {
     expect(screen.getByRole("button", { name: /Approve/ })).toBeEnabled();
   });
 
+  it("says a browser extension is what it is, and names the id the browser holds", async () => {
+    state.createDeviceCode.mockResolvedValue({ code: "one-time-code" });
+    renderPage(extensionQuery());
+
+    expect(
+      screen.getByRole("heading", { name: "Connect Easy Rider in Brave on Windows?" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/lets agents on this instance reach this browser/i)).toBeInTheDocument();
+    expect(screen.getByText("Browser extension")).toBeInTheDocument();
+    // The name above it is only what the caller said; this is the browser's own.
+    expect(screen.getByText(`Extension ${EXTENSION_ID}`)).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+    });
+
+    expect(state.createDeviceCode).toHaveBeenCalledWith({
+      state: STATE,
+      codeChallenge: CHALLENGE,
+      redirectUri: EXTENSION_REDIRECT,
+      deviceName: "Brave on Windows",
+      platform: "browser",
+    });
+    expect(state.navigate).toHaveBeenCalledWith(`${EXTENSION_REDIRECT}?code=one-time-code&state=${STATE}`);
+  });
+
+  it("returns access_denied to the extension's own address on Cancel", async () => {
+    renderPage(extensionQuery());
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+
+    expect(state.createDeviceCode).not.toHaveBeenCalled();
+    expect(state.navigate).toHaveBeenCalledWith(`${EXTENSION_REDIRECT}?error=access_denied&state=${STATE}`);
+  });
+
+  it("refuses an extension request whose address is a look-alike host", () => {
+    renderPage(extensionQuery({ redirect_uri: `https://${EXTENSION_ID}.chromiumapp.org.evil.test/` }));
+
+    expect(screen.getByRole("heading", { name: /not valid/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+
+  it("keeps the computer's words for a computer, whatever the extension is shown", () => {
+    renderPage(connectQuery());
+
+    expect(screen.getByRole("heading", { name: "Connect Easy Rider on Frank's PC?" })).toBeInTheDocument();
+    expect(screen.getByText(/reach this computer/i)).toBeInTheDocument();
+    expect(screen.queryByText(/^Extension /)).not.toBeInTheDocument();
+  });
+
   it("refuses a request whose redirect is not this computer, and offers no Approve", () => {
     renderPage(connectQuery({ redirect_uri: "https://evil.example.test/callback" }));
 
     expect(screen.getByRole("heading", { name: /not valid/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
     expect(state.navigate).not.toHaveBeenCalled();
+  });
+});
+
+// The extension is sent back to this page rather than to a loopback port it
+// cannot open or an extension address Chromium will not navigate to. The tab
+// it opened is read and closed by the extension; this page owes the person a
+// line, and nothing else.
+describe("the browser coming back from its own approval", () => {
+  it("says the sign in is finishing, and asks for no second approval", () => {
+    renderPage("/connect-device?code=abc123&state=xyz");
+    expect(screen.getByRole("heading", { name: "Easy Rider is signing in" })).toBeTruthy();
+    expect(screen.getByText(/You can close this tab/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+  });
+
+  it("says plainly when nothing was granted", () => {
+    renderPage("/connect-device?error=access_denied&state=xyz");
+    expect(screen.getByRole("heading", { name: "This sign in was not finished" })).toBeTruthy();
+    expect(screen.getByText(/Nothing was granted/)).toBeTruthy();
+  });
+});
+
+describe("the instance's own page as a return address", () => {
+  const own = "https://instance.example";
+
+  it("takes its own connect-device page and nothing else", () => {
+    expect(parseSelfReturnRedirect(`${own}/connect-device`, own)?.toString()).toBe(`${own}/connect-device`);
+    for (const raw of [
+      "https://other.example/connect-device",
+      `http://instance.example/connect-device`,
+      `${own}/connect-device?code=stolen`,
+      `${own}/connect-device#fragment`,
+      `${own}/`,
+      `${own}/connect-device/extra`,
+      "not-a-url",
+    ]) {
+      expect(parseSelfReturnRedirect(raw, own), raw).toBeNull();
+    }
+  });
+
+  it("is not offered when the page does not know its own origin", () => {
+    expect(parseDeviceRedirect(`${own}/connect-device`, "")).toBeNull();
+  });
+});
+
+// This instance keeps its auth sessions in memory, so every restart voids the
+// session of every browser with the site open, while the page goes on looking
+// signed in because its live connection runs on a device token. The operator
+// met exactly that: signed in, and refused all the same (2026-09-20).
+describe("a session the instance no longer holds", () => {
+  it("offers the sign in on this page and says why, rather than reporting 401", async () => {
+    state.sessionToken = "";
+    renderPage(extensionQuery());
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/instance restarted/));
+    expect(screen.getByLabelText("Username")).toBeTruthy();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Sign in and approve/ })).toBeTruthy();
+  });
+
+  it("signs in and goes straight on with the approval", async () => {
+    state.sessionToken = "";
+    // The real saveConfig writes what loadConfig reads back; the mock stands
+    // in for that, so the approval that follows sees the new session.
+    state.login.mockImplementation(async () => {
+      state.sessionToken = "fresh-session";
+      return { token: "fresh-session", bootstrapToken: "b", gatewayUrl: "wss://x/ws" };
+    });
+    renderPage(extensionQuery());
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(screen.getByLabelText("Username")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "frank" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw" } });
+    fireEvent.click(screen.getByRole("button", { name: /Sign in and approve/ }));
+    await waitFor(() => expect(state.login).toHaveBeenCalledWith("frank", "pw", expect.any(String)));
+    await waitFor(() => expect(state.createDeviceCode).toHaveBeenCalled());
   });
 });

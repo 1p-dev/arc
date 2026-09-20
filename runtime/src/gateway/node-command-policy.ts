@@ -1,10 +1,11 @@
 import type { EasyConfig } from "../config/config.js";
+import { NODE_SYSTEM_NOTIFY_COMMAND, NODE_SYSTEM_RUN_COMMANDS } from "../infra/node-commands.js";
 import {
-  NODE_BROWSER_PROXY_COMMAND,
-  NODE_SYSTEM_NOTIFY_COMMAND,
-  NODE_SYSTEM_RUN_COMMANDS,
-} from "../infra/node-commands.js";
-import { RIDER_DESKTOP_PLATFORMS, RIDER_VERBS, type RiderDesktopPlatform } from "../infra/rider-contract.js";
+  RIDER_BROWSER_VERBS,
+  RIDER_DESKTOP_PLATFORMS,
+  RIDER_VERBS,
+  type RiderDesktopPlatform,
+} from "../infra/rider-contract.js";
 import { normalizeDeviceMetadataForPolicy } from "./device-metadata-normalization.js";
 import type { NodeSession } from "./node-registry.js";
 
@@ -62,7 +63,7 @@ const SYSTEM_COMMANDS = [
   ...NODE_SYSTEM_RUN_COMMANDS,
   ...RIDER_VERBS,
   NODE_SYSTEM_NOTIFY_COMMAND,
-  NODE_BROWSER_PROXY_COMMAND,
+  ...RIDER_BROWSER_VERBS,
 ];
 const UNKNOWN_PLATFORM_COMMANDS = [
   ...CANVAS_COMMANDS,

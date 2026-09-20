@@ -1,0 +1,302 @@
+import { randomUUID } from "node:crypto";
+import { NODE_BROWSER_CDP_COMMAND } from "../../infra/node-commands.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { cdpRelayProfileName, closeCdpRelayProfile, openCdpRelayProfile } from "../relay-profiles.js";
+import {
+  type CdpClientFrame,
+  type CdpRelayAttachResult,
+  type CdpServerFrame,
+  parseCdpRelaySendResult,
+} from "./contract.js";
+import {
+  CDP_RELAY_ATTACH_TIMEOUT_MS,
+  CDP_RELAY_COMMAND_TIMEOUT_MS,
+  CDP_RELAY_DETACH_TIMEOUT_MS,
+  CdpRelayNodeError,
+  type CdpRelayEndpoint,
+  type CdpRelayTransport,
+  startCdpRelayEndpoint,
+} from "./endpoint.js";
+
+const log = createSubsystemLogger("browser").child("cdp-relay");
+
+/**
+ * The relay's gateway side: one endpoint per attached browser, keyed by node.
+ *
+ * Kept here rather than in `endpoint.ts` so the endpoint itself knows nothing
+ * about nodes, invokes or the registry -- which is what lets a test drive it
+ * with a fake node and no gateway at all.
+ */
+
+/** `NodeRegistry.invoke`, narrowed to what the relay uses. */
+export type CdpRelayNodeInvoke = (params: {
+  command: string;
+  params: unknown;
+  timeoutMs?: number;
+  idempotencyKey: string;
+}) => Promise<{
+  ok: boolean;
+  payload?: unknown;
+  payloadJSON?: string | null;
+  error?: { code?: string; message?: string } | null;
+}>;
+
+/**
+ * One attached browser: the endpoint, the profile that names it, and the chats
+ * holding it open.
+ *
+ * The profile is here rather than beside the browser layer's own because it is
+ * the attachment's, exactly: it is registered when the relay comes up and
+ * dropped when it goes, and nothing else may outlive either
+ * (`browser/relay-profiles.ts`).
+ */
+type CdpRelayAttachment = {
+  endpoint: CdpRelayEndpoint;
+  profile: string;
+  /**
+   * The agent chats that asked for this browser. One browser can be driven by
+   * two chats, and the first of them ending must not take the tab from the
+   * other, so the relay ends when the LAST owner lets go -- or when the person
+   * ends it, which needs no owner's permission at all.
+   */
+  owners: Set<string>;
+};
+
+const attachmentsByNodeId = new Map<string, CdpRelayAttachment>();
+const startingByNodeId = new Map<string, Promise<CdpRelayEndpoint>>();
+
+function readInvokePayload(res: Awaited<ReturnType<CdpRelayNodeInvoke>>): unknown {
+  if (typeof res.payloadJSON === "string" && res.payloadJSON.length > 0) {
+    return JSON.parse(res.payloadJSON) as unknown;
+  }
+  return res.payload;
+}
+
+/**
+ * One `browser.cdp` call, with the node's own refusal kept intact.
+ *
+ * A `RIDER_` code from the extension's consent, never-capture or access gates
+ * is not translated into a protocol error here: it is carried up as itself so
+ * the caller can say what the person needs to do.
+ */
+async function invokeBrowserCdp(params: {
+  invoke: CdpRelayNodeInvoke;
+  action: Record<string, unknown>;
+  timeoutMs: number;
+}): Promise<unknown> {
+  const res = await params.invoke({
+    command: NODE_BROWSER_CDP_COMMAND,
+    params: params.action,
+    timeoutMs: params.timeoutMs,
+    idempotencyKey: randomUUID(),
+  });
+  if (!res.ok) {
+    const code = (res.error?.code ?? "").trim();
+    const message = (res.error?.message ?? "").trim() || "browser.cdp failed";
+    throw new CdpRelayNodeError(code || "UNAVAILABLE", message);
+  }
+  return readInvokePayload(res);
+}
+
+export function createCdpRelayTransport(params: {
+  nodeId: string;
+  label: string;
+  invoke: CdpRelayNodeInvoke;
+}): CdpRelayTransport {
+  const { invoke } = params;
+  return {
+    label: params.label,
+    async attach(attachParams: { tabId?: number }): Promise<CdpRelayAttachResult> {
+      // Generous, because attaching is what raises the person's prompt and puts
+      // Chrome's banner up: the clock here is a person deciding, not a browser
+      // answering.
+      const payload = await invokeBrowserCdp({
+        invoke,
+        action: { action: "attach", ...(attachParams.tabId === undefined ? {} : { tabId: attachParams.tabId }) },
+        timeoutMs: CDP_RELAY_ATTACH_TIMEOUT_MS,
+      });
+      return payload as CdpRelayAttachResult;
+    },
+    async send(message: CdpClientFrame): Promise<CdpServerFrame> {
+      const payload = await invokeBrowserCdp({
+        invoke,
+        action: { action: "send", message },
+        timeoutMs: CDP_RELAY_COMMAND_TIMEOUT_MS,
+      });
+      return parseCdpRelaySendResult(payload);
+    },
+    async detach(): Promise<void> {
+      await invokeBrowserCdp({
+        invoke,
+        action: { action: "detach" },
+        timeoutMs: CDP_RELAY_DETACH_TIMEOUT_MS,
+      });
+    },
+  };
+}
+
+/**
+ * The endpoint for one node, started if it is not up already.
+ *
+ * One endpoint per attached browser at most: two would mean two attachments,
+ * two banners and two sets of consent for one browser. A concurrent second
+ * caller waits for the first start rather than racing it.
+ *
+ * `ownerSessionKey` is the chat asking. It is what ties the attachment to a
+ * conversation's life, so a chat that is reset or deleted lets the person's
+ * browser go instead of leaving its banner up until they notice.
+ */
+export async function ensureCdpRelayEndpointForNode(params: {
+  nodeId: string;
+  label: string;
+  invoke: CdpRelayNodeInvoke;
+  tabId?: number;
+  ownerSessionKey?: string;
+}): Promise<CdpRelayEndpoint> {
+  const owner = params.ownerSessionKey?.trim();
+  const existing = attachmentsByNodeId.get(params.nodeId);
+  if (existing && !existing.endpoint.closed) {
+    if (owner) {
+      existing.owners.add(owner);
+    }
+    return existing.endpoint;
+  }
+  const starting = startingByNodeId.get(params.nodeId);
+  if (starting) {
+    const endpoint = await starting;
+    if (owner) {
+      attachmentsByNodeId.get(params.nodeId)?.owners.add(owner);
+    }
+    return endpoint;
+  }
+  const profile = cdpRelayProfileName(params.nodeId);
+  const pending = startCdpRelayEndpoint({
+    transport: createCdpRelayTransport({
+      nodeId: params.nodeId,
+      label: params.label,
+      invoke: params.invoke,
+    }),
+    ...(params.tabId === undefined ? {} : { tabId: params.tabId }),
+  })
+    .then((endpoint) => {
+      attachmentsByNodeId.set(params.nodeId, {
+        endpoint,
+        profile,
+        owners: new Set(owner ? [owner] : []),
+      });
+      // The profile is registered only once the endpoint is listening, so the
+      // name never resolves to a URL nothing is serving.
+      openCdpRelayProfile({ name: profile, cdpUrl: endpoint.cdpUrl });
+      endpoint.onClosed(() => {
+        closeCdpRelayProfile(profile);
+        if (attachmentsByNodeId.get(params.nodeId)?.endpoint === endpoint) {
+          attachmentsByNodeId.delete(params.nodeId);
+        }
+      });
+      return endpoint;
+    })
+    .finally(() => {
+      startingByNodeId.delete(params.nodeId);
+    });
+  startingByNodeId.set(params.nodeId, pending);
+  return await pending;
+}
+
+export function getCdpRelayEndpointForNode(nodeId: string): CdpRelayEndpoint | undefined {
+  const attachment = attachmentsByNodeId.get(nodeId);
+  return attachment && !attachment.endpoint.closed ? attachment.endpoint : undefined;
+}
+
+/**
+ * How a relay's URL must be dialled, for the one connector that has a URL and
+ * no endpoint object.
+ *
+ * `pw-session` connects from a `cdpUrl` string, so it cannot be handed the
+ * endpoint's own `playwrightConnectOptions`. It asks here instead, and the
+ * answer is still the endpoint's: without `noDefaults` Playwright sends
+ * `Browser.setDownloadBehavior` at connect, the relay refuses it honestly, and
+ * `connectOverCDP` fails naming the flag (`shims.ts`).
+ */
+export function cdpRelayConnectOptionsForUrl(cdpUrl: string): { noDefaults: true } | undefined {
+  const wanted = cdpUrl.replace(/\/$/, "");
+  for (const attachment of attachmentsByNodeId.values()) {
+    if (attachment.endpoint.cdpUrl.replace(/\/$/, "") === wanted) {
+      return attachment.endpoint.playwrightConnectOptions;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * One event frame from a node, handed to its endpoint.
+ *
+ * A frame for a node with no endpoint is dropped: that is what a `rider.cdp.
+ * event` arriving after the relay closed looks like, and it is ordinary.
+ */
+export function deliverCdpRelayEventForNode(nodeId: string, frame: CdpServerFrame): void {
+  const attachment = attachmentsByNodeId.get(nodeId);
+  if (!attachment || attachment.endpoint.closed) {
+    return;
+  }
+  attachment.endpoint.deliverEvent(frame);
+}
+
+/** The node went, or its access did: end the endpoint without detaching it. */
+export async function failCdpRelayEndpointForNode(nodeId: string, reason: string): Promise<void> {
+  const attachment = attachmentsByNodeId.get(nodeId);
+  if (!attachment) {
+    return;
+  }
+  attachmentsByNodeId.delete(nodeId);
+  await attachment.endpoint.fail(reason).catch((err) => {
+    log.warn(`evt=cdp-relay.fail_failed node=${nodeId} error=${String(err)}`);
+  });
+}
+
+/** The caller is finished with the browser: detach it and close the endpoint. */
+export async function stopCdpRelayEndpointForNode(nodeId: string, reason: string): Promise<void> {
+  const attachment = attachmentsByNodeId.get(nodeId);
+  if (!attachment) {
+    return;
+  }
+  attachmentsByNodeId.delete(nodeId);
+  await attachment.endpoint.close(reason).catch((err) => {
+    log.warn(`evt=cdp-relay.close_failed node=${nodeId} error=${String(err)}`);
+  });
+}
+
+/**
+ * Those chats are over: let go of every browser they were holding.
+ *
+ * Called from the gateway's session cleanup beside the tracked-tab close, and
+ * it detaches rather than fails, because the browser is still there: the person
+ * gets their banner down, which is the visible half of the chat having ended.
+ * A relay another live chat is also holding stays up.
+ */
+export async function releaseCdpRelayEndpointsForSessions(params: {
+  sessionKeys: readonly string[];
+  reason: string;
+}): Promise<number> {
+  const keys = new Set(params.sessionKeys.map((key) => key.trim()).filter(Boolean));
+  if (keys.size === 0) {
+    return 0;
+  }
+  const ending: string[] = [];
+  for (const [nodeId, attachment] of attachmentsByNodeId) {
+    let held = false;
+    for (const key of keys) {
+      held = attachment.owners.delete(key) || held;
+    }
+    if (held && attachment.owners.size === 0) {
+      ending.push(nodeId);
+    }
+  }
+  await Promise.all(ending.map((nodeId) => stopCdpRelayEndpointForNode(nodeId, params.reason)));
+  return ending.length;
+}
+
+/** Shutdown, and the reset a test needs between cases. */
+export async function stopAllCdpRelayEndpoints(reason: string): Promise<void> {
+  const nodeIds = [...attachmentsByNodeId.keys()];
+  await Promise.all(nodeIds.map((nodeId) => stopCdpRelayEndpointForNode(nodeId, reason)));
+}

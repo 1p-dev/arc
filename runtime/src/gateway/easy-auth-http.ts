@@ -106,6 +106,34 @@ const INTERNAL_METHODS: Record<Extract<EasyAuthRoute["kind"], `internal-${string
 
 const READ_JSON_FAILED = Symbol("read-json-failed");
 
+/**
+ * The origin this request was made to, as the browser named it. The page that
+ * calls the device-code route is served by this instance and carries the
+ * person's own session, so its `Origin` header, or failing that the `Host` it
+ * asked for, is what "this instance" means here. A proxy that rewrites neither
+ * leaves it null, and only the loopback and extension shapes are then accepted.
+ */
+function requestOrigin(req: IncomingMessage): string | null {
+  const origin = getSingleHeader(req, "origin");
+  if (origin) {
+    try {
+      return new URL(origin).origin;
+    } catch {
+      return null;
+    }
+  }
+  const host = getSingleHeader(req, "host");
+  if (!host) {
+    return null;
+  }
+  const proto = getSingleHeader(req, "x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+  try {
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return null;
+  }
+}
+
 function getSingleHeader(req: IncomingMessage, name: string): string | undefined {
   const value = req.headers[name.toLowerCase()];
   return Array.isArray(value) ? value[0] : value;
@@ -300,8 +328,8 @@ function resolveBootstrapRole(body: JsonObject): GatewayRole | typeof INVALID_BO
  *
  * Everything below is checked against the published contract rather than
  * merely parsed: a state nonce of the agreed size, an S256 challenge of the
- * agreed length, a loopback redirect the browser is allowed to be sent to, a
- * computer name short enough to render, and one of the three platforms. A
+ * agreed length, one of the two redirects the browser is allowed to be sent
+ * to, a device name short enough to render, and one of the platforms. A
  * request that misses any of them mints nothing.
  */
 const DEVICE_CODE_STATE_MIN_LENGTH = 16;
@@ -320,6 +348,28 @@ const PKCE_VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]+$/;
  * legitimate destination and anything else is an open redirect.
  */
 export const DEVICE_CODE_REDIRECT_HOSTS = ["127.0.0.1", "localhost"] as const;
+
+/**
+ * The one other destination: the address a Chromium extension is given in
+ * place of a loopback listener, which it cannot open.
+ *
+ * `<id>.chromiumapp.org` is not a site. The browser reserves that name for the
+ * extension whose id it spells, intercepts the navigation itself and never
+ * puts the request on the network -- and the name resolves nowhere, so a code
+ * sent there reaches that one extension and no server at all.
+ *
+ * The shape is pinned to exactly that because this predicate is the whole of
+ * the open-redirect guard. The approving page navigates to whatever passes
+ * here carrying a live authorisation code, and whoever composed the request
+ * also chose the PKCE challenge, so a host that merely looks like the real one
+ * (`chromiumapp.org.evil.test`) is that user's sign-in handed to whoever
+ * asked. A port, credentials, a query, a fragment, a deeper subdomain or the
+ * bare domain are therefore refused rather than tidied away: none of them is
+ * something the browser hands an extension.
+ */
+export const DEVICE_CODE_EXTENSION_REDIRECT_HOST = "chromiumapp.org";
+/** Chromium's extension id alphabet: exactly 32 characters of `a` to `p`. */
+export const DEVICE_CODE_EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
 
 function isDeviceCodePlatform(value: unknown): value is DeviceCodePlatform {
   return typeof value === "string" && (DEVICE_CODE_PLATFORMS as readonly string[]).includes(value);
@@ -344,7 +394,75 @@ function isLoopbackRedirectUri(value: unknown): value is string {
   );
 }
 
-function parseDeviceCodeRequest(body: JsonObject): Omit<EasyAuthDeviceCodeRequest, "userId"> | null {
+function isExtensionRedirectUri(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0) {
+    return false;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.port !== "" || url.username !== "" || url.password !== "") {
+    return false;
+  }
+  if (url.search !== "" || url.hash !== "") {
+    return false;
+  }
+  const [id, ...domain] = url.hostname.split(".");
+  return domain.join(".") === DEVICE_CODE_EXTENSION_REDIRECT_HOST && DEVICE_CODE_EXTENSION_ID_PATTERN.test(id);
+}
+
+/** Either destination, and nothing else; the two above say why each is safe. */
+/**
+ * The third shape, and the one a browser extension really uses: this instance's
+ * own `/connect-device` page, with the code in its query.
+ *
+ * An extension cannot listen on a loopback port, and Chromium refuses a web
+ * page's navigation to an extension's own page however web-accessible it is
+ * (measured 2026-09-20: "This page has been blocked by Chromium"), which is
+ * what the `chromiumapp.org` address above is for. But that address resolves
+ * nowhere, so the person is left looking at a network error while the
+ * extension reads the code off the address bar, and only
+ * `chrome.identity.launchWebAuthFlow` makes it pleasant, in a window with none
+ * of their extensions, cookies or password manager in it (operator,
+ * 2026-09-20).
+ *
+ * So the page may send the browser back to itself in an ordinary tab. It is
+ * the same origin that served the page and took the approval, so there is no
+ * redirect out of this instance to be open about, and the code lands on the
+ * one origin that issued it. The extension reads it from the tab it opened,
+ * which it may do because the person granted it host access to this instance
+ * at sign in, and closes the tab.
+ */
+function isSelfReturnUri(value: unknown, ownOrigin: string | null): value is string {
+  if (typeof value !== "string" || value.length === 0 || !ownOrigin) {
+    return false;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.origin !== ownOrigin) {
+    return false;
+  }
+  return url.pathname === DEVICE_CODE_RETURN_PATH && url.search === "" && url.hash === "";
+}
+
+/** Where this instance sends a browser back to, when it sends it to itself. */
+export const DEVICE_CODE_RETURN_PATH = "/connect-device";
+
+function isDeviceCodeRedirectUri(value: unknown, ownOrigin: string | null): value is string {
+  return isLoopbackRedirectUri(value) || isExtensionRedirectUri(value) || isSelfReturnUri(value, ownOrigin);
+}
+
+function parseDeviceCodeRequest(
+  body: JsonObject,
+  ownOrigin: string | null,
+): Omit<EasyAuthDeviceCodeRequest, "userId"> | null {
   const state = getJsonValue(body, "state");
   const challenge = getJsonValue(body, "codeChallenge");
   const redirectUri = getJsonValue(body, "redirectUri");
@@ -356,7 +474,7 @@ function parseDeviceCodeRequest(body: JsonObject): Omit<EasyAuthDeviceCodeReques
   if (!isBase64UrlOfLength(challenge, DEVICE_CODE_CHALLENGE_LENGTH, DEVICE_CODE_CHALLENGE_LENGTH)) {
     return null;
   }
-  if (!isLoopbackRedirectUri(redirectUri)) {
+  if (!isDeviceCodeRedirectUri(redirectUri, ownOrigin)) {
     return null;
   }
   if (typeof deviceNameValue !== "string") {
@@ -618,7 +736,7 @@ async function handleAuthRoute(params: {
     if (body === READ_JSON_FAILED) {
       return;
     }
-    const request = parseDeviceCodeRequest(body);
+    const request = parseDeviceCodeRequest(body, requestOrigin(req));
     if (!request) {
       sendJson(res, 400, { error: "Invalid request" });
       return;
@@ -761,6 +879,9 @@ async function handleAuthRoute(params: {
     const token = getBearerToken(req); // secret-scan-ok: runtime request credential
     if (token) {
       service.revokeToken(token);
+      // Durable before the answer. A restart between the two would bring back
+      // the session the person just ended, and they would have no way to know.
+      await service.whenSessionsPersisted();
     }
     sendJson(res, 200, { message: "Logged out" });
     return;
@@ -800,6 +921,9 @@ async function handleAuthRoute(params: {
       return;
     }
     service.revokeDevice(route.id);
+    // Durable before the answer, for the same reason logout is: a revocation a
+    // restart could undo is not a revocation.
+    await service.whenSessionsPersisted();
     // A revoked device keeps no renewal authority: its session is gone above,
     // and the standing key that could mint a new one goes with it.
     const removedKeys = await service.revokeCompanionKeysForDevice(route.id);

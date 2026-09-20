@@ -7,6 +7,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
 import { resolveStateDir } from "./paths.js";
 import { isConfigWriteConflictError } from "./write-transaction.js";
+import { RIDER_EXTENSION_ORIGINS } from "../infra/rider-extension-ids.js";
 
 type MutableConfig = Record<string, any>;
 
@@ -35,7 +36,8 @@ const RETIRED_PLUGIN_IDS = ["team-orchestration"] as const;
 // whatsapp is deliberately NOT here, because its dist-tree root IS a canonical
 // load path. team-orchestration retired to RETIRED_PLUGIN_IDS above -- it has no dist-tree successor to gate on.
 const RETIRED_ROOT_BUNDLED_EXTENSION_IDS = ["email", "easy-models"] as const;
-const EASY_RIDER_ORIGIN = "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb";
+// The extensions themselves are named in one place, infra/rider-extension-ids.ts.
+const EASY_RIDER_ORIGIN = RIDER_EXTENSION_ORIGINS[0]!;
 
 export interface ContainerConfigReconcileResult {
   changed: boolean;

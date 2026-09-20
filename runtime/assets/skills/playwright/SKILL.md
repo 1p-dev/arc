@@ -9,6 +9,8 @@ disable-model-invocation: true
 
 # Browser Profiles and Playwright
 
+**A standing `[Easy Rider in ...]` line? That page belongs there first.** It is the person's own signed-in browser, reached with `browser { target: "node" }` because it is never the automatic choice; `easy-rider-use` has its rules. The managed profiles below are for work that runs unattended and for a person with nothing paired.
+
 **Quick look at a page? `web_fetch`, not a browser.** Whether a page loads, what it says, or whether a thing is on it is one `web_fetch` call: clean text, a fraction of the tokens of raw HTML, and around 170 ms. A browser costs a Chromium process of roughly 200 MB, and its snapshot is shaped for acting, not reading: every link is wrapped in ref scaffolding and a long page comes back truncated. Open one when the page needs JS to render, a login, a click, a screenshot or a PDF. Headers, status codes or raw markup: see `web-tools`.
 
 ## Managed browser profiles
