@@ -33,7 +33,7 @@ const log = createSubsystemLogger("browser").child("cdp-relay");
 export type CdpRelayTransport = {
   /** What is on the other end, for logs and refusals ("Brave on Windows"). */
   readonly label: string;
-  attach(params: { tabId?: number }): Promise<CdpRelayAttachResult>;
+  attach(params: { tabId?: number; chat?: string }): Promise<CdpRelayAttachResult>;
   send(message: CdpClientFrame): Promise<CdpServerFrame>;
   detach(): Promise<void>;
 };
@@ -112,6 +112,10 @@ export type StartCdpRelayEndpointOptions = {
   transport: CdpRelayTransport;
   /** Which tab to attach, when the caller knows. The node picks when absent. */
   tabId?: number;
+  /** Which chat is asking, as the token the node is told (`riderChatToken`).
+   *  It is how the node picks: the tab that chat was last in, else the tab in
+   *  front of the person, rather than whatever tab another chat had. */
+  chat?: string;
   host?: string;
   attachTimeoutMs?: number;
 };
@@ -149,7 +153,10 @@ function frameSizeBytes(raw: string): number {
  */
 export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions): Promise<CdpRelayEndpoint> {
   const { transport } = opts;
-  const attachRaw = await transport.attach(opts.tabId === undefined ? {} : { tabId: opts.tabId });
+  const attachRaw = await transport.attach({
+    ...(opts.tabId === undefined ? {} : { tabId: opts.tabId }),
+    ...(opts.chat ? { chat: opts.chat } : {}),
+  });
   const attach = parseCdpRelayAttachResult(attachRaw);
 
   const token = randomBytes(16).toString("hex");
