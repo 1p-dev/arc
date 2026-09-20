@@ -27,7 +27,8 @@ import { A2A_TEST_HOST_AGENT, startA2aRouteHarness, type A2aRouteHarness } from 
 import { configureA2aProtocolRoute } from "../http/protocol-route.js";
 import { createA2aGrant } from "../store/grants.js";
 import { getA2aContext, openA2aContext } from "../store/contexts.js";
-import { touchA2aTask } from "../store/tasks.js";
+import { getA2aTask, touchA2aTask } from "../store/tasks.js";
+import { a2aTaskKey } from "../conversation/correlation.js";
 import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
 import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import type { A2aIngressOutcome } from "../conversation/ingress.js";
@@ -108,6 +109,36 @@ function hostedContextKey(): string {
   return `${harness.grantId}:${PEER_CONTEXT}`;
 }
 
+/**
+ * A SECOND paired peer, its own grant, its own hosted conversation and its own
+ * real task row.
+ *
+ * This is what makes the grant-scope cases bite. "An id nobody has" is refused
+ * whether or not `a2aTaskKey` carries the grant, so the only thing that
+ * constrains the scoping is another grant's genuine id, named by the first
+ * grant. The harness already grows a second peer on the same publication, so
+ * nothing new is invented here (K10).
+ */
+async function secondGrantWithItsOwnTask(peerTaskId: string): Promise<{ grantId: string; peerTaskId: string }> {
+  const second = await harness.addPeer("recovery-second");
+  const theirs = await openA2aContext({
+    grantId: second.grantId,
+    role: "server",
+    peerContextId: "ctx-theirs",
+    localSessionKey: `agent:${A2A_TEST_HOST_AGENT}:a2a:hosted-theirs`,
+    localAgentId: A2A_TEST_HOST_AGENT,
+    returnRoute: { delivery: { deliver: false } },
+  });
+  await touchA2aTask({
+    contextKey: theirs.contextKey,
+    grantId: second.grantId,
+    peerTaskId,
+    initialState: "working",
+    now: Date.now,
+  });
+  return { grantId: second.grantId, peerTaskId };
+}
+
 beforeEach(async () => {
   marksAsked = [];
   stopped = [];
@@ -179,7 +210,14 @@ describe("re-attaching to a task whose stream was lost", () => {
     expect(events.filter((event) => event.kind === "task_status").map((event) => event.state)).toContain("completed");
   });
 
-  it("asks for the conversation's tail, because a reconnect carries no mark", async () => {
+  it("asks from the mark this task was admitted at, not from the conversation's tail", async () => {
+    // WHAT CHANGED AND WHY. A reconnect carries a task id and nothing else, so
+    // this used to ask with NO mark and get the conversation's last sixty rows
+    // -- every earlier exchange in it, replayed at the importer, whose
+    // deduplication is a scan of its trailing megabyte and not a uniqueness
+    // index. The mark taken when the message was admitted is now kept on the
+    // task row, so the reconnect asks exactly what the live stream asked. Found
+    // by the independent review of chunk C part 1 (K5).
     await configureWith([{ kind: "settled", reason: "deadline" }]);
     const first = await streamAndCollect("mark me", "m-mark");
     // The live stream asks from the mark taken when the message was admitted.
@@ -188,7 +226,13 @@ describe("re-attaching to a task whose stream was lost", () => {
     await configureWith([{ kind: "settled", reason: "turn_settled" }]);
     await transport.resubscribe({ correlation: correlationFor("m-mark"), peerTaskId: first.taskId ?? "" }, () => {});
 
-    expect(marksAsked, "a reconnect invented a mark it could not have").toEqual(["entry-mark", undefined]);
+    expect(marksAsked, "a reconnect read the conversation's tail instead of this task's reply").toEqual([
+      "entry-mark",
+      "entry-mark",
+    ]);
+    // And it is the ROW that carries it, not this process: the stored mark is
+    // what a reconnect after a restart would read.
+    expect(getA2aTask(a2aTaskKey(harness.grantId, first.taskId ?? ""))?.replyMark).toBe("entry-mark");
   });
 
   it("spends no hop, because the same answer arriving twice is one causal step", async () => {
@@ -236,12 +280,20 @@ describe("re-attaching to a task whose stream was lost", () => {
     expect(events.filter((event) => event.kind === "message"), "a finished task said it all again").toHaveLength(0);
   });
 
-  it("refuses a task id this grant has no row for, exactly as a task read does", async () => {
+  it("refuses ANOTHER GRANT'S real task id, which is the case that bites", async () => {
+    // WHY NOT "an id nobody has". That is refused whether or not the key is
+    // grant-scoped, so removing the scoping from `a2aTaskKey` would leave the
+    // old version of this case green -- it pinned the outcome and not the
+    // reason. The property the brief asks about is whether a peer can reach a
+    // task that is not its own, and only a SECOND live grant with its own real
+    // row can ask it. Found by the independent review of chunk C part 1 (K10).
     await configureWith([{ kind: "settled", reason: "turn_settled" }]);
     await streamAndCollect("open it", "m-scope");
+    const theirs = await secondGrantWithItsOwnTask("task-theirs");
+    marksAsked = [];
 
     const resumed = await transport.resubscribe(
-      { correlation: correlationFor("m-scope"), peerTaskId: "a-task-nobody-has" },
+      { correlation: correlationFor("m-scope"), peerTaskId: theirs.peerTaskId },
       () => {},
     );
 
@@ -249,7 +301,10 @@ describe("re-attaching to a task whose stream was lost", () => {
     // never an accepted stream, and the reply path is never reached: the task
     // read refuses before the conversation is touched.
     expect(resumed.status, JSON.stringify(resumed)).not.toBe("accepted");
-    expect(marksAsked, "a refused resubscribe still read the conversation").toHaveLength(1);
+    expect(marksAsked, "a peer read another grant's conversation").toEqual([]);
+    // The control: the row really does exist, under the OTHER grant. Without
+    // this the case could pass against a harness that never wrote one.
+    expect(getA2aTask(a2aTaskKey(theirs.grantId, theirs.peerTaskId)), "the fixture wrote no row to be refused").toBeTruthy();
   });
 });
 
@@ -321,19 +376,22 @@ describe("a person stopping a turn that runs on the other instance", () => {
     expect(stopped, "the cancel was recorded and the turn kept running").toEqual([LOCAL_SESSION]);
   });
 
-  it("stops nothing when the task id is not this grant's", async () => {
-    // The inversion: a cancel must not be a way to stop somebody else's work,
-    // and an id with no row of ours is refused before anything is touched.
+  it("stops nothing when the task belongs to ANOTHER grant", async () => {
+    // The inversion, and for the same reason as its sibling above: an id nobody
+    // has is refused with or without the grant scoping, so the case that
+    // constrains the scoping is a second grant's own real row (K10).
     await configureWith([{ kind: "settled", reason: "deadline" }]);
     await streamAndCollect("open it", "m-cancel-scope");
+    const theirs = await secondGrantWithItsOwnTask("task-theirs-cancel");
     stopped = [];
 
     const outcome = await transport.cancel({
       correlation: correlationFor("m-cancel-scope"),
-      peerTaskId: "a-task-nobody-has",
+      peerTaskId: theirs.peerTaskId,
     });
 
     expect(outcome.status).toBe("refused");
-    expect(stopped).toEqual([]);
+    expect(stopped, "a peer stopped a turn in another grant's conversation").toEqual([]);
+    expect(getA2aTask(a2aTaskKey(theirs.grantId, theirs.peerTaskId))?.cancelRequestedAtMs).toBeUndefined();
   });
 });

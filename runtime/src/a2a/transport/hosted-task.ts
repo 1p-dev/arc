@@ -1,0 +1,76 @@
+/**
+ * What a peer's task id entitles it to, and what it does not.
+ *
+ * WHY THIS IS ITS OWN MODULE. These are the three questions the request handler
+ * asks that are not about the protocol at all: whose conversation is this, what
+ * causal chain does a reconnect ride, and how much of this grant's allowance is
+ * already spent. Each one is an authority rule with its own reasoning and its
+ * own way of being got wrong, and each was got wrong once already (the review
+ * of chunk C part 1 found two of the three). They sat among the members of
+ * `A2ARequestHandler` in a 600-line file where the enumeration test asserts
+ * that every member is in exactly one of two lists, so they were the part of
+ * that file which was NOT the interface -- which is the seam to cut on, and the
+ * reason this is a split by responsibility rather than by size.
+ *
+ * Nothing here touches the SDK. The handler maps these answers onto the
+ * protocol; this module only decides them.
+ */
+
+import { getA2aContext, advanceA2aContextChain, listA2aContextsForGrant } from "../store/contexts.js";
+import type { A2aContext } from "../store/types.js";
+import type { A2aHopAdvance } from "../conversation/hop-guard.js";
+
+/** Conversations this grant still holds open, which is what the bound counts. */
+export function countOpenA2aConversations(grantId: string): number {
+  return listA2aContextsForGrant(grantId).filter((context) => context.state === "active").length;
+}
+
+/**
+ * The HOSTED conversation a task belongs to, when it is still one a peer may act on.
+ *
+ * `role === "server"` IS THE LOAD-BEARING HALF, and leaving it out was a real
+ * hole rather than a tidiness point. A task row is not necessarily hosted: the
+ * importer writes one for its OWN client-role conversation under the IMPORT
+ * grant (`conversation/outbound.ts`), with the host's chosen task id and the
+ * operator's own chat as `localSessionKey`. And `authorizeReturnToOurImport` is
+ * exactly the arm that hands a host calling back that import grant. Without
+ * this check, a host could name the importer's own task id and reach two things
+ * it must never reach: `cancelTask` would abort the run in the OPERATOR's chat,
+ * and `resubscribe` would stream that chat's tail back through the projection.
+ *
+ * It is latent at the time of writing for one reason and one only:
+ * `authorizeA2aRequest` has a single caller (`http/protocol-route.ts`) and it
+ * passes no `peerContextId`, so the return arm always denies
+ * `cannot_open_context`. Section 02 chunk C part 2 is the lane that threads a
+ * context id to that call, which is the moment this stops being latent, and it
+ * owes a sweep of every other host-side operation reachable with an
+ * import-direction grant. Found by the independent review of part 1 (K2).
+ */
+export function findA2aConversationForTask(contextKey: string): A2aContext | null {
+  const context = getA2aContext(contextKey);
+  return context && context.state === "active" && context.role === "server" ? context : null;
+}
+
+/**
+ * The chain a RECONNECT rides, which is the one already spent.
+ *
+ * A HOP IS A CAUSAL STEP, NOT A DELIVERY. Charging again for the same answer
+ * arriving by a second route would let a flaky network shorten a conversation's
+ * life, which is the ratchet the chunk B review found on the hosting side (F1)
+ * coming back through another door. So a resubscribe takes the conversation's
+ * current chain as it stands and advances nothing. A conversation with no chain
+ * yet has had no reply cross, so the first one still costs a hop.
+ *
+ * WHAT THAT UNDER-COUNTS, stated rather than left to be discovered. A stream
+ * that dropped before any row went out never spent the turn's hop, and a
+ * reattach will not spend it either, so a peer that takes every reply by
+ * `message/send` plus `tasks/resubscribe` ratchets the host's half of the chain
+ * once per ROUND TRIP rather than once per causal step. The bound still holds
+ * -- the importer advances on each of its own sends through
+ * `takeA2aOutboundHop` -- and against F7 (the inbound chain is the sender's
+ * assertion anyway) the delta is small. Raised by the independent review (K11).
+ */
+export async function reattachA2aChain(contextKey: string): Promise<A2aHopAdvance> {
+  const chain = getA2aContext(contextKey)?.chain;
+  return chain ? { ok: true, chain } : await advanceA2aContextChain(contextKey);
+}
