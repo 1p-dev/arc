@@ -15827,7 +15827,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "session.agentToAgent.maxPingPongTurns": {
       label: "Deprecated Agent-to-Agent Turn Limit",
-      help: "Deprecated compatibility field. It is ignored; current team chat uses a fixed 28-hop guard scoped to each causal chain.",
+      help: "Deprecated compatibility field. It is ignored; current team chat uses a fixed causal-hop guard scoped to each chain.",
       tags: ["performance", "storage"],
     },
     "session.threadBindings": {

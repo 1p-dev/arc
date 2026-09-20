@@ -1136,7 +1136,7 @@ export const FIELD_HELP: Record<string, string> = {
   "session.agentToAgent":
     "Legacy agent-to-agent settings retained so existing configuration remains valid. Current team chat does not read these values; use tools.agentToAgent for active participant policy.",
   "session.agentToAgent.maxPingPongTurns":
-    "Deprecated compatibility field. It is ignored; current team chat uses a fixed 28-hop guard scoped to each causal chain.",
+    "Deprecated compatibility field. It is ignored; current team chat uses a fixed causal-hop guard scoped to each chain.",
   "session.threadBindings":
     "Shared defaults for thread-bound session routing behavior across providers that support thread focus workflows. Configure global defaults here and override per channel only when behavior differs.",
   "session.threadBindings.enabled":

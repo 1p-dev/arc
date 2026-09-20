@@ -10,8 +10,8 @@
  *
  * So the chain rides the versioned envelope, and the bound is the SAME constant
  * rather than a second number for the remote case. One owner: a local loop and a
- * remote loop stop at the same place, and an operator who has learned what 28
- * means does not have to learn a second answer.
+ * remote loop stop at the same place, and an operator who has learned what the
+ * bound means does not have to learn a second answer.
  *
  * REFUSED, NOT DROPPED. A message over the bound gets a token back
  * (`hop_limit_exceeded`), because a silently dropped message is indistinguishable

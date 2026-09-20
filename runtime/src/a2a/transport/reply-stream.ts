@@ -88,7 +88,7 @@ function sdkParts(parts: readonly A2aPublicPart[]): Array<Record<string, unknown
  * `docs/conversations.md` forbids.
  *
  * THE CHAIN IS ADVANCED PER REPLY, so an agent answering an agent across two
- * instances walks the same 28 hops a local exchange walks. At the bound the
+ * instances walks the same bound a local exchange walks. At the bound the
  * reply is not sent: the exchange is over, and the peer is told the task
  * failed rather than left holding a stream that has quietly stopped saying
  * anything.
