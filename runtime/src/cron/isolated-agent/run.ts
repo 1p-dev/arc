@@ -69,7 +69,7 @@ import {
 } from "../../security/external-content.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
-import type { CronJob, CronRunOutcome, CronRunTelemetry } from "../types.js";
+import type { CronJob, CronRunDeliveryOutcome, CronRunOutcome, CronRunTelemetry } from "../types.js";
 import {
   type IsolatedDeliveryContract,
   dispatchCronDelivery,
@@ -951,7 +951,11 @@ export async function runCronIsolatedAgentTurn(params: {
     runLevelError: finalRunResult.meta?.error,
   });
   const deliveryBestEffort = resolveCronDeliveryBestEffort(params.job);
-  const resolveRunOutcome = (params?: { delivered?: boolean; deliveryAttempted?: boolean }) => {
+  const resolveRunOutcome = (params?: {
+    delivered?: boolean;
+    deliveryAttempted?: boolean;
+    deliveryOutcome?: CronRunDeliveryOutcome;
+  }) => {
     const finalDeclaredTaskFailure = resolveDeclaredCronTaskFailure(outputText) ?? declaredTaskFailure;
     const runFailed = hasFatalErrorPayload || finalDeclaredTaskFailure !== undefined;
     return withRunSession({
@@ -965,6 +969,7 @@ export async function runCronIsolatedAgentTurn(params: {
       outputText,
       delivered: params?.delivered,
       deliveryAttempted: params?.deliveryAttempted,
+      deliveryOutcome: params?.deliveryOutcome,
       ...telemetry,
     });
   };
@@ -1026,6 +1031,7 @@ export async function runCronIsolatedAgentTurn(params: {
     const resultWithDeliveryMeta: RunCronAgentTurnResult = {
       ...deliveryResult.result,
       deliveryAttempted: deliveryResult.result.deliveryAttempted ?? deliveryResult.deliveryAttempted,
+      deliveryOutcome: deliveryResult.result.deliveryOutcome ?? deliveryResult.deliveryOutcome,
     };
     summary = resultWithDeliveryMeta.summary ?? summary;
     outputText = resultWithDeliveryMeta.outputText ?? outputText;
@@ -1037,6 +1043,7 @@ export async function runCronIsolatedAgentTurn(params: {
     return resolveRunOutcome({
       delivered: deliveryResult.result.delivered,
       deliveryAttempted: resultWithDeliveryMeta.deliveryAttempted,
+      deliveryOutcome: resultWithDeliveryMeta.deliveryOutcome,
     });
   }
   const delivered = deliveryResult.delivered;
@@ -1044,5 +1051,5 @@ export async function runCronIsolatedAgentTurn(params: {
   summary = deliveryResult.summary;
   outputText = deliveryResult.outputText;
 
-  return resolveRunOutcome({ delivered, deliveryAttempted });
+  return resolveRunOutcome({ delivered, deliveryAttempted, deliveryOutcome: deliveryResult.deliveryOutcome });
 }

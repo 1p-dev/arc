@@ -92,6 +92,9 @@ type FakeNode = {
   readonly cdpActions: string[];
   /** Every `browser.proxy` route the tool asked for, in order. */
   readonly proxyRoutes: string[];
+  /** The `profile` sent with each of them, which for a person's browser must
+   *  be nothing at all. */
+  readonly proxyProfiles: Array<string | undefined>;
   /** Every route dispatched against the relay's profile, in order. */
   readonly relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }>;
   /** Refuse the next attach with a code of the extension's own. */
@@ -102,9 +105,15 @@ type FakeNode = {
   beforeRelayDispatch(hook: () => void | Promise<void>): void;
 };
 
-function installFakeNode(nodes: Array<Record<string, unknown>> = [EXTENSION_NODE]): FakeNode {
+function installFakeNode(
+  nodes: Array<Record<string, unknown>> = [EXTENSION_NODE],
+  /** A project's default browser profile, which most cases leave unset and
+   *  which is the whole subject of one of them. */
+  projectDefaultProfile: string | null = null,
+): FakeNode {
   const cdpActions: string[] = [];
   const proxyRoutes: string[] = [];
+  const proxyProfiles: Array<string | undefined> = [];
   const relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }> = [];
   let attachRefusal: { code: string; message: string } | null = null;
   let proxyRefusal: { code: string; message: string } | null = null;
@@ -133,6 +142,7 @@ function installFakeNode(nodes: Array<Record<string, unknown>> = [EXTENSION_NODE
     if (invoke.command === "browser.proxy") {
       const route = `${String(invoke.params.method)} ${String(invoke.params.path)}`;
       proxyRoutes.push(route);
+      proxyProfiles.push(invoke.params.profile as string | undefined);
       if (proxyRefusal) {
         throw nodeRefusal(proxyRefusal.code, proxyRefusal.message);
       }
@@ -160,7 +170,7 @@ function installFakeNode(nodes: Array<Record<string, unknown>> = [EXTENSION_NODE
     callGatewayTool: callGatewayTool as never,
     fetchBrowserJson: fetchBrowserJson as never,
     getSessionProjectId: (() => "project-1") as never,
-    getProjectDefaultBrowserProfile: (() => null) as never,
+    getProjectDefaultBrowserProfile: (() => projectDefaultProfile) as never,
     listProjectBrowserProfiles: (() => []) as never,
     isBrowserLoginActive: (() => false) as never,
     listChromeMcpSessions: (() => []) as never,
@@ -173,6 +183,7 @@ function installFakeNode(nodes: Array<Record<string, unknown>> = [EXTENSION_NODE
   return {
     cdpActions,
     proxyRoutes,
+    proxyProfiles,
     relayRoutes,
     refuseAttach: (code, message) => {
       attachRefusal = { code, message };
@@ -313,6 +324,43 @@ describe("a person talking to Easy from their own browser", () => {
     );
     expect(said).toContain("Brave on Windows");
     expect(said, "and it must say what would reach it").toContain("node=<id|name>");
+  });
+
+  // The race a live run met on 2026-09-20: the panel had just opened, the
+  // extension had not finished connecting, and the first call answered with a
+  // managed browser's empty tab list and said nothing about why. An empty
+  // answer that explains itself is the difference between waiting a moment and
+  // telling somebody they have no tabs open.
+  it("says so when the panel is open but its extension has not connected yet", async () => {
+    installFakeNode([]);
+
+    const result = await toolInTheirBrowser().execute?.("call-1", { action: "status" });
+
+    const said = JSON.stringify(result ?? {});
+    expect(said).toContain("did NOT run in the person's own browser");
+    expect(said).toContain("not connected to this instance yet");
+  });
+
+  // The bug an agent on mai diagnosed for itself on 2026-09-20: "an oc_browser
+  // call with no node does not land on the Rider-paired browser even when the
+  // standing line shows Easy Rider in Brave on Windows". A project's default
+  // browser profile set target="host", and the resolver returns at the first
+  // sight of a target that is not "node" -- before it ever asks whose browser
+  // this is. Every test here passed while that was true, because none of them
+  // gave the project a default profile.
+  it("goes to their browser even when the project has a default browser profile", async () => {
+    // The one thing every other case leaves unset.
+    const node = installFakeNode([EXTENSION_NODE], "the-project-browser");
+
+    const result = await toolInTheirBrowser().execute?.("call-1", { action: "snapshot" });
+
+    expect(node.proxyRoutes, "their browser, not the project's managed one").toEqual(["GET /snapshot"]);
+    expect(JSON.stringify(result ?? {})).toContain("Brave on Windows");
+    // And the project's profile does not travel with it. It is a managed
+    // browser's idea, and the extension refuses it by name -- which sent an
+    // agent chasing a second, more confusing error about profiles that were
+    // not the person's at all.
+    expect(node.proxyProfiles, "no managed profile sent to a person's browser").toEqual([undefined]);
   });
 
   it("is left alone when a different chat asks", async () => {

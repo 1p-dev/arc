@@ -1311,7 +1311,10 @@ describe("Cron issue regressions", () => {
     const result = await resultPromise;
 
     expect(result.status).toBe("error");
-    expect(result.error).toContain("timed out");
+    // Not "timed out": this abort had no reason of its own, and that text was
+    // being classified as a timeout and told to the owner as one.
+    expect(result.error).toContain("aborted before it finished");
+    expect(result.errorKind).toBeUndefined();
     expect(enqueueSystemEvent).toHaveBeenCalledTimes(1);
     expect(runSentryOnce).toHaveBeenCalled();
     expect(requestSentryNow).not.toHaveBeenCalled();
@@ -1685,6 +1688,7 @@ describe("Cron issue regressions", () => {
     const shouldDelete = applyJobResult(state, job, {
       status: "ok",
       delivered: true,
+      deliveryOutcome: "delivered",
       startedAt,
       endedAt,
     });
@@ -1723,6 +1727,7 @@ describe("Cron issue regressions", () => {
     const shouldDelete = applyJobResult(state, job, {
       status: "error",
       error: "synthetic failure",
+      deliveryOutcome: "not-requested",
       startedAt,
       endedAt,
     });
@@ -1769,7 +1774,12 @@ describe("Cron issue regressions", () => {
     const startedAt = nowMs;
     const endedAt = nowMs + 2_000;
 
-    applyJobResult(state, job, { status: "ok", startedAt, endedAt }, { preserveSchedule: true });
+    applyJobResult(
+      state,
+      job,
+      { status: "ok", deliveryOutcome: "not-requested", startedAt, endedAt },
+      { preserveSchedule: true },
+    );
 
     expect(job.state.lastRunAtMs).toBe(startedAt);
     expect(job.state.nextRunAtMs).toBe(expectedNextMs);

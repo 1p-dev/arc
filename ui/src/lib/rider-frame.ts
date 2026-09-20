@@ -42,8 +42,28 @@ export const RIDER_FRAME_SIGN_OUT = "easy-rider:sign-out";
  */
 export const RIDER_FRAME_CLOSE_PANEL = "easy-rider:close-panel";
 
+/**
+ * Host -> page: which tab the person is looking at now.
+ *
+ * The host and the title, and never the full URL: a query string is where a
+ * document id, a search and a one-time token live, and none of them is needed
+ * to say what somebody is looking at. `null` means there is nothing to say,
+ * which a pause, an Off connection and a tab on the never-capture list all
+ * amount to. The extension's half is `src/shared/frame.ts` in the Rider
+ * repository; keep the two in step.
+ */
+export const RIDER_FRAME_FRONT_TAB = "easy-rider:front-tab";
+
+export type RiderFrameFrontTab = {
+  type: typeof RIDER_FRAME_FRONT_TAB;
+  site: { host: string; title: string } | null;
+};
+
 export type RiderFrameSeed = { type: typeof RIDER_FRAME_SIGN_IN; url: string; bootstrapToken: string };
-export type RiderFrameHostMessage = RiderFrameSeed | { type: typeof RIDER_FRAME_SIGN_OUT };
+export type RiderFrameHostMessage =
+  | RiderFrameSeed
+  | { type: typeof RIDER_FRAME_SIGN_OUT }
+  | RiderFrameFrontTab;
 
 /** True when this document is the side panel inside another document. */
 export function isFramedRiderPanel(
@@ -86,6 +106,16 @@ function isHostMessage(data: unknown): data is RiderFrameHostMessage {
   if (!data || typeof data !== "object") return false;
   const message = data as { type?: unknown; url?: unknown; bootstrapToken?: unknown };
   if (message.type === RIDER_FRAME_SIGN_OUT) return true;
+  if (message.type === RIDER_FRAME_FRONT_TAB) {
+    const site = (data as RiderFrameFrontTab).site;
+    if (site === null) return true;
+    return (
+      Boolean(site) &&
+      typeof site === "object" &&
+      typeof site.host === "string" &&
+      typeof site.title === "string"
+    );
+  }
   return (
     message.type === RIDER_FRAME_SIGN_IN &&
     typeof message.url === "string" &&

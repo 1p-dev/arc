@@ -1,3 +1,4 @@
+import { Type } from "@sinclair/typebox";
 import type { TSchema } from "@sinclair/typebox";
 import type { EasyConfig } from "../../config/config.js";
 import { defaultRuntime } from "../../runtime.js";
@@ -191,13 +192,24 @@ export function listChannelMessageCapabilitiesForChannel(params: {
     : [];
 }
 
+/**
+ * Merge one channel's contributed fields into the shared `message` tool schema.
+ *
+ * Every contributed property is made optional here, whatever the plugin passed.
+ * The tool has ONE schema across every action and every channel, so a required
+ * channel field is not a constraint, it is a bug that rejects every send that
+ * does not use it: Telegram contributed `buttons` unwrapped and a plain
+ * `oc_message` send failed validation with "must have required property
+ * 'buttons'", which killed a scheduled task's only delivery path. Enforcing it
+ * on the way in also covers plugins this repository does not ship.
+ */
 function mergeToolSchemaProperties(target: Record<string, TSchema>, source: Record<string, TSchema> | undefined) {
   if (!source) {
     return;
   }
   for (const [name, schema] of Object.entries(source)) {
     if (!(name in target)) {
-      target[name] = schema;
+      target[name] = Type.Optional(schema);
     }
   }
 }

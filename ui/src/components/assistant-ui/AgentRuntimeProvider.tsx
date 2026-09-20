@@ -65,6 +65,7 @@ import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurfacePresence, type PresenceSurface } from "@/hooks/useSurfacePresence";
+import { useRiderFrontTab } from "@/lib/rider-frontTab";
 import { usePresentation } from "@/contexts/PresentationContext";
 import { isRiderPresentation } from "@/lib/presentation";
 import { useProject } from "@/contexts/ProjectContext";
@@ -443,7 +444,16 @@ export function AgentRuntimeProvider({
   const presentation = usePresentation();
   const riderSurface = isRiderPresentation(presentation) ? presentation.surface : null;
   const surface = riderSurface && presenceSurface === "webchat" ? riderSurface : presenceSurface;
-  useSurfacePresence(effectiveKey, surface, surface === riderSurface ? presentation.env : null);
+  // The tab the person is looking at, for a browser the extension pairs. Only
+  // that surface reports one; everywhere else it is undefined, which leaves
+  // the runtime's record alone rather than clearing it.
+  const riderFrontTab = useRiderFrontTab();
+  useSurfacePresence(
+    effectiveKey,
+    surface,
+    surface === riderSurface ? presentation.env : null,
+    surface === riderSurface ? riderFrontTab : undefined,
+  );
 
   // Convert SessionMessage[] to RawChatMessage[] for useChatSync seed
   const seedMessages: RawChatMessage[] | undefined = useMemo(() => {

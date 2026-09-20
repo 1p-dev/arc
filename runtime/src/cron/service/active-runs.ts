@@ -1,4 +1,4 @@
-import type { CronRunStatus } from "../types.js";
+import type { CronRunErrorKind, CronRunStatus } from "../types.js";
 import type { CronServiceState } from "./state.js";
 import { timeoutErrorMessage } from "./timeout-policy.js";
 
@@ -24,6 +24,11 @@ import { timeoutErrorMessage } from "./timeout-policy.js";
  */
 const CANCELLED_RUN_PREFIX = "cron: run cancelled";
 
+/** The error a run reports when its signal aborted for no reason it can name. */
+export function abortedRunErrorMessage(): string {
+  return "cron: job execution aborted before it finished";
+}
+
 /** Human-readable abort reason for a cancellation, e.g. "schedule removed". */
 export function cancelledRunMessage(reason: string): string {
   return `${CANCELLED_RUN_PREFIX} (${reason})`;
@@ -37,14 +42,31 @@ export function isCancelledRunReason(reason: unknown): reason is string {
 /**
  * Outcome for a run that ended because its signal aborted.
  *
- * A cancelled run is reported as `skipped`, not `error`: the operator stopped
- * it, so it must not increment the consecutive-error count, trip the failure
- * alert or earn a backoff slot. A timeout keeps its existing `error` shape.
+ * Three cases, not two. A cancelled run is reported as `skipped`, not `error`:
+ * the operator stopped it, so it must not increment the consecutive-error
+ * count, trip the failure alert or earn a backoff slot. This run's own ceiling
+ * is an `error` classified `timeout`, which is what lets a notice name the
+ * ceiling. Anything else that aborted the signal -- a gateway drain, a
+ * shutdown -- is an ordinary failure with no ceiling to claim.
  */
-export function abortedRunOutcome(reason: unknown): { status: CronRunStatus; error: string } {
-  return isCancelledRunReason(reason)
-    ? { status: "skipped", error: reason }
-    : { status: "error", error: timeoutErrorMessage() };
+export function abortedRunOutcome(reason: unknown): {
+  status: CronRunStatus;
+  error: string;
+  errorKind?: CronRunErrorKind;
+} {
+  if (isCancelledRunReason(reason)) {
+    return { status: "skipped", error: reason };
+  }
+  if (reason === timeoutErrorMessage()) {
+    return { status: "error", error: timeoutErrorMessage(), errorKind: "timeout" };
+  }
+  // An abort with no reason of its own: a gateway drain, a shutdown, a signal
+  // handed in from outside. It says so. The old text ("... timed out") was kept
+  // for a log line, but `applyJobResult` feeds this string to
+  // `resolveFailoverReasonFromError`, where "timed out" is a timeout pattern,
+  // so a drain reached the owner's chat as "Classified reason: timeout" through
+  // the other channel while the ceiling claim itself was correctly withheld.
+  return { status: "error", error: abortedRunErrorMessage() };
 }
 
 export function registerActiveRun(state: CronServiceState, jobId: string, controller: AbortController): void {

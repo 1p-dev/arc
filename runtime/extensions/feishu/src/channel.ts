@@ -1,3 +1,4 @@
+import { Type } from "@sinclair/typebox";
 import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
 import { formatAllowFromLowercase } from "easy/plugin-sdk/allow-from";
 import { createMessageToolCardSchema } from "easy/plugin-sdk/channel-actions";
@@ -96,7 +97,7 @@ function describeFeishuMessageTool({
       schema: enabled
         ? {
             properties: {
-              card: createMessageToolCardSchema(),
+              card: Type.Optional(createMessageToolCardSchema()),
             },
           }
         : null,
@@ -124,7 +125,7 @@ function describeFeishuMessageTool({
     schema: enabled
       ? {
           properties: {
-            card: createMessageToolCardSchema(),
+            card: Type.Optional(createMessageToolCardSchema()),
           },
         }
       : null,

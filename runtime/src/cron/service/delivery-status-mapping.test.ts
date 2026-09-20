@@ -58,7 +58,16 @@ function createJob(delivery: CronJob["delivery"]): CronJob {
 
 function applyDelivered(delivery: CronJob["delivery"], delivered: boolean | undefined) {
   const job = createJob(delivery);
-  applyJobResult(createState(), job, { status: "ok", delivered, startedAt, endedAt });
+  applyJobResult(createState(), job, {
+    status: "ok",
+    delivered,
+    // The delivery status under test is read off `delivered`; the outcome is
+    // kept consistent with it so the fixture is not a shape the runtime
+    // never produces.
+    deliveryOutcome: delivered === true ? "delivered" : delivered === false ? "missed" : "not-requested",
+    startedAt,
+    endedAt,
+  });
   return job.state.lastDeliveryStatus;
 }
 

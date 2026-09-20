@@ -6,6 +6,7 @@ import { normalizeCronCreateDeliveryInput } from "./initial-delivery.js";
 import {
   applyJobPatch,
   assertCronScheduleCanFire,
+  clearOwnerIncident,
   computeJobNextRunAtMs,
   createJob,
   findJob,
@@ -536,6 +537,9 @@ export async function resetAttempts(state: CronServiceState, id: string) {
     await ensureLoaded(state, { skipRecompute: true });
     const job = findJobOrThrow(state, id);
     job.state.attemptCount = 0;
+    // A reset attempt budget is the same "start afresh" that re-enabling is, so
+    // the next failure is reported at once rather than under an old threshold.
+    clearOwnerIncident(job);
     job.updatedAtMs = state.deps.nowMs();
     await persist(state);
     emit(state, { jobId: id, action: "updated", nextRunAtMs: job.state.nextRunAtMs });
@@ -682,7 +686,11 @@ async function finishPreparedManualRun(
       {
         status: coreResult.status,
         error: coreResult.error,
+        errorKind: coreResult.errorKind,
+        timeoutMs: coreResult.timeoutMs,
         delivered: coreResult.delivered,
+        deliveryAttempted: coreResult.deliveryAttempted,
+        deliveryOutcome: coreResult.deliveryOutcome ?? "not-requested",
         startedAt,
         endedAt,
       },

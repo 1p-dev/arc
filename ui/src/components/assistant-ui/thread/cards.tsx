@@ -1926,6 +1926,63 @@ function AudioTranscriptReadyCard({ data }: { data?: Record<string, unknown> }) 
 
 /** A calm adapter/account status card. OAuth callbacks use this typed entry so
  *  connection state is visible without pretending that the system was a user. */
+/**
+ * A scheduled task broke, or came back.
+ *
+ * Built from the entry's data rather than its text, because the text is written
+ * for the model (it ends by asking the agent to relay it) and this card is for
+ * the person. It exists at all because the agent's relayed sentence needs a
+ * model turn to land, and the commonest reason every schedule on a tenant fails
+ * at once is that models are not answering -- which is precisely when the owner
+ * most needs to see something.
+ */
+const ScheduledTaskAlertCard = ({
+  severity,
+  data,
+}: {
+  severity: "info" | "warn" | "error";
+  data?: Record<string, unknown>;
+}) => {
+  const name =
+    typeof data?.jobName === "string" && data.jobName.trim() ? data.jobName.trim() : "A scheduled task";
+  const outcome = typeof data?.outcome === "string" ? data.outcome : "failed";
+  const failures =
+    typeof data?.failureCount === "number" && Number.isFinite(data.failureCount)
+      ? Math.max(0, Math.floor(data.failureCount))
+      : 0;
+  const ceiling =
+    typeof data?.timeoutSeconds === "number" && Number.isFinite(data.timeoutSeconds)
+      ? Math.round(data.timeoutSeconds)
+      : undefined;
+  const recovered = outcome === "recovered";
+  const headline = recovered
+    ? `${name} is working again`
+    : outcome === "timed-out"
+      ? ceiling === undefined
+        ? `${name} ran out of time`
+        : `${name} ran out of time at its ${ceiling}s limit`
+      : outcome === "delivery-failed"
+        ? `${name} could not deliver its result`
+        : `${name} did not finish`;
+  const detail = recovered
+    ? failures > 1
+      ? `It had failed ${failures} times.`
+      : undefined
+    : failures > 1
+      ? `${failures} failures since it last worked.`
+      : undefined;
+  return (
+    <SystemNoticeStrip
+      severity={recovered ? "info" : severity}
+      title="Scheduled task"
+      text={headline}
+      detail={detail}
+      headline
+      role="status"
+    />
+  );
+};
+
 const ConnectionStatusCard = ({ text, data }: { text: string; data?: Record<string, unknown> }) => {
   const provider =
     typeof data?.provider === "string" && data.provider.trim()
@@ -2149,6 +2206,9 @@ export function SystemNoticeCard(
   }
   if (system.type === "connection-status") {
     return <ConnectionStatusCard text={text} data={system.data} />;
+  }
+  if (system.type === "scheduled-task-alert") {
+    return <ScheduledTaskAlertCard severity={system.severity} data={system.data} />;
   }
   // The three pairing notices. Passive: the only way to act on one is to be a
   // person on the Connections page, so the card offers a way there and nothing
