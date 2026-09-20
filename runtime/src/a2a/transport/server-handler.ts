@@ -53,7 +53,7 @@ import type { AgentCard, Message, SendMessageRequest, StreamResponse, Task } fro
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { a2aTaskKey, isKeyableSegment, parseA2aContextKey } from "../conversation/correlation.js";
 import type { A2aExchangeRefusal } from "../conversation/native-state.js";
-import type { A2aPublicTaskState } from "../conversation/task-state.js";
+import { isTerminalA2aTaskState, type A2aPublicTaskState } from "../conversation/task-state.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import { markA2aConversationLeaf } from "../conversation/reply-source.js";
 import type { A2aReplyWatchDeps } from "../conversation/reply-source.js";
@@ -190,23 +190,50 @@ function countOpenA2aConversations(grantId: string): number {
   return listA2aContextsForGrant(grantId).filter((context) => context.state === "active").length;
 }
 
-/** The conversation a task belongs to, when it is still one a peer may read. */
+/**
+ * The HOSTED conversation a task belongs to, when it is still one a peer may act on.
+ *
+ * `role === "server"` IS THE LOAD-BEARING HALF, and leaving it out was a real
+ * hole rather than a tidiness point. A task row is not necessarily hosted: the
+ * importer writes one for its OWN client-role conversation under the IMPORT
+ * grant (`conversation/outbound.ts`, `touchA2aTask`), with the host's chosen
+ * task id and the operator's own chat as `localSessionKey`. And
+ * `authorizeReturnToOurImport` is exactly the arm that hands a host calling
+ * back that import grant. Without this check, a host could name the importer's
+ * own task id and reach two things it must never reach: `cancelTask` would
+ * abort the run in the OPERATOR's chat, and `resubscribe` would stream that
+ * chat's tail back through the projection.
+ *
+ * It is latent at the time of writing for one reason and one only:
+ * `authorizeA2aRequest` has a single caller (`http/protocol-route.ts`) and it
+ * passes no `peerContextId`, so the return arm always denies
+ * `cannot_open_context`. Section 02 chunk C part 2 is the lane that threads a
+ * context id to that call, which is the moment this stops being latent. Found
+ * by the independent review of part 1 (K2).
+ */
 function findA2aConversationForTask(contextKey: string): A2aContext | null {
   const context = getA2aContext(contextKey);
-  return context && context.state === "active" ? context : null;
+  return context && context.state === "active" && context.role === "server" ? context : null;
 }
 
 /**
  * The chain a RECONNECT rides, which is the one already spent.
  *
- * A HOP IS A CAUSAL STEP, NOT A DELIVERY. The turn being re-read spent its hop
- * when the live stream sent its first row, or it will spend one when it does.
- * Charging again for the same answer arriving by a second route would let a
- * flaky network shorten a conversation's life, which is the ratchet the chunk B
- * review found on the hosting side (F1) coming back through another door. So a
- * resubscribe takes the conversation's current chain as it stands and advances
- * nothing. A conversation with no chain yet has had no reply cross, so there is
- * nothing to re-read and the first one still costs a hop.
+ * A HOP IS A CAUSAL STEP, NOT A DELIVERY. Charging again for the same answer
+ * arriving by a second route would let a flaky network shorten a conversation's
+ * life, which is the ratchet the chunk B review found on the hosting side (F1)
+ * coming back through another door. So a resubscribe takes the conversation's
+ * current chain as it stands and advances nothing. A conversation with no chain
+ * yet has had no reply cross, so the first one still costs a hop.
+ *
+ * WHAT THAT UNDER-COUNTS, stated rather than left to be discovered. A stream
+ * that dropped before any row went out never spent the turn's hop, and a
+ * reattach will not spend it either, so a peer that takes every reply by
+ * `message/send` plus `tasks/resubscribe` ratchets the host's half of the chain
+ * once per ROUND TRIP rather than once per causal step. The bound still holds
+ * -- the importer advances on each of its own sends through
+ * `takeA2aOutboundHop` -- and against F7 (the inbound chain is the sender's
+ * assertion anyway) the delta is small. Raised by the independent review (K11).
  */
 async function reattachChain(contextKey: string): Promise<A2aHopAdvance> {
   const chain = getA2aContext(contextKey)?.chain;
@@ -466,6 +493,15 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       if (!row) {
         throw new sdk.TaskNotFoundError({ message: "no such task" });
       }
+      // A TASK THAT HAS ALREADY FINISHED STOPS NOTHING. The hook is per
+      // SESSION, not per task, so cancelling a settled task would abort
+      // whatever turn happens to be running in that chat now -- which, in a
+      // conversation where the peer has completed task A and started task B, is
+      // task B. Asked before the request is even recorded: there is nothing to
+      // cancel.
+      if (isTerminalA2aTaskState(row.state)) {
+        return taskFor({ peerTaskId: row.peerTaskId, peerContextId: peerContextIdOf(row.contextKey), state: row.state });
+      }
       // A requested cancellation is recorded as a REQUEST. The state column is
       // untouched, because the two facts disagree until the work actually stops
       // and a late completion has to stay visible.
@@ -518,6 +554,16 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
         if (!row || !conversation) {
           return;
         }
+        // A FINISHED TASK IS ANSWERED BY THE FRAME ABOVE AND NOTHING MORE.
+        // Without this the watch finds no turn in flight, waits out the thirty
+        // second start grace, and settles the task `completed` -- overwriting a
+        // `canceled` state that `cancelTask` deliberately left alone, which is
+        // the one rule the cancellation design is built around. It also held a
+        // streaming slot and replayed the conversation's tail for a task that
+        // had nothing left to say. Found by the independent review (K7).
+        if (isTerminalA2aTaskState(row.state)) {
+          return;
+        }
         const slot = openA2aGrantStream(call.grantId);
         if (!slot.ok) {
           throw refuseExchange("grant_budget_exceeded", "grant_stream_budget", slot.detail);
@@ -528,12 +574,24 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
             peerTaskId: row.peerTaskId,
             grantId: call.grantId,
             publishedAgentName: call.publishedAgentName,
-            // NO MARK, deliberately. The mark a live stream uses is taken when
-            // the message is admitted and lives in that stream's closure; a
-            // reconnect arrives with nothing but a task id. So it reads the
-            // conversation's bounded tail, which on a hosted chat is this same
-            // peer's own exchange -- the door keeps that chat to one writer --
-            // and the rows it has already had are appended once on its side.
+            // NO MARK, deliberately, AND HERE IS WHAT THAT COSTS. The mark a
+            // live stream uses is taken when the message is admitted and lives
+            // in that stream's closure; a reconnect arrives with nothing but a
+            // task id. So it reads the conversation's bounded tail -- up to
+            // `REPLY_TAIL_ENTRY_LIMIT` rows, which is this conversation's
+            // EARLIER exchanges as well as this task's, never another caller's,
+            // because the door keeps a hosted chat to one writer.
+            //
+            // The importer appends each of those once, on a key that is the
+            // host's own transcript entry id. That deduplication is a scan of
+            // the last megabyte of the importer's transcript, NOT a uniqueness
+            // index (`sessions/transcript-idempotency.ts` says so itself), so a
+            // replayed row whose key has fallen out of that megabyte would
+            // append twice. What keeps the exposure small is the check above:
+            // a finished task returns before any replay, so the common recovery
+            // path never reaches here. A mark stored on the task row would
+            // remove the replay altogether and is the right fix; it needs a
+            // schema slot, so it is section 02 chunk C part 2's.
             deps: {
               sdk,
               project,

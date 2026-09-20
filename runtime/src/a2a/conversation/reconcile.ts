@@ -17,15 +17,22 @@
  * asked of the only party that can answer it -- the other instance -- and the
  * answer is put in the chat as one of four honest states.
  *
- * EXACTLY ONCE, NEVER TWICE. Nothing here resends: `resubscribe` names a task
- * the peer already has, so no turn can be duplicated on the other machine. And
- * a reply that arrives again is appended once, because a reply's message id is
- * the host's own transcript entry id and `a2aCorrelationKey` deliberately
- * leaves the task id out of the idempotency key -- so the same row arriving
- * under a second task id is the same message. The ingress is where that is
- * decided, and this module goes through the ingress for the same reason the
- * live path does: deciding here would be a second owner of the rule that stops
- * a reflection loop.
+ * EXACTLY ONCE, NEVER TWICE -- AND THE BOUND ON "ONCE" IS WORTH KNOWING.
+ * Nothing here resends: `resubscribe` names a task the peer already has, so no
+ * turn can be duplicated on the other machine. A reply that arrives again is
+ * appended once, because a reply's message id is the host's own transcript
+ * entry id and `a2aCorrelationKey` deliberately leaves the task id out of the
+ * idempotency key -- so the same row arriving under a second task id is the
+ * same message. The KEY is exact. The LOOKUP behind it is a scan of the last
+ * megabyte of the importer's transcript rather than a uniqueness index
+ * (`sessions/transcript-idempotency.ts` states that plainly about itself), so
+ * "once" means once within that window. A host whose reply is finished is not
+ * replayed at all now, which is what keeps the window from mattering on the
+ * ordinary path. Raised by the independent review of chunk C part 1 (K5).
+ *
+ * The ingress is where deduplication is decided, and this module goes through
+ * the ingress for the same reason the live path does: deciding here would be a
+ * second owner of the rule that stops a reflection loop.
  *
  * REUSE. `receiveA2aPeerMessage` (the ingress), `recordA2aTaskState` (the
  * store), `isTerminalA2aTaskState` (the vocabulary), `noteA2aDeliveryState`
@@ -74,6 +81,30 @@ export async function absorbA2aInboundEvent(params: {
       ...(event.seq === undefined ? {} : { seq: event.seq }),
       now: params.now,
     });
+  }
+}
+
+/**
+ * Wait for a chain of absorbs and report whether all of them landed.
+ *
+ * ONE OWNER FOR ONE RULE. Both the live send and the reconnect build a promise
+ * chain of `absorbA2aInboundEvent` calls, and both have a failure mode that
+ * must not be reported as the most alarming of the delivery states: a frame
+ * that could not be written here says nothing about whether the message
+ * reached the other instance. The rule was applied on one side and not the
+ * other until the independent review of chunk C part 1 (K4) said so, which is
+ * exactly the shape a second copy of a rule takes.
+ */
+export async function settleA2aAbsorbChain(pending: Promise<void>, where: string): Promise<boolean> {
+  try {
+    await pending;
+    return true;
+  } catch (error) {
+    log.warn(
+      `evt=a2a_absorb_failed ${where}` +
+        ` detail=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+    );
+    return false;
   }
 }
 
@@ -168,16 +199,10 @@ export async function reconcileA2aExchange(params: {
       });
     },
   );
-  let pendingSettled = false;
-  try {
-    await pending;
-    pendingSettled = true;
-  } catch (error) {
-    log.warn(
-      `evt=a2a_reconcile_absorb_failed context=${context.contextKey} task=${params.peerTaskId}` +
-        ` detail=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
-    );
-  }
+  const pendingSettled = await settleA2aAbsorbChain(
+    pending,
+    `context=${context.contextKey} task=${params.peerTaskId}`,
+  );
 
   if (resumed.status === "refused") {
     return {

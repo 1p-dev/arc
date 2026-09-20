@@ -16,13 +16,23 @@
  * beside it; only a terminal state the peer reports settles the row, including
  * a completion that beat the cancel.
  *
- * WHO MAY ASK. A remote chat's turn has no local run and therefore no run
- * owner, so the ownership test the local abort applies has nothing to compare.
- * The rule instead is the one the capability itself implies: whoever may send
- * into this chat may stop what that send started, and sending is strictly the
- * more powerful of the two -- it spends the host's budget and this only asks it
- * to stop spending. `chat.abort` already stands behind the same session
- * authority `chat.send` does.
+ * WHO MAY ASK, AND WHERE THIS IS WIDER THAN THE LOCAL RULE. The local abort's
+ * test is `canRequesterAbortChatRun` (`gateway/server-methods/chat.ts`), and it
+ * is about who OWNS the run: an admin may abort anything, and otherwise the
+ * requester's device or connection must match the one that started it. That is
+ * a different question from "who may send into this chat", and comparing
+ * against `chat.send` -- which is what the first version of this docstring did
+ * -- compares against the wrong rule. The independent review of chunk C part 1
+ * (K8) is right about that.
+ *
+ * A remote turn has no local run, so there is no `ownerDeviceId` or
+ * `ownerConnId` to compare and the local test cannot be applied as it stands.
+ * The consequence is real and is stated rather than implied: a SECOND DEVICE on
+ * this instance, which the local rule would refuse, can stop a remote turn in a
+ * chat it can reach. The durable fix is to record the requesting device or
+ * connection on the task row when the send is made and compare it here; that is
+ * a schema slot, so it belongs with part 2 rather than being improvised now.
+ * Until then this is a deliberate widening, named against the rule it widens.
  */
 
 import { createSubsystemLogger } from "../../logging/subsystem.js";

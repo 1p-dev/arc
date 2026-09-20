@@ -29,7 +29,7 @@ import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { getA2aContext, listA2aContextsForSession, recordA2aContextChain } from "../store/contexts.js";
 import { A2A_MAX_CAUSAL_HOPS } from "./hop-guard.js";
 import type { A2aOutboundMessage, A2aSendResult, A2aTransport } from "../transport/types.js";
-import { sendA2aDirectChatMessage } from "./outbound.js";
+import { sendA2aDirectChatMessage, type A2aOutboundDeps } from "./outbound.js";
 
 const REMOTE = createA2aTestKeys();
 const LOCAL_AGENT = "acme-researcher";
@@ -149,6 +149,8 @@ async function send(params: {
   transport?: A2aTransport;
   human?: boolean;
   idempotencyKey?: string;
+  /** Replace the ingress, for a case about a frame that cannot be recorded. */
+  receiveMessage?: A2aOutboundDeps["receiveMessage"];
   /**
    * Wait for everything the send starts in the background.
    *
@@ -173,7 +175,14 @@ async function send(params: {
       params.human === false
         ? { kind: "inter_session", sourceChannel: "webchat" }
         : { kind: "external_user", sourceChannel: "webchat" },
-    ...(params.settled ? { deps: { onSettled: () => resolveSettled?.() } } : {}),
+    ...(params.settled || params.receiveMessage
+      ? {
+          deps: {
+            ...(params.settled ? { onSettled: () => resolveSettled?.() } : {}),
+            ...(params.receiveMessage ? { receiveMessage: params.receiveMessage } : {}),
+          },
+        }
+      : {}),
   });
   if (params.settled && result.status === "started") {
     await waited;
@@ -385,6 +394,70 @@ describe("what the chat is told when the answer does not simply arrive", () => {
     expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "unknown"]);
     expect(deliveryNotices()[1]?.text).toContain("the card cache exploded");
     expect(fetched).toBe(1);
+  });
+
+  it("says so when the other instance settled the exchange FAILED", async () => {
+    // TERMINAL IS NOT SUCCESSFUL. The host settles `failed` for two reasons of
+    // its own -- its chat gone, and its reply hitting the causal bound -- and
+    // reading the whole terminal set as "finished" put F5's own sentence back
+    // inside the branch the F5 fix created. Found by the independent review
+    // (K3).
+    const target = await setUpImport();
+    const transport = recordingTransport({ status: "accepted", peerTaskId: "peer-task-1", taskState: "failed" });
+    await send({ target, text: "it broke over there", transport, settled: true });
+
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["failed"]);
+    expect(deliveryNotices()[0]?.text).toContain("failed");
+    // Nothing to reconcile: the other instance has said how it ended.
+    expect(fetched, "a state the host reported was reconciled anyway").toBe(0);
+  });
+
+  it("says nothing when the exchange was CANCELED, because that is what was asked for", async () => {
+    // The carve-out, named rather than inferred from the terminal set: a person
+    // who stopped their own turn does not need telling that it stopped.
+    const target = await setUpImport();
+    const transport = recordingTransport({ status: "accepted", peerTaskId: "peer-task-1", taskState: "canceled" });
+    await send({ target, text: "never mind", transport, settled: true });
+
+    expect(deliveryNotices()).toHaveLength(0);
+  });
+
+  it("does not say the message failed when a frame could not be recorded HERE", async () => {
+    // The sibling of the throw `bd0d95706` closed, owed to the function next
+    // door: a frame that could not be written on this side says nothing about
+    // whether the message reached the other instance, and "did not reach" is
+    // the most alarming of the four states. Found by the independent review
+    // (K4).
+    const target = await setUpImport();
+    const base = recordingTransport({ status: "accepted", peerTaskId: "peer-task-1", taskState: "completed" });
+    const transport: A2aTransport = {
+      ...base,
+      stream: async (message, onEvent) => {
+        sent.push(message);
+        onEvent({
+          kind: "message",
+          peerMessageId: "peer-m-1",
+          peerContextId: "ctx-1",
+          peerTaskId: "peer-task-1",
+          text: "the answer",
+          envelope: { ok: false, reason: "absent" },
+        });
+        return { status: "accepted", peerTaskId: "peer-task-1", taskState: "completed" };
+      },
+    };
+    await send({
+      target,
+      text: "answer me",
+      transport,
+      settled: true,
+      receiveMessage: async () => {
+        throw new Error("the store was busy");
+      },
+    });
+
+    const states = deliveryNotices().map((notice) => notice.state);
+    expect(states, "a frame this side could not record was reported as never arriving").not.toContain("failed");
+    expect(states[0], "a frame that could not be recorded said nothing at all").toBe("pending");
   });
 
   it("still says failed when the send was refused outright", async () => {

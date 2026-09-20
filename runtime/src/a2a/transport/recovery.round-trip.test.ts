@@ -27,6 +27,7 @@ import { A2A_TEST_HOST_AGENT, startA2aRouteHarness, type A2aRouteHarness } from 
 import { configureA2aProtocolRoute } from "../http/protocol-route.js";
 import { createA2aGrant } from "../store/grants.js";
 import { getA2aContext, openA2aContext } from "../store/contexts.js";
+import { touchA2aTask } from "../store/tasks.js";
 import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
 import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import type { A2aIngressOutcome } from "../conversation/ingress.js";
@@ -206,6 +207,29 @@ describe("re-attaching to a task whose stream was lost", () => {
     expect(afterResubscribe?.id).toBe(afterStream?.id);
   });
 
+  it("reads nothing back for a task that has already finished", async () => {
+    // A finished task is answered by the state frame and nothing more. Without
+    // this the watch found no turn in flight, waited out the thirty-second
+    // start grace and settled the task `completed` -- over a `canceled` state
+    // that `cancelTask` had deliberately left alone. Found by the independent
+    // review (K7).
+    await configureWith([
+      { kind: "reply", reply: { entryId: "entry-done", parts: [{ kind: "text", text: "all done" }] } },
+      { kind: "settled", reason: "turn_settled" },
+    ]);
+    const first = await streamAndCollect("finish it", "m-finished");
+    marksAsked = [];
+
+    const events: A2aInboundEvent[] = [];
+    await transport.resubscribe(
+      { correlation: correlationFor("m-finished"), peerTaskId: first.taskId ?? "" },
+      (event) => events.push(event),
+    );
+
+    expect(marksAsked, "a finished task replayed its conversation's tail").toEqual([]);
+    expect(events.filter((event) => event.kind === "message"), "a finished task said it all again").toHaveLength(0);
+  });
+
   it("refuses a task id this grant has no row for, exactly as a task read does", async () => {
     await configureWith([{ kind: "settled", reason: "turn_settled" }]);
     await streamAndCollect("open it", "m-scope");
@@ -220,6 +244,58 @@ describe("re-attaching to a task whose stream was lost", () => {
     // read refuses before the conversation is touched.
     expect(resumed.status, JSON.stringify(resumed)).not.toBe("accepted");
     expect(marksAsked, "a refused resubscribe still read the conversation").toHaveLength(1);
+  });
+});
+
+describe("a task that is not a hosted conversation's", () => {
+  /**
+   * THE ONE THAT BITES, and it was a real hole rather than a hypothetical.
+   *
+   * A task row is not necessarily hosted. The importer writes one for its OWN
+   * client-role conversation under the IMPORT grant, with the host's chosen
+   * task id and the OPERATOR's chat as the session key -- and
+   * `authorizeReturnToOurImport` is the arm that hands a host calling back that
+   * same grant. Without a role check, a host could name that task id and both
+   * abort the run in the operator's chat and stream that chat's tail back
+   * through the projection. Found by the independent review of chunk C part 1
+   * (K2); latent only because nothing threads a context id to the return arm
+   * yet, which is precisely what part 2 does.
+   */
+  it("stops no turn and streams no tail for a conversation this instance owns as CLIENT", async () => {
+    await configureWith([{ kind: "settled", reason: "turn_settled" }]);
+    const ours = await openA2aContext({
+      grantId: harness.grantId,
+      role: "client",
+      peerContextId: "ctx-ours",
+      localSessionKey: "agent:general:main",
+      localAgentId: A2A_TEST_HOST_AGENT,
+      returnRoute: { delivery: { deliver: false } },
+    });
+    await touchA2aTask({
+      contextKey: ours.contextKey,
+      grantId: harness.grantId,
+      peerTaskId: "task-ours",
+      initialState: "working",
+      now: Date.now,
+    });
+    stopped = [];
+    marksAsked = [];
+
+    await transport.cancel({ correlation: correlationFor("m-ours"), peerTaskId: "task-ours" });
+    await transport.resubscribe({ correlation: correlationFor("m-ours"), peerTaskId: "task-ours" }, () => {});
+
+    expect(stopped, "a peer stopped a turn in the operator's own chat").toEqual([]);
+    expect(marksAsked, "a peer read the tail of the operator's own chat").toEqual([]);
+  });
+
+  it("still serves a hosted conversation's own task, which is the control", async () => {
+    await configureWith([{ kind: "settled", reason: "deadline" }]);
+    const first = await streamAndCollect("a real one", "m-control");
+    stopped = [];
+
+    await transport.cancel({ correlation: correlationFor("m-control"), peerTaskId: first.taskId ?? "" });
+
+    expect(stopped, "the guard refused a hosted task as well").toEqual([LOCAL_SESSION]);
   });
 });
 

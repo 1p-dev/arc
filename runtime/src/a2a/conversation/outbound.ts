@@ -53,7 +53,12 @@ import { ensureA2aImportedChat } from "./local-chat.js";
 import { receiveA2aPeerMessage } from "./ingress.js";
 import { resolveA2aLocalActor, takeA2aOutboundHop } from "./local-actor.js";
 import type { A2aExchangeRefusal } from "./native-state.js";
-import { absorbA2aInboundEvent, reconcileA2aExchange, type A2aExchangeReconciliation } from "./reconcile.js";
+import {
+  absorbA2aInboundEvent,
+  reconcileA2aExchange,
+  settleA2aAbsorbChain,
+  type A2aExchangeReconciliation,
+} from "./reconcile.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
 import { isTerminalA2aTaskState } from "./task-state.js";
 
@@ -275,7 +280,15 @@ export async function sendA2aDirectChatMessage(params: {
       },
     )
     .then(async (result) => {
-      await pending;
+      // A FRAME THAT COULD NOT BE ABSORBED MUST NOT READ AS "IT NEVER ARRIVED".
+      // `pending` is one `absorbA2aInboundEvent` per frame, each of which
+      // writes to the store; a rejection used to take the whole `.then` into
+      // the `.catch` below, which says "did not reach the other instance"
+      // about an exchange that reached it, was answered, and whose answer is
+      // very likely already in the transcript. Same rule the reconciliation
+      // applies to its own chain, and now the same owner. Found by the
+      // independent review of chunk C part 1 (K4).
+      const absorbed = await settleA2aAbsorbChain(pending, `context=${context.contextKey}`);
       if (result.status === "accepted" && result.peerTaskId) {
         await touchA2aTask({
           contextKey: context.contextKey,
@@ -287,6 +300,7 @@ export async function sendA2aDirectChatMessage(params: {
       }
       await reportOutcome({
         result,
+        absorbed,
         context,
         messageId,
         publishedAgentName,
@@ -344,6 +358,8 @@ export async function sendA2aDirectChatMessage(params: {
  */
 async function reportOutcome(params: {
   result: A2aSendResult;
+  /** False when a frame the peer sent could not be absorbed. Never silent. */
+  absorbed: boolean;
   context: A2aContext;
   messageId: string;
   publishedAgentName: string;
@@ -364,12 +380,34 @@ async function reportOutcome(params: {
     });
     return;
   }
-  const finished = result.status === "accepted" && result.taskState !== undefined && isTerminalA2aTaskState(result.taskState);
-  if (finished) {
+  // A TERMINAL STATE IS NOT A SUCCESSFUL ONE, and reading it as one put F5's
+  // own sentence back inside the branch the F5 fix created.
+  // `TERMINAL_A2A_TASK_STATES` holds `failed` and `rejected` as well, and the
+  // host settles `failed` for two reasons of its own: its chat has gone, and
+  // its reply hit the causal bound. Both left the person's message in the chat
+  // with nothing after it. Found by the independent review (K3).
+  //
+  // `completed` and `canceled` are the two the person does not need telling
+  // about -- one produced the answer they are reading, and the other is what
+  // they asked for -- and they are named rather than inferred from the set.
+  const state = result.status === "accepted" ? result.taskState : undefined;
+  if (params.absorbed && (state === "completed" || state === "canceled")) {
     return;
   }
-  const detail =
-    result.status === "uncertain"
+  if (params.absorbed && state !== undefined && isTerminalA2aTaskState(state)) {
+    // Terminal and unsuccessful. The other instance has told us how it ended,
+    // so there is nothing to reconcile -- only something to say.
+    noteA2aDeliveryState({
+      sessionKey: params.sessionKey,
+      idempotencyKey: params.idempotencyKey,
+      state: "failed",
+      detail: `the other instance ended the exchange as ${state}`,
+    });
+    return;
+  }
+  const detail = !params.absorbed
+    ? "part of the other instance's answer could not be recorded here"
+    : result.status === "uncertain"
       ? result.detail
       : `the other instance ended the exchange without a final state${result.taskState ? ` (${result.taskState})` : ""}`;
   noteA2aDeliveryState({
