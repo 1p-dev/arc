@@ -28,6 +28,14 @@ import {
  * browser holds for the extension's own id. Either way it is redeemed for
  * tokens this page never sees, and nothing Rider needs is in this page's URL.
  */
+/**
+ * What a person is told when this tab holds no sign in, which is the ordinary
+ * case for a browser extension: they are signed in inside its side panel, and
+ * that frame's storage belongs to the extension's origin, not to this one.
+ */
+const NOT_SIGNED_IN_HERE =
+  "You are not signed in to this instance in this tab. Sign in here, then start the connection again from Easy Rider. Being signed in inside the Easy Rider panel is not the same thing: that panel has storage of its own.";
+
 export default function ConnectDevice() {
   const [search] = useSearchParams();
   const parsed: DeviceConnectParse = useMemo(() => parseDeviceConnectQuery(search), [search]);
@@ -83,6 +91,16 @@ export default function ConnectDevice() {
     setError(null);
     try {
       const config = loadConfig();
+      // A browser extension frames this site in its side panel, and a framed
+      // page's storage is partitioned under the extension's own origin. So a
+      // person can be signed in there and hold nothing here, in the ordinary
+      // tab this approval opens in, and the instance answers the request 401
+      // (operator, 2026-09-20). Say that, rather than the status code.
+      if (!config.sidecarToken.trim()) {
+        setError(NOT_SIGNED_IN_HERE);
+        setBusy(null);
+        return;
+      }
       const api = createEasyAuthApi(getEasyAuthUrl(), () => config.sidecarToken);
       const { code } = await api.createDeviceCode({
         state,
@@ -95,7 +113,8 @@ export default function ConnectDevice() {
         setBusy(null);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not connect this computer.");
+      const message = err instanceof Error ? err.message : "";
+      setError(/\b401\b/.test(message) ? NOT_SIGNED_IN_HERE : message || "Could not connect this computer.");
       setBusy(null);
     }
   }
