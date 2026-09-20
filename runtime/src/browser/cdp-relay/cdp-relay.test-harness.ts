@@ -113,13 +113,49 @@ export function createScriptedNode(
   };
 }
 
-export const CHROMIUM_HEADLESS_SHELL = path.join(
-  os.homedir(),
-  ".cache/ms-playwright/chromium_headless_shell-1228/chrome-headless-shell-linux64/chrome-headless-shell",
+const CHROMIUM_HEADLESS_SHELL_RELATIVE = path.join(
+  "chromium_headless_shell-1228",
+  "chrome-headless-shell-linux64",
+  "chrome-headless-shell",
 );
 
+/**
+ * Where Playwright keeps the headless shell, looked up in more than one place.
+ *
+ * `os.homedir()` alone is not enough: the suite's setup gives every test an
+ * isolated `$HOME` (`test/test-env.ts`), so a shell installed in the
+ * developer's own cache is invisible from inside a test and every chromium
+ * case in this directory skips itself without saying why. `os.userInfo()`
+ * reads the password database rather than the environment, so it still names
+ * the real user, and `PLAYWRIGHT_BROWSERS_PATH` is Playwright's own override.
+ */
+function chromiumHeadlessShellRoots(): string[] {
+  const roots: string[] = [];
+  const override = process.env.PLAYWRIGHT_BROWSERS_PATH?.trim();
+  if (override) {
+    roots.push(override);
+  }
+  roots.push(path.join(os.homedir(), ".cache", "ms-playwright"));
+  try {
+    roots.push(path.join(os.userInfo().homedir, ".cache", "ms-playwright"));
+  } catch {
+    // No password-database entry; the environment's own home is all there is.
+  }
+  return [...new Set(roots)];
+}
+
+export function resolveChromiumHeadlessShell(): string | null {
+  for (const root of chromiumHeadlessShellRoots()) {
+    const candidate = path.join(root, CHROMIUM_HEADLESS_SHELL_RELATIVE);
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 export function hasChromiumHeadlessShell(): boolean {
-  return fs.existsSync(CHROMIUM_HEADLESS_SHELL);
+  return resolveChromiumHeadlessShell() !== null;
 }
 
 export type ChromiumNode = {
@@ -140,9 +176,13 @@ export type ChromiumNode = {
  * target is on the other side of it, which is exactly the half the relay shims.
  */
 export async function startChromiumNode(): Promise<ChromiumNode> {
+  const executable = resolveChromiumHeadlessShell();
+  if (!executable) {
+    throw new Error("no Playwright headless shell installed; run `npx playwright install chromium-headless-shell`");
+  }
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-cdp-relay-"));
   const child: ChildProcess = spawn(
-    CHROMIUM_HEADLESS_SHELL,
+    executable,
     [
       "--remote-debugging-port=0",
       `--user-data-dir=${userDataDir}`,
