@@ -94,9 +94,7 @@ describe("the public projection", () => {
       kind: "local_message",
       text: "[[reply_to: +15550001111]] Please review this.",
     });
-    expect(parts).toHaveLength(1);
-    expect((parts?.[0] as { text: string }).text).not.toContain("reply_to");
-    expect((parts?.[0] as { text: string }).text).toContain("Please review this.");
+    expect(parts).toEqual([{ kind: "text", text: "Please review this." }]);
   });
 
   it("redacts a secret-shaped literal a person pasted, and says it did", () => {
@@ -104,7 +102,9 @@ describe("the public projection", () => {
       kind: "local_message",
       text: "use sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA for this",
     });
-    const text = (parts?.[0] as { text: string }).text;
+    expect(parts).toHaveLength(1);
+    const first = parts?.[0];
+    const text = first && first.kind === "text" ? first.text : "";
     expect(text).not.toContain("sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
     expect(text).toContain("redacted");
   });
