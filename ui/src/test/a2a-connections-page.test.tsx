@@ -76,7 +76,12 @@ const OUR_PUBLICATION = {
   hostAgentId: "researcher",
   isLocal: true,
   displayName: "Researcher",
-  cardUrl: "https://ours.example/a2a/pub_1",
+  description: "Reads long documents.",
+  // The two addresses a publication has: the link a person is sent, carrying
+  // an unguessable token, and the protocol endpoint messages go to once there
+  // is a grant.
+  shareUrl: "https://ours.example/__a2a__/share/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  cardUrl: "https://ours.example/__a2a__/agent/researcher",
   createdAtMs: NOW - 3_600_000,
 };
 
@@ -199,9 +204,14 @@ describe("Connections page", () => {
   it("shows an incoming request with the facts a person needs to decide", async () => {
     renderPage();
 
-    const row = await screen.findByText(/Nordvik wants Researcher/);
+    const row = await screen.findByText(/Nordvik wants this agent/);
     const card = row.closest("li");
     expect(card).not.toBeNull();
+    // WHAT THEY WILL GET, as the card they were shown when they opened the
+    // link: the same component the publish preview drew, so the person
+    // approving is looking at what the asker looked at.
+    expect(card).toHaveTextContent("Researcher");
+    expect(card).toHaveTextContent("Reads long documents.");
     // Who, provably who (the key, not just the nickname), which way it runs,
     // how long the code lasts, and what has already been tried.
     expect(card).toHaveTextContent("key_abcdef012345…");
@@ -214,13 +224,13 @@ describe("Connections page", () => {
 
   it("never asks for a code to draw the page", async () => {
     renderPage();
-    await screen.findByText(/Nordvik wants Researcher/);
+    await screen.findByText(/Nordvik wants this agent/);
     expect(methodsCalled()).not.toContain("a2a.pair.code");
   });
 
   it("sends the typed code through a2a.pair.approve", async () => {
     renderPage();
-    await screen.findByText(/Nordvik wants Researcher/);
+    await screen.findByText(/Nordvik wants this agent/);
 
     fireEvent.change(screen.getByLabelText("Code they read out"), { target: { value: "AB3K9-7QMZP" } });
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
@@ -231,7 +241,7 @@ describe("Connections page", () => {
 
   it("lets an empty box reach the runtime, because an empty code is a wrong one", async () => {
     renderPage();
-    await screen.findByText(/Nordvik wants Researcher/);
+    await screen.findByText(/Nordvik wants this agent/);
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
@@ -245,7 +255,7 @@ describe("Connections page", () => {
     const refusal = "Koden stemmer ikke. Du har to forsøk igjen.";
     answers["a2a.pair.approve"] = { ok: false, error: { code: "INVALID_REQUEST", message: refusal } };
     renderPage();
-    await screen.findByText(/Nordvik wants Researcher/);
+    await screen.findByText(/Nordvik wants this agent/);
 
     fireEvent.change(screen.getByLabelText("Code they read out"), { target: { value: "NOPE" } });
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
@@ -266,7 +276,7 @@ describe("Connections page", () => {
       },
     };
     renderPage();
-    await screen.findByText(/Nordvik wants Researcher/);
+    await screen.findByText(/Nordvik wants this agent/);
 
     fireEvent.change(screen.getByLabelText("Code they read out"), { target: { value: "NOPE" } });
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
@@ -289,7 +299,7 @@ describe("Connections page", () => {
       },
     };
     renderPage();
-    await screen.findByText(/Nordvik wants Researcher/);
+    await screen.findByText(/Nordvik wants this agent/);
 
     fireEvent.change(screen.getByLabelText("Link they sent you"), {
       target: { value: "https://theirs.example/a2a/pub_2" },
@@ -307,7 +317,7 @@ describe("Connections page", () => {
       payload: { requestId: "req_out", code: "QF7T2-9XWLD", expiresAtMs: NOW + 240_000 },
     };
     renderPage();
-    await screen.findByText(/Nordvik wants Researcher/);
+    await screen.findByText(/Nordvik wants this agent/);
     expect(methodsCalled()).not.toContain("a2a.pair.code");
 
     fireEvent.click(screen.getByRole("button", { name: "Show the code" }));
@@ -327,7 +337,7 @@ describe("Connections page", () => {
       },
     };
     renderPage();
-    await screen.findByText(/Nordvik wants Researcher/);
+    await screen.findByText(/Nordvik wants this agent/);
 
     fireEvent.change(screen.getByLabelText("Link they sent you"), {
       target: { value: "https://theirs.example/a2a/pub_2" },
@@ -344,10 +354,10 @@ describe("Connections page", () => {
     answers["a2a.publication.list"] = { ok: true, payload: { publications: [THEIR_PUBLICATION] } };
     answers["a2a.publish"] = {
       ok: true,
-      payload: { publication: OUR_PUBLICATION, shareUrl: "https://ours.example/a2a/pub_1" },
+      payload: { publication: OUR_PUBLICATION, shareUrl: OUR_PUBLICATION.shareUrl },
     };
     renderPage();
-    await screen.findByText(/Nordvik wants Researcher/);
+    await screen.findByText(/Nordvik wants this agent/);
 
     // The picker offers local agents only: a shared agent runs elsewhere and
     // this instance cannot host it.
@@ -356,14 +366,87 @@ describe("Connections page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
 
     await waitFor(() => expect(methodsCalled()).toContain("a2a.publish"));
-    expect(paramsFor("a2a.publish")).toEqual({ agentId: "researcher" });
+    // The profile is sent with the publish, even when it is empty: the empty
+    // string clears a field, and reading it as "not supplied" would keep a
+    // description an operator had just deleted.
+    expect(paramsFor("a2a.publish")).toEqual({ agentId: "researcher", displayName: "", description: "" });
     expect(await screen.findByText("Send this link to the other person")).toBeVisible();
+  });
+
+  it("says what a holder of the link will see, and shows it, before the link exists", async () => {
+    // The operator's ruling in one step: the sentence, then the card as the
+    // other person will see it, both before anything is published.
+    answers["a2a.publication.list"] = { ok: true, payload: { publications: [THEIR_PUBLICATION] } };
+    renderPage();
+    await screen.findByText(/Nordvik wants this agent/);
+
+    // Nothing to preview until an agent is chosen.
+    expect(screen.queryByText(/Anyone with the link sees this card/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Researcher/ }));
+    fireEvent.change(screen.getByLabelText("Name they see"), { target: { value: "Rae" } });
+    fireEvent.change(screen.getByLabelText("Description they see"), {
+      target: { value: "Reads long documents." },
+    });
+
+    const sentence = screen.getByText(/Anyone with the link sees this card/);
+    expect(sentence).toBeVisible();
+    expect(screen.getByText(/cannot use the agent/)).toBeVisible();
+    // Scoped to the publish block: the approval row below renders a card too,
+    // and an unscoped query finds that one and passes for the wrong reason.
+    const preview = sentence.parentElement?.querySelector("[data-a2a-share-card]");
+    expect(preview).not.toBeNull();
+    expect(preview).toHaveTextContent("Rae");
+    expect(preview).toHaveTextContent("Reads long documents.");
+    // Nothing has been published by looking at the preview.
+    expect(methodsCalled()).not.toContain("a2a.publish");
+  });
+
+  it("shows the card behind a pasted link before it asks anybody for anything", async () => {
+    answers["a2a.share.preview"] = {
+      ok: true,
+      payload: {
+        card: { displayName: "Planner", description: "Plans things.", fetched: true },
+        url: "https://theirs.example/__a2a__/share/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      },
+    };
+    answers["a2a.pair.request"] = {
+      ok: true,
+      payload: {
+        request: { ...OUTGOING, requestId: "req_new" },
+        peer: PEER,
+        publication: THEIR_PUBLICATION,
+        cardUrl: "https://theirs.example/__a2a__/share/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      },
+    };
+    answers["a2a.pair.code"] = { ok: true, payload: { requestId: "req_new", code: "ABC12-34DEF", expiresAtMs: NOW + 600_000 } };
+    renderPage();
+    await screen.findByText(/Nordvik wants this agent/);
+
+    fireEvent.change(screen.getByLabelText("Link they sent you"), {
+      target: { value: "  https://theirs.example/__a2a__/share/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Look at the link" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.share.preview"));
+    expect(await screen.findByText("Plans things.")).toBeVisible();
+    // Looking is not asking.
+    expect(methodsCalled()).not.toContain("a2a.pair.request");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ask for access" }));
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.pair.request"));
+    expect(screen.queryByText(/answered without a request/)).toBeNull();
+    // The link the RUNTIME parsed, not the whitespace that was pasted, so the
+    // request goes where the card came from.
+    expect(paramsFor("a2a.pair.request")).toMatchObject({
+      url: "https://theirs.example/__a2a__/share/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    });
   });
 
   it("stops sharing a publication, and says how many connections that ended", async () => {
     answers["a2a.unpublish"] = { ok: true, payload: { publicationId: "pub_1", revokedGrants: 2 } };
     renderPage();
-    await screen.findByText(/Nordvik wants Researcher/);
+    await screen.findByText(/Nordvik wants this agent/);
 
     fireEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
 
@@ -377,7 +460,7 @@ describe("Connections page", () => {
   it("ends one grant through a2a.grant.revoke", async () => {
     answers["a2a.grant.revoke"] = { ok: true, payload: { grant: { ...GRANT, state: "revoked" } } };
     renderPage();
-    await screen.findByText(/Nordvik wants Researcher/);
+    await screen.findByText(/Nordvik wants this agent/);
 
     fireEvent.click(screen.getByRole("button", { name: "End access" }));
 
@@ -392,6 +475,8 @@ describe("Connections page", () => {
     expect(section).not.toBeNull();
     expect(within(section as HTMLElement).getByText(/cannot reach shared agents right now/))
       .toBeVisible();
-    expect(within(section as HTMLElement).getAllByText("Shared with you").length).toBeGreaterThan(0);
+    // The row is a share card now, which says where the agent runs in its own
+    // words rather than through the roster's badge.
+    expect(within(section as HTMLElement).getAllByText("Runs elsewhere").length).toBeGreaterThan(0);
   });
 });

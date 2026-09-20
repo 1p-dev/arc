@@ -208,10 +208,19 @@ export function RequestAccessSection({
       setUrl("");
       setLabel("");
       setPreview(null);
-      setAskedUrls((current) => ({ ...current, [result.request.requestId]: result.cardUrl }));
+      // Defensively: the schema promises a request, and a reply that somehow
+      // has none must not throw from inside a state updater, where React
+      // reports it as an unhandled error with no way back to this line.
+      const requestId = result.request?.requestId;
+      if (!requestId) {
+        toast.error("That installation answered without a request to follow up. Try the link again.");
+        await onChanged();
+        return;
+      }
+      setAskedUrls((current) => ({ ...current, [requestId]: result.cardUrl }));
       toast.success("Asked. Show the code and read it out to them.");
       await onChanged();
-      await revealCode(result.request.requestId);
+      await revealCode(requestId);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
