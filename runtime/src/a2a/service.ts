@@ -35,7 +35,7 @@ import {
   type A2aGrantDirection,
   isA2aGrantUsable,
 } from "../canon/a2a-grant-state.js";
-import { loadOrCreateA2aInstanceIdentity } from "./identity.js";
+import { type A2aIdentityUnavailableReason, loadA2aInstanceIdentity } from "./identity.js";
 import { type A2aSignatureDenialReason, verifyA2aRequestSignature } from "./request-auth.js";
 import { consumeA2aNonce } from "./store/nonces.js";
 import { findLatestA2aGrant, findLiveA2aGrant, getA2aGrant, getA2aImportedAgent, revokeA2aGrant } from "./store/grants.js";
@@ -54,7 +54,13 @@ export type A2aAuthorizationDenialReason =
   /** The grant existed and a human ended it. */
   | "grant_revoked"
   /** The grant exists but no human has approved it yet. */
-  | "grant_pending";
+  | "grant_pending"
+  /**
+   * This instance cannot read its own identity, so it cannot be sure which key
+   * is its own and cannot sign anything back. Not the caller's fault and not
+   * fixable by retrying: a person has to restore or rotate the key file.
+   */
+  | "identity_unavailable";
 
 export type A2aAuthorizedRequest = {
   /** The authenticated peer. Never this instance. */
@@ -72,8 +78,13 @@ export type A2aAuthorizationResult =
   | {
       ok: false;
       reason: A2aAuthorizationDenialReason;
-      /** 401 when we could not establish who is calling, 403 when we could and they may not. */
-      status: 401 | 403;
+      /**
+       * 401 when we could not establish who is calling, 403 when we could and
+       * they may not, 503 when this instance is the thing that is broken.
+       */
+      status: 401 | 403 | 503;
+      /** Operator-facing detail for the denials a person has to act on. */
+      detail?: string;
     };
 
 export type A2aAuthorizeInput = {
@@ -106,8 +117,9 @@ const UNAUTHENTICATED_REASONS = new Set<A2aAuthorizationDenialReason>([
   "replayed_nonce",
 ]);
 
-function deny(reason: A2aAuthorizationDenialReason): A2aAuthorizationResult {
-  return { ok: false, reason, status: UNAUTHENTICATED_REASONS.has(reason) ? 401 : 403 };
+function deny(reason: A2aAuthorizationDenialReason, detail?: string): A2aAuthorizationResult {
+  const status = reason === "identity_unavailable" ? 503 : UNAUTHENTICATED_REASONS.has(reason) ? 401 : 403;
+  return { ok: false, reason, status, ...(detail ? { detail } : {}) };
 }
 
 /**
@@ -119,6 +131,16 @@ function deny(reason: A2aAuthorizationDenialReason): A2aAuthorizationResult {
  */
 export async function authorizeA2aRequest(input: A2aAuthorizeInput): Promise<A2aAuthorizationResult> {
   const now = input.now ?? Date.now;
+
+  // Before anything else: can this instance still read its own key? If not it
+  // cannot tell its own signature from a peer's, cannot sign a reply, and must
+  // not guess. Denying here keeps a damaged key file from being answered as an
+  // ordinary authorization failure, which is what would send an operator
+  // hunting for a revoked grant that is not revoked.
+  const identity = loadA2aInstanceIdentity();
+  if (!identity.ok) {
+    return deny("identity_unavailable", identity.detail);
+  }
 
   const verification = await verifyA2aRequestSignature({
     method: input.method,
@@ -286,11 +308,19 @@ export function resolveImportedA2aTarget(localAgentId: string): A2aTargetResolut
  * hosts, and what lets `authorizeA2aRequest` recognise and refuse a request
  * signed by our own key.
  */
-export async function ensureSelfA2aPeer(now: () => number = Date.now): Promise<A2aPeer> {
+export type A2aSelfPeerResult =
+  | { ok: true; peer: A2aPeer }
+  | { ok: false; reason: A2aIdentityUnavailableReason; detail: string };
+
+export async function ensureSelfA2aPeer(now: () => number = Date.now): Promise<A2aSelfPeerResult> {
+  const loaded = loadA2aInstanceIdentity();
+  if (!loaded.ok) {
+    return { ok: false, reason: loaded.reason, detail: loaded.detail };
+  }
+  const identity = loaded.identity;
   const existing = getSelfA2aPeer();
-  const identity = loadOrCreateA2aInstanceIdentity();
   if (existing && existing.keyId === identity.keyId) {
-    return existing;
+    return { ok: true, peer: existing };
   }
   if (existing) {
     // A local rotation. The row moves onto the new key rather than a second
@@ -302,12 +332,15 @@ export async function ensureSelfA2aPeer(now: () => number = Date.now): Promise<A
       now,
     });
     if (moved) {
-      return moved;
+      return { ok: true, peer: moved };
     }
   }
-  return await upsertA2aPeer({
-    publicKey: identity.publicKey,
-    isSelf: true,
-    now,
-  });
+  return {
+    ok: true,
+    peer: await upsertA2aPeer({
+      publicKey: identity.publicKey,
+      isSelf: true,
+      now,
+    }),
+  };
 }

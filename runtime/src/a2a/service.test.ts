@@ -1,6 +1,7 @@
+import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "./a2a.test-helpers.js";
-import { loadOrCreateA2aInstanceIdentity, rotateA2aInstanceIdentity } from "./identity.js";
+import { loadA2aInstanceIdentity, resolveA2aIdentityPath, rotateA2aInstanceIdentity } from "./identity.js";
 import { signA2aRequest } from "./request-auth.js";
 import {
   authorizeA2aRequest,
@@ -31,6 +32,15 @@ import { upsertA2aPublishedAgent } from "./store/publications.js";
 const REMOTE = createA2aTestKeys();
 const OTHER_PEER = createA2aTestKeys();
 
+/** The self peer, or an explicit failure: every caller here expects success. */
+async function selfPeer() {
+  const result = await ensureSelfA2aPeer();
+  if (!result.ok) {
+    throw new Error(`self peer unavailable: ${result.reason}`);
+  }
+  return result.peer;
+}
+
 const HOST_AGENT = "researcher";
 const REQUEST_URL = `https://host.example/a2a/${HOST_AGENT}`;
 const BODY = JSON.stringify({ jsonrpc: "2.0", method: "message/send", params: {} });
@@ -51,7 +61,7 @@ afterEach(() => {
 
 /** The publishing side: our agent is offered, one peer is approved for it. */
 async function setUpExportGrant(options?: { activate?: boolean; hostAgentId?: string }) {
-  const self = await ensureSelfA2aPeer();
+  const self = await selfPeer();
   const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
   const publication = await upsertA2aPublishedAgent({
     hostPeerId: self.peerId,
@@ -106,7 +116,7 @@ describe("authorizeA2aRequest", () => {
   });
 
   it("refuses a peer with no grant at all (regression pin: no approval)", async () => {
-    const self = await ensureSelfA2aPeer();
+    const self = await selfPeer();
     await upsertA2aPeer({ publicKey: REMOTE.publicKey });
     await upsertA2aPublishedAgent({ hostPeerId: self.peerId, hostAgentId: HOST_AGENT });
     expect(await callAs(REMOTE)).toEqual({ ok: false, reason: "no_grant", status: 403 });
@@ -124,7 +134,7 @@ describe("authorizeA2aRequest", () => {
 
   it("refuses a paired peer with a grant for a different published agent", async () => {
     // Approval of one agent authorizes nothing else the same peer can reach.
-    const self = await ensureSelfA2aPeer();
+    const self = await selfPeer();
     const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey });
     const other = await upsertA2aPublishedAgent({ hostPeerId: self.peerId, hostAgentId: "planner" });
     await upsertA2aPublishedAgent({ hostPeerId: self.peerId, hostAgentId: HOST_AGENT });
@@ -141,7 +151,7 @@ describe("authorizeA2aRequest", () => {
   it("refuses an import grant presented as admission for an incoming call", async () => {
     // Transport direction is not authorization direction. Our own approval to
     // CALL this peer never lets them call us.
-    const self = await ensureSelfA2aPeer();
+    const self = await selfPeer();
     const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey });
     const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peerId, hostAgentId: HOST_AGENT });
     await createA2aGrant({
@@ -156,12 +166,13 @@ describe("authorizeA2aRequest", () => {
   it("refuses a request signed by this instance's own key", async () => {
     // A public URL never grants access, including to the same owner.
     await setUpExportGrant();
-    const identity = loadOrCreateA2aInstanceIdentity();
-    expect(await callAs({ keyId: identity.keyId, privateKeyPem: identity.privateKeyPem })).toEqual({
-      ok: false,
-      reason: "self_peer",
-      status: 403,
-    });
+    const identity = loadA2aInstanceIdentity();
+    if (!identity.ok) {
+      throw new Error("identity unavailable");
+    }
+    expect(
+      await callAs({ keyId: identity.identity.keyId, privateKeyPem: identity.identity.privateKeyPem }),
+    ).toEqual({ ok: false, reason: "self_peer", status: 403 });
   });
 
   it("ignores a caller-supplied agent id in the body (regression pin: forged caller id)", async () => {
@@ -196,7 +207,7 @@ describe("authorizeA2aRequest", () => {
   });
 
   it("refuses a route naming an agent this instance has not published", async () => {
-    const self = await ensureSelfA2aPeer();
+    const self = await selfPeer();
     const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey });
     const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peerId, hostAgentId: HOST_AGENT });
     await createA2aGrant({
@@ -272,7 +283,7 @@ describe("grant lookup and revoke", () => {
   it("leaves the opposite-direction grant of a reciprocal pair intact", async () => {
     // A imports B's researcher and B imports A's planner. Two grants, two ids;
     // revoking one says nothing about the other.
-    const self = await ensureSelfA2aPeer();
+    const self = await selfPeer();
     const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey });
     const ours = await upsertA2aPublishedAgent({ hostPeerId: self.peerId, hostAgentId: "planner" });
     const theirs = await upsertA2aPublishedAgent({ hostPeerId: peer.peerId, hostAgentId: "researcher" });
@@ -320,7 +331,7 @@ describe("grant lookup and revoke", () => {
 
 describe("resolveImportedA2aTarget", () => {
   async function setUpImport(options?: { activate?: boolean }) {
-    const self = await ensureSelfA2aPeer();
+    const self = await selfPeer();
     const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
     const publication = await upsertA2aPublishedAgent({
       hostPeerId: peer.peerId,
@@ -394,19 +405,34 @@ describe("resolveImportedA2aTarget", () => {
 
 describe("the instance's own peer row", () => {
   it("creates one row for the instance key and reuses it", async () => {
-    const first = await ensureSelfA2aPeer();
-    const second = await ensureSelfA2aPeer();
+    const first = await selfPeer();
+    const second = await selfPeer();
     expect(second.peerId).toBe(first.peerId);
     expect(second.isSelf).toBe(true);
-    expect(first.keyId).toBe(loadOrCreateA2aInstanceIdentity().keyId);
+    const identity = loadA2aInstanceIdentity();
+    expect(identity.ok && identity.identity.keyId).toBe(first.keyId);
   });
 
   it("moves the existing row onto a rotated key rather than adding a second self", async () => {
-    const before = await ensureSelfA2aPeer();
+    const before = await selfPeer();
     const rotated = rotateA2aInstanceIdentity();
-    const after = await ensureSelfA2aPeer();
+    const after = await selfPeer();
     expect(after.peerId).toBe(before.peerId);
     expect(after.keyId).toBe(rotated.keyId);
     expect(after.keyId).not.toBe(before.keyId);
+  });
+
+  // THE ONE THAT BITES for F2.
+  it("refuses every request rather than minting a key over a damaged file", async () => {
+    // A truncated identity file used to read as "no identity", so the instance
+    // generated a replacement and silently revoked every peer's approval.
+    await setUpExportGrant();
+    fs.writeFileSync(resolveA2aIdentityPath(), "{");
+    const denied = await callAs(REMOTE);
+    expect(denied).toMatchObject({ ok: false, reason: "identity_unavailable", status: 503 });
+    expect(denied.ok === false && denied.detail).toMatch(/left untouched/);
+    // The file is still exactly what it was, so a person can restore it.
+    expect(fs.readFileSync(resolveA2aIdentityPath(), "utf8")).toBe("{");
+    expect((await ensureSelfA2aPeer()).ok).toBe(false);
   });
 });
