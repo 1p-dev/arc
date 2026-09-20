@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { isRemoteAgent, remoteAgentControlPolicy } from "@/lib/agent-detail-policy";
+import {
+  agentRunsLocally,
+  isRemoteAgent,
+  remoteAgentControlPolicy,
+  UNCLASSIFIED_AGENT_CONTROL_REASON,
+} from "@/lib/agent-detail-policy";
 import { a2aRefusalSentence } from "@/lib/a2a-refusals";
 import {
   attemptsLeftWords,
@@ -59,6 +64,34 @@ describe("what a shared agent's page may offer", () => {
   it("leaves a local agent alone", () => {
     const policy = remoteAgentControlPolicy({ executionKind: "embedded" });
     expect(policy).toEqual({ remote: false, hiddenTabs: [], reason: null });
+  });
+
+  it("withholds the same controls from an agent whose kind never arrived", () => {
+    // The two ways a row reaches a page with no kind: the gateway could not
+    // classify the id, or a health ping rebuilt the roster from an event that
+    // carries no roster facts. Both used to take the local branch, because the
+    // gate was "not remote" rather than "known local".
+    const policy = remoteAgentControlPolicy({});
+    expect([...policy.hiddenTabs].sort()).toEqual(["Advanced", "Skills", "Task", "Workspace"]);
+    // Not the shared-agent sentence: that one asserts another installation owns
+    // these controls, which is a thing we do not know here.
+    expect(policy.reason).toBe(UNCLASSIFIED_AGENT_CONTROL_REASON);
+    expect(policy.reason).not.toBe(REMOTE_AGENT_CONTROL_REASON);
+    // And it is not claimed to be remote either. Undescribed is its own answer.
+    expect(policy.remote).toBe(false);
+  });
+});
+
+describe("recognising an agent that runs HERE", () => {
+  it("is not the negation of remote, and that is the whole point", () => {
+    expect(agentRunsLocally({ executionKind: "embedded" })).toBe(true);
+    expect(agentRunsLocally({ executionKind: "acp" })).toBe(true);
+    expect(agentRunsLocally({ executionKind: "a2a" })).toBe(false);
+    // Undescribed: neither predicate says yes, so a surface that offers a
+    // local-only affordance offers nothing.
+    expect(agentRunsLocally({})).toBe(false);
+    expect(agentRunsLocally(null)).toBe(false);
+    expect(isRemoteAgent({})).toBe(false);
   });
 });
 

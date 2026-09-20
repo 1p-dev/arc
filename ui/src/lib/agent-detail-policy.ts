@@ -71,10 +71,43 @@ export function isRemoteAgent(
   return agent?.executionKind !== undefined && isRemoteAgentExecutionKind(agent.executionKind);
 }
 
+/**
+ * An agent the roster has SAID runs on this instance.
+ *
+ * Deliberately not `!isRemoteAgent(agent)`, and this is the whole point: a row
+ * with no execution kind is neither local nor remote, it is undescribed, and
+ * the two ways one reaches a page both produce a row that would otherwise pass
+ * for local. The gateway leaves the kind off an id it cannot classify, and a
+ * health ping rebuilds the roster from an event that carries no roster facts at
+ * all. Asking "is it remote" and taking the false branch as permission hands a
+ * host-owned agent this instance's controls; asking this instead withholds them
+ * until something authoritative has answered.
+ *
+ * Every surface that offers a local-only affordance -- the host-owned tabs on
+ * the detail page, the publish picker -- asks this one function, so there is
+ * one place to change if the answer ever grows a third state.
+ */
+export function agentRunsLocally(
+  agent: { executionKind?: AgentExecutionKind } | null | undefined,
+): boolean {
+  return agent?.executionKind !== undefined && !isRemoteAgentExecutionKind(agent.executionKind);
+}
+
 /** Detail tabs whose whole content is a control the host instance owns. */
 const REMOTE_HIDDEN_TABS = ["Skills", "Workspace", "Task", "Advanced"] as const;
 
+/**
+ * What the page says when it cannot tell whose agent this is.
+ *
+ * Not the shared-agent sentence: that one states as fact that another
+ * installation owns the controls, and here we do not know that. This says the
+ * true thing, which is that the answer has not arrived.
+ */
+export const UNCLASSIFIED_AGENT_CONTROL_REASON =
+  "The roster has not said where this agent runs, so controls another instance may own stay hidden until it does.";
+
 export type RemoteAgentControlPolicy = {
+  /** True only when the roster said the agent runs elsewhere. Undescribed is not remote. */
   remote: boolean;
   /** Hidden rather than disabled: every control on them belongs to the host. */
   hiddenTabs: readonly string[];
@@ -100,8 +133,17 @@ export type RemoteAgentControlPolicy = {
 export function remoteAgentControlPolicy(
   agent: { executionKind?: AgentExecutionKind } | null | undefined,
 ): RemoteAgentControlPolicy {
-  if (!isRemoteAgent(agent)) return { remote: false, hiddenTabs: [], reason: null };
-  return { remote: true, hiddenTabs: REMOTE_HIDDEN_TABS, reason: REMOTE_AGENT_CONTROL_REASON };
+  if (isRemoteAgent(agent)) {
+    return { remote: true, hiddenTabs: REMOTE_HIDDEN_TABS, reason: REMOTE_AGENT_CONTROL_REASON };
+  }
+  // The gate is "the roster said local", not "the roster did not say remote".
+  // An undescribed agent takes the same withholding -- the tabs it would gain
+  // are model, tools, files and memory, every one of which either belongs to
+  // another installation or does not exist here, and offering them on a guess
+  // is how a shared agent gets local controls the one moment the roster is
+  // behind.
+  if (agentRunsLocally(agent)) return { remote: false, hiddenTabs: [], reason: null };
+  return { remote: false, hiddenTabs: REMOTE_HIDDEN_TABS, reason: UNCLASSIFIED_AGENT_CONTROL_REASON };
 }
 
 export type AgentDetailAccess = {
