@@ -263,6 +263,41 @@ describe("receiving a peer's message", () => {
     expect(delivered).toEqual([]);
   });
 
+  it("refuses when the peer's envelope names a different conversation from the one it addressed", async () => {
+    const { grant } = await setUpPublished();
+    const disagreeing = readEasyWireEnvelope({
+      [A2A_EASY_METADATA_KEY]: {
+        v: A2A_EASY_WIRE_VERSION,
+        author: { kind: "agent", displayName: "Rae" },
+        contextId: "ctx-somewhere-else",
+      },
+    });
+    const outcome = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage({ envelope: disagreeing }), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    // The echo exists so a mismatch is visible rather than silent. Guessing
+    // which of a sender's own two ids it meant is how a message lands in the
+    // wrong chat.
+    expect(outcome.state).toMatchObject({ status: "refused", reason: "unknown_context" });
+    expect(delivered).toEqual([]);
+
+    // An envelope that echoes the id it addressed is delivered as before, and
+    // one that echoes nothing says nothing either way.
+    const agreeing = readEasyWireEnvelope({
+      [A2A_EASY_METADATA_KEY]: {
+        v: A2A_EASY_WIRE_VERSION,
+        author: { kind: "agent", displayName: "Rae" },
+        contextId: "ctx-1",
+      },
+    });
+    const ok = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage({ envelope: agreeing }), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    expect(ok.state).toMatchObject({ status: "delivered" });
+  });
+
   it("fails closed on a context it has no row for, and creates no chat", async () => {
     const { grant } = await setUpPublished();
     const outcome = await receiveA2aPeerMessage(

@@ -120,13 +120,35 @@ export function a2aTaskKey(grantId: string, peerTaskId: string): string {
 }
 
 /**
+ * Encode a peer-chosen segment so a colon inside it cannot move the boundary.
+ *
+ * Percent-encoding rather than a rarer delimiter: a rarer delimiter is still a
+ * character the peer may send, so it only moves the collision somewhere less
+ * likely to be found. `encodeURIComponent` escapes `:` and `%` and is
+ * reversible, so the key stays readable in a log and stays one-to-one with the
+ * pair it names.
+ */
+function keySegment(name: string, value: string): string {
+  return encodeURIComponent(requireSegment(name, value));
+}
+
+/**
  * The idempotency key for one correlated message.
  *
- * `a2a:<kind>:<grantId>:<contextId>:<messageId>`. The KIND is in the key so the
- * four paths can never collide on one message id: a run_output mirror and a
- * return_input for the same message are two different durable facts, and a key
- * that merged them would silently drop one. The grant is in it so two reciprocal
- * grants that both choose message id "1" stay separate.
+ * `a2a:<kind>:<grantId>:<contextId>:<messageId>`, with the two peer-chosen
+ * segments percent-encoded. The KIND is in the key so the four paths can never
+ * collide on one message id: a run_output mirror and a return_input for the
+ * same message are two different durable facts, and a key that merged them
+ * would silently drop one. The grant is in it so two reciprocal grants that
+ * both choose message id "1" stay separate.
+ *
+ * THE ENCODING IS NOT DECORATION. Joining two peer segments on a colon makes
+ * one key for two pairs: under one grant, context "a" with message "b:c" and
+ * context "a:b" with message "c" both spell `...:a:b:c`. The grant is ours and
+ * has no colon in it, so this was never a way across a grant boundary -- it is
+ * a peer colliding with ITSELF across two of its own conversations, and where
+ * those share a local chat the second message is deduplicated away as a retry
+ * of the first and never reaches the agent.
  *
  * Inbound, this is what the session-input queue's `UNIQUE (session_key,
  * idempotency_key)` deduplicates on, which is why a transport retry of one
@@ -139,8 +161,8 @@ export function a2aCorrelationKey(correlation: A2aCorrelation): string {
     "a2a",
     correlation.kind,
     requireSegment("grantId", correlation.grantId),
-    requireSegment("peerContextId", correlation.peerContextId),
-    requireSegment("messageId", correlation.messageId),
+    keySegment("peerContextId", correlation.peerContextId),
+    keySegment("messageId", correlation.messageId),
   ].join(":");
 }
 

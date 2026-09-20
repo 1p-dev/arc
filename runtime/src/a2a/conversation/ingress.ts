@@ -208,6 +208,23 @@ export async function receiveA2aPeerMessage(
     };
   }
 
+  // The envelope echoes the peer's own context id so a mismatch is visible
+  // rather than silent, and this is the reading of it. Two ids from one sender
+  // that disagree name no conversation, and guessing which one it meant is how
+  // a message lands in the wrong chat. Refused before anything is looked up.
+  const echoed = message.event.envelope.ok ? message.event.envelope.envelope.contextId : undefined;
+  if (echoed && echoed !== message.event.peerContextId.trim()) {
+    return settle(
+      {
+        status: "refused",
+        reason: "unknown_context",
+        detail: "the peer's envelope names a different conversation from the one it addressed",
+      },
+      onReturnPath,
+      a2aContextKey(message.grantId, message.event.peerContextId),
+    );
+  }
+
   const context = findA2aContext({ grantId: message.grantId, peerContextId: message.event.peerContextId });
   if (!context) {
     // FAILS CLOSED. A context this instance has no row for is not a request to

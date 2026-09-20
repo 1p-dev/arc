@@ -87,6 +87,52 @@ export type A2aWireEnvelopeRead =
       observedVersion?: number;
     };
 
+/**
+ * How long a peer's label for a person or an agent may be.
+ *
+ * Generous for a real name and far short of a payload. The label is rendered in
+ * a chat and, since the author reaches the model, read by one, so an unbounded
+ * string is both a layout problem and a way to spend somebody else's context
+ * window.
+ */
+export const A2A_DISPLAY_NAME_MAX_CHARS = 128;
+
+/**
+ * Characters a label may not contain.
+ *
+ * C0 and C1 controls, because a newline alone would break the one-line marker
+ * the author is rendered into and let a label read as a second instruction.
+ * And the bidirectional overrides, isolates and marks, because they reorder
+ * what a reader sees without changing what the string is -- the classic way to
+ * make one label render as another. Everything else is allowed, including the
+ * zero-width joiner, which is part of ordinary names and emoji.
+ */
+const UNSAFE_DISPLAY_NAME = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+
+/**
+ * A peer's label, or null.
+ *
+ * REFUSED RATHER THAN REPAIRED. A label that is too long or carries a
+ * reordering character is not a label with a problem, it is not this person's
+ * name; stripping characters out of it would render a name nobody has under an
+ * attribution that claims to be exact. Null is the answer the caller already
+ * knows what to do with: `docs/conversations.md` says missing or unsupported
+ * metadata falls back to an honestly attributed remote message and never to an
+ * invented identity, and `resolveA2aWireAuthor` is that fallback.
+ */
+function readDisplayName(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed || UNSAFE_DISPLAY_NAME.test(trimmed)) {
+    return null;
+  }
+  // Code points, not UTF-16 units, so an astral character counts once and a
+  // name made of them is not cut to half the length of a Latin one.
+  return [...trimmed].length > A2A_DISPLAY_NAME_MAX_CHARS ? null : trimmed;
+}
+
 function readAuthor(value: unknown): A2aWireAuthor | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return null;
@@ -95,7 +141,7 @@ function readAuthor(value: unknown): A2aWireAuthor | null {
   if (row.kind !== "human" && row.kind !== "agent") {
     return null;
   }
-  const displayName = typeof row.displayName === "string" ? row.displayName.trim() : "";
+  const displayName = readDisplayName(row.displayName);
   if (!displayName) {
     return null;
   }

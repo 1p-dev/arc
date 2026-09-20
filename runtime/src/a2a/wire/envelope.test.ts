@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  A2A_DISPLAY_NAME_MAX_CHARS,
   A2A_EASY_METADATA_KEY,
   A2A_EASY_WIRE_MIN_READABLE_VERSION,
   A2A_EASY_WIRE_VERSION,
@@ -88,5 +89,37 @@ describe("the Easy A2A wire envelope", () => {
     expect(
       requireReadableEasyWireEnvelope(readEasyWireEnvelope({ [A2A_EASY_METADATA_KEY]: { author: {} } })),
     ).toMatchObject({ reason: "wire_envelope_malformed" });
+  });
+
+  /**
+   * The label is the one peer-controlled string that becomes a rendered name
+   * and, once the author reaches the model, model-visible text. An unbounded
+   * one is somebody else's context window; a reordering one is a label that
+   * renders as a different label; a newline in one ends the marker it sits in
+   * and starts a line of its own.
+   */
+  it("refuses a label that is not a name rather than repairing it into one", () => {
+    const withName = (displayName: unknown) =>
+      readEasyWireEnvelope({ [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName } } });
+
+    expect(withName("Dana").ok).toBe(true);
+    expect(withName("  Dana  ")).toMatchObject({ ok: true, envelope: { author: { displayName: "Dana" } } });
+    // Length, in code points, so an astral name is not cut to half the length
+    // of a Latin one.
+    expect(withName("x".repeat(A2A_DISPLAY_NAME_MAX_CHARS)).ok).toBe(true);
+    expect(withName("x".repeat(A2A_DISPLAY_NAME_MAX_CHARS + 1))).toMatchObject({ ok: false, reason: "malformed" });
+    expect(withName("\u{1F600}".repeat(A2A_DISPLAY_NAME_MAX_CHARS)).ok).toBe(true);
+    // Control characters, including the newline that would break the marker.
+    expect(withName("Da\nna")).toMatchObject({ ok: false, reason: "malformed" });
+    expect(withName("Da\u0000na")).toMatchObject({ ok: false, reason: "malformed" });
+    // Bidirectional overrides, isolates and marks.
+    for (const spoof of ["\u202E", "\u202A", "\u2066", "\u200F", "\u061C"]) {
+      expect(withName(`Dana${spoof}`)).toMatchObject({ ok: false, reason: "malformed" });
+    }
+    // An ordinary joined emoji name is a name.
+    expect(withName("Dana \u{1F468}\u200D\u{1F4BB}").ok).toBe(true);
+    // And a refused label degrades to the honest remote agent, never to an
+    // invented person and never to the operator.
+    expect(resolveA2aWireAuthor(withName("Da\nna"), "Rae")).toEqual({ kind: "agent", displayName: "Rae" });
   });
 });

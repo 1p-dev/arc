@@ -78,4 +78,20 @@ describe("a2a correlation", () => {
     expect(correlationTaskKey(RETURN)).toBeNull();
     expect(correlationTaskKey({ ...RETURN, peerTaskId: "task-1" })).toBe(a2aTaskKey("grant-a", "task-1"));
   });
+
+  /**
+   * Two peer-chosen segments joined on a colon make one key for two pairs.
+   *
+   * Not across a grant -- the grant is ours and has no colon in it -- but a
+   * peer colliding with itself across two of its own conversations, and where
+   * those share a local chat the second message is deduplicated away as a
+   * retry of the first and never reaches the agent.
+   */
+  it("keeps two of one peer's conversations apart when its own ids meet at a colon", () => {
+    const left = a2aCorrelationKey({ ...RETURN, peerContextId: "a", messageId: "b:c" });
+    const right = a2aCorrelationKey({ ...RETURN, peerContextId: "a:b", messageId: "c" });
+    expect(left).not.toBe(right);
+    // And the ordinary case is still readable in a log.
+    expect(a2aCorrelationKey(RETURN)).toBe("a2a:return_input:grant-a:ctx-1:msg-1");
+  });
 });
