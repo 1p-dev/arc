@@ -1,3 +1,4 @@
+import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { isDeliveryBinding, listConfiguredBindings } from "../../config/bindings.js";
 import type { EasyConfig } from "../../config/config.js";
 import { getActivePluginRegistry, getActivePluginRegistryVersion } from "../../plugins/runtime.js";
@@ -97,6 +98,17 @@ function compileConfiguredBindingRule(params: {
   provider: ChannelConfiguredBindingProvider;
 }): CompiledConfiguredBinding | null {
   const agentId = pickFirstExistingAgentId(params.cfg, params.binding.agentId ?? "main");
+  // A binding names the agent a channel's accepted messages go to, and channel
+  // dispatch never asks the session authority whether that agent can be started
+  // here. An imported (`a2a`) agent executes on another instance, so a rule
+  // naming one is dropped rather than compiled: the routing table must not be
+  // able to name a remote agent as a local target at all. Section 02 owns the
+  // remote adapter and will route a channel to a peer through it deliberately;
+  // until then a binding for one is a rule that would run somebody else's agent
+  // locally, or fall back to main, and both are wrong.
+  if (isImportedAgentId(agentId)) {
+    return null;
+  }
   const consumer = resolveConfiguredBindingConsumer(params.binding);
   if (!consumer) {
     return null;

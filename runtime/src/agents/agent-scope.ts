@@ -1,3 +1,4 @@
+import { isImportedAgentId } from "./policy/imported-agents.js";
 import fs from "node:fs";
 import path from "node:path";
 import { isWithin } from "../canon/paths.js";
@@ -99,8 +100,21 @@ export function isRegisteredAgentId(cfg: EasyConfig, agentId: string): boolean {
   return listAgentIds(cfg).includes(normalizeAgentId(agentId));
 }
 
+/**
+ * The agent this instance falls back to.
+ *
+ * Imported (`a2a`) agents are filtered out first, and that filter is the whole
+ * point rather than a tidy-up: this resolver is the fallback for every path
+ * that has no better answer, so an entry marked `default` that happens to be
+ * somebody else's agent would make a remote agent the instance's idea of
+ * itself. Nothing stops an operator marking one default by hand, and the
+ * failure would be silent and everywhere.
+ */
 export function resolveDefaultAgentId(cfg: EasyConfig): string {
-  const agents = listCanonicalAgentEntries(cfg);
+  const agents = listCanonicalAgentEntries(cfg).filter((agent) => {
+    const id = agent?.id?.trim();
+    return !id || !isImportedAgentId(id);
+  });
   if (agents.length === 0) {
     return DEFAULT_AGENT_ID;
   }
