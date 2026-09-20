@@ -33,12 +33,22 @@
  * name, the metadata bag and the text length, and nothing else -- and answer
  * with the same `{"error":"<token>"}` shape 01's pairing route uses.
  *
- * THE LIMITER IS CHARGED ON FAILURE, NOT ON ARRIVAL. 01's pairing route charges
- * every request because there the WRITE is the cost and every caller is a
- * stranger. Here a caller that gets past step 6 has a human-approved grant, and
- * a conversation legitimately sends many messages, so an authorised request
- * RESETS the counter and only a refusal spends one. A stranger still gets ten a
- * minute and then a lockout.
+ * THE LIMITER IS CHARGED ON FAILURE, NOT ON ARRIVAL, AND A PEER HAS ITS OWN
+ * BUCKET. 01's pairing route charges every request because there the WRITE is
+ * the cost and every caller is a stranger. Here a caller that gets past step 6
+ * has a human-approved grant, and a conversation legitimately sends many
+ * messages, so only a refusal spends one. A stranger still gets ten a minute
+ * and then a lockout.
+ *
+ * Two keys, because there are two kinds of caller. Everything decided BEFORE
+ * the grant is known is charged to the caller's vouched address
+ * (`client-address.ts`, through the platform's own trusted-proxy resolver);
+ * everything after it is charged to the peer id, and a successful
+ * authorization clears THAT key only. Before this the key was the socket peer
+ * and the success cleared it, so behind a reverse proxy ten bad requests from
+ * anywhere took the whole surface offline and any authorised peer's ordinary
+ * traffic continuously wiped an attacker's counter. Neither key is ever reset
+ * by a caller that did not fill it.
  *
  * WHAT AN UNPAIRED CALLER LEARNS: nothing it did not bring. The card is the
  * same bytes for an agent this instance publishes and one it does not
@@ -53,6 +63,7 @@ import { INLINE_USER_TURN_LIMIT_BYTES } from "../../gateway/inline-user-turn-lim
 import { advanceA2aHopChain } from "../conversation/hop-guard.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../pairing/peer-client.js";
 import { authorizeA2aRequest } from "../service.js";
+import { a2aPeerRateLimitKey, resolveA2aClientAddress } from "./client-address.js";
 import { buildA2aAgentCard } from "../transport/card.js";
 import { A2A_ROUTE_REFUSALS, A2A_WIRE_REFUSAL_STATUS, logA2aRefusal, refuseA2aRequest } from "../transport/refusals.js";
 import { peekA2aRpcRequest } from "../transport/rpc-peek.js";
@@ -140,10 +151,6 @@ export function parseA2aAgentPath(rawUrl: string | undefined): string | null {
   }
 }
 
-function clientIp(req: IncomingMessage): string | undefined {
-  return req.socket?.remoteAddress;
-}
-
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
@@ -155,13 +162,14 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
 
 async function handleCard(req: IncomingMessage, res: ServerResponse, agentId: string): Promise<void> {
   const limiter = protocolRateLimiter();
-  if (!limiter.check(clientIp(req), RATE_LIMIT_SCOPE).allowed) {
+  const ip = resolveA2aClientAddress(req);
+  if (!limiter.check(ip, RATE_LIMIT_SCOPE).allowed) {
     refuseA2aRequest(res, { status: 429, reason: A2A_ROUTE_REFUSALS.tooManyRequests, stage: "card" });
     return;
   }
   const origin = resolveA2aRequestUrl(req);
   if (!origin.ok) {
-    limiter.recordFailure(clientIp(req), RATE_LIMIT_SCOPE);
+    limiter.recordFailure(ip, RATE_LIMIT_SCOPE);
     refuseA2aRequest(res, { status: 400, reason: "wrong_origin", stage: "card", detail: origin.detail });
     return;
   }
@@ -182,8 +190,10 @@ type AuthorizedRequest = { call: A2aAuthorizedCall; raw: string; endpointUrl: st
  */
 async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: string): Promise<AuthorizedRequest | null> {
   const limiter = protocolRateLimiter();
-  const ip = clientIp(req);
-  const spend = (): void => limiter.recordFailure(ip, RATE_LIMIT_SCOPE);
+  // The stranger's key until the grant is known, and the peer's after it.
+  const ip = resolveA2aClientAddress(req);
+  let key = ip;
+  const spend = (): void => limiter.recordFailure(key, RATE_LIMIT_SCOPE);
 
   if (!limiter.check(ip, RATE_LIMIT_SCOPE).allowed) {
     refuseA2aRequest(res, { status: 429, reason: A2A_ROUTE_REFUSALS.tooManyRequests, stage: "rate_limit" });
@@ -231,9 +241,16 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
     });
     return null;
   }
-  // Past the crypto and the grant: this caller is not a stranger, so its
-  // counter starts again rather than draining over a long conversation.
-  limiter.reset(ip, RATE_LIMIT_SCOPE);
+  // Past the crypto and the grant: this caller is not a stranger. From here
+  // every refusal is charged to the PEER, and the reset clears the peer's own
+  // key and nothing else -- resetting the address would hand a stranger who
+  // happens to share it a cleared counter, which is what it used to do.
+  key = a2aPeerRateLimitKey(authorization.authorized.peer.peerId);
+  if (!limiter.check(key, RATE_LIMIT_SCOPE).allowed) {
+    refuseA2aRequest(res, { status: 429, reason: A2A_ROUTE_REFUSALS.tooManyRequests, stage: "rate_limit_peer" });
+    return null;
+  }
+  limiter.reset(key, RATE_LIMIT_SCOPE);
 
   const raw = read.body.toString("utf8");
   const peek = peekA2aRpcRequest(raw);
@@ -246,6 +263,7 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
   if (peek.carriesMessage) {
     const envelope = requireReadableEasyWireEnvelope(readEasyWireEnvelope(peek.metadata));
     if (!envelope.ok) {
+      spend();
       refuseA2aRequest(res, {
         status: A2A_WIRE_REFUSAL_STATUS[envelope.reason],
         reason: envelope.reason,
@@ -257,6 +275,7 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
     }
     const advanced = advanceA2aHopChain(envelope.envelope.chain, () => randomUUID());
     if (!advanced.ok) {
+      spend();
       refuseA2aRequest(res, {
         status: 403,
         reason: A2A_ROUTE_REFUSALS.hopLimitExceeded,
@@ -270,6 +289,7 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
       return null;
     }
     if (peek.textBytes > A2A_MAX_MESSAGE_TEXT_BYTES) {
+      spend();
       refuseA2aRequest(res, {
         status: 413,
         reason: A2A_ROUTE_REFUSALS.messageTooLarge,

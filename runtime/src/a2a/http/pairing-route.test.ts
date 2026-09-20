@@ -9,7 +9,9 @@
  * it too: a real `node:http` server, real signatures, real bodies.
  */
 
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { resetA2aPairingDecoysForTests } from "./pairing-decoy.js";
@@ -25,6 +27,7 @@ import { a2aSasCommitment, generateA2aSasKeyPair } from "../pairing/sas.js";
 import { deleteA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
 import { pruneUnapprovedA2aPeers } from "../store/peers.js";
 import { setA2aPairingNoticeSinkForTests } from "../pairing/notices.js";
+import { clearConfigCache } from "../../config/io.js";
 
 let env: A2aTestEnvironment;
 let server: http.Server;
@@ -114,6 +117,63 @@ async function publish(hostAgentId: string, displayName?: string) {
     ...(displayName ? { displayName } : {}),
   });
 }
+
+/**
+ * The route's limiter behind a reverse proxy, which is how the operator's
+ * instances run.
+ *
+ * `req.socket.remoteAddress` is the PROXY there, so every caller in the world
+ * shared one bucket: ten requests a minute from anywhere took pairing offline
+ * for everybody, from an unauthenticated position. This route charges every
+ * request, not only the failures, so it reached the wall faster than the
+ * protocol route did. Found by the independent review of chunk B (F2), on the
+ * protocol route; the same mistake was here.
+ */
+describe("the pairing route's rate limit behind a proxy", () => {
+  function trustLoopbackProxy(): void {
+    fs.writeFileSync(
+      path.join(env.directory, "easy.json"),
+      `${JSON.stringify({ agents: { list: [] }, gateway: { trustedProxies: ["127.0.0.1"] } })}\n`,
+    );
+    clearConfigCache();
+  }
+
+  async function probe(forwardedFor: string): Promise<number> {
+    const keys = createA2aTestKeys();
+    const url = `${origin}/__a2a__/pair/status`;
+    const raw = JSON.stringify({
+      v: A2A_PAIRING_WIRE_VERSION,
+      publicKey: keys.publicKey,
+      requestId: "00000000-0000-4000-8000-000000000000",
+      hostAgentId: "researcher",
+    });
+    const headers = await signA2aRequest({
+      method: "POST",
+      url,
+      body: raw,
+      keyId: keys.keyId,
+      privateKeyPem: keys.privateKeyPem,
+    });
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { ...headers, "x-forwarded-for": forwardedFor },
+      body: raw,
+    });
+    await response.text();
+    return response.status;
+  }
+
+  it("locks out the address that spent the attempts and nobody else", async () => {
+    trustLoopbackProxy();
+    let lockedOut = false;
+    for (let attempt = 0; attempt < 12 && !lockedOut; attempt += 1) {
+      lockedOut = (await probe("10.0.0.1")) === 429;
+    }
+    expect(lockedOut, "the first caller was never locked out, so this proves nothing").toBe(true);
+
+    expect(await probe("10.0.0.2")).not.toBe(429);
+  });
+});
 
 describe("POST /__a2a__/pair/status", () => {
   it("does not answer approved for a request nobody approved", async () => {
