@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { resetA2aChainsForLocalTurn } from "../../a2a/conversation/local-actor.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import type { AbortReason } from "../../agents/abort-reason.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
@@ -1295,6 +1296,17 @@ export const chatHandlers: GatewayRequestHandlers = {
         sourceChannel: "webchat",
       } satisfies InputProvenance);
     const systemProvenanceReceipt = systemReceiptResult.receipt;
+    // A person speaking into this chat breaks any A2A causal chain it carries.
+    // The chain's durable home is the conversation row, so nothing resets it on
+    // its own, and a teammate conversation with a peer would otherwise walk to
+    // the bound over a long-running chat and refuse for ever. The direct-chat
+    // case is broken on the send itself (`conversation/local-actor.ts`); this is
+    // the one where the operator types to a LOCAL agent that answers outward.
+    // Best-effort: a chat that resets nothing is every chat on an instance that
+    // has never paired, and a failure here must not cost the operator a turn.
+    void resetA2aChainsForLocalTurn({ sessionKey: rawSessionKey, provenance: inputProvenance }).catch((err) => {
+      context.logGateway?.warn(`a2a chain reset failed for ${rawSessionKey}: ${err instanceof Error ? err.message : String(err)}`);
+    });
     const stopCommand = isChatStopCommandText(inboundMessage);
     const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);
     // A steered voice note arrives as a workspace reference carrying no bytes.
