@@ -977,6 +977,31 @@ describe("browser tool snapshot maxChars", () => {
     expect(browserClientMocks.browserStatus).not.toHaveBeenCalled();
   });
 
+  // A person's browser keeps a tab per chat, and can only do that if it is
+  // told which chat is asking (operator, 2026-09-21: a new chat clicked in the
+  // tab the last chat was working in).
+  it("tells the node which chat is asking, as a token and not the session key", async () => {
+    mockSingleBrowserProxyNode();
+    await createBrowserTool({ agentSessionKey: "agent:main:aa:chat-one" }).execute?.("call-1", {
+      action: "status",
+      target: "node",
+    });
+    const sent = gatewayMocks.callGatewayTool.mock.calls.find(
+      (call) => (call[2] as { command?: string })?.command === "browser.proxy",
+    )?.[2] as { params: { chat?: string } };
+    expect(sent.params.chat).toMatch(/^[0-9a-f]{16}$/);
+    expect(JSON.stringify(sent.params)).not.toContain("agent:main");
+  });
+
+  it("sends no chat for a call with no chat behind it", async () => {
+    mockSingleBrowserProxyNode();
+    await createBrowserTool().execute?.("call-1", { action: "status", target: "node" });
+    const sent = gatewayMocks.callGatewayTool.mock.calls.find(
+      (call) => (call[2] as { command?: string })?.command === "browser.proxy",
+    )?.[2] as { params: Record<string, unknown> };
+    expect(Object.hasOwn(sent.params, "chat")).toBe(false);
+  });
+
   it("gives node.invoke extra slack beyond the default proxy timeout", async () => {
     mockSingleBrowserProxyNode();
     gatewayMocks.callGatewayTool.mockResolvedValueOnce({
