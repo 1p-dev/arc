@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 
 /** Surfaces the runtime's `surface.presence` RPC accepts from the UI. The two
@@ -46,6 +46,14 @@ export function useSurfacePresence(
   sessionKey: string | undefined,
   surface: PresenceSurface | null,
   env?: PresenceEnv | null,
+  /**
+   * Which tab the person is looking at, for a browser the extension pairs.
+   * Unlike `env` this CHANGES while the surface is attached, so a change sends
+   * a refresh of its own rather than waiting out the slow heartbeat: a person
+   * who switches tab and asks about it should be answered about the tab they
+   * are on. `null` says there is nothing to say and clears what was reported.
+   */
+  frontTab?: { host: string; title: string } | null,
 ): void {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
@@ -55,11 +63,17 @@ export function useSurfacePresence(
   // effect a value dependency instead of an identity one, so a re-render never
   // re-attaches the surface.
   const envJson = env ? JSON.stringify(env) : "";
+  // Serialised for the same reason the env is: a fresh object every render
+  // would re-run the effect and re-attach the surface.
+  const frontTabJson = frontTab === undefined ? "" : JSON.stringify(frontTab);
 
   useEffect(() => {
     if (!sessionKey || !surface || !connected) return;
     const key = `${sessionKey}|${surface}`;
     const envPayload = envJson ? (JSON.parse(envJson) as PresenceEnv) : undefined;
+    const tabPayload = frontTabJson
+      ? (JSON.parse(frontTabJson) as { host: string; title: string } | null)
+      : undefined;
     const send = (instanceId: string, event: "attach" | "refresh" | "detach") => {
       gateway
         .request("surface.presence", {
@@ -68,6 +82,9 @@ export function useSurfacePresence(
           instanceId,
           event,
           ...(envPayload ? { env: envPayload } : {}),
+          // Absent and null mean different things to the runtime: absent
+          // leaves what was reported standing, null clears it.
+          ...(tabPayload === undefined ? {} : { frontTab: tabPayload }),
         })
         .catch(() => {
           /* disconnected or older runtime without the method -- self-heals on refresh */
@@ -106,4 +123,40 @@ export function useSurfacePresence(
       }
     };
   }, [gateway, sessionKey, surface, connected, envJson]);
+
+  /**
+   * A tab change, reported at once.
+   *
+   * It is a separate effect deliberately. Putting `frontTabJson` in the
+   * dependencies above would tear the attachment down and build it up again
+   * every time the person switched tab -- and because the registry reuses the
+   * instance id, the rebuild sends nothing, so the change would go out only
+   * on the next slow heartbeat, up to a minute later. This sends a refresh
+   * against the registration that already exists, and skips the first run,
+   * whose value the attach above has already carried.
+   */
+  const reported = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sessionKey || !surface || !connected || frontTabJson === "") return;
+    const key = `${sessionKey}|${surface}`;
+    const reg = registry.get(key);
+    if (!reg) return;
+    if (reported.current === null) {
+      reported.current = frontTabJson;
+      return;
+    }
+    if (reported.current === frontTabJson) return;
+    reported.current = frontTabJson;
+    gateway
+      .request("surface.presence", {
+        sessionKey,
+        surface,
+        instanceId: reg.instanceId,
+        event: "refresh",
+        frontTab: JSON.parse(frontTabJson) as { host: string; title: string } | null,
+      })
+      .catch(() => {
+        /* presence must never break the chat */
+      });
+  }, [gateway, sessionKey, surface, connected, frontTabJson]);
 }
