@@ -20,6 +20,35 @@ export type TeamChatCausalChain = {
   hop: number;
 };
 
+/**
+ * Who actually said a shared message, when that is not a local agent.
+ *
+ * OPTIONAL, and absent for every local teammate message, which is why this
+ * extends the existing record rather than starting another chat layout: the
+ * teammate presentation already renders an incoming message on the left with a
+ * name and an avatar, and `docs/conversations.md` asks for a remote human to use
+ * exactly that rather than a second one.
+ *
+ * `peerId` is the authenticated peer, so the label is namespaced to the
+ * connection that vouched for it. A remote human label confers NO local
+ * permission: it is a display fact, and nothing reads it to decide authority.
+ * `fromAgentId` and `fromSessionKey` beside it stay the LOCAL canonical ids, so
+ * a peer's spellings never enter this instance's agent namespace.
+ *
+ * Absent or unreadable authorship degrades to `{ kind: "agent" }` named after
+ * the published agent, never to an invented person and never to the viewing
+ * operator: "you" is only ever the person reading the chat.
+ */
+export type TeamChatRemoteAuthor = {
+  kind: "human" | "agent";
+  /** What to show. Never an identity, never a principal. */
+  displayName: string;
+  /** Section 01's stable peer identity. Not a URL and not a name. */
+  peerId: string;
+  /** Resolved through the existing avatar handling, never a remote URL. */
+  avatarRef?: string;
+};
+
 export type TeamChatRecord = {
   threadId: string;
   /** Persisted policy decision for hidden reply guidance on this exact delivery. */
@@ -38,6 +67,8 @@ export type TeamChatRecord = {
   jobId?: string;
   taskId?: string;
   chain?: TeamChatCausalChain;
+  /** Present only when the sender is on another instance. See the type above. */
+  remoteAuthor?: TeamChatRemoteAuthor;
 };
 
 export type TeamChatReplyRoute = {
@@ -111,6 +142,34 @@ export function normalizeTeamChatCausalChain(value: unknown): TeamChatCausalChai
   return { id, hop };
 }
 
+/**
+ * A stored or received author block, or undefined.
+ *
+ * Undefined rather than a partial: a block missing its peer or its name cannot
+ * be attributed to anybody, and half of an attribution rendered next to somebody
+ * s words is worse than none. The caller degrades to honest remote attribution.
+ */
+export function normalizeTeamChatRemoteAuthor(value: unknown): TeamChatRemoteAuthor | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const row = value as Record<string, unknown>;
+  if (row.kind !== "human" && row.kind !== "agent") {
+    return undefined;
+  }
+  const displayName = readRequiredString(row.displayName);
+  const peerId = readRequiredString(row.peerId);
+  if (!displayName || !peerId) {
+    return undefined;
+  }
+  return {
+    kind: row.kind,
+    displayName,
+    peerId,
+    avatarRef: readOptionalString(row.avatarRef),
+  };
+}
+
 export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
@@ -141,6 +200,7 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
     jobId: readOptionalString(record.jobId),
     taskId: readOptionalString(record.taskId),
     chain: normalizeTeamChatCausalChain(record.chain),
+    remoteAuthor: normalizeTeamChatRemoteAuthor(record.remoteAuthor),
   };
 }
 

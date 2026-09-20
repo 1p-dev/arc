@@ -1,0 +1,71 @@
+/**
+ * Who said it, converted once, at the boundary.
+ *
+ * `docs/conversations.md` asks for a small namespaced authorship payload in the
+ * A2A metadata, converted ONCE into native provenance, with the UI rendering the
+ * native identity and never the wire. This is that one conversion: everything
+ * downstream -- the transcript record, the converter, the card -- reads a
+ * `TeamChatRemoteAuthor` and has no idea an envelope exists.
+ *
+ * THE PEER ID IS OURS, NOT THEIRS. It comes from the authenticated request, not
+ * from the envelope, so a label is namespaced to the connection that vouched for
+ * it. A peer cannot name itself as somebody else's peer, because it does not get
+ * to supply the field at all.
+ *
+ * AND IT CONFERS NOTHING. A remote human is a display fact. No local authority
+ * reads this block; the ingress stamps `remote_peer` provenance, which is what
+ * keeps a peer from minting or inheriting the session's owner authority.
+ *
+ * DEGRADES, NEVER GUESSES. An absent, malformed or too-new envelope becomes an
+ * honest remote agent named after the published agent. Never an invented person,
+ * and never the viewing operator: "you" is only ever the person reading the chat,
+ * which is why nothing here can produce a local identity.
+ */
+
+import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
+import { type A2aWireEnvelopeRead, resolveA2aWireAuthor } from "../wire/envelope.js";
+
+export type A2aAuthorshipInput = {
+  /** The envelope as read. Its failure modes are already classified. */
+  envelope: A2aWireEnvelopeRead;
+  /** Section 01's stable peer identity, from the AUTHENTICATED request. */
+  peerId: string;
+  /** What the published agent is called, for the degrade path. */
+  publishedAgentName: string;
+  /**
+   * A locally resolved avatar for this peer-scoped author, when one exists.
+   *
+   * Deliberately an input rather than something derived here: a remote URL is
+   * never rendered, and the profile exchange and its cache are section 04's. Left
+   * unset, the existing presentation falls back the way it already does for an
+   * agent with no avatar, which is truthful rather than blank.
+   */
+  avatarRef?: string;
+};
+
+/**
+ * The native author block for one shared message.
+ *
+ * Total: there is always an author, because a message with no attribution at all
+ * would render as though the local operator had said it.
+ */
+export function toTeamChatRemoteAuthor(input: A2aAuthorshipInput): TeamChatRemoteAuthor {
+  const author = resolveA2aWireAuthor(input.envelope, input.publishedAgentName);
+  return {
+    kind: author.kind,
+    displayName: author.displayName,
+    peerId: input.peerId,
+    ...(input.avatarRef ? { avatarRef: input.avatarRef } : {}),
+  };
+}
+
+/**
+ * Did this message come from a person on the other instance?
+ *
+ * The one question a surface asks about the block. It decides PRESENTATION only:
+ * a remote human and a remote agent both wake the receiving agent on identical
+ * terms, because `docs/conversations.md` rejects deciding that on author kind.
+ */
+export function isRemoteHumanAuthor(author: TeamChatRemoteAuthor | undefined): boolean {
+  return author?.kind === "human";
+}
