@@ -1,15 +1,19 @@
 /**
- * The five A2A records, as five types with five lifecycles.
+ * The seven A2A records, as seven types with seven lifecycles.
  *
  * They are stated together because the whole design is that they are NOT one
- * thing: a peer is not an approval, an approval is not a registration, and a
- * pending request is not any of them. Keeping the shapes in one small file
- * makes the separation readable; each has its own store module beside this one.
+ * thing: a peer is not an approval, an approval is not a registration, a pending
+ * request is not any of them, and a conversation outlives every task in it.
+ * Keeping the shapes in one small file makes the separation readable; each has
+ * its own store module beside this one.
  *
  * Every timestamp is epoch milliseconds, matching the tables around them.
  */
 
 import type { A2aGrantDirection, A2aGrantState } from "../../canon/a2a-grant-state.js";
+import type { A2aConversationRole } from "../conversation/correlation.js";
+import type { A2aReturnRoute } from "../conversation/return-route.js";
+import type { A2aPublicTaskState } from "../conversation/task-state.js";
 
 export type A2aPeer = {
   peerId: string;
@@ -72,4 +76,53 @@ export type A2aPairingRequest = {
   attempts: number;
   createdAtMs: number;
   expiresAtMs: number;
+};
+
+/**
+ * A conversation's lifecycle, from this instance's side.
+ *
+ * `revoked` and `deleted` are separate because they refuse differently: a
+ * revoked conversation lost its authority and a deleted one lost its chat, and
+ * an operator who sees the wrong one goes looking in the wrong place. Neither is
+ * ever reopened -- `docs/conversations.md` forbids a late reply recreating a
+ * deleted chat, and a revocation is terminal on the grant it came from.
+ */
+export type A2aContextState = "active" | "revoked" | "deleted";
+
+export type A2aContext = {
+  /** `<grantId>:<peerContextId>`, from `conversation/correlation.ts`. */
+  contextKey: string;
+  grantId: string;
+  /** OUR role: client when we call the peer, server when it calls us. */
+  role: A2aConversationRole;
+  peerContextId: string;
+  /** The local chat that owns this conversation. Never told to the peer. */
+  localSessionKey: string;
+  /** The canonical LOCAL agent id, never the peer's spelling of it. */
+  localAgentId: string;
+  /** Selected by THIS instance. A caller's project id is not local authority. */
+  localProjectId?: string;
+  /** Null when the stored column could not be read; the conversation then delivers nothing. */
+  returnRoute: A2aReturnRoute | null;
+  state: A2aContextState;
+  createdAtMs: number;
+  updatedAtMs: number;
+};
+
+export type A2aTask = {
+  /** `<grantId>:<peerTaskId>`, from `conversation/correlation.ts`. */
+  taskKey: string;
+  contextKey: string;
+  grantId: string;
+  peerTaskId: string;
+  /** The last PUBLIC state observed. Not what we asked for. */
+  state: A2aPublicTaskState;
+  /** When we asked the peer to cancel. A request is not a terminal success. */
+  cancelRequestedAtMs?: number;
+  /** Ordering high-water mark, for dedup on a resubscribe. */
+  lastSeq?: number;
+  /** Section 05's bridge to a local claimed job task. */
+  localJobId?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
 };

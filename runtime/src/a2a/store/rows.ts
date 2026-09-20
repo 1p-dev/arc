@@ -8,9 +8,12 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import { type A2aGrantDirection, type A2aGrantState, isA2aGrantDirection, isA2aGrantState } from "../../canon/a2a-grant-state.js";
+import { isA2aGrantDirection, isA2aGrantState } from "../../canon/a2a-grant-state.js";
 import { getEasyDb } from "../../easy-db/database.js";
-import type { A2aGrant, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "./types.js";
+import { isA2aConversationRole } from "../conversation/correlation.js";
+import { parseA2aReturnRoute } from "../conversation/return-route.js";
+import { normalizeA2aPublicTaskState } from "../conversation/task-state.js";
+import type { A2aContext, A2aContextState, A2aGrant, A2aPairingRequest, A2aPeer, A2aPublishedAgent, A2aTask } from "./types.js";
 
 export function db(): DatabaseSync {
   return getEasyDb();
@@ -91,5 +94,62 @@ export function rowToPairingRequest(row: Row): A2aPairingRequest | null {
     attempts: Number(row.attempts),
     createdAtMs: Number(row.created_at),
     expiresAtMs: Number(row.expires_at),
+  };
+}
+
+function isA2aContextState(value: unknown): value is A2aContextState {
+  return value === "active" || value === "revoked" || value === "deleted";
+}
+
+/**
+ * A stored conversation row, or null when its role or state is one this build
+ * does not recognise.
+ *
+ * Null rather than a coerced default, for the same reason `rowToGrant` refuses:
+ * the row decides whether a peer's message reaches a chat, and an unreadable
+ * authorization-adjacent row must fail closed. A route that will not parse is
+ * NOT null here, because the row is still a true record of the conversation --
+ * it simply cannot deliver, which the delivery path reports as its own refusal.
+ */
+export function rowToContext(row: Row): A2aContext | null {
+  const role = row.role;
+  const state = row.state;
+  if (!isA2aConversationRole(role) || !isA2aContextState(state)) {
+    return null;
+  }
+  return {
+    contextKey: String(row.context_key),
+    grantId: String(row.grant_id),
+    role,
+    peerContextId: String(row.peer_context_id),
+    localSessionKey: String(row.local_session_key),
+    localAgentId: String(row.local_agent_id),
+    localProjectId: optionalText(row.local_project_id),
+    returnRoute: parseA2aReturnRoute(String(row.return_route_json)),
+    state,
+    createdAtMs: Number(row.created_at),
+    updatedAtMs: Number(row.updated_at),
+  };
+}
+
+/**
+ * A stored task row.
+ *
+ * Total rather than nullable: an unrecognised state normalises to `unknown`,
+ * which is a truthful record, where dropping the row would lose the ordering
+ * high-water mark and the job binding with it.
+ */
+export function rowToTask(row: Row): A2aTask {
+  return {
+    taskKey: String(row.task_key),
+    contextKey: String(row.context_key),
+    grantId: String(row.grant_id),
+    peerTaskId: String(row.peer_task_id),
+    state: normalizeA2aPublicTaskState(row.state),
+    cancelRequestedAtMs: optionalNumber(row.cancel_requested_at),
+    lastSeq: optionalNumber(row.last_seq),
+    localJobId: optionalText(row.local_job_id),
+    createdAtMs: Number(row.created_at),
+    updatedAtMs: Number(row.updated_at),
   };
 }

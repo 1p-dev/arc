@@ -1,0 +1,141 @@
+/**
+ * Which of the four A2A paths a thing is on, and what this instance calls it.
+ *
+ * FOUR PATHS, ONE DISCRIMINANT. A conversation between two instances carries
+ * four kinds of traffic and exactly one of them is conversational input:
+ *
+ *   initiating_request       a local actor opens or continues a conversation we
+ *                            own as CLIENT; it leaves this instance
+ *   return_input             a peer's message arriving into an established
+ *                            context; the only kind that wakes an agent
+ *   run_output               our own agent's output going back to the peer
+ *   transcript_replication   a durable mirror row written beside one of the
+ *                            above so a person can read it; it never executes
+ *
+ * `docs/architecture.md` requires these to be told apart by typed provenance and
+ * correlation, NEVER by wording, and that is the whole reason this vocabulary
+ * exists: `isConversationalCorrelationKind` compares against a literal union, so
+ * no phrasing, mention, author kind or perceived intent can move a message from
+ * one path to another.
+ *
+ * TWO KEY GRAMMARS, BOTH GRANT-SCOPED. A peer chooses its own context, task and
+ * message ids and two peers may choose the same ones. Every identifier this
+ * instance stores or deduplicates on is therefore prefixed with the grant, so
+ * `docs/access.md`'s "identifiers are resolved within the authorized
+ * relationship, never globally by an untrusted bare ID" holds by the shape of
+ * the key rather than by anyone remembering it. The grant id is ours, and a peer
+ * cannot forge a collision with another grant's traffic.
+ */
+
+/** Our role in one conversation. Fixed for its life by who published the agent. */
+export const A2A_CONVERSATION_ROLES = ["client", "server"] as const;
+
+export type A2aConversationRole = (typeof A2A_CONVERSATION_ROLES)[number];
+
+export function isA2aConversationRole(value: unknown): value is A2aConversationRole {
+  return typeof value === "string" && (A2A_CONVERSATION_ROLES as readonly string[]).includes(value);
+}
+
+export const A2A_CORRELATION_KINDS = [
+  "initiating_request",
+  "return_input",
+  "run_output",
+  "transcript_replication",
+] as const;
+
+export type A2aCorrelationKind = (typeof A2A_CORRELATION_KINDS)[number];
+
+/**
+ * The one kind that is conversational input.
+ *
+ * Everything else is a mirror, an outbound message or a transport event, and
+ * handing any of them to `deliverSessionInput` is how an instance wakes itself
+ * on its own output. The ingress asks this before it delivers anything.
+ */
+export function isConversationalCorrelationKind(kind: A2aCorrelationKind): boolean {
+  return kind === "return_input";
+}
+
+export type A2aCorrelation = {
+  kind: A2aCorrelationKind;
+  /** 01's grant identity. Ours, never the peer's. */
+  grantId: string;
+  /** The context id as the PEER spells it. */
+  peerContextId: string;
+  /** The message id as the peer spells it, or ours for an outbound message. */
+  messageId: string;
+  /** Present when this traffic belongs to a task. */
+  peerTaskId?: string;
+};
+
+function requireSegment(name: string, value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    throw new Error(`a2a correlation: ${name} must not be empty`);
+  }
+  // A control character in a key would make one durable identity readable as
+  // two, and these strings come from a peer.
+  if (/[\p{Cc}]/u.test(trimmed)) {
+    throw new Error(`a2a correlation: ${name} must not contain a control character`);
+  }
+  return trimmed;
+}
+
+/**
+ * The primary key of one conversation row: `<grantId>:<peerContextId>`.
+ *
+ * A colon inside a peer's own context id does not make the key ambiguous: the
+ * grant id is a UUID with no colon in it, and the key is only ever split at its
+ * FIRST colon.
+ */
+export function a2aContextKey(grantId: string, peerContextId: string): string {
+  return `${requireSegment("grantId", grantId)}:${requireSegment("peerContextId", peerContextId)}`;
+}
+
+export function parseA2aContextKey(contextKey: string): { grantId: string; peerContextId: string } | null {
+  const separator = contextKey.indexOf(":");
+  if (separator <= 0 || separator === contextKey.length - 1) {
+    return null;
+  }
+  return { grantId: contextKey.slice(0, separator), peerContextId: contextKey.slice(separator + 1) };
+}
+
+/** The primary key of one task row: `<grantId>:<peerTaskId>`. */
+export function a2aTaskKey(grantId: string, peerTaskId: string): string {
+  return `${requireSegment("grantId", grantId)}:${requireSegment("peerTaskId", peerTaskId)}`;
+}
+
+/**
+ * The idempotency key for one correlated message.
+ *
+ * `a2a:<kind>:<grantId>:<contextId>:<messageId>`. The KIND is in the key so the
+ * four paths can never collide on one message id: a run_output mirror and a
+ * return_input for the same message are two different durable facts, and a key
+ * that merged them would silently drop one. The grant is in it so two reciprocal
+ * grants that both choose message id "1" stay separate.
+ *
+ * Inbound, this is what the session-input queue's `UNIQUE (session_key,
+ * idempotency_key)` deduplicates on, which is why a transport retry of one
+ * delivered message wakes the agent once. There is deliberately no A2A message
+ * table: the queue's dedup already survives a restart, and a second copy of that
+ * guarantee would be the weaker one.
+ */
+export function a2aCorrelationKey(correlation: A2aCorrelation): string {
+  return [
+    "a2a",
+    correlation.kind,
+    requireSegment("grantId", correlation.grantId),
+    requireSegment("peerContextId", correlation.peerContextId),
+    requireSegment("messageId", correlation.messageId),
+  ].join(":");
+}
+
+/** The conversation row this correlation belongs to. */
+export function correlationContextKey(correlation: A2aCorrelation): string {
+  return a2aContextKey(correlation.grantId, correlation.peerContextId);
+}
+
+/** The task row this correlation belongs to, or null when it belongs to none. */
+export function correlationTaskKey(correlation: A2aCorrelation): string | null {
+  return correlation.peerTaskId ? a2aTaskKey(correlation.grantId, correlation.peerTaskId) : null;
+}
