@@ -200,16 +200,64 @@ describe("a hosted conversation's chat", () => {
   });
 
   it("takes the peer's own message", async () => {
+    // Through the door it really arrives by: the A2A ingress writes a durable
+    // session-input row and the queue dispatches it on a forced synthetic
+    // client carrying `allowRemoteAuthorAttribution`
+    // (`gateway/server-plugins.ts`). That permission, not the declared kind,
+    // is what the guard reads.
     await openHostedConversation();
 
-    await invokeAgent({
-      sessionKey: HOSTED_SESSION_KEY,
-      message: "what is the quarterly figure?",
-      inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
-    });
+    await invokeAgent(
+      {
+        sessionKey: HOSTED_SESSION_KEY,
+        message: "what is the quarterly figure?",
+        inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
+      },
+      { internal: { allowRemoteAuthorAttribution: true } },
+    );
 
     expect(commandSpy).toHaveBeenCalled();
     expect(dispatchedRun().senderIsOwner).toBe(false);
+  });
+
+  it("refuses a connection that merely DECLARES it is a peer", async () => {
+    // The guard admitted any turn that said `kind: "remote_peer"`, and that
+    // kind is on the wire schema with no privilege check of its own, so a
+    // write-scoped operator connection that knew the hosted session key could
+    // take a turn in a chat a peer opened by adding one field. Provenance on
+    // the wire is a claim, not a fact. Found by the independent re-review of
+    // chunk B (R3).
+    await openHostedConversation();
+
+    const respond = await invokeAgent(
+      {
+        sessionKey: HOSTED_SESSION_KEY,
+        message: "are you there?",
+        inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
+      },
+      { connect: { scopes: ["operator.write"] } },
+    );
+
+    expect(refusal(respond)?.details?.reason).toBe("no_return_channel");
+    expect(commandSpy).not.toHaveBeenCalled();
+  });
+
+  it("refuses an admin connection that declares it is a peer", async () => {
+    // Admin is not the fact either: the permission comes from the durable row,
+    // and a scope is not a row.
+    await openHostedConversation();
+
+    const respond = await invokeAgent(
+      {
+        sessionKey: HOSTED_SESSION_KEY,
+        message: "are you there?",
+        inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
+      },
+      { connect: { scopes: ["operator.admin"] } },
+    );
+
+    expect(refusal(respond)?.details?.reason).toBe("no_return_channel");
+    expect(commandSpy).not.toHaveBeenCalled();
   });
 
   it("takes the platform's own re-entry into a turn it started", async () => {
