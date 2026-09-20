@@ -164,9 +164,20 @@ export function logA2aRefusal(params: {
   log.info(`evt=a2a_refused stage=${params.stage} reason=${params.reason}${fields}${detail}`);
 }
 
-/** The JSON body of every HTTP-level refusal. One shape, one key. */
-export function a2aRefusalBody(reason: string): string {
-  return JSON.stringify({ error: reason });
+/**
+ * The JSON body of every HTTP-level refusal. One shape, one key, plus the one
+ * fact a peer needs to explain a refusal in its own words.
+ *
+ * `limit` is only ever the causal-hop bound. It is not an operator fact being
+ * leaked: the bound is a property of the protocol both sides are speaking, and
+ * without it the other instance can only tell its person "too many hops" and
+ * not how many it had. Everything else stays in the log line, which is the rule
+ * this function's neighbours follow.
+ */
+export function a2aRefusalBody(reason: string, extra?: { limit?: number }): string {
+  return JSON.stringify(
+    extra?.limit === undefined ? { error: reason } : { error: reason, limit: extra.limit },
+  );
 }
 
 /**
@@ -178,13 +189,21 @@ export function a2aRefusalBody(reason: string): string {
  */
 export function refuseA2aRequest(
   res: ServerResponse,
-  params: { status: number; reason: string; stage: string; detail?: string; fields?: A2aRefusalLogFields },
+  params: {
+    status: number;
+    reason: string;
+    stage: string;
+    detail?: string;
+    fields?: A2aRefusalLogFields;
+    /** The causal-hop bound, on the one refusal whose caller can act on it. */
+    limit?: number;
+  },
 ): void {
   logA2aRefusal({ stage: params.stage, reason: params.reason, ...(params.detail ? { detail: params.detail } : {}), ...(params.fields ? { fields: params.fields } : {}) });
   if (res.headersSent) {
     return;
   }
-  const body = a2aRefusalBody(params.reason);
+  const body = a2aRefusalBody(params.reason, params.limit === undefined ? undefined : { limit: params.limit });
   res.writeHead(params.status, {
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(body),

@@ -72,6 +72,14 @@ Delivery reaches a stalled helper before its next turn, so one deep in a slow mo
 
 Stateful repairs are where this bites -- logins, pairings, connected services, anything a user completed by hand. A woken helper following an old repair plan undoes the finished one.
 
+## How far one exchange can go
+
+One causal chain carries at most **100** accepted waking sends, whether the teammate is on this instance or on another one it is connected to. Every accepted `teammate` result tells you how many are left (`hopsRemaining`, `maxHops`), so you never have to count.
+
+A message from a person starts a fresh chain. Agents answering agents is what the bound is for.
+
+At the limit the send is refused and nothing is delivered. Stop there: write down where the work stands, in the place the next turn will look, and let a new independent turn carry on. Retrying the same send cannot succeed.
+
 ## Keep it shallow, and who it is not for
 
 - A helper can be a specialist, but resist deep trees: when work needs planning, sequencing or several coordinated agents, it is a JOB, so route via `work-router`.

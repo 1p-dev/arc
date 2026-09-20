@@ -24,7 +24,20 @@ export {
 export const TEAM_CHAT_DELIVERY_MODES = ["wake", "next-turn"] as const;
 export const TEAM_CHAT_DIRECTIONS = ["incoming", "outgoing", "notice"] as const;
 export const TEAM_CHAT_SYNC_WAIT_MAX_SECONDS = 30;
-export const TEAM_CHAT_MAX_CAUSAL_HOPS = 28;
+/**
+ * How many accepted waking sends one causal chain may carry.
+ *
+ * ONE NUMBER FOR EVERY AGENT-TO-AGENT EXCHANGE, local or across instances.
+ * `a2a/conversation/hop-guard.ts` re-exports this as `A2A_MAX_CAUSAL_HOPS`
+ * rather than keeping a second constant, so a chain that crosses to another
+ * instance is bounded exactly where a local one is and an operator has one
+ * answer to learn.
+ *
+ * Raised from 28 on the operator's ruling, 2026-09-20: "actually change
+ * teammate to 100 also". The bound exists to stop agents answering agents for
+ * ever, not to ration ordinary work, and 28 was stopping real exchanges.
+ */
+export const TEAM_CHAT_MAX_CAUSAL_HOPS = 100;
 export const TEAM_CHAT_GUIDANCE_SYSTEM_ENTRY_TYPE = "team-chat-guidance" as const;
 
 export type TeamChatDeliveryMode = (typeof TEAM_CHAT_DELIVERY_MODES)[number];

@@ -263,6 +263,9 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
         stage: "hop_guard",
         detail: `hop ${advanced.hop} of ${advanced.limit}`,
         fields: { grant: grantId },
+        // The bound travels, so the peer can tell its own person how many hops
+        // a chain has rather than only that it ran out.
+        limit: advanced.limit,
       });
       return null;
     }

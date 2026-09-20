@@ -4,16 +4,16 @@
  * `hop-guard.ts` states the rule: the loop the bound guards against is agents
  * answering agents, and a human in the path is the evidence that it is not that
  * loop. The bound itself is `TEAM_CHAT_MAX_CAUSAL_HOPS`, one constant shared
- * with a local exchange so an operator who has learned what 28 means does not
- * have to learn a second answer.
+ * with a local exchange so an operator has one answer to learn.
  *
  * WITHOUT THE RESET THE BOUND IS A TIME BOMB, and that is the whole reason this
  * module exists. The chain's durable home is the conversation row, so it never
  * resets by itself. In a direct chat with an imported agent EVERY message the
  * operator types takes a hop, so an ordinary long-running conversation -- the
  * kind `docs/conversations.md` says the operator explicitly requires -- reaches
- * twenty-eight and then refuses for ever. An operator would not call that a
- * bound working; they would call it the chat breaking.
+ * the bound and then refuses for ever. An operator would not call that a bound
+ * working; they would call it the chat breaking. Raising the number does not
+ * fix it; only the reset does.
  *
  * ONE FUNCTION, BOTH HALVES. `takeA2aOutboundHop` is reset-then-advance for a
  * person and advance-only for an agent, rather than two calls a caller has to
