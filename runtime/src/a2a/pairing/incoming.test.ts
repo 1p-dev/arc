@@ -1,0 +1,313 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
+import { A2A_PAIRING_CODE_MAX_ATTEMPTS, a2aPairingCodeCommitment, generateA2aPairingCode } from "../pairing-code.js";
+import { ensureSelfA2aPeer } from "../service.js";
+import { findLiveA2aGrant, listA2aGrants } from "../store/grants.js";
+import { getA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
+import { upsertA2aPublishedAgent } from "../store/publications.js";
+import type { A2aPairingCaller } from "./authz.js";
+import {
+  approveIncomingPairingRequest,
+  recordIncomingPairingRequest,
+  rejectIncomingPairingRequest,
+} from "./incoming.js";
+
+/**
+ * The owner's half of a pairing, end to end against the real store.
+ *
+ * The case that BITES is `refuses an agent that has the operator's scopes`: a
+ * tool runs on its session's authority, and a session an operator drove carries
+ * operator scopes, so scope alone does not separate a person from a model. If
+ * that separation goes, the code stops meaning anything -- its whole purpose is
+ * that a human on each side agrees out of band, and an agent that can submit
+ * one has removed the only step that is not automatic.
+ *
+ * The pins around it are the four ways a code fails (wrong, malformed, expired,
+ * tried too often), the two simultaneous opposite-direction requests that must
+ * not confirm one another, and the peer that asks twice.
+ */
+
+const REMOTE = createA2aTestKeys();
+const OTHER = createA2aTestKeys();
+const HOST_AGENT = "researcher";
+
+const HUMAN: A2aPairingCaller = { kind: "human", role: "operator", scopes: ["operator.write"] };
+const HUMAN_READ_ONLY: A2aPairingCaller = { kind: "human", role: "operator", scopes: ["operator.read"] };
+/** A tool call, on a session an operator drove: it holds the scopes and is still not a person. */
+const AGENT: A2aPairingCaller = { kind: "agent", agentId: "main" };
+
+let env: A2aTestEnvironment;
+
+beforeEach(async () => {
+  env = createA2aTestEnvironment("a2a-pairing-incoming-");
+  const self = await ensureSelfA2aPeer();
+  if (!self.ok) {
+    throw new Error("self peer unavailable");
+  }
+  await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: HOST_AGENT, displayName: "Rae" });
+});
+
+afterEach(() => {
+  env.dispose();
+});
+
+async function raise(code: string, overrides?: { publicKey?: string; hostAgentId?: string }) {
+  return await recordIncomingPairingRequest({
+    requesterPublicKey: overrides?.publicKey ?? REMOTE.publicKey,
+    requesterLabel: "acme",
+    hostAgentId: overrides?.hostAgentId ?? HOST_AGENT,
+    codeCommitment: a2aPairingCodeCommitment(code),
+  });
+}
+
+describe("recording a request", () => {
+  it("records a pending request and grants nothing (control: the flow runs)", async () => {
+    const code = generateA2aPairingCode();
+    const raised = await raise(code);
+    expect(raised.ok).toBe(true);
+    if (!raised.ok) {
+      return;
+    }
+    expect(raised.created).toBe(true);
+    expect(raised.request.direction).toBe("export");
+    // A peer row is a name for a key. Nothing is granted until a person types.
+    expect(listA2aGrants()).toEqual([]);
+  });
+
+  it("stores only the commitment, never the code", async () => {
+    const code = generateA2aPairingCode();
+    const raised = await raise(code);
+    expect(raised.ok && raised.request.codeHash).toBe(a2aPairingCodeCommitment(code));
+    expect(raised.ok && raised.request.codeHash).not.toContain(code);
+    expect(raised.ok && raised.request.code).toBeUndefined();
+  });
+
+  it("returns the same request when a peer asks twice", async () => {
+    // Two pending requests for one triple would mean two codes, and a person
+    // approving the older one after the peer moved on.
+    const code = generateA2aPairingCode();
+    const first = await raise(code);
+    const again = await raise(generateA2aPairingCode());
+    expect(first.ok && again.ok && again.request.requestId).toBe(first.ok ? first.request.requestId : "");
+    expect(again.ok && again.created).toBe(false);
+    expect(listA2aPairingRequests()).toHaveLength(1);
+  });
+
+  // F10.
+  it("refuses a request signed by this instance's own key", async () => {
+    // One owner's two instances is the self-sharing case, and those are two
+    // instances with two keys. A single instance importing its own publication
+    // is a loop with nothing on the other end of it.
+    const self = await ensureSelfA2aPeer();
+    expect(self.ok).toBe(true);
+    const result = await raise(generateA2aPairingCode(), {
+      publicKey: self.ok ? self.peer.publicKey : "",
+    });
+    expect(result).toEqual({ ok: false, reason: "self_peer" });
+    expect(listA2aPairingRequests()).toEqual([]);
+  });
+
+  it("refuses an agent this instance has not published", async () => {
+    expect(await raise(generateA2aPairingCode(), { hostAgentId: "ghost" })).toEqual({
+      ok: false,
+      reason: "unknown_publication",
+    });
+  });
+
+  it("refuses a key it cannot read", async () => {
+    expect(await raise(generateA2aPairingCode(), { publicKey: "" })).toEqual({ ok: false, reason: "bad_public_key" });
+  });
+
+  it("refuses a peer that already has a live grant", async () => {
+    const code = generateA2aPairingCode();
+    await raise(code);
+    const approved = await approveIncomingPairingRequest({
+      requestId: listA2aPairingRequests()[0]!.requestId,
+      code,
+      caller: HUMAN,
+    });
+    expect(approved.ok).toBe(true);
+    expect(await raise(generateA2aPairingCode())).toEqual({ ok: false, reason: "already_granted" });
+  });
+});
+
+describe("approving a request", () => {
+  async function pending() {
+    const code = generateA2aPairingCode();
+    const raised = await raise(code);
+    if (!raised.ok) {
+      throw new Error(`could not raise a request: ${raised.reason}`);
+    }
+    return { code, requestId: raised.request.requestId };
+  }
+
+  it("grants on the right code, typed the way a person types it", async () => {
+    const { code, requestId } = await pending();
+    // Lower case, hyphenated, and with a zero heard as the letter O.
+    const asTyped = `${code.slice(0, 5)}-${code.slice(5)}`.toLowerCase().replaceAll("0", "o");
+    const result = await approveIncomingPairingRequest({ requestId, code: asTyped, caller: HUMAN });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.grant).toMatchObject({ direction: "export", state: "active" });
+    // The code is single-use: the request is gone.
+    expect(getA2aPairingRequest(requestId)).toBeNull();
+  });
+
+  // THE ONE THAT BITES.
+  it("refuses an agent that has the operator's scopes", async () => {
+    const { code, requestId } = await pending();
+    expect(await approveIncomingPairingRequest({ requestId, code, caller: AGENT })).toEqual({
+      ok: false,
+      reason: "human_confirmation_required",
+    });
+    // And the attempt is not even charged: a tool is refused before the code is
+    // looked at, so it cannot burn a request the operator is about to approve.
+    expect(getA2aPairingRequest(requestId)?.attempts).toBe(0);
+    expect(listA2aGrants()).toEqual([]);
+    // The same code from a person still works, which proves the refusal was
+    // about the caller and not about the code.
+    expect((await approveIncomingPairingRequest({ requestId, code, caller: HUMAN })).ok).toBe(true);
+  });
+
+  it("refuses a person without the scope", async () => {
+    const { code, requestId } = await pending();
+    expect(await approveIncomingPairingRequest({ requestId, code, caller: HUMAN_READ_ONLY })).toMatchObject({
+      ok: false,
+      reason: "missing_scope",
+      scope: "operator.write",
+    });
+  });
+
+  it("refuses a wrong code and keeps the request (regression pin: wrong code)", async () => {
+    const { requestId } = await pending();
+    expect(await approveIncomingPairingRequest({ requestId, code: "ZZZZZZZZZZ", caller: HUMAN })).toEqual({
+      ok: false,
+      reason: "invalid_code",
+    });
+    expect(getA2aPairingRequest(requestId)?.attempts).toBe(1);
+  });
+
+  it("charges a malformed code too", async () => {
+    // Charging only well-formed guesses would tell a caller which of its
+    // guesses were even the right shape.
+    const { requestId } = await pending();
+    expect(await approveIncomingPairingRequest({ requestId, code: "nope!", caller: HUMAN })).toEqual({
+      ok: false,
+      reason: "invalid_code",
+    });
+    expect(getA2aPairingRequest(requestId)?.attempts).toBe(1);
+  });
+
+  it("burns the request on the last attempt (regression pin: over-attempted)", async () => {
+    const { code, requestId } = await pending();
+    for (let attempt = 1; attempt < A2A_PAIRING_CODE_MAX_ATTEMPTS; attempt += 1) {
+      expect(await approveIncomingPairingRequest({ requestId, code: "ZZZZZZZZZZ", caller: HUMAN })).toEqual({
+        ok: false,
+        reason: "invalid_code",
+      });
+    }
+    expect(await approveIncomingPairingRequest({ requestId, code: "ZZZZZZZZZZ", caller: HUMAN })).toEqual({
+      ok: false,
+      reason: "too_many_attempts",
+    });
+    // And now the RIGHT code is refused as an unknown request, not as a used-up
+    // one: a caller must not learn that it had the right code too late.
+    expect(await approveIncomingPairingRequest({ requestId, code, caller: HUMAN })).toEqual({
+      ok: false,
+      reason: "unknown_request",
+    });
+  });
+
+  it("refuses an expired request exactly as it refuses one that never existed", async () => {
+    const code = generateA2aPairingCode();
+    const now = 1_000_000;
+    const raised = await recordIncomingPairingRequest({
+      requesterPublicKey: REMOTE.publicKey,
+      hostAgentId: HOST_AGENT,
+      codeCommitment: a2aPairingCodeCommitment(code),
+      now: () => now,
+    });
+    expect(raised.ok).toBe(true);
+    const later = () => now + 60 * 60 * 1000;
+    expect(
+      await approveIncomingPairingRequest({
+        requestId: raised.ok ? raised.request.requestId : "",
+        code,
+        caller: HUMAN,
+        now: later,
+      }),
+    ).toEqual({ ok: false, reason: "unknown_request" });
+    expect(
+      await approveIncomingPairingRequest({ requestId: "never-existed", code, caller: HUMAN, now: later }),
+    ).toEqual({ ok: false, reason: "unknown_request" });
+  });
+
+  it("refuses a code from one request used against another", async () => {
+    // A code binds to its exact request, so a peer that holds one for agent A
+    // cannot spend it on the pending request for agent B.
+    const self = await ensureSelfA2aPeer();
+    if (!self.ok) {
+      throw new Error("self peer unavailable");
+    }
+    await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: "planner" });
+    const first = await pending();
+    const secondCode = generateA2aPairingCode();
+    const second = await recordIncomingPairingRequest({
+      requesterPublicKey: OTHER.publicKey,
+      hostAgentId: "planner",
+      codeCommitment: a2aPairingCodeCommitment(secondCode),
+    });
+    expect(second.ok).toBe(true);
+    expect(
+      await approveIncomingPairingRequest({
+        requestId: second.ok ? second.request.requestId : "",
+        code: first.code,
+        caller: HUMAN,
+      }),
+    ).toEqual({ ok: false, reason: "invalid_code" });
+  });
+
+  it("cannot be confirmed by the opposite-direction request raised at the same moment", async () => {
+    // Two instances asking each other at once. The incoming request is an
+    // export; an import request is a different row with a different code, and
+    // neither can stand in for the other.
+    const { code, requestId } = await pending();
+    const self = await ensureSelfA2aPeer();
+    if (!self.ok) {
+      throw new Error("self peer unavailable");
+    }
+    const { createA2aPairingRequest } = await import("../store/pairing-requests.js");
+    const outgoing = await createA2aPairingRequest({
+      direction: "import",
+      granteePeerId: self.peer.peerId,
+      publicationId: "their-publication",
+      codeHash: a2aPairingCodeCommitment(code),
+      code,
+      expiresAtMs: Date.now() + 600_000,
+    });
+    // The owner's approval will not touch the import row...
+    expect(await approveIncomingPairingRequest({ requestId: outgoing.requestId, code, caller: HUMAN })).toEqual({
+      ok: false,
+      reason: "unknown_request",
+    });
+    // ...and approving the export one leaves the import one pending.
+    expect((await approveIncomingPairingRequest({ requestId, code, caller: HUMAN })).ok).toBe(true);
+    expect(getA2aPairingRequest(outgoing.requestId)).not.toBeNull();
+    expect(listA2aGrants({ direction: "import" })).toEqual([]);
+  });
+});
+
+describe("rejecting a request", () => {
+  it("drops it, and takes the same authority as approving", async () => {
+    const code = generateA2aPairingCode();
+    const raised = await raise(code);
+    const requestId = raised.ok ? raised.request.requestId : "";
+    expect(await rejectIncomingPairingRequest({ requestId, caller: AGENT })).toMatchObject({ ok: false });
+    expect(getA2aPairingRequest(requestId)).not.toBeNull();
+    expect(await rejectIncomingPairingRequest({ requestId, caller: HUMAN })).toEqual({ ok: true });
+    expect(getA2aPairingRequest(requestId)).toBeNull();
+    expect(findLiveA2aGrant({ direction: "export", granteePeerId: "any", publicationId: "any" })).toBeNull();
+  });
+});
