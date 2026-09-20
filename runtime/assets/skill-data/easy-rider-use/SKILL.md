@@ -171,16 +171,23 @@ The Easy Rider extension pairs the browser a person is using, and its standing l
 
 Three accesses, not four: **Off**, **Observe only**, **Change things**. Two ticks: **See the page** (`page`) is the snapshot, a screenshot and which tab it is; **Act on the page** (`act`) is clicking, typing, keys and navigating, and ticking it ticks See the page. There is no Full access, no shell and no folders, so `exec` and every `oc_nodes` action are for computers and a browser answers none of them.
 
-**Page work goes here first** while that line is in your prompt: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Easy's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
+**Page work goes here first** while that line is in your prompt, whether it lands there by itself or you name it: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Easy's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
 
-**Ask for it by name.** A person's browser is never the automatic choice, so an untargeted `browser` call lands on a headless host or on this instance's own managed browser instead:
+**It happens by itself.** While they are chatting with you from that browser, an ordinary `browser` call lands on the tab in front of them. There is nothing to pass and nothing to name:
 
 ```
-browser { action: "snapshot", target: "node" }
-browser { action: "act", node: "Brave on Windows", kind: "click", ref: "e13" }
+browser { action: "snapshot" }
+browser { action: "act", kind: "click", ref: "e13" }
 ```
 
-`node` matters only when a headless browser host is attached as well.
+Two cases still take a name, and both are `node` with the browser's own:
+
+- **That line is in your prompt but they are writing from somewhere else** -- the web app on another machine, a message from their phone, a job that runs while they sleep. Their browser is paired but nobody is sitting in front of it, so it is not the automatic choice and a headless host or a managed browser answers instead.
+- **Two browsers are paired.** Nothing on this side says which one they are at, so neither is chosen.
+
+```
+browser { action: "snapshot", node: "Brave on Windows" }
+```
 
 ### What is different here
 
@@ -189,6 +196,7 @@ browser { action: "act", node: "Brave on Windows", kind: "click", ref: "e13" }
 - **They may be asked first.** A request no standing allowance covers puts a prompt in front of them naming the tab, and they answer **Allow once**, **Allow always** or **Deny**. An Allow once covers the run, standing for two minutes past the last request it let through, so expect one prompt and not one per call. A Deny is an answer, not a failure: say what you wanted the page for and leave it with them.
 - **Some sites are never seen.** A site on their never-capture list is refused before anything attaches. The refusal names that site and no other, and the rest of the list is theirs: do not ask what is on it.
 - **Secrets come back masked.** Passwords, one-time codes and card numbers read `[masked]` in the snapshot. A screenshot still shows a code or a card number as typed, and a code a site prints as ordinary text is not in a field to mask. It is a reduction, not a guarantee.
+- **The path is chosen per call, and the deeper one carries no mask.** A read their extension serves itself goes over it in one round trip and is masked as above, which is what Observe only can serve. A call it does not serve is reissued over the whole DevTools protocol, which needs Change things with Act on the page: the page then reads as the browser's own developer tools read it, passwords and one-time codes included. You choose neither; the same prompt and the same banner stand in front of both.
 - **The page is let go thirty seconds after the last request.** The browser's "is debugging this browser" banner is up while it is held and comes down with it. Refs belong to the attachment they came from, so a ref older than that is refused rather than misapplied; the answer is always a fresh snapshot and never the same call again.
 - **They can take control at any moment**, by cancelling that banner or pressing Stop in the panel. Everything is refused until they hand back, and the first act after a hand back is refused until you have taken a new snapshot, as on a computer.
 
@@ -208,7 +216,7 @@ On a site you do not know, ask for the snapshot with no filters at all. A small 
 | `RIDER_PAUSED_BY_USER` | They have taken control. Stop, and say what you were part-way through. |
 | `RIDER_REOBSERVE_REQUIRED` | They handed back and the page may have moved. Take a fresh snapshot before acting. |
 | `RIDER_STALE_ELEMENT` | Those refs came from a snapshot taken before the current attachment. Take a fresh snapshot and use its refs. |
-| `RIDER_UNKNOWN_COMMAND` | A route, an act kind or a variant a browser does not serve, and no tick admits it: opening, focusing or closing tabs, downloads, uploads, PDF, tracing, cookies, site storage, the console and network logs, `evaluate`, and acting by selector. The message says why. Do it another way, or ask them to. |
+| `RIDER_UNKNOWN_COMMAND` | A route or an act kind their extension does not serve itself. Most of these never reach you, because the call is reissued over the whole DevTools protocol instead; what is left is what a browser genuinely has no answer for. Opening, focusing and closing tabs are refused outright on both paths, since their tabs are theirs. The message says why. Do it another way, or ask them to. |
 
 Every one of them names the browser it came from, so with two paired you can say which refused.
 
