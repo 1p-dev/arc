@@ -33,7 +33,11 @@ import type { A2aInboundEvent } from "../transport/types.js";
 import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION, readEasyWireEnvelope } from "../wire/envelope.js";
 import { a2aContextKey } from "./correlation.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
-import { clearA2aConversationObservers, registerA2aConversationObserver } from "./native-state.js";
+import {
+  clearA2aConversationObservers,
+  registerA2aConversationObserver,
+  setA2aObserverFailureLogger,
+} from "./native-state.js";
 import { receiveA2aPeerMessage } from "./ingress.js";
 
 /**
@@ -144,6 +148,7 @@ beforeEach(() => {
 
 afterEach(() => {
   clearA2aConversationObservers();
+  setA2aObserverFailureLogger(null);
   env.dispose();
 });
 
@@ -373,6 +378,8 @@ describe("receiving a peer's message", () => {
   it("tells its observers what happened without waking anything itself", async () => {
     const { grant } = await setUpPublished();
     const seen: string[] = [];
+    const logged: string[] = [];
+    setA2aObserverFailureLogger((message) => logged.push(message));
     registerA2aConversationObserver({
       id: "test",
       onExchangeState: (update) => {
@@ -387,5 +394,9 @@ describe("receiving a peer's message", () => {
     expect(outcome.state).toMatchObject({ status: "delivered" });
     expect(seen).toEqual(["delivered"]);
     expect(delivered).toHaveLength(1);
+    // Caught, and recorded. A swallowed failure with no line is the shape a
+    // later diagnosis cannot recover from.
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain("test");
   });
 });

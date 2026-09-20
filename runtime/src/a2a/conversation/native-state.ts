@@ -24,6 +24,7 @@
  * not be able to stop a message being delivered.
  */
 
+import { createSubsystemLogger, type SubsystemLogger } from "../../logging/subsystem.js";
 import type { A2aPublicTaskState } from "./task-state.js";
 
 /**
@@ -145,10 +146,29 @@ export function clearA2aConversationObservers(): void {
 
 export type A2aObserverFailureLogger = (message: string) => void;
 
-let logObserverFailure: A2aObserverFailureLogger = () => {};
+// Built on first use, never at module scope: nothing at import time does work
+// that can fail, which is the boot rule in `dev-skills/router-coding`.
+let subsystem: SubsystemLogger | null = null;
+let logObserverFailure: A2aObserverFailureLogger | null = null;
 
-export function setA2aObserverFailureLogger(logger: A2aObserverFailureLogger): void {
+/**
+ * An observer's failure is caught here, so it gets a line.
+ *
+ * A swallowed error with no record is the shape a diagnosis cannot recover
+ * from: the conversation carries on correctly and the section that failed to
+ * render its notice looks like it was never told.
+ */
+export function setA2aObserverFailureLogger(logger: A2aObserverFailureLogger | null): void {
   logObserverFailure = logger;
+}
+
+function reportObserverFailure(message: string): void {
+  if (logObserverFailure) {
+    logObserverFailure(message);
+    return;
+  }
+  subsystem ??= createSubsystemLogger("a2a");
+  subsystem.warn(message);
 }
 
 function fanOut<T>(name: string, update: T, pick: (observer: A2aConversationObserver) => ((value: T) => void) | undefined): void {
@@ -163,7 +183,7 @@ function fanOut<T>(name: string, update: T, pick: (observer: A2aConversationObse
     try {
       handler(update);
     } catch (error) {
-      logObserverFailure(
+      reportObserverFailure(
         `a2a conversation observer "${observer.id}" failed on ${name}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
