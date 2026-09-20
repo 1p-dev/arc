@@ -26,7 +26,8 @@ const SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION = SESSION_REPORT_PRUNE_SC
 const AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION = SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION + 1;
 const A2A_SHARING_SCHEMA_VERSION = AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION + 1;
 const A2A_PAIRING_REQUESTER_COLUMNS_SCHEMA_VERSION = A2A_SHARING_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = A2A_PAIRING_REQUESTER_COLUMNS_SCHEMA_VERSION;
+const A2A_CONVERSATIONS_SCHEMA_VERSION = A2A_PAIRING_REQUESTER_COLUMNS_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = A2A_CONVERSATIONS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -1500,6 +1501,75 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_a2a_seen_nonces_expiry
       ON a2a_seen_nonces(expires_at);
+
+    -- A2A conversations. One durable association between a local chat, the A2A
+    -- context the peer knows it by, and the grant that authorises the pair. Easy
+    -- carries this itself and never asks the peer whether a context is still
+    -- live: a peer restarted at the same URL loses every task, and continuing by
+    -- contextId SUCCEEDS there on a new and empty task, so a peer's agreement is
+    -- not evidence of continuity.
+    --
+    -- context_key is "<grant_id>:<peer_context_id>" and never the bare context
+    -- id. Two reciprocal grants that deliberately choose the same context id
+    -- cannot collide, by the shape of the key rather than by anyone's care.
+    --
+    -- role is OUR role in this conversation: client when we imported the agent
+    -- and call the peer, server when we published it and the peer calls us. It
+    -- is the same question for every task in the context, so it is answered
+    -- once, here, and a2a_tasks does not restate it.
+    --
+    -- return_route_json is the complete local destination frozen when the
+    -- conversation was created: channel, account, peer/thread, session and
+    -- project. Later output reads it rather than an agent's mutable last-used
+    -- channel, which is how a rebound channel stops silently redirecting work
+    -- that is already under way.
+    CREATE TABLE IF NOT EXISTS a2a_contexts (
+      context_key       TEXT PRIMARY KEY,
+      grant_id          TEXT NOT NULL,
+      role              TEXT NOT NULL CHECK (role IN ('client', 'server')),
+      peer_context_id   TEXT NOT NULL,
+      local_session_key TEXT NOT NULL,
+      local_agent_id    TEXT NOT NULL,
+      local_project_id  TEXT,
+      return_route_json TEXT NOT NULL CHECK (json_valid(return_route_json)),
+      state             TEXT NOT NULL CHECK (state IN ('active', 'revoked', 'deleted')),
+      created_at        INTEGER NOT NULL,
+      updated_at        INTEGER NOT NULL,
+      UNIQUE (grant_id, peer_context_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_a2a_contexts_session
+      ON a2a_contexts(local_session_key);
+    CREATE INDEX IF NOT EXISTS idx_a2a_contexts_grant
+      ON a2a_contexts(grant_id, state);
+
+    -- Many tasks per conversation. A task is one unit of remote work; creating
+    -- or completing one, closing a stream, reconnecting or restarting either
+    -- instance changes nothing about the conversation it belongs to.
+    --
+    -- state is the last PUBLIC A2A task state we observed. cancel_requested_at
+    -- is a separate column because a requested cancellation is not a terminal
+    -- success: the two facts disagree for as long as a peer takes to answer,
+    -- and one column could only record whichever was written last.
+    --
+    -- last_seq is the ordering high-water mark a resubscribe dedups against.
+    -- local_job_id is section 05's bridge and stays NULL until it lands.
+    CREATE TABLE IF NOT EXISTS a2a_tasks (
+      task_key            TEXT PRIMARY KEY,
+      context_key         TEXT NOT NULL,
+      grant_id            TEXT NOT NULL,
+      peer_task_id        TEXT NOT NULL,
+      state               TEXT NOT NULL,
+      cancel_requested_at INTEGER,
+      last_seq            INTEGER,
+      local_job_id        TEXT,
+      created_at          INTEGER NOT NULL,
+      updated_at          INTEGER NOT NULL,
+      UNIQUE (grant_id, peer_task_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_a2a_tasks_context
+      ON a2a_tasks(context_key, updated_at);
   `);
 
   ensureApiKeyStorePreviewColumn(db);

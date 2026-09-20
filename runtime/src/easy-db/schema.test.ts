@@ -19,12 +19,14 @@ describe("easy.db schema", () => {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'a2a_%' ORDER BY name")
       .all();
     expect(tables).toEqual([
+      { name: "a2a_contexts" },
       { name: "a2a_grants" },
       { name: "a2a_imported_agents" },
       { name: "a2a_pairing_requests" },
       { name: "a2a_peers" },
       { name: "a2a_published_agents" },
       { name: "a2a_seen_nonces" },
+      { name: "a2a_tasks" },
     ]);
 
     const insertGrant = db.prepare(
@@ -64,8 +66,65 @@ describe("easy.db schema", () => {
     expect(() => insertPublication.run("pub-c", "p1")).toThrow();
 
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "38",
+      value: "39",
     });
+    db.close();
+  });
+
+  it("keeps two reciprocal conversations apart when both sides choose the same ids", () => {
+    // The reciprocal-collision rule as a schema constraint rather than as
+    // anyone's care: two grants that deliberately pick the same context id and
+    // the same task id are two rows, because both keys are grant-scoped.
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    migrateEasyDb(db);
+
+    const insertContext = db.prepare(
+      `INSERT INTO a2a_contexts
+         (context_key, grant_id, role, peer_context_id, local_session_key, local_agent_id,
+          return_route_json, state, created_at, updated_at)
+       VALUES (?, ?, ?, 'ctx-shared', ?, ?, '{}', 'active', 0, 0)`,
+    );
+    insertContext.run("grant-a:ctx-shared", "grant-a", "client", "agent:acme-researcher:main", "acme-researcher");
+    insertContext.run("grant-b:ctx-shared", "grant-b", "server", "agent:wanda:main", "wanda");
+    expect(db.prepare("SELECT count(*) AS n FROM a2a_contexts").get()).toEqual({ n: 2 });
+    // The same grant cannot hold the same peer context twice.
+    expect(() =>
+      insertContext.run("grant-a:ctx-shared-2", "grant-a", "client", "agent:acme-researcher:main", "acme-researcher"),
+    ).toThrow();
+
+    const insertTask = db.prepare(
+      `INSERT INTO a2a_tasks (task_key, context_key, grant_id, peer_task_id, state, created_at, updated_at)
+       VALUES (?, ?, ?, 'task-shared', 'working', 0, 0)`,
+    );
+    insertTask.run("grant-a:task-shared", "grant-a:ctx-shared", "grant-a");
+    insertTask.run("grant-b:task-shared", "grant-b:ctx-shared", "grant-b");
+    expect(db.prepare("SELECT count(*) AS n FROM a2a_tasks").get()).toEqual({ n: 2 });
+    expect(() => insertTask.run("grant-a:task-again", "grant-a:ctx-shared", "grant-a")).toThrow();
+
+    // A role outside the vocabulary, and an unparseable return route, are both
+    // refused by the table rather than read back as a default.
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO a2a_contexts
+             (context_key, grant_id, role, peer_context_id, local_session_key, local_agent_id,
+              return_route_json, state, created_at, updated_at)
+           VALUES ('grant-c:x', 'grant-c', 'relay', 'x', 'k', 'a', '{}', 'active', 0, 0)`,
+        )
+        .run(),
+    ).toThrow();
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO a2a_contexts
+             (context_key, grant_id, role, peer_context_id, local_session_key, local_agent_id,
+              return_route_json, state, created_at, updated_at)
+           VALUES ('grant-c:y', 'grant-c', 'client', 'y', 'k', 'a', 'not json', 'active', 0, 0)`,
+        )
+        .run(),
+    ).toThrow();
+
     db.close();
   });
 
@@ -81,7 +140,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "38",
+      value: "39",
     });
     expect(db.prepare("PRAGMA table_info(chat_history_offsets)").all()).toEqual(
       expect.arrayContaining([
@@ -196,7 +255,7 @@ describe("easy.db schema", () => {
       ]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "38",
+      value: "39",
     });
     db.close();
   });
@@ -214,7 +273,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "lastExternalUserAt" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "38",
+      value: "39",
     });
     db.close();
   });
@@ -232,7 +291,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "isArchived", dflt_value: "0" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "38",
+      value: "39",
     });
     db.close();
   });
@@ -250,7 +309,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "contextProjectionSource", dflt_value: null })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "38",
+      value: "39",
     });
     db.close();
   });
@@ -607,7 +666,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "38",
+      value: "39",
     });
     db.close();
   });
@@ -1193,7 +1252,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "38",
+      value: "39",
     });
     db.close();
   });
