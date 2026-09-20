@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { usePresentation } from "@/contexts/PresentationContext";
 import { setRiderFrontTab } from "@/lib/rider-frontTab";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -13,7 +14,9 @@ import {
   gatewayHostOf,
   isFramedRiderPanel,
   readHostMessage,
+  RIDER_FRAME_CHAT_HERE,
   RIDER_FRAME_FRONT_TAB,
+  RIDER_FRAME_SHOW_CHAT,
   riderFrameNeedsSignIn,
   seededGatewayConfig,
   type RiderFrameSeed,
@@ -36,6 +39,8 @@ export function RiderFrameBridge({ parentWindow }: { parentWindow?: Window } = {
   const parent = parentWindow ?? window.parent;
   const framed = isFramedRiderPanel(presentation, { parent, self: window });
   const asked = useRef(false);
+  const location = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (!framed) return;
@@ -53,6 +58,21 @@ export function RiderFrameBridge({ parentWindow }: { parentWindow?: Window } = {
     parent.postMessage({ type: RIDER_FRAME_NEEDS_SIGN_IN }, "*");
   }, [framed, parent, status]);
 
+  /**
+   * Tell the host which chat this is, so it can file it against the tab.
+   *
+   * Only the path travels, and only while framed. A host that is not an
+   * extension of ours never receives it: `parent.postMessage` goes to "*" as
+   * the other two do, and the path carries nothing private -- it is the
+   * address of a chat, not its contents.
+   */
+  const locationRef = useRef(location.pathname);
+  useEffect(() => {
+    locationRef.current = location.pathname;
+    if (!framed) return;
+    parent.postMessage({ type: RIDER_FRAME_CHAT_HERE, path: location.pathname }, "*");
+  }, [framed, parent, location.pathname]);
+
   useEffect(() => {
     if (!framed) return;
     const onMessage = (event: MessageEvent) => {
@@ -65,6 +85,14 @@ export function RiderFrameBridge({ parentWindow }: { parentWindow?: Window } = {
       if (message.type === RIDER_FRAME_FRONT_TAB) {
         // Kept, not sent: the presence hook carries it on its own refresh.
         setRiderFrontTab(message.site);
+        return;
+      }
+      if (message.type === RIDER_FRAME_SHOW_CHAT) {
+        // The person moved to another browser tab. A path means that tab had a
+        // chat of its own; null means this browser has not seen it, and the
+        // right answer there is to stay put rather than follow the tab they
+        // came from.
+        if (message.path && message.path !== locationRef.current) navigate(message.path);
         return;
       }
       void endOwnDevice(gateway);
