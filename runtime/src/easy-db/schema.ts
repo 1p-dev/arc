@@ -28,7 +28,9 @@ const A2A_SHARING_SCHEMA_VERSION = AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION + 
 const A2A_PAIRING_REQUESTER_COLUMNS_SCHEMA_VERSION = A2A_SHARING_SCHEMA_VERSION + 1;
 const A2A_CONVERSATIONS_SCHEMA_VERSION = A2A_PAIRING_REQUESTER_COLUMNS_SCHEMA_VERSION + 1;
 const A2A_PAIRING_CODE_SALT_SCHEMA_VERSION = A2A_CONVERSATIONS_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = A2A_PAIRING_CODE_SALT_SCHEMA_VERSION;
+const A2A_PUBLICATION_PROJECT_SCHEMA_VERSION = A2A_PAIRING_CODE_SALT_SCHEMA_VERSION + 1;
+const A2A_CONVERSATION_CHAIN_SCHEMA_VERSION = A2A_PUBLICATION_PROJECT_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = A2A_CONVERSATION_CHAIN_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -368,6 +370,51 @@ function ensureA2aPairingCodeSaltColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "code_salt")) {
     db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN code_salt TEXT");
+  }
+}
+
+/**
+ * Which project a published agent's conversations belong to.
+ *
+ * Operator ruling, 2026-09-20: the project is chosen by the PUBLISHER and never
+ * by the caller. A peer that could name one would be choosing which of this
+ * instance's projects its messages land in, which is the caller deciding an
+ * owner's filing.
+ *
+ * NULL means the instance's default project, resolved at read time rather than
+ * stamped here: a publication made before a default existed, or before an
+ * operator moved it, must not carry a stale id. The picker is section 04's.
+ */
+function ensureA2aPublicationProjectColumn(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_published_agents)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "project_id")) {
+    db.exec("ALTER TABLE a2a_published_agents ADD COLUMN project_id TEXT");
+  }
+}
+
+/**
+ * How far a remote exchange has gone, so the next hop can be refused.
+ *
+ * Two agents messaging on one instance cannot loop forever: every waking send
+ * carries a causal chain and consumes one of `TEAM_CHAT_MAX_CAUSAL_HOPS`.
+ * Across the wire the chain rides the envelope, and the INBOUND bound is
+ * enforced when a message arrives -- but a chain that restarted at hop 1 on
+ * every message this instance SENDS bounds nothing: both sides would answer
+ * for ever, each reading "plenty left".
+ *
+ * So the conversation carries the count. On the row rather than in memory
+ * because a turn started before a restart answers after it, and a hop count
+ * that resets when the process does is a bound an operator cannot rely on.
+ * NULL is a chain nobody has started, which is what a first contact and a
+ * human breaking the chain both look like.
+ */
+function ensureA2aContextChainColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_contexts)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "chain_id")) {
+    db.exec("ALTER TABLE a2a_contexts ADD COLUMN chain_id TEXT");
+  }
+  if (!columns.some((column) => column.name === "chain_hop")) {
+    db.exec("ALTER TABLE a2a_contexts ADD COLUMN chain_hop INTEGER");
   }
 }
 
@@ -1553,6 +1600,12 @@ export function migrateEasyDb(db: DatabaseSync): void {
       local_session_key TEXT NOT NULL,
       local_agent_id    TEXT NOT NULL,
       local_project_id  TEXT,
+      -- chain_id / chain_hop: how far this exchange has gone, so the next hop
+      -- out can be refused at the same bound a local exchange stops at. NULL is
+      -- a chain nobody has started, which is what a first contact and a human
+      -- breaking the chain both look like.
+      chain_id          TEXT,
+      chain_hop         INTEGER,
       return_route_json TEXT NOT NULL CHECK (json_valid(return_route_json)),
       state             TEXT NOT NULL CHECK (state IN ('active', 'revoked', 'deleted')),
       created_at        INTEGER NOT NULL,
@@ -1597,6 +1650,8 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureApiKeyStorePreviewColumn(db);
   ensureA2aPairingRequesterColumns(db);
   ensureA2aPairingCodeSaltColumn(db);
+  ensureA2aPublicationProjectColumn(db);
+  ensureA2aContextChainColumns(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);

@@ -42,6 +42,8 @@ export async function upsertA2aPublishedAgent(params: {
   hostAgentId: string;
   cardUrl?: string;
   displayName?: string;
+  /** The publisher's choice of project. Absent LEAVES what is there. */
+  projectId?: string | null;
   now?: () => number;
 }): Promise<A2aPublishedAgent> {
   const now = (params.now ?? Date.now)();
@@ -49,23 +51,29 @@ export async function upsertA2aPublishedAgent(params: {
   if (existing) {
     const cardUrl = params.cardUrl ?? existing.cardUrl;
     const displayName = params.displayName ?? existing.displayName;
-    if (cardUrl === existing.cardUrl && displayName === existing.displayName) {
+    // `undefined` leaves the project alone and `null` clears it back to the
+    // default: an upsert that happens to omit the field must not silently
+    // unfile somebody's publication.
+    const projectId = params.projectId === undefined ? existing.projectId : (params.projectId ?? undefined);
+    if (cardUrl === existing.cardUrl && displayName === existing.displayName && projectId === existing.projectId) {
       return existing;
     }
     await runEasyDbWrite(() =>
       db()
-        .prepare("UPDATE a2a_published_agents SET card_url = ?, display_name = ?, updated_at = ? WHERE publication_id = ?")
-        .run(cardUrl ?? null, displayName ?? null, now, existing.publicationId),
+        .prepare(
+          "UPDATE a2a_published_agents SET card_url = ?, display_name = ?, project_id = ?, updated_at = ? WHERE publication_id = ?",
+        )
+        .run(cardUrl ?? null, displayName ?? null, projectId ?? null, now, existing.publicationId),
     );
-    return { ...existing, cardUrl, displayName, updatedAtMs: now };
+    return { ...existing, cardUrl, displayName, projectId, updatedAtMs: now };
   }
   const publicationId = crypto.randomUUID();
   await runEasyDbWrite(() =>
     db()
       .prepare(
         `INSERT INTO a2a_published_agents
-           (publication_id, host_peer_id, host_agent_id, card_url, display_name, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+           (publication_id, host_peer_id, host_agent_id, card_url, display_name, project_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         publicationId,
@@ -73,6 +81,7 @@ export async function upsertA2aPublishedAgent(params: {
         params.hostAgentId,
         params.cardUrl ?? null,
         params.displayName ?? null,
+        params.projectId ?? null,
         now,
         now,
       ),
@@ -83,7 +92,22 @@ export async function upsertA2aPublishedAgent(params: {
     hostAgentId: params.hostAgentId,
     cardUrl: optionalText(params.cardUrl),
     displayName: optionalText(params.displayName),
+    projectId: optionalText(params.projectId ?? undefined),
     createdAtMs: now,
     updatedAtMs: now,
   };
+}
+
+/**
+ * The project a published agent's conversations belong to, for the lane that
+ * files them.
+ *
+ * NULL is not "no project": it is the instance's DEFAULT, which this module
+ * deliberately does not resolve. The default is a live fact about the instance
+ * and resolving it here would stamp a copy into every read; the caller that
+ * files a conversation resolves it through the existing default resolver, once,
+ * at the moment it files.
+ */
+export function getA2aPublicationProjectId(publicationId: string): string | null {
+  return getA2aPublishedAgent(publicationId)?.projectId ?? null;
 }

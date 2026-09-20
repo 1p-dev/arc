@@ -102,6 +102,7 @@ function publicationRow(publication: A2aPublishedAgent, selfPeerId: string | und
     hostAgentId: publication.hostAgentId,
     isLocal,
     ...(publication.displayName ? { displayName: publication.displayName } : {}),
+    ...(publication.projectId ? { projectId: publication.projectId } : {}),
     ...(cardUrl ? { cardUrl } : {}),
     createdAtMs: publication.createdAtMs,
   };
@@ -192,9 +193,12 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       invalid(respond, "invalid a2a.publish params: agentId is required");
       return;
     }
+    const projectId = (params as { projectId?: unknown } | undefined)?.projectId;
     const result = await publishLocalAgent({
       agentId,
       ...(stringParam(params, "displayName") ? { displayName: stringParam(params, "displayName")! } : {}),
+      // Present-but-null clears it back to the default; absent leaves it.
+      ...(projectId === undefined ? {} : { projectId: typeof projectId === "string" ? projectId : null }),
       origin: resolveA2aExpectedOrigin(),
       caller: callerFor(client),
     });

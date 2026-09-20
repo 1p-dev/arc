@@ -12,6 +12,7 @@
 
 import type { A2aGrantDirection, A2aGrantState } from "../../canon/a2a-grant-state.js";
 import type { A2aConversationRole } from "../conversation/correlation.js";
+import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { A2aReturnRoute } from "../conversation/return-route.js";
 import type { A2aPublicTaskState } from "../conversation/task-state.js";
 
@@ -36,6 +37,14 @@ export type A2aPublishedAgent = {
   hostAgentId: string;
   cardUrl?: string;
   displayName?: string;
+  /**
+   * Which project this publication's conversations belong to, chosen by the
+   * PUBLISHER. Absent means the instance's default project, resolved at read
+   * time so a publication made before a default existed does not carry a stale
+   * id. A peer never names it: that would be the caller deciding an owner's
+   * filing (operator ruling, 2026-09-20).
+   */
+  projectId?: string;
   createdAtMs: number;
   updatedAtMs: number;
 };
@@ -107,6 +116,15 @@ export type A2aContext = {
   localAgentId: string;
   /** Selected by THIS instance. A caller's project id is not local authority. */
   localProjectId?: string;
+  /**
+   * How far this exchange has gone, so the next hop out can be refused.
+   *
+   * Absent is a chain nobody has started: a first contact, or a human who broke
+   * the chain by typing into the chat. It is durable on the row rather than in
+   * memory because a turn begun before a restart answers after it, and a bound
+   * that resets with the process is not a bound.
+   */
+  chain?: TeamChatCausalChain;
   /** Null when the stored column could not be read; the conversation then delivers nothing. */
   returnRoute: A2aReturnRoute | null;
   state: A2aContextState;

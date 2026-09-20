@@ -39,6 +39,7 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
   unknown_agent: "There is no such agent on this installation.",
   imported_agent: "That agent belongs to another installation, so it cannot be shared from here.",
   no_origin: "This installation does not know its own address, so there is no link to give anybody.",
+  unknown_project: "That project does not exist here. Pick one from the list, or leave it unset for the default.",
   unknown_publication: "There is no such shared agent.",
   not_local: "That agent is not one of ours.",
   not_imported: "That agent did not come from another installation.",

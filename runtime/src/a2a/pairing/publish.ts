@@ -23,6 +23,7 @@ import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { loadConfig } from "../../config/config.js";
+import { getProject } from "../../projects/store.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { listA2aGrants, revokeA2aGrant } from "../store/grants.js";
 import { getA2aPeer } from "../store/peers.js";
@@ -34,6 +35,8 @@ import { a2aShareUrl } from "./peer-client.js";
 
 export type A2aPublishFailure =
   | "missing_scope"
+  /** The project named is not one this caller may publish into. */
+  | "unknown_project"
   /** No such agent on this instance. */
   | "unknown_agent"
   /** Somebody else's agent. Publishing it would make this instance a relay. */
@@ -49,6 +52,15 @@ export type A2aPublishResult =
 export async function publishLocalAgent(input: {
   agentId: string;
   displayName?: string;
+  /**
+   * Which project this publication's conversations belong to.
+   *
+   * THE PUBLISHER CHOOSES IT AND A PEER NEVER NAMES IT (operator ruling,
+   * 2026-09-20): a caller that could would be deciding which of this
+   * instance's projects its messages land in. Absent leaves it as it is, and
+   * null clears it back to the instance's default.
+   */
+  projectId?: string | null;
   /** The origin to build the share URL from. The caller resolves it. */
   origin: string | null;
   caller: A2aPairingCaller;
@@ -72,6 +84,12 @@ export async function publishLocalAgent(input: {
   if (!isRegisteredAgentId(loadConfig(), input.agentId)) {
     return { ok: false, reason: "unknown_agent" };
   }
+  // A project this instance does not have is refused rather than stored: a
+  // publication filed into nothing would surface as a conversation with no
+  // home, and the error would arrive a section later.
+  if (typeof input.projectId === "string" && input.projectId.trim() && !getProject(input.projectId.trim())) {
+    return { ok: false, reason: "unknown_project" };
+  }
 
   const self = await ensureSelfA2aPeer(input.now);
   if (!self.ok) {
@@ -81,6 +99,9 @@ export async function publishLocalAgent(input: {
     hostPeerId: self.peer.peerId,
     hostAgentId: input.agentId,
     ...(input.displayName ? { displayName: input.displayName } : {}),
+    ...(input.projectId === undefined
+      ? {}
+      : { projectId: typeof input.projectId === "string" && input.projectId.trim() ? input.projectId.trim() : null }),
     now: input.now,
   });
   return {

@@ -14,6 +14,7 @@ import { isA2aConversationRole } from "../conversation/correlation.js";
 import { parseA2aReturnRoute } from "../conversation/return-route.js";
 import { normalizeA2aPublicTaskState } from "../conversation/task-state.js";
 import type { A2aContext, A2aContextState, A2aGrant, A2aPairingRequest, A2aPeer, A2aPublishedAgent, A2aTask } from "./types.js";
+import { normalizeTeamChatCausalChain } from "../../sessions/team-chat.js";
 
 export function db(): DatabaseSync {
   return getEasyDb();
@@ -48,6 +49,7 @@ export function rowToPublication(row: Row): A2aPublishedAgent {
     hostAgentId: String(row.host_agent_id),
     cardUrl: optionalText(row.card_url),
     displayName: optionalText(row.display_name),
+    projectId: optionalText(row.project_id),
     createdAtMs: Number(row.created_at),
     updatedAtMs: Number(row.updated_at),
   };
@@ -126,6 +128,10 @@ export function rowToContext(row: Row): A2aContext | null {
     localSessionKey: String(row.local_session_key),
     localAgentId: String(row.local_agent_id),
     localProjectId: optionalText(row.local_project_id),
+    // Through the runtime's own normaliser, so a half-written pair (an id with
+    // no hop, a hop with no id, a hop of zero) reads as no chain rather than as
+    // a chain with plenty left.
+    chain: normalizeTeamChatCausalChain({ id: optionalText(row.chain_id), hop: Number(row.chain_hop) }),
     returnRoute: parseA2aReturnRoute(String(row.return_route_json)),
     state,
     createdAtMs: Number(row.created_at),

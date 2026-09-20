@@ -270,6 +270,8 @@ export const A2A_OPERATOR_REFUSAL_REASONS = [
   "self_peer",
   "unknown_agent",
   "imported_agent",
+  /** The project named on a publish is not one this instance has. */
+  "unknown_project",
   "no_origin",
   "unknown_publication",
   "not_local",

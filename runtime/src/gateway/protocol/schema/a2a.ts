@@ -58,6 +58,12 @@ export const A2aPublicationRowSchema = Type.Object(
     isLocal: Type.Boolean(),
     displayName: Type.Optional(Type.String()),
     /**
+     * Which project this publication's conversations belong to, chosen by the
+     * PUBLISHER. Absent means the instance's default project, resolved where a
+     * conversation is filed rather than stamped here. A peer never names it.
+     */
+    projectId: Type.Optional(NonEmptyString),
+    /**
      * Where this publication is reachable: the URL a peer sent us for theirs,
      * the URL we would send somebody for ours. Optional for one reason only --
      * an instance with no public URL configured has no link to give, and
@@ -144,6 +150,11 @@ export const A2aPublishParamsSchema = Type.Object(
     agentId: NonEmptyString,
     /** Operator-facing name a peer sees. Mutable, never identity. */
     displayName: Type.Optional(Type.String()),
+    /**
+     * The publisher's choice of project for this agent's conversations.
+     * Null clears it back to the instance's default; absent leaves it alone.
+     */
+    projectId: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
   },
   { additionalProperties: false },
 );
