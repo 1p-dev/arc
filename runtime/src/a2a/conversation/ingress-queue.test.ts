@@ -238,16 +238,13 @@ describe("a peer's message through the real session-input queue", () => {
     for (const steer of harness.steers) {
       // Never "user": a peer's words are not the local operator's.
       expect(steer.opts.source).toBe("remote_peer");
-      expect((steer.opts.inputProvenance as { kind: string }).kind).toBe("remote_peer");
+      expect((steer.opts.inputProvenance as { kind?: unknown } | undefined)?.kind).toBe("remote_peer");
     }
-    expect((harness.steers[0]?.opts.inputProvenance as { remoteAuthor?: unknown }).remoteAuthor).toMatchObject({
-      kind: "human",
-      displayName: "Dana",
-    });
-    expect((harness.steers[1]?.opts.inputProvenance as { remoteAuthor?: unknown }).remoteAuthor).toMatchObject({
-      kind: "agent",
-      displayName: "Rae",
-    });
+    const authors = harness.steers.map(
+      (steer) => (steer.opts.inputProvenance as { remoteAuthor?: unknown } | undefined)?.remoteAuthor,
+    );
+    expect(authors[0]).toMatchObject({ kind: "human", displayName: "Dana" });
+    expect(authors[1]).toMatchObject({ kind: "agent", displayName: "Rae" });
   });
 
   it("starts a turn on an idle chat for a remote human and for a remote agent", async () => {
