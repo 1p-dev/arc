@@ -18,6 +18,8 @@ import { POLL_MS } from "./instance-process.js";
 const CONNECT_TIMEOUT_MS = 20_000;
 const CONNECT_ATTEMPTS = 3;
 const REFUSAL_TIMEOUT_MS = 10_000;
+const PROVISION_TIMEOUT_MS = 180_000;
+const PROVISION_POLL_MS = 500;
 
 /** The little an instance has to be for these to talk to it. */
 export type ConnectTarget = {
@@ -121,4 +123,44 @@ export async function tryConnectWithToken(
     clearTimeout(timer);
     client.stop();
   }
+}
+
+/**
+ * Wait until an agent the boot PROVISIONS is in the roster.
+ *
+ * `/healthz` answers long before an instance has agents, and waiting for `main`
+ * does not work: on a fresh home `listAgentIds` answers `["main"]` through the
+ * default-id fallback while `agents.list` is still empty, so a test that waits
+ * for `main` is satisfied by the fallback and then publishes into the
+ * provisioned list, which refuses it as `unknown_agent`. A full boot provisions
+ * `general`, `passthrough`, `flowdown-compiler`, `engram` and `coordinator`,
+ * and the moment that list is written `main` stops being in it. Wait for
+ * `general`. Found by {01}, at the cost of two red runs.
+ *
+ * Minimal-boot instances never provision, so this is a full-boot helper.
+ */
+export async function waitForProvisionedAgent(
+  instance: { rpc: <T>(method: string, params?: Record<string, unknown>) => Promise<T>; name: string },
+  options?: { agentId?: string; timeoutMs?: number },
+): Promise<void> {
+  const agentId = options?.agentId ?? "general";
+  const deadline = Date.now() + (options?.timeoutMs ?? PROVISION_TIMEOUT_MS);
+  let seen: string[] = [];
+  while (Date.now() < deadline) {
+    try {
+      const listed = await instance.rpc<{ agents?: Array<{ id?: string }> }>("agents.list", {});
+      seen = (listed.agents ?? []).map((agent) => String(agent.id));
+      if (seen.includes(agentId)) {
+        return;
+      }
+    } catch {
+      // The instance restarts itself once during a first full boot; an RPC
+      // across that window fails and the next one succeeds.
+    }
+    await sleep(PROVISION_POLL_MS);
+  }
+  throw new Error(
+    `instance "${instance.name}" never provisioned "${agentId}"; roster was [${seen.join(", ")}]. ` +
+      'A roster of only ["main"] means the default-id fallback, not a provisioned agent.',
+  );
 }

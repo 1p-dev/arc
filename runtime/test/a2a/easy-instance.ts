@@ -28,9 +28,9 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { GatewayClient } from "../../src/gateway/client.js";
 import { connectOperatorClient } from "./instance-clients.js";
 import { START_TIMEOUT_MS, describeChild, getFreePort, spawnGateway, stopGateway } from "./instance-process.js";
-import { type InstanceBootMode, createInstanceRoots, writeInstanceConfig } from "./instance-roots.js";
+import { type InstanceBootMode, type InstanceEnv, createInstanceRoots, writeInstanceConfig } from "./instance-roots.js";
 
-export { tryConnectWithToken } from "./instance-clients.js";
+export { tryConnectWithToken, waitForProvisionedAgent } from "./instance-clients.js";
 
 export type EasyInstanceOptions = {
   /** Short label; it names the temp home and the device identity files. */
@@ -42,8 +42,13 @@ export type EasyInstanceOptions = {
    * `instance-roots.ts`. Take it only when the assertion needs it.
    */
   boot?: InstanceBootMode;
-  /** Extra environment for the child, applied last. */
-  env?: Record<string, string>;
+  /**
+   * Extra environment for the child, applied last. A function receives the
+   * instance's own port and URLs, which is how a test sets
+   * `EASY_GATEWAY_PUBLIC_URL` to the address this instance is about to listen
+   * on without paying a second boot to learn it.
+   */
+  env?: InstanceEnv;
   startTimeoutMs?: number;
 };
 
@@ -94,7 +99,7 @@ export async function startEasyInstance(options: EasyInstanceOptions): Promise<E
   const port = await getFreePort();
   const gatewayToken = `gateway-${name}-${randomUUID()}`;
   const hookToken = `hook-${name}-${randomUUID()}`;
-  const roots = await createInstanceRoots({ name, boot: options.boot, extraEnv: options.env });
+  const roots = await createInstanceRoots({ name, port, boot: options.boot, extraEnv: options.env });
   await writeInstanceConfig({ roots, port, gatewayToken, hookToken });
 
   const stdout: string[] = [];
@@ -195,7 +200,7 @@ export type EasyInstancePair = {
 export async function startEasyInstancePair(options?: {
   names?: [string, string];
   boot?: InstanceBootMode;
-  env?: Record<string, string>;
+  env?: InstanceEnv;
   startTimeoutMs?: number;
 }): Promise<EasyInstancePair> {
   const [alphaName, betaName] = options?.names ?? ["alpha", "beta"];

@@ -34,11 +34,7 @@ function installExitHook(): void {
   process.on("exit", () => {
     for (const child of liveChildren) {
       if (child.exitCode === null) {
-        try {
-          child.kill("SIGKILL");
-        } catch {
-          // The process is already gone; nothing to clean up.
-        }
+        signalGroup(child, "SIGKILL");
       }
     }
   });
@@ -105,7 +101,11 @@ export async function spawnGateway(params: {
   const child = spawn(
     process.execPath,
     ["--import", "tsx", "src/index.ts", "gateway", "--port", String(port), "--bind", "loopback", "--allow-unconfigured"],
-    { cwd: runtimeRoot, env, stdio: ["ignore", "pipe", "pipe"] },
+    // `detached` makes the child a process-group LEADER, which is the only way
+    // to kill what it spawns. A gateway is not a single process: it restarts
+    // itself about a minute after a first full boot, and anything it forks is
+    // in its group. Not unref'd -- the parent still owns its lifetime.
+    { cwd: runtimeRoot, env, stdio: ["ignore", "pipe", "pipe"], detached: true },
   ) as ChildProcessWithoutNullStreams;
   liveChildren.add(child);
   child.stdout.setEncoding("utf8");
@@ -128,12 +128,38 @@ export async function spawnGateway(params: {
     }
     throw new Error(`instance "${name}" was not ready on ${port} in time\n${describeChild({ stdout, stderr })}`);
   } catch (error) {
-    // Never guarded on `killed`; see stopGateway.
+    // Never guarded on `killed`; see stopGateway. The group, not the child.
     if (child.exitCode === null) {
-      child.kill("SIGKILL");
+      signalGroup(child, "SIGKILL");
     }
     liveChildren.delete(child);
     throw error;
+  }
+}
+
+/**
+ * Signal the child's whole process GROUP, falling back to the child alone.
+ *
+ * `process.kill(-pid)` addresses the group, which needs the child to be a group
+ * leader -- hence `detached: true` at the spawn. The sign is load-bearing and
+ * the guard below is not decoration: a negative pid that is not a real group
+ * would be a signal to something else, and `-0` is this process's own group.
+ */
+function signalGroup(child: ChildProcessWithoutNullStreams, signal: NodeJS.Signals): void {
+  const { pid } = child;
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 1) {
+    return;
+  }
+  try {
+    process.kill(-pid, signal);
+    return;
+  } catch {
+    // No such group: the leader is already gone, or it never became one.
+  }
+  try {
+    child.kill(signal);
+  } catch {
+    // Already dead.
   }
 }
 
@@ -152,7 +178,7 @@ export async function spawnGateway(params: {
  */
 export async function stopGateway(child: ChildProcessWithoutNullStreams, port: number): Promise<void> {
   if (child.exitCode === null && !child.killed) {
-    child.kill("SIGTERM");
+    signalGroup(child, "SIGTERM");
   }
   const exited = await Promise.race([
     new Promise<boolean>((resolve) => {
@@ -165,18 +191,25 @@ export async function stopGateway(child: ChildProcessWithoutNullStreams, port: n
     sleep(STOP_TIMEOUT_MS).then(() => false),
   ]);
   if (!exited && child.exitCode === null) {
-    child.kill("SIGKILL");
+    signalGroup(child, "SIGKILL");
     await Promise.race([
       new Promise<void>((resolve) => child.once("exit", () => resolve())),
       sleep(STOP_TIMEOUT_MS),
     ]);
   }
+  // The leader can exit while a process it spawned keeps the port. Sweep the
+  // group again regardless of how the leader went.
+  signalGroup(child, "SIGKILL");
   liveChildren.delete(child);
   const deadline = Date.now() + PORT_RELEASE_TIMEOUT_MS;
   while (Date.now() < deadline && (await isPortOpen(port))) {
     await sleep(POLL_MS);
   }
   if (await isPortOpen(port)) {
-    throw new Error(`port ${port} is still held after stopping pid ${String(child.pid)}`);
+    throw new Error(
+      `port ${port} is STILL HELD after stopping pid ${String(child.pid)} and its group. ` +
+        "Something outlived the teardown; find it before running again, or it will collect. " +
+        "(`pgrep -af 'index.ts gateway'`.)",
+    );
   }
 }

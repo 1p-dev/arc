@@ -75,15 +75,39 @@ export type InstanceRoots = {
  */
 export type InstanceBootMode = "minimal" | "full";
 
+/**
+ * What a caller knows about an instance before it boots.
+ *
+ * It exists for `EASY_GATEWAY_PUBLIC_URL`, which an instance has to be told
+ * about ITSELF: the value is its own address, and the address is not known
+ * until a port has been taken. A callback here costs nothing; setting it
+ * afterwards would cost a second boot.
+ */
+export type InstanceEnvContext = {
+  port: number;
+  httpUrl: string;
+  wsUrl: string;
+};
+
+export type InstanceEnv = Record<string, string> | ((context: InstanceEnvContext) => Record<string, string>);
+
 export async function createInstanceRoots(params: {
   name: string;
+  port: number;
   boot?: InstanceBootMode;
-  extraEnv?: Record<string, string>;
+  extraEnv?: InstanceEnv;
 }): Promise<InstanceRoots> {
   const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), `easy-a2a-${params.name}-`));
   const stateDir = path.join(homeDir, "state");
   const tmpDir = path.join(homeDir, "tmp");
   const logPath = path.join(homeDir, "gateway.log");
+
+  const context: InstanceEnvContext = {
+    port: params.port,
+    httpUrl: `http://127.0.0.1:${params.port}`,
+    wsUrl: `ws://127.0.0.1:${params.port}`,
+  };
+  const extraEnv = typeof params.extraEnv === "function" ? params.extraEnv(context) : params.extraEnv;
 
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.EASY_CONFIG_PATH;
@@ -106,7 +130,16 @@ export async function createInstanceRoots(params: {
     EASY_SKIP_CANVAS_HOST: "1",
     EASY_TEST_MINIMAL_GATEWAY: "1",
     VITEST: "1",
-    ...params.extraEnv,
+    // A gateway restarts itself about a minute after a first full boot --
+    // provisioning and skills-sync write the config and the watcher answers a
+    // `plugins` change with a restart -- and by default that RESPAWNS under a
+    // fresh pid. The fixture then SIGKILLs a pid that is already gone while the
+    // successor keeps the port: one orphan gateway per run at about 800 MB
+    // resident, twelve of which had collected on this box before {01} found it.
+    // With this set, `infra/process-respawn.ts` keeps the restart in process,
+    // so the pid the fixture holds stays the pid that is running.
+    EASY_NO_RESPAWN: "1",
+    ...extraEnv,
   });
 
   if ((params.boot ?? "minimal") === "full") {
@@ -121,7 +154,7 @@ export async function createInstanceRoots(params: {
     delete env.VITEST_WORKER_ID;
     delete env.VITEST_POOL_ID;
     env.EASY_TEST_MINIMAL_GATEWAY = "0";
-    Object.assign(env, params.extraEnv);
+    Object.assign(env, extraEnv);
   }
 
   return {
@@ -155,6 +188,13 @@ export async function writeInstanceConfig(params: {
           port: params.port,
           auth: { mode: "token", token: params.gatewayToken },
           controlUi: { enabled: false },
+          // `hot`, and never `off`. Off stops the boot's OWN writes reaching
+          // the running config, so a full boot provisions its agents on disk
+          // and the live instance never learns of them -- `a2a.publish` then
+          // answers `unknown_agent` for an agent that plainly exists. Found by
+          // {01}. It belongs UNDER `gateway`; a sibling `reload` key is silently
+          // ignored, which is how this first went in wrong.
+          reload: { mode: "hot" },
         },
         hooks: { enabled: true, token: params.hookToken, path: "/hooks" },
         // Without this every instance writes to the one
