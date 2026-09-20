@@ -13,7 +13,9 @@ import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../pairing/peer-client.js";
 import { A2A_OPEN_REQUIRED_PRINCIPAL, resolveA2aOpenEligibility } from "./eligibility.js";
+import { A2A_GRANT_BUDGET } from "../transport/grant-budget.js";
 import {
+  A2A_OPEN_CAP_BUCKETS,
   A2A_OPEN_CAP_KEYS,
   A2A_OPEN_CAP_MAXIMA,
   A2A_OPEN_DEFAULT_CAPS,
@@ -88,6 +90,39 @@ describe("the open vocabulary", () => {
     }
     expect(Object.keys(A2A_OPEN_DEFAULT_CAPS).toSorted()).toEqual([...A2A_OPEN_CAP_KEYS].toSorted());
     expect(Object.keys(A2A_OPEN_CAP_MAXIMA).toSorted()).toEqual([...A2A_OPEN_CAP_KEYS].toSorted());
+  });
+
+  // THE ONE THAT BITES FOR CHUNK C, and it comes from the independent re-review
+  // of section 02's chunk B fixes rather than from this lane. The paired budget
+  // in `transport/grant-budget.ts` keys on the GRANT, and every visitor to an
+  // open publication shares one grant, so reusing it would put every stranger in
+  // the world into a single bucket: one abusive caller would exhaust it for
+  // every honest visitor and no per-caller bound would exist at all.
+  it("keys its caps per conversation and per address, not only per publication", () => {
+    const buckets = Object.values(A2A_OPEN_CAP_BUCKETS);
+    expect(buckets).toContain("conversation");
+    expect(buckets).toContain("address");
+    // The conversation is the PRIMARY bucket: it is the per-visitor token an
+    // open publication already has, and keying only on the address rate limits
+    // carrier-grade NAT three times as often as anything else.
+    expect(A2A_OPEN_CAP_BUCKETS.turnsPerConversation).toBe("conversation");
+    expect(A2A_OPEN_CAP_BUCKETS.turnsPerMinutePerConversation).toBe("conversation");
+    expect(A2A_OPEN_CAP_BUCKETS.newConversationsPerHourPerAddress).toBe("address");
+    expect(A2A_OPEN_CAP_BUCKETS.concurrentStreamsPerAddress).toBe("address");
+  });
+
+  it("gives every cap a bucket, so none can be enforced on a key nobody chose", () => {
+    expect(Object.keys(A2A_OPEN_CAP_BUCKETS).toSorted()).toEqual([...A2A_OPEN_CAP_KEYS].toSorted());
+  });
+
+  it("is not the paired per-grant budget, and shares no number with it by accident", () => {
+    // Structurally different keys, so a chunk C that reached for the wrong one
+    // would not type-check rather than quietly pooling every visitor.
+    const paired = Object.keys(A2A_GRANT_BUDGET).toSorted();
+    const open = [...A2A_OPEN_CAP_KEYS].toSorted();
+    expect(open).not.toEqual(paired);
+    expect(paired).not.toContain("turnsPerConversation");
+    expect(paired).not.toContain("newConversationsPerHourPerAddress");
   });
 
   it("asks for exactly the sandboxed principal", () => {

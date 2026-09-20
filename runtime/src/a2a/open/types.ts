@@ -165,6 +165,42 @@ export type A2aOpenCaps = {
   retentionDays: number;
 };
 
+/**
+ * WHICH BUCKET EACH CAP IS COUNTED IN, stated as data rather than inferred from
+ * a name, because getting it wrong has one specific and expensive shape.
+ *
+ * `transport/grant-budget.ts` bounds what one approved peer may spend and keys
+ * on the GRANT, which is exactly right for a peer a person approved. It is
+ * exactly wrong here: every visitor to an open publication shares ONE grant,
+ * the `@open` one, so reusing that budget as it stands would put every stranger
+ * in the world into a single bucket. One abusive caller would exhaust it for
+ * every honest visitor, and no per-caller bound would exist at all. Found by
+ * the independent re-review of section 02's chunk B fixes.
+ *
+ * So the open caps are keyed on the CONVERSATION first, which is the per-visitor
+ * token an open publication already has and did not have to invent, on the
+ * vouched address second as a backstop, and on the publication only for the
+ * totals an operator cares about. Chunk C reads this map; it does not reach for
+ * the paired budget.
+ */
+export const A2A_OPEN_CAP_BUCKETS = {
+  turnsPerConversation: "conversation",
+  turnsPerMinutePerConversation: "conversation",
+  newConversationsPerHourPerAddress: "address",
+  concurrentStreamsPerAddress: "address",
+  concurrentConversations: "publication",
+  newConversationsPerMinute: "publication",
+  turnsPerMinute: "publication",
+  concurrentStreams: "publication",
+  dailyAllowance: "publication",
+  retentionDays: "publication",
+  roundTripCeiling: "turn",
+  streamDeadlineMs: "stream",
+  laneWidth: "instance",
+} as const satisfies Record<keyof A2aOpenCaps, string>;
+
+export type A2aOpenCapBucket = (typeof A2A_OPEN_CAP_BUCKETS)[keyof typeof A2A_OPEN_CAP_BUCKETS];
+
 export const A2A_OPEN_CAP_KEYS = [
   "turnsPerConversation",
   "turnsPerMinutePerConversation",
