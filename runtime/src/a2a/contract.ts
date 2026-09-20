@@ -186,6 +186,72 @@ export type A2aTargetUnavailableReason =
  */
 export const A2A_REMOTE_DISPATCH_AVAILABLE: boolean = false;
 
+/**
+ * Every reason a roster row can give for not being dispatchable.
+ *
+ * The three above, plus the ones that mean the chain behind a registration is
+ * broken: an `a2a` entry with no mapping, or a mapping whose grant,
+ * publication or peer has gone. Those rows are still shown, because hiding one
+ * loses the only thing that tells an operator to clean it up, and they are
+ * never dispatchable.
+ */
+export const A2A_IMPORT_UNAVAILABLE_REASONS = [
+  ...Object.values(A2A_TARGET_UNAVAILABLE_REASONS),
+  "not_imported",
+  "unmapped",
+  "unknown_grant",
+  "unknown_publication",
+  "unknown_peer",
+] as const;
+
+export type A2aImportUnavailableReason = (typeof A2A_IMPORT_UNAVAILABLE_REASONS)[number];
+
+// ---------------------------------------------------------------------------
+// Refusals
+// ---------------------------------------------------------------------------
+
+/**
+ * Every token an operator RPC can put in `error.details.reason`.
+ *
+ * The page needs to branch on the refusal and cannot: `error.code` is
+ * INVALID_REQUEST for all of them, so the only thing that distinguishes "wrong
+ * code, try again" from "your sign-in does not allow this" is this token. It
+ * rides in `details.reason` and is repeated in the message, which stays a
+ * sentence for a log and a CLI.
+ *
+ * Gathered from the failure unions in `../a2a/pairing/*`, and pinned against
+ * them by `contract.ui-parity.test.ts` at the other end: what is missing here
+ * is a refusal no page can explain.
+ */
+export const A2A_OPERATOR_REFUSAL_REASONS = [
+  /** A person without the scope, or a role that does not carry it. */
+  "missing_scope",
+  /** An agent asked for what only a person may do. */
+  "human_confirmation_required",
+  /** No such live request: never existed, expired, or out of attempts. */
+  "unknown_request",
+  "invalid_code",
+  "too_many_attempts",
+  "already_granted",
+  "already_requested",
+  "expired",
+  /** The other instance could not be reached, or refused. Its words are in `detail`. */
+  "peer_refused",
+  "bad_url",
+  "self_peer",
+  "unknown_agent",
+  "imported_agent",
+  "no_origin",
+  "unknown_publication",
+  "not_local",
+  "not_imported",
+  "unknown_grant",
+  /** This instance cannot read its own key, so it cannot pair with anything. */
+  "identity_unavailable",
+] as const;
+
+export type A2aOperatorRefusalReason = (typeof A2A_OPERATOR_REFUSAL_REASONS)[number];
+
 // ---------------------------------------------------------------------------
 // Card data
 // ---------------------------------------------------------------------------

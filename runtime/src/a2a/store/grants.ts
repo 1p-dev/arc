@@ -196,6 +196,24 @@ export function listA2aImportedAgents(): A2aImportedAgent[] {
 }
 
 /**
+ * Forget a local registration.
+ *
+ * The row only, and never the grant: ending authority and taking the roster row
+ * away are two operator actions, and `docs/access.md` keeps them apart. The
+ * caller that wants both does both, in that order.
+ */
+export async function deleteA2aImportedAgent(localAgentId: string): Promise<boolean> {
+  const existing = getA2aImportedAgent(localAgentId);
+  if (!existing) {
+    return false;
+  }
+  await runEasyDbWrite(() =>
+    db().prepare("DELETE FROM a2a_imported_agents WHERE local_agent_id = ?").run(localAgentId),
+  );
+  return true;
+}
+
+/**
  * Bind a local canonical agent id to an import grant.
  *
  * Idempotent on the grant: a reconnect or a retried approval returns the

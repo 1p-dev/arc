@@ -32,7 +32,10 @@ import {
   startOutgoingPairingRequest,
 } from "../../a2a/pairing/outgoing.js";
 import { createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
+import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
+import type { A2aImportUnavailableReason } from "../../a2a/contract.js";
+import { A2A_PAIRING_CODE_MAX_ATTEMPTS } from "../../a2a/pairing-code.js";
 import { resolveImportedA2aTarget, revokeA2aGrantById } from "../../a2a/service.js";
 import { listA2aGrants, getA2aGrant, listA2aImportedAgents } from "../../a2a/store/grants.js";
 import { getA2aPeer, getSelfA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
@@ -96,6 +99,17 @@ function grantRow(grant: A2aGrant) {
   };
 }
 
+/** One roster row, whether or not the chain behind it still resolves. */
+type ImportedRow = {
+  localAgentId: string;
+  grantId: string;
+  peerId: string;
+  publicationId: string;
+  dispatchable: boolean;
+  reason?: A2aImportUnavailableReason;
+  createdAtMs: number;
+};
+
 /** A pending request WITHOUT its secret. `holdsCode` says which side we are. */
 function requestRow(request: A2aPairingRequest) {
   return {
@@ -104,12 +118,37 @@ function requestRow(request: A2aPairingRequest) {
     granteePeerId: request.granteePeerId,
     publicationId: request.publicationId,
     attempts: request.attempts,
+    maxAttempts: A2A_PAIRING_CODE_MAX_ATTEMPTS,
     createdAtMs: request.createdAtMs,
     expiresAtMs: request.expiresAtMs,
     holdsCode: Boolean(request.code),
   };
 }
 
+/**
+ * A refusal a page can branch on.
+ *
+ * The token goes in `details.reason` as well as into the message, because
+ * `error.code` is INVALID_REQUEST for all of these and a page cannot branch on
+ * a sentence: the Connections lane was reduced to slicing tokens out of
+ * `error.message`. The message keeps the same shape for a log and for a CLI
+ * caller, and the detail, which may be the other instance's own words, travels
+ * separately as well.
+ */
+function refuse(respond: RespondFn, reason: string, detail?: string): void {
+  respond(
+    false,
+    undefined,
+    errorShape(ErrorCodes.INVALID_REQUEST, detail ? `${reason}: ${detail}` : reason, {
+      details: { reason, ...(detail ? { detail } : {}) },
+    }),
+  );
+}
+
+/**
+ * A parameter the caller got wrong, which is a programming error and not an
+ * operator refusal, so it carries no reason token to branch on.
+ */
 function invalid(respond: RespondFn, message: string): void {
   respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message));
 }
@@ -139,7 +178,7 @@ export const a2aHandlers: GatewayRequestHandlers = {
       caller: callerFor(client),
     });
     if (!result.ok) {
-      invalid(respond, `${result.reason}${result.detail ? `: ${result.detail}` : ""}`);
+      refuse(respond, result.reason, result.detail);
       return;
     }
     const self = getSelfA2aPeer();
@@ -158,7 +197,7 @@ export const a2aHandlers: GatewayRequestHandlers = {
     }
     const result = await unpublishLocalAgent({ publicationId, caller: callerFor(client) });
     if (!result.ok) {
-      invalid(respond, result.reason);
+      refuse(respond, result.reason);
       return;
     }
     respond(true, { publicationId: result.publicationId, revokedGrants: result.revokedGrants }, undefined);
@@ -177,7 +216,7 @@ export const a2aHandlers: GatewayRequestHandlers = {
     }
     const transport = peerTransport();
     if (!transport) {
-      invalid(respond, "identity_unavailable");
+      refuse(respond, "identity_unavailable");
       return;
     }
     const result = await startOutgoingPairingRequest({
@@ -187,7 +226,7 @@ export const a2aHandlers: GatewayRequestHandlers = {
       transport,
     });
     if (!result.ok) {
-      invalid(respond, `${result.reason}${result.detail ? `: ${result.detail}` : ""}`);
+      refuse(respond, result.reason, result.detail);
       return;
     }
     const self = getSelfA2aPeer();
@@ -197,6 +236,8 @@ export const a2aHandlers: GatewayRequestHandlers = {
         request: requestRow(result.request),
         peer: peerRow(result.peer),
         publication: publicationRow(result.publication, self?.peerId),
+        // Always present here, unlike on the row: the person pasted it.
+        cardUrl: result.publication.cardUrl ?? url,
       },
       undefined,
     );
@@ -211,7 +252,7 @@ export const a2aHandlers: GatewayRequestHandlers = {
     }
     const result = readOutgoingPairingCode({ requestId, caller: callerFor(client) });
     if (!result.ok) {
-      invalid(respond, result.reason);
+      refuse(respond, result.reason);
       return;
     }
     respond(true, { requestId: result.requestId, code: result.code, expiresAtMs: result.expiresAtMs }, undefined);
@@ -225,12 +266,12 @@ export const a2aHandlers: GatewayRequestHandlers = {
     }
     const transport = peerTransport();
     if (!transport) {
-      invalid(respond, "identity_unavailable");
+      refuse(respond, "identity_unavailable");
       return;
     }
     const result = await claimOutgoingPairingRequest({ requestId, caller: callerFor(client), transport });
     if (!result.ok) {
-      invalid(respond, `${result.reason}${result.detail ? `: ${result.detail}` : ""}`);
+      refuse(respond, result.reason, result.detail);
       return;
     }
     if (result.state === "pending") {
@@ -279,7 +320,7 @@ export const a2aHandlers: GatewayRequestHandlers = {
     const publication = request ? getA2aPublishedAgent(request.publicationId) : null;
     const peer = request ? getA2aPeer(request.granteePeerId) : null;
     if (!request || !publication || !peer) {
-      invalid(respond, "unknown_request");
+      refuse(respond, "unknown_request");
       return;
     }
     const self = getSelfA2aPeer();
@@ -300,7 +341,7 @@ export const a2aHandlers: GatewayRequestHandlers = {
     }
     const result = await approveIncomingPairingRequest({ requestId, code, caller: callerFor(client) });
     if (!result.ok) {
-      invalid(respond, result.reason);
+      refuse(respond, result.reason);
       return;
     }
     const self = getSelfA2aPeer();
@@ -323,7 +364,7 @@ export const a2aHandlers: GatewayRequestHandlers = {
     }
     const result = await rejectIncomingPairingRequest({ requestId, caller: callerFor(client) });
     if (!result.ok) {
-      invalid(respond, result.reason);
+      refuse(respond, result.reason);
       return;
     }
     respond(true, { requestId }, undefined);
@@ -342,7 +383,7 @@ export const a2aHandlers: GatewayRequestHandlers = {
     const before = getA2aGrant(grantId);
     const grant = await revokeA2aGrantById(grantId);
     if (!grant) {
-      invalid(respond, "unknown_grant");
+      refuse(respond, "unknown_grant");
       return;
     }
     if (before && isA2aGrantUsable(before.state)) {
@@ -361,33 +402,31 @@ export const a2aHandlers: GatewayRequestHandlers = {
 
   "a2a.imported.list": ({ respond }) => {
     const self = getSelfA2aPeer();
-    const imported = listA2aImportedAgents().flatMap((row) => {
+    const imported = listA2aImportedAgents().map((row): ImportedRow => {
       const resolved = resolveImportedA2aTarget(row.localAgentId);
       if (!resolved.ok) {
         // Registered with no usable chain behind it. Shown, never dispatchable:
-        // hiding it would lose the row that tells an operator to clean it up.
-        return [
-          {
-            localAgentId: row.localAgentId,
-            grantId: row.grantId,
-            peerId: "",
-            publicationId: "",
-            dispatchable: false,
-            createdAtMs: row.createdAtMs,
-          },
-        ];
-      }
-      return [
-        {
+        // hiding it would lose the row that tells an operator to clean it up,
+        // and the reason is what says which part of the chain went.
+        return {
           localAgentId: row.localAgentId,
           grantId: row.grantId,
-          peerId: resolved.target.peer.peerId,
-          publicationId: resolved.target.publication.publicationId,
-          dispatchable: resolved.target.dispatchable,
-          ...(resolved.target.reason ? { reason: resolved.target.reason } : {}),
+          peerId: "",
+          publicationId: "",
+          dispatchable: false,
+          reason: resolved.reason,
           createdAtMs: row.createdAtMs,
-        },
-      ];
+        };
+      }
+      return {
+        localAgentId: row.localAgentId,
+        grantId: row.grantId,
+        peerId: resolved.target.peer.peerId,
+        publicationId: resolved.target.publication.publicationId,
+        dispatchable: resolved.target.dispatchable,
+        ...(resolved.target.reason ? { reason: resolved.target.reason } : {}),
+        createdAtMs: row.createdAtMs,
+      };
     });
     respond(
       true,
@@ -398,5 +437,19 @@ export const a2aHandlers: GatewayRequestHandlers = {
       },
       undefined,
     );
+  },
+
+  "a2a.imported.remove": async ({ params, respond, client }) => {
+    const localAgentId = stringParam(params, "localAgentId");
+    if (!localAgentId) {
+      invalid(respond, "invalid a2a.imported.remove params: localAgentId is required");
+      return;
+    }
+    const result = await removeImportedAgent({ localAgentId, caller: callerFor(client) });
+    if (!result.ok) {
+      refuse(respond, result.reason);
+      return;
+    }
+    respond(true, { localAgentId: result.localAgentId, revokedGrant: result.revokedGrant }, undefined);
   },
 };

@@ -30,6 +30,7 @@ import type { A2aPairingCaller } from "../../a2a/pairing/authz.js";
 import { startOutgoingPairingRequest } from "../../a2a/pairing/outgoing.js";
 import { createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
+import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
 import { resolveImportedA2aTarget, revokeA2aGrantById } from "../../a2a/service.js";
 import { listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
 import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
@@ -203,12 +204,17 @@ export function createA2aConnectionsTool() {
           );
         }
 
-        case "forget":
-          // Deliberately not implemented yet: removing a roster row is a config
-          // write, and `a2a.imported.remove` is the contract's home for it.
+        case "forget": {
+          if (!args.localAgentId) {
+            return text("forget needs the localAgentId of an imported agent. `list` shows them.");
+          }
+          const result = await removeImportedAgent({ localAgentId: args.localAgentId, caller: AGENT_CALLER });
           return text(
-            "Removing an imported agent is not available yet. Ask the operator to do it from the Connections page once it ships.",
+            result.ok
+              ? `Removed ${result.localAgentId} from the roster.${result.revokedGrant ? " Its access ended with it." : ""} Anything already sent stays where it went.`
+              : `Could not remove it: ${result.reason}. ${result.reason === "not_imported" ? "That is not an agent from another installation." : "Ask the operator."}`,
           );
+        }
 
         default:
           return text(`Unknown action. Use one of: ${A2A_MANAGEMENT_TOOL_ACTIONS.join(", ")}.`);

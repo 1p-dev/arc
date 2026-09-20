@@ -13,8 +13,8 @@ import { a2aHandlers } from "./a2a.js";
  * with no handler behind it is a button that fails at the first click.
  */
 
-/** Named in the contract and deliberately not built yet. Empty is the goal. */
-const NOT_YET_IMPLEMENTED = new Set<string>([A2A_RPC_METHODS.importedRemove]);
+/** Named in the contract and deliberately not built yet. It is empty, which was the goal. */
+const NOT_YET_IMPLEMENTED = new Set<string>([]);
 
 describe("the A2A handlers and the contract", () => {
   it("implements every method the contract names", () => {

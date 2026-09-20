@@ -1,0 +1,86 @@
+/**
+ * Taking an imported agent off the roster.
+ *
+ * The counterpart to `register-imported.ts` and the same two writes in the
+ * other order: the canonical registration in `agents.list`, which is the only
+ * thing that makes an agent exist, and the `a2a_imported_agents` row, which is
+ * the only thing that says which peer it stands for.
+ *
+ * REMOVING IS NOT REVOKING, and `docs/access.md` keeps them apart: revoking
+ * ends the authority and leaves the row visible with its state, so a person can
+ * see what they ended. Removing takes the row away. An operator who removes a
+ * connection means both, though, so this revokes the grant on the way out and
+ * says whether it had to; leaving a live import grant behind a row nobody can
+ * see is authority with no operator surface, which is the one outcome nothing
+ * here may produce.
+ *
+ * THE ORDER IS THE RECOVERABLE ONE. Revoke, then drop the mapping, then prune
+ * the registration. A failure after the mapping is gone leaves an `a2a` entry
+ * with nothing behind it, which `resolveImportedA2aTarget` answers `unmapped`
+ * and every dispatch path fails closed on. The reverse order would leave a
+ * mapping pointing at an agent the roster no longer has, which is the state
+ * `register-imported.ts` is written to avoid.
+ *
+ * Reuses `pruneAgentConfig`, the same writer `agents.delete` uses, so a removed
+ * import loses its bindings and its agent-to-agent allowances exactly the way
+ * any other removed agent does.
+ */
+
+import { invalidateImportedAgentCache } from "../../agents/policy/imported-agents.js";
+import { pruneAgentConfig } from "../../commands/agents.config.js";
+import { loadConfig } from "../../config/config.js";
+import { readConfigFileSnapshotForWrite, writeConfigFile } from "../../config/io.js";
+import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
+import { deleteA2aImportedAgent, getA2aGrant, getA2aImportedAgent, revokeA2aGrant } from "../store/grants.js";
+import { getA2aPeer } from "../store/peers.js";
+import { getA2aPublishedAgent } from "../store/publications.js";
+import { authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
+import { appendA2aPairingNotice } from "./notices.js";
+
+const WRITER_LABEL = "a2a-import-remove";
+
+export type A2aRemoveImportedResult =
+  | { ok: true; localAgentId: string; revokedGrant: boolean }
+  | { ok: false; reason: "missing_scope" | "not_imported"; scope?: string };
+
+export async function removeImportedAgent(input: {
+  localAgentId: string;
+  caller: A2aPairingCaller;
+  now?: () => number;
+}): Promise<A2aRemoveImportedResult> {
+  const authorized = authorizeA2aPairingManagement(input.caller);
+  if (!authorized.ok) {
+    return { ok: false, reason: "missing_scope", scope: "scope" in authorized ? authorized.scope : undefined };
+  }
+  const registration = getA2aImportedAgent(input.localAgentId);
+  if (!registration) {
+    return { ok: false, reason: "not_imported" };
+  }
+
+  const grant = getA2aGrant(registration.grantId);
+  let revokedGrant = false;
+  if (grant && isA2aGrantUsable(grant.state)) {
+    await revokeA2aGrant(grant.grantId, input.now);
+    revokedGrant = true;
+    const publication = getA2aPublishedAgent(grant.publicationId);
+    const peer = publication ? getA2aPeer(publication.hostPeerId) : null;
+    await appendA2aPairingNotice({
+      kind: "revoked",
+      grantId: grant.grantId,
+      peerLabel: peer?.label ?? peer?.keyId.slice(0, 12) ?? "a peer",
+      agentLabel: publication?.displayName ?? publication?.hostAgentId ?? input.localAgentId,
+      direction: "import",
+    });
+  }
+
+  await deleteA2aImportedAgent(input.localAgentId);
+
+  const baseline = await readConfigFileSnapshotForWrite({ writerLabel: WRITER_LABEL });
+  const pruned = pruneAgentConfig(loadConfig(), input.localAgentId);
+  // The concurrency check, the same one `agents.delete` takes: the write
+  // refuses if the file moved since the read.
+  await writeConfigFile(pruned.config, baseline.writeOptions);
+  invalidateImportedAgentCache();
+
+  return { ok: true, localAgentId: input.localAgentId, revokedGrant };
+}

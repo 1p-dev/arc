@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { A2A_IMPORT_UNAVAILABLE_REASONS } from "../../../a2a/contract.js";
 import { A2A_GRANT_DIRECTIONS, A2A_GRANT_STATES } from "../../../canon/a2a-grant-state.js";
 import { NonEmptyString } from "./primitives.js";
 
@@ -91,6 +92,13 @@ export const A2aPairingRequestRowSchema = Type.Object(
     granteePeerId: NonEmptyString,
     publicationId: NonEmptyString,
     attempts: Type.Integer({ minimum: 0 }),
+    /**
+     * What `attempts` is counting towards. On the wire because a page showing
+     * "2 wrong codes" cannot tell a person whether to slow down or start again
+     * without it, and because the limit is a runtime constant the UI must not
+     * keep its own copy of.
+     */
+    maxAttempts: Type.Integer({ minimum: 1 }),
     createdAtMs: Timestamp,
     expiresAtMs: Timestamp,
     /** True when this side holds the code, i.e. we are the requester. */
@@ -104,15 +112,17 @@ export const A2aImportedAgentRowSchema = Type.Object(
     /** The canonical LOCAL agent id. Stable for the life of the import. */
     localAgentId: NonEmptyString,
     grantId: NonEmptyString,
-    peerId: NonEmptyString,
-    publicationId: NonEmptyString,
+    /** Empty when the chain behind the registration is broken; `reason` says so. */
+    peerId: Type.String(),
+    publicationId: Type.String(),
     /**
      * Registration existence and dispatch eligibility are separate claims: a
-     * revoked or unapproved import is still listed, with this false and a
-     * reason beside it.
+     * revoked, unapproved or unreachable import is still listed, with this
+     * false and a reason beside it.
      */
     dispatchable: Type.Boolean(),
-    reason: Type.Optional(Type.String({ enum: ["grant_revoked", "grant_pending"] })),
+    /** Owned by `a2a/contract.ts`, so the page and the runtime read one list. */
+    reason: Type.Optional(Type.String({ enum: [...A2A_IMPORT_UNAVAILABLE_REASONS] })),
     createdAtMs: Timestamp,
   },
   { additionalProperties: false },
@@ -199,6 +209,16 @@ export const A2aPairRequestResultSchema = Type.Object(
     request: A2aPairingRequestRowSchema,
     peer: A2aPeerRowSchema,
     publication: A2aPublicationRowSchema,
+    /**
+     * The URL this request was started from, echoed back.
+     *
+     * `A2aPublicationRow.cardUrl` is optional, because a publication this
+     * instance HOSTS has no URL of somebody else's to carry. Here there is
+     * always one -- a person pasted it a moment ago -- and a page that has to
+     * show which address it asked should not have to handle an absent field it
+     * knows cannot happen.
+     */
+    cardUrl: NonEmptyString,
   },
   { additionalProperties: false },
 );

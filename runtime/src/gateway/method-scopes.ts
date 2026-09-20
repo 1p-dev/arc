@@ -89,6 +89,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "a2a.peer.list",
     "a2a.grant.revoke",
     "a2a.imported.list",
+    "a2a.imported.remove",
   ],
   [READ_SCOPE]: [
     "health",
