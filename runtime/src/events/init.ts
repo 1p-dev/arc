@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import chokidar, { type FSWatcher as ChokidarWatcher } from "chokidar";
 import { resolveEasyBundledSkillsDir } from "../canon/bundled-content-dir.js";
-import { easyConfigHomePath, resolveEasyConfigPath } from "../canon/paths.js";
+import { resolveEasyConfigPath, resolveEasyManagedSkillsDir } from "../canon/paths.js";
 import { bootTimeSync } from "../infra/boot-profiler.js";
 import { initializeDomainEventBus, registerDomainEventSink } from "../infra/domain-events/bus.js";
 import { emitAgentsUpdated, emitSkillsUpdated } from "../infra/domain-events/publishers.js";
@@ -126,7 +126,7 @@ function resolveSkillRoots(): string[] {
   const homeDir = process.env.HOME || process.env.USERPROFILE || "";
 
   // Global skills directory
-  roots.add(easyConfigHomePath("skills"));
+  roots.add(resolveEasyManagedSkillsDir());
   if (homeDir) {
     roots.add(nodePath.join(homeDir, ".agents", "skills"));
   }

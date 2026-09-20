@@ -8,7 +8,11 @@
 
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
-import { resolveEasyConfigHome, resolveEasyCustomSkillsDir } from "../../../canon/paths.js";
+import {
+  resolveEasyConfigHome,
+  resolveEasyCustomSkillsDir,
+  resolveEasyManagedSkillsDir,
+} from "../../../canon/paths.js";
 import { resolveStateDir } from "../../../config/paths.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { bumpSkillsInvalidationEpoch } from "../invalidation-epoch.js";
@@ -19,12 +23,15 @@ import type { CatalogEntry, ResolveContext } from "./types.js";
 const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
 /**
- * The skills trees are populated by the plugin under the USER CONFIG HOME
+ * The skills trees are populated by skills-sync under the USER CONFIG HOME
  * (~/.openclaw). Do NOT use runtime's CONFIG_DIR here: resolveConfigDir
  * returns EASY_STATE_DIR when set, which on k8s is /data/state -- a root
  * that holds no skills. The roots must resolve the way their writer does.
- * (Found live on tenant 1a2b3c4e: catalog ready with entries=0, sources=14 --
- * six empty fixed roots plus the eight dirs of /data/state/workspaces.)
+ * (Found live on a container tenant: catalog ready with entries=0, sources=14
+ * -- six empty fixed roots plus the eight dirs of /data/state/workspaces.)
+ *
+ * The managed root itself is `canon/paths.ts`'s since #751, because the three
+ * readers that did derive it from CONFIG_DIR were all reading an empty tree.
  */
 function skillsHome(): string {
   return resolveEasyConfigHome();
@@ -61,7 +68,7 @@ const state = resolveGlobalSingleton<{
 
 function registerFixedSources(catalog: SkillCatalog): void {
   const roots: Array<{ ref: Parameters<typeof sourceKey>[0]; rootDir: string }> = [
-    { ref: { kind: "bundled" }, rootDir: path.join(skillsHome(), "skills") },
+    { ref: { kind: "bundled" }, rootDir: resolveEasyManagedSkillsDir() },
     { ref: { kind: "child" }, rootDir: path.join(skillsHome(), "skill-data") },
     ...ROLE_NAMES.map((role) => ({
       ref: { kind: "role", role },
