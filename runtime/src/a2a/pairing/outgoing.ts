@@ -69,7 +69,10 @@ import {
 import type { A2aImportedAgent, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../store/types.js";
 import { authorizeA2aPairingConfirmation, authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
-import { parseA2aShareUrl, type A2aPeerPairingTransport } from "./peer-client.js";
+import { a2aProtocolUrl, parseA2aShareUrl, type A2aPeerPairingTransport } from "./peer-client.js";
+import { A2A_DISPLAY_NAME_MAX_CHARS, readA2aPeerText } from "../peer-text.js";
+import { writeA2aSharedAvatar } from "../profile/avatar-store.js";
+import { importA2aShareProfileBeforeRegistration } from "../profile/service.js";
 import { registerImportedAgent } from "./register-imported.js";
 
 export type A2aStartRequestFailure =
@@ -139,7 +142,7 @@ export async function startOutgoingPairingRequest(input: {
   // the requester reads out the code the page shows them. Caught here, before
   // the network call, on the URL that was pasted, so a double click costs the
   // other instance nothing at all.
-  const alreadyLive = findLiveOutgoingRequestForCardUrl(input.url, now);
+  const alreadyLive = findLiveOutgoingRequestForShareToken(target.shareToken, now);
   if (alreadyLive?.holdsCode) {
     return { ok: false, reason: "already_requested", requestId: alreadyLive.requestId };
   }
@@ -180,7 +183,7 @@ export async function startOutgoingPairingRequest(input: {
     publicKey: self.peer.publicKey,
     codeSalt,
     ...(input.label ? { label: input.label } : {}),
-    hostAgentId: target.hostAgentId,
+    shareToken: target.shareToken,
     ...(returnOrigin ? { returnOrigin } : {}),
     sasCommitment: a2aSasCommitment(ephemeral.publicKey),
   });
@@ -217,20 +220,28 @@ export async function startOutgoingPairingRequest(input: {
   if (typeof sent.reply.ephemeralPublicKey !== "string" || !sent.reply.ephemeralPublicKey.trim()) {
     return { ok: false, reason: "peer_refused", detail: "the other instance sent no contribution to the code" };
   }
-  // THE AGENT IS THE ONE THE PERSON PASTED, or there is no pairing.
+  // THE AGENT THE OWNER ANSWERED WITH, and there is nothing local to check it
+  // against any more: the link names a token, not an agent.
   //
-  // The publication row used to be built from `sent.reply.hostAgentId`, so an
-  // owner (or anything answering for it) could rename the agent in its reply
-  // and the requester imported that instead: measured, pasted `researcher` and
-  // imported `admin-bot`, on a row whose `cardUrl` still said `researcher`. It
-  // is not a delivery detail, it is a term of what the two people are agreeing
-  // to, so it is checked here and hashed into the code below.
-  if (sent.reply.hostAgentId !== target.hostAgentId) {
-    return {
-      ok: false,
-      reason: "peer_refused",
-      detail: "the other instance answered for a different agent than the link named",
-    };
+  // It does not need a local check. The id goes into the transcript beside the
+  // token, so an owner that answers with one id and derives the code with
+  // another produces a string its own person cannot match -- the same
+  // protection the old equality check gave, moved from a comparison this side
+  // could make to one the two people make out loud. (The defect it replaced was
+  // real and measured: pasted `researcher`, imported `admin-bot`.) What is
+  // checked here is only that there IS one, because the protocol endpoint is
+  // built from it.
+  //
+  // BOUNDED LIKE EVERY OTHER STRING A PEER SENDS, through the one owner of that
+  // rule. It was checked for being a non-empty string and nothing else, and it
+  // is then stored raw, embedded in `cardUrl`, hashed into the SAS transcript,
+  // rendered in this instance's UI and written into a persisted chat entry a
+  // model reads -- so a megabyte of it, or a line of it carrying a newline, was
+  // accepted at every one of those. Line breaks are NOT folded here: a newline
+  // in an id would break the one-line marker exactly as it would in a name.
+  const hostAgentId = readA2aPeerText(sent.reply.hostAgentId, A2A_DISPLAY_NAME_MAX_CHARS);
+  if (!hostAgentId) {
+    return { ok: false, reason: "peer_refused", detail: "the other instance named no agent" };
   }
   // The expiry was the one field the version-skew fix missed. Absent gave
   // `Math.min(undefined, ...)` = NaN, which reached the insert and threw
@@ -246,15 +257,20 @@ export async function startOutgoingPairingRequest(input: {
   const peer =
     getA2aPeerByKeyId(peerKeyId) ??
     (await upsertA2aPeer({ publicKey: sent.reply.peerPublicKey, label: input.label, now }));
-  // No display name yet: the reply to a request is what a stranger can obtain,
-  // so it carries none. The name arrives with the approved status reply, below.
+  // NO PROFILE YET. The reply to a request is what a stranger can obtain, so it
+  // carries no name, no description and no picture; those come from the share
+  // card, fetched through the outbound guard, and land on the row when the
+  // person confirms (`claimOutgoingPairingRequest`) or when they preview the
+  // link before asking.
   const publication = await upsertA2aPublishedAgent({
     hostPeerId: peer.peerId,
-    // The pasted id, checked equal to the reply's just above. Taking it from
-    // the target rather than the reply keeps the two halves of this row -- the
-    // agent and the URL it came from -- unable to disagree.
-    hostAgentId: target.hostAgentId,
-    cardUrl: input.url,
+    hostAgentId,
+    // The PROTOCOL endpoint, built from the origin our person pasted and the id
+    // the owner answered with -- which the code binds. `cardUrl` is where
+    // JSON-RPC goes (`transport/target.ts`), never the share link; the share
+    // link is the token beside it, kept so a profile refresh can ask again.
+    cardUrl: a2aProtocolUrl({ origin: target.origin, hostAgentId }),
+    shareToken: target.shareToken,
     now,
   });
 
@@ -308,7 +324,7 @@ export async function startOutgoingPairingRequest(input: {
     v: A2A_PAIRING_WIRE_VERSION,
     publicKey: self.peer.publicKey,
     requestId: sent.reply.requestId,
-    hostAgentId: target.hostAgentId,
+    shareToken: target.shareToken,
     ephemeralPublicKey: ephemeral.publicKey,
   });
   if (!revealed.ok) {
@@ -330,7 +346,8 @@ export async function startOutgoingPairingRequest(input: {
       peerEphemeralPublicKey: sent.reply.ephemeralPublicKey,
       requesterKeyId: self.peer.keyId,
       ownerKeyId: peerKeyId,
-      hostAgentId: target.hostAgentId,
+      shareToken: target.shareToken,
+      hostAgentId: publication.hostAgentId,
       returnOrigin,
       requestId: sent.reply.requestId,
       salt: codeSalt,
@@ -354,7 +371,7 @@ export async function startOutgoingPairingRequest(input: {
       kind: "requested",
       requestId: request.requestId,
       peerLabel: peer.label ?? peer.keyId.slice(0, 12),
-      agentLabel: publication.displayName ?? publication.hostAgentId,
+      publication,
       direction: "import",
     });
   }
@@ -465,7 +482,6 @@ async function askPeerAboutRequest(input: {
       peer: A2aPeer;
       publication: A2aPublishedAgent;
       self: A2aPeer;
-      displayName?: string;
     }
   | { ok: false; reason: Exclude<A2aPairingProgressFailure, "missing_scope" | "human_confirmation_required">; detail?: string }
 > {
@@ -489,13 +505,18 @@ async function askPeerAboutRequest(input: {
     return { ok: false, reason: "unknown_request" };
   }
 
+  if (!publication.shareToken) {
+    // A row from before share tokens, or one whose token was never recorded.
+    // Nothing to ask about: the owner resolves a status call by token.
+    return { ok: false, reason: "unknown_request" };
+  }
   const status = await input.transport.pollPairing(
-    { origin: originOf(publication.cardUrl), hostAgentId: publication.hostAgentId },
+    { origin: originOf(publication.cardUrl), shareToken: publication.shareToken },
     {
       v: A2A_PAIRING_WIRE_VERSION,
       publicKey: self.peer.publicKey,
       requestId: request.remoteRequestId,
-      hostAgentId: publication.hostAgentId,
+      shareToken: publication.shareToken,
     },
   );
   if (!status.ok) {
@@ -528,7 +549,6 @@ async function askPeerAboutRequest(input: {
     await deleteA2aPairingRequest(request.requestId);
     return { ok: false, reason: "expired" };
   }
-  const named = typeof status.reply.displayName === "string" ? status.reply.displayName.trim() : "";
   return {
     ok: true,
     state: status.reply.state === "approved" ? "approved" : "pending",
@@ -536,7 +556,6 @@ async function askPeerAboutRequest(input: {
     peer,
     publication,
     self: self.peer,
-    ...(named ? { displayName: named } : {}),
   };
 }
 
@@ -634,28 +653,47 @@ export async function claimOutgoingPairingRequest(input: {
       now,
     }));
 
-  // The owner's display name arrives HERE, in the approved status reply, and
-  // not in the reply to the request: that one is obtainable by a stranger, so
-  // it carries nothing but the id they already named. Two people have now
-  // agreed on the code, and it is where the roster gets its name.
-  const named = asked.displayName
-    ? await upsertA2aPublishedAgent({
-        hostPeerId: publication.hostPeerId,
-        hostAgentId: publication.hostAgentId,
-        ...(publication.cardUrl ? { cardUrl: publication.cardUrl } : {}),
-        displayName: asked.displayName,
-        now,
-      })
-    : publication;
-
+  // THE PROFILE ARRIVES HERE, and this is the only moment in a pairing when it
+  // does. Two people have now agreed on the code, so the runtime fetches the
+  // share card the other operator authored -- its name, its description and its
+  // picture -- through the outbound guard, keeps the picture locally and puts
+  // the words on the publication row. It is deliberately NOT on the status
+  // reply any more: that reply is what an approved peer can obtain and it could
+  // only ever have carried one of the three facts, which made it a second owner
+  // of a name and no owner at all of the rest.
+  //
+  // A fetch that fails leaves the row as it is and the roster takes the neutral
+  // name; section 04's refresh button asks again. Nothing about the grant
+  // depends on it, so a peer that cannot be reached here still produces an
+  // import a person approved.
+  //
+  // THE ORDER IS LOAD-BEARING. `registerImportedAgent` writes the agent's
+  // config entry from the publication it is handed, so the profile has to be on
+  // the row BEFORE it runs or the roster shows the host's internal agent id as
+  // the agent's name -- the one thing a share must never do. The picture cannot
+  // land in the same step, because the local agent id it is keyed on does not
+  // exist until the registration mints it, so it comes back here and is stored
+  // after.
+  const imported = await importA2aShareProfileBeforeRegistration({ publication });
+  const named = imported.ok ? imported.publication : publication;
   const registered = await registerImportedAgent({ grantId: grant.grantId, peer, publication: named, now });
+  if (imported.ok && imported.picture) {
+    await writeA2aSharedAvatar({
+      key: registered.registration.localAgentId,
+      bytes: imported.picture.bytes,
+      type: imported.picture.type,
+    });
+  }
   await deleteA2aPairingRequest(request.requestId);
   if (registered.created) {
     await appendA2aPairingNotice({
       kind: "approved",
       grantId: grant.grantId,
       peerLabel: peer.label ?? peer.keyId.slice(0, 12),
-      agentLabel: named.displayName ?? named.hostAgentId,
+      publication: named,
+      // The roster row, so the card can draw the picture this instance has
+      // just imported rather than a nameless strip.
+      localAgentId: registered.registration.localAgentId,
       direction: "import",
     });
   }
@@ -663,19 +701,18 @@ export async function claimOutgoingPairingRequest(input: {
 }
 
 /**
- * A live outgoing request for the publication this URL points at, if there is
- * one.
+ * A live outgoing request for the publication this SHARE TOKEN names, if there
+ * is one.
  *
- * Keyed on the stored `cardUrl`, which is the URL the person pasted the first
- * time, so this answers before any network call. A different spelling of the
- * same agent's URL is caught by the second check, after the owner's reply has
- * resolved the publication.
+ * Keyed on the token rather than on the pasted string, which is strictly
+ * better than the `cardUrl` match it replaced: two spellings of one link (a
+ * trailing slash, a query string) now agree before any network call, where
+ * before only the second check after the owner's reply caught them.
  */
-function findLiveOutgoingRequestForCardUrl(url: string, now: () => number): A2aPairingRequest | null {
-  const trimmed = url.trim();
+function findLiveOutgoingRequestForShareToken(shareToken: string, now: () => number): A2aPairingRequest | null {
   const publicationIds = new Set(
     listA2aPublishedAgents()
-      .filter((publication) => publication.cardUrl === trimmed)
+      .filter((publication) => publication.shareToken === shareToken)
       .map((publication) => publication.publicationId),
   );
   if (publicationIds.size === 0) {
@@ -688,8 +725,13 @@ function findLiveOutgoingRequestForCardUrl(url: string, now: () => number): A2aP
   );
 }
 
-/** The origin a publication was reached at, from the URL we stored for it. */
+/**
+ * The origin a publication was reached at, from the URL we stored for it.
+ *
+ * Through `normalizeA2aOrigin` rather than the share-URL parser it used to use:
+ * `cardUrl` is the PROTOCOL endpoint now, and a parser that insists on a share
+ * path would answer empty for every row.
+ */
 function originOf(cardUrl: string | undefined): string {
-  const parsed = cardUrl ? parseA2aShareUrl(cardUrl) : null;
-  return parsed?.origin ?? "";
+  return normalizeA2aOrigin(cardUrl) ?? "";
 }

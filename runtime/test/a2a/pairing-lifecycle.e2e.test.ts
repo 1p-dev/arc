@@ -93,7 +93,7 @@ async function pairThem(params: {
   owner: EasyInstance;
   requester: EasyInstance;
   label: string;
-}): Promise<{ shareUrl: string; grantId: string; localAgentId: string }> {
+}): Promise<{ shareUrl: string; shareToken: string; grantId: string; localAgentId: string }> {
   const published = await params.owner.rpc<PublishResult>("a2a.publish", {
     agentId: PROVISIONED_AGENT_ID,
     displayName: `${params.owner.name} general`,
@@ -124,6 +124,9 @@ async function pairThem(params: {
   expect(claimed.imported?.localAgentId).toBeTruthy();
   return {
     shareUrl: published.shareUrl,
+    // The token off the link, which is how a peer names a publication on the
+    // wire now. The agent id is the owner's own and a caller never sends it.
+    shareToken: published.shareUrl.split("/__a2a__/share/")[1] ?? "",
     grantId: approved.grant.grantId,
     localAgentId: String(claimed.imported?.localAgentId),
   };
@@ -133,7 +136,7 @@ async function pairThem(params: {
 async function signedPairingStatus(params: {
   ownerHttpUrl: string;
   requester: EasyInstance;
-  hostAgentId?: string;
+  shareToken: string;
 }): Promise<{ state: string }> {
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
@@ -148,11 +151,11 @@ async function signedPairingStatus(params: {
     v: A2A_PAIRING_WIRE_VERSION,
     publicKey: publicKeyRawBase64UrlFromPem(identity.publicKeyPem),
     // The request id is the requester's own and the owner does not know it, so
-    // the answer comes from the GRANT for the agent named below. That is the
-    // point: this is the question "may I still use THIS" and not "what happened
-    // to that form I filled in".
+    // the answer comes from the GRANT for the publication the token names.
+    // That is the point: this is the question "may I still use THIS" and not
+    // "what happened to that form I filled in".
     requestId: randomUUID(),
-    hostAgentId: params.hostAgentId ?? PROVISIONED_AGENT_ID,
+    shareToken: params.shareToken,
   });
   const headers = await signA2aRequest({
     method: "POST",
@@ -234,10 +237,26 @@ describe("two instances that import each other", () => {
       await alpha.rpc("a2a.grant.revoke", { grantId: betaImportsAlpha.grantId });
 
       // Beta can no longer use alpha's agent.
-      expect((await signedPairingStatus({ ownerHttpUrl: alpha.httpUrl, requester: beta })).state).toBe("unknown");
+      expect(
+        (
+          await signedPairingStatus({
+            ownerHttpUrl: alpha.httpUrl,
+            requester: beta,
+            shareToken: betaImportsAlpha.shareToken,
+          })
+        ).state,
+      ).toBe("unknown");
       // And alpha can still use beta's, which is the independence being tested:
       // the two grants are authority in opposite directions.
-      expect((await signedPairingStatus({ ownerHttpUrl: beta.httpUrl, requester: alpha })).state).toBe("approved");
+      expect(
+        (
+          await signedPairingStatus({
+            ownerHttpUrl: beta.httpUrl,
+            requester: alpha,
+            shareToken: alphaImportsBeta.shareToken,
+          })
+        ).state,
+      ).toBe("approved");
 
       // --- a restart brings back what was there ----------------------------
       await alpha.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
@@ -264,18 +283,37 @@ describe("two instances that import each other", () => {
       // It is derived, not stored, so this also says the restarted process
       // still knows its own address.
       const publicationsAfterRestart = await alpha.rpc<{
-        publications: Array<{ isLocal: boolean; hostAgentId: string; cardUrl?: string }>;
+        publications: Array<{ isLocal: boolean; hostAgentId: string; cardUrl?: string; shareUrl?: string }>;
       }>("a2a.publication.list", {});
       const ours = publicationsAfterRestart.publications.find(
         (publication) => publication.isLocal && publication.hostAgentId === PROVISIONED_AGENT_ID,
       );
-      expect(ours?.cardUrl).toBe(betaImportsAlpha.shareUrl);
+      // The token survived the restart on the row, and the link is rebuilt from
+      // it: a token that had been re-minted on boot would silently break every
+      // link an operator had already sent out.
+      expect(ours?.shareUrl).toBe(betaImportsAlpha.shareUrl);
 
       // And the peer that still has a grant is still answered, by the process
       // that was restarted, over a signature it verifies against the key it
       // read back off disk.
-      expect((await signedPairingStatus({ ownerHttpUrl: beta.httpUrl, requester: alpha })).state).toBe("approved");
-      expect((await signedPairingStatus({ ownerHttpUrl: alpha.httpUrl, requester: beta })).state).toBe("unknown");
+      expect(
+        (
+          await signedPairingStatus({
+            ownerHttpUrl: beta.httpUrl,
+            requester: alpha,
+            shareToken: alphaImportsBeta.shareToken,
+          })
+        ).state,
+      ).toBe("approved");
+      expect(
+        (
+          await signedPairingStatus({
+            ownerHttpUrl: alpha.httpUrl,
+            requester: beta,
+            shareToken: betaImportsAlpha.shareToken,
+          })
+        ).state,
+      ).toBe("unknown");
     },
     SUITE_TIMEOUT_MS,
   );

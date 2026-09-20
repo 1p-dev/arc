@@ -37,11 +37,17 @@ import {
   A2A_UNSUPPORTED_WIRE_VERSION,
   isSupportedA2aPairingWireVersion,
 } from "../contract.js";
-import { createAuthRateLimiter, type AuthRateLimiter } from "../../gateway/auth-rate-limit.js";
-import { resolveA2aClientAddress } from "./client-address.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
+import { a2aShareTokenFingerprint } from "../share-token.js";
 import { a2aPairingDecoyFor } from "./pairing-decoy.js";
+import {
+  A2A_PEER_RATE_LIMIT_SCOPES,
+  chargeA2aPeerRateLimit,
+  checkA2aPeerRateLimit,
+  resetA2aPeerRateLimitsForTests,
+} from "./peer-rate-limit.js";
+import { a2aShareHttpHandler } from "./share-route.js";
 import { readA2aRequestBody } from "./request-body.js";
 import { verifyA2aRequestSignature } from "../request-auth.js";
 import { ensureSelfA2aPeer } from "../service.js";
@@ -65,40 +71,6 @@ import { resolveA2aRequestUrl, type A2aOriginResolution } from "./request-url.js
 const log = createSubsystemLogger("a2a-pairing");
 
 /**
- * What one address may cost this instance in a minute.
- *
- * The route is unauthenticated by construction -- a peer has no operator token
- * and never will -- so before a person has approved anything, every caller is a
- * stranger who minted a keypair. The independent review of chunks B and C
- * measured thirty of them writing thirty rows in 429 ms.
- *
- * The counter is the ADDRESS and not the key, because a key costs a stranger
- * nothing. `exemptLoopback` is off, which is the one deliberate difference from
- * every other user of this limiter: loopback here is not a local operator, it
- * is a peer or the proxy in front of one. THE COST OF THAT: an instance behind
- * a reverse proxy that does not set a forwarding header sees every peer as one
- * address, so a noisy peer slows the rest. That is the right way round -- the
- * alternative is no bound at all -- and it is why the window is a minute rather
- * than an hour.
- */
-const PAIRING_RATE_LIMIT = { maxAttempts: 10, windowMs: 60_000, lockoutMs: 60_000 } as const;
-const PAIRING_RATE_LIMIT_SCOPE = "a2a-pairing";
-
-// Built on first use, never at module scope: the limiter starts an interval.
-let rateLimiter: AuthRateLimiter | null = null;
-
-function pairingRateLimiter(): AuthRateLimiter {
-  rateLimiter ??= createAuthRateLimiter({ ...PAIRING_RATE_LIMIT, exemptLoopback: false });
-  return rateLimiter;
-}
-
-/** For a test that wants the next case to start from an empty counter. */
-export function resetA2aPairingRateLimitForTests(): void {
-  rateLimiter?.dispose();
-  rateLimiter = null;
-}
-
-/**
  * Charge one attempt to the caller's address, and refuse when it is spent.
  *
  * Every request counts, not just the failures: on this route the WRITE is the
@@ -106,22 +78,26 @@ export function resetA2aPairingRateLimitForTests(): void {
  *
  * THE ADDRESS IS THE VOUCHED ONE, not the socket peer. Both of the operator's
  * instances run behind a reverse proxy, where the socket peer is the proxy, so
- * keying on it put every caller in the world into one bucket and ten requests
- * a minute from anywhere took pairing offline for everybody. Same resolver as
- * the protocol route (`client-address.ts`), which is the platform's own.
+ * keying on it put every caller in the world into one bucket and ten requests a
+ * minute from anywhere took pairing offline for everybody (`{02x}`, from the
+ * review of section 02 chunk B). That resolution is `client-address.ts` and it
+ * now happens inside `peer-rate-limit.ts`, where the numbers and the
+ * not-exempting-loopback decision already live, so every unauthenticated A2A
+ * route gets it rather than each remembering to ask.
  */
 function withinRateLimit(req: IncomingMessage, res: ServerResponse): boolean {
-  const limiter = pairingRateLimiter();
-  const ip = resolveA2aClientAddress(req);
-  const verdict = limiter.check(ip, PAIRING_RATE_LIMIT_SCOPE);
+  const verdict = checkA2aPeerRateLimit(req, A2A_PEER_RATE_LIMIT_SCOPES.pairing);
   if (!verdict.allowed) {
-    res.setHeader("retry-after", String(Math.ceil(verdict.retryAfterMs / 1000)));
+    res.setHeader("retry-after", String(verdict.retryAfterSeconds));
     refuse(res, 429, "too_many_requests");
     return false;
   }
-  limiter.recordFailure(ip, PAIRING_RATE_LIMIT_SCOPE);
+  chargeA2aPeerRateLimit(req, A2A_PEER_RATE_LIMIT_SCOPES.pairing);
   return true;
 }
+
+/** For a test that wants the next case to start from an empty counter. */
+export { resetA2aPeerRateLimitsForTests as resetA2aPairingRateLimitForTests };
 
 /** A pairing body is small by construction; anything larger is not one. */
 const MAX_BODY_BYTES = 8 * 1024;
@@ -260,6 +236,12 @@ function deriveKeyIdSafely(publicKey: string): string | null {
  */
 export async function a2aHttpHandler(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const path = (req.url ?? "").split("?")[0] ?? "";
+  // The share card and its picture, which are GETs by a person's browser or by
+  // an importing runtime and share nothing with the three signed POSTs below
+  // but the prefix. It answers false for a path it does not own.
+  if (await a2aShareHttpHandler(req, res)) {
+    return true;
+  }
   if (path === `${A2A_HTTP_ROUTE_PREFIX}/pair/request`) {
     await handlePairRequest(req, res);
     return true;
@@ -283,7 +265,7 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
   }
   const { body } = verified;
   if (
-    typeof body.hostAgentId !== "string" ||
+    typeof body.shareToken !== "string" ||
     typeof body.sasCommitment !== "string" ||
     typeof body.codeSalt !== "string"
   ) {
@@ -294,7 +276,7 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
   const recorded = await recordIncomingPairingRequest({
     requesterPublicKey: verified.publicKey,
     ...(typeof body.label === "string" ? { requesterLabel: body.label } : {}),
-    hostAgentId: body.hostAgentId,
+    shareToken: body.shareToken,
     codeSalt: body.codeSalt,
     sasCommitment: body.sasCommitment,
     // Where this caller may be called back. It is part of the SIGNED body, so
@@ -321,18 +303,25 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
     // no peer row, no request, no card. A requester that is genuinely waiting
     // on an agent this instance does not publish polls and reads `unknown`,
     // which is what a request nobody approved reads like anyway.
-    log.info(`a2a pairing decoy: no publication for "${body.hostAgentId}"`);
+    // The token is NOT in the line: it is the secret in the URL somebody was
+    // sent, and a journal that carried it would hand the link to anything that
+    // can read logs. The fingerprint is enough to tell two probes apart.
+    log.info(`a2a pairing decoy: no publication for share ${a2aShareTokenFingerprint(body.shareToken)}`);
     // REMEMBERED, NOT MINTED. A real publication dedups, so the same signed
     // body twice comes back with the same three values; a decoy that minted
     // fresh ones each time was distinguishable in two probes, whatever its
     // shape. `pairing-decoy.ts` says what that cost and what bounds it.
-    const decoy = a2aPairingDecoyFor({ requesterKeyId: verified.keyId, hostAgentId: body.hostAgentId });
+    const decoy = a2aPairingDecoyFor({ requesterKeyId: verified.keyId, shareToken: body.shareToken });
     sendJson(res, 200, {
       v: A2A_PAIRING_WIRE_VERSION,
       requestId: decoy.requestId,
       expiresAtMs: decoy.expiresAtMs,
       peerPublicKey: identity.identity.publicKey,
-      hostAgentId: body.hostAgentId,
+      // AN AGENT ID FOR AN AGENT THAT DOES NOT EXIST, derived from the same
+      // remembered decoy so two probes agree. A real reply carries the host's
+      // own id for the agent behind the token, so an empty string here would be
+      // the tell that used to be the 409.
+      hostAgentId: decoy.hostAgentId,
       // A contribution to an exchange that will never be approved: the decoy
       // has to carry one or its shape is the tell.
       ephemeralPublicKey: decoy.ephemeralPublicKey,
@@ -373,13 +362,18 @@ async function handlePairReveal(req: IncomingMessage, res: ServerResponse): Prom
     return;
   }
   const { body } = verified;
-  if (typeof body.requestId !== "string" || typeof body.ephemeralPublicKey !== "string") {
+  if (
+    typeof body.requestId !== "string" ||
+    typeof body.shareToken !== "string" ||
+    typeof body.ephemeralPublicKey !== "string"
+  ) {
     refuse(res, 400, "malformed_body");
     return;
   }
   const recorded = await recordIncomingPairingReveal({
     requesterPublicKey: verified.publicKey,
     requestId: body.requestId,
+    shareToken: body.shareToken,
     ephemeralPublicKey: body.ephemeralPublicKey,
   });
   if (!recorded.ok && recorded.reason === "identity_unavailable") {
@@ -408,7 +402,7 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
   if (!verified) {
     return;
   }
-  if (typeof verified.body.requestId !== "string" || typeof verified.body.hostAgentId !== "string") {
+  if (typeof verified.body.requestId !== "string" || typeof verified.body.shareToken !== "string") {
     refuse(res, 400, "malformed_body");
     return;
   }
@@ -441,7 +435,7 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
   // endpoint that exists to report approval. Found by the independent review of
   // chunks B and C. The publication is resolved from the id in the body, and
   // every answer below is about that publication alone.
-  const named = findSelfPublicationByAgentId(verified.body.hostAgentId);
+  const named = findSelfPublicationByShareToken(verified.body.shareToken);
 
   // A pending request first: while one is live the answer is `pending`
   // whatever else is true.
@@ -458,7 +452,6 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
       state: "pending",
       peerPublicKey: identity.identity.publicKey,
       hostAgentId: named.hostAgentId,
-      ...(named.displayName ? { displayName: named.displayName } : {}),
     } satisfies A2aPairingStatusReply);
     return;
   }
@@ -483,8 +476,11 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
     v: A2A_PAIRING_WIRE_VERSION,
     state: "approved",
     peerPublicKey: identity.identity.publicKey,
+    // NO DISPLAY NAME. It used to ride here, which made this reply a second
+    // owner of a fact the share card now owns; the requester refreshes the
+    // whole profile -- name, description and picture -- from the card on a
+    // fresh pairing, through the outbound guard.
     hostAgentId: named.hostAgentId,
-    ...(named.displayName ? { displayName: named.displayName } : {}),
   } satisfies A2aPairingStatusReply);
 }
 
@@ -504,7 +500,14 @@ function selfPublications(): A2aPublishedAgent[] {
   return self ? listA2aPublishedAgents(self.peerId) : [];
 }
 
-/** The publication a caller named, among OURS. Null for anything else. */
-function findSelfPublicationByAgentId(hostAgentId: string): A2aPublishedAgent | null {
-  return selfPublications().find((publication) => publication.hostAgentId === hostAgentId) ?? null;
+/**
+ * The publication a caller's SHARE TOKEN names, among OURS. Null otherwise.
+ *
+ * Resolved through our own publications rather than by a bare token lookup: the
+ * table also holds rows for publications peers host, carrying tokens our own
+ * person pasted, and answering a status call about one of those would be this
+ * instance reporting on somebody else's approval.
+ */
+function findSelfPublicationByShareToken(shareToken: string): A2aPublishedAgent | null {
+  return selfPublications().find((publication) => publication.shareToken === shareToken) ?? null;
 }

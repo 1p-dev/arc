@@ -95,20 +95,39 @@ describe("two instances pair through their people", () => {
       // --- ALPHA publishes one of its agents -------------------------------
       const published = await alpha.rpc<PublishResult>("a2a.publish", {
         agentId: PROVISIONED_AGENT_ID,
-        displayName: "Alpha general",
+        // A name with no trace of the agent id in it, so the assertion below
+        // that the card leaks nothing internal means something. An operator is
+        // of course free to use the id as the share name; that would be their
+        // disclosure and not this instance's.
+        displayName: "Alpha's helper",
       });
-      expect(published.shareUrl).toContain("/__a2a__/agent/");
+      // THE LINK CARRIES A TOKEN, NOT THE AGENT ID. An id is a guessable word,
+      // which is why the card at the protocol endpoint is deliberately blank;
+      // the share link is unguessable, so the card behind it can carry the
+      // profile its operator authored.
+      expect(published.shareUrl).toContain("/__a2a__/share/");
+      expect(published.shareUrl).not.toContain(PROVISIONED_AGENT_ID);
       expect(published.publication.hostAgentId).toBe(PROVISIONED_AGENT_ID);
+      const shareToken = published.shareUrl.split("/__a2a__/share/")[1] ?? "";
+      expect(shareToken).toHaveLength(43);
+
+      // The card behind that link, as the person it was sent to sees it: the
+      // name its operator wrote for the share, and nothing about the agent.
+      const card = (await (await fetch(published.shareUrl)).json()) as Record<string, unknown>;
+      expect(card).toMatchObject({ displayName: "Alpha's helper" });
+      expect(JSON.stringify(card)).not.toContain(PROVISIONED_AGENT_ID);
 
       // The link is not a one-off. An operator who reloads the page asks the
       // list for it, and a public URL grants nothing, so there is nothing to
-      // withhold; it is derived from the same resolver rather than stored.
-      const publications = await alpha.rpc<{ publications: Array<{ isLocal: boolean; cardUrl?: string }> }>(
-        "a2a.publication.list",
-        {},
-      );
+      // withhold; it is derived from the origin and the token rather than
+      // stored. `cardUrl` is the PROTOCOL endpoint beside it, which is where
+      // JSON-RPC goes once there is a grant.
+      const publications = await alpha.rpc<{
+        publications: Array<{ isLocal: boolean; cardUrl?: string; shareUrl?: string }>;
+      }>("a2a.publication.list", {});
       const ours = publications.publications.find((publication) => publication.isLocal);
-      expect(ours?.cardUrl).toBe(published.shareUrl);
+      expect(ours?.shareUrl).toBe(published.shareUrl);
+      expect(ours?.cardUrl).toContain(`/__a2a__/agent/${PROVISIONED_AGENT_ID}`);
 
       // Publishing grants nothing. Nobody has access to it yet.
       const beforePairing = await alpha.rpc<{ grants: unknown[] }>("a2a.peer.list", {});
@@ -191,10 +210,20 @@ describe("two instances pair through their people", () => {
       expect(imported.imported[0].dispatchable).toBe(true);
       expect(imported.imported[0].reason).toBeUndefined();
 
-      // It really is in the canonical registration, as an `a2a` agent.
-      const roster = await beta.rpc<{ agents: Array<{ id: string; executionKind?: string }> }>("agents.list", {});
+      // It really is in the canonical registration, as an `a2a` agent -- and it
+      // is registered under the name ALPHA AUTHORED FOR THE SHARE, not under
+      // alpha's own id for it. That distinction was a live defect: the profile
+      // refresh used to run after the registration, so the roster carried the
+      // other operator's internal name, and only this assertion could see it
+      // (the Connections card reads the publication row, which was updated).
+      const roster = await beta.rpc<{ agents: Array<{ id: string; name?: string; executionKind?: string }> }>(
+        "agents.list",
+        {},
+      );
       const row = roster.agents.find((agent) => agent.id === claimed.imported?.localAgentId);
       expect(row?.executionKind).toBe("a2a");
+      expect(row?.name).toBe("Alpha's helper");
+      expect(row?.name).not.toContain(PROVISIONED_AGENT_ID);
 
       // The claim consumes the request, so a second one is refused -- and the
       // part that matters is what it does NOT do: a double click on a page that
@@ -211,6 +240,7 @@ describe("two instances pair through their people", () => {
         alphaHttpUrl: alpha.httpUrl,
         beta,
         requestId: requested.request.requestId,
+        shareToken,
       });
       expect(before.state).toBe("approved");
 
@@ -220,6 +250,7 @@ describe("two instances pair through their people", () => {
         alphaHttpUrl: alpha.httpUrl,
         beta,
         requestId: requested.request.requestId,
+        shareToken,
       });
       // The peer is still authenticated -- its key is unchanged, and the call is
       // answered rather than rejected -- and it gets `unknown`, which is what a
@@ -257,6 +288,7 @@ async function signedPairingStatus(params: {
   alphaHttpUrl: string;
   beta: EasyInstancePair["beta"];
   requestId: string;
+  shareToken: string;
 }): Promise<{ state: string }> {
   const { readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
@@ -271,8 +303,9 @@ async function signedPairingStatus(params: {
     v: A2A_PAIRING_WIRE_VERSION,
     publicKey,
     requestId: params.requestId,
-    // The answer is about ONE agent, and the caller names it.
-    hostAgentId: PROVISIONED_AGENT_ID,
+    // The answer is about ONE publication, and the caller names it with the
+    // token it was given rather than with one of the owner's internal ids.
+    shareToken: params.shareToken,
   });
   const headers = await signA2aRequest({
     method: "POST",

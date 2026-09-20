@@ -59,7 +59,7 @@ export async function revokeA2aGrantForCaller(input: {
       kind: "revoked",
       grantId: grant.grantId,
       peerLabel: a2aGranteeLabel(grant.granteePeerId, peer),
-      agentLabel: publication?.displayName ?? publication?.hostAgentId ?? "an agent",
+      publication,
       direction: grant.direction,
       ...(isOpen ? { grantee: "open" as const } : {}),
     });

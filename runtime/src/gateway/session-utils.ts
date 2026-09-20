@@ -8,6 +8,7 @@ import {
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
 import { AVATAR_VERSION_PARAM, buildAvatarVersion } from "../agents/avatar-cache.js";
+import { findA2aSharedAvatarPath } from "../a2a/profile/avatar-store.js";
 import { lookupContextTokens, resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
@@ -517,24 +518,37 @@ export function listAgentsForGateway(cfg: EasyConfig): {
     if (!entry?.id) {
       continue;
     }
-    const identity = entry.identity
-      ? {
-          name: entry.identity.name?.trim() || undefined,
-          theme: entry.identity.theme?.trim() || undefined,
-          emoji: entry.identity.emoji?.trim() || undefined,
-          avatar: entry.identity.avatar?.trim() || undefined,
-          avatarUrl: entry.identity.avatar?.trim()
-            ? buildAgentAvatarUrl(cfg, normalizeAgentId(entry.id), entry.identity.avatar)
-            : undefined,
-        }
-      : undefined;
-    configuredById.set(normalizeAgentId(entry.id), {
+    const agentId = normalizeAgentId(entry.id);
+    const executionKind = resolveAgentExecutionKind(entry.runtime) ?? undefined;
+    // AN IMPORTED AGENT'S FACE IS THE COPY THIS INSTANCE KEEPS, and it is found
+    // with one stat and no database: the file is keyed on the local agent id
+    // (`a2a/profile/avatar-store.ts`), which this loop already has. It cannot
+    // come from `identity.avatar`, because an imported agent has no workspace
+    // to hold one -- the local resource principal denies it one -- and it must
+    // not come from a URL the peer supplied, which is the whole reason the
+    // bytes were imported in the first place.
+    const sharedAvatarUrl = executionKind === "a2a" ? findA2aSharedAvatarPath(agentId) : null;
+    const identity =
+      entry.identity || sharedAvatarUrl
+        ? {
+            name: entry.identity?.name?.trim() || undefined,
+            theme: entry.identity?.theme?.trim() || undefined,
+            emoji: entry.identity?.emoji?.trim() || undefined,
+            avatar: entry.identity?.avatar?.trim() || undefined,
+            avatarUrl:
+              sharedAvatarUrl ??
+              (entry.identity?.avatar?.trim()
+                ? buildAgentAvatarUrl(cfg, agentId, entry.identity.avatar)
+                : undefined),
+          }
+        : undefined;
+    configuredById.set(agentId, {
       name: typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : undefined,
       identity,
       // Undefined when the entry names a kind this build does not know. The
       // roster then shows no execution badge rather than the wrong one, and a
       // consumer deciding on dispatch has to ask the service, not the roster.
-      executionKind: resolveAgentExecutionKind(entry.runtime) ?? undefined,
+      executionKind,
     });
   }
   // The ONE id that exists with no entry behind it: an installation that has

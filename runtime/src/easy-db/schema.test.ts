@@ -187,6 +187,35 @@ describe("easy.db schema", () => {
     db.close();
   });
 
+  it("gives a publication a share token and a description, and refuses two rows the same token", () => {
+    // The unguessable link, and the words on the card behind it. The index is
+    // the load-bearing part and it is PARTIAL on purpose: a publication written
+    // before share tokens existed has none, and every one of those rows would
+    // collide with every other on NULL under an ordinary unique index.
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    migrateEasyDb(db);
+
+    const columns = (
+      db.prepare("PRAGMA table_info(a2a_published_agents)").all() as Array<{ name: string }>
+    ).map((column) => column.name);
+    expect(columns).toEqual(expect.arrayContaining(["share_token", "share_description"]));
+
+    const insert = db.prepare(
+      `INSERT INTO a2a_published_agents
+         (publication_id, host_peer_id, host_agent_id, share_token, share_description, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 1, 1)`,
+    );
+    insert.run("pub-a", "peer-1", "alpha", "t".repeat(43), "for the people we share it with");
+    // Two rows with no token are ordinary, and a partial index is what allows it.
+    insert.run("pub-b", "peer-1", "beta", null, null);
+    insert.run("pub-c", "peer-1", "gamma", null, null);
+    // The same token twice is not.
+    expect(() => insert.run("pub-d", "peer-2", "delta", "t".repeat(43), null)).toThrow();
+
+    db.close();
+  });
+
   it("keeps two reciprocal conversations apart when both sides choose the same ids", () => {
     // The reciprocal-collision rule as a schema constraint rather than as
     // anyone's care: two grants that deliberately pick the same context id and

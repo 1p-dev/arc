@@ -15,6 +15,7 @@ import { easyWorkspaceDir, resolveEasyConfigHome } from "../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { registerEasyAdminCompatibilityRoute } from "../../platform/easy-admin/compat-http.js";
 import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
+import { handleA2aSharedAvatarRequest } from "../../a2a/profile/avatar-route.js";
 import { configureProjectAvatarStorage, handleProjectAvatarHttpRequest } from "../../projects/avatars.js";
 import { handleWorkspaceOAuthCallback } from "../../workspaces/sync.js";
 // eslint-disable-next-line -- verbatim-move alias for the seam name
@@ -232,6 +233,13 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
   return async (req: any, res: any) => {
     try {
       if (await handleProjectAvatarHttpRequest(deps, req, res)) {
+        return;
+      }
+      // An agent another instance shared with us, whose picture this instance
+      // imported and keeps (`a2a/profile/avatar-store.ts`). Before the agent-id
+      // shape below, because its path has two segments and would otherwise
+      // 404 -- the same reason the project avatars are checked first.
+      if (await handleA2aSharedAvatarRequest(req, res)) {
         return;
       }
       const parsedUrl = new URL(req.url ?? "/", "http://localhost");

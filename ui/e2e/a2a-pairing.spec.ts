@@ -8,6 +8,13 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 /**
  * The whole pairing journey, through the page, between two real instances.
  *
+ * Since the operator's ruling of 2026-09-20 it also walks the share card: the
+ * profile alpha writes for the share, the preview alpha is shown before a link
+ * exists, the same card beta sees behind the link before asking for anything,
+ * and the picture beta keeps locally once the agent is imported. Those steps
+ * are the only proof that the two sides render one card, because they are drawn
+ * by one component from two different data paths.
+ *
  * Author: lane `{01u}`. `runtime/test/a2a/pairing-journey.e2e.test.ts` walks
  * the same journey through the RPCs; this walks it through the UI, which is the
  * only thing that proves the page and not just the contract it was built from.
@@ -57,6 +64,16 @@ type InstanceDescriptor = {
   agentId: string;
   logPath: string;
 };
+
+/**
+ * The profile alpha authors for this share.
+ *
+ * Deliberately nothing like the agent's id: the point of the ruling is that
+ * what a link-holder sees is written for them, and the assertions that the card
+ * leaks nothing internal only mean something if the two differ.
+ */
+const SHARE_NAME = "Nordvik's helper";
+const SHARE_DESCRIPTION = "Reads long documents and answers questions about them.";
 
 let harness: ChildProcessWithoutNullStreams | undefined;
 let instances: { alpha: InstanceDescriptor; beta: InstanceDescriptor };
@@ -246,18 +263,53 @@ test.describe("two instances pair through the Connections page", () => {
     let shareUrl = "";
     let code = "";
 
-    await test.step("alpha publishes an agent and gets a link", async () => {
+    await test.step("alpha writes a profile for the share and sees it before the link exists", async () => {
       await alpha.getByRole("button", { name: /Choose an agent/ }).click();
       await alpha.getByRole("button", { name: new RegExp(`^${instances.alpha.agentId}`, "i") }).click();
+      // The profile is AUTHORED for the share. A name with no trace of the
+      // agent id in it, so the assertions below about what the other side sees
+      // mean something.
+      await alpha.getByLabel("Name they see").fill(SHARE_NAME);
+      await alpha.getByLabel("Description they see").fill(SHARE_DESCRIPTION);
+
+      // WHAT THE LINK DISCLOSES, SAID AND SHOWN BEFORE IT EXISTS. This is the
+      // operator's ruling in one step: the sentence, then the card exactly as
+      // the other person will see it.
+      await expect(alpha.getByText(/Anyone with the link sees this card/)).toBeVisible();
+      const preview = alpha.locator("[data-a2a-share-card]").first();
+      await expect(preview).toBeVisible();
+      await expect(preview).toContainText(SHARE_NAME);
+      await expect(preview).toContainText(SHARE_DESCRIPTION);
+      await capture(alpha, "alpha-publish-preview");
+
       await alpha.getByRole("button", { name: "Publish" }).click();
       await expect(alpha.getByText("Send this link to the other person")).toBeVisible({ timeout: 30_000 });
       shareUrl = (await alpha.locator("code").first().innerText()).trim();
-      expect(shareUrl).toContain("/__a2a__/agent/");
+      // THE LINK IS A TOKEN, and it names no agent: an id is a guessable word,
+      // and a card on a guessable link would hand a name to anybody.
+      expect(shareUrl).toContain("/__a2a__/share/");
+      expect(shareUrl).not.toContain(instances.alpha.agentId);
       await capture(alpha, "alpha-published");
     });
 
-    await test.step("beta pastes the link and is given a code to read out", async () => {
+    await test.step("beta sees the card behind the link before asking for anything", async () => {
       await beta.getByLabel("Link they sent you").fill(shareUrl);
+      await beta.getByRole("button", { name: "Look at the link" }).click();
+      // THE SAME CARD, ON THE OTHER SIDE. Fetched by beta's RUNTIME through the
+      // outbound guard -- never by this browser -- and rendered by the same
+      // component alpha previewed with.
+      const card = beta.locator("[data-a2a-share-card]").first();
+      await expect(card).toBeVisible({ timeout: 60_000 });
+      await expect(card).toContainText(SHARE_NAME);
+      await expect(card).toContainText(SHARE_DESCRIPTION);
+      // The picture is a path BETA serves. An absolute URL here would be beta's
+      // browser calling alpha's host on every render.
+      const src = await card.locator("img").first().getAttribute("src");
+      expect(src ?? "").not.toContain(instances.alpha.httpUrl);
+      await capture(beta, "beta-card-before-asking");
+    });
+
+    await test.step("beta pastes the link and is given a code to read out", async () => {
       await beta.getByRole("button", { name: "Ask for access" }).click();
       const codeBlock = beta.getByText("Read this out to them");
       await expect(codeBlock).toBeVisible({ timeout: 60_000 });
@@ -362,6 +414,24 @@ test.describe("two instances pair through the Connections page", () => {
       // hard-coded, so a rename on either side cannot make this pass by luck.
       await expect(notice).toContainText(importedAgentName);
       await capture(beta, "beta-composer-external-audience");
+    });
+
+    await test.step("the shared agent carries its share name and beta's own copy of the picture", async () => {
+      // AFTER PAIRING, ON THE ROSTER. The name is the one alpha AUTHORED for
+      // the share -- not alpha's own id for the agent -- and the face is the
+      // copy beta imported and keeps, so the `src` is a path on beta's own
+      // gateway rather than an address on alpha's. A browser that fetched the
+      // picture from alpha would be reporting to alpha every time this chat
+      // rendered.
+      await beta.goto("/admin/connections", { waitUntil: "domcontentloaded" });
+      const importedCard = beta.locator("[data-a2a-imported] [data-a2a-share-card]").first();
+      await expect(importedCard).toBeVisible({ timeout: 60_000 });
+      await expect(importedCard).toContainText(SHARE_NAME);
+      await expect(importedCard).not.toContainText(instances.alpha.agentId);
+      const importedSrc = (await importedCard.locator("img").first().getAttribute("src")) ?? "";
+      expect(importedSrc).not.toContain(instances.alpha.httpUrl);
+      expect(importedSrc).toContain("/__avatars__/shared/");
+      await capture(beta, "beta-imported-card");
     });
 
     await test.step("the shared agent is in beta's roster, marked as shared", async () => {

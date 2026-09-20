@@ -79,6 +79,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "a2a.publish",
     "a2a.unpublish",
     "a2a.publication.list",
+    "a2a.share.preview",
     "a2a.pair.request",
     "a2a.pair.code",
     "a2a.pair.poll",

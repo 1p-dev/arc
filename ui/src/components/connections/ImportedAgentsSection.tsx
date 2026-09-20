@@ -2,15 +2,15 @@ import { useState } from "react";
 import { Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { ShareCard } from "@/components/a2a/ShareCard";
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
-import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { Button } from "@/components/ui/button";
 import { a2aImportedRemove } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import {
   importedUnavailableReason,
   peerName,
-  publicationName,
+  publicationCard,
   shortKeyId,
   type A2aImportedAgentRow,
   type A2aPeerRow,
@@ -46,7 +46,11 @@ export function ImportedAgentsSection({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const remove = async (row: A2aImportedAgentRow) => {
-    const what = publicationName(publicationById.get(row.publicationId), row.publicationId);
+    // The CARD's name, not `publicationName`, which falls back to the host's
+    // own agent id. The row above already draws the card; a confirm dialog and
+    // a toast naming the other operator's private word for their agent is the
+    // same defect in a smaller place.
+    const what = publicationCard(publicationById.get(row.publicationId)).displayName;
     if (
       !window.confirm(
         `Remove ${what} from your agents?\n\nThis takes the row away here. If access has not been ended, it is ended too.`,
@@ -79,51 +83,48 @@ export function ImportedAgentsSection({
             const unavailable = importedUnavailableReason(row);
             const peer = peerById.get(row.peerId);
             return (
-              <li
-                key={row.localAgentId}
-                className="flex items-start gap-2 rounded-lg border border-border bg-card p-3"
-                data-a2a-imported={row.localAgentId}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <p className="truncate text-sm font-medium text-foreground">
-                      {publicationName(publicationById.get(row.publicationId), row.publicationId)}
-                    </p>
-                    <RemoteAgentBadge />
-                  </div>
-                  <p className="truncate text-[11px] text-muted-foreground">
-                    {peerName(peer, row.peerId)}
-                    {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
-                  </p>
-                  {unavailable ? (
-                    // Attributed, not just styled: "this agent is usable" is a
-                    // fact the journey has to assert, and the sentence itself
-                    // is the wrong handle for it. The e2e spec pinned the
-                    // pre-flip wording and went red the day remote dispatch
-                    // became available, because the sentence it waited for had
-                    // been deleted rather than changed.
-                    <p
-                      className="mt-0.5 text-[11px] text-muted-foreground"
-                      data-a2a-imported-unavailable={row.localAgentId}
+              <li key={row.localAgentId} data-a2a-imported={row.localAgentId}>
+                {/* The card its operator wrote, with the picture this
+                    installation imported and keeps. The same component the
+                    person saw before they asked, so what they approved and what
+                    they got are visibly the same thing.
+
+                    The unavailable sentence keeps `{roster}`'s attribute: "this
+                    agent is usable" is a fact the browser journey asserts, and
+                    the sentence is the wrong handle for it -- the spec pinned
+                    the pre-flip wording and went red the day remote dispatch
+                    became available, because the words it waited for had been
+                    deleted rather than changed. */}
+                <ShareCard
+                  card={publicationCard(publicationById.get(row.publicationId))}
+                  footnote={
+                    <>
+                      {peerName(peer, row.peerId)}
+                      {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
+                      {unavailable ? (
+                        <span className="block" data-a2a-imported-unavailable={row.localAgentId}>
+                          {unavailable}
+                        </span>
+                      ) : null}
+                    </>
+                  }
+                  actions={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 shrink-0 text-xs"
+                      disabled={busyId === row.localAgentId}
+                      onClick={() => void remove(row)}
                     >
-                      {unavailable}
-                    </p>
-                  ) : null}
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 shrink-0 text-xs"
-                  disabled={busyId === row.localAgentId}
-                  onClick={() => void remove(row)}
-                >
-                  {busyId === row.localAgentId ? (
-                    <Loader2 className="animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Trash2 aria-hidden="true" />
-                  )}
-                  Remove
-                </Button>
+                      {busyId === row.localAgentId ? (
+                        <Loader2 className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Trash2 aria-hidden="true" />
+                      )}
+                      Remove
+                    </Button>
+                  }
+                />
               </li>
             );
           })}

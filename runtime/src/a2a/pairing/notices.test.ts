@@ -1,0 +1,103 @@
+/**
+ * What a pairing notice calls the agent it is about.
+ *
+ * A notice is a PERSISTED SYSTEM ENTRY in the operator's main chat, which a
+ * model reads. So the name in it is a model-facing surface, and the operator's
+ * ruling of 2026-09-20 applies: what a share shows is authored for the share,
+ * and an empty field shows a neutral default rather than internal data.
+ *
+ * THIS WAS THE THIRD DOOR. The lane closed the same defect in the roster entry
+ * and in the minted local agent id; SEVEN call sites then built the notice
+ * label inline as `displayName ?? hostAgentId`, and on an import the
+ * publication is a PEER'S, so `hostAgentId` is the name its operator uses
+ * privately. The independent review found two of the three import-side sites;
+ * sweeping for the coordinator's "fourth" found the third and `remove-imported`
+ * on top of it. The label has one owner now and the callers hand it a
+ * publication, which is what makes an eighth site impossible rather than
+ * merely unlikely.
+ */
+
+import { describe, expect, it } from "vitest";
+import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
+import type { A2aPublishedAgent } from "../store/types.js";
+import { a2aPairingNoticeAgentLabel, type A2aPairingNotice } from "./notices.js";
+
+const HOSTS_OWN_ID = "internal-research-bot";
+
+function publication(overrides?: Partial<A2aPublishedAgent>): A2aPublishedAgent {
+  return {
+    publicationId: "pub-1",
+    hostPeerId: "peer-1",
+    hostAgentId: HOSTS_OWN_ID,
+    createdAtMs: 1,
+    updatedAtMs: 1,
+    ...overrides,
+  };
+}
+
+function notice(over: Partial<A2aPairingNotice> & Pick<A2aPairingNotice, "direction">): A2aPairingNotice {
+  return {
+    kind: "approved",
+    grantId: "grant-1",
+    peerLabel: "acme",
+    publication: publication(),
+    ...over,
+  } as A2aPairingNotice;
+}
+
+describe("the agent label on a pairing notice", () => {
+  it("never names the host's own id on an IMPORT, whatever the kind", () => {
+    // The defect, on every door it had. An import-side publication belongs to
+    // somebody else and its `hostAgentId` is their private word for it.
+    for (const kind of ["requested", "approved", "revoked"] as const) {
+      const base =
+        kind === "requested"
+          ? { kind, requestId: "req-1" as const }
+          : { kind, grantId: "grant-1" as const };
+      const label = a2aPairingNoticeAgentLabel(notice({ ...base, direction: "import" } as never));
+      expect(label, kind).toBe(A2A_NEUTRAL_SHARE_NAME);
+      expect(label, kind).not.toContain(HOSTS_OWN_ID);
+    }
+  });
+
+  it("uses the SHARE name on an import when the card was fetched", () => {
+    // The control: the neutral word is a fallback, not a blanket replacement,
+    // so a fetched profile is what a person actually sees.
+    expect(
+      a2aPairingNoticeAgentLabel(
+        notice({ direction: "import", publication: publication({ displayName: "Rae" }) }),
+      ),
+    ).toBe("Rae");
+  });
+
+  it("keeps OUR own agent id on an EXPORT, which is our own word", () => {
+    // The rule is about whose agent it is, not about the field. On an export
+    // the publication is ours and it is shown to our own operator, so our own
+    // id is both safe and more useful than a neutral word.
+    expect(
+      a2aPairingNoticeAgentLabel(
+        notice({ direction: "export", publication: publication({ hostAgentId: "researcher" }) }),
+      ),
+    ).toBe("researcher");
+  });
+
+  it("falls back to the neutral word when the chain behind a grant has gone", () => {
+    // `revoke.ts` and `remove-imported.ts` can both reach a grant whose
+    // publication row no longer resolves. A null publication must not become
+    // the string "undefined" in somebody's transcript.
+    expect(a2aPairingNoticeAgentLabel(notice({ direction: "import", publication: null }))).toBe(
+      A2A_NEUTRAL_SHARE_NAME,
+    );
+    expect(a2aPairingNoticeAgentLabel(notice({ direction: "export", publication: null }))).toBe(
+      A2A_NEUTRAL_SHARE_NAME,
+    );
+  });
+
+  it("does not let a blank authored name through as a name", () => {
+    expect(
+      a2aPairingNoticeAgentLabel(
+        notice({ direction: "import", publication: publication({ displayName: "   " }) }),
+      ),
+    ).toBe(A2A_NEUTRAL_SHARE_NAME);
+  });
+});
