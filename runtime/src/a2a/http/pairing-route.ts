@@ -126,15 +126,31 @@ function refuse(res: ServerResponse, status: number, reason: string, detail?: st
   sendJson(res, status, { error: reason });
 }
 
+/**
+ * Read the body, or stop at the limit.
+ *
+ * STOP READING, DO NOT DESTROY. Destroying the socket here killed the refusal
+ * the caller was about to be sent: the promise resolution is queued and the
+ * destroy is not, so the connection was gone before the 413 could flush and the
+ * caller saw an empty status line and `SocketError: other side closed`. The
+ * limit worked and the answer did not exist, which is the worst of both. The
+ * incoming data is paused instead, the handler answers, and `res.end()` closes
+ * the connection with the reply on it.
+ */
 async function readBody(req: IncomingMessage): Promise<string | null> {
   return await new Promise((resolve) => {
     let size = 0;
+    let over = false;
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => {
+      if (over) {
+        return;
+      }
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
+        over = true;
+        req.pause();
         resolve(null);
-        req.destroy();
         return;
       }
       chunks.push(chunk);
@@ -184,6 +200,9 @@ async function verifyPeerRequest<TBody extends { publicKey?: unknown }>(params: 
 
   const raw = await readBody(req);
   if (raw === null) {
+    // `connection: close` because the rest of an oversized body is still on the
+    // wire and nothing here is going to read it.
+    res.setHeader("connection", "close");
     refuse(res, 413, "body_too_large");
     return null;
   }

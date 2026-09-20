@@ -269,4 +269,20 @@ describe("POST /__a2a__/pair/request", () => {
     // not told once per thing they asked for.
     expect(notices).toEqual(["requested"]);
   });
+
+  it("delivers its refusal for a body that is too large", async () => {
+    await publish("researcher", "Rae");
+    const keys = createA2aTestKeys();
+    const reply = await post("/__a2a__/pair/request", keys, {
+      publicKey: keys.publicKey,
+      hostAgentId: "researcher",
+      codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+      padding: "x".repeat(32 * 1024),
+    });
+    // The limit worked before this and the refusal did not: the socket was
+    // destroyed in the same tick the promise resolved, so the caller saw an
+    // empty status line and undici reported "other side closed".
+    expect(reply.status).toBe(413);
+    expect(reply.body).toMatchObject({ error: "body_too_large" });
+  });
 });
