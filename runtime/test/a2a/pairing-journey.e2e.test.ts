@@ -183,13 +183,12 @@ describe("two instances pair through their people", () => {
 
       const imported = await beta.rpc<ImportedList>("a2a.imported.list", {});
       expect(imported.imported).toHaveLength(1);
-      // Registered, rostered and dispatchable: the grant authorises it and
-      // section 02 chunk B landed the adapter that carries a turn. The roster
-      // claims nothing more than that -- whether a message actually crosses is
-      // proven in `conversation-round-trip.e2e.test.ts`, which is the file the
-      // flip of this claim landed with.
-      expect(imported.imported[0].dispatchable).toBe(true);
-      expect(imported.imported[0].reason).toBeUndefined();
+      // Registered and rostered, and NOT dispatchable: the grant authorises it,
+      // and section 02 owns the adapter that would carry a turn. Until that
+      // exists the roster says `no_transport` rather than claiming a reach it
+      // does not have.
+      expect(imported.imported[0].dispatchable).toBe(false);
+      expect(imported.imported[0].reason).toBe("no_transport");
 
       // It really is in the canonical registration, as an `a2a` agent.
       const roster = await beta.rpc<{ agents: Array<{ id: string; executionKind?: string }> }>("agents.list", {});
