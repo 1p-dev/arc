@@ -1,4 +1,25 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The feature flag, made movable for one test.
+ *
+ * `A2A_REMOTE_DISPATCH_AVAILABLE` is a constant section 01 left at false and
+ * section 02 chunk B flips. Without a way to move it the `remote` arm of the
+ * branch is unreachable and untested, which is exactly the state that lets a
+ * flip discover its first bug in production. A getter, because the importing
+ * module reads the binding at each access.
+ */
+const dispatch = vi.hoisted(() => ({ available: false }));
+vi.mock("../contract.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../contract.js")>();
+  return {
+    ...original,
+    get A2A_REMOTE_DISPATCH_AVAILABLE() {
+      return dispatch.available;
+    },
+  };
+});
+
 import { resolveAgentChatTarget, type AgentChatToolContext } from "../../agents/team-chat/target.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer } from "../service.js";
@@ -60,6 +81,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setA2aTransport(null);
+  dispatch.available = false;
   env.dispose();
 });
 
@@ -67,12 +89,29 @@ describe("the remote execution branch", () => {
   // THE ONE THAT BITES.
   it("never answers local for an agent that is not", async () => {
     await setUpImport();
+    // Refused in every combination of the two halves, and never local.
     expect(resolveA2aExecution("acme-researcher").kind).toBe("refused");
     setA2aTransport(NOTHING);
-    expect(resolveA2aExecution("acme-researcher").kind).toBe("remote");
+    expect(resolveA2aExecution("acme-researcher").kind).toBe("refused");
+    setA2aTransport(null);
+    dispatch.available = true;
+    expect(resolveA2aExecution("acme-researcher").kind).toBe("refused");
     // And an ordinary local agent is untouched by any of it.
     expect(resolveA2aExecution("wanda")).toEqual({ kind: "local" });
     expect(resolveA2aExecution(undefined)).toEqual({ kind: "local" });
+  });
+
+  it("reaches the remote arm only when the flag and the transport agree", async () => {
+    // Both halves, because they answer different questions: the constant says
+    // the feature exists in this build, the binding says something in this
+    // process can carry the work. Chunk B moves both in one edit.
+    await setUpImport();
+    dispatch.available = true;
+    setA2aTransport(NOTHING);
+    const decision = resolveA2aExecution("acme-researcher");
+    expect(decision.kind).toBe("remote");
+    expect(decision.kind === "remote" ? decision.target.localAgentId : null).toBe("acme-researcher");
+    expect(decision.kind === "remote" ? decision.transport : null).toBe(NOTHING);
   });
 
   it("says no transport while nothing in this process can carry the work", async () => {
@@ -86,7 +125,10 @@ describe("the remote execution branch", () => {
   });
 
   it("tells the truth on the next exchange after a revocation", async () => {
+    // A live transport and a compiled-in feature do not outrank a person ending
+    // the grant, and the reason changes from the transport's to the grant's.
     const { grant } = await setUpImport();
+    dispatch.available = true;
     setA2aTransport(NOTHING);
     expect(resolveA2aExecution("acme-researcher").kind).toBe("remote");
     await revokeA2aGrant(grant.grantId);
@@ -95,12 +137,14 @@ describe("the remote execution branch", () => {
 
   it("distinguishes an unapproved grant from a revoked one", async () => {
     await setUpImport({ state: "pending" });
+    dispatch.available = true;
     setA2aTransport(NOTHING);
     expect(resolveA2aExecution("acme-researcher")).toMatchObject({ kind: "refused", reason: "grant_pending" });
   });
 
   it("refuses an a2a registration whose chain is broken rather than running it here", async () => {
     await setUpImport({ register: false });
+    dispatch.available = true;
     setA2aTransport(NOTHING);
     expect(resolveA2aExecution("acme-researcher")).toMatchObject({ kind: "refused", reason: "unmapped" });
   });
