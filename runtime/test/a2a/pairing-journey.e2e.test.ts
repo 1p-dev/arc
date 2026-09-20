@@ -30,11 +30,10 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { normalizeA2aPairingCode } from "../../src/a2a/pairing-code.js";
 import { signA2aRequest } from "../../src/a2a/request-auth.js";
-import { startEasyInstancePair, type EasyInstancePair } from "./easy-instance.js";
+import { startEasyInstancePair, waitForProvisionedAgent, type EasyInstancePair } from "./easy-instance.js";
 
 /** Two full boots plus a pairing. Generous, and still bounded. */
 const SUITE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -53,89 +52,26 @@ beforeAll(async () => {
   pair = await startEasyInstancePair({
     boot: "full",
     startTimeoutMs: SUITE_TIMEOUT_MS,
-    // A restart must not outlive the fixture. By default the runtime restarts
-    // by respawning itself with a FRESH PID and exiting, so the harness then
-    // SIGKILLs a pid that is already gone while the successor keeps the port:
-    // an orphan gateway per instance and a `port is still held` teardown.
-    // In-process keeps the child the fixture started.
-    env: { EASY_NO_RESPAWN: "1" },
+    // ALPHA has to know the address BETA will reach it at, because the
+    // signature covers `@authority` and the receiving side refuses anything it
+    // does not answer for. The port is only known once one has been taken and a
+    // child's environment is fixed at spawn, which is what the callback is for.
+    // BETA is given it too rather than being special-cased: it only sends in
+    // this journey, and an instance that knows its own address is the ordinary
+    // arrangement.
+    env: ({ httpUrl }) => ({ EASY_GATEWAY_PUBLIC_URL: httpUrl }),
   });
-
-  // Both instances go down, are told not to restart themselves, and come back.
-  //
-  // WHY. A first full boot provisions the default agents and syncs skills, and
-  // both of those WRITE the config; the watcher answers a `plugins` change with
-  // a gateway restart. `/healthz` is up long before that lands, so the fixture
-  // hands back an instance that drops its listener a minute later -- which the
-  // peer on the other side sees as a bare `ECONNREFUSED` to an address that
-  // answered a moment earlier. Stopping both first is the only moment at which
-  // nothing else is writing these files; `writeInstanceConfig` writes them the
-  // same way, and the instance that reads it is not running.
-  //
-  // ALPHA also has to know the address BETA will reach it at, because the
-  // signature covers `@authority` and the receiving side refuses anything it
-  // does not answer for. Its port is only known once it has booted and a
-  // child's environment is fixed at spawn, so this second boot is where it can
-  // be told. BETA needs none: it only sends in this journey.
-  await Promise.all([pair.alpha.stop({ keepHome: true }), pair.beta.stop({ keepHome: true })]);
-  await Promise.all([pair.alpha, pair.beta].map(async (instance) => await hotReloadOnly(instance.configPath)));
-  pair.alpha.env.EASY_GATEWAY_PUBLIC_URL = pair.alpha.httpUrl;
+  // `/healthz`, which the fixture waits for, comes up well before provisioning
+  // has written the default agents, and `main` is not one of them: it is the
+  // default-id fallback that `listAgentIds` answers while the list is empty.
   await Promise.all([
-    pair.alpha.restart({ startTimeoutMs: SUITE_TIMEOUT_MS }),
-    pair.beta.restart({ startTimeoutMs: SUITE_TIMEOUT_MS }),
+    waitForProvisionedAgent(pair.alpha, { agentId: PROVISIONED_AGENT_ID }),
+    waitForProvisionedAgent(pair.beta, { agentId: PROVISIONED_AGENT_ID }),
   ]);
-  await Promise.all([waitForProvisionedAgents(pair.alpha), waitForProvisionedAgents(pair.beta)]);
 }, SUITE_TIMEOUT_MS);
 
-/**
- * `gateway.reload.mode: "hot"`, merged into an instance's config on disk.
- *
- * Hot and not off. Off would stop the restart and stop everything else with it:
- * the boot's own writes would never reach the running config, and the agents
- * provisioning creates would be invisible to the process that created them.
- * Hot applies what it can in place and ignores what would need a restart, which
- * is exactly the pair of answers this test wants.
- */
-async function hotReloadOnly(configPath: string): Promise<void> {
-  const config = JSON.parse(await readFile(configPath, "utf8")) as {
-    gateway?: { reload?: { mode?: string } };
-  };
-  config.gateway = { ...config.gateway, reload: { ...config.gateway?.reload, mode: "hot" } };
-  await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
-}
-
-/**
- * Wait until the instance has the agents a full boot provisions.
- *
- * `/healthz`, which the fixture waits for, comes up well before provisioning
- * has written them, so an instance can be "ready" and answer `unknown_agent`
- * for the agent a test is about to name. Nothing here is being tested; this is
- * the boot finishing.
- *
- * AND IT WAITS FOR `general`, NOT FOR `main`. `main` is not an agent on a fresh
- * home: `listAgentIds` answers `[main]` while `agents.list` is EMPTY, through
- * the default-id fallback, and the moment provisioning writes the real list
- * `main` stops being in it. A test that waits for `main` is therefore satisfied
- * by the fallback and then publishes into the provisioned list, which is the
- * race this used to lose about half the time.
- */
+/** An agent a full boot really registers, unlike `main`. */
 const PROVISIONED_AGENT_ID = "general";
-
-async function waitForProvisionedAgents(instance: EasyInstancePair["alpha"]): Promise<void> {
-  const deadline = Date.now() + 120_000;
-  for (;;) {
-    const roster = await instance.rpc<{ agents: Array<{ id: string }> }>("agents.list", {});
-    if (roster.agents.some((agent) => agent.id === PROVISIONED_AGENT_ID)) {
-      return;
-    }
-    if (Date.now() > deadline) {
-      throw new Error(
-        `${instance.name} never provisioned ${PROVISIONED_AGENT_ID}; it has ${roster.agents.map((agent) => agent.id).join(", ")}`,
-      );
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-}
 
 afterAll(async () => {
   // The pair's own stop, not one instance then the other: it stops both even
@@ -189,20 +125,20 @@ describe("two instances pair through their people", () => {
       // commitment to it, which is what makes the spoken exchange meaningful.
       const alphaPending = await alpha.rpc<PairList>("a2a.pair.list", {});
       expect(alphaPending.requests).toHaveLength(1);
-      expect(alphaPending.requests[0]!.direction).toBe("export");
-      expect(alphaPending.requests[0]!.holdsCode).toBe(false);
+      expect(alphaPending.requests[0].direction).toBe("export");
+      expect(alphaPending.requests[0].holdsCode).toBe(false);
       const betaPending = await beta.rpc<PairList>("a2a.pair.list", {});
-      expect(betaPending.requests[0]!.holdsCode).toBe(true);
+      expect(betaPending.requests[0].holdsCode).toBe(true);
 
       // A wrong code costs an attempt and grants nothing.
       await expect(
-        alpha.rpc("a2a.pair.approve", { requestId: alphaPending.requests[0]!.requestId, code: "ZZZZZ-ZZZZZ" }),
+        alpha.rpc("a2a.pair.approve", { requestId: alphaPending.requests[0].requestId, code: "ZZZZZ-ZZZZZ" }),
       ).rejects.toThrow(/invalid_code/);
       expect((await alpha.rpc<{ grants: unknown[] }>("a2a.peer.list", {})).grants).toEqual([]);
 
       // --- ALPHA's person types it in --------------------------------------
       const approved = await alpha.rpc<ApproveResult>("a2a.pair.approve", {
-        requestId: alphaPending.requests[0]!.requestId,
+        requestId: alphaPending.requests[0].requestId,
         code: code.code,
       });
       expect(approved.grant).toMatchObject({ direction: "export", state: "active" });
@@ -218,12 +154,12 @@ describe("two instances pair through their people", () => {
       // and section 02 owns the adapter that would carry a turn. Until that
       // exists the roster says `no_transport` rather than claiming a reach it
       // does not have.
-      expect(imported.imported[0]!.dispatchable).toBe(false);
-      expect(imported.imported[0]!.reason).toBe("no_transport");
+      expect(imported.imported[0].dispatchable).toBe(false);
+      expect(imported.imported[0].reason).toBe("no_transport");
 
       // It really is in the canonical registration, as an `a2a` agent.
       const roster = await beta.rpc<{ agents: Array<{ id: string; executionKind?: string }> }>("agents.list", {});
-      const row = roster.agents.find((agent) => agent.id === claimed.imported!.localAgentId);
+      const row = roster.agents.find((agent) => agent.id === claimed.imported?.localAgentId);
       expect(row?.executionKind).toBe("a2a");
 
       // The claim consumes the request, so a second one is refused -- and the
@@ -270,8 +206,8 @@ describe("two instances pair through their people", () => {
       // been told.
       const afterRevoke = await beta.rpc<ImportedList>("a2a.imported.list", {});
       expect(afterRevoke.imported).toHaveLength(1);
-      expect(afterRevoke.imported[0]!.dispatchable).toBe(false);
-      expect(afterRevoke.imported[0]!.reason).toBe("no_transport");
+      expect(afterRevoke.imported[0].dispatchable).toBe(false);
+      expect(afterRevoke.imported[0].reason).toBe("no_transport");
     },
     SUITE_TIMEOUT_MS,
   );
