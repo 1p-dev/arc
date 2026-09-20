@@ -37,25 +37,11 @@ import {
 } from "../canon/a2a-grant-state.js";
 import { loadOrCreateA2aInstanceIdentity } from "./identity.js";
 import { type A2aSignatureDenialReason, verifyA2aRequestSignature } from "./request-auth.js";
-import {
-  type A2aGrant,
-  type A2aImportedAgent,
-  type A2aPeer,
-  type A2aPublishedAgent,
-  consumeA2aNonce,
-  findA2aPublishedAgent,
-  findLatestA2aGrant,
-  findLiveA2aGrant,
-  getA2aGrant,
-  getA2aImportedAgent,
-  getA2aPeer,
-  getA2aPeerByKeyId,
-  getA2aPublishedAgent,
-  getSelfA2aPeer,
-  moveA2aPeerToKey,
-  revokeA2aGrant,
-  upsertA2aPeer,
-} from "./store.js";
+import { consumeA2aNonce } from "./store/nonces.js";
+import { findLatestA2aGrant, findLiveA2aGrant, getA2aGrant, getA2aImportedAgent, revokeA2aGrant } from "./store/grants.js";
+import { getA2aPeer, getA2aPeerByKeyId, getSelfA2aPeer, moveA2aPeerToKey, upsertA2aPeer } from "./store/peers.js";
+import { findA2aPublishedAgent, getA2aPublishedAgent } from "./store/publications.js";
+import type { A2aGrant, A2aImportedAgent, A2aPeer, A2aPublishedAgent } from "./store/types.js";
 
 export type A2aAuthorizationDenialReason =
   | A2aSignatureDenialReason

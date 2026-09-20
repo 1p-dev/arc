@@ -1,16 +1,14 @@
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   IMPORTED_AGENT_LOCAL_RESOURCE_DENIAL,
-  invalidateImportedAgentCache,
   isImportedAgentId,
   listImportedAgentIds,
 } from "../agents/policy/imported-agents.js";
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
 import type { Workspace } from "../orchestration/types.js";
 import { listAccessibleWorkspaces, requireWorkspaceAccess, resolveWorkspaceCallerAccess } from "../workspaces/access.js";
+import { type A2aTestEnvironment, createA2aTestEnvironment } from "./a2a.test-helpers.js";
 
 /**
  * An imported agent is a dispatch identity, not a local resource principal.
@@ -35,13 +33,11 @@ const IMPORTED = "acme-researcher";
 const LOCAL = "wanda";
 const ACP_LOCAL = "codey";
 
+let env: A2aTestEnvironment;
 let directory: string;
-let previousStateDir: string | undefined;
-let previousConfigPath: string | undefined;
 
 function writeAgentsConfig(agents: Array<Record<string, unknown>>): void {
-  fs.writeFileSync(path.join(directory, "easy.json"), `${JSON.stringify({ agents: { list: agents } })}\n`);
-  invalidateImportedAgentCache();
+  env.writeAgentsConfig(agents);
 }
 
 function workspaceOwnedBy(agentId: string): Workspace {
@@ -76,11 +72,8 @@ const PROJECT_LINKED_SHARED_SPACE = {
 };
 
 beforeEach(() => {
-  directory = fs.mkdtempSync(path.join(os.tmpdir(), "a2a-denial-"));
-  previousStateDir = process.env.EASY_STATE_DIR;
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  process.env.EASY_STATE_DIR = directory;
-  process.env.EASY_CONFIG_PATH = path.join(directory, "easy.json");
+  env = createA2aTestEnvironment("a2a-denial-");
+  directory = env.directory;
   writeAgentsConfig([
     { id: IMPORTED, runtime: { type: "a2a" } },
     { id: LOCAL },
@@ -89,18 +82,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  invalidateImportedAgentCache();
-  if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
-  } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
-  }
-  if (previousConfigPath === undefined) {
-    delete process.env.EASY_CONFIG_PATH;
-  } else {
-    process.env.EASY_CONFIG_PATH = previousConfigPath;
-  }
-  fs.rmSync(directory, { recursive: true, force: true });
+  env.dispose();
 });
 
 describe("which ids are imported", () => {

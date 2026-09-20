@@ -1,11 +1,5 @@
-import crypto from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { invalidateImportedAgentCache } from "../agents/policy/imported-agents.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
-import { deriveDeviceIdFromPublicKey, publicKeyRawBase64UrlFromPem } from "../infra/device-identity.js";
+import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "./a2a.test-helpers.js";
 import { loadOrCreateA2aInstanceIdentity, rotateA2aInstanceIdentity } from "./identity.js";
 import { signA2aRequest } from "./request-auth.js";
 import {
@@ -15,14 +9,9 @@ import {
   resolveImportedA2aTarget,
   revokeA2aGrantById,
 } from "./service.js";
-import {
-  activateA2aGrant,
-  createA2aGrant,
-  getA2aGrant,
-  registerA2aImportedAgent,
-  upsertA2aPeer,
-  upsertA2aPublishedAgent,
-} from "./store.js";
+import { activateA2aGrant, createA2aGrant, getA2aGrant, registerA2aImportedAgent } from "./store/grants.js";
+import { upsertA2aPeer } from "./store/peers.js";
+import { upsertA2aPublishedAgent } from "./store/publications.js";
 
 /**
  * The four frozen contracts, against the real store and the real signature
@@ -39,63 +28,25 @@ import {
  * is missing (which must fail, never run locally).
  */
 
-function makePeerKeys() {
-  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
-  const pem = publicKey.export({ type: "spki", format: "pem" }) as string;
-  const keyId = deriveDeviceIdFromPublicKey(pem);
-  if (!keyId) {
-    throw new Error("could not derive a key id for the fixture");
-  }
-  return {
-    publicKey: publicKeyRawBase64UrlFromPem(pem),
-    keyId,
-    privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }) as string,
-  };
-}
-
-const REMOTE = makePeerKeys();
-const OTHER_PEER = makePeerKeys();
+const REMOTE = createA2aTestKeys();
+const OTHER_PEER = createA2aTestKeys();
 
 const HOST_AGENT = "researcher";
 const REQUEST_URL = `https://host.example/a2a/${HOST_AGENT}`;
 const BODY = JSON.stringify({ jsonrpc: "2.0", method: "message/send", params: {} });
 
-let directory: string;
-let dbPath: string;
-let previousStateDir: string | undefined;
-let previousConfigPath: string | undefined;
+let env: A2aTestEnvironment;
 
 function writeAgentsConfig(agents: Array<Record<string, unknown>>): void {
-  fs.writeFileSync(path.join(directory, "easy.json"), `${JSON.stringify({ agents: { list: agents } })}\n`);
-  invalidateImportedAgentCache();
+  env.writeAgentsConfig(agents);
 }
 
 beforeEach(() => {
-  directory = fs.mkdtempSync(path.join(os.tmpdir(), "a2a-service-"));
-  dbPath = path.join(directory, "easy.db");
-  previousStateDir = process.env.EASY_STATE_DIR;
-  previousConfigPath = process.env.EASY_CONFIG_PATH;
-  process.env.EASY_STATE_DIR = directory;
-  process.env.EASY_CONFIG_PATH = path.join(directory, "easy.json");
-  writeAgentsConfig([]);
-  setEasyDbPathForTests(dbPath);
+  env = createA2aTestEnvironment("a2a-service-");
 });
 
 afterEach(() => {
-  closeEasyDb();
-  setEasyDbPathForTests(null);
-  invalidateImportedAgentCache();
-  if (previousStateDir === undefined) {
-    delete process.env.EASY_STATE_DIR;
-  } else {
-    process.env.EASY_STATE_DIR = previousStateDir;
-  }
-  if (previousConfigPath === undefined) {
-    delete process.env.EASY_CONFIG_PATH;
-  } else {
-    process.env.EASY_CONFIG_PATH = previousConfigPath;
-  }
-  fs.rmSync(directory, { recursive: true, force: true });
+  env.dispose();
 });
 
 /** The publishing side: our agent is offered, one peer is approved for it. */
@@ -294,8 +245,7 @@ describe("authorizeA2aRequest", () => {
     expect(await replay()).toMatchObject({ ok: false, reason: "replayed_nonce" });
 
     // The gateway restarts. An in-memory nonce set would reopen the window here.
-    closeEasyDb();
-    setEasyDbPathForTests(dbPath);
+    env.restart();
     expect(await replay()).toMatchObject({ ok: false, reason: "replayed_nonce" });
   });
 });

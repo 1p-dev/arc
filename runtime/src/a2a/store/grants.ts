@@ -1,0 +1,221 @@
+/**
+ * Grant rows, and the local registration an approved import gets.
+ *
+ * One responsibility, stated as a question: who may use what, and what is it
+ * called here. A grant is one human approval pointing one way; the imported
+ * registration is that approval's local projection and has no life of its own,
+ * which is why the two live together and why the registration is keyed by
+ * grant.
+ *
+ * `direction` is the AUTHORIZATION direction and never the transport
+ * direction. Revocation is terminal: a second approval mints a new grant id
+ * rather than reviving a row that already carried conversations.
+ */
+
+import crypto from "node:crypto";
+import type { A2aGrantDirection, A2aGrantState } from "../../canon/a2a-grant-state.js";
+import { runEasyDbWrite } from "../../easy-db/database.js";
+import { db, type Row, rowToGrant } from "./rows.js";
+import type { A2aGrant, A2aImportedAgent } from "./types.js";
+
+
+export function getA2aGrant(grantId: string): A2aGrant | null {
+  const row = db().prepare("SELECT * FROM a2a_grants WHERE grant_id = ?").get(grantId) as
+    | Record<string, unknown>
+    | undefined;
+  return row ? rowToGrant(row) : null;
+}
+
+/**
+ * The one grant that is not revoked for this exact triple, if any.
+ *
+ * The triple is the whole key: a grant for another publication of the same
+ * peer, or for the same publication in the other direction, is a different
+ * grant and is not returned here.
+ */
+export function findLiveA2aGrant(params: {
+  direction: A2aGrantDirection;
+  granteePeerId: string;
+  publicationId: string;
+}): A2aGrant | null {
+  const row = db()
+    .prepare(
+      `SELECT * FROM a2a_grants
+        WHERE direction = ? AND grantee_peer_id = ? AND publication_id = ? AND state <> 'revoked'`,
+    )
+    .get(params.direction, params.granteePeerId, params.publicationId) as Row | undefined;
+  return row ? rowToGrant(row) : null;
+}
+
+/**
+ * The most recent grant for this triple whatever its state, revoked included.
+ *
+ * Only for telling an ALREADY AUTHENTICATED peer why it was refused: "you had
+ * access and it was revoked" and "you never had access" are different operator
+ * facts. Never use it to admit anything -- `findLiveA2aGrant` is the admission
+ * question.
+ */
+export function findLatestA2aGrant(params: {
+  direction: A2aGrantDirection;
+  granteePeerId: string;
+  publicationId: string;
+}): A2aGrant | null {
+  const row = db()
+    .prepare(
+      `SELECT * FROM a2a_grants
+        WHERE direction = ? AND grantee_peer_id = ? AND publication_id = ?
+        ORDER BY created_at DESC LIMIT 1`,
+    )
+    .get(params.direction, params.granteePeerId, params.publicationId) as Row | undefined;
+  return row ? rowToGrant(row) : null;
+}
+
+export function listA2aGrants(filter?: { direction?: A2aGrantDirection; granteePeerId?: string }): A2aGrant[] {
+  const clauses: string[] = [];
+  const values: string[] = [];
+  if (filter?.direction) {
+    clauses.push("direction = ?");
+    values.push(filter.direction);
+  }
+  if (filter?.granteePeerId) {
+    clauses.push("grantee_peer_id = ?");
+    values.push(filter.granteePeerId);
+  }
+  const where = clauses.length > 0 ? ` WHERE ${clauses.join(" AND ")}` : "";
+  const rows = db()
+    .prepare(`SELECT * FROM a2a_grants${where} ORDER BY created_at ASC`)
+    .all(...values) as Row[];
+  return rows.flatMap((row) => {
+    const grant = rowToGrant(row);
+    return grant ? [grant] : [];
+  });
+}
+
+export async function createA2aGrant(params: {
+  direction: A2aGrantDirection;
+  granteePeerId: string;
+  publicationId: string;
+  state?: A2aGrantState;
+  now?: () => number;
+}): Promise<A2aGrant> {
+  const now = (params.now ?? Date.now)();
+  const state: A2aGrantState = params.state ?? "pending";
+  const grantId = crypto.randomUUID();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `INSERT INTO a2a_grants
+           (grant_id, direction, grantee_peer_id, publication_id, state, approved_at, revoked_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+      )
+      .run(
+        grantId,
+        params.direction,
+        params.granteePeerId,
+        params.publicationId,
+        state,
+        state === "active" ? now : null,
+        now,
+        now,
+      ),
+  );
+  return {
+    grantId,
+    direction: params.direction,
+    granteePeerId: params.granteePeerId,
+    publicationId: params.publicationId,
+    state,
+    approvedAtMs: state === "active" ? now : undefined,
+    createdAtMs: now,
+    updatedAtMs: now,
+  };
+}
+
+/**
+ * Move a pending grant to active.
+ *
+ * A revoked grant is NOT reopened: the update names `state = 'pending'`, so
+ * approving a revoked grant affects no rows and returns null. Reviving one
+ * would make revocation mean "pause" and would hand a new approval the revoked
+ * grant's conversations.
+ */
+export async function activateA2aGrant(grantId: string, now: () => number = Date.now): Promise<A2aGrant | null> {
+  const at = now();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare("UPDATE a2a_grants SET state = 'active', approved_at = ?, updated_at = ? WHERE grant_id = ? AND state = 'pending'")
+      .run(at, at, grantId),
+  );
+  const grant = getA2aGrant(grantId);
+  return grant?.state === "active" ? grant : null;
+}
+
+/** Revoke a grant. Terminal, and idempotent: revoking twice is not an error. */
+export async function revokeA2aGrant(grantId: string, now: () => number = Date.now): Promise<A2aGrant | null> {
+  const at = now();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare("UPDATE a2a_grants SET state = 'revoked', revoked_at = ?, updated_at = ? WHERE grant_id = ? AND state <> 'revoked'")
+      .run(at, at, grantId),
+  );
+  return getA2aGrant(grantId);
+}
+
+// ---------------------------------------------------------------------------
+// Imported registrations: an approved import grant's local projection
+// ---------------------------------------------------------------------------
+
+
+export function getA2aImportedAgent(localAgentId: string): A2aImportedAgent | null {
+  const row = db().prepare("SELECT * FROM a2a_imported_agents WHERE local_agent_id = ?").get(localAgentId) as
+    | Record<string, unknown>
+    | undefined;
+  return row
+    ? { localAgentId: String(row.local_agent_id), grantId: String(row.grant_id), createdAtMs: Number(row.created_at) }
+    : null;
+}
+
+export function getA2aImportedAgentByGrant(grantId: string): A2aImportedAgent | null {
+  const row = db().prepare("SELECT * FROM a2a_imported_agents WHERE grant_id = ?").get(grantId) as
+    | Record<string, unknown>
+    | undefined;
+  return row
+    ? { localAgentId: String(row.local_agent_id), grantId: String(row.grant_id), createdAtMs: Number(row.created_at) }
+    : null;
+}
+
+export function listA2aImportedAgents(): A2aImportedAgent[] {
+  const rows = db()
+    .prepare("SELECT * FROM a2a_imported_agents ORDER BY created_at ASC")
+    .all() as Row[];
+  return rows.map((row) => ({
+    localAgentId: String(row.local_agent_id),
+    grantId: String(row.grant_id),
+    createdAtMs: Number(row.created_at),
+  }));
+}
+
+/**
+ * Bind a local canonical agent id to an import grant.
+ *
+ * Idempotent on the grant: a reconnect or a retried approval returns the
+ * existing registration rather than minting a second roster row, which is the
+ * duplicate-roster defect `docs/access.md` calls out by name.
+ */
+export async function registerA2aImportedAgent(params: {
+  localAgentId: string;
+  grantId: string;
+  now?: () => number;
+}): Promise<A2aImportedAgent> {
+  const existing = getA2aImportedAgentByGrant(params.grantId);
+  if (existing) {
+    return existing;
+  }
+  const now = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare("INSERT INTO a2a_imported_agents (local_agent_id, grant_id, created_at) VALUES (?, ?, ?)")
+      .run(params.localAgentId, params.grantId, now),
+  );
+  return { localAgentId: params.localAgentId, grantId: params.grantId, createdAtMs: now };
+}
