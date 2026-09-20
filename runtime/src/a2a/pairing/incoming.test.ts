@@ -38,6 +38,10 @@ import {
 const REMOTE = createA2aTestKeys();
 const OTHER = createA2aTestKeys();
 const HOST_AGENT = "researcher";
+// Two share tokens, in the shape `share-token.ts` mints: 43 base64url
+// characters. Fixed rather than minted so a failure reads the same twice.
+const SHARE_TOKEN = "a".repeat(43);
+const OTHER_SHARE_TOKEN = "b".repeat(43);
 /** One salt for the fixture: the salt's job is precomputation, not per-test variety. */
 const SALT = "fixture-salt";
 /** The requester's contribution, as one fixture: a test is one exchange. */
@@ -56,7 +60,12 @@ beforeEach(async () => {
   if (!self.ok) {
     throw new Error("self peer unavailable");
   }
-  await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: HOST_AGENT, displayName: "Rae" });
+  await upsertA2aPublishedAgent({
+    hostPeerId: self.peer.peerId,
+    hostAgentId: HOST_AGENT,
+    displayName: "Rae",
+    shareToken: SHARE_TOKEN,
+  });
 });
 
 afterEach(() => {
@@ -67,11 +76,11 @@ afterEach(() => {
  * One request, as the route makes it. The code does not exist yet: both sides
  * derive it once the requester has revealed, which `reveal` below does.
  */
-async function raise(overrides?: { publicKey?: string; hostAgentId?: string; ephemeral?: A2aSasKeyPair }) {
+async function raise(overrides?: { publicKey?: string; shareToken?: string; ephemeral?: A2aSasKeyPair }) {
   return await recordIncomingPairingRequest({
     requesterPublicKey: overrides?.publicKey ?? REMOTE.publicKey,
     requesterLabel: "acme",
-    hostAgentId: overrides?.hostAgentId ?? HOST_AGENT,
+    shareToken: overrides?.shareToken ?? SHARE_TOKEN,
     codeSalt: SALT,
     sasCommitment: a2aSasCommitment((overrides?.ephemeral ?? REQUESTER_EPHEMERAL).publicKey),
   });
@@ -96,6 +105,7 @@ async function reveal(
   const accepted = await recordIncomingPairingReveal({
     requesterPublicKey: publicKey,
     requestId: raised.request.requestId,
+    shareToken: raised.publication.shareToken ?? "",
     ephemeralPublicKey: ephemeral.publicKey,
     // The reveal happens while the request is alive: a case that drives the
     // clock forward has to reveal on the EARLY one, or it is testing expiry
@@ -117,6 +127,7 @@ async function reveal(
     peerEphemeralPublicKey: raised.ephemeralPublicKey,
     requesterKeyId: deriveA2aPeerKeyId(publicKey),
     ownerKeyId: self.peer.keyId,
+    shareToken: raised.publication.shareToken ?? "",
     hostAgentId: raised.publication.hostAgentId,
     returnOrigin: raised.request.returnOrigin ?? "",
     requestId: raised.request.requestId,
@@ -194,8 +205,43 @@ describe("recording a request", () => {
     expect(listA2aPairingRequests()).toEqual([]);
   });
 
-  it("refuses an agent this instance has not published", async () => {
-    expect(await raise({ hostAgentId: "ghost" })).toEqual({
+  it("refuses a reveal that names a publication the request did not", async () => {
+    // The token is in the SIGNED reveal body and was declared, type-checked and
+    // then never read. It cannot be wrong without the request id also being
+    // wrong today, which is exactly why the comparison is cheap: it makes an
+    // assumption a reader would make anyway actually true.
+    const raised = await raise();
+    if (!raised.ok) {
+      throw new Error("the request was refused");
+    }
+    expect(
+      await recordIncomingPairingReveal({
+        requesterPublicKey: REMOTE.publicKey,
+        requestId: raised.request.requestId,
+        shareToken: OTHER_SHARE_TOKEN,
+        ephemeralPublicKey: REQUESTER_EPHEMERAL.publicKey,
+      }),
+    ).toEqual({ ok: false, reason: "unknown_request" });
+  });
+
+  it("refuses a share token this instance has not minted", async () => {
+    expect(await raise({ shareToken: "c".repeat(43) })).toEqual({
+      ok: false,
+      reason: "unknown_publication",
+    });
+  });
+
+  it("refuses a share token that belongs to a publication a PEER hosts", async () => {
+    // The table holds both, and a row we did not host carries the token OUR
+    // person pasted. Accepting a pairing request against one of those would be
+    // this instance granting access to somebody else's agent.
+    const peerToken = "d".repeat(43);
+    await upsertA2aPublishedAgent({
+      hostPeerId: "some-other-peer",
+      hostAgentId: "theirs",
+      shareToken: peerToken,
+    });
+    expect(await raise({ shareToken: peerToken })).toEqual({
       ok: false,
       reason: "unknown_publication",
     });
@@ -315,7 +361,7 @@ describe("approving a request", () => {
     const now = 1_000_000;
     const raised = await recordIncomingPairingRequest({
       requesterPublicKey: REMOTE.publicKey,
-      hostAgentId: HOST_AGENT,
+      shareToken: SHARE_TOKEN,
       codeSalt: SALT,
       sasCommitment: a2aSasCommitment(REQUESTER_EPHEMERAL.publicKey),
       now: () => now,
@@ -343,11 +389,15 @@ describe("approving a request", () => {
     if (!self.ok) {
       throw new Error("self peer unavailable");
     }
-    await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: "planner" });
+    await upsertA2aPublishedAgent({
+      hostPeerId: self.peer.peerId,
+      hostAgentId: "planner",
+      shareToken: OTHER_SHARE_TOKEN,
+    });
     const first = await pending();
     const second = await recordIncomingPairingRequest({
       requesterPublicKey: OTHER.publicKey,
-      hostAgentId: "planner",
+      shareToken: OTHER_SHARE_TOKEN,
       codeSalt: SALT,
       sasCommitment: a2aSasCommitment(REQUESTER_EPHEMERAL.publicKey),
     });

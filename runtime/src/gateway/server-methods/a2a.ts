@@ -31,14 +31,16 @@ import {
   readOutgoingPairingCode,
   startOutgoingPairingRequest,
 } from "../../a2a/pairing/outgoing.js";
-import { a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
+import { a2aProtocolUrl, a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
+import { findA2aSharedAvatarPath } from "../../a2a/profile/avatar-store.js";
+import { previewA2aShareLink } from "../../a2a/profile/service.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
 import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
 import { isHumanOnlyA2aRpcMethod, type A2aImportUnavailableReason } from "../../a2a/contract.js";
 import { A2A_PAIRING_CODE_MAX_ATTEMPTS } from "../../a2a/pairing-code.js";
 import { resolveImportedA2aTarget } from "../../a2a/service.js";
-import { listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
+import { getA2aGrant, listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
 import { getA2aPeer, getSelfA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
 import { getA2aPublishedAgent } from "../../a2a/store/publications.js";
 import type { A2aGrant, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../../a2a/store/types.js";
@@ -76,35 +78,73 @@ function peerRow(peer: A2aPeer) {
 }
 
 /**
- * One publication, with the URL it is reachable at.
+ * One publication, with the two addresses it has and the profile on its card.
  *
- * `cardUrl` is stored for a PEER's publication, because we were handed it. For
- * one of OURS nothing is stored and it is derived here, from the same resolver
- * and the same builder `a2a.publish` used a moment earlier: a share link is a
- * function of the configured origin and the agent id, and storing a copy would
- * be a second answer that goes stale the day an operator changes the origin.
+ * THE LINK AND THE ENDPOINT ARE TWO THINGS NOW. `shareUrl` is what an operator
+ * sends somebody: a token, unguessable, and the only address on this row that
+ * belongs in a message to another person. `cardUrl` is the A2A protocol
+ * endpoint that JSON-RPC goes to once there is a grant. They were one field
+ * until the share link stopped naming the agent, and keeping them one would
+ * have meant either handing out an enumerable address or posting RPC at a card.
  *
- * It is derived at all because `a2a.publish` returned it ONCE. An operator who
- * reloaded the page had lost the link and the page could only say it had none,
- * which the live browser run found. A public URL grants nothing on its own --
- * `docs/access.md` is explicit -- so there is nothing here to withhold.
+ * The share URL is DERIVED rather than stored, from the configured origin and
+ * the token on the row, because a stored copy goes stale the day an operator
+ * changes the origin -- and it is derived at all because `a2a.publish` returned
+ * it ONCE and an operator who reloaded the page had lost it, which the live
+ * browser run found. Only for OURS: a peer's link is theirs to give out.
+ *
+ * `avatarPath` is a path on THIS instance for a picture this instance imported
+ * and keeps. Only for a peer's publication, and never an absolute URL.
  */
 function publicationRow(publication: A2aPublishedAgent, selfPeerId: string | undefined) {
   const isLocal = publication.hostPeerId === selfPeerId;
   const origin = isLocal ? resolveA2aExpectedOrigin() : null;
+  const shareUrl =
+    origin && publication.shareToken ? a2aShareUrl({ origin, shareToken: publication.shareToken }) : undefined;
+  // For a PEER'S publication the endpoint was recorded when our person pasted
+  // the link; for one of OURS nothing stores it, and it is derived from the
+  // same resolver -- a protocol endpoint is a function of the configured origin
+  // and the agent id, and a stored copy would go stale the day an operator
+  // changed the origin.
   const cardUrl =
     publication.cardUrl ??
-    (origin ? a2aShareUrl({ origin, hostAgentId: publication.hostAgentId }) : undefined);
+    (origin ? a2aProtocolUrl({ origin, hostAgentId: publication.hostAgentId }) : undefined);
+  const avatarPath = isLocal ? undefined : importedAvatarPathFor(publication);
   return {
     publicationId: publication.publicationId,
     hostPeerId: publication.hostPeerId,
     hostAgentId: publication.hostAgentId,
     isLocal,
     ...(publication.displayName ? { displayName: publication.displayName } : {}),
+    ...(publication.description ? { description: publication.description } : {}),
     ...(publication.projectId ? { projectId: publication.projectId } : {}),
     ...(cardUrl ? { cardUrl } : {}),
+    ...(shareUrl ? { shareUrl } : {}),
+    ...(avatarPath ? { avatarPath } : {}),
     createdAtMs: publication.createdAtMs,
   };
+}
+
+/**
+ * The local picture for a peer's publication, through its imported roster row.
+ *
+ * Keyed on the LOCAL agent id, which is where the importer stored it, so this
+ * walks grant -> registration rather than guessing a key from the publication.
+ * Absent until there is an import, which is correct: before a pairing the
+ * picture belongs to a preview and the preview's own result carries its path.
+ */
+function importedAvatarPathFor(publication: A2aPublishedAgent): string | undefined {
+  for (const imported of listA2aImportedAgents()) {
+    const grant = getA2aGrant(imported.grantId);
+    if (grant?.publicationId !== publication.publicationId) {
+      continue;
+    }
+    const path = findA2aSharedAvatarPath(imported.localAgentId);
+    if (path) {
+      return path;
+    }
+  }
+  return undefined;
 }
 
 function grantRow(grant: A2aGrant) {
@@ -197,9 +237,16 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       return;
     }
     const projectId = (params as { projectId?: unknown } | undefined)?.projectId;
+    // The profile fields are read as PRESENT-OR-ABSENT rather than through
+    // `stringParam`, because the empty string is a real instruction here: it is
+    // how an operator clears a description they wrote, and `stringParam` would
+    // read it as "not supplied" and silently keep it.
+    const profile = params as { displayName?: unknown; description?: unknown; newLink?: unknown } | undefined;
     const result = await publishLocalAgent({
       agentId,
-      ...(stringParam(params, "displayName") ? { displayName: stringParam(params, "displayName")! } : {}),
+      ...(typeof profile?.displayName === "string" ? { displayName: profile.displayName } : {}),
+      ...(typeof profile?.description === "string" ? { description: profile.description } : {}),
+      ...(profile?.newLink === true ? { newLink: true } : {}),
       // Present-but-null clears it back to the default; absent leaves it.
       ...(projectId === undefined ? {} : { projectId: typeof projectId === "string" ? projectId : null }),
       origin: resolveA2aExpectedOrigin(),
@@ -229,6 +276,33 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       return;
     }
     respond(true, { publicationId: result.publicationId, revokedGrants: result.revokedGrants }, undefined);
+  },
+
+  /**
+   * The card behind a link somebody pasted, fetched by THIS runtime.
+   *
+   * Never by the browser: a page that fetched it would be the operator's own
+   * machine calling a stranger's host the moment they pasted a link. The
+   * runtime fetches through the outbound destination guard, sanitises, keeps
+   * the picture locally and hands back a same-origin path.
+   *
+   * It grants nothing and discloses nothing, so it is ordinary management: no
+   * person-only gate, and an agent preparing a connection may call it.
+   */
+  "a2a.share.preview": async ({ params, respond }) => {
+    const url = stringParam(params, "url");
+    if (!url) {
+      invalid(respond, "invalid a2a.share.preview params: url is required");
+      return;
+    }
+    const result = await previewA2aShareLink({ url });
+    if (!result.ok) {
+      refuse(respond, result.reason);
+      return;
+    }
+    // The link as the runtime PARSED it, so the page asks with the same one it
+    // previewed rather than with whatever whitespace or suffix was pasted.
+    respond(true, { card: result.card, url: a2aShareUrl(result.target) }, undefined);
   },
 
   "a2a.publication.list": ({ respond }) => {

@@ -53,6 +53,21 @@ export const RIDER_FRAME_CLOSE_PANEL = "easy-rider:close-panel";
  * repository; keep the two in step.
  */
 export const RIDER_FRAME_FRONT_TAB = "easy-rider:front-tab";
+/**
+ * Page -> host: the chat this page is now showing.
+ *
+ * The path only. The host files it against the tab the person is looking at,
+ * so that coming back to that tab comes back to this chat, and it has no
+ * business knowing anything else about the conversation.
+ */
+export const RIDER_FRAME_CHAT_HERE = "easy-rider:chat-here";
+/**
+ * Host -> page: show the chat the tab now in front was last on.
+ *
+ * `null` means a tab this browser has not seen, so stay where you are rather
+ * than following the tab they came from.
+ */
+export const RIDER_FRAME_SHOW_CHAT = "easy-rider:show-chat";
 
 export type RiderFrameFrontTab = {
   type: typeof RIDER_FRAME_FRONT_TAB;
@@ -60,10 +75,13 @@ export type RiderFrameFrontTab = {
 };
 
 export type RiderFrameSeed = { type: typeof RIDER_FRAME_SIGN_IN; url: string; bootstrapToken: string };
+export type RiderFrameShowChat = { type: typeof RIDER_FRAME_SHOW_CHAT; path: string | null };
+
 export type RiderFrameHostMessage =
   | RiderFrameSeed
   | { type: typeof RIDER_FRAME_SIGN_OUT }
-  | RiderFrameFrontTab;
+  | RiderFrameFrontTab
+  | RiderFrameShowChat;
 
 /** True when this document is the side panel inside another document. */
 export function isFramedRiderPanel(
@@ -106,6 +124,12 @@ function isHostMessage(data: unknown): data is RiderFrameHostMessage {
   if (!data || typeof data !== "object") return false;
   const message = data as { type?: unknown; url?: unknown; bootstrapToken?: unknown };
   if (message.type === RIDER_FRAME_SIGN_OUT) return true;
+  if (message.type === RIDER_FRAME_SHOW_CHAT) {
+    const path = (data as RiderFrameShowChat).path;
+    // A path of our own making or nothing. A string from the host that does
+    // not look like one of this app's routes is not something to navigate to.
+    return path === null || (typeof path === "string" && path.startsWith("/") && path.length <= 512);
+  }
   if (message.type === RIDER_FRAME_FRONT_TAB) {
     const site = (data as RiderFrameFrontTab).site;
     if (site === null) return true;

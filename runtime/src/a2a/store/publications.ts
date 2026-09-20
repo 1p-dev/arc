@@ -2,13 +2,23 @@
  * Publication rows: an agent offered at an A2A endpoint, by us or by a peer.
  *
  * `hostPeerId` is who RUNS it, so `hostAgentId` is namespaced by authenticated
- * peer and two peers may publish the same name without colliding. Card URL and
- * display name are mutable metadata that a profile refresh may change; neither
- * is identity, so a rename can never merge or split a publication.
+ * peer and two peers may publish the same name without colliding. The card URL,
+ * the display name and the description are mutable metadata that a profile
+ * refresh may change; none of them is identity, so a rename can never merge or
+ * split a publication.
+ *
+ * THE SHARE TOKEN IS A SECRET AND AN INDEX AT THE SAME TIME. It is what a
+ * person pastes, so every lookup for the public card and the pairing request
+ * comes through `findA2aPublishedAgentByShareToken`, and the column is uniquely
+ * indexed so one token can only ever answer with one row. It is NOT identity
+ * either: rotating it is the supported way to stop honouring a link that was
+ * forwarded somewhere it should not have been, and the publication, its grants
+ * and its conversations all survive that.
  */
 
 import crypto from "node:crypto";
 import { runEasyDbWrite } from "../../easy-db/database.js";
+import { isA2aShareTokenShape } from "../share-token.js";
 import { db, optionalText, type Row, rowToPublication } from "./rows.js";
 import type { A2aPublishedAgent } from "./types.js";
 
@@ -27,6 +37,23 @@ export function findA2aPublishedAgent(hostPeerId: string, hostAgentId: string): 
   return row ? rowToPublication(row) : null;
 }
 
+/**
+ * The publication a share token names, or null.
+ *
+ * SHAPE-CHECKED BEFORE THE READ, so a path segment that cannot be one of our
+ * tokens costs a string test rather than a query, and so a malformed token and
+ * a well-formed one nobody published take the same path to the same answer.
+ */
+export function findA2aPublishedAgentByShareToken(shareToken: string): A2aPublishedAgent | null {
+  if (!isA2aShareTokenShape(shareToken)) {
+    return null;
+  }
+  const row = db().prepare("SELECT * FROM a2a_published_agents WHERE share_token = ?").get(shareToken) as
+    | Row
+    | undefined;
+  return row ? rowToPublication(row) : null;
+}
+
 export function listA2aPublishedAgents(hostPeerId?: string): A2aPublishedAgent[] {
   const rows = (
     hostPeerId
@@ -42,6 +69,13 @@ export async function upsertA2aPublishedAgent(params: {
   hostAgentId: string;
   cardUrl?: string;
   displayName?: string;
+  /**
+   * The share card's description. Absent LEAVES what is there; the empty string
+   * clears it, which is how an operator removes a description they wrote.
+   */
+  description?: string;
+  /** The share link's token. Absent LEAVES what is there; a value replaces it. */
+  shareToken?: string;
   /** The publisher's choice of project. Absent LEAVES what is there. */
   projectId?: string | null;
   now?: () => number;
@@ -51,29 +85,50 @@ export async function upsertA2aPublishedAgent(params: {
   if (existing) {
     const cardUrl = params.cardUrl ?? existing.cardUrl;
     const displayName = params.displayName ?? existing.displayName;
+    // The empty string is a real instruction here and `??` would swallow it: an
+    // operator deleting the description they wrote must not silently keep it.
+    const description =
+      params.description === undefined ? existing.description : optionalText(params.description);
+    const shareToken = params.shareToken ?? existing.shareToken;
     // `undefined` leaves the project alone and `null` clears it back to the
     // default: an upsert that happens to omit the field must not silently
     // unfile somebody's publication.
     const projectId = params.projectId === undefined ? existing.projectId : (params.projectId ?? undefined);
-    if (cardUrl === existing.cardUrl && displayName === existing.displayName && projectId === existing.projectId) {
+    if (
+      cardUrl === existing.cardUrl &&
+      displayName === existing.displayName &&
+      description === existing.description &&
+      shareToken === existing.shareToken &&
+      projectId === existing.projectId
+    ) {
       return existing;
     }
     await runEasyDbWrite(() =>
       db()
         .prepare(
-          "UPDATE a2a_published_agents SET card_url = ?, display_name = ?, project_id = ?, updated_at = ? WHERE publication_id = ?",
+          `UPDATE a2a_published_agents
+              SET card_url = ?, display_name = ?, share_description = ?, share_token = ?, project_id = ?, updated_at = ?
+            WHERE publication_id = ?`,
         )
-        .run(cardUrl ?? null, displayName ?? null, projectId ?? null, now, existing.publicationId),
+        .run(
+          cardUrl ?? null,
+          displayName ?? null,
+          description ?? null,
+          shareToken ?? null,
+          projectId ?? null,
+          now,
+          existing.publicationId,
+        ),
     );
-    return { ...existing, cardUrl, displayName, projectId, updatedAtMs: now };
+    return { ...existing, cardUrl, displayName, description, shareToken, projectId, updatedAtMs: now };
   }
   const publicationId = crypto.randomUUID();
   await runEasyDbWrite(() =>
     db()
       .prepare(
         `INSERT INTO a2a_published_agents
-           (publication_id, host_peer_id, host_agent_id, card_url, display_name, project_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+           (publication_id, host_peer_id, host_agent_id, card_url, display_name, share_description, share_token, project_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         publicationId,
@@ -81,6 +136,8 @@ export async function upsertA2aPublishedAgent(params: {
         params.hostAgentId,
         params.cardUrl ?? null,
         params.displayName ?? null,
+        optionalText(params.description) ?? null,
+        params.shareToken ?? null,
         params.projectId ?? null,
         now,
         now,
@@ -92,6 +149,8 @@ export async function upsertA2aPublishedAgent(params: {
     hostAgentId: params.hostAgentId,
     cardUrl: optionalText(params.cardUrl),
     displayName: optionalText(params.displayName),
+    description: optionalText(params.description),
+    shareToken: optionalText(params.shareToken),
     projectId: optionalText(params.projectId ?? undefined),
     createdAtMs: now,
     updatedAtMs: now,

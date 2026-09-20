@@ -12,7 +12,8 @@ import { createProject, linkEntity } from "../../projects/store.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import { getA2aPublicationProjectId } from "../store/publications.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
-import { publishLocalAgent } from "./publish.js";
+import { isA2aShareTokenShape } from "../share-token.js";
+import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "./publish.js";
 
 const OPERATOR: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
 const ORIGIN = "https://acme.example";
@@ -26,6 +27,95 @@ beforeEach(() => {
 
 afterEach(() => {
   env.dispose();
+});
+
+describe("the share link and the profile on its card", () => {
+  it("mints an unguessable link, and the link names no agent", async () => {
+    const result = await publishLocalAgent({
+      agentId: "researcher",
+      displayName: "Rae",
+      description: "Reads long documents.",
+      origin: ORIGIN,
+      caller: OPERATOR,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    // THE WHOLE POINT OF THE TOKEN. An agent id is a guessable word, which is
+    // why the card at the protocol endpoint is blank; the link is unguessable,
+    // so the card behind it can carry a name and a face.
+    expect(result.shareUrl).toContain("/__a2a__/share/");
+    expect(result.shareUrl).not.toContain("researcher");
+    expect(isA2aShareTokenShape(result.publication.shareToken)).toBe(true);
+    expect(result.publication.displayName).toBe("Rae");
+    expect(result.publication.description).toBe("Reads long documents.");
+  });
+
+  it("keeps the link when the profile is edited, and rotates it only when asked", async () => {
+    const first = await publishLocalAgent({ agentId: "researcher", displayName: "Rae", origin: ORIGIN, caller: OPERATOR });
+    // Fixing a typo must not silently break a link somebody is already holding.
+    const edited = await publishLocalAgent({
+      agentId: "researcher",
+      description: "Now with a description.",
+      origin: ORIGIN,
+      caller: OPERATOR,
+    });
+    expect(first.ok && edited.ok && edited.shareUrl).toBe(first.ok ? first.shareUrl : "");
+
+    const rotated = await publishLocalAgent({ agentId: "researcher", newLink: true, origin: ORIGIN, caller: OPERATOR });
+    expect(rotated.ok && rotated.shareUrl).not.toBe(first.ok ? first.shareUrl : "");
+    // And it is the same publication: grants and conversations reference it,
+    // so a rotation must not mint a second row.
+    expect(rotated.ok && rotated.publication.publicationId).toBe(first.ok ? first.publication.publicationId : "");
+  });
+
+  it("clears a description with the empty string, rather than reading it as absent", async () => {
+    await publishLocalAgent({ agentId: "researcher", description: "Temporary.", origin: ORIGIN, caller: OPERATOR });
+    const cleared = await publishLocalAgent({ agentId: "researcher", description: "", origin: ORIGIN, caller: OPERATOR });
+    expect(cleared.ok && cleared.publication.description).toBeUndefined();
+  });
+
+  it("refuses a name or a description this instance will not put on a card", async () => {
+    // TOLD, NOT SILENTLY CORRECTED. These are words an operator typed or
+    // pasted, and a runtime that quietly repaired them would show a name
+    // nobody wrote to the people the link is sent to.
+    const reordering = await publishLocalAgent({
+      agentId: "researcher",
+      displayName: "Rae\u202Eevil",
+      origin: ORIGIN,
+      caller: OPERATOR,
+    });
+    expect(reordering).toMatchObject({ ok: false, reason: "invalid_profile" });
+    const tooLong = await publishLocalAgent({
+      agentId: "researcher",
+      description: "x".repeat(1000),
+      origin: ORIGIN,
+      caller: OPERATOR,
+    });
+    expect(tooLong).toMatchObject({ ok: false, reason: "invalid_profile" });
+    // Nothing was written: a refused publish leaves no half-made publication.
+    expect(listA2aPublications()).toHaveLength(0);
+  });
+
+  it("rotates the link when the operator stops sharing", async () => {
+    // "Stop sharing this" means the LINK stops working too. Revoking the
+    // grants stops the peers who were approved; rotating stops everyone who
+    // was merely sent the link, which is the larger group.
+    const published = await publishLocalAgent({ agentId: "researcher", origin: ORIGIN, caller: OPERATOR });
+    expect(published.ok).toBe(true);
+    if (!published.ok) {
+      return;
+    }
+    const before = published.publication.shareToken;
+    const stopped = await unpublishLocalAgent({ publicationId: published.publication.publicationId, caller: OPERATOR });
+    expect(stopped.ok).toBe(true);
+    const after = listA2aPublications().find(
+      (row) => row.publicationId === published.publication.publicationId,
+    );
+    expect(after?.shareToken).not.toBe(before);
+    expect(isA2aShareTokenShape(after?.shareToken)).toBe(true);
+  });
 });
 
 describe("publishing into a project", () => {

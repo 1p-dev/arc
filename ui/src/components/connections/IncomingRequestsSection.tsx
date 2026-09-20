@@ -8,10 +8,12 @@ import { Input } from "@/components/ui/input";
 import { a2aPairApprove, a2aPairReject } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import { useNow } from "@/hooks/useNow";
+import { ShareCard } from "@/components/a2a/ShareCard";
 import {
   attemptsLeftWords,
   directionWords,
   peerName,
+  publicationCard,
   publicationName,
   shortKeyId,
   type A2aPairingRequestRow,
@@ -132,10 +134,12 @@ function IncomingRequestRow({
       className="rounded-lg border border-border border-l-4 border-l-amber-400 bg-card p-3 dark:border-l-amber-500"
       data-a2a-request={row.requestId}
     >
-      <p className="text-sm font-medium text-foreground">
-        {who} wants {what}
-      </p>
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-sm font-medium text-foreground">{who} wants this agent</p>
+      {/* WHAT THEY WILL GET, as the card they were shown when they opened the
+          link. The same component the publish preview drew, so an operator
+          approving somebody is looking at what that person is looking at. */}
+      <ShareCard card={publicationCard(publication)} compact className="mt-1.5" />
+      <p className="mt-1.5 text-[11px] text-muted-foreground">
         {peer ? `${shortKeyId(peer.keyId)} · ` : ""}
         {directionWords(row.direction).sentence}
       </p>

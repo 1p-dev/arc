@@ -1,5 +1,5 @@
 /**
- * The fifteen agent-sharing calls, as one client surface.
+ * The sixteen agent-sharing calls, as one client surface.
  *
  * Thin on purpose: every method is one `gateway.request` with the contract's
  * name and the contract's shape, so the page composes screens and this file
@@ -30,6 +30,7 @@ import {
   type A2aPeerListResult,
   type A2aPublicationListResult,
   type A2aPublishResult,
+  type A2aSharePreviewResult,
   type A2aUnpublishResult,
 } from "@/lib/a2a-connections";
 
@@ -68,9 +69,28 @@ async function call<T>(
 
 export function a2aPublish(
   gateway: GatewayClient,
-  params: { agentId: string; displayName?: string },
+  params: {
+    agentId: string;
+    /** The name and description on the share card. Empty string clears one. */
+    displayName?: string;
+    description?: string;
+    /** Mint a new link, so the one already given out stops working. */
+    newLink?: boolean;
+  },
 ): Promise<A2aPublishResult> {
   return call<A2aPublishResult>(gateway, A2A_RPC.publish, params);
+}
+
+/**
+ * The card behind a link somebody pasted, fetched by the RUNTIME.
+ *
+ * Never by this browser: a page that fetched it would be the operator's own
+ * machine calling a stranger's host the moment they pasted a link. It discloses
+ * nothing and grants nothing, so it is safe to call as soon as the box has
+ * something in it.
+ */
+export function a2aSharePreview(gateway: GatewayClient, url: string): Promise<A2aSharePreviewResult> {
+  return call<A2aSharePreviewResult>(gateway, A2A_RPC.sharePreview, { url });
 }
 
 export function a2aUnpublish(

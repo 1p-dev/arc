@@ -12,6 +12,9 @@ import { resolveUserPath } from "../utils.js";
 import { resolveAgentWorkspaceDir } from "./agent-scope.js";
 import { resolveAgentIdentity } from "./identity.js";
 
+/** What the avatar route serves when nothing names a file. One spelling. */
+export const DEFAULT_WORKSPACE_AVATAR_FILENAME = "avatar.webp";
+
 export type AgentAvatarResolution =
   | { kind: "none"; reason: string }
   | { kind: "local"; filePath: string }
@@ -81,4 +84,32 @@ export function resolveAgentAvatar(cfg: EasyConfig, agentId: string): AgentAvata
     return { kind: "none", reason: resolved.reason };
   }
   return { kind: "local", filePath: resolved.filePath };
+}
+
+/**
+ * The avatar FILE for an agent, applying the same default the HTTP route does.
+ *
+ * `resolveAgentAvatar` answers about the CONFIGURED value and says `none` when
+ * there is not one -- which is most agents, because a provisioned agent's face
+ * is `avatar.webp` in its workspace and nothing writes `identity.avatar` for
+ * it. Two places already knew that default and re-derived it
+ * (`gateway/easy-http/routes.ts`'s handler and `gateway/session-utils.ts`'s URL
+ * builder); this is the third caller, so the default lives here now and the
+ * question has one answer.
+ *
+ * Null for a remote or data-URL avatar as well as for a missing file: this
+ * function is for a caller that needs BYTES ON DISK, and the two non-file kinds
+ * are a different question with a different answer.
+ */
+export function resolveAgentAvatarFile(cfg: EasyConfig, agentId: string): string | null {
+  const resolved = resolveAgentAvatar(cfg, agentId);
+  if (resolved.kind === "local") {
+    return resolved.filePath;
+  }
+  if (resolved.kind !== "none") {
+    return null;
+  }
+  const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
+  const fallback = resolveLocalAvatarPath({ raw: DEFAULT_WORKSPACE_AVATAR_FILENAME, workspaceDir });
+  return fallback.ok ? fallback.filePath : null;
 }
