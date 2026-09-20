@@ -19,6 +19,7 @@ import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { loadConfig } from "../../config/config.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { buildAgentMainSessionKey } from "../../routing/session-key.js";
+import { A2A_PAIR_CARD_TYPES, type A2aPairCardData } from "../contract.js";
 
 export type A2aPairingNotice =
   | {
@@ -48,11 +49,7 @@ function noticeText(notice: A2aPairingNotice): string {
     : `Access to ${notice.agentLabel} on ${notice.peerLabel} has ended. Anything already sent stays with them.`;
 }
 
-const NOTICE_TYPE = {
-  requested: "a2a-pair-requested",
-  approved: "a2a-pair-approved",
-  revoked: "a2a-pair-revoked",
-} as const;
+// The trio has one owner: `../contract.ts`, which the UI lane reads too.
 
 /**
  * Append one pairing card to the default agent's main chat.
@@ -69,15 +66,13 @@ export async function appendA2aPairingNotice(notice: A2aPairingNotice): Promise<
     const subject = notice.kind === "requested" ? notice.requestId : notice.grantId;
     await appendSystemEntryInSessionLane({
       sessionKey,
-      type: NOTICE_TYPE[notice.kind],
+      type: A2A_PAIR_CARD_TYPES[notice.kind],
       text: noticeText(notice),
       severity: "info",
       // Safe facts only. The code is never here; the UI fetches it by id.
-      data: {
-        requestId: notice.kind === "requested" ? notice.requestId : undefined,
-        grantId: notice.kind === "requested" ? undefined : notice.grantId,
-        direction: notice.direction,
-      },
+      data: (notice.kind === "requested"
+        ? { requestId: notice.requestId, direction: notice.direction }
+        : { grantId: notice.grantId, direction: notice.direction }) satisfies A2aPairCardData,
       // Keyed on the subject so a retried approval, or the same pass rewritten
       // after a restart, is discarded by the transcript rather than said twice.
       idempotencyKey: `a2a-pair:${notice.kind}:${createHash("sha256").update(subject).digest("hex").slice(0, 16)}`,

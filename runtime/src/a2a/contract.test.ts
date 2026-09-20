@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import { ProtocolSchemas } from "../gateway/protocol/schema/protocol-schemas.js";
+import {
+  A2A_HUMAN_ONLY_RPC_METHODS,
+  A2A_MANAGEMENT_TOOL_ACTIONS,
+  A2A_MANAGEMENT_TOOL_NAME,
+  A2A_PAIR_CARD_TYPES,
+  A2A_RPC_METHODS,
+  isHumanOnlyA2aRpcMethod,
+} from "./contract.js";
+import { SYSTEM_ENTRY_TYPE_VALUES } from "../sessions/system-entry.js";
+
+/**
+ * The contract a separate UI lane builds against, pinned before either side
+ * exists.
+ *
+ * The case that BITES is `no schema outside the two human-only calls mentions a
+ * code`: it walks every registered A2A schema looking for the field, so a later
+ * hand that adds `code` to a list result -- to save the UI a round trip, which
+ * is exactly how it would happen -- turns this red instead of quietly putting a
+ * pairing secret in a response a tool can read and a log can keep.
+ *
+ * The second is `the management tool has no action that touches a code`. That
+ * property lives in the ARGUMENT UNION rather than in a handler check, because
+ * an action that does not exist cannot be reached by a model that has been
+ * argued into trying.
+ */
+
+/** Every A2A schema the protocol registry knows, by name. */
+function a2aSchemas(): Array<[string, unknown]> {
+  return Object.entries(ProtocolSchemas).filter(([name]) => name.startsWith("A2a"));
+}
+
+/** Property names anywhere inside a schema, however deeply nested. */
+function propertyNames(schema: unknown, found = new Set<string>()): Set<string> {
+  if (!schema || typeof schema !== "object") {
+    return found;
+  }
+  const node = schema as Record<string, unknown>;
+  const properties = node.properties;
+  if (properties && typeof properties === "object") {
+    for (const [key, value] of Object.entries(properties as Record<string, unknown>)) {
+      found.add(key);
+      propertyNames(value, found);
+    }
+  }
+  for (const value of Object.values(node)) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        propertyNames(item, found);
+      }
+    } else if (value && typeof value === "object" && value !== properties) {
+      propertyNames(value, found);
+    }
+  }
+  return found;
+}
+
+describe("the A2A operator surface", () => {
+  it("registers a schema for every call (control: the walk has something to walk)", () => {
+    const names = a2aSchemas().map(([name]) => name);
+    expect(names.length).toBeGreaterThan(20);
+    for (const method of Object.values(A2A_RPC_METHODS)) {
+      // Every method name has at least a params schema under a matching name.
+      const suffix = method
+        .split(".")
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join("")
+        .replace(/^A2a/, "A2a");
+      expect(names.some((name) => name.startsWith(suffix))).toBe(true);
+    }
+  });
+
+  it("names every method under the a2a family", () => {
+    for (const method of Object.values(A2A_RPC_METHODS)) {
+      expect(method).toMatch(/^a2a\.[a-z][A-Za-z.]*$/);
+    }
+    // No two operations share a name.
+    const names = Object.values(A2A_RPC_METHODS);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  // THE ONE THAT BITES.
+  it("mentions a code in no schema outside the two human-only calls", () => {
+    const allowed = new Set(["A2aPairCodeParams", "A2aPairCodeResult", "A2aPairApproveParams"]);
+    for (const [name, schema] of a2aSchemas()) {
+      if (allowed.has(name)) {
+        continue;
+      }
+      const properties = propertyNames(schema);
+      expect(properties.has("code"), `${name} must not carry a code`).toBe(false);
+      expect(properties.has("codeHash"), `${name} must not carry a code commitment`).toBe(false);
+    }
+  });
+
+  it("carries a code in exactly one result and exactly one params", () => {
+    // One way out (the person reads it) and one way in (the person types it).
+    const withCode = a2aSchemas()
+      .filter(([, schema]) => propertyNames(schema).has("code"))
+      .map(([name]) => name)
+      .toSorted();
+    expect(withCode).toEqual(["A2aPairApproveParams", "A2aPairCodeResult"]);
+  });
+
+  it("keeps the peer's public key off the operator surface", () => {
+    // The key id identifies a peer for a person. The key itself invites a
+    // caller to use it somewhere the store has not approved.
+    for (const [name, schema] of a2aSchemas()) {
+      expect(propertyNames(schema).has("publicKey"), `${name} must not carry a public key`).toBe(false);
+    }
+  });
+
+  it("marks the two calls only a person may make", () => {
+    expect([...A2A_HUMAN_ONLY_RPC_METHODS].toSorted()).toEqual(["a2a.pair.approve", "a2a.pair.code"]);
+    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairApprove)).toBe(true);
+    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairList)).toBe(false);
+  });
+});
+
+describe("the management tool", () => {
+  it("is named without a prefix", () => {
+    expect(A2A_MANAGEMENT_TOOL_NAME).toBe("a2a_connections");
+    expect(A2A_MANAGEMENT_TOOL_NAME).not.toMatch(/^oc_/);
+  });
+
+  // THE SECOND ONE THAT BITES.
+  it("has no action that touches a code", () => {
+    for (const action of A2A_MANAGEMENT_TOOL_ACTIONS) {
+      expect(action).not.toMatch(/code|approve|confirm/i);
+    }
+    expect([...A2A_MANAGEMENT_TOOL_ACTIONS].toSorted()).toEqual([
+      "forget",
+      "inspect",
+      "list",
+      "publish",
+      "request",
+      "revoke",
+      "unpublish",
+    ]);
+  });
+});
+
+describe("the pairing cards", () => {
+  it("names three types the catalogue already has", () => {
+    for (const type of Object.values(A2A_PAIR_CARD_TYPES)) {
+      expect(SYSTEM_ENTRY_TYPE_VALUES).toContain(type);
+    }
+  });
+});

@@ -1,0 +1,183 @@
+/**
+ * The whole A2A operator surface, named once, before any of it is built.
+ *
+ * Three things a caller needs and cannot infer from the handlers: what the RPC
+ * methods are called, what the management tool may and may not do, and what
+ * shape the three pairing cards carry. A separate lane builds the UI against
+ * this file while the runtime side is written, so it is a contract rather than
+ * a summary: the names here are the names.
+ *
+ * The schemas are `../gateway/protocol/schema/a2a.ts`. Nothing is registered
+ * yet -- the gateway's advertised-method list is asserted to equal the
+ * registered handlers exactly, so a name joins it when its handler does.
+ *
+ * THE LINE THAT SHAPES ALL OF IT. A pairing code is read by a person and typed
+ * by a person. Two methods touch one, `a2a.pair.code` and `a2a.pair.approve`,
+ * and both are refused to a model-driven caller whatever scopes its session
+ * holds (`pairing/authz.ts`). Everything else is management, open to an agent
+ * under local authority, and safe to render in a card.
+ */
+
+import type { A2aGrantDirection } from "../canon/a2a-grant-state.js";
+
+// ---------------------------------------------------------------------------
+// RPC method names
+// ---------------------------------------------------------------------------
+
+/**
+ * Named after `device.pair.*`, which is the closest existing surface and the
+ * one an operator has already learned: a family, a noun, a verb.
+ *
+ * `a2a.publish` and `a2a.unpublish` are two segments rather than three because
+ * the verb IS the operation, the way `agent.create` and `agent.delete` are.
+ */
+export const A2A_RPC_METHODS = {
+  /** Offer one of this instance's own agents at an A2A URL. */
+  publish: "a2a.publish",
+  /** Revoke every live export grant for a publication. The row stays. */
+  unpublish: "a2a.unpublish",
+  /** What this instance offers, and what it knows a peer offers. */
+  publicationList: "a2a.publication.list",
+
+  /** Start a request from a URL the other person sent. Returns no code. */
+  pairRequest: "a2a.pair.request",
+  /** The code for one of OUR outgoing requests. A person only. */
+  pairCode: "a2a.pair.code",
+  /** Ask the peer whether a human approved, and finish the import if so. */
+  pairClaim: "a2a.pair.claim",
+  /** Pending requests, either direction, without their secrets. */
+  pairList: "a2a.pair.list",
+  /** One pending request with its peer and publication resolved. */
+  pairGet: "a2a.pair.get",
+  /** Approve an incoming request with a typed code. A person only. */
+  pairApprove: "a2a.pair.approve",
+  /** Drop an incoming request without granting anything. */
+  pairReject: "a2a.pair.reject",
+
+  /** Paired peers and every grant, live or ended. */
+  peerList: "a2a.peer.list",
+  /** End one grant. Terminal and idempotent. */
+  grantRevoke: "a2a.grant.revoke",
+  /** Imported agents, each with whether it may currently be dispatched. */
+  importedList: "a2a.imported.list",
+  /** Take a roster row away. Separate from revoking its grant. */
+  importedRemove: "a2a.imported.remove",
+} as const;
+
+export type A2aRpcMethod = (typeof A2A_RPC_METHODS)[keyof typeof A2A_RPC_METHODS];
+
+/**
+ * The two methods a model-driven caller may never reach.
+ *
+ * Stated as data so the tool, the handlers and their tests compare against one
+ * list rather than three copies of a judgement.
+ */
+export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [
+  A2A_RPC_METHODS.pairCode,
+  A2A_RPC_METHODS.pairApprove,
+];
+
+export function isHumanOnlyA2aRpcMethod(method: string): boolean {
+  return (A2A_HUMAN_ONLY_RPC_METHODS as readonly string[]).includes(method);
+}
+
+// ---------------------------------------------------------------------------
+// The management tool
+// ---------------------------------------------------------------------------
+
+/**
+ * One tool, unprefixed per the tool-naming rule, with an action argument.
+ *
+ * It prepares, lists, inspects and revokes. It has no action that reads a code
+ * and no action that confirms one, and that is a property of the ARGUMENT
+ * UNION rather than a check inside the handler: an action that does not exist
+ * cannot be called by a model that has been argued into trying.
+ */
+export const A2A_MANAGEMENT_TOOL_NAME = "a2a_connections";
+
+export const A2A_MANAGEMENT_TOOL_ACTIONS = [
+  /** Peers, publications, grants and pending requests, all without secrets. */
+  "list",
+  /** One connection or request in full. */
+  "inspect",
+  /** Offer a local agent. */
+  "publish",
+  /** Stop offering it, revoking its live grants. */
+  "unpublish",
+  /**
+   * Start an outgoing request from a URL its operator gave it. The tool gets a
+   * request id back and is told, in the response, to send its operator to the
+   * connections page for the code -- it cannot read the code itself.
+   */
+  "request",
+  /** End one grant. */
+  "revoke",
+  /** Take an imported roster row away. */
+  "forget",
+] as const;
+
+export type A2aManagementToolAction = (typeof A2A_MANAGEMENT_TOOL_ACTIONS)[number];
+
+export type A2aManagementToolArgs = {
+  action: A2aManagementToolAction;
+  /** `publish`: a locally registered agent id. */
+  agentId?: string;
+  /** `unpublish`, `inspect`: a publication. */
+  publicationId?: string;
+  /** `request`: the URL the other person sent. */
+  url?: string;
+  /** `request`: our own name for the peer. */
+  label?: string;
+  /** `revoke`: which grant. */
+  grantId?: string;
+  /** `forget`: which roster row. */
+  localAgentId?: string;
+  /** `inspect`: a pending request. */
+  requestId?: string;
+};
+
+/**
+ * The refusal an agent gets if it asks for what only a person may do.
+ *
+ * A tool refusal is a routing decision because a model reads it
+ * (`dev-skills/router-coding`), so it says what to do next rather than only
+ * that the answer is no.
+ */
+export const A2A_TOOL_HUMAN_ONLY_REFUSAL =
+  "a2a_human_confirmation_required: reading or entering a pairing code is something the person has to do. " +
+  "Tell them to open Connections in Easy; the code and the approve button are there.";
+
+// ---------------------------------------------------------------------------
+// Card data
+// ---------------------------------------------------------------------------
+
+/**
+ * What the three `a2a-pair-*` system entries carry in `data`.
+ *
+ * Safe facts and ids only. The code is never here: a transcript is a model path
+ * and `docs/access.md` requires the secret to move through authenticated UI
+ * calls. The UI resolves everything else from the id.
+ */
+export type A2aPairRequestedCardData = {
+  requestId: string;
+  direction: A2aGrantDirection;
+};
+
+export type A2aPairApprovedCardData = {
+  grantId: string;
+  direction: A2aGrantDirection;
+};
+
+export type A2aPairRevokedCardData = {
+  grantId: string;
+  direction: A2aGrantDirection;
+};
+
+export type A2aPairCardData = A2aPairRequestedCardData | A2aPairApprovedCardData | A2aPairRevokedCardData;
+
+/** The system-entry types these cards are written as. One owner for the trio. */
+export const A2A_PAIR_CARD_TYPES = {
+  requested: "a2a-pair-requested",
+  approved: "a2a-pair-approved",
+  revoked: "a2a-pair-revoked",
+} as const;

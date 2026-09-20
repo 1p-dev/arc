@@ -1,0 +1,347 @@
+import { Type } from "@sinclair/typebox";
+import { A2A_GRANT_DIRECTIONS, A2A_GRANT_STATES } from "../../../canon/a2a-grant-state.js";
+import { NonEmptyString } from "./primitives.js";
+
+/**
+ * The A2A agent-sharing operator surface, as schemas.
+ *
+ * The method names, the management tool and the card shapes live beside these
+ * in `runtime/src/a2a/contract.ts`; this file is only what goes on the wire.
+ * Shaped after `./devices.ts`, which is the closest existing surface: a pairing
+ * family with a list, an approve that takes a human's decision, a reject and a
+ * remove, all `additionalProperties: false`.
+ *
+ * ONE RULE RUNS THROUGH ALL OF IT. A pairing code never appears in a params
+ * schema except on `a2a.pair.approve`, and never appears in a result schema
+ * except on `a2a.pair.code`. Those are the two calls only an authenticated
+ * person may make. Every other result here is safe to render in a card, hand to
+ * a tool or write into a transcript, and the schemas are where that is easiest
+ * to check: if a code appears in a third place, it is visible in this file.
+ */
+
+const GrantDirection = Type.String({ enum: [...A2A_GRANT_DIRECTIONS] });
+const GrantState = Type.String({ enum: [...A2A_GRANT_STATES] });
+
+/** Epoch milliseconds, matching every other timestamp in this family. */
+const Timestamp = Type.Integer({ minimum: 0 });
+
+// ---------------------------------------------------------------------------
+// Shared row shapes
+// ---------------------------------------------------------------------------
+
+/**
+ * A peer, as the operator surface sees it.
+ *
+ * `keyId` is the identity and is shown so two peers with the same label can be
+ * told apart; the public key itself is not here, because nothing in the UI or a
+ * tool needs it and it is the one field that invites a caller to "just use this
+ * key" somewhere the store has not approved.
+ */
+export const A2aPeerRowSchema = Type.Object(
+  {
+    peerId: NonEmptyString,
+    keyId: NonEmptyString,
+    label: Type.Optional(Type.String()),
+    isSelf: Type.Boolean(),
+    createdAtMs: Timestamp,
+  },
+  { additionalProperties: false },
+);
+
+export const A2aPublicationRowSchema = Type.Object(
+  {
+    publicationId: NonEmptyString,
+    hostPeerId: NonEmptyString,
+    hostAgentId: NonEmptyString,
+    /** True when this instance is the host, i.e. it is one of ours. */
+    isLocal: Type.Boolean(),
+    displayName: Type.Optional(Type.String()),
+    cardUrl: Type.Optional(Type.String()),
+    createdAtMs: Timestamp,
+  },
+  { additionalProperties: false },
+);
+
+export const A2aGrantRowSchema = Type.Object(
+  {
+    grantId: NonEmptyString,
+    direction: GrantDirection,
+    granteePeerId: NonEmptyString,
+    publicationId: NonEmptyString,
+    state: GrantState,
+    approvedAtMs: Type.Optional(Timestamp),
+    revokedAtMs: Type.Optional(Timestamp),
+    createdAtMs: Timestamp,
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * A pending request, without its secret.
+ *
+ * `attempts` and `expiresAtMs` are here because a person deciding whether to
+ * ask the other side to read the code again needs both. The code and its
+ * commitment are NOT here on either side: the requester's own code comes back
+ * only from `a2a.pair.code`.
+ */
+export const A2aPairingRequestRowSchema = Type.Object(
+  {
+    requestId: NonEmptyString,
+    direction: GrantDirection,
+    granteePeerId: NonEmptyString,
+    publicationId: NonEmptyString,
+    attempts: Type.Integer({ minimum: 0 }),
+    createdAtMs: Timestamp,
+    expiresAtMs: Timestamp,
+    /** True when this side holds the code, i.e. we are the requester. */
+    holdsCode: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
+export const A2aImportedAgentRowSchema = Type.Object(
+  {
+    /** The canonical LOCAL agent id. Stable for the life of the import. */
+    localAgentId: NonEmptyString,
+    grantId: NonEmptyString,
+    peerId: NonEmptyString,
+    publicationId: NonEmptyString,
+    /**
+     * Registration existence and dispatch eligibility are separate claims: a
+     * revoked or unapproved import is still listed, with this false and a
+     * reason beside it.
+     */
+    dispatchable: Type.Boolean(),
+    reason: Type.Optional(Type.String({ enum: ["grant_revoked", "grant_pending"] })),
+    createdAtMs: Timestamp,
+  },
+  { additionalProperties: false },
+);
+
+// ---------------------------------------------------------------------------
+// Publishing one of this instance's own agents
+// ---------------------------------------------------------------------------
+
+export const A2aPublishParamsSchema = Type.Object(
+  {
+    /** A locally registered agent id. An imported agent cannot be re-published. */
+    agentId: NonEmptyString,
+    /** Operator-facing name a peer sees. Mutable, never identity. */
+    displayName: Type.Optional(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
+export const A2aPublishResultSchema = Type.Object(
+  {
+    publication: A2aPublicationRowSchema,
+    /** The URL the operator sends to the other person. */
+    shareUrl: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Unpublishing revokes every live export grant for the publication.
+ *
+ * It does not delete the row: grants and conversations reference it, and
+ * `docs/access.md` keeps removal separate from revocation. The result says how
+ * many grants ended so the operator sees the blast radius they just caused.
+ */
+export const A2aUnpublishParamsSchema = Type.Object(
+  { publicationId: NonEmptyString },
+  { additionalProperties: false },
+);
+
+export const A2aUnpublishResultSchema = Type.Object(
+  { publicationId: NonEmptyString, revokedGrants: Type.Integer({ minimum: 0 }) },
+  { additionalProperties: false },
+);
+
+export const A2aPublicationListParamsSchema = Type.Object({}, { additionalProperties: false });
+
+export const A2aPublicationListResultSchema = Type.Object(
+  { publications: Type.Array(A2aPublicationRowSchema) },
+  { additionalProperties: false },
+);
+
+// ---------------------------------------------------------------------------
+// Pairing, requester side
+// ---------------------------------------------------------------------------
+
+/**
+ * Start a request from a URL the other person sent.
+ *
+ * The URL is all the operator has and all they should need: the runtimes
+ * exchange keys and prove possession from there. There is deliberately no way
+ * to pass a peer key here -- a key that arrived by any route other than the
+ * peer signing with it is a key nobody proved.
+ */
+export const A2aPairRequestParamsSchema = Type.Object(
+  {
+    /** The published agent's HTTPS URL, as pasted. */
+    url: NonEmptyString,
+    /** Our own name for the peer, for the connections list. */
+    label: Type.Optional(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * The code is NOT here.
+ *
+ * The person starting the request has to read it out, and they get it from
+ * `a2a.pair.code`, which is a separate authenticated call. Returning it from
+ * the start would put it in whatever logged or cached this response.
+ */
+export const A2aPairRequestResultSchema = Type.Object(
+  {
+    request: A2aPairingRequestRowSchema,
+    peer: A2aPeerRowSchema,
+    publication: A2aPublicationRowSchema,
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Read the code for one of OUR outgoing requests.
+ *
+ * The only result schema in this family that carries a secret, and the only
+ * call besides `approve` that a tool may never make. Formatted for reading
+ * aloud; `expiresAtMs` is here so the UI can say how long is left rather than
+ * showing a code that has already died.
+ */
+export const A2aPairCodeParamsSchema = Type.Object({ requestId: NonEmptyString }, { additionalProperties: false });
+
+export const A2aPairCodeResultSchema = Type.Object(
+  {
+    requestId: NonEmptyString,
+    /** Grouped for a person to read out, e.g. `AB3K9-7QMZP`. */
+    code: NonEmptyString,
+    expiresAtMs: Timestamp,
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Ask the peer whether a human has approved yet, and finish the import if so.
+ *
+ * Safe to call repeatedly: an already-claimed request answers with the
+ * registration it already made rather than a second one.
+ */
+export const A2aPairClaimParamsSchema = Type.Object({ requestId: NonEmptyString }, { additionalProperties: false });
+
+export const A2aPairClaimResultSchema = Type.Object(
+  {
+    state: Type.String({ enum: ["approved", "pending", "expired", "rejected"] }),
+    imported: Type.Optional(A2aImportedAgentRowSchema),
+  },
+  { additionalProperties: false },
+);
+
+// ---------------------------------------------------------------------------
+// Pairing, both sides
+// ---------------------------------------------------------------------------
+
+export const A2aPairListParamsSchema = Type.Object(
+  { direction: Type.Optional(GrantDirection) },
+  { additionalProperties: false },
+);
+
+export const A2aPairListResultSchema = Type.Object(
+  {
+    requests: Type.Array(A2aPairingRequestRowSchema),
+    peers: Type.Array(A2aPeerRowSchema),
+    publications: Type.Array(A2aPublicationRowSchema),
+  },
+  { additionalProperties: false },
+);
+
+export const A2aPairGetParamsSchema = Type.Object({ requestId: NonEmptyString }, { additionalProperties: false });
+
+export const A2aPairGetResultSchema = Type.Object(
+  {
+    request: A2aPairingRequestRowSchema,
+    peer: A2aPeerRowSchema,
+    publication: A2aPublicationRowSchema,
+  },
+  { additionalProperties: false },
+);
+
+// ---------------------------------------------------------------------------
+// Pairing, owner side
+// ---------------------------------------------------------------------------
+
+/**
+ * Approve a pending request with the code the other person read out.
+ *
+ * `code` is a plain string rather than a non-empty one on purpose: an empty box
+ * is a wrong code, not a malformed request, and it must cost an attempt and
+ * read exactly like every other wrong code. Refusing it at the schema would
+ * tell a caller something the handler is careful not to.
+ */
+export const A2aPairApproveParamsSchema = Type.Object(
+  { requestId: NonEmptyString, code: Type.String() },
+  { additionalProperties: false },
+);
+
+export const A2aPairApproveResultSchema = Type.Object(
+  { grant: A2aGrantRowSchema, peer: A2aPeerRowSchema, publication: A2aPublicationRowSchema },
+  { additionalProperties: false },
+);
+
+export const A2aPairRejectParamsSchema = Type.Object({ requestId: NonEmptyString }, { additionalProperties: false });
+
+export const A2aPairRejectResultSchema = Type.Object(
+  { requestId: NonEmptyString },
+  { additionalProperties: false },
+);
+
+// ---------------------------------------------------------------------------
+// Connections
+// ---------------------------------------------------------------------------
+
+export const A2aPeerListParamsSchema = Type.Object({}, { additionalProperties: false });
+
+export const A2aPeerListResultSchema = Type.Object(
+  { peers: Type.Array(A2aPeerRowSchema), grants: Type.Array(A2aGrantRowSchema) },
+  { additionalProperties: false },
+);
+
+/**
+ * End one grant. Terminal, idempotent, and narrower than it may look: the
+ * peer's other grants and the opposite-direction grant of a reciprocal pair are
+ * untouched, and nothing already delivered comes back.
+ */
+export const A2aGrantRevokeParamsSchema = Type.Object({ grantId: NonEmptyString }, { additionalProperties: false });
+
+export const A2aGrantRevokeResultSchema = Type.Object({ grant: A2aGrantRowSchema }, { additionalProperties: false });
+
+export const A2aImportedListParamsSchema = Type.Object({}, { additionalProperties: false });
+
+export const A2aImportedListResultSchema = Type.Object(
+  {
+    imported: Type.Array(A2aImportedAgentRowSchema),
+    peers: Type.Array(A2aPeerRowSchema),
+    publications: Type.Array(A2aPublicationRowSchema),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Remove a local registration.
+ *
+ * Separate from revoking, per `docs/access.md`: revoking ends the authority and
+ * leaves the row visible with its state; removing takes the roster row away.
+ * Removing does not re-create itself from incoming traffic, and it is not an
+ * implicit approval to pair again.
+ */
+export const A2aImportedRemoveParamsSchema = Type.Object(
+  { localAgentId: NonEmptyString },
+  { additionalProperties: false },
+);
+
+export const A2aImportedRemoveResultSchema = Type.Object(
+  { localAgentId: NonEmptyString, revokedGrant: Type.Boolean() },
+  { additionalProperties: false },
+);
