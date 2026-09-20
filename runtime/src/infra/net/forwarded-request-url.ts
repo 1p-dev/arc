@@ -95,6 +95,20 @@ export interface ForwardedUrlOptions {
    */
   defaultScheme?: "http" | "https";
   /**
+   * Believe `X-Forwarded-Proto`.
+   *
+   * Separate from the host, and stricter, because the two are not checked the
+   * same way: a forwarded HOST is compared against `allowedHosts`, so a
+   * stranger's header is discarded, while a forwarded PROTO has nothing to be
+   * compared against -- whoever sets it decides the scheme. It is therefore
+   * believed only when the caller named trusted proxy addresses and the request
+   * came from one, or when the caller opted in explicitly with
+   * `trustForwardingHeaders`. Before this, any unauthenticated caller could
+   * choose the scheme, which on a route that SIGNS `@scheme` means the one
+   * component that could carry a transport-downgrade meaning carried none.
+   */
+  trustForwardedProto?: boolean;
+  /**
    * Keep the port from the host header.
    *
    * Off by default, which is what the telephony webhooks assumed: their public
@@ -145,6 +159,16 @@ function extractHostname(hostHeader: string): string | null {
   // Check for @ which could indicate user info injection attempt
   if (hostHeader.includes("@")) {
     return null; // Reject potential injection: attacker.com:80@legitimate.com
+  }
+
+  // A bare IPv6 literal, as `new URL(...).hostname` hands it over: unbracketed,
+  // several colons, no port. Splitting it on the first colon leaves an empty
+  // string, which `isValidHostname` then rejects, and the caller ends up
+  // reconstructing `http://::1:8080` -- so an instance whose public URL is an
+  // IPv6 address refused every peer request. Recognised here and re-bracketed
+  // where the URL is assembled.
+  if (hostHeader.split(":").length > 2 && !hostHeader.includes("[")) {
+    return hostHeader.toLowerCase();
   }
 
   hostname = hostHeader.split(":")[0];
@@ -253,9 +277,13 @@ export function reconstructForwardedRequestUrl(
 
   const isAllowedForwardedHost = (host: string): boolean => !allowedHosts || allowedHosts.has(host);
 
-  // Determine protocol - only trust X-Forwarded-Proto from trusted proxies
+  // The protocol, from a header only when somebody vouched for the hop it came
+  // over. See `trustForwardedProto`: a forwarded host is checked against a
+  // list and a forwarded scheme is not, so they cannot share a trust rule.
+  const trustProto =
+    options?.trustForwardedProto ?? (explicitlyTrusted || (hasTrustedProxyIPs && fromTrustedProxy));
   let proto: string = options?.defaultScheme ?? "https";
-  if (shouldTrustForwardingHeaders) {
+  if (shouldTrustForwardingHeaders && trustProto) {
     const forwardedProto = getHeader(headers, "x-forwarded-proto");
     if (forwardedProto === "http" || forwardedProto === "https") {
       proto = forwardedProto;
@@ -264,6 +292,12 @@ export function reconstructForwardedRequestUrl(
 
   // Determine host - with security validation
   let host: string | null = null;
+
+  // Which header the host came from. The PORT has to come from the same one:
+  // taking it from `x-forwarded-host` after that header's host was REJECTED
+  // dropped the port of the host actually in use, and every peer request then
+  // failed the origin comparison on an instance not on a default port.
+  let hostSource: string | undefined;
 
   if (shouldTrustForwardingHeaders) {
     // Try forwarding headers in priority order
@@ -275,6 +309,7 @@ export function reconstructForwardedRequestUrl(
         const extracted = extractHostnameFromHeader(headerValue);
         if (extracted && isAllowedForwardedHost(extracted)) {
           host = extracted;
+          hostSource = headerValue;
           break;
         }
       }
@@ -288,6 +323,7 @@ export function reconstructForwardedRequestUrl(
       const extracted = extractHostnameFromHeader(hostHeader);
       if (extracted) {
         host = extracted;
+        hostSource = hostHeader;
       }
     }
   }
@@ -299,6 +335,7 @@ export function reconstructForwardedRequestUrl(
       const extracted = extractHostname(parsed.host);
       if (extracted) {
         host = extracted;
+        hostSource = parsed.host;
       }
     } catch {
       // URL parsing failed - use empty string (will result in invalid URL)
@@ -312,16 +349,10 @@ export function reconstructForwardedRequestUrl(
 
   // The port, when the caller asked to keep it. Taken from the same header the
   // host came from, and only after that host was validated and allowed.
-  if (options?.preservePort && host) {
-    const portSource =
-      (shouldTrustForwardingHeaders ? getHeader(headers, "x-forwarded-host") : undefined) ??
-      getHeader(headers, "host") ??
-      hostFromContextUrl(ctx.url);
-    const port = extractPort(portSource);
-    if (port) {
-      host = `${host}:${port}`;
-    }
-  }
+  // Kept beside the host rather than appended to it: an IPv6 address ends in a
+  // group of digits, so a host with a port concatenated cannot be told from one
+  // without, and the brackets below need to know.
+  const port = options?.preservePort ? extractPort(hostSource ?? hostFromContextUrl(ctx.url)) : null;
 
   // The path and query, from the URL this process saw.
   //
@@ -342,5 +373,8 @@ export function reconstructForwardedRequestUrl(
     // Neither a URL nor a path. Keep "/".
   }
 
-  return `${proto}://${host}${path}`;
+  // An IPv6 literal goes back into brackets: `http://::1:8080` is not a URL.
+  const bare = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  const authority = port ? `${bare}:${port}` : bare;
+  return `${proto}://${authority}${path}`;
 }

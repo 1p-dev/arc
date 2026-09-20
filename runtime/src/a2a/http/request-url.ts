@@ -19,24 +19,62 @@
  */
 
 import type { IncomingMessage } from "node:http";
+import { EASY_GATEWAY_LISTEN_URL_ENV } from "../../canon/env-names.js";
 import { PUBLIC_GATEWAY_URL_ENV_NAMES } from "../../gateway/easy-auth-service.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { reconstructForwardedRequestUrl } from "../../infra/net/forwarded-request-url.js";
 import { normalizeA2aOrigin } from "../service.js";
+
+const log = createSubsystemLogger("a2a-pairing");
 
 export type A2aOriginResolution =
   | { ok: true; url: string; origin: string }
   | { ok: false; detail: string };
 
-/** The origin this instance answers for, or null when none is configured. */
+/**
+ * Where peers reach this instance, and NOT where it binds.
+ *
+ * The auth service's list is shared, minus the two LISTEN-URL entries: the
+ * listen URL is where the process binds, which on anything behind an ingress is
+ * not an address a peer can use, and on a default install is
+ * `http://0.0.0.0:18789`. That normalises cleanly, so it was accepted, and
+ * every peer request was then refused `wrong_origin` against an origin nobody
+ * can address -- with a log line naming a plausible-looking URL, so the
+ * operator had nothing to act on. Measured by the independent review of chunks
+ * B and C.
+ *
+ * A wildcard bind address is refused for the same reason even when it arrives
+ * through a public-URL name. Loopback is NOT refused: two instances on one box
+ * is a legitimate pairing, and the end-to-end tests are exactly that.
+ */
+const A2A_PUBLIC_ORIGIN_ENV_NAMES = PUBLIC_GATEWAY_URL_ENV_NAMES.filter(
+  (name) => name !== EASY_GATEWAY_LISTEN_URL_ENV.easy && name !== EASY_GATEWAY_LISTEN_URL_ENV.legacy,
+);
+
+/** Addresses a process binds to and no peer can dial. */
+const UNROUTABLE_BIND_HOSTS = new Set(["0.0.0.0", "::", "0000:0000:0000:0000:0000:0000:0000:0000"]);
+
 export function resolveA2aExpectedOrigin(env: NodeJS.ProcessEnv = process.env): string | null {
-  for (const name of PUBLIC_GATEWAY_URL_ENV_NAMES) {
+  for (const name of A2A_PUBLIC_ORIGIN_ENV_NAMES) {
     const value = env[name];
-    if (typeof value === "string" && value.trim()) {
-      const origin = normalizeA2aOrigin(value.trim());
-      if (origin) {
-        return origin;
-      }
+    if (typeof value !== "string" || !value.trim()) {
+      continue;
     }
+    const origin = normalizeA2aOrigin(value.trim());
+    if (!origin) {
+      continue;
+    }
+    let hostname: string;
+    try {
+      hostname = new URL(origin).hostname.toLowerCase();
+    } catch {
+      continue;
+    }
+    if (UNROUTABLE_BIND_HOSTS.has(hostname)) {
+      log.warn(`a2a: ${name} is ${origin}, which is a bind address and not one a peer can reach; ignoring it`);
+      continue;
+    }
+    return origin;
   }
   return null;
 }
@@ -72,6 +110,10 @@ export function resolveA2aRequestUrl(req: IncomingMessage): A2aOriginResolution 
       // without the port, neither does one on anything but 443.
       defaultScheme: expectedUrl.protocol === "http:" ? "http" : "https",
       preservePort: true,
+      // The scheme comes from the configured origin, never from an
+      // unauthenticated caller's header: a peer chooses what it signs, and a
+      // scheme it can also choose at the verifier binds nothing.
+      trustForwardedProto: false,
     },
   );
   const arrived = normalizeA2aOrigin(url);

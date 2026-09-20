@@ -46,6 +46,53 @@ describe("reconstructForwardedRequestUrl", () => {
     );
   });
 
+  it("does not take the port from a forwarding header whose host it rejected", () => {
+    // The host fell back to the Host header and the PORT did not: it was taken
+    // from `x-forwarded-host` whatever that header's host turned out to be, so
+    // a proxy naming an internal host dropped the port of the host actually in
+    // use, and every origin comparison failed on an instance not on 443.
+    expect(
+      reconstructForwardedRequestUrl(
+        { headers: { host: "a.example:8443", "x-forwarded-host": "evil.example" }, url: "/p" },
+        { allowedHosts: ["a.example"], preservePort: true },
+      ),
+    ).toBe("https://a.example:8443/p");
+  });
+
+  it("believes a forwarded scheme only when somebody vouched for the hop", () => {
+    const headers = { host: "a.example", "x-forwarded-proto": "https" };
+    // No trusted proxies named: the scheme is the caller's to choose, and a
+    // route that signs `@scheme` would be binding a value the caller picked.
+    expect(
+      reconstructForwardedRequestUrl({ headers, url: "/p" }, { allowedHosts: ["a.example"], defaultScheme: "http" }),
+    ).toBe("http://a.example/p");
+    // Named and matched: believed.
+    expect(
+      reconstructForwardedRequestUrl(
+        { headers, url: "/p", remoteAddress: "10.0.0.2" },
+        { allowedHosts: ["a.example"], defaultScheme: "http", trustedProxyIPs: ["10.0.0.2"] },
+      ),
+    ).toBe("https://a.example/p");
+    // Or opted into explicitly, which is what the telephony webhooks do.
+    expect(
+      reconstructForwardedRequestUrl(
+        { headers, url: "/p" },
+        { allowedHosts: ["a.example"], defaultScheme: "http", trustForwardingHeaders: true },
+      ),
+    ).toBe("https://a.example/p");
+  });
+
+  it("keeps an IPv6 literal a URL", () => {
+    // `new URL("http://[::1]:8080").hostname` is `::1`, unbracketed. Splitting
+    // that on the first colon left an empty host and the reconstruction emitted
+    // `http://::1:8080`, which is not a URL, so an instance on an IPv6 address
+    // refused every peer request.
+    expect(
+      reconstructForwardedRequestUrl({ headers: { host: "[::1]:8080" }, url: "/p" }, { preservePort: true }),
+    ).toBe("https://[::1]:8080/p");
+    expect(reconstructForwardedRequestUrl({ headers: { host: "[::1]" }, url: "/p" })).toBe("https://[::1]/p");
+  });
+
   it("refuses a host header carrying user info", () => {
     // `attacker.test:80@example.test` reads as example.test to a careless
     // parser. The host falls back to nothing, not to the attacker's name.
