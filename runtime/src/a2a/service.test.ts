@@ -23,6 +23,7 @@ import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./conversation/return-route.js";
 import { openA2aContext } from "./store/contexts.js";
 import { upsertA2aPeer } from "./store/peers.js";
 import { upsertA2aPublishedAgent } from "./store/publications.js";
+import { setA2aTransport, type A2aTransport } from "./transport/types.js";
 
 /**
  * The four frozen contracts, against the real store and the real signature
@@ -411,6 +412,18 @@ describe("grant lookup and revoke", () => {
 });
 
 describe("resolveImportedA2aTarget", () => {
+  /** A bound transport that refuses everything: presence is the fact here. */
+  const NO_TRANSPORT_DOUBLE: A2aTransport = {
+    send: async () => ({ status: "refused", reason: "peer_unreachable" }),
+    stream: async () => ({ status: "refused", reason: "peer_unreachable" }),
+    cancel: async () => ({ status: "refused", reason: "peer_unreachable" }),
+    fetchTask: async () => ({ status: "absent" as const }),
+  };
+
+  afterEach(() => {
+    setA2aTransport(null);
+  });
+
   async function setUpImport(options?: { activate?: boolean }) {
     const self = await selfPeer();
     const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
@@ -445,12 +458,30 @@ describe("resolveImportedA2aTarget", () => {
     // and the paired proof that a message crosses. The tripwire that used to be
     // here -- an assertion that the constant was false -- did its job: it
     // failed the moment the flip landed, which is when this expectation
-    // changed. The roster's claim is now about the feature existing in this
-    // build; whether THIS process can carry a turn is the transport binding,
-    // and `dispatch/remote-execution.test.ts` pins both halves separately.
+    // changed.
+    //
+    // AND THE ROW NOW ASKS THE THIRD FACT. It used to claim reachable on the
+    // grant and the build's constant alone, which is a badge a person acts on
+    // in a process that never installed the routes. Binding a transport is
+    // what makes the claim true, so the case binds one.
     expect(A2A_REMOTE_DISPATCH_AVAILABLE).toBe(true);
-    expect(resolved.target.dispatchable).toBe(true);
-    expect(resolved.target.reason).toBeUndefined();
+    setA2aTransport(NO_TRANSPORT_DOUBLE);
+    const bound = resolveImportedA2aTarget("acme-researcher");
+    expect(bound.ok && bound.target.dispatchable).toBe(true);
+    expect(bound.ok ? bound.target.reason : "set").toBeUndefined();
+  });
+
+  it("does not say reachable in a process with no transport bound", async () => {
+    // The roster row over-claimed and only the DISPATCH decision was truthful,
+    // which is the half nobody reads. Found by the independent review of
+    // section 02 chunk B (F10).
+    await setUpImport();
+    setA2aTransport(null);
+
+    const resolved = resolveImportedA2aTarget("acme-researcher");
+
+    expect(resolved.ok && resolved.target.dispatchable).toBe(false);
+    expect(resolved.ok && resolved.target.reason).toBe("no_transport");
   });
 
   it("keeps a revoked import in the roster but not dispatchable", async () => {

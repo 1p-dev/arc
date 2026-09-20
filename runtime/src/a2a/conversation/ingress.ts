@@ -57,8 +57,7 @@ import {
 } from "../../agents/session-input/types.js";
 import { InlineUserTurnRejectedError } from "../../gateway/inline-user-turn-limit.js";
 import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
-import { createPluginRuntime } from "../../plugins/runtime/index.js";
-import type { PluginRuntime } from "../../plugins/runtime/types.js";
+import { deliverA2aPeerSessionInput } from "../../gateway/session-input-runtime.js";
 import { resolveA2aExecution } from "../dispatch/remote-execution.js";
 import { findA2aContext, markA2aContextDeleted, recordA2aContextChain } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
@@ -99,17 +98,6 @@ export type A2aIngressDeps = {
   deliverSessionInput: (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
   now: () => number;
 };
-
-// Resolved on first use, never at module scope: `plugins/runtime/index.ts`
-// reaches back into this tree, and building the binding while this module is
-// evaluating is the import cycle that produced `__name is not a function` at
-// boot. The binding is process-wide, so caching it keeps one instance.
-let cachedSessionInput: PluginRuntime["sessionInput"] | null = null;
-
-function gatewaySessionInput(): PluginRuntime["sessionInput"] {
-  cachedSessionInput ??= createPluginRuntime({ allowGatewaySessionInputBinding: true }).sessionInput;
-  return cachedSessionInput;
-}
 
 export type A2aIngressMessage = {
   /** The grant the authenticated request came in on. Ours, never the peer's. */
@@ -155,7 +143,12 @@ export async function receiveA2aPeerMessage(
   deps: Partial<A2aIngressDeps> = {},
 ): Promise<A2aIngressOutcome> {
   const now = deps.now ?? Date.now;
-  const deliverSessionInput = deps.deliverSessionInput ?? ((params) => gatewaySessionInput().deliver(params));
+  // NOT the plugin runtime's `sessionInput.deliver`, which refuses a
+  // `remote_peer` provenance and a `remoteAuthor` outright. This is the one
+  // caller of the A2A door (`gateway/session-input-runtime.ts`), and the
+  // author it puts on the row is derived from the grant the signed request
+  // arrived on rather than from anything the sender said about itself.
+  const deliverSessionInput = deps.deliverSessionInput ?? deliverA2aPeerSessionInput;
   const author = resolveA2aWireAuthor(message.event.envelope, message.publishedAgentName);
 
   const correlationFor = (kind: A2aCorrelationKind): A2aCorrelation => ({

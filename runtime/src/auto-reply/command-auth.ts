@@ -544,6 +544,9 @@ export function resolveCommandAuthorization(params: {
   const ownerAuthority = resolveSessionOwnerAuthority({
     sessionOwnerAuthority: ctx.SessionOwnerAuthority,
     senderIsExternalUser: ctx.SenderIsExternalUser,
+    // The provenance the ingress declared, so the resolver's remote-peer rule
+    // applies on this path too rather than only on the two gateway methods.
+    ...(ctx.InputProvenance ? { senderProvenanceKind: ctx.InputProvenance.kind } : {}),
     connection: {
       scopes: isInternalMessageChannel(ctx.Provider) ? ctx.GatewayClientScopes : undefined,
       senderIsOwner: senderIsOwnerByIdentity || ownerAllowAll,

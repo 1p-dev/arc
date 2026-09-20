@@ -32,6 +32,28 @@
  * an assistant row that is nothing but a tool call all answer null, so an
  * allowlist rather than a filter of this module's own devising is what a peer
  * ever sees.
+ *
+ * WHAT THIS IS, EXACTLY: THE CHAT'S TAIL SINCE A MARK, NOT THIS TASK'S REPLY.
+ * Worth stating because the two are the same thing only while the chat has one
+ * writer. A transcript row carries no run identity -- `openclawTurn` is stamped
+ * on an external user's message and nothing is stamped on an assistant row --
+ * so there is no fact here that could tie a row to the task that is waiting for
+ * it. What keeps the two equal is the other half of the same fix: a hosted
+ * conversation's chat takes a turn from its peer and from the platform's own
+ * re-entry and from nothing else (`gateway/server-methods/agent.ts`,
+ * `chat.send`'s `no_return_channel`). If a second writer is ever admitted
+ * there, this module will send its rows, and that is a decision to make at
+ * that door rather than a filter to invent here.
+ *
+ * AND THE MARK IS LOAD-BEARING, SO A MARK THAT HAS FALLEN OFF THE BRANCH IS A
+ * REFUSAL. The walk used to stop at `sinceEntryId` OR at the hop limit, which
+ * meant a mark that was no longer an ancestor of the leaf -- a compaction, a
+ * rewind, a branch switch -- silently became "the newest sixty rows", every
+ * assistant row among them projected, including rows from BEFORE the mark. On
+ * a hosted chat those are almost always replies the same peer already had, so
+ * the realistic harm was duplication; it stops being true the moment anything
+ * else writes there. Refusing is the answer that does not depend on that
+ * staying true. Found by the independent review of section 02 chunk B (F9).
  */
 
 import { hasPendingSessionTurn } from "../../agents/pi-embedded-runner/runs.js";
@@ -90,7 +112,18 @@ export type A2aReplyReadResult =
    * places: a missing session is a chat that was deleted, and an unreadable
    * transcript is a file this build could not walk.
    */
-  | { ok: false; reason: "session_missing" | "transcript_unreadable"; detail: string };
+  | {
+      ok: false;
+      reason:
+        | "session_missing"
+        | "transcript_unreadable"
+        /**
+         * The caller's mark is not an ancestor of the leaf within the bound.
+         * Answering anyway would mean projecting rows from before it.
+         */
+        | "mark_not_on_branch";
+      detail: string;
+    };
 
 function entryId(entry: unknown): string | undefined {
   const id = (entry as { id?: unknown } | undefined)?.id;
@@ -175,13 +208,25 @@ export function readA2aConversationReplies(params: {
   const leaf = reader.getLeafEntry();
   const walked: unknown[] = [];
   let current: unknown = leaf;
+  // A caller with no mark is asking for the tail and gets the tail. A caller
+  // WITH one is asking for what came after it, and that question has no answer
+  // unless the mark is found.
+  let foundMark = params.sinceEntryId === undefined;
   for (let hop = 0; hop < limit && current; hop += 1) {
     if (entryId(current) === params.sinceEntryId) {
+      foundMark = true;
       break;
     }
     walked.push(current);
     const parent = parentId(current);
     current = parent ? reader.getEntry(parent) : undefined;
+  }
+  if (!foundMark) {
+    return {
+      ok: false,
+      reason: "mark_not_on_branch",
+      detail: `${params.sinceEntryId} is not on this chat's active branch within ${limit} entries`,
+    };
   }
 
   const replies: A2aConversationReply[] = [];
@@ -299,8 +344,10 @@ export async function* watchA2aConversationReplies(params: {
     if (!read.ok) {
       // A transcript that cannot be read YET is ordinary: the file is created
       // with the chat's first row, and a peer's message may still be in the
-      // queue. Only a missing session is final, because that chat is gone.
-      if (read.reason === "session_missing") {
+      // queue. A missing session is final, because that chat is gone -- and so
+      // is a mark that has left the branch, because no later poll puts it back
+      // and the alternative is sending rows from before it.
+      if (read.reason === "session_missing" || read.reason === "mark_not_on_branch") {
         yield { kind: "settled", reason: "unreadable", detail: read.detail };
         return;
       }

@@ -20,7 +20,21 @@
  *
  * A HUMAN BREAKS THE CHAIN. A person typing into a direct chat starts a fresh
  * one: the loop this guards against is agents answering agents, and a human in
- * the path is the evidence that it is not that loop.
+ * the path is the evidence that it is not that loop. A fresh chain from the
+ * other instance's person is adopted on arrival, because there is no other way
+ * for that person to break a chain on this side (`store/contexts.ts`).
+ *
+ * THE INBOUND CHECK IS A COURTESY; THE ENFORCEMENT IS OURS ON THE WAY OUT.
+ * `advanceA2aHopChain` reads the chain out of the SENDER's envelope, so a peer
+ * that omits one is hop 1 and always passes, and a peer that rotates its chain
+ * id starts again. That is not fixable: a causal chain across an untrusted
+ * boundary is the sender's claim and nothing else. What is enforced is this
+ * instance's own durable count on the conversation row, which every reply of
+ * ours spends a hop of before it leaves. So the bound is a loop guard between
+ * cooperating instances, and the thing that bounds an uncooperative peer is
+ * the per-grant budget the protocol route enforces -- a different mechanism
+ * for a different question. Stated here rather than implied, because the
+ * module's own name invites the other reading.
  */
 
 import {

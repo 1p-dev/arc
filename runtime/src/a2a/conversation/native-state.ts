@@ -110,6 +110,16 @@ export type A2aExchangeRefusal =
    * reply, attributed to the agent.
    */
   | "no_return_channel"
+  /**
+   * The peer is approved and has spent what this grant may spend.
+   *
+   * A human approved a peer to talk to an agent, which is not the same as
+   * approving it to spend the host's model budget, storage and open streams
+   * without bound. Its own token rather than a collapse onto `unknown_context`:
+   * the peer already holds a grant, so it is no existence oracle, and it is a
+   * refusal the importer can show to its person and act on by waiting.
+   */
+  | "grant_budget_exceeded"
   | "peer_unreachable"
   | "peer_refused"
   | "wire_version_unsupported"

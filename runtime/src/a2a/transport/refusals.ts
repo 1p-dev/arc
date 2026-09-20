@@ -122,6 +122,10 @@ export const A2A_EXCHANGE_REFUSAL_WIRE_TOKEN = {
   // built yet, so no peer is waiting on either. Same reason they collapse.
   direct_chat_only: "unknown_context",
   no_return_channel: "unknown_context",
+  // Its own token: the peer holds a grant, so telling it that it has spent
+  // what that grant may spend discloses nothing it did not already know, and
+  // it is the one refusal here a peer can act on by waiting.
+  grant_budget_exceeded: "grant_budget_exceeded",
   peer_unreachable: "unknown_context",
   peer_refused: "unknown_context",
   wire_version_unsupported: "wire_version_unsupported",

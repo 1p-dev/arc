@@ -6,11 +6,18 @@
  * forbids remote identity metadata impersonating a local operator or agent
  * principal, and `docs/conversations.md` says the same from the other side:
  * "a remote human label confers no local operator permissions". The runtime
- * keeps that true by construction -- `senderIsExternalUser` is minted only from
- * a declared `external_user` provenance, so nothing here can claim or inherit a
- * session's owner authority -- and this module keeps it true in the one place
- * the model can see: the marker says whose words these are, and says plainly
- * that they are not the operator's.
+ * keeps that true in ONE place -- `agents/session-owner-authority.ts` answers
+ * `isOwner: false` for any turn whose declared provenance is `remote_peer`,
+ * through both of its arms and whatever the session's sticky stamp says -- and
+ * this module keeps it true in the one place the model can see: the marker
+ * says whose words these are, and says plainly that they are not the
+ * operator's.
+ *
+ * The sentence that used to stand here said the guarantee came from
+ * `senderIsExternalUser` being minted only from a declared `external_user`.
+ * That was exactly backwards: `remote_peer` is deliberately NOT
+ * `external_user`, so that condition was what let a peer's turn INHERIT the
+ * stamp. The rule is enforced now; this paragraph names where.
  *
  * ONE OWNER FOR THE MARKER. The marker is built here and matched here. The
  * mid-turn path writes it into the steered envelope's own text

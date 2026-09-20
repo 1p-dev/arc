@@ -41,12 +41,18 @@ export type A2aLocalActor =
  * Is this turn a person's?
  *
  * `external_user` is the kind the runtime stamps for a human at a surface, and
- * it is the same bit `chat.send` uses to decide that a sender is not inheriting
- * the session's owner authority. Every other kind -- `inter_session`,
- * `internal_system`, `remote_peer` -- is not a person, and a peer's own message
- * emphatically is not: its author may well be a human on the other instance,
- * and a remote human is exactly the participant whose words must not be allowed
- * to reset our side of a bound they are inside.
+ * it is the same bit `chat.send` hands the owner-authority resolver to say the
+ * sender is not the session's owner. Every other kind -- `inter_session`,
+ * `internal_system`, `remote_peer` -- is not a person HERE, and a peer's own
+ * message emphatically is not: its author may well be a human on the other
+ * instance, and a remote human is exactly the participant whose words must not
+ * be allowed to reset our side of a bound they are inside.
+ *
+ * Owner authority is a separate question with a separate answer, and this
+ * module states neither. `agents/session-owner-authority.ts` refuses owner
+ * authority to a `remote_peer` turn outright; it does not fall out of the
+ * `external_user` test above, and the paragraph that used to say it did was
+ * wrong.
  */
 export function resolveA2aLocalActor(provenance: InputProvenance | undefined): A2aLocalActor {
   return provenance?.kind === "external_user" ? "local_human" : "local_agent";

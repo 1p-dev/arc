@@ -35,9 +35,15 @@ export type A2aRpcPeek =
       carriesMessage: boolean;
       /** The message's metadata bag, exactly as sent. */
       metadata: unknown;
-      /** The peer's own context id, when it sent one. */
+      /**
+       * The peer's own context id, EXACTLY AS SENT, when the message carries
+       * one. Not trimmed and not filtered: the route has to be able to refuse
+       * an id that is empty, all whitespace, over the key bound or holding a
+       * control character, and a reader that tidied it first would hand the
+       * route a clean value and the SDK the dirty one.
+       */
       contextId?: string;
-      /** The peer's task id, when it is continuing one. */
+      /** The peer's task id, exactly as sent, when it is continuing one. */
       taskId?: string;
       /** How many bytes of text the message carries, summed over its text parts. */
       textBytes: number;
@@ -67,8 +73,8 @@ function textBytesOf(parts: unknown): number {
   return total;
 }
 
-function optionalId(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+function rawId(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
 }
 
 /** Read one raw request body. `ok: false` means it is not a JSON-RPC object at all. */
@@ -94,8 +100,8 @@ export function peekA2aRpcRequest(raw: string): A2aRpcPeek {
     method: body.method,
     carriesMessage,
     metadata: message?.metadata,
-    ...(optionalId(message?.contextId) ? { contextId: optionalId(message?.contextId) } : {}),
-    ...(optionalId(message?.taskId) ? { taskId: optionalId(message?.taskId) } : {}),
+    ...(rawId(message?.contextId) === undefined ? {} : { contextId: rawId(message?.contextId) }),
+    ...(rawId(message?.taskId) === undefined ? {} : { taskId: rawId(message?.taskId) }),
     textBytes: textBytesOf(message?.parts),
   };
 }

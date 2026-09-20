@@ -215,10 +215,32 @@ export async function advanceA2aContextChain(
 /**
  * Record the chain a peer's message arrived on.
  *
- * Only ever forward: a replayed or out-of-order message carrying a lower hop
- * cannot rewind the count, which would hand a loop its budget back. A message
- * with no chain says nothing and leaves the row alone -- absent means a human
- * broke it, and only `resetA2aContextChain` acts on that.
+ * ONLY EVER FORWARD WITHIN ONE CHAIN, AND A DIFFERENT CHAIN IS ADOPTED WHOLE.
+ * A replayed or out-of-order message carrying a lower hop under the SAME
+ * `chain_id` cannot rewind the count, which would hand a loop its budget back.
+ * A message carrying a different `chain_id` is a different chain, and its hop
+ * is taken as it stands.
+ *
+ * The adoption arm is the half that was missing, and without it a hosted
+ * conversation died permanently. Only a PERSON mints a fresh chain -- a local
+ * human's send resets the row and the advance that follows starts a new uuid
+ * at hop one (`conversation/local-actor.ts`) -- and the hosting side has no
+ * local human in its path at all, so nothing on that side could ever lower its
+ * count. It climbed, per exchange, until the bound, and then every reply in
+ * that conversation was refused `hop_limit_exceeded` for ever, about a loop
+ * that had not happened. Found by the independent review of chunk B (F1).
+ *
+ * WHAT THIS TRUSTS, PLAINLY. The chain on the way in is the SENDER's
+ * assertion: a peer that omits it is hop 1 by `advanceA2aHopChain`, and a peer
+ * that rotates its chain id starts again here. That is the same limit
+ * `conversation/hop-guard.ts` records for the inbound bound, and it is
+ * inherent -- a causal chain across an untrusted boundary cannot be anything
+ * but a claim. The bound is a loop guard between cooperating instances, not an
+ * abuse control; what bounds an uncooperative peer is the per-grant budget the
+ * route enforces (`http/protocol-route.ts`).
+ *
+ * A message with no chain says nothing and leaves the row alone -- absent
+ * means a human broke it, and only `resetA2aContextChain` acts on that.
  */
 export async function recordA2aContextChain(
   contextKey: string,
@@ -236,9 +258,9 @@ export async function recordA2aContextChain(
             SET chain_id = ?, chain_hop = ?, updated_at = ?
           WHERE context_key = ?
             AND state = 'active'
-            AND COALESCE(chain_hop, 0) < ?`,
+            AND (COALESCE(chain_id, '') <> ? OR COALESCE(chain_hop, 0) < ?)`,
       )
-      .run(chain.id, chain.hop, at, contextKey, chain.hop),
+      .run(chain.id, chain.hop, at, contextKey, chain.id, chain.hop),
   );
 }
 

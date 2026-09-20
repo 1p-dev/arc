@@ -74,10 +74,16 @@ const log = createSubsystemLogger("a2a-pairing");
  * Charge one attempt to the caller's address, and refuse when it is spent.
  *
  * Every request counts, not just the failures: on this route the WRITE is the
- * cost, so a successful probe is the expensive one. The numbers, and the reason
- * loopback is not exempt here, belong to `peer-rate-limit.ts` -- three
- * unauthenticated A2A routes want the same bound and a third copy of it would
- * be a third chance to drift.
+ * cost, so a successful probe is the expensive one.
+ *
+ * THE ADDRESS IS THE VOUCHED ONE, not the socket peer. Both of the operator's
+ * instances run behind a reverse proxy, where the socket peer is the proxy, so
+ * keying on it put every caller in the world into one bucket and ten requests a
+ * minute from anywhere took pairing offline for everybody (`{02x}`, from the
+ * review of section 02 chunk B). That resolution is `client-address.ts` and it
+ * now happens inside `peer-rate-limit.ts`, where the numbers and the
+ * not-exempting-loopback decision already live, so every unauthenticated A2A
+ * route gets it rather than each remembering to ask.
  */
 function withinRateLimit(req: IncomingMessage, res: ServerResponse): boolean {
   const verdict = checkA2aPeerRateLimit(req, A2A_PEER_RATE_LIMIT_SCOPES.pairing);
