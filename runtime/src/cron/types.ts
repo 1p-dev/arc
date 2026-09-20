@@ -83,6 +83,13 @@ export type CronRunOutcome = {
   error?: string;
   /** Optional classifier for execution errors to guide fallback behavior. */
   errorKind?: CronRunErrorKind;
+  /**
+   * The wall-clock ceiling that actually stopped this run, in ms. Only set
+   * alongside `errorKind: "timeout"`, and only by the race that armed it, so a
+   * notice states the ceiling that fired rather than re-deriving one that may
+   * not have been involved.
+   */
+  timeoutMs?: number;
   summary?: string;
   sessionId?: string;
   sessionKey?: string;
@@ -202,13 +209,24 @@ export type CronJobState = {
   /** Last failure alert timestamp (ms since epoch) for cooldown gating. */
   lastFailureAlertAtMs?: number;
   /**
-   * The consecutive-error count at which the owner was last told this schedule
-   * is failing. The next notice waits for twice that, so a schedule that stays
-   * broken reports at runs 1, 2, 4, 8 ... instead of every run or only once.
-   * Cleared by a successful run, which is also what releases the recovery
-   * notice that closes the streak.
+   * Failures in the owner-notice incident that is currently open. Zero or
+   * absent means the schedule is not known to be broken. Counted however the
+   * failures are spaced, because a task that fails every other run is broken
+   * too; a skipped run does not touch it.
    */
-  lastOwnerNoticeStreak?: number;
+  ownerIncidentFailures?: number;
+  /**
+   * The incident failure count at which the owner was last told. The next
+   * notice waits for twice that, so a schedule that stays broken reports at
+   * 1, 2, 4, 8 ... Set only once a notice has actually been accepted for
+   * delivery, so a notice the queue dropped does not spend its slot.
+   */
+  ownerIncidentNotifiedAt?: number;
+  /**
+   * Successful runs since the last failure in the open incident. The incident
+   * closes, and the one recovery notice is said, at three in a row.
+   */
+  ownerIncidentSuccesses?: number;
   /** Number of consecutive schedule computation errors. Auto-disables job after threshold. */
   scheduleErrorCount?: number;
   /** Explicit delivery outcome, separate from execution outcome. */

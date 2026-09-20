@@ -132,8 +132,12 @@ export type CronServiceDeps = {
    * recovered. On by default and independent of `sendCronFailureAlert`, which
    * is the opt-in route to an ops destination; a job whose delivery target is
    * what broke still reaches its owner through this one.
+   *
+   * Answers whether the notice was accepted. `"dropped"` means nobody will ever
+   * read it, and the scheduler keeps the cadence slot for the next attempt
+   * rather than spending it on a notice that went nowhere.
    */
-  notifyCronJobOwner?: (params: { job: CronJob; notice: CronOwnerNotice }) => Promise<void>;
+  notifyCronJobOwner?: (params: { job: CronJob; notice: CronOwnerNotice }) => Promise<"accepted" | "dropped">;
   onEvent?: (evt: CronEvent) => void;
   /**
    * Load-governor gate (#138 Phase 3): partition due jobs into run/defer at

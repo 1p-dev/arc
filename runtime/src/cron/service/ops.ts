@@ -19,7 +19,6 @@ import { locked } from "./locked.js";
 import { unlinkScheduledTaskFromProjects } from "./project-membership.js";
 import type { CronServiceState } from "./state.js";
 import { ensureLoaded, persist, warnIfDisabled } from "./store.js";
-import { isCronRunTimeoutError, timeoutErrorMessage } from "./timeout-policy.js";
 import {
   applyJobResult,
   armTimer,
@@ -666,9 +665,7 @@ async function finishPreparedManualRun(
   try {
     coreResult = await executeJobCoreWithTimeout(state, executionJob);
   } catch (err) {
-    coreResult = isCronRunTimeoutError(err)
-      ? { status: "error", error: timeoutErrorMessage(), errorKind: "timeout" }
-      : { status: "error", error: String(err) };
+    coreResult = { status: "error", error: String(err) };
   }
   const endedAt = state.deps.nowMs();
 
@@ -686,7 +683,9 @@ async function finishPreparedManualRun(
         status: coreResult.status,
         error: coreResult.error,
         errorKind: coreResult.errorKind,
+        timeoutMs: coreResult.timeoutMs,
         delivered: coreResult.delivered,
+        deliveryAttempted: coreResult.deliveryAttempted,
         startedAt,
         endedAt,
       },

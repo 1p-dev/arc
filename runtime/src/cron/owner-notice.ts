@@ -7,17 +7,32 @@
  * task hit its timeout ceiling and stayed broken for two days while the
  * operator saw "checking…" and nothing else.
  *
- * Two rules shape what is here. The decision is made on the outcome the runtime
- * RECORDED -- the run status plus the runtime's own {@link CronRunErrorKind} --
- * never on what the model wrote, because a marker in the reply only ever works
- * in one language. And the notice is bounded the way CI failure mail is: the
- * first failure of a streak, then a doubling cadence while it stays broken, and
- * one line when it recovers. A notice on every run is the same silence by
- * another route.
+ * Three rules shape what is here.
+ *
+ * The decision is made on the outcome the runtime RECORDED -- the run status,
+ * the runtime's own {@link CronRunErrorKind}, and whether a requested delivery
+ * was attempted and missed -- never on what the model wrote, because a marker
+ * in a reply only ever works in one language.
+ *
+ * The cadence is per INCIDENT, not per run and not per consecutive-failure
+ * streak. An incident opens at the first failure and closes only after
+ * {@link INCIDENT_CLOSING_SUCCESSES} successful runs in a row; inside it the
+ * failures are counted however they are spaced, and the owner hears about the
+ * 1st, 2nd, 4th, 8th and so on. Counting consecutive failures instead gets both
+ * ends wrong: a task that alternates fail/ok resets to threshold 1 every cycle
+ * and reports for ever, and a run cancelled mid-streak resets the counter while
+ * the threshold stays where it was, so the threshold becomes unreachable and
+ * the owner is silenced for good.
+ *
+ * Nothing the run produced reaches the notice. The recorded error string can be
+ * the model's own `TASK FAILED:` line or a tool's error payload -- text a task
+ * fetched from somewhere -- and this entry lands in the owner's chat as durable
+ * system text that every later tool-capable turn reads. Only runtime-classified
+ * facts travel: the job, the outcome, the count, the ceiling that fired, and a
+ * classified reason from a fixed set.
  */
 
-import { truncateForModel } from "../infra/truncate-for-model.js";
-import { resolveCronJobTimeoutMs } from "./service/timeout-policy.js";
+import type { FailoverReason } from "../canon/reason-policy.js";
 import type { CronJob, CronRunErrorKind, CronRunStatus } from "./types.js";
 
 /** What the owner is being told, in the runtime's own vocabulary. */
@@ -29,55 +44,118 @@ export type CronOwnerNotice = {
   outcome: CronOwnerNoticeOutcome;
   /** When the run this notice is about started, ms since epoch. */
   runAtMs: number;
-  /** Failures in a row: including this run, or the streak that just ended. */
-  consecutiveErrors: number;
-  /** The wall-clock ceiling the run hit, in seconds. Only on "timed-out". */
+  /** Failures in this incident, including this run; the whole count on close. */
+  failureCount: number;
+  /** The ceiling that actually fired, in seconds. Only on "timed-out". */
   timeoutSeconds?: number;
-  /** The runtime's recorded error text, clipped. Never the run's output. */
-  error?: string;
+  /** The runtime's classification of the error. An enum, never the error text. */
+  reason?: FailoverReason;
 };
 
-/** Error text carried into a chat the owner reads; long enough to be useful. */
-const ERROR_CLIP_CHARS = 240;
+/**
+ * Successful runs in a row that close an incident.
+ *
+ * Three rather than one because a schedule that alternates fail/ok is not
+ * fixed, it is flapping, and one recovery line per lucky run is the noise this
+ * rule exists to prevent. Three is also short enough that a genuinely repaired
+ * daily task is confirmed within the week.
+ */
+export const INCIDENT_CLOSING_SUCCESSES = 3;
+
+/** How an incident counts one run. A skipped run counts as nothing at all. */
+export type CronOwnerRunVerdict = "failure" | "success" | "ignore";
+
+/** The incident bookkeeping carried on the job between runs. */
+export type CronOwnerIncident = {
+  /** Failures so far in the open incident. Zero means no incident is open. */
+  failures: number;
+  /** The failure count at which the owner was last told. */
+  notifiedAt?: number;
+  /** Successful runs since the last failure, towards closing the incident. */
+  successes: number;
+};
 
 /**
- * The streak at which the next notice is due.
+ * The failure count at which the next notice is due.
  *
- * One, then twice whatever was last reported. A daily schedule that breaks for
- * a year costs the owner nine notices rather than 365, and never goes quiet for
+ * One, then twice whatever was last reported. A daily schedule broken for a
+ * year costs the owner nine notices rather than 365, and never goes quiet for
  * longer than the time it has already been broken.
  */
-export function nextOwnerNoticeStreak(lastNoticeStreak: number | undefined): number {
-  return typeof lastNoticeStreak === "number" && lastNoticeStreak >= 1 ? lastNoticeStreak * 2 : 1;
+export function nextIncidentNoticeAt(notifiedAt: number | undefined): number {
+  return typeof notifiedAt === "number" && notifiedAt >= 1 ? notifiedAt * 2 : 1;
+}
+
+/**
+ * Did this run do the job it was scheduled for?
+ *
+ * An `ok` run whose requested delivery was attempted and did not land is a
+ * failure here even though the agent turn succeeded: the owner asked for a
+ * report and no report arrived. A delivery that was never attempted (the run
+ * had nothing notable to say, or the delivery was dropped as stale) is not a
+ * miss, which is why `deliveryAttempted` rather than `delivered` is the test.
+ */
+export function classifyCronOwnerRun(params: {
+  status: CronRunStatus;
+  delivered?: boolean;
+  deliveryAttempted?: boolean;
+}): CronOwnerRunVerdict {
+  if (params.status === "error") {
+    return "failure";
+  }
+  if (params.status !== "ok") {
+    return "ignore";
+  }
+  return params.delivered === false && params.deliveryAttempted === true ? "failure" : "success";
 }
 
 export type CronOwnerNoticeDecision = {
   job: CronJob;
   status: CronRunStatus;
   errorKind?: CronRunErrorKind;
-  error?: string;
+  reason?: FailoverReason;
+  delivered?: boolean;
+  deliveryAttempted?: boolean;
+  /** The ceiling that fired, in ms, when the timeout policy is what stopped the run. */
+  timeoutMs?: number;
   runAtMs: number;
-  /**
-   * Failures in a row this notice would be about: the count after this run for
-   * an error, the count the run just cleared for a success.
-   */
-  streak: number;
-  /** `state.lastOwnerNoticeStreak` as it stood before this run. */
-  lastNoticeStreak?: number;
+  /** The incident as it stood before this run. */
+  incident: CronOwnerIncident;
 };
 
+export type CronOwnerNoticeStep = {
+  /** The incident to persist after this run. */
+  incident: CronOwnerIncident;
+  /** The notice to deliver, if this run earned one. */
+  notice: CronOwnerNotice | null;
+};
+
+const CLEARED_INCIDENT: CronOwnerIncident = { failures: 0, successes: 0 };
+
 /**
- * Decide whether this run's owner hears about it, and as what.
+ * Advance the incident by one run and say whether the owner hears about it.
  *
- * Pure: it reads a recorded outcome and returns the notice, so the cadence can
- * be tested without a clock, a store or a channel.
+ * Pure: it reads a recorded outcome and the stored incident and returns the
+ * next incident plus the notice, so the cadence can be tested without a clock,
+ * a store or a channel. The caller persists `incident` and only marks
+ * `notifiedAt` once the notice is actually accepted for delivery.
  */
-export function decideCronOwnerNotice(params: CronOwnerNoticeDecision): CronOwnerNotice | null {
+export function stepCronOwnerIncident(params: CronOwnerNoticeDecision): CronOwnerNoticeStep {
+  const verdict = classifyCronOwnerRun(params);
+  const incident = params.incident;
+
   // `failureAlert: false` is the owner saying this schedule does not report its
   // failures. It is the switch that already means that, so it stays the only
   // one rather than growing a second.
   if (params.job.failureAlert === false) {
-    return null;
+    return { incident: CLEARED_INCIDENT, notice: null };
+  }
+
+  // A cancelled or skipped run settles nothing: somebody stopped it, or there
+  // was nothing to do. It neither counts against the schedule nor towards
+  // proving it fixed.
+  if (verdict === "ignore") {
+    return { incident, notice: null };
   }
 
   const base = {
@@ -86,46 +164,51 @@ export function decideCronOwnerNotice(params: CronOwnerNoticeDecision): CronOwne
     runAtMs: params.runAtMs,
   };
 
-  if (params.status === "ok") {
-    // Nothing was reported, so there is nothing to close. A schedule that
-    // simply works is not news.
-    if (typeof params.lastNoticeStreak !== "number" || params.streak < 1) {
-      return null;
+  if (verdict === "success") {
+    if (incident.failures < 1) {
+      return { incident: CLEARED_INCIDENT, notice: null };
     }
-    return { ...base, outcome: "recovered", consecutiveErrors: params.streak };
+    const successes = incident.successes + 1;
+    if (successes < INCIDENT_CLOSING_SUCCESSES) {
+      return { incident: { ...incident, successes }, notice: null };
+    }
+    // The incident is over. Close it either way, and say so only if the owner
+    // was told it had started.
+    return {
+      incident: CLEARED_INCIDENT,
+      notice:
+        incident.notifiedAt === undefined ? null : { ...base, outcome: "recovered", failureCount: incident.failures },
+    };
   }
 
-  // A cancelled or skipped run is not a failure: somebody stopped it, or there
-  // was nothing to do. Neither is the owner's problem.
-  if (params.status !== "error") {
-    return null;
-  }
-
-  if (params.streak < nextOwnerNoticeStreak(params.lastNoticeStreak)) {
-    return null;
+  const failures = incident.failures + 1;
+  const next: CronOwnerIncident = {
+    failures,
+    successes: 0,
+    ...(incident.notifiedAt === undefined ? {} : { notifiedAt: incident.notifiedAt }),
+  };
+  if (failures < nextIncidentNoticeAt(incident.notifiedAt)) {
+    return { incident: next, notice: null };
   }
 
   const outcome: CronOwnerNoticeOutcome =
     params.errorKind === "timeout"
       ? "timed-out"
-      : params.errorKind === "delivery-target"
+      : params.errorKind === "delivery-target" || params.status === "ok"
         ? "delivery-failed"
         : "failed";
-  const timeoutMs = outcome === "timed-out" ? resolveCronJobTimeoutMs(params.job) : undefined;
 
   return {
-    ...base,
-    outcome,
-    consecutiveErrors: params.streak,
-    ...(typeof timeoutMs === "number" ? { timeoutSeconds: Math.round(timeoutMs / 1000) } : {}),
-    ...(params.error?.trim()
-      ? {
-          error: truncateForModel(params.error.trim(), ERROR_CLIP_CHARS, {
-            what: "error",
-            howToGetTheRest: `read the run history for this task at /cron/${params.job.id}`,
-          }),
-        }
-      : {}),
+    incident: next,
+    notice: {
+      ...base,
+      outcome,
+      failureCount: failures,
+      ...(outcome === "timed-out" && typeof params.timeoutMs === "number"
+        ? { timeoutSeconds: Math.round(params.timeoutMs / 1000) }
+        : {}),
+      ...(params.reason ? { reason: params.reason } : {}),
+    },
   };
 }
 
@@ -136,11 +219,11 @@ function describeOutcome(notice: CronOwnerNotice): string {
         ? `ran out of time and was stopped at its ${notice.timeoutSeconds}s ceiling`
         : "ran out of time and was stopped";
     case "delivery-failed":
-      return "produced its result but had nowhere to deliver it";
+      return "produced its result and could not deliver it";
     case "failed":
       return "did not finish";
     case "recovered":
-      return "ran successfully again";
+      return "is working again";
   }
 }
 
@@ -148,28 +231,28 @@ function describeOutcome(notice: CronOwnerNotice): string {
  * The system entry's text.
  *
  * It states what the runtime knows and asks the agent to say it; the agent
- * writes the actual sentence in whatever language the conversation is in. The
- * run's output is deliberately absent -- the owner is being told a schedule is
- * broken, not shown what it produced.
+ * writes the actual sentence in whatever language the conversation is in.
+ * Nothing the run produced appears here -- not its output, not its recorded
+ * error text -- because this entry is durable trusted context in the owner's
+ * own chat, and the run's own text is neither trusted nor the owner's.
  */
 export function formatCronOwnerNoticeText(notice: CronOwnerNotice): string {
-  const first = notice.consecutiveErrors <= 1;
   const lines = [`Scheduled task "${notice.jobName}" (id ${notice.jobId}) ${describeOutcome(notice)}.`];
 
   if (notice.outcome === "recovered") {
     lines.push(
-      first
-        ? "It had failed once before this one."
-        : `It had failed ${notice.consecutiveErrors} runs in a row before this one.`,
+      notice.failureCount === 1
+        ? "It had failed once, and has now run cleanly three times in a row."
+        : `It had failed ${notice.failureCount} times, and has now run cleanly three times in a row.`,
     );
   } else {
     lines.push(
-      first
+      notice.failureCount === 1
         ? `The attempt started ${new Date(notice.runAtMs).toISOString()}.`
-        : `That is ${notice.consecutiveErrors} runs in a row now. The last attempt started ${new Date(notice.runAtMs).toISOString()}.`,
+        : `That is ${notice.failureCount} failures since it last worked. The latest attempt started ${new Date(notice.runAtMs).toISOString()}.`,
     );
-    if (notice.error) {
-      lines.push(`Recorded error: ${notice.error}`);
+    if (notice.reason) {
+      lines.push(`Classified reason: ${notice.reason}.`);
     }
   }
 
@@ -178,7 +261,7 @@ export function formatCronOwnerNoticeText(notice: CronOwnerNotice): string {
   lines.push(
     notice.outcome === "recovered"
       ? "Tell the owner in one line, in this conversation's language, that the task is working again."
-      : "Tell the owner, in this conversation's language, which task this is, what happened, how many runs in a row, and " +
+      : "Tell the owner, in this conversation's language, which task this is, what happened, how many failures, and " +
           "where to look. Do not guess at a cause, and do not quote the task's output.",
   );
 

@@ -374,7 +374,7 @@ export function buildGatewayCronService(params: {
         agentId,
         requestedSessionKey: job.sessionKey,
       });
-      await sessionInputRuntime.deliver({
+      const receipt = await sessionInputRuntime.deliver({
         sessionKey,
         // One notice per run, so a redelivery after a restart is discarded
         // rather than said twice.
@@ -390,11 +390,13 @@ export function buildGatewayCronService(params: {
             jobName: notice.jobName,
             outcome: notice.outcome,
             runAtMs: notice.runAtMs,
-            consecutiveErrors: notice.consecutiveErrors,
+            failureCount: notice.failureCount,
             ...(notice.timeoutSeconds === undefined ? {} : { timeoutSeconds: notice.timeoutSeconds }),
+            ...(notice.reason === undefined ? {} : { reason: notice.reason }),
           },
         },
       });
+      return receipt.status === "dropped" ? "dropped" : "accepted";
     },
     sendCronFailureAlert: async ({ job, text, channel, to, mode, accountId }) => {
       const { agentId, cfg: runtimeConfig } = resolveCronAgent(job.agentId);

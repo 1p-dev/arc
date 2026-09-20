@@ -22,15 +22,16 @@ export function timeoutErrorMessage(): string {
 }
 
 /**
- * True when a thrown value is the run ceiling firing rather than the job's own
- * failure. Every catch that turns a throw into a recorded outcome asks this, so
- * a timeout is classified the same way whichever path observed it.
+ * True when a thrown value is THIS run's ceiling firing.
+ *
+ * Deliberately narrower than "was this an abort": a gateway drain, a shutdown
+ * or a provider-level abort also arrives as an `AbortError`, and reporting one
+ * of those to the owner as "stopped at its 600s ceiling" after twelve seconds
+ * is a confident lie. The timeout race rejects with exactly this message, so
+ * matching it is the honest test.
  */
 export function isCronRunTimeoutError(err: unknown): boolean {
-  if (!(err instanceof Error)) {
-    return false;
-  }
-  return err.name === "AbortError" || err.message === timeoutErrorMessage();
+  return err instanceof Error && err.message === timeoutErrorMessage();
 }
 
 export function resolveCronJobTimeoutMs(job: CronJob): number | undefined {
