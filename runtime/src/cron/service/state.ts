@@ -1,5 +1,6 @@
 import type { CronConfig } from "../../config/types.cron.js";
 import type { SentryRunResult } from "../../infra/sentry-wake.js";
+import type { CronOwnerNotice } from "../owner-notice.js";
 import type {
   CronDeliveryStatus,
   CronJob,
@@ -126,6 +127,13 @@ export type CronServiceDeps = {
     mode?: "announce" | "webhook";
     accountId?: string;
   }) => Promise<void>;
+  /**
+   * Tell the job's owner, in the chat they read, that the schedule failed or
+   * recovered. On by default and independent of `sendCronFailureAlert`, which
+   * is the opt-in route to an ops destination; a job whose delivery target is
+   * what broke still reaches its owner through this one.
+   */
+  notifyCronJobOwner?: (params: { job: CronJob; notice: CronOwnerNotice }) => Promise<void>;
   onEvent?: (evt: CronEvent) => void;
   /**
    * Load-governor gate (#138 Phase 3): partition due jobs into run/defer at

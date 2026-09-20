@@ -12,6 +12,7 @@ import { resolveStorePath } from "../config/sessions/paths.js";
 import { resolveFailureDestination, sendFailureNotificationAnnounce } from "../cron/delivery.js";
 import { runCronIsolatedAgentTurn } from "../cron/isolated-agent.js";
 import { resolveDeliveryTarget } from "../cron/isolated-agent/delivery-target.js";
+import { formatCronOwnerNoticeText } from "../cron/owner-notice.js";
 import { appendCronRunLog, resolveCronRunLogPath, resolveCronRunLogPruneOptions } from "../cron/run-log.js";
 import { CronService } from "../cron/service.js";
 import { resolveCronStorePath } from "../cron/store.js";
@@ -360,6 +361,39 @@ export function buildGatewayCronService(params: {
         agentId,
         sessionKey,
         lane: "cron",
+      });
+    },
+    notifyCronJobOwner: async ({ job, notice }) => {
+      // The owner's chat, resolved the way every other cron wake resolves it:
+      // the chat the task is bound to, else the agent's main session. It is
+      // deliberately not the job's delivery target -- a dead delivery path is
+      // one of the things this notice exists to report.
+      const { agentId, cfg: runtimeConfig } = resolveCronAgent(job.agentId);
+      const sessionKey = resolveCronSessionKey({
+        runtimeConfig,
+        agentId,
+        requestedSessionKey: job.sessionKey,
+      });
+      await sessionInputRuntime.deliver({
+        sessionKey,
+        // One notice per run, so a redelivery after a restart is discarded
+        // rather than said twice.
+        idempotencyKey: `cron:${job.id}:owner-notice:${notice.runAtMs}`,
+        input: {
+          kind: "system",
+          type: "scheduled-task-alert",
+          text: formatCronOwnerNoticeText(notice),
+          severity: notice.outcome === "recovered" ? "info" : "warn",
+          data: {
+            source: "cron-owner-notice",
+            jobId: notice.jobId,
+            jobName: notice.jobName,
+            outcome: notice.outcome,
+            runAtMs: notice.runAtMs,
+            consecutiveErrors: notice.consecutiveErrors,
+            ...(notice.timeoutSeconds === undefined ? {} : { timeoutSeconds: notice.timeoutSeconds }),
+          },
+        },
       });
     },
     sendCronFailureAlert: async ({ job, text, channel, to, mode, accountId }) => {

@@ -21,6 +21,18 @@ export function timeoutErrorMessage(): string {
   return "cron: job execution timed out";
 }
 
+/**
+ * True when a thrown value is the run ceiling firing rather than the job's own
+ * failure. Every catch that turns a throw into a recorded outcome asks this, so
+ * a timeout is classified the same way whichever path observed it.
+ */
+export function isCronRunTimeoutError(err: unknown): boolean {
+  if (!(err instanceof Error)) {
+    return false;
+  }
+  return err.name === "AbortError" || err.message === timeoutErrorMessage();
+}
+
 export function resolveCronJobTimeoutMs(job: CronJob): number | undefined {
   const configuredTimeoutMs =
     job.payload.kind === "agentTurn" && typeof job.payload.timeoutSeconds === "number"

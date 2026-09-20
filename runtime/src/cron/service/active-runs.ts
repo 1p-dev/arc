@@ -1,4 +1,4 @@
-import type { CronRunStatus } from "../types.js";
+import type { CronRunErrorKind, CronRunStatus } from "../types.js";
 import type { CronServiceState } from "./state.js";
 import { timeoutErrorMessage } from "./timeout-policy.js";
 
@@ -41,10 +41,14 @@ export function isCancelledRunReason(reason: unknown): reason is string {
  * it, so it must not increment the consecutive-error count, trip the failure
  * alert or earn a backoff slot. A timeout keeps its existing `error` shape.
  */
-export function abortedRunOutcome(reason: unknown): { status: CronRunStatus; error: string } {
+export function abortedRunOutcome(reason: unknown): {
+  status: CronRunStatus;
+  error: string;
+  errorKind?: CronRunErrorKind;
+} {
   return isCancelledRunReason(reason)
     ? { status: "skipped", error: reason }
-    : { status: "error", error: timeoutErrorMessage() };
+    : { status: "error", error: timeoutErrorMessage(), errorKind: "timeout" };
 }
 
 export function registerActiveRun(state: CronServiceState, jobId: string, controller: AbortController): void {

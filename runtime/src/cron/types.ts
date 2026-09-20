@@ -71,11 +71,18 @@ export type CronRunTelemetry = {
   usage?: CronUsageSummary;
 };
 
+/**
+ * The runtime's own classification of why a run errored. It is the reason the
+ * owner notice can name a timeout or a dead delivery path without reading the
+ * agent's reply, which would only ever work in one language.
+ */
+export type CronRunErrorKind = "delivery-target" | "timeout";
+
 export type CronRunOutcome = {
   status: CronRunStatus;
   error?: string;
   /** Optional classifier for execution errors to guide fallback behavior. */
-  errorKind?: "delivery-target";
+  errorKind?: CronRunErrorKind;
   summary?: string;
   sessionId?: string;
   sessionKey?: string;
@@ -194,6 +201,14 @@ export type CronJobState = {
   completedRuns?: number;
   /** Last failure alert timestamp (ms since epoch) for cooldown gating. */
   lastFailureAlertAtMs?: number;
+  /**
+   * The consecutive-error count at which the owner was last told this schedule
+   * is failing. The next notice waits for twice that, so a schedule that stays
+   * broken reports at runs 1, 2, 4, 8 ... instead of every run or only once.
+   * Cleared by a successful run, which is also what releases the recovery
+   * notice that closes the streak.
+   */
+  lastOwnerNoticeStreak?: number;
   /** Number of consecutive schedule computation errors. Auto-disables job after threshold. */
   scheduleErrorCount?: number;
   /** Explicit delivery outcome, separate from execution outcome. */
