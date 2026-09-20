@@ -69,7 +69,9 @@ describe("fetching a share profile", () => {
     pictureAnswer = image(ONE_PIXEL_PNG);
     const result = await fetchProfile();
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
     expect(result.profile.card).toEqual({
       v: 1,
       displayName: "Rae",

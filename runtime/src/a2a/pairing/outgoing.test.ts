@@ -242,7 +242,7 @@ describe("a key substituted in the middle", () => {
     const ownerEphemeral = generateA2aSasKeyPair();
     const attacker = createA2aTestKeys();
     const transport: A2aPeerPairingTransport = {
-      requestPairing: async (_target, body) => ({
+      requestPairing: async () => ({
         ok: true,
         reply: {
           v: A2A_PAIRING_WIRE_VERSION,
@@ -448,7 +448,7 @@ function attackerThatOwnsTheLink(): { transport: A2aPeerPairingTransport; keys: 
   return {
     keys,
     transport: {
-      requestPairing: async (_target, body) => ({
+      requestPairing: async () => ({
         ok: true,
         reply: {
           v: A2A_PAIRING_WIRE_VERSION,
@@ -554,7 +554,7 @@ describe("the key the peer answers in", () => {
     const swapped = createA2aTestKeys();
     const ephemeral = generateA2aSasKeyPair();
     return {
-      requestPairing: async (_target, body) => ({
+      requestPairing: async () => ({
         ok: true,
         reply: {
           v: A2A_PAIRING_WIRE_VERSION,

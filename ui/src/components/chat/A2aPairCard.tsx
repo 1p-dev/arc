@@ -1,6 +1,8 @@
 import { Link } from "react-router-dom";
 import { CheckCircle, KeyRound, ShieldOff } from "lucide-react";
 
+import { ShareCard } from "@/components/a2a/ShareCard";
+import type { A2aShareCard as A2aShareCardData } from "@/lib/a2a-connections";
 import { cn } from "@/lib/utils";
 
 /**
@@ -31,11 +33,14 @@ export function A2aPairCard({
   text,
   requestId,
   grantId,
+  profile,
 }: {
   kind: A2aPairCardKind;
   text: string;
   requestId?: string;
   grantId?: string;
+  /** The shared agent, when the entry carried one. Safe facts only. */
+  profile?: A2aShareCardData;
 }) {
   const target = requestId
     ? `/admin/connections?request=${encodeURIComponent(requestId)}`
@@ -63,6 +68,10 @@ export function A2aPairCard({
       )}
       <div className="min-w-0">
         <div className="font-medium text-foreground/90">{HEADLINES[kind]}</div>
+        {/* The same card every other surface draws, so the agent a notice is
+            about looks the same in a chat as it does on the Connections page.
+            Absent on an older entry, which renders as it always did. */}
+        {profile ? <ShareCard card={profile} compact className="mt-1.5" /> : null}
         {text ? <div className="mt-0.5 whitespace-pre-wrap break-words text-muted-foreground">{text}</div> : null}
         <Link
           to={target}
@@ -73,6 +82,27 @@ export function A2aPairCard({
       </div>
     </div>
   );
+}
+
+/**
+ * Read the profile out of a card's `data`, defensively: it is stored data.
+ *
+ * TOTAL, and the avatar is dropped unless it is a same-origin path. An entry
+ * written by an older build has none, and one whose stored path is absolute is
+ * not a card with a problem -- it is a path this installation did not write,
+ * and putting it in an `<img src>` would be a request to somebody else's host.
+ */
+export function readA2aPairCardProfile(data: Record<string, unknown> | undefined): A2aShareCardData | undefined {
+  const raw = data?.profile;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const row = raw as Record<string, unknown>;
+  const displayName = typeof row.displayName === "string" ? row.displayName.trim() : "";
+  if (!displayName) return undefined;
+  const avatarPath =
+    typeof row.avatarPath === "string" && row.avatarPath.startsWith("/") && !row.avatarPath.startsWith("//")
+      ? row.avatarPath
+      : undefined;
+  return { displayName, ...(avatarPath ? { avatarPath } : {}), fetched: true };
 }
 
 /** Read one id out of a card's `data`, defensively: it is wire data. */

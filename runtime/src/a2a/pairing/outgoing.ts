@@ -665,6 +665,9 @@ export async function claimOutgoingPairingRequest(input: {
       grantId: grant.grantId,
       peerLabel: peer.label ?? peer.keyId.slice(0, 12),
       agentLabel: named.displayName ?? named.hostAgentId,
+      // The roster row, so the card can draw the picture this instance has
+      // just imported rather than a nameless strip.
+      localAgentId: registered.registration.localAgentId,
       direction: "import",
     });
   }

@@ -95,7 +95,11 @@ describe("two instances pair through their people", () => {
       // --- ALPHA publishes one of its agents -------------------------------
       const published = await alpha.rpc<PublishResult>("a2a.publish", {
         agentId: PROVISIONED_AGENT_ID,
-        displayName: "Alpha general",
+        // A name with no trace of the agent id in it, so the assertion below
+        // that the card leaks nothing internal means something. An operator is
+        // of course free to use the id as the share name; that would be their
+        // disclosure and not this instance's.
+        displayName: "Alpha's helper",
       });
       // THE LINK CARRIES A TOKEN, NOT THE AGENT ID. An id is a guessable word,
       // which is why the card at the protocol endpoint is deliberately blank;
@@ -110,7 +114,7 @@ describe("two instances pair through their people", () => {
       // The card behind that link, as the person it was sent to sees it: the
       // name its operator wrote for the share, and nothing about the agent.
       const card = (await (await fetch(published.shareUrl)).json()) as Record<string, unknown>;
-      expect(card).toMatchObject({ displayName: "Alpha general" });
+      expect(card).toMatchObject({ displayName: "Alpha's helper" });
       expect(JSON.stringify(card)).not.toContain(PROVISIONED_AGENT_ID);
 
       // The link is not a one-off. An operator who reloads the page asks the

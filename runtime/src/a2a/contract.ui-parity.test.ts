@@ -19,6 +19,8 @@ import {
   A2A_OPERATOR_REFUSAL_REASONS,
   A2A_RPC_METHODS,
 } from "./contract.js";
+import { A2A_DISPLAY_NAME_MAX_CHARS, A2A_SHARE_DESCRIPTION_MAX_CHARS } from "./peer-text.js";
+import { A2A_NEUTRAL_SHARE_NAME } from "./profile/share-profile.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uiLib = path.resolve(here, "..", "..", "..", "ui", "src", "lib");
@@ -28,6 +30,9 @@ type UiConnections = {
   A2A_HUMAN_ONLY_RPC: readonly string[];
   A2A_GRANT_STATES: readonly string[];
   A2A_GRANT_DIRECTIONS: readonly string[];
+  A2A_SHARE_NAME_MAX_CHARS: number;
+  A2A_SHARE_DESCRIPTION_MAX_CHARS: number;
+  A2A_NEUTRAL_SHARE_NAME: string;
   importedUnavailableReason: (row: { dispatchable: boolean; reason?: string }) => string | null;
 };
 
@@ -61,6 +66,24 @@ describe("the A2A contract and the UI copy agree", () => {
 
   it("agrees on which two only a person may call", () => {
     expect([...connections.A2A_HUMAN_ONLY_RPC].toSorted()).toEqual([...A2A_HUMAN_ONLY_RPC_METHODS].toSorted());
+  });
+
+  it("agrees on how long a share profile's two fields may be", () => {
+    // The boxes on the publish step carry `maxLength`, so a person cannot type
+    // past what the runtime will keep. A UI number that drifted above the
+    // runtime's would refuse at the server with the caret already past the end
+    // of what it would have stored; one that drifted below would stop somebody
+    // mid-sentence for no reason.
+    expect(connections.A2A_SHARE_NAME_MAX_CHARS).toBe(A2A_DISPLAY_NAME_MAX_CHARS);
+    expect(connections.A2A_SHARE_DESCRIPTION_MAX_CHARS).toBe(A2A_SHARE_DESCRIPTION_MAX_CHARS);
+  });
+
+  it("agrees on what a card says when nobody wrote a name", () => {
+    // The two have to be the same string for a reason beyond tidiness: the
+    // neutral name is what an UNKNOWN token answers with, so a UI that drew a
+    // different placeholder would make a revoked link visibly different from a
+    // live one whose operator wrote no profile.
+    expect(connections.A2A_NEUTRAL_SHARE_NAME).toBe(A2A_NEUTRAL_SHARE_NAME);
   });
 
   it("agrees on the grant vocabulary", () => {

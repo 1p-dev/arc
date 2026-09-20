@@ -257,6 +257,51 @@ describe("gateway session utils", () => {
     });
   });
 
+  test("listAgentsForGateway gives an imported agent the picture this instance keeps", () => {
+    // AN IMPORTED AGENT HAS NO WORKSPACE, because the local resource principal
+    // denies it one, so its face cannot come from `identity.avatar` the way
+    // every local agent's does. It comes from the copy the importer made
+    // (`a2a/profile/avatar-store.ts`), keyed on the local agent id, found with
+    // one stat and no database -- which is what lets this run on every
+    // `agents.list` without dragging the A2A store into this module's graph.
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "session-utils-shared-avatar-"));
+    const previousStateDir = process.env.EASY_STATE_DIR;
+    process.env.EASY_STATE_DIR = stateDir;
+    try {
+      const directory = path.join(stateDir, "a2a", "shared-avatars");
+      fs.mkdirSync(directory, { recursive: true });
+      fs.writeFileSync(path.join(directory, "acme-researcher.png"), "a face", "utf8");
+
+      const cfg = {
+        agents: {
+          list: [
+            { id: "main" },
+            { id: "acme-researcher", name: "Rae", runtime: { type: "a2a" } },
+            { id: "local-one", name: "Local" },
+          ],
+        },
+      } as unknown as Parameters<typeof listAgentsForGateway>[0];
+
+      const agents = listAgentsForGateway(cfg).agents;
+      const imported = agents.find((agent) => agent.id === "acme-researcher");
+      expect(imported?.executionKind).toBe("a2a");
+      // Same-origin and fingerprinted, so a refresh changes the URL and a
+      // cached old face cannot stick.
+      expect(imported?.identity?.avatarUrl).toMatch(/^\/__avatars__\/shared\/acme-researcher\?v=/);
+
+      // The control: a local agent with no configured avatar still advertises
+      // none, so this is not a blanket change to every row.
+      expect(agents.find((agent) => agent.id === "local-one")?.identity?.avatarUrl).toBeUndefined();
+    } finally {
+      if (previousStateDir === undefined) {
+        delete process.env.EASY_STATE_DIR;
+      } else {
+        process.env.EASY_STATE_DIR = previousStateDir;
+      }
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
   test("listAgentsForGateway rejects avatar symlink escapes outside workspace", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "session-utils-avatar-outside-"));
     const workspace = path.join(root, "workspace");

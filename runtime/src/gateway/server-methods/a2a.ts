@@ -31,7 +31,7 @@ import {
   readOutgoingPairingCode,
   startOutgoingPairingRequest,
 } from "../../a2a/pairing/outgoing.js";
-import { a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
+import { a2aProtocolUrl, a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
 import { findA2aSharedAvatarPath } from "../../a2a/profile/avatar-store.js";
 import { previewA2aShareLink } from "../../a2a/profile/service.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
@@ -101,6 +101,14 @@ function publicationRow(publication: A2aPublishedAgent, selfPeerId: string | und
   const origin = isLocal ? resolveA2aExpectedOrigin() : null;
   const shareUrl =
     origin && publication.shareToken ? a2aShareUrl({ origin, shareToken: publication.shareToken }) : undefined;
+  // For a PEER'S publication the endpoint was recorded when our person pasted
+  // the link; for one of OURS nothing stores it, and it is derived from the
+  // same resolver -- a protocol endpoint is a function of the configured origin
+  // and the agent id, and a stored copy would go stale the day an operator
+  // changed the origin.
+  const cardUrl =
+    publication.cardUrl ??
+    (origin ? a2aProtocolUrl({ origin, hostAgentId: publication.hostAgentId }) : undefined);
   const avatarPath = isLocal ? undefined : importedAvatarPathFor(publication);
   return {
     publicationId: publication.publicationId,
@@ -110,7 +118,7 @@ function publicationRow(publication: A2aPublishedAgent, selfPeerId: string | und
     ...(publication.displayName ? { displayName: publication.displayName } : {}),
     ...(publication.description ? { description: publication.description } : {}),
     ...(publication.projectId ? { projectId: publication.projectId } : {}),
-    ...(publication.cardUrl ? { cardUrl: publication.cardUrl } : {}),
+    ...(cardUrl ? { cardUrl } : {}),
     ...(shareUrl ? { shareUrl } : {}),
     ...(avatarPath ? { avatarPath } : {}),
     createdAtMs: publication.createdAtMs,

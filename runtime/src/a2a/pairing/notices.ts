@@ -19,8 +19,22 @@ import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { loadConfig } from "../../config/config.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { buildAgentMainSessionKey } from "../../routing/session-key.js";
-import { A2A_PAIR_CARD_TYPES, type A2aPairCardData } from "../contract.js";
+import { A2A_PAIR_CARD_TYPES, type A2aPairCardData, type A2aPairCardProfile } from "../contract.js";
+import { findA2aSharedAvatarPath } from "../profile/avatar-store.js";
 
+/**
+ * What a card needs to draw the shared agent, beyond the sentence.
+ *
+ * ALREADY DISCLOSED, BOTH OF THEM. `agentLabel` is the name on the roster and
+ * on the Connections page, and the picture is a local path this instance
+ * already serves to this operator's browser. Carrying them lets the three
+ * pairing cards use the one share-card component every other surface uses,
+ * rather than a chat card doing its own lookup or showing a nameless row.
+ *
+ * The local agent id is here ONLY to find that picture. It never reaches the
+ * card's `data`: what goes in the transcript is the path, which is a thing the
+ * browser can already ask for.
+ */
 export type A2aPairingNotice =
   | {
       kind: "requested";
@@ -28,10 +42,36 @@ export type A2aPairingNotice =
       requestId: string;
       peerLabel: string;
       agentLabel: string;
+      /** The roster row this notice is about, when there is one yet. */
+      localAgentId?: string;
       direction: "import" | "export";
     }
-  | { kind: "approved"; grantId: string; peerLabel: string; agentLabel: string; direction: "import" | "export" }
-  | { kind: "revoked"; grantId: string; peerLabel: string; agentLabel: string; direction: "import" | "export" };
+  | {
+      kind: "approved";
+      grantId: string;
+      peerLabel: string;
+      agentLabel: string;
+      localAgentId?: string;
+      direction: "import" | "export";
+    }
+  | {
+      kind: "revoked";
+      grantId: string;
+      peerLabel: string;
+      agentLabel: string;
+      localAgentId?: string;
+      direction: "import" | "export";
+    };
+
+/** The card's profile, or undefined when there is nothing to draw with. */
+function noticeProfile(notice: A2aPairingNotice): A2aPairCardProfile | undefined {
+  const displayName = notice.agentLabel.trim();
+  if (!displayName) {
+    return undefined;
+  }
+  const avatarPath = notice.localAgentId ? findA2aSharedAvatarPath(notice.localAgentId) : null;
+  return { displayName, ...(avatarPath ? { avatarPath } : {}) };
+}
 
 function noticeText(notice: A2aPairingNotice): string {
   if (notice.kind === "requested") {
@@ -89,8 +129,12 @@ export async function appendA2aPairingNotice(notice: A2aPairingNotice): Promise<
       severity: "info",
       // Safe facts only. The code is never here; the UI fetches it by id.
       data: (notice.kind === "requested"
-        ? { requestId: notice.requestId, direction: notice.direction }
-        : { grantId: notice.grantId, direction: notice.direction }) satisfies A2aPairCardData,
+        ? { requestId: notice.requestId, direction: notice.direction, profile: noticeProfile(notice) }
+        : {
+            grantId: notice.grantId,
+            direction: notice.direction,
+            profile: noticeProfile(notice),
+          }) satisfies A2aPairCardData,
       // Keyed on the subject so a retried approval, or the same pass rewritten
       // after a restart, is discarded by the transcript rather than said twice.
       idempotencyKey: `a2a-pair:${notice.kind}:${createHash("sha256").update(subject).digest("hex").slice(0, 16)}`,

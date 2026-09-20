@@ -66,19 +66,60 @@ export type A2aPeerRow = {
   createdAtMs: number;
 };
 
+/**
+ * The card a shared agent shows, wherever it is shown.
+ *
+ * Authored FOR THE SHARE by the operator or agent publishing it, never derived
+ * from the agent's own configuration (operator ruling, 2026-09-20). The runtime
+ * fetches a peer's, sanitises it and hands this shape over; the UI renders it
+ * and parses nothing.
+ */
+export type A2aShareCard = {
+  /** Always present: a neutral name when the other operator wrote none. */
+  displayName: string;
+  description?: string;
+  /**
+   * A path on THIS instance, beginning with a slash, for a picture this
+   * instance imported and keeps. Never an absolute URL: the browser must not be
+   * handed an address on somebody else's host.
+   */
+  avatarPath?: string;
+  /** False when the other instance could not be reached or could not be read. */
+  fetched: boolean;
+};
+
+/** What a card says when nobody wrote a name. The runtime's word, copied. */
+export const A2A_NEUTRAL_SHARE_NAME = "A shared agent";
+
 export type A2aPublicationRow = {
   publicationId: string;
   hostPeerId: string;
   hostAgentId: string;
   /** True when this instance hosts it, i.e. it is one of ours. */
   isLocal: boolean;
+  /** The name on the share card, authored for the people it is shared with. */
   displayName?: string;
+  /** The light description on the same card. */
+  description?: string;
+  /**
+   * THE LINK to send somebody, carrying an unguessable token.
+   *
+   * Only on one of OURS, and only once this installation has a public URL. A
+   * peer's link is theirs to give out and is not shown back to us.
+   */
+  shareUrl?: string;
+  /** A local path for a peer's imported picture. Never an absolute URL. */
+  avatarPath?: string;
   /**
    * Which project this publication's conversations belong to, chosen by the
    * PUBLISHER. Absent means the instance's default project. The page only has
    * to tolerate it: the picker is section 04's.
    */
   projectId?: string;
+  /**
+   * The A2A protocol endpoint, where messages go once there is a grant. NOT
+   * the link a person is sent, which is `shareUrl` above.
+   */
   cardUrl?: string;
   createdAtMs: number;
 };
@@ -146,6 +187,8 @@ export type A2aImportedAgentRow = {
 // ---------------------------------------------------------------------------
 
 export type A2aPublishResult = { publication: A2aPublicationRow; shareUrl: string };
+/** The card behind a pasted link, fetched by the runtime. Grants nothing. */
+export type A2aSharePreviewResult = { card: A2aShareCard; url: string };
 export type A2aUnpublishResult = { publicationId: string; revokedGrants: number };
 export type A2aPublicationListResult = { publications: A2aPublicationRow[] };
 export type A2aPairRequestResult = {
@@ -206,6 +249,37 @@ export function publicationName(publication: A2aPublicationRow | undefined, publ
   if (name) return name;
   return publication ? publication.hostAgentId : `Agent ${publicationId.slice(0, 8)}`;
 }
+
+/**
+ * A publication row as a card.
+ *
+ * The one place a row becomes a card, so the four surfaces that show one -- the
+ * publish list, the approval row, the imported list and the chat cards -- keep
+ * agreeing about what a row with no profile looks like.
+ *
+ * `fetched` is true because a row IS what this installation knows: for one of
+ * ours it is what we wrote, and for a peer's it is what the last fetch brought
+ * back. The false case belongs to a live preview that could not reach anybody.
+ */
+export function publicationCard(publication: A2aPublicationRow | undefined): A2aShareCard {
+  return {
+    displayName: publication?.displayName?.trim() || A2A_NEUTRAL_SHARE_NAME,
+    ...(publication?.description ? { description: publication.description } : {}),
+    ...(publication?.avatarPath ? { avatarPath: publication.avatarPath } : {}),
+    fetched: true,
+  };
+}
+
+/**
+ * How long the two profile fields may be, mirrored from the runtime.
+ *
+ * Copied deliberately, like the rest of this file: the UI cannot import across
+ * the wire, and a box that let somebody type past the limit would refuse at the
+ * server with the caret already past the end of what it would keep.
+ * `contract.ui-parity.test.ts` pins both numbers against their owner.
+ */
+export const A2A_SHARE_NAME_MAX_CHARS = 128;
+export const A2A_SHARE_DESCRIPTION_MAX_CHARS = 280;
 
 /** Plain words for the authorization direction, from this instance's side. */
 export function directionWords(direction: A2aGrantDirection): { noun: string; sentence: string } {

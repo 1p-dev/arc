@@ -1,22 +1,24 @@
 import { useCallback, useMemo, useState } from "react";
-import { Check, KeyRound, Loader2, Send } from "lucide-react";
+import { Check, Eye, KeyRound, Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { a2aPairClaim, a2aPairCode, a2aPairPoll, a2aPairRequest } from "@/gateway/a2aApi";
+import { ShareCard } from "@/components/a2a/ShareCard";
+import { a2aPairClaim, a2aPairCode, a2aPairPoll, a2aPairRequest, a2aSharePreview } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useNow } from "@/hooks/useNow";
 import { a2aRefusalSentence } from "@/lib/a2a-refusals";
 import {
   peerName,
-  publicationName,
+  publicationCard,
   shortKeyId,
   type A2aPairingRequestRow,
   type A2aPeerRow,
   type A2aPublicationRow,
+  type A2aShareCard as A2aShareCardData,
 } from "@/lib/a2a-connections";
 import { copyText } from "@/lib/copy-text";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
@@ -61,6 +63,9 @@ export function RequestAccessSection({
   const [url, setUrl] = useState("");
   const [label, setLabel] = useState("");
   const [asking, setAsking] = useState(false);
+  /** The card behind the pasted link, fetched by the RUNTIME. Never by this page. */
+  const [preview, setPreview] = useState<{ url: string; card: A2aShareCardData } | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [codes, setCodes] = useState<Record<string, { code: string; expiresAtMs: number }>>({});
   /** The address each request was started from, echoed back by the runtime. */
@@ -166,8 +171,35 @@ export function RequestAccessSection({
     STATUS_POLL_MS,
   );
 
-  const ask = async () => {
+  /**
+   * Look at the card behind the link before asking for anything.
+   *
+   * THE RUNTIME FETCHES IT, not this page: a browser fetch would be the
+   * operator's own machine calling a stranger's host the moment they pasted a
+   * link, with their address and the timing of their reading. It discloses
+   * nothing and grants nothing, so the button is safe to press as often as the
+   * person likes.
+   */
+  const look = async () => {
     const target = url.trim();
+    if (!target) return;
+    setPreviewing(true);
+    try {
+      const result = await a2aSharePreview(gateway, target);
+      setPreview({ url: result.url, card: result.card });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+      setPreview(null);
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
+  const ask = async () => {
+    // The link the preview PARSED, when there is one, so the request goes to
+    // the same place the card came from rather than to whatever whitespace or
+    // suffix is still in the box.
+    const target = preview?.url ?? url.trim();
     if (!target) return;
     setAsking(true);
     try {
@@ -175,6 +207,7 @@ export function RequestAccessSection({
       const result = await a2aPairRequest(gateway, { url: target, ...(name ? { label: name } : {}) });
       setUrl("");
       setLabel("");
+      setPreview(null);
       setAskedUrls((current) => ({ ...current, [result.request.requestId]: result.cardUrl }));
       toast.success("Asked. Show the code and read it out to them.");
       await onChanged();
@@ -212,12 +245,34 @@ export function RequestAccessSection({
       <div className="space-y-2 rounded-lg border border-border bg-card p-3">
         <Input
           value={url}
-          onChange={(event) => setUrl(event.target.value)}
+          onChange={(event) => {
+            setUrl(event.target.value);
+            // The card belongs to the link it was fetched for. Editing the box
+            // drops it rather than leaving a face over a different address.
+            setPreview(null);
+          }}
+          onBlur={() => void look()}
           placeholder="Paste the link they sent you"
           aria-label="Link they sent you"
           disabled={asking}
           className="h-11 w-full text-xs sm:h-8"
         />
+
+        {/* THE CARD, BEFORE THE ASK. Present as an empty live region before it
+            has anything to say, so a screen reader announces the card when it
+            arrives rather than mounting silently with it. */}
+        <div role="status" aria-live="polite">
+          {previewing ? (
+            <p className="text-[11px] text-muted-foreground">Looking at that link…</p>
+          ) : preview ? (
+            <ShareCard
+              card={preview.card}
+              compact
+              footnote="Asking sends them a request. Nothing happens until somebody there approves it with a code you read out."
+            />
+          ) : null}
+        </div>
+
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <Input
             value={label}
@@ -227,6 +282,18 @@ export function RequestAccessSection({
             disabled={asking}
             className="h-11 min-w-0 flex-1 text-xs sm:h-8"
           />
+          {preview ? null : (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-11 shrink-0 text-xs sm:h-8"
+              disabled={!url.trim() || previewing || asking}
+              onClick={() => void look()}
+            >
+              {previewing ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Eye aria-hidden="true" />}
+              Look at the link
+            </Button>
+          )}
           <Button
             size="sm"
             className="h-11 shrink-0 text-xs sm:h-8"
@@ -256,13 +323,17 @@ export function RequestAccessSection({
                 className="rounded-lg border border-border border-l-4 border-l-amber-400 bg-card p-3 dark:border-l-amber-500"
                 data-a2a-request={row.requestId}
               >
-                <p className="text-sm font-medium text-foreground">
-                  {publicationName(publication, row.publicationId)}
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  on {peerName(peer, row.granteePeerId)}
-                  {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
-                </p>
+                <ShareCard
+                  card={publicationCard(publication)}
+                  compact
+                  className="border-0 bg-transparent p-0"
+                  footnote={
+                    <>
+                      on {peerName(peer, row.granteePeerId)}
+                      {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
+                    </>
+                  }
+                />
                 {askedUrls[row.requestId] ?? publication?.cardUrl ? (
                   <p className="truncate text-[11px] text-muted-foreground" title={askedUrls[row.requestId] ?? publication?.cardUrl}>
                     {askedUrls[row.requestId] ?? publication?.cardUrl}

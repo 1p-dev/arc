@@ -2,14 +2,15 @@ import { useState } from "react";
 import { Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { ShareCard } from "@/components/a2a/ShareCard";
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
-import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { Button } from "@/components/ui/button";
 import { a2aImportedRemove } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import {
   importedUnavailableReason,
   peerName,
+  publicationCard,
   publicationName,
   shortKeyId,
   type A2aImportedAgentRow,
@@ -79,40 +80,37 @@ export function ImportedAgentsSection({
             const unavailable = importedUnavailableReason(row);
             const peer = peerById.get(row.peerId);
             return (
-              <li
-                key={row.localAgentId}
-                className="flex items-start gap-2 rounded-lg border border-border bg-card p-3"
-                data-a2a-imported={row.localAgentId}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <p className="truncate text-sm font-medium text-foreground">
-                      {publicationName(publicationById.get(row.publicationId), row.publicationId)}
-                    </p>
-                    <RemoteAgentBadge />
-                  </div>
-                  <p className="truncate text-[11px] text-muted-foreground">
-                    {peerName(peer, row.peerId)}
-                    {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
-                  </p>
-                  {unavailable ? (
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">{unavailable}</p>
-                  ) : null}
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 shrink-0 text-xs"
-                  disabled={busyId === row.localAgentId}
-                  onClick={() => void remove(row)}
-                >
-                  {busyId === row.localAgentId ? (
-                    <Loader2 className="animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Trash2 aria-hidden="true" />
-                  )}
-                  Remove
-                </Button>
+              <li key={row.localAgentId} data-a2a-imported={row.localAgentId}>
+                {/* The card its operator wrote, with the picture this
+                    installation imported and keeps. The same component the
+                    person saw before they asked, so what they approved and what
+                    they got are visibly the same thing. */}
+                <ShareCard
+                  card={publicationCard(publicationById.get(row.publicationId))}
+                  footnote={
+                    <>
+                      {peerName(peer, row.peerId)}
+                      {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
+                      {unavailable ? <span className="block">{unavailable}</span> : null}
+                    </>
+                  }
+                  actions={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 shrink-0 text-xs"
+                      disabled={busyId === row.localAgentId}
+                      onClick={() => void remove(row)}
+                    >
+                      {busyId === row.localAgentId ? (
+                        <Loader2 className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Trash2 aria-hidden="true" />
+                      )}
+                      Remove
+                    </Button>
+                  }
+                />
               </li>
             );
           })}
