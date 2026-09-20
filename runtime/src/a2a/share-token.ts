@@ -60,17 +60,3 @@ export function isA2aShareTokenShape(value: unknown): value is string {
 export function a2aShareTokenFingerprint(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex").slice(0, 16);
 }
-
-/**
- * Constant-time equality for two tokens.
- *
- * The route resolves a token through an indexed store read rather than by
- * comparing candidates, so this is not on the hot path; it is here for the one
- * place that does compare (a rotation checking it actually changed) and so that
- * nobody reaches for `===` on a secret out of habit.
- */
-export function a2aShareTokensEqual(left: string, right: string): boolean {
-  const a = Buffer.from(left, "utf8");
-  const b = Buffer.from(right, "utf8");
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}

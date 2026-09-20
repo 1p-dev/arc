@@ -40,7 +40,7 @@ import { easyStatePath, isWithin } from "../../canon/paths.js";
 const SHARED_AVATAR_DIRNAME = "shared-avatars";
 
 /** The prefix that marks a key as belonging to a link nobody has paired with yet. */
-export const A2A_PENDING_AVATAR_KEY_PREFIX = "pending-";
+const PENDING_AVATAR_KEY_PREFIX = "pending-";
 
 /**
  * The only three image types a peer may send, and the only three extensions
@@ -77,7 +77,7 @@ export function isA2aSharedAvatarKey(value: unknown): value is string {
 
 /** The key a link that has not been paired with yet stores its preview under. */
 export function pendingA2aSharedAvatarKey(shareTokenFingerprint: string): string {
-  return `${A2A_PENDING_AVATAR_KEY_PREFIX}${shareTokenFingerprint.toLowerCase()}`;
+  return `${PENDING_AVATAR_KEY_PREFIX}${shareTokenFingerprint.toLowerCase()}`;
 }
 
 function sharedAvatarDir(): string {
@@ -193,7 +193,7 @@ export async function pruneA2aSharedAvatarPreviews(params: {
     return 0;
   }
   for (const entry of entries) {
-    if (!entry.startsWith(A2A_PENDING_AVATAR_KEY_PREFIX)) {
+    if (!entry.startsWith(PENDING_AVATAR_KEY_PREFIX)) {
       continue;
     }
     const filePath = path.resolve(root, entry);

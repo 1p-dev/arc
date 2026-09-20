@@ -70,7 +70,8 @@ import type { A2aImportedAgent, A2aPairingRequest, A2aPeer, A2aPublishedAgent } 
 import { authorizeA2aPairingConfirmation, authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
 import { a2aProtocolUrl, parseA2aShareUrl, type A2aPeerPairingTransport } from "./peer-client.js";
-import { refreshA2aProfileForGrant } from "../profile/service.js";
+import { writeA2aSharedAvatar } from "../profile/avatar-store.js";
+import { importA2aShareProfileBeforeRegistration } from "../profile/service.js";
 import { registerImportedAgent } from "./register-imported.js";
 
 export type A2aStartRequestFailure =
@@ -653,11 +654,26 @@ export async function claimOutgoingPairingRequest(input: {
   //
   // A fetch that fails leaves the row as it is and the roster takes the neutral
   // name; section 04's refresh button asks again. Nothing about the grant
-  // depends on it, which is why the refresh runs BEFORE the registration reads
-  // the row rather than gating it.
-  const registered = await registerImportedAgent({ grantId: grant.grantId, peer, publication, now });
-  const refreshed = await refreshA2aProfileForGrant({ grantId: grant.grantId, publication });
-  const named = refreshed.ok ? refreshed.publication : publication;
+  // depends on it, so a peer that cannot be reached here still produces an
+  // import a person approved.
+  //
+  // THE ORDER IS LOAD-BEARING. `registerImportedAgent` writes the agent's
+  // config entry from the publication it is handed, so the profile has to be on
+  // the row BEFORE it runs or the roster shows the host's internal agent id as
+  // the agent's name -- the one thing a share must never do. The picture cannot
+  // land in the same step, because the local agent id it is keyed on does not
+  // exist until the registration mints it, so it comes back here and is stored
+  // after.
+  const imported = await importA2aShareProfileBeforeRegistration({ publication });
+  const named = imported.ok ? imported.publication : publication;
+  const registered = await registerImportedAgent({ grantId: grant.grantId, peer, publication: named, now });
+  if (imported.ok && imported.picture) {
+    await writeA2aSharedAvatar({
+      key: registered.registration.localAgentId,
+      bytes: imported.picture.bytes,
+      type: imported.picture.type,
+    });
+  }
   await deleteA2aPairingRequest(request.requestId);
   if (registered.created) {
     await appendA2aPairingNotice({

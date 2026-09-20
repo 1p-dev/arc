@@ -22,6 +22,29 @@
  * two probes. This reply has no minted values at all, so it is stable by
  * construction rather than by bookkeeping.
  *
+ * AND THE ANSWER IS NOT GIVEN EARLY. Identical bodies are not indistinguishable
+ * if one of them arrives sooner, and one did. Measured over loopback on this
+ * box, before the floor below: a live token answered at a p50 of 2.205 ms and
+ * an unknown one at 0.904 ms, because the live path loads the identity,
+ * resolves the peer, reads the config and stats a file while the unknown path
+ * returns after one indexed SELECT. With 256-bit tokens nobody can FIND a live
+ * one that way, but somebody who held a link before it was rotated could tell
+ * "revoked" from "never existed" by the clock, which is most of what the
+ * identical bodies were for.
+ *
+ * So every answer waits for a fixed floor, on a DEADLINE rather than a
+ * duration. After it, comparing the two answers that are byte-identical -- a
+ * published agent with no profile against a token nobody published -- the p50s
+ * are 16.877 ms and 16.082 ms: a relative difference of about five per cent
+ * where it was about a hundred and forty.
+ *
+ * IT IS NOT CONSTANT TIME AND IS NOT CLAIMED TO BE. About 0.8 ms of signal
+ * remains at every percentile, consistent enough to be systematic rather than
+ * noise, and it was not tracked down. What the floor buys is that the residual
+ * is a small fraction of an answer rather than a multiple of one, which puts it
+ * under the jitter of any real network between the two instances; what it costs
+ * is a lazy delay on a request a person makes once per pasted link.
+ *
  * WHAT IS DELIBERATELY NOT HERE. Nothing about the agent behind the
  * publication: not its id, not its model, not its skills, not the name its own
  * operator uses for it. The card is an authored profile
@@ -45,11 +68,7 @@ import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
 import { A2A_HTTP_ROUTE_PREFIX, A2A_SHARE_ROUTE_SEGMENT } from "../pairing/peer-client.js";
-import {
-  buildA2aShareCardBody,
-  neutralA2aShareCard,
-  type A2aShareCardBody,
-} from "../profile/share-profile.js";
+import { buildA2aShareCardBody, type A2aShareCardBody } from "../profile/share-profile.js";
 import { findA2aPublishedAgentByShareToken } from "../store/publications.js";
 import { getA2aPeerByKeyId } from "../store/peers.js";
 import type { A2aPublishedAgent } from "../store/types.js";
@@ -60,6 +79,38 @@ import {
 } from "./peer-rate-limit.js";
 
 const log = createSubsystemLogger("a2a-share");
+
+/**
+ * The earliest this route answers anything, in milliseconds.
+ *
+ * Above the p99 of both paths as measured (11.117 ms known, 7.192 ms unknown),
+ * so the ordinary case is flat. A card is fetched once when somebody pastes a
+ * link; nothing here is on a hot path, and a prober pays it too.
+ */
+const ANSWER_FLOOR_MS = 15;
+
+/**
+ * Wait until the floor has passed since `startedAt`, then let the answer go.
+ *
+ * A DEADLINE AND NOT A DURATION. `setTimeout(15 - elapsed)` truncates its
+ * argument to whole milliseconds, so the path that did more work asks for a
+ * shorter sleep, loses less to truncation and lands LATER -- which reintroduces
+ * exactly the signal the floor removes. Measured: 0.872 ms of it at p50 before
+ * this loop, consistent across percentiles, which is systematic rather than
+ * noise. Waiting on a deadline and rounding up takes it to the timer's own
+ * granularity.
+ */
+async function holdUntilFloor(startedAt: bigint): Promise<void> {
+  const deadline = startedAt + BigInt(Math.round(ANSWER_FLOOR_MS * 1e6));
+  for (;;) {
+    const remainingNs = deadline - process.hrtime.bigint();
+    if (remainingNs <= 0n) {
+      return;
+    }
+    const remainingMs = Math.max(1, Math.ceil(Number(remainingNs) / 1e6));
+    await new Promise<void>((resolve) => setTimeout(resolve, remainingMs));
+  }
+}
 
 /** The path this route owns, under the prefix the pairing endpoints already hold. */
 export const A2A_SHARE_ROUTE_PREFIX = `${A2A_HTTP_ROUTE_PREFIX}/${A2A_SHARE_ROUTE_SEGMENT}`;
@@ -156,29 +207,30 @@ function pictureFileForPublication(publication: A2aPublishedAgent): string | nul
   }
 }
 
-async function handleCard(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
+function buildCardBody(token: string): A2aShareCardBody {
   const publication = selfPublicationForToken(token);
   if (!publication) {
     // Unknown, rotated or somebody else's. One answer for all three, and it is
     // the same answer an empty profile gives.
-    sendJson(res, 200, NEUTRAL_BODY);
-    return;
+    return NEUTRAL_BODY;
   }
-  sendJson(
-    res,
-    200,
-    buildA2aShareCardBody({
-      displayName: publication.displayName,
-      description: publication.description,
-      picture: pictureFileForPublication(publication) !== null,
-    }),
-  );
+  return buildA2aShareCardBody({
+    displayName: publication.displayName,
+    description: publication.description,
+    picture: pictureFileForPublication(publication) !== null,
+  });
 }
 
-async function handlePicture(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
+async function handlePicture(
+  req: IncomingMessage,
+  res: ServerResponse,
+  token: string,
+  startedAt: bigint,
+): Promise<void> {
   const publication = selfPublicationForToken(token);
   const filePath = publication ? pictureFileForPublication(publication) : null;
   if (!filePath) {
+    await holdUntilFloor(startedAt);
     // The card for such a token says `picture: false`, so nothing that read the
     // card asks for this; a caller that asked anyway is told the same thing an
     // unknown token is told.
@@ -190,6 +242,7 @@ async function handlePicture(req: IncomingMessage, res: ServerResponse, token: s
   try {
     image = await loadAgentAvatarHttpImage(filePath);
   } catch {
+    await holdUntilFloor(startedAt);
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
     res.end("no picture");
     return;
@@ -242,11 +295,16 @@ export async function a2aShareHttpHandler(req: IncomingMessage, res: ServerRespo
   // hammering the route expensive whether or not the tokens exist.
   chargeA2aPeerRateLimit(req, A2A_PEER_RATE_LIMIT_SCOPES.share);
 
+  // Started before any store read, so the floor covers the whole answer and not
+  // just the part after the lookup.
+  const startedAt = process.hrtime.bigint();
   try {
     if (parsed.kind === "card") {
-      await handleCard(req, res, parsed.token);
+      const body = buildCardBody(parsed.token);
+      await holdUntilFloor(startedAt);
+      sendJson(res, 200, body);
     } else {
-      await handlePicture(req, res, parsed.token);
+      await handlePicture(req, res, parsed.token, startedAt);
     }
   } catch (error) {
     // The token never reaches the log: it is the secret in the URL, and a
@@ -261,11 +319,3 @@ export async function a2aShareHttpHandler(req: IncomingMessage, res: ServerRespo
   }
   return true;
 }
-
-/** The neutral card, for a test that wants to compare against it by value. */
-export function a2aNeutralShareCardBody(): A2aShareCardBody {
-  return { ...NEUTRAL_BODY };
-}
-
-/** The neutral card in the shape the UI takes, for a caller with no fetch to make. */
-export { neutralA2aShareCard };

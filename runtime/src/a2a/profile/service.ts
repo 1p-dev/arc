@@ -27,8 +27,7 @@ import { normalizeA2aOrigin } from "../origin.js";
 import { A2A_PAIRING_CODE_TTL_MS } from "../pairing-code.js";
 import { parseA2aShareUrl, type A2aPeerTarget } from "../pairing/peer-client.js";
 import { a2aShareTokenFingerprint } from "../share-token.js";
-import { getA2aImportedAgentByGrant, listA2aImportedAgents } from "../store/grants.js";
-import { getA2aGrant } from "../store/grants.js";
+import { getA2aGrant, listA2aImportedAgents } from "../store/grants.js";
 import { getA2aPublishedAgent, upsertA2aPublishedAgent } from "../store/publications.js";
 import type { A2aPublishedAgent } from "../store/types.js";
 import {
@@ -37,6 +36,7 @@ import {
   pruneA2aSharedAvatarPreviews,
   removeA2aSharedAvatar,
   writeA2aSharedAvatar,
+  type A2aSharedAvatarType,
 } from "./avatar-store.js";
 import { fetchA2aShareProfile } from "./fetch.js";
 import { neutralA2aShareCard, type A2aShareCard } from "./share-profile.js";
@@ -92,7 +92,21 @@ export async function previewA2aShareLink(input: { url: string }): Promise<A2aSh
 }
 
 export type A2aProfileRefreshResult =
-  | { ok: true; localAgentId: string; publication: A2aPublishedAgent; card: A2aShareCard }
+  | {
+      ok: true;
+      publication: A2aPublishedAgent;
+      card: A2aShareCard;
+      /**
+       * The picture, when the caller had nowhere to put it yet.
+       *
+       * A pairing registers the roster row from the REFRESHED publication, so
+       * the words have to land before the registration and the picture cannot
+       * -- there is no local agent id until the registration mints one. So a
+       * caller with no `avatarKey` gets the bytes back and stores them itself
+       * once it has the key.
+       */
+      picture?: { bytes: Buffer; type: A2aSharedAvatarType };
+    }
   | { ok: false; reason: "not_imported" | "unknown_publication" | "no_share_token" };
 
 /**
@@ -118,29 +132,29 @@ export async function refreshImportedA2aProfile(input: { localAgentId: string })
   if (!publication) {
     return { ok: false, reason: "unknown_publication" };
   }
-  return await refreshProfileOnto({ localAgentId: row.localAgentId, publication });
+  return await refreshProfileOnto({ avatarKey: row.localAgentId, publication });
 }
 
 /**
- * The same refresh, for a caller that already holds the grant and publication.
+ * The same fetch, for a pairing that has not registered a roster row yet.
  *
- * `claimOutgoingPairingRequest` is that caller: it has just created the grant
- * and registered the roster row, and asking the store to find them again by id
- * would be a second read of something it is holding.
+ * THE ORDER IS THE POINT. `registerImportedAgent` writes the agent's config
+ * entry from the publication it is handed, so the profile has to be on the row
+ * BEFORE it runs or the roster shows the host's internal agent id as the
+ * agent's name -- which is the one thing the operator's ruling says a share
+ * must never do. The picture cannot land in the same step, because the local
+ * agent id it is keyed on does not exist until that registration mints it, so
+ * the bytes come back on the result and the caller stores them after.
  */
-export async function refreshA2aProfileForGrant(input: {
-  grantId: string;
+export async function importA2aShareProfileBeforeRegistration(input: {
   publication: A2aPublishedAgent;
 }): Promise<A2aProfileRefreshResult> {
-  const imported = getA2aImportedAgentByGrant(input.grantId);
-  if (!imported) {
-    return { ok: false, reason: "not_imported" };
-  }
-  return await refreshProfileOnto({ localAgentId: imported.localAgentId, publication: input.publication });
+  return await refreshProfileOnto({ avatarKey: null, publication: input.publication });
 }
 
 async function refreshProfileOnto(params: {
-  localAgentId: string;
+  /** Where the picture belongs, or null when the caller will store it itself. */
+  avatarKey: string | null;
   publication: A2aPublishedAgent;
 }): Promise<A2aProfileRefreshResult> {
   const { publication } = params;
@@ -153,7 +167,6 @@ async function refreshProfileOnto(params: {
   if (!fetched.ok) {
     return {
       ok: true,
-      localAgentId: params.localAgentId,
       publication,
       card: {
         displayName: publication.displayName ?? neutralA2aShareCard().displayName,
@@ -163,13 +176,14 @@ async function refreshProfileOnto(params: {
     };
   }
   const { card, picture } = fetched.profile;
-  const stored = picture
-    ? await writeA2aSharedAvatar({ key: params.localAgentId, bytes: picture.bytes, type: picture.type })
-    : null;
-  if (!picture) {
+  const stored =
+    picture && params.avatarKey
+      ? await writeA2aSharedAvatar({ key: params.avatarKey, bytes: picture.bytes, type: picture.type })
+      : null;
+  if (!picture && params.avatarKey) {
     // The other side took its picture down. Ours goes with it rather than
     // sitting there as a face its operator has withdrawn.
-    await removeA2aSharedAvatar(params.localAgentId);
+    await removeA2aSharedAvatar(params.avatarKey);
   }
   const updated = await upsertA2aPublishedAgent({
     hostPeerId: publication.hostPeerId,
@@ -181,12 +195,14 @@ async function refreshProfileOnto(params: {
   });
   return {
     ok: true,
-    localAgentId: params.localAgentId,
     publication: updated,
+    ...(picture && !params.avatarKey ? { picture } : {}),
     card: {
       displayName: card.displayName,
       ...(card.description ? { description: card.description } : {}),
-      ...(stored ? { avatarPath: a2aSharedAvatarPath(params.localAgentId, stored.modifiedMs) } : {}),
+      ...(stored && params.avatarKey
+        ? { avatarPath: a2aSharedAvatarPath(params.avatarKey, stored.modifiedMs) }
+        : {}),
       fetched: true,
     },
   };

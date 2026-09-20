@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  a2aShareTokenFingerprint,
-  a2aShareTokensEqual,
-  isA2aShareTokenShape,
-  mintA2aShareToken,
-} from "./share-token.js";
+import { a2aShareTokenFingerprint, isA2aShareTokenShape, mintA2aShareToken } from "./share-token.js";
 import { a2aShareUrl, parseA2aShareUrl } from "./pairing/peer-client.js";
 
 describe("the share token", () => {
@@ -61,14 +56,6 @@ describe("the share token", () => {
     expect(a2aShareTokenFingerprint(mintA2aShareToken())).not.toBe(fingerprint);
   });
 
-  it("compares two tokens without a length-dependent early exit", () => {
-    const token = mintA2aShareToken();
-    expect(a2aShareTokensEqual(token, token)).toBe(true);
-    expect(a2aShareTokensEqual(token, mintA2aShareToken())).toBe(false);
-    // Different lengths must answer false rather than throwing out of
-    // `timingSafeEqual`, which is what an unguarded call does.
-    expect(a2aShareTokensEqual(token, "short")).toBe(false);
-  });
 });
 
 describe("the share URL the token goes in", () => {
