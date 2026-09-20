@@ -466,7 +466,7 @@ export function createA2aGuardedFetch(params: {
 
   return async function guardedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const url =
-      typeof input === "string" ? input : input instanceof URL ? input.toString() : (input as Request).url;
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     // THE WHOLE ORIGIN, BEFORE ANY SOCKET EXISTS. `hostnameAllowlist` knows
     // nothing about ports or schemes, so a host pinned by name alone still
     // admits `:2375` on the same box and a downgrade to plain http.
@@ -483,7 +483,7 @@ export function createA2aGuardedFetch(params: {
     // The caller's own signal is lifted out: the guard composes its deadline
     // with a signal it is GIVEN, and anything left in `init` would be replaced
     // by that composition rather than honoured.
-    const { signal, ...rest } = (init ?? {}) as RequestInit;
+    const { signal, ...rest } = init ?? {};
     let fetched: Awaited<ReturnType<typeof fetchWithSsrFGuard>>;
     try {
       fetched = await fetchWithSsrFGuard({
