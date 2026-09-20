@@ -2,12 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { formatSkillsForPrompt, loadSkillsFromDir, type Skill } from "@earendil-works/pi-coding-agent/core/skills";
+import { resolveEasyManagedSkillsDir } from "../../canon/paths.js";
 import { formatCliCommand } from "../../cli/command-format.js";
 import type { EasyConfig } from "../../config/config.js";
 import { isPathInside } from "../../infra/path-guards.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadEnabledClaudeBundleCommands } from "../../plugins/bundle-commands.js";
-import { CONFIG_DIR, resolveUserPath } from "../../utils.js";
+import { resolveUserPath } from "../../utils.js";
 import { resolveSandboxPath } from "../sandbox-paths.js";
 import { resolveBundledSkillsDir } from "./bundled-dir.js";
 import { shouldIncludeSkill } from "./config.js";
@@ -238,6 +239,15 @@ function tryRealpath(filePath: string): string | null {
     return fs.realpathSync(filePath);
   } catch {
     return null;
+  }
+}
+
+/** Whether a skills root is on disk at all; a symlinked root counts (stat follows). */
+function skillsRootExists(dir: string): boolean {
+  try {
+    return fs.statSync(dir).isDirectory();
+  } catch {
+    return false;
   }
 }
 
@@ -510,7 +520,8 @@ function loadSkillEntries(
     if (!params.shareable) {
       return loadSkillsUncached(params);
     }
-    const key = `${path.resolve(params.dir)}::${params.source}`;
+    const resolvedDir = path.resolve(params.dir);
+    const key = `${resolvedDir}::${params.source}`;
     const epoch = getSkillsInvalidationEpoch();
     const cached = sharedSkillListCache.get(key);
     if (cached && cached.epoch === epoch && cached.limitsKey === limitsKey) {
@@ -519,6 +530,17 @@ function loadSkillEntries(
       return cached.skills;
     }
     const skills = loadSkillsUncached(params);
+    // A root that is not there yet is never memoised (#751). The epoch is bumped
+    // by SKILL.md events inside a watched root and by the catalogue's sweep;
+    // nothing bumps it when a missing DIRECTORY appears, so the empty array
+    // cached on the first miss was held for the life of the process. On the
+    // tenant that reported this, the listing kept answering `skills: []` after
+    // the root was corrected underneath it, and only a restart cleared it.
+    // Re-reading an absent root costs one failed stat per call.
+    if (!skillsRootExists(resolvedDir)) {
+      sharedSkillListCache.delete(key);
+      return skills;
+    }
     if (sharedSkillListCache.size >= SHARED_SKILL_LIST_CACHE_CAP) {
       sharedSkillListCache.clear();
     }
@@ -526,7 +548,7 @@ function loadSkillEntries(
     return skills;
   };
 
-  const managedSkillsDir = opts?.managedSkillsDir ?? path.join(CONFIG_DIR, "skills");
+  const managedSkillsDir = opts?.managedSkillsDir ?? resolveEasyManagedSkillsDir();
   const workspaceSkillsDir = path.resolve(workspaceDir, "skills");
   const bundledSkillsDir = opts?.bundledSkillsDir ?? resolveBundledSkillsDir();
   const extraDirsRaw = opts?.config?.skills?.load?.extraDirs ?? [];

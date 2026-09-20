@@ -48,15 +48,30 @@ function principals(): AgentEntryCache<PrincipalProjection> {
   principalCache ??= createAgentEntryCache<PrincipalProjection>({
     stateKey: Symbol.for("easy.agents.local-resource-principal-cache"),
     empty: () => new Map(),
-    project: (entries) => {
+    project: (entries, defaults) => {
       const rows: PrincipalProjection = new Map();
+      // THE INSTANCE'S DEFAULT JAIL IS PART OF THE ANSWER, and leaving it out
+      // made this disagree with the runtime about a whole class of agents. The
+      // call-time tool gate reads `agentCfg?.sandbox?.mode ??
+      // cfg?.agents?.defaults?.sandbox?.mode` (`agents/sandbox/reachability.ts`),
+      // so on an instance whose default is a jail, an agent with no block of its
+      // own IS jailed everywhere it matters while this projection answered
+      // `local`. The direction was safe -- more denied, not less -- but an
+      // operator was told their jailed agent was not sandboxed, and a canon that
+      // is the one owner of a fact has to be the one owner of all of it.
+      const defaultSandbox = (defaults as { sandbox?: unknown } | undefined)?.sandbox;
       for (const entry of entries) {
         if (typeof entry.id !== "string" || !entry.id) {
           continue;
         }
         const shaped = entry as { runtime?: { type?: unknown } | null; sandbox?: unknown };
         rows.set(entry.id, {
-          principal: resolveAgentLocalResourcePrincipalFromEntry(shaped),
+          principal: resolveAgentLocalResourcePrincipalFromEntry({
+            ...shaped,
+            // The entry's own block wins; the default only fills an absence, the
+            // same precedence the tool gate applies.
+            sandbox: shaped.sandbox ?? defaultSandbox,
+          }),
           kind: resolveAgentExecutionKind(shaped.runtime),
         });
       }

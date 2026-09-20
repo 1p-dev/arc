@@ -1,10 +1,10 @@
 import os from "node:os";
 import path from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
-import { relativeWithin } from "../../canon/paths.js";
+import { relativeWithin, resolveEasyManagedSkillsDir } from "../../canon/paths.js";
 import type { EasyConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { CONFIG_DIR, resolveUserPath } from "../../utils.js";
+import { resolveUserPath } from "../../utils.js";
 import { bumpSkillsInvalidationEpoch } from "./invalidation-epoch.js";
 import { resolvePluginSkillDirs } from "./plugin-skills.js";
 
@@ -67,7 +67,7 @@ function resolveWatchPaths(workspaceDir: string, config?: EasyConfig): string[] 
     paths.push(path.join(workspaceDir, "skills"));
     paths.push(path.join(workspaceDir, ".agents", "skills"));
   }
-  paths.push(path.join(CONFIG_DIR, "skills"));
+  paths.push(resolveEasyManagedSkillsDir());
   paths.push(path.join(os.homedir(), ".agents", "skills"));
   const extraDirsRaw = config?.skills?.load?.extraDirs ?? [];
   const extraDirs = extraDirsRaw

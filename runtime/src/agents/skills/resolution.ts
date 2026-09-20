@@ -37,7 +37,7 @@
 
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
+import { easyConfigHomePath, resolveEasyCustomSkillsDir, resolveEasyManagedSkillsDir } from "../../canon/paths.js";
 import {
   listProjectSkills,
   readProjectSkillFile,
@@ -167,7 +167,7 @@ function sharedSkillLegs(skillName: string, agentRole: string | undefined): Arra
       ? [{ dir: easyConfigHomePath(`skills-${agentRole}`, skillName), source: `global/${agentRole}` }]
       : []),
     { dir: path.join(resolveEasyCustomSkillsDir(), skillName), source: "custom" },
-    { dir: easyConfigHomePath("skills", skillName), source: "global" },
+    { dir: path.join(resolveEasyManagedSkillsDir(), skillName), source: "global" },
     { dir: easyConfigHomePath("skill-data", skillName), source: "child" },
   ];
 }
