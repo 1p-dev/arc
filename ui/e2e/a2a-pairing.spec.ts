@@ -278,7 +278,12 @@ test.describe("two instances pair through the Connections page", () => {
       await alpha.getByRole("button", { name: "Approve" }).click();
       const refusal = alpha.getByRole("alert").first();
       await expect(refusal).toBeVisible({ timeout: 30_000 });
-      await expect(refusal).toContainText(/code is not right/i);
+      // The wording moved with the derivation and this was the third place
+      // still pinning the old sentence. A mismatch was a typo; the code is
+      // derived from the exchange now, so it is a typo OR somebody in the
+      // middle, and the page says both in that order.
+      await expect(refusal).toContainText(/does not match/i);
+      await expect(refusal).toContainText(/somebody may be in the middle/i);
       await capture(alpha, "alpha-wrong-code");
     });
 
@@ -317,7 +322,13 @@ test.describe("two instances pair through the Connections page", () => {
     });
 
     await test.step("the shared agent is in beta's roster, marked as shared", async () => {
-      await beta.goto("/agents");
+      // A bare `goto` here resolved without the page leaving the Connections
+      // route, and the badge assertion then spent its whole minute looking at
+      // the wrong page and reported "element not found" -- which reads as a
+      // missing badge and is a navigation that did not happen. Wait for the
+      // document, then say where we are, so a failure names the real one.
+      await beta.goto("/agents", { waitUntil: "domcontentloaded" });
+      await expect(beta).toHaveURL(/\/agents$/, { timeout: 30_000 });
       const badge = beta.getByText("Shared with you").first();
       await expect(badge).toBeVisible({ timeout: 60_000 });
       // The page scrolls inside its own container, so `fullPage` captures one
