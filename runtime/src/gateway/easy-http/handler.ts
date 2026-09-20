@@ -28,6 +28,7 @@ import { WORKSPACE_FILE_CACHE_CONTROL, buildWorkspaceFileEtag } from "../../work
 import { writeWorkspaceFileFromLocalPath } from "../../workspaces/files.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "../../workspaces/pptx-preview.js";
+import { resolveByteRange, satisfiedContentRange, unsatisfiedContentRange } from "./byte-range.js";
 // eslint-disable-next-line -- verbatim-move alias for the seam name
 const getStateDir = (): string => resolveEasyStateDir();
 // eslint-disable-next-line -- verbatim-move alias for the seam name
@@ -1008,25 +1009,21 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
   }
 
   if (rangeHeader) {
-    // Parse "bytes=start-end"
-    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader);
-    if (!match) {
-      res.writeHead(416, { ...CORS_HEADERS, "Content-Range": `bytes */${fileSize}` });
+    // Through the shared parser (`./byte-range.ts`), which is where this route's
+    // own two defects were fixed: a suffix range served the head of the file at
+    // the right length, and a bare `bytes=-` served the whole of it.
+    const requested = resolveByteRange(rangeHeader, fileSize);
+    if (requested.kind !== "range") {
+      res.writeHead(416, { ...CORS_HEADERS, "Content-Range": unsatisfiedContentRange(fileSize) });
       res.end();
       return;
     }
-    const start = match[1] ? parseInt(match[1], 10) : 0;
-    const end = match[2] ? Math.min(parseInt(match[2], 10), fileSize - 1) : fileSize - 1;
-    if (start > end || start >= fileSize) {
-      res.writeHead(416, { ...CORS_HEADERS, "Content-Range": `bytes */${fileSize}` });
-      res.end();
-      return;
-    }
+    const { start, end } = requested;
     const chunkSize = end - start + 1;
     res.writeHead(206, {
       ...commonHeaders,
       "Content-Length": chunkSize,
-      "Content-Range": `bytes ${start}-${end}/${fileSize}`,
+      "Content-Range": satisfiedContentRange(start, end, fileSize),
     });
     createReadStream(responsePath, { start, end }).pipe(res);
   } else {

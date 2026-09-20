@@ -10,11 +10,12 @@
  * Its own module rather than a function on the domain-event store: it is not a
  * domain-events concern. It prunes `domain_events` (that chunk's table) and
  * `sync_operations` (the workspaces domain's) in `orchestration.db`, and the
- * A2A pairing leftovers in `easy.db`. The WAL it truncates is the orchestration
- * file's. The domain-events store therefore owns `domain_events` and nothing
- * else.
+ * A2A pairing leftovers and expired content grants in `easy.db`. The WAL it
+ * truncates is the orchestration file's. The domain-events store therefore owns
+ * `domain_events` and nothing else.
  */
 
+import { reapExpiredA2aContentGrants } from "../../a2a/files/reaper.js";
 import { pruneExpiredA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
 import { checkpointOrchestrationWal } from "../../easy-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -76,6 +77,7 @@ export async function runDbMaintenance(log?: MaintenanceLogger): Promise<void> {
     const deletedSyncOperations = await pruneSyncOperations();
     checkpointOrchestrationWal();
     const pairing = await pruneA2aPairingLeftovers(log);
+    const content = await reapA2aContentGrants(log);
     log?.info({
       evt: "db-maintenance",
       deletedEvents,
@@ -83,6 +85,9 @@ export async function runDbMaintenance(log?: MaintenanceLogger): Promise<void> {
       walTruncated: true,
       deletedPairingRequests: pairing.requests,
       deletedPairingPeers: pairing.peers,
+      deletedContentGrants: content.grants,
+      deletedContentTempFiles: content.tempFiles,
+      skippedContentTempFiles: content.skippedTempFiles,
     });
   } catch (err) {
     log?.warn({ evt: "db-maintenance-error", error: String(err) });
@@ -96,6 +101,27 @@ async function pruneA2aPairingLeftovers(log?: MaintenanceLogger): Promise<{ requ
   } catch (err) {
     log?.warn({ evt: "db-maintenance-a2a-error", error: String(err) });
     return { requests: 0, peers: 0 };
+  }
+}
+
+/**
+ * The expired shares, and the temporary files this runtime owns behind them.
+ *
+ * Isolated from the rest of the pass for the same reason the pairing prune is:
+ * a fault reclaiming a share must not cost the WAL checkpoint its hour. It
+ * never touches a user's own file -- `files/reaper.ts` is the owner of that
+ * rule and of the guard behind it.
+ */
+async function reapA2aContentGrants(
+  log?: MaintenanceLogger,
+): Promise<{ grants: number; tempFiles: number; skippedTempFiles: number }> {
+  try {
+    return await reapExpiredA2aContentGrants({
+      ...(log ? { log: { warn: (message: string) => log.warn({ evt: "db-maintenance-a2a-content", message }) } } : {}),
+    });
+  } catch (err) {
+    log?.warn({ evt: "db-maintenance-a2a-content-error", error: String(err) });
+    return { grants: 0, tempFiles: 0, skippedTempFiles: 0 };
   }
 }
 

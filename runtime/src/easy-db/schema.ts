@@ -32,13 +32,14 @@ const A2A_PUBLICATION_PROJECT_SCHEMA_VERSION = A2A_PAIRING_CODE_SALT_SCHEMA_VERS
 const A2A_CONVERSATION_CHAIN_SCHEMA_VERSION = A2A_PUBLICATION_PROJECT_SCHEMA_VERSION + 1;
 const A2A_PAIRING_SAS_SCHEMA_VERSION = A2A_CONVERSATION_CHAIN_SCHEMA_VERSION + 1;
 const A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION = A2A_PAIRING_SAS_SCHEMA_VERSION + 1;
+const A2A_CONTENT_GRANTS_SCHEMA_VERSION = A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION + 1;
 /**
  * The version a boot migrates to. Exported so a test reads it rather than
  * restating it: the chain above is the one owner of this number, and a literal
  * copy of it in a test goes stale on the next migration and reads as a
  * regression in whatever else that commit touched.
  */
-export const EASY_DB_SCHEMA_VERSION = A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION;
+export const EASY_DB_SCHEMA_VERSION = A2A_CONTENT_GRANTS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -1715,6 +1716,59 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_a2a_tasks_context
       ON a2a_tasks(context_key, updated_at);
+
+    -- One local actor's decision to hand one peer ONE version of ONE file.
+    --
+    -- NOT an authority. grant_id is, and it is the only one on the row: the
+    -- peer and the publication are read from the connection grant, so revoking
+    -- that grant stops every share under it without anything walking this
+    -- table. A URL or a content hash authorizes nothing (docs/files.md); every
+    -- request proves the signed profile and the connection grant first.
+    --
+    -- The content columns PIN the bytes as they were at share time: the whole
+    -- file's sha256, its length, and a fixed-size chunk manifest the sender
+    -- verifies against before it puts any byte on the wire. source_mtime /
+    -- source_device / source_inode are the cheap identity check that refuses a
+    -- substituted file before a read; the manifest is the one that cannot be
+    -- fooled. Changed or missing content FAILS -- there is no silent
+    -- substitution of a newer file, and this is content pinning rather than a
+    -- promise to retain an old snapshot.
+    --
+    -- owned_temp_path is the reaper's whole branch: a runtime-owned temporary
+    -- copy may be deleted when the grant expires, and a NULL means the source
+    -- is the user's own file and is never touched.
+    CREATE TABLE IF NOT EXISTS a2a_content_grants (
+      content_grant_id    TEXT PRIMARY KEY,
+      grant_id            TEXT NOT NULL,
+      context_key         TEXT,
+      local_actor_agent_id TEXT NOT NULL,
+      source_kind         TEXT NOT NULL,
+      source_workspace_id TEXT NOT NULL,
+      source_path         TEXT NOT NULL,
+      file_name           TEXT NOT NULL,
+      media_type          TEXT NOT NULL,
+      content_sha256      TEXT NOT NULL,
+      size_bytes          INTEGER NOT NULL CHECK (size_bytes >= 0),
+      chunk_bytes         INTEGER NOT NULL CHECK (chunk_bytes > 0),
+      chunk_hashes        TEXT NOT NULL,
+      chunk_count         INTEGER NOT NULL CHECK (chunk_count >= 0),
+      source_mtime        INTEGER NOT NULL,
+      source_device       INTEGER,
+      source_inode        INTEGER,
+      owned_temp_path     TEXT,
+      state               TEXT NOT NULL CHECK (state IN ('active', 'revoked')),
+      expires_at          INTEGER NOT NULL,
+      revoked_at          INTEGER,
+      created_at          INTEGER NOT NULL,
+      updated_at          INTEGER NOT NULL
+    );
+
+    -- Revoking a connection grant ends every share under it, in one statement.
+    CREATE INDEX IF NOT EXISTS idx_a2a_content_grants_grant
+      ON a2a_content_grants(grant_id, state);
+    -- The reaper's sweep, and nothing else reads by expiry.
+    CREATE INDEX IF NOT EXISTS idx_a2a_content_grants_expiry
+      ON a2a_content_grants(expires_at);
   `);
 
   ensureApiKeyStorePreviewColumn(db);
