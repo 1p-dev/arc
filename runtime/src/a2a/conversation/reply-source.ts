@@ -1,0 +1,308 @@
+/**
+ * What the agent in a conversation has said since a mark, as a peer may see it.
+ *
+ * THE ANSWER COMES BACK ON THE EXCHANGE THAT ASKED. A peer sends a message, the
+ * agent that runs here answers, and that answer is streamed back on the same
+ * A2A task (`docs/conversations.md`: replies, questions and task updates travel
+ * through responses, streaming and task webhooks). This module is the half that
+ * knows what the agent said; `transport/server-handler.ts` is the half that
+ * puts it on the wire. They are separate because the transcript is Easy's own
+ * record and must not be read from inside the SDK edge, and because a reader of
+ * "what did this chat's agent say" is worth exactly as much to a reconnect as
+ * to a live stream.
+ *
+ * THE TRANSCRIPT IS THE SOURCE, NOT A LIVE EVENT, and that is a decision rather
+ * than a convenience. An agent's own reply does NOT publish
+ * `emitSessionTranscriptUpdate` -- only injected rows and delivery mirrors do
+ * -- and the gateway's live chat events are broadcast to connection ids, which
+ * is a UI transport and not an in-process seam. The transcript is the one
+ * durable record of what was said, it survives a restart mid-turn, and a
+ * reconnect that reconciles from it gives the same answer as the stream that
+ * was lost. Hanging this off a live event would have given two answers.
+ *
+ * BOUNDED, ALWAYS. `readTranscriptTailBranch` walks the active branch back from
+ * the leaf inside a window it grows only as far as the walk needs, and refuses
+ * rather than answering from a short chain. Nothing here opens a whole
+ * transcript, which is the file that grows without limit on a long-running
+ * conversation -- the one `docs/conversations.md` says the operator requires.
+ *
+ * THE PROJECTION DECIDES WHAT CROSSES, NOT THIS MODULE. Every row goes through
+ * `projectForPeer`'s transcript arm, which is the runtime's own reader for
+ * "what did the model actually say": a user row, a tool row, a system entry and
+ * an assistant row that is nothing but a tool call all answer null, so an
+ * allowlist rather than a filter of this module's own devising is what a peer
+ * ever sees.
+ */
+
+import { hasPendingSessionTurn } from "../../agents/pi-embedded-runner/runs.js";
+import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcript-append.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { readTranscriptTailBranch } from "../../sessions/transcript-tail-branch.js";
+import { projectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
+
+/**
+ * How far back a read walks.
+ *
+ * A turn that answers a peer writes a handful of rows, and the mark is taken
+ * when the message is admitted, so the distance is small in every ordinary
+ * case. The limit is what stops a chat that has run away in the meantime from
+ * turning one read into an unbounded one; a caller that hits it keeps the newest
+ * rows, which are the ones the peer is waiting for.
+ */
+const REPLY_TAIL_ENTRY_LIMIT = 60;
+
+/** One row of a local transcript, as a peer would receive it. */
+export type A2aConversationReply = {
+  /** The transcript entry id, so a caller can mark and never send one twice. */
+  entryId: string;
+  parts: A2aPublicPart[];
+};
+
+export type A2aReplyReadResult =
+  | { ok: true; replies: A2aConversationReply[]; leafEntryId?: string }
+  /**
+   * The chat is gone, or its transcript could not be read within the bound.
+   *
+   * Two reasons rather than one because they send an operator to different
+   * places: a missing session is a chat that was deleted, and an unreadable
+   * transcript is a file this build could not walk.
+   */
+  | { ok: false; reason: "session_missing" | "transcript_unreadable"; detail: string };
+
+function entryId(entry: unknown): string | undefined {
+  const id = (entry as { id?: unknown } | undefined)?.id;
+  return typeof id === "string" && id ? id : undefined;
+}
+
+function parentId(entry: unknown): string | undefined {
+  const parent = (entry as { parentId?: unknown } | undefined)?.parentId;
+  return typeof parent === "string" && parent ? parent : undefined;
+}
+
+/**
+ * The newest transcript entry id, or undefined for a chat with no rows yet.
+ *
+ * Taken as a MARK when a peer's message is admitted, so everything the agent
+ * writes afterwards is new and everything before it -- the conversation's whole
+ * history, which is private -- is never walked at all. An unreadable transcript
+ * answers undefined, and a caller that then reads from no mark is bounded by
+ * the entry limit rather than by the file.
+ */
+export function markA2aConversationLeaf(localSessionKey: string): string | undefined {
+  const { entry, storePath, cfg } = loadSessionEntry(localSessionKey);
+  void cfg;
+  const sessionId = entry?.sessionId;
+  if (!sessionId) {
+    return undefined;
+  }
+  const transcriptPath = resolveTranscriptPath({
+    sessionId,
+    storePath,
+    sessionFile: entry?.sessionFile,
+  });
+  if (!transcriptPath) {
+    return undefined;
+  }
+  const branch = readTranscriptTailBranch({ transcriptPath, maxEntries: 1 });
+  return "reader" in branch ? entryId(branch.reader.getLeafEntry()) : undefined;
+}
+
+/**
+ * Everything this conversation's agent has said since the mark, oldest first.
+ *
+ * `sinceEntryId` is exclusive and is matched on the walk back from the leaf, so
+ * a mark that has fallen out of the bound stops the walk at the limit instead of
+ * replaying a conversation. A caller that must never send a row twice keeps the
+ * ids it has sent; this answers what is there, not what is new to anybody.
+ */
+export function readA2aConversationReplies(params: {
+  localSessionKey: string;
+  sinceEntryId?: string;
+  maxEntries?: number;
+  /**
+   * The projection to ask, which a caller threads down from its own.
+   *
+   * Injected rather than only imported so the ONE projection a surface was
+   * given is the one that decides here too: the request handler's enumeration
+   * test hands it a spy, and a reply that answered a peer without that spy
+   * seeing it would be a second outbound surface.
+   */
+  project?: (item: A2aProjectable) => A2aPublicPart[] | null;
+}): A2aReplyReadResult {
+  const { entry, storePath } = loadSessionEntry(params.localSessionKey);
+  const sessionId = entry?.sessionId;
+  if (!sessionId) {
+    return { ok: false, reason: "session_missing", detail: `no session entry for ${params.localSessionKey}` };
+  }
+  const transcriptPath = resolveTranscriptPath({
+    sessionId,
+    storePath,
+    sessionFile: entry?.sessionFile,
+  });
+  if (!transcriptPath) {
+    return { ok: false, reason: "session_missing", detail: `no transcript path for ${params.localSessionKey}` };
+  }
+  const limit = params.maxEntries ?? REPLY_TAIL_ENTRY_LIMIT;
+  const branch = readTranscriptTailBranch({ transcriptPath, maxEntries: limit });
+  if (!("reader" in branch)) {
+    return { ok: false, reason: "transcript_unreadable", detail: branch.refused };
+  }
+
+  const reader = branch.reader;
+  const leaf = reader.getLeafEntry();
+  const walked: unknown[] = [];
+  let current: unknown = leaf;
+  for (let hop = 0; hop < limit && current; hop += 1) {
+    if (entryId(current) === params.sinceEntryId) {
+      break;
+    }
+    walked.push(current);
+    const parent = parentId(current);
+    current = parent ? reader.getEntry(parent) : undefined;
+  }
+
+  const replies: A2aConversationReply[] = [];
+  // Oldest first: the walk was backwards, and a peer reads a conversation in the
+  // order it happened.
+  for (const row of walked.reverse()) {
+    const id = entryId(row);
+    if (!id) {
+      continue;
+    }
+    const project = params.project ?? projectForPeer;
+    const parts = project({ kind: "transcript_message", message: row });
+    if (parts?.length) {
+      replies.push({ entryId: id, parts });
+    }
+  }
+  return { ok: true, replies, ...(entryId(leaf) ? { leafEntryId: entryId(leaf) } : {}) };
+}
+
+/**
+ * What a watch reports: a row to send, or the reason it stopped.
+ *
+ * One union rather than a generator return value, because a caller driving this
+ * with `for await` would have to reach for the return separately and the reason
+ * it stopped is the half that decides whether the task completed.
+ */
+export type A2aConversationOutput =
+  | { kind: "reply"; reply: A2aConversationReply }
+  | {
+      kind: "settled";
+      /**
+       * `turn_settled`  the chat has no turn in flight, so the answer is whole
+       * `deadline`      the wait ran out with work still going on
+       * `unreadable`    the chat or its transcript stopped answering
+       */
+      reason: "turn_settled" | "deadline" | "unreadable";
+      detail?: string;
+    };
+
+export type A2aReplyWatchDeps = {
+  /** Is a turn in flight for this chat? The runtime's own answer, by default. */
+  turnInFlight?: (sessionKey: string) => boolean;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  /** How often the transcript is read. */
+  pollMs?: number;
+  /** The whole wait, after which the task is left un-terminal on purpose. */
+  deadlineMs?: number;
+  /**
+   * How long a chat may take to START the turn before silence is an answer.
+   *
+   * An accepted message is QUEUED, and the queue dispatches it a moment later,
+   * so `turnInFlight` is legitimately false for a short while after admission.
+   * Without this grace the watch would settle before the agent had begun and
+   * report a conversation finished that had not started.
+   */
+  startGraceMs?: number;
+};
+
+const DEFAULT_POLL_MS = 750;
+const DEFAULT_DEADLINE_MS = 10 * 60 * 1000;
+const DEFAULT_START_GRACE_MS = 30_000;
+
+/**
+ * Watch one conversation's chat and report what its agent says, until the turn
+ * settles.
+ *
+ * ENDS ON RUNTIME STATE, NEVER ON WORDING OR ON A GUESS ABOUT COMPLETENESS.
+ * `hasPendingSessionTurn` is the runtime's own record of a dispatched turn that
+ * has not finished, so the stream closes because the work stopped, not because
+ * a reply looked final. Until a turn has been SEEN in flight, silence is only
+ * the queue not having started yet, which is what the start grace covers.
+ *
+ * A DEADLINE ENDS THE STREAM WITHOUT A TERMINAL STATE, deliberately. Saying
+ * `completed` to a peer because we stopped listening would be the HTTP-write
+ * optimism `docs/conversations.md` forbids; leaving the task un-terminal is the
+ * truthful report that this instance stopped knowing.
+ */
+export async function* watchA2aConversationReplies(params: {
+  localSessionKey: string;
+  sinceEntryId?: string;
+  /** Threaded to every row read; see `readA2aConversationReplies`. */
+  project?: (item: A2aProjectable) => A2aPublicPart[] | null;
+  deps?: A2aReplyWatchDeps;
+}): AsyncGenerator<A2aConversationOutput, void, undefined> {
+  const deps = params.deps ?? {};
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const turnInFlight = deps.turnInFlight ?? hasPendingSessionTurn;
+  const pollMs = deps.pollMs ?? DEFAULT_POLL_MS;
+  const deadlineMs = deps.deadlineMs ?? DEFAULT_DEADLINE_MS;
+  const startGraceMs = deps.startGraceMs ?? DEFAULT_START_GRACE_MS;
+
+  const startedAt = now();
+  const sent = new Set<string>();
+  let mark = params.sinceEntryId;
+  let seenInFlight = false;
+
+  for (;;) {
+    const pending = turnInFlight(params.localSessionKey);
+    seenInFlight ||= pending;
+
+    const read = readA2aConversationReplies({
+      localSessionKey: params.localSessionKey,
+      ...(mark ? { sinceEntryId: mark } : {}),
+      ...(params.project ? { project: params.project } : {}),
+    });
+    if (!read.ok) {
+      // A transcript that cannot be read YET is ordinary: the file is created
+      // with the chat's first row, and a peer's message may still be in the
+      // queue. Only a missing session is final, because that chat is gone.
+      if (read.reason === "session_missing") {
+        yield { kind: "settled", reason: "unreadable", detail: read.detail };
+        return;
+      }
+    } else {
+      for (const reply of read.replies) {
+        if (sent.has(reply.entryId)) {
+          continue;
+        }
+        sent.add(reply.entryId);
+        yield { kind: "reply", reply };
+      }
+      // Advance the mark to the leaf, so the next walk is one hop rather than
+      // the distance back to admission. The sent set is what keeps a row from
+      // going twice when the mark falls out of the bound.
+      mark = read.leafEntryId ?? mark;
+    }
+
+    if (seenInFlight && !pending) {
+      yield { kind: "settled", reason: "turn_settled" };
+      return;
+    }
+    if (!seenInFlight && now() - startedAt >= startGraceMs) {
+      // The chat never started a turn. That is a settled conversation as far as
+      // this exchange is concerned: the message was accepted and produced no
+      // work, which a peer is entitled to be told rather than left waiting for.
+      yield { kind: "settled", reason: "turn_settled" };
+      return;
+    }
+    if (now() - startedAt >= deadlineMs) {
+      yield { kind: "settled", reason: "deadline", detail: `no settled turn within ${deadlineMs}ms` };
+      return;
+    }
+    await sleep(pollMs);
+  }
+}

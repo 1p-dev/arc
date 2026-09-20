@@ -47,6 +47,9 @@ import { a2aTaskKey, parseA2aContextKey } from "../conversation/correlation.js";
 import type { A2aExchangeRefusal } from "../conversation/native-state.js";
 import type { A2aPublicTaskState } from "../conversation/task-state.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
+import { markA2aConversationLeaf } from "../conversation/reply-source.js";
+import type { A2aReplyWatchDeps } from "../conversation/reply-source.js";
+import { streamA2aConversationReplies, type A2aReplyWatcher } from "./reply-stream.js";
 import { projectForPeer as realProjectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
 import { findA2aContext } from "../store/contexts.js";
 import { getA2aTask, markA2aTaskCancelRequested, touchA2aTask } from "../store/tasks.js";
@@ -113,6 +116,18 @@ export type A2aServerHandlerDeps = {
   }) => Promise<A2aContext | null>;
   receiveMessage?: typeof receiveA2aPeerMessage;
   projectForPeer?: (item: A2aProjectable) => A2aPublicPart[] | null;
+  /**
+   * What the conversation's agent says while the stream is open.
+   *
+   * Injected so a test drives the stream without a transcript, and defaulted to
+   * the real watcher so a production route needs no wiring for the reply path:
+   * an answer that came back only when somebody remembered to pass a dependency
+   * is an answer that does not come back.
+   */
+  watchReplies?: A2aReplyWatcher;
+  replyWatchDeps?: A2aReplyWatchDeps;
+  /** The transcript mark taken before a message is admitted. Injected for tests. */
+  markLeaf?: (localSessionKey: string) => string | undefined;
   now?: () => number;
 };
 
@@ -230,13 +245,17 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
   async function deliver(
     params: SendMessageRequest,
     context: ServerCallContext,
-  ): Promise<{ task: Task; conversation: A2aContext; peerTaskId: string }> {
+  ): Promise<{ task: Task; conversation: A2aContext; peerTaskId: string; call: A2aAuthorizedCall; mark?: string }> {
     const call = requireCall(context);
     const message: Message | undefined = params.message;
     if (!message) {
       throw new sdk.RequestMalformedError({ message: "a message is required" });
     }
     const conversation = await resolveContext(call, message.contextId || undefined);
+    // The mark comes BEFORE the delivery, so everything the agent writes in
+    // answer is new and the conversation's existing history -- which is this
+    // instance's own and private -- is never walked at all.
+    const mark = (deps.markLeaf ?? markA2aConversationLeaf)(conversation.localSessionKey);
     // The server names a new task; a peer continuing one names it. The row is
     // grant-scoped either way, so two peers cannot collide on one id.
     const peerTaskId = message.taskId || randomUUID();
@@ -275,6 +294,8 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       task: taskFor({ peerTaskId, peerContextId: conversation.peerContextId, state: taskStateOf(call.grantId, peerTaskId) }),
       conversation,
       peerTaskId,
+      call,
+      ...(mark ? { mark } : {}),
     };
   }
 
@@ -294,13 +315,26 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     sendMessageStream(params, context): AsyncGenerator<StreamResponse, void, undefined> {
       return (async function* stream() {
         // The SDK's stream contract: the first frame is a task or a message.
-        const { task } = await deliver(params, context);
+        const { task, conversation, peerTaskId, call, mark } = await deliver(params, context);
         yield sdk.StreamResponse.fromJSON({ task: sdk.Task.toJSON(task) });
-        // And then nothing, deliberately: the agent's answer does not come back
-        // down this socket. It returns through the mapped conversation as its
-        // own authenticated message (`docs/conversations.md`: both instances are
-        // client and server), because the run outlives any one HTTP request and
-        // holding the stream open would tie an agent's turn to a peer's socket.
+        // And then the agent's answer, on this same stream, which is the
+        // standard A2A shape and the only one that works for a peer with no
+        // inbound endpoint of its own. `reply-stream.ts` carries the reasoning
+        // and `conversation/reply-source.ts` decides when the turn has settled.
+        yield* streamA2aConversationReplies({
+          conversation,
+          peerTaskId,
+          grantId: call.grantId,
+          publishedAgentName: call.publishedAgentName,
+          ...(mark ? { sinceEntryId: mark } : {}),
+          deps: {
+            sdk,
+            project,
+            now,
+            ...(deps.watchReplies ? { watchReplies: deps.watchReplies } : {}),
+            ...(deps.replyWatchDeps ? { watchDeps: deps.replyWatchDeps } : {}),
+          },
+        });
       })();
     },
 

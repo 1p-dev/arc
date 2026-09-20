@@ -27,6 +27,7 @@ import {
   type A2aAuthorizedCall,
 } from "./server-handler.js";
 import { projectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
+import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import { touchA2aTask } from "../store/tasks.js";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 
@@ -39,6 +40,9 @@ const CALL: A2aAuthorizedCall = {
 
 const CONTEXT_KEY = `${CALL.grantId}:ctx-1`;
 const TASK_ID = "task-1";
+
+/** What the hosting chat's agent said, in the shape a transcript holds it. */
+const ASSISTANT_ROW = { role: "assistant", content: [{ type: "text", text: "the answer" }] };
 
 let env: A2aTestEnvironment;
 let sdk: A2aSdk;
@@ -57,11 +61,34 @@ function contextFor(): ServerCallContext {
   return new sdk.ServerCallContext({ state: new Map<string, unknown>([[A2A_CALL_STATE_KEY, CALL]]) });
 }
 
+/**
+ * The conversation's agent, scripted.
+ *
+ * Injected rather than left to the real watcher for two reasons: this file is
+ * about the PROJECTION and not about transcripts, and the real watcher waits
+ * out its start grace before deciding a chat produced nothing, which would
+ * make every case here take half a minute. The row it yields is deliberately
+ * one the projection must be ASKED about -- the enumeration below is what
+ * proves the stream cannot answer a peer around it.
+ */
+async function* scriptedReplies(params: {
+  project?: (item: A2aProjectable) => A2aPublicPart[] | null;
+}): AsyncGenerator<A2aConversationOutput, void, undefined> {
+  const project = params.project ?? projectForPeer;
+  const parts = project({ kind: "transcript_message", message: ASSISTANT_ROW });
+  if (parts?.length) {
+    yield { kind: "reply", reply: { entryId: "entry-1", parts } };
+  }
+  yield { kind: "settled", reason: "turn_settled" };
+}
+
 function handlerWith(spy: (item: A2aProjectable) => A2aPublicPart[] | null): A2ARequestHandler {
   return createEasyA2aRequestHandler({
     sdk,
     card: (id) => buildA2aAgentCard({ endpointUrl: "http://127.0.0.1/x", requestedAgentId: id }),
     projectForPeer: spy,
+    watchReplies: scriptedReplies,
+    markLeaf: () => "entry-0",
     admitContext: async ({ call, peerContextId }) => ({
       contextKey: `${call.grantId}:${peerContextId}`,
       grantId: call.grantId,
@@ -127,7 +154,10 @@ describe("the request handler's outbound surface", () => {
     const spy = vi.fn(projectForPeer);
     await callProjecting(handlerWith(spy), method);
     expect(spy, `${method} answered a peer without asking the projection`).toHaveBeenCalled();
-    expect(spy.mock.calls.every(([item]) => item.kind === "task_state")).toBe(true);
+    // Two kinds and no others: a task state, and a transcript row on the reply
+    // stream. Anything else reaching a peer would be a surface nobody has
+    // decided the allowlist for.
+    expect(spy.mock.calls.every(([item]) => item.kind === "task_state" || item.kind === "transcript_message")).toBe(true);
   });
 
   it.each(A2A_REFUSING_HANDLER_METHODS)("refuses %s rather than answering emptily", async (method) => {
@@ -142,6 +172,32 @@ describe("the request handler's outbound surface", () => {
     const handler = handlerWith(() => null);
     const task = await handler.getTask({ tenant: "", id: TASK_ID }, contextFor());
     expect(sdk.taskStateToJSON(task.status?.state ?? 0)).toBe("TASK_STATE_UNSPECIFIED");
+  });
+
+  it("sends nothing on the reply stream that the projection refused", async () => {
+    // The inversion of the case above, and the one that decides whether the
+    // projection is load-bearing on this surface or merely consulted: with a
+    // projection that lets nothing cross, the stream carries states and NO
+    // message, rather than falling back to the row it was reading.
+    const handler = handlerWith(() => null);
+    const frames = [];
+    for await (const frame of handler.sendMessageStream(
+      sdk.SendMessageRequest.fromJSON({
+        message: { messageId: "m-2", contextId: "ctx-1", taskId: TASK_ID, role: "ROLE_USER", parts: [{ text: "hi" }] },
+      }),
+      contextFor(),
+    )) {
+      frames.push(frame);
+    }
+    expect(frames.length).toBeGreaterThan(0);
+    const carriedMessages = frames.filter((frame) => {
+      const payload = frame.payload;
+      if (payload?.$case === "message") {
+        return true;
+      }
+      return payload?.$case === "statusUpdate" && Boolean(payload.value.status?.message);
+    });
+    expect(carriedMessages).toHaveLength(0);
   });
 
   it("never sends a peer any history or artifacts of ours", async () => {
