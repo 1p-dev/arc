@@ -31,7 +31,22 @@ export type A2aPairingNotice =
       direction: "import" | "export";
     }
   | { kind: "approved"; grantId: string; peerLabel: string; agentLabel: string; direction: "import" | "export" }
-  | { kind: "revoked"; grantId: string; peerLabel: string; agentLabel: string; direction: "import" | "export" };
+  | {
+      kind: "revoked";
+      grantId: string;
+      peerLabel: string;
+      agentLabel: string;
+      direction: "import" | "export";
+      /**
+       * WHO lost access, when the answer is not a peer.
+       *
+       * An open publication's grantee is the reserved literal `@open` and there
+       * is no peer row behind it, so the ordinary label falls back to "a peer"
+       * and an operator closing a public link is told a grant to "a peer" was
+       * revoked. Absent means a peer, which is every pairing.
+       */
+      grantee?: "peer" | "open";
+    };
 
 function noticeText(notice: A2aPairingNotice): string {
   if (notice.kind === "requested") {
@@ -43,6 +58,9 @@ function noticeText(notice: A2aPairingNotice): string {
     return notice.direction === "export"
       ? `${notice.peerLabel} can now use ${notice.agentLabel}.`
       : `${notice.agentLabel} on ${notice.peerLabel} is now available here.`;
+  }
+  if (notice.grantee === "open") {
+    return `The public link to ${notice.agentLabel} is closed. Nobody can reach it at that address any more, and the conversations it was holding have ended.`;
   }
   return notice.direction === "export"
     ? `${notice.peerLabel} can no longer use ${notice.agentLabel}. Anything already sent to them stays with them.`

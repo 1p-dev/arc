@@ -1,0 +1,367 @@
+/**
+ * The open publication row: one owner of "is this open, and why is it not".
+ *
+ * A table of its own beside `a2a_published_agents` rather than columns on it,
+ * because the two have different lifecycles: a publication exists the moment an
+ * operator offers an agent and outlives every grant on it, while an open
+ * publication is created by an agent's proposal, confirmed by a person, and
+ * taken away the day they close the link. Nothing here creates or alters a
+ * table; `easy-db/schema.ts` is the one migration owner, as it is for every
+ * other A2A table.
+ *
+ * THE TOKEN IS NEVER STORED, only its hash, and `token_hash` is UNIQUE so the
+ * open route's lookup is one index probe rather than a scan over every open
+ * publication. SQLite treats NULLs as distinct in a unique index, which is
+ * exactly right here: every `pending` row has no hash yet and several of them
+ * must be able to coexist.
+ *
+ * THE CAPS ARE FLAT COLUMNS AND THE TYPE IS NESTED, with one mapping table
+ * between them, because thirteen numbers read as `caps.dailyAllowance` at every
+ * call site and as thirteen `cap_` columns in a schema an operator may one day
+ * have to read with `sqlite3`. The mapping is the only place that knows both.
+ */
+
+import { runEasyDbWrite } from "../../easy-db/database.js";
+import { db, optionalNumber, optionalText, type Row } from "../store/rows.js";
+import {
+  A2A_OPEN_CAP_KEYS,
+  A2A_OPEN_DEFAULT_CAPS,
+  isA2aOpenPublicationState,
+  isA2aOpenSuspensionReason,
+  type A2aOpenCaps,
+  type A2aOpenPublication,
+  type A2aOpenSettingsPatch,
+  type A2aOpenSuspensionReason,
+} from "./types.js";
+
+/** Cap key to column, and nothing else in this file knows both spellings. */
+const CAP_COLUMNS: Record<keyof A2aOpenCaps, string> = {
+  turnsPerConversation: "cap_turns_per_conversation",
+  turnsPerMinutePerConversation: "cap_turns_per_minute_conversation",
+  newConversationsPerHourPerAddress: "cap_new_conversations_per_hour_address",
+  concurrentConversations: "cap_concurrent_conversations",
+  newConversationsPerMinute: "cap_new_conversations_per_minute",
+  turnsPerMinute: "cap_turns_per_minute",
+  concurrentStreams: "cap_concurrent_streams",
+  concurrentStreamsPerAddress: "cap_concurrent_streams_per_address",
+  roundTripCeiling: "cap_round_trip_ceiling",
+  streamDeadlineMs: "cap_stream_deadline_ms",
+  laneWidth: "cap_lane_width",
+  dailyAllowance: "cap_daily_allowance",
+  retentionDays: "cap_retention_days",
+};
+
+/** The columns the migration creates, in the order the insert writes them. */
+export const A2A_OPEN_CAP_COLUMNS: Readonly<Record<keyof A2aOpenCaps, string>> = CAP_COLUMNS;
+
+function parseOriginAllowlist(value: unknown): string[] {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === "string" && !!entry) : [];
+  } catch {
+    // An unreadable list is an EMPTY list and not "any origin": the column only
+    // ever narrows what may reach the endpoint, so the safe reading of a value
+    // this build cannot parse is the one that admits nothing by mistake. The
+    // caller treats an empty list as "unset", so this reads as no browser
+    // restriction, which is what a publication with no list configured is.
+    return [];
+  }
+}
+
+function capsFromRow(row: Row): A2aOpenCaps {
+  const caps = {} as Record<keyof A2aOpenCaps, number>;
+  for (const key of A2A_OPEN_CAP_KEYS) {
+    const stored = optionalNumber(row[CAP_COLUMNS[key]]);
+    caps[key] = stored ?? A2A_OPEN_DEFAULT_CAPS[key];
+  }
+  return caps;
+}
+
+/**
+ * A stored open publication, or null when its state is one this build does not
+ * recognise.
+ *
+ * Null rather than a coerced default, for the reason `rowToGrant` refuses: this
+ * row decides whether a stranger reaches an agent, and an unreadable
+ * authorization-adjacent row must fail closed.
+ */
+export function rowToA2aOpenPublication(row: Row): A2aOpenPublication | null {
+  const state = row.state;
+  if (!isA2aOpenPublicationState(state)) {
+    return null;
+  }
+  const suspensionReason = row.suspension_reason;
+  return {
+    publicationId: String(row.publication_id),
+    state,
+    grantId: optionalText(row.grant_id),
+    tokenHash: optionalText(row.token_hash),
+    tokenRotatedAtMs: optionalNumber(row.token_rotated_at),
+    caps: capsFromRow(row),
+    counters: {
+      conversations: optionalNumber(row.counter_conversations) ?? 0,
+      turnsUsed: optionalNumber(row.counter_turns_used) ?? 0,
+      refusals: optionalNumber(row.counter_refusals) ?? 0,
+      lastRefusalReason: optionalText(row.last_refusal_reason),
+      lastRefusalAtMs: optionalNumber(row.last_refusal_at),
+    },
+    originAllowlist: parseOriginAllowlist(row.origin_allowlist_json),
+    visitorNotice: optionalText(row.visitor_notice),
+    restoreWithheldTools: Number(row.restore_withheld_tools) === 1,
+    ...(isA2aOpenSuspensionReason(suspensionReason) ? { suspensionReason } : {}),
+    suspendedAtMs: optionalNumber(row.suspended_at),
+    allowanceWindowStartedAtMs: optionalNumber(row.allowance_window_started_at),
+    openedAtMs: optionalNumber(row.opened_at),
+    createdAtMs: Number(row.created_at),
+    updatedAtMs: Number(row.updated_at),
+  };
+}
+
+export function getA2aOpenPublication(publicationId: string): A2aOpenPublication | null {
+  const row = db().prepare("SELECT * FROM a2a_open_publications WHERE publication_id = ?").get(publicationId) as
+    | Row
+    | undefined;
+  return row ? rowToA2aOpenPublication(row) : null;
+}
+
+/**
+ * The open publication a token names, by hash.
+ *
+ * The whole admission path starts here, and it takes a HASH rather than a token
+ * so that no caller of this module can accidentally put the credential into a
+ * query it then logs.
+ */
+export function findA2aOpenPublicationByTokenHash(tokenHash: string): A2aOpenPublication | null {
+  if (!tokenHash) {
+    return null;
+  }
+  const row = db().prepare("SELECT * FROM a2a_open_publications WHERE token_hash = ?").get(tokenHash) as
+    | Row
+    | undefined;
+  return row ? rowToA2aOpenPublication(row) : null;
+}
+
+export function listA2aOpenPublications(): A2aOpenPublication[] {
+  const rows = db().prepare("SELECT * FROM a2a_open_publications ORDER BY created_at ASC").all() as Row[];
+  return rows.flatMap((row) => {
+    const open = rowToA2aOpenPublication(row);
+    return open ? [open] : [];
+  });
+}
+
+/**
+ * Create the proposal a person will be asked to confirm.
+ *
+ * `pending`, with no grant and no token, which is what makes it admit nobody:
+ * there is no row for the route to find by hash and no grant for anything to
+ * check, so the state is a label on a thing that is already inert rather than
+ * the only thing standing between a stranger and an agent.
+ */
+export async function createPendingA2aOpenPublication(params: {
+  publicationId: string;
+  caps: A2aOpenCaps;
+  originAllowlist?: readonly string[];
+  visitorNotice?: string;
+  now?: () => number;
+}): Promise<A2aOpenPublication> {
+  const now = (params.now ?? Date.now)();
+  const capColumns = A2A_OPEN_CAP_KEYS.map((key) => CAP_COLUMNS[key]);
+  const capValues = A2A_OPEN_CAP_KEYS.map((key) => params.caps[key]);
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `INSERT INTO a2a_open_publications
+           (publication_id, state, origin_allowlist_json, visitor_notice, restore_withheld_tools,
+            ${capColumns.join(", ")}, created_at, updated_at)
+         VALUES (?, 'pending', ?, ?, 0, ${capColumns.map(() => "?").join(", ")}, ?, ?)`,
+      )
+      .run(
+        params.publicationId,
+        params.originAllowlist && params.originAllowlist.length > 0 ? JSON.stringify([...params.originAllowlist]) : null,
+        params.visitorNotice ?? null,
+        ...capValues,
+        now,
+        now,
+      ),
+  );
+  const created = getA2aOpenPublication(params.publicationId);
+  if (!created) {
+    throw new Error("a2a open publication was inserted and could not be read back");
+  }
+  return created;
+}
+
+/**
+ * Move a proposal to open, with its grant and its token.
+ *
+ * Named `pending` in the WHERE clause on purpose: confirming twice is not a way
+ * to mint a second token for a link that is already live, and a row somebody
+ * suspended does not come back this way.
+ */
+export async function markA2aOpenPublicationOpen(params: {
+  publicationId: string;
+  grantId: string;
+  tokenHash: string;
+  now?: () => number;
+}): Promise<A2aOpenPublication | null> {
+  const now = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_open_publications
+            SET state = 'open', grant_id = ?, token_hash = ?, opened_at = ?, updated_at = ?,
+                suspension_reason = NULL, suspended_at = NULL
+          WHERE publication_id = ? AND state = 'pending'`,
+      )
+      .run(params.grantId, params.tokenHash, now, now, params.publicationId),
+  );
+  const open = getA2aOpenPublication(params.publicationId);
+  return open?.state === "open" ? open : null;
+}
+
+/**
+ * A new credential for a link that already exists.
+ *
+ * The old token stops working in the same write, which is what "give me a new
+ * link" has to mean; ending the conversations the old one carried is the
+ * caller's, because it is a grant-scoped act and this module does not reach
+ * into the conversation store.
+ */
+export async function rotateA2aOpenPublicationTokenHash(params: {
+  publicationId: string;
+  tokenHash: string;
+  now?: () => number;
+}): Promise<A2aOpenPublication | null> {
+  const now = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_open_publications
+            SET token_hash = ?, token_rotated_at = ?, updated_at = ?
+          WHERE publication_id = ? AND state IN ('open', 'suspended')`,
+      )
+      .run(params.tokenHash, now, now, params.publicationId),
+  );
+  return getA2aOpenPublication(params.publicationId);
+}
+
+/** The operator's edit: any cap, the allowlist, the notice, the tool switch. */
+export async function updateA2aOpenPublicationSettings(params: {
+  publicationId: string;
+  patch: A2aOpenSettingsPatch;
+  now?: () => number;
+}): Promise<A2aOpenPublication | null> {
+  const now = (params.now ?? Date.now)();
+  const assignments: string[] = [];
+  const values: Array<string | number | null> = [];
+  for (const key of A2A_OPEN_CAP_KEYS) {
+    const value = params.patch[key];
+    if (typeof value === "number") {
+      assignments.push(`${CAP_COLUMNS[key]} = ?`);
+      values.push(value);
+    }
+  }
+  if (params.patch.originAllowlist !== undefined) {
+    assignments.push("origin_allowlist_json = ?");
+    values.push(params.patch.originAllowlist.length > 0 ? JSON.stringify([...params.patch.originAllowlist]) : null);
+  }
+  if (params.patch.visitorNotice !== undefined) {
+    assignments.push("visitor_notice = ?");
+    values.push(params.patch.visitorNotice === null ? null : params.patch.visitorNotice);
+  }
+  if (params.patch.restoreWithheldTools !== undefined) {
+    assignments.push("restore_withheld_tools = ?");
+    values.push(params.patch.restoreWithheldTools ? 1 : 0);
+  }
+  if (assignments.length === 0) {
+    return getA2aOpenPublication(params.publicationId);
+  }
+  assignments.push("updated_at = ?");
+  values.push(now, params.publicationId);
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(`UPDATE a2a_open_publications SET ${assignments.join(", ")} WHERE publication_id = ?`)
+      .run(...values),
+  );
+  return getA2aOpenPublication(params.publicationId);
+}
+
+/**
+ * Stop admitting, keep the conversations.
+ *
+ * A state on this row and NOT a revocation of the grant, because revocation is
+ * terminal and ends every conversation with it; suspending is the switch an
+ * operator flips when something looks wrong and has to be undoable.
+ */
+export async function suspendA2aOpenPublication(params: {
+  publicationId: string;
+  reason: A2aOpenSuspensionReason;
+  now?: () => number;
+}): Promise<A2aOpenPublication | null> {
+  const now = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_open_publications
+            SET state = 'suspended', suspension_reason = ?, suspended_at = ?, updated_at = ?
+          WHERE publication_id = ? AND state = 'open'`,
+      )
+      .run(params.reason, now, now, params.publicationId),
+  );
+  return getA2aOpenPublication(params.publicationId);
+}
+
+export async function resumeA2aOpenPublication(params: {
+  publicationId: string;
+  now?: () => number;
+}): Promise<A2aOpenPublication | null> {
+  const now = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_open_publications
+            SET state = 'open', suspension_reason = NULL, suspended_at = NULL, updated_at = ?
+          WHERE publication_id = ? AND state = 'suspended'`,
+      )
+      .run(now, params.publicationId),
+  );
+  const open = getA2aOpenPublication(params.publicationId);
+  return open?.state === "open" ? open : null;
+}
+
+export async function deleteA2aOpenPublication(publicationId: string): Promise<boolean> {
+  if (!getA2aOpenPublication(publicationId)) {
+    return false;
+  }
+  await runEasyDbWrite(() =>
+    db().prepare("DELETE FROM a2a_open_publications WHERE publication_id = ?").run(publicationId),
+  );
+  return true;
+}
+
+/**
+ * Count one refused caller, and remember why.
+ *
+ * Only for a refusal that FOUND a row. An unknown token has no row to write to,
+ * which is also what keeps a stranger with a wrong token from buying a database
+ * write per request.
+ */
+export async function recordA2aOpenPublicationRefusal(params: {
+  publicationId: string;
+  reason: string;
+  now?: () => number;
+}): Promise<void> {
+  const now = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_open_publications
+            SET counter_refusals = counter_refusals + 1, last_refusal_reason = ?, last_refusal_at = ?, updated_at = ?
+          WHERE publication_id = ?`,
+      )
+      .run(params.reason, now, now, params.publicationId),
+  );
+}

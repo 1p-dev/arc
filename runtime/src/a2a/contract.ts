@@ -65,6 +65,27 @@ export const A2A_RPC_METHODS = {
   importedList: "a2a.imported.list",
   /** Take a roster row away. Separate from revoking its grant. */
   importedRemove: "a2a.imported.remove",
+
+  /**
+   * THE SECOND ADMISSION CLASS. A sandboxed agent open to anyone, with no
+   * pairing, no signature and no caller identity.
+   *
+   * `prepare` proposes one, in a state that admits nobody. `confirm` is the
+   * person's click that makes it a link and hands back the address once.
+   * `update` is their edit of the terms. `suspend` stops it admitting and keeps
+   * its conversations; `resume` puts it back after asking the eligibility
+   * question afresh; `rotate` gives it a new address and ends every conversation
+   * the old one carried; `close` revokes the grant terminally and takes the row
+   * away. `list` is what the page reads, and it carries no token.
+   */
+  openPrepare: "a2a.open.prepare",
+  openConfirm: "a2a.open.confirm",
+  openUpdate: "a2a.open.update",
+  openList: "a2a.open.list",
+  openSuspend: "a2a.open.suspend",
+  openResume: "a2a.open.resume",
+  openRotate: "a2a.open.rotate",
+  openClose: "a2a.open.close",
 } as const;
 
 export type A2aRpcMethod = (typeof A2A_RPC_METHODS)[keyof typeof A2A_RPC_METHODS];
@@ -92,8 +113,25 @@ export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [
   A2A_RPC_METHODS.pairCode,
   A2A_RPC_METHODS.pairApprove,
   A2A_RPC_METHODS.pairClaim,
+  A2A_RPC_METHODS.openConfirm,
+  A2A_RPC_METHODS.openUpdate,
+  A2A_RPC_METHODS.openResume,
+  A2A_RPC_METHODS.openRotate,
 ];
 
+/**
+ * AND THE FOUR OPEN ONES, under a rule rather than a judgement each.
+ *
+ * Anything that ADMITS the public or RAISES what it may spend is a person's;
+ * anything that NARROWS or ENDS access is management an agent may do on its
+ * operator's behalf. `confirm` admits, `update` may raise the allowance,
+ * `resume` undoes a safety act somebody took deliberately, and `rotate` hands
+ * back the credential itself. `prepare`, `list`, `suspend` and `close` are on
+ * the other side of that line, which is why an agent may reach them.
+ *
+ * The operator's ruling this implements is that agents should "offer that kind
+ * of sharing", which is preparing and explaining rather than deciding.
+ */
 export function isHumanOnlyA2aRpcMethod(method: string): boolean {
   return (A2A_HUMAN_ONLY_RPC_METHODS as readonly string[]).includes(method);
 }
@@ -131,6 +169,17 @@ export const A2A_MANAGEMENT_TOOL_ACTIONS = [
   "revoke",
   /** Take an imported roster row away. */
   "forget",
+  /**
+   * Propose opening a sandboxed agent to anyone, and send the operator to the
+   * page to confirm it.
+   *
+   * The counterpart of `request` for the second admission class: it genuinely
+   * prepares the thing, and its answer sends the person to Connections rather
+   * than pretending the agent can finish it. There is deliberately NO action
+   * that moves a proposal to open, exactly as there is none that reads or
+   * confirms a pairing code.
+   */
+  "open",
 ] as const;
 
 export type A2aManagementToolAction = (typeof A2A_MANAGEMENT_TOOL_ACTIONS)[number];
@@ -151,6 +200,14 @@ export type A2aManagementToolArgs = {
   localAgentId?: string;
   /** `inspect`: a pending request. */
   requestId?: string;
+  /** `open`: the turns a day this link may spend. Defaults to 100. */
+  dailyAllowance?: number;
+  /** `open`: days a visitor's chat is kept. Defaults to 30. */
+  retentionDays?: number;
+  /** `open`: web origins a browser may reach it from. Empty means any. */
+  originAllowlist?: string[];
+  /** `open`: one line the operator's visitors see when a cap refuses them. */
+  visitorNotice?: string;
 };
 
 /**
@@ -317,6 +374,14 @@ export const A2A_OPERATOR_REFUSAL_REASONS = [
   "unknown_grant",
   /** This instance cannot read its own key, so it cannot pair with anything. */
   "identity_unavailable",
+  /** Only a sandboxed agent may be opened to anyone. */
+  "not_sandboxed",
+  /** This publication already has a public link. */
+  "already_open",
+  /** There is no public link here, or it is not in the state this needs. */
+  "not_open",
+  /** A cap, an origin or the visitor notice was not something a person could type. */
+  "invalid_settings",
 ] as const;
 
 export type A2aOperatorRefusalReason = (typeof A2A_OPERATOR_REFUSAL_REASONS)[number];

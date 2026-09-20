@@ -22,6 +22,7 @@ import { getA2aGrant } from "../store/grants.js";
 import { getA2aPeer } from "../store/peers.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aGrant } from "../store/types.js";
+import { a2aGranteeLabel, isA2aOpenGranteePeerId } from "../open/types.js";
 import { authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
 
@@ -49,12 +50,17 @@ export async function revokeA2aGrantForCaller(input: {
   if (!alreadyEnded) {
     const publication = getA2aPublishedAgent(grant.publicationId);
     const peer = getA2aPeer(grant.granteePeerId);
+    // An open grant has no peer row behind it, so the ordinary fallback would
+    // tell an operator that a grant to "a peer" was revoked when what ended is
+    // a public address. One owner for both halves of that: `open/types.ts`.
+    const isOpen = isA2aOpenGranteePeerId(grant.granteePeerId);
     await appendA2aPairingNotice({
       kind: "revoked",
       grantId: grant.grantId,
-      peerLabel: peer?.label ?? peer?.keyId.slice(0, 12) ?? "a peer",
+      peerLabel: a2aGranteeLabel(grant.granteePeerId, peer),
       agentLabel: publication?.displayName ?? publication?.hostAgentId ?? "an agent",
       direction: grant.direction,
+      ...(isOpen ? { grantee: "open" as const } : {}),
     });
   }
   return { ok: true, grant, alreadyEnded };

@@ -29,6 +29,8 @@ import { listA2aGrants, revokeA2aGrant } from "../store/grants.js";
 import { getA2aPeer } from "../store/peers.js";
 import { getA2aPublishedAgent, listA2aPublishedAgents, upsertA2aPublishedAgent } from "../store/publications.js";
 import type { A2aPublishedAgent } from "../store/types.js";
+import { deleteA2aOpenPublication } from "../open/store.js";
+import { a2aGranteeLabel, isA2aOpenGranteePeerId } from "../open/types.js";
 import { authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
 import { a2aShareUrl } from "./peer-client.js";
@@ -144,7 +146,7 @@ function agentBelongsToProject(agentId: string | undefined, projectId: string): 
 }
 
 export type A2aUnpublishResult =
-  | { ok: true; publicationId: string; revokedGrants: number }
+  | { ok: true; publicationId: string; revokedGrants: number; closedOpenPublication: boolean }
   | { ok: false; reason: "missing_scope" | "unknown_publication" | "not_local"; scope?: string };
 
 export async function unpublishLocalAgent(input: {
@@ -175,15 +177,24 @@ export async function unpublishLocalAgent(input: {
     await revokeA2aGrant(grant.grantId, input.now);
     revoked += 1;
     const peer = getA2aPeer(grant.granteePeerId);
+    const isOpen = isA2aOpenGranteePeerId(grant.granteePeerId);
     await appendA2aPairingNotice({
       kind: "revoked",
       grantId: grant.grantId,
-      peerLabel: peer?.label ?? peer?.keyId.slice(0, 12) ?? "a peer",
+      peerLabel: a2aGranteeLabel(grant.granteePeerId, peer),
       agentLabel: publication.displayName ?? publication.hostAgentId,
       direction: "export",
+      ...(isOpen ? { grantee: "open" as const } : {}),
     });
   }
-  return { ok: true, publicationId: publication.publicationId, revokedGrants: revoked };
+  // AND THE OPEN ROW GOES WITH THEM. The sweep above revokes every live export
+  // grant, and an open publication's grant is one of them, so leaving the row
+  // behind would leave a publication saying `open` with a revoked grant under
+  // it. Admission fails closed on that grant either way; this is what keeps the
+  // row truthful, so an operator reading the page is not told a link is live
+  // when they have just withdrawn the agent it served.
+  const closedOpenPublication = await deleteA2aOpenPublication(publication.publicationId);
+  return { ok: true, publicationId: publication.publicationId, revokedGrants: revoked, closedOpenPublication };
 }
 
 /** Everything this instance offers and everything it knows a peer offers. */

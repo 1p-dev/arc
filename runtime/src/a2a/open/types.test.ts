@@ -1,0 +1,99 @@
+/**
+ * The vocabulary, and the three copies in it that have to be pinned.
+ *
+ * The route prefix is a literal beside its owner, the required principal is a
+ * constant beside a comparison that spells the literal, and the per-conversation
+ * turn ceiling is derived from a number that lives in another subsystem. Each of
+ * those is a place where two spellings could drift in silence, so each gets a
+ * case rather than a comment.
+ */
+
+import { describe, expect, it } from "vitest";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
+import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { A2A_HTTP_ROUTE_PREFIX } from "../pairing/peer-client.js";
+import { A2A_OPEN_REQUIRED_PRINCIPAL, resolveA2aOpenEligibility } from "./eligibility.js";
+import {
+  A2A_OPEN_CAP_KEYS,
+  A2A_OPEN_CAP_MAXIMA,
+  A2A_OPEN_DEFAULT_CAPS,
+  A2A_OPEN_GRANTEE_LABEL,
+  A2A_OPEN_GRANTEE_PEER_ID,
+  A2A_OPEN_GRANT_DIRECTION,
+  A2A_OPEN_ROUTE_PREFIX,
+  a2aGranteeLabel,
+  a2aOpenUrl,
+  isA2aOpenGranteePeerId,
+} from "./types.js";
+
+describe("the open vocabulary", () => {
+  it("keeps the route prefix the same as every other A2A surface", () => {
+    // The copy exists so this module is not dragged into the signing transport.
+    // This is what stops it becoming a second answer.
+    expect(A2A_OPEN_ROUTE_PREFIX).toBe(`${A2A_HTTP_ROUTE_PREFIX}/open`);
+    expect(a2aOpenUrl({ origin: "https://acme.example", token: "abc" })).toBe(
+      "https://acme.example/__a2a__/open/abc",
+    );
+  });
+
+  it("opens in the export direction, which is somebody else using one of ours", () => {
+    expect(A2A_OPEN_GRANT_DIRECTION).toBe(A2A_INCOMING_GRANT_DIRECTION);
+    expect(A2A_OPEN_GRANT_DIRECTION).toBe("export");
+  });
+
+  // THE ONE THAT BITES for the whole design: the reserved grantee must not be
+  // mistakable for a peer id. Peer ids are UUIDs the store mints, and a UUID
+  // cannot begin with an at sign.
+  it("reserves a grantee that cannot be a peer id", () => {
+    expect(A2A_OPEN_GRANTEE_PEER_ID).toBe("@open");
+    expect(A2A_OPEN_GRANTEE_PEER_ID).not.toMatch(/^[0-9a-f-]{36}$/i);
+    expect(isA2aOpenGranteePeerId("@open")).toBe(true);
+    expect(isA2aOpenGranteePeerId("2b1f0a1e-0000-4000-8000-000000000000")).toBe(false);
+    expect(isA2aOpenGranteePeerId("@OPEN")).toBe(false);
+  });
+
+  it("labels an open grantee as the link and a peer as the peer", () => {
+    expect(a2aGranteeLabel(A2A_OPEN_GRANTEE_PEER_ID, null)).toBe(A2A_OPEN_GRANTEE_LABEL);
+    // The inverse, so a rule that always said "the public link" could not pass.
+    expect(a2aGranteeLabel("peer-1", { label: "Acme", keyId: "k".repeat(64) })).toBe("Acme");
+    expect(a2aGranteeLabel("peer-1", { keyId: "abcdef0123456789" })).toBe("abcdef012345");
+    expect(a2aGranteeLabel("peer-1", null)).toBe("a peer");
+  });
+
+  it("bounds the per-conversation turn cap BELOW the causal hop limit", () => {
+    // Derived rather than chosen. An open conversation has no local human in it,
+    // so nothing resets its causal chain and its hop count climbs one per turn;
+    // a turn cap at or above the hop bound buys an operator a chat that stops
+    // answering for ever with nothing to say why.
+    expect(A2A_OPEN_CAP_MAXIMA.turnsPerConversation).toBeLessThan(TEAM_CHAT_MAX_CAUSAL_HOPS);
+    expect(A2A_OPEN_DEFAULT_CAPS.turnsPerConversation).toBeLessThan(TEAM_CHAT_MAX_CAUSAL_HOPS);
+  });
+
+  it("carries the operator's stated defaults as column values", () => {
+    expect(A2A_OPEN_DEFAULT_CAPS.dailyAllowance).toBe(100);
+    expect(A2A_OPEN_DEFAULT_CAPS.roundTripCeiling).toBe(12);
+    expect(A2A_OPEN_DEFAULT_CAPS.retentionDays).toBe(30);
+    expect(A2A_OPEN_DEFAULT_CAPS.turnsPerConversation).toBe(20);
+    expect(A2A_OPEN_DEFAULT_CAPS.laneWidth).toBe(4);
+    expect(A2A_OPEN_DEFAULT_CAPS.streamDeadlineMs).toBe(120_000);
+  });
+
+  it("gives every cap a default and a ceiling, with no key left behind", () => {
+    // The key list is what the store's column map and the settings validator
+    // both iterate, so a cap added to the type and not to the list would be
+    // silently unstorable and unvalidatable.
+    for (const key of A2A_OPEN_CAP_KEYS) {
+      expect(typeof A2A_OPEN_DEFAULT_CAPS[key], key).toBe("number");
+      expect(A2A_OPEN_CAP_MAXIMA[key], key).toBeGreaterThanOrEqual(A2A_OPEN_DEFAULT_CAPS[key]);
+    }
+    expect(Object.keys(A2A_OPEN_DEFAULT_CAPS).toSorted()).toEqual([...A2A_OPEN_CAP_KEYS].toSorted());
+    expect(Object.keys(A2A_OPEN_CAP_MAXIMA).toSorted()).toEqual([...A2A_OPEN_CAP_KEYS].toSorted());
+  });
+
+  it("asks for exactly the sandboxed principal", () => {
+    // The comparison in the resolver spells the literal, because comparing
+    // against a value of the union type narrows nothing. This is the pin.
+    expect(A2A_OPEN_REQUIRED_PRINCIPAL).toBe("sandboxed");
+    expect(resolveA2aOpenEligibility("no-such-agent").principal).toBe("local");
+  });
+});
