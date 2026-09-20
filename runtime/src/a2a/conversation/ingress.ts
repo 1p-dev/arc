@@ -289,8 +289,11 @@ export async function receiveA2aPeerMessage(
       ...(context.returnRoute?.delivery.deliver ? { delivery: context.returnRoute.delivery } : {}),
       steerMode: "interrupt",
     });
+    // `processed` is a receipt for a message the queue has already RUN, so a
+    // retry that lands on one is a duplicate and not a fresh delivery. Reading
+    // it as delivered would tell a peer its second attempt woke the agent.
     const state: A2aExchangeState =
-      delivery.status === "duplicate"
+      delivery.status === "duplicate" || delivery.status === "processed"
         ? { status: "duplicate", deliveryId: delivery.deliveryId }
         : delivery.status === "dropped"
           ? { status: "failed", reason: "unknown_target", attempts: 1, detail: "the queue dropped the input" }
