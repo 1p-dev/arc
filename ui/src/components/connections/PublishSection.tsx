@@ -98,8 +98,10 @@ export function PublishSection({
       title="Agents you share"
       description="Publish one of your agents to get a link. The link alone gives nobody access: they ask, then you approve with a code they read out to you."
     >
-      <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center">
-        <div className="min-w-0 sm:w-64">
+      {/* Same shape as the ask row below it, and for the same reason: with the
+          assist panel open there is not room for three controls abreast. */}
+      <div className="space-y-2 rounded-lg border border-border bg-card p-3">
+        <div className="min-w-0">
           <AgentPicker
             agents={localAgents}
             value={agentId}
@@ -109,23 +111,25 @@ export function PublishSection({
             disabled={publishing}
           />
         </div>
-        <Input
-          value={displayName}
-          onChange={(event) => setDisplayName(event.target.value)}
-          placeholder="Name they see (optional)"
-          aria-label="Name they see"
-          disabled={publishing}
-          className="h-11 text-xs sm:h-8"
-        />
-        <Button
-          size="sm"
-          className="h-11 shrink-0 text-xs sm:h-8"
-          disabled={!agentId || publishing}
-          onClick={() => void publish()}
-        >
-          {publishing ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Share2 aria-hidden="true" />}
-          Publish
-        </Button>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Input
+            value={displayName}
+            onChange={(event) => setDisplayName(event.target.value)}
+            placeholder="Name they see (optional)"
+            aria-label="Name they see"
+            disabled={publishing}
+            className="h-11 min-w-0 flex-1 text-xs sm:h-8"
+          />
+          <Button
+            size="sm"
+            className="h-11 shrink-0 text-xs sm:h-8"
+            disabled={!agentId || publishing}
+            onClick={() => void publish()}
+          >
+            {publishing ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Share2 aria-hidden="true" />}
+            Publish
+          </Button>
+        </div>
       </div>
 
       {freshUrl ? (

@@ -139,32 +139,37 @@ export function RequestAccessSection({
       title="Agents you have asked for"
       description="Paste a link someone sent you. Easy gives you a short code to read out to them; they enter it on their side and the agent appears in your list."
     >
-      <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center">
+      {/* The URL gets its own line. Three controls abreast collapsed it to
+          about fifty pixels once the assist panel was open, which is the
+          ordinary case on this page: a paste target you cannot read back. */}
+      <div className="space-y-2 rounded-lg border border-border bg-card p-3">
         <Input
           value={url}
           onChange={(event) => setUrl(event.target.value)}
           placeholder="Paste the link they sent you"
           aria-label="Link they sent you"
           disabled={asking}
-          className="h-11 min-w-0 flex-1 text-xs sm:h-8"
+          className="h-11 w-full text-xs sm:h-8"
         />
-        <Input
-          value={label}
-          onChange={(event) => setLabel(event.target.value)}
-          placeholder="Your name for them (optional)"
-          aria-label="Your name for them"
-          disabled={asking}
-          className="h-11 text-xs sm:h-8 sm:w-56"
-        />
-        <Button
-          size="sm"
-          className="h-11 shrink-0 text-xs sm:h-8"
-          disabled={!url.trim() || asking}
-          onClick={() => void ask()}
-        >
-          {asking ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
-          Ask for access
-        </Button>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Input
+            value={label}
+            onChange={(event) => setLabel(event.target.value)}
+            placeholder="Your name for them (optional)"
+            aria-label="Your name for them"
+            disabled={asking}
+            className="h-11 min-w-0 flex-1 text-xs sm:h-8"
+          />
+          <Button
+            size="sm"
+            className="h-11 shrink-0 text-xs sm:h-8"
+            disabled={!url.trim() || asking}
+            onClick={() => void ask()}
+          >
+            {asking ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
+            Ask for access
+          </Button>
+        </div>
       </div>
 
       {outgoing.length === 0 ? (
