@@ -315,6 +315,21 @@ describe("a person talking to Easy from their own browser", () => {
     expect(said, "and it must say what would reach it").toContain("node=<id|name>");
   });
 
+  // The race a live run met on 2026-09-20: the panel had just opened, the
+  // extension had not finished connecting, and the first call answered with a
+  // managed browser's empty tab list and said nothing about why. An empty
+  // answer that explains itself is the difference between waiting a moment and
+  // telling somebody they have no tabs open.
+  it("says so when the panel is open but its extension has not connected yet", async () => {
+    installFakeNode([]);
+
+    const result = await toolInTheirBrowser().execute?.("call-1", { action: "status" });
+
+    const said = JSON.stringify(result ?? {});
+    expect(said).toContain("did NOT run in the person's own browser");
+    expect(said).toContain("not connected to this instance yet");
+  });
+
   it("is left alone when a different chat asks", async () => {
     const node = installFakeNode();
 
