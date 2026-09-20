@@ -27,14 +27,21 @@ import fs from "node:fs/promises";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { GatewayClient } from "../../src/gateway/client.js";
 import { connectOperatorClient } from "./instance-clients.js";
-import { START_TIMEOUT_MS, getFreePort, spawnGateway, stopGateway } from "./instance-process.js";
-import { createInstanceRoots, writeInstanceConfig } from "./instance-roots.js";
+import { START_TIMEOUT_MS, describeChild, getFreePort, spawnGateway, stopGateway } from "./instance-process.js";
+import { type InstanceBootMode, createInstanceRoots, writeInstanceConfig } from "./instance-roots.js";
 
 export { tryConnectWithToken } from "./instance-clients.js";
 
 export type EasyInstanceOptions = {
   /** Short label; it names the temp home and the device identity files. */
   name: string;
+  /**
+   * `"minimal"` (the default) skips about forty side systems and boots in
+   * seconds; its session store is in memory. `"full"` is the real boot with a
+   * real `sessions.db`, and costs a great deal more time -- see
+   * `instance-roots.ts`. Take it only when the assertion needs it.
+   */
+  boot?: InstanceBootMode;
   /** Extra environment for the child, applied last. */
   env?: Record<string, string>;
   startTimeoutMs?: number;
@@ -87,7 +94,7 @@ export async function startEasyInstance(options: EasyInstanceOptions): Promise<E
   const port = await getFreePort();
   const gatewayToken = `gateway-${name}-${randomUUID()}`;
   const hookToken = `hook-${name}-${randomUUID()}`;
-  const roots = await createInstanceRoots({ name, extraEnv: options.env });
+  const roots = await createInstanceRoots({ name, boot: options.boot, extraEnv: options.env });
   await writeInstanceConfig({ roots, port, gatewayToken, hookToken });
 
   const stdout: string[] = [];
@@ -106,7 +113,17 @@ export async function startEasyInstance(options: EasyInstanceOptions): Promise<E
   const target = { name, wsUrl: `ws://127.0.0.1:${port}`, homeDir: roots.homeDir };
 
   const connect = async (label = "operator"): Promise<GatewayClient> => {
-    const client = await connectOperatorClient({ target, token: gatewayToken, label });
+    let client: GatewayClient;
+    try {
+      client = await connectOperatorClient({ target, token: gatewayToken, label });
+    } catch (error) {
+      // A connect failure is almost always the gateway saying why in its own
+      // log, and a bare "timeout connecting" sends the reader looking in the
+      // wrong process.
+      throw new Error(`${error instanceof Error ? error.message : String(error)}\n${describeChild({ stdout, stderr })}`, {
+        cause: error,
+      });
+    }
     clients.push(client);
     return client;
   };
@@ -177,6 +194,7 @@ export type EasyInstancePair = {
  */
 export async function startEasyInstancePair(options?: {
   names?: [string, string];
+  boot?: InstanceBootMode;
   env?: Record<string, string>;
   startTimeoutMs?: number;
 }): Promise<EasyInstancePair> {
@@ -186,7 +204,12 @@ export async function startEasyInstancePair(options?: {
   // behind. Stop whichever one came up before reporting the one that did not.
   const started = await Promise.allSettled(
     [alphaName, betaName].map(async (name) =>
-      startEasyInstance({ name, env: options?.env, startTimeoutMs: options?.startTimeoutMs }),
+      startEasyInstance({
+        name,
+        boot: options?.boot,
+        env: options?.env,
+        startTimeoutMs: options?.startTimeoutMs,
+      }),
     ),
   );
   const failed = started.find((result) => result.status === "rejected");

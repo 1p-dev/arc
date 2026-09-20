@@ -77,7 +77,8 @@ async function isHealthy(port: number): Promise<boolean> {
     .catch(() => false);
 }
 
-function describeChild(streams: { stdout: string[]; stderr: string[] }): string {
+/** The child's own output, which is where the reason for almost any boot or connect failure is. */
+export function describeChild(streams: { stdout: string[]; stderr: string[] }): string {
   return `--- stdout ---\n${streams.stdout.join("")}\n--- stderr ---\n${streams.stderr.join("")}`;
 }
 

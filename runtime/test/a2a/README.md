@@ -15,6 +15,7 @@ There is no A2A production code here and no pairing or message assertion. Those 
 | [deterministic-peer.ts](deterministic-peer.ts) | `startDeterministicPeer`: the SDK proof's peer as a child process, with `received()` and `stop()`. |
 | [instance-isolation.e2e.test.ts](instance-isolation.e2e.test.ts) | The check that must fail the day the pair starts sharing a root or an auth boundary. |
 | [instance-restart.e2e.test.ts](instance-restart.e2e.test.ts) | An instance goes away and comes back onto its own state, and its neighbour does not notice. |
+| [instance-full-boot.e2e.test.ts](instance-full-boot.e2e.test.ts) | The slow one: a full-boot instance keeps a session across a restart, in a real `sessions.db`. |
 | [deterministic-peer.e2e.test.ts](deterministic-peer.e2e.test.ts) | The peer fixture on its own, with no gateway boot. |
 
 ## Running it
@@ -39,9 +40,15 @@ cd planning/a2a-agent-sharing/sdk-proof && npm ci --ignore-scripts --no-audit --
 
 **`@a2a-js/sdk` stays out of `runtime/package.json`.** It is pinned at 1.1.0 in [sdk-proof](../../../planning/a2a-agent-sharing/sdk-proof/package.json) with its own lockfile, and the peer runs there so Node resolves it there. Whether the runtime takes an A2A dependency for production is section 01's call, and a test fixture must not settle it. A separate process is also the shape a real peer has, which makes "peer down" a `stop()`.
 
-## What does NOT survive a restart
+## Two boot modes
 
-The child is given `VITEST=1`, because `canon/test-gateway-mode.ts` grants the minimal boot only to a process that looks like a test run. `config/sessions/sessions-db.ts:114-122` reads that same marker and puts the session store in `":memory:"`, so an instance's SESSION STORE dies with its process. Transcripts, agents, workspaces and config are files and survive. A scenario that needs a durable session store across a restart must boot with `EASY_TEST_MINIMAL_GATEWAY: "0"` and pay for a full boot, which is several times slower.
+`boot: "minimal"` is the default and is what almost everything should use: about 13 s warm, forty side systems skipped.
+
+`boot: "full"` is the real boot, for the one thing minimal cannot show. A minimal child carries `VITEST=1`, because `canon/test-gateway-mode.ts` grants the minimal boot only to a process that looks like a test run, and `config/sessions/sessions-db.ts:114-122` reads that same marker and puts the session store in `":memory:"`. So a minimal instance has no `sessions.db` at all and its sessions die with the process, while its transcripts, being files, survive. Full boot removes the markers instead of setting a flag, which turns the minimal boot off and gives the child a real `<stateDir>/sessions.db` in one move.
+
+Measured on the dev box: **79 s to boot cold, 27 s to come back, 139 s end to end**, against 13 s for a minimal instance. The repo's own `test:gateway:full-boot` lane budgets 300 s for one full boot, so the fixture's timeouts are scaled from that rather than from what this box happened to do. Take it only when the assertion needs durable state.
+
+The markers to scrub are plural, and that is the trap. The child's environment is built from the runner's `process.env`, and `test/setup.ts` reaches `test/test-env.ts:121`, which sets `EASY_TEST_FAST=1` for every vitest run here. `sessionsDbPath()` honours it exactly as it honours `VITEST`, so a child that inherits it keeps the in-memory store however carefully `VITEST` is removed -- while a standalone probe under plain `node`, where nothing sets it, works perfectly and proves nothing.
 
 ## Paths come from the canon
 

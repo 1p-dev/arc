@@ -17,12 +17,16 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { requireEasyEnvAlias } from "../../src/canon/env-names.js";
 import {
   resolveEasyConfigHome,
   resolveEasyConfigPath,
   resolveEasyStateDir,
   resolveEasyWorkspacesDir,
 } from "../../src/canon/paths.js";
+
+/** Both spellings, from the canon, so a rename cannot leave one behind. */
+const FAST_TEST_ALIAS = requireEasyEnvAlias("EASY_TEST_FAST");
 
 export type InstanceRoots = {
   homeDir: string;
@@ -40,18 +44,40 @@ export type InstanceRoots = {
 /**
  * A fresh temp home, and the environment a child booted against it will read.
  *
- * `VITEST=1` is not decoration. `canon/test-gateway-mode.ts` only grants the
- * minimal boot to a process that looks like a test run, and without the minimal
- * boot the child starts about forty side systems it does not need. It has one
- * consequence worth knowing before writing a durability assertion:
- * `config/sessions/sessions-db.ts` returns `":memory:"` for the session store
- * whenever `VITEST` is set, so the SESSION STORE of these instances does not
- * survive a restart. Transcripts, agents and config do, because they are files.
- * An assertion that needs a durable session store has to give up the minimal
- * boot (`EASY_TEST_MINIMAL_GATEWAY: "0"`) and pay for a full one.
+ * ## The two boot modes, and why `VITEST` decides both things
+ *
+ * `canon/test-gateway-mode.ts` grants the minimal boot only to a process that
+ * looks like a test run (`isVitestRun`), so a minimal-boot child is given
+ * `VITEST=1` and skips about forty side systems it does not need.
+ *
+ * The same marker has a second effect nobody would guess from its name:
+ * `config/sessions/sessions-db.ts:114-122` returns `":memory:"` for the session
+ * store whenever `VITEST` is set. A minimal-boot instance therefore has no
+ * `sessions.db` on disk at all, and its session store dies with the process
+ * while its transcripts, being files, survive.
+ *
+ * So `boot: "full"` does not set `EASY_TEST_MINIMAL_GATEWAY=0` and leave the
+ * marker in place -- that would buy the slow boot and still leave the store in
+ * memory. It REMOVES `VITEST`, which turns the minimal boot off through
+ * `isVitestRun` and gives the child a real `<stateDir>/sessions.db` in one
+ * move. The flag is still written as `"0"` so the child's environment says
+ * plainly which mode it is in.
+ *
+ * And it removes `EASY_TEST_FAST` too, which is the trap. The child's
+ * environment is built from the RUNNER's `process.env`, and `test/setup.ts`
+ * reaches `test/test-env.ts:121`, which sets `EASY_TEST_FAST=1` for every
+ * vitest run in this package. `sessionsDbPath()` honours that marker exactly as
+ * it honours `VITEST`, so a child that inherits it keeps the in-memory store no
+ * matter what else is unset -- and a standalone probe run under plain `node`,
+ * where nothing sets it, works perfectly and proves nothing. A full-boot child
+ * must be scrubbed of every marker the runner leaves behind, not just the
+ * obvious one.
  */
+export type InstanceBootMode = "minimal" | "full";
+
 export async function createInstanceRoots(params: {
   name: string;
+  boot?: InstanceBootMode;
   extraEnv?: Record<string, string>;
 }): Promise<InstanceRoots> {
   const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), `easy-a2a-${params.name}-`));
@@ -82,6 +108,21 @@ export async function createInstanceRoots(params: {
     VITEST: "1",
     ...params.extraEnv,
   });
+
+  if ((params.boot ?? "minimal") === "full") {
+    // See the note above: it is removing these that turns the minimal boot off
+    // AND takes the session store off `":memory:"`. The flag stays "0" for
+    // readability, and `extraEnv` can still override any of it.
+    delete env.VITEST;
+    delete env[FAST_TEST_ALIAS.easy];
+    delete env[FAST_TEST_ALIAS.legacy];
+    // Not read by the canon, but a child that still advertises a worker id is
+    // one sniff away from behaving like a test again.
+    delete env.VITEST_WORKER_ID;
+    delete env.VITEST_POOL_ID;
+    env.EASY_TEST_MINIMAL_GATEWAY = "0";
+    Object.assign(env, params.extraEnv);
+  }
 
   return {
     homeDir,
