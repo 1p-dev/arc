@@ -373,6 +373,7 @@ async function handlePairReveal(req: IncomingMessage, res: ServerResponse): Prom
   const recorded = await recordIncomingPairingReveal({
     requesterPublicKey: verified.publicKey,
     requestId: body.requestId,
+    shareToken: body.shareToken,
     ephemeralPublicKey: body.ephemeralPublicKey,
   });
   if (!recorded.ok && recorded.reason === "identity_unavailable") {

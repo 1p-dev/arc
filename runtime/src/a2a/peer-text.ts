@@ -51,10 +51,28 @@ export const A2A_SHARE_DESCRIPTION_MAX_CHARS = 280;
  * rendered into and let a label read as a second instruction. And the
  * bidirectional overrides, isolates and marks, because they reorder what a
  * reader sees without changing what the string is -- the classic way to make
- * one label render as another. Everything else is allowed, including the
- * zero-width joiner, which is part of ordinary names and emoji.
+ * one label render as another.
+ *
+ * And the INVISIBLE-BUT-NOT-REORDERING formatters, which are a quieter version
+ * of the same trick: `U+200B`, `U+2060`, `U+2061-2064`, `U+FEFF` and `U+180E`
+ * render as nothing at all, so `Gene<U+200B>ral` and `General` are two
+ * different strings that no renderer draws differently. A peer could author a
+ * share name visually identical to a local agent's while being a different
+ * string, which is exactly the confusion the bidirectional set is refused for.
+ *
+ * `U+200D`, the zero-width JOINER, stays allowed: it is part of ordinary names
+ * and of emoji sequences, and refusing it would refuse real names.
+ *
+ * WHAT THIS CANNOT REACH is homoglyph impersonation in plain ASCII -- a peer
+ * may simply name its share `General`, or the name of a local agent, and no
+ * character class can tell that apart from a legitimate name. The mitigation is
+ * elsewhere and it is visual: the share card always draws a "Runs elsewhere"
+ * badge and seeds the face on `a2a-share:<name>` so a collision cannot steal a
+ * local agent's picture. That mitigation does NOT reach a model handed a list
+ * of agent names, which is named as a limit in the section handoff rather than
+ * left to be discovered.
  */
-const UNSAFE_PEER_TEXT = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+const UNSAFE_PEER_TEXT = /[\p{Cc}\u061C\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/u;
 
 /** Line breaks, and the two Unicode separators that are also line breaks. */
 const LINE_BREAKS = /[\r\n\u2028\u2029]+/g;

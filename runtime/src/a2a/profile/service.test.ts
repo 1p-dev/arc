@@ -153,8 +153,13 @@ describe("importing a profile at the moment a pairing registers", () => {
     // on the result instead.
     const stored = findA2aSharedAvatar(localAgentId);
     expect(stored?.contentType).toBe("image/png");
-    expect(fs.readFileSync(stored?.filePath ?? "")).toEqual(ONE_PIXEL_PNG);
     expect(path.basename(stored?.filePath ?? "")).toBe(`${localAgentId}.png`);
+    // The bytes on disk are the RE-ENCODE, not what the peer sent: a signature
+    // check says nothing about the rest of a file, so the transform is what
+    // makes them safe to keep.
+    const bytes = fs.readFileSync(stored?.filePath ?? "");
+    expect(bytes.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    expect(bytes).not.toEqual(ONE_PIXEL_PNG);
   });
 
   it("registers under the NEUTRAL name when the other installation cannot be read", async () => {

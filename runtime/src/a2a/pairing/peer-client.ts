@@ -134,11 +134,25 @@ export function parseA2aShareUrl(raw: string): A2aPeerTarget | null {
   if (!shareToken) {
     return null;
   }
+  // A MALFORMED PERCENT ESCAPE IS A BAD LINK, NOT A CRASH. `%zz`, or a truncated
+  // `%E0%A4%A`, makes `decodeURIComponent` throw a `URIError` -- and this
+  // function is called from `a2a.share.preview`, from `a2a.pair.request` and
+  // from the management tool's `request` action, so an unguarded throw comes
+  // out of the RPC as "URI malformed" rather than as `bad_url`. That is word
+  // for word the failure shape the key-binding review raised D4 to close, and
+  // a half-encoded paste is ordinary when a link arrives through a chat app.
+  // `http/share-route.ts` already guards the same input on the way in.
+  let decodedToken: string;
+  try {
+    decodedToken = decodeURIComponent(shareToken);
+  } catch {
+    return null;
+  }
   const defaultPort = url.protocol === "https:" ? "443" : "80";
   const port = url.port && url.port !== defaultPort ? `:${url.port}` : "";
   return {
     origin: `${url.protocol}//${url.hostname.toLowerCase()}${port}`,
-    shareToken: decodeURIComponent(shareToken),
+    shareToken: decodedToken,
   };
 }
 

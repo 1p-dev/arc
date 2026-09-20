@@ -218,7 +218,7 @@ export async function recordIncomingPairingRequest(
       kind: "requested",
       requestId: request.requestId,
       peerLabel: peer.label ?? peer.keyId.slice(0, 12),
-      agentLabel: publication.displayName ?? publication.hostAgentId,
+      publication,
       direction: "export",
     });
   }
@@ -240,6 +240,17 @@ export async function recordIncomingPairingRequest(
 export async function recordIncomingPairingReveal(input: {
   requesterPublicKey: string;
   requestId: string;
+  /**
+   * The share token the reveal was signed with.
+   *
+   * CHECKED, NOT DECORATIVE. It is in the signed body, and it was declared and
+   * type-checked by the route and then never passed here -- so a field a reader
+   * would reasonably assume was verified was not. It cannot currently be wrong
+   * without the request id also being wrong, because the id resolves the row;
+   * that is precisely why it costs one comparison to make the assumption true
+   * rather than leaving the next reader to discover it is not.
+   */
+  shareToken: string;
   ephemeralPublicKey: string;
   now?: () => number;
 }): Promise<{ ok: true } | { ok: false; reason: "unknown_request" | "bad_reveal" | "identity_unavailable" }> {
@@ -277,6 +288,11 @@ export async function recordIncomingPairingReveal(input: {
   // the transcript, and the two only agree when they are the same agent.
   const publication = getA2aPublishedAgent(request.publicationId);
   if (!publication) {
+    return { ok: false, reason: "unknown_request" };
+  }
+  // The reveal names the same publication the request named, or it is not a
+  // reveal for this exchange. It reads the same as an id that never existed.
+  if (!publication.shareToken || publication.shareToken !== input.shareToken) {
     return { ok: false, reason: "unknown_request" };
   }
 
@@ -429,7 +445,7 @@ export async function approveIncomingPairingRequest(input: {
     kind: "approved",
     grantId: grant.grantId,
     peerLabel: peer.label ?? peer.keyId.slice(0, 12),
-    agentLabel: publication.displayName ?? publication.hostAgentId,
+    publication,
     direction: "export",
   });
   return { ok: true, grant, peer, publication };

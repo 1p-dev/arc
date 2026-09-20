@@ -141,6 +141,16 @@ describe("GET /__avatars__/shared/<key>", () => {
     expect(response.headers.get("etag")).toBeTruthy();
   });
 
+  it("marks the bytes as not-to-be-sniffed", async () => {
+    // These are the first bytes under `/__avatars__` that a STRANGER supplied,
+    // served from this instance's own origin under a type decided from eight
+    // magic bytes.
+    await writeA2aSharedAvatar({ key: "acme-researcher", bytes: BYTES, type: PNG });
+    const response = await fetch(`${origin}/__avatars__/shared/acme-researcher`);
+    await response.body?.cancel();
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
   it("answers a matching fingerprint immutably and a stale one with a validator", async () => {
     const written = await writeA2aSharedAvatar({ key: "acme-researcher", bytes: BYTES, type: PNG });
     const fresh = await fetch(`${origin}${a2aSharedAvatarPath("acme-researcher", written!.modifiedMs)}`);

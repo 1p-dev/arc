@@ -98,6 +98,11 @@ export async function handleA2aSharedAvatarRequest(req: IncomingMessage, res: Se
     // From the extension the SNIFF chose, never from anything a peer declared.
     "Content-Type": found.contentType,
     "Content-Length": bytes.length,
+    // These are the first bytes under `/__avatars__` that a STRANGER supplied,
+    // served from this instance's own origin under a type decided from eight
+    // magic bytes. `nosniff` is what makes that declaration binding on the
+    // browser rather than a suggestion it may overrule.
+    "X-Content-Type-Options": "nosniff",
     ...cacheHeaders,
   });
   if (method === "HEAD") {

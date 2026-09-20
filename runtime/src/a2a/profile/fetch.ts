@@ -21,21 +21,28 @@
  * is what makes "the picture comes from the instance you were given" a fact
  * rather than an intention.
  *
- * AND THE ONE DELIBERATE OPENING. A pasted origin that is a LITERAL loopback or
+ * AND THE ONE DELIBERATE OPENING. An origin that is a LITERAL loopback or
  * private address is allowed, because that is somebody typing
  * `http://127.0.0.1:1234/...` or a LAN address on purpose, and it is what makes
  * two instances on one box -- the e2e harness, and a person trying this out at
  * home -- work at all. A public NAME that merely resolves to a private address
- * is still refused, which is the case that matters: that is DNS rebinding and
- * nobody pasted it. The pairing calls themselves reach that same origin with no
+ * is still refused, which is the case that matters: that is DNS rebinding.
+ * `a2aShareFetchPolicy` says plainly that "pasted" does not always mean a
+ * person pasted it. The pairing calls themselves reach that same origin with no
  * guard at all (`signed-fetch.ts`), so this is strictly more careful than its
  * neighbours and not less.
+ *
+ * AND THE PICTURE IS RE-ENCODED BEFORE IT IS KEPT. The magic-byte sniff is the
+ * cheap rejection; the transform is what makes the bytes safe to store, because
+ * a signature says nothing about the rest of a file. See `fetchA2aShareProfile`
+ * at the bottom for the polyglot and the decompression bomb it closes.
  *
  * NOTHING HERE THROWS. Every failure is a reason, because a link that cannot be
  * previewed is very often a good link behind a slow network, and the page still
  * has to offer "ask for access" over an honest neutral card.
  */
 
+import { compressMaster } from "../../branding/transcode.js";
 import { fetchWithSsrFGuard } from "../../infra/net/fetch-guard.js";
 import { isPrivateIpAddress, type SsrFPolicy } from "../../infra/net/ssrf.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -70,6 +77,16 @@ const CARD_MAX_BYTES = 16 * 1024;
 const PICTURE_TIMEOUT_MS = 10_000;
 const PICTURE_MAX_BYTES = 512 * 1024;
 
+/**
+ * The bound the re-encode below resizes to.
+ *
+ * The same 250 pixels `agents/avatar-http-image.ts` bounds every other avatar
+ * to. Restated rather than imported because that module's constant is private
+ * to it; the number agreeing is what makes an imported face the same size as a
+ * local one, and a test would notice if it stopped.
+ */
+const A2A_SHARED_PICTURE_MAX_EDGE = 250;
+
 export type A2aProfileFetchFailure =
   /** The URL is not one we can fetch, or the guard refused the destination. */
   | "blocked"
@@ -89,11 +106,24 @@ export type A2aProfileFetchResult =
   | { ok: false; reason: A2aProfileFetchFailure; detail?: string };
 
 /**
- * A hostname no real name can be: a trailing dot with nothing after it is not a
- * legal label, so an allowlist containing only this matches nothing and the
- * guard refuses the request a moment later on the URL itself.
+ * An allowlist entry that no URL's hostname can equal, so the policy is
+ * non-empty (an empty allowlist means "match everything") and matches nothing.
+ *
+ * IT CONTAINS A SPACE, and that is the whole trick: `new URL("http://a b/")`
+ * throws, so a space can never appear in a hostname the guard is given, and
+ * `normalizeHostname` only trims the ends and lower-cases. Measured both ways
+ * on this box.
+ *
+ * Two previous values were wrong for the same kind of reason and are worth
+ * recording. `no.such.host.` relied on a trailing dot; `normalizeHostname`
+ * strips one, so it became the perfectly resolvable `no.such.host` -- the
+ * review caught that. `no_such_host_ever` relied on an underscore being illegal
+ * in a hostname; `new URL` passes underscores straight through. Both were
+ * unreachable in practice, because this branch only fires when `new URL`
+ * already threw and the guard throws on the URL a line later, but a false
+ * reason in a comment is a thing the next reader builds on.
  */
-const UNMATCHABLE_HOSTNAME = "no.such.host.";
+const UNMATCHABLE_HOSTNAME = "no such host";
 
 /**
  * The outbound policy for one peer origin.
@@ -112,8 +142,19 @@ export function a2aShareFetchPolicy(origin: string): SsrFPolicy {
     return { hostnameAllowlist: [UNMATCHABLE_HOSTNAME] };
   }
   const literal = hostname.replace(/^\[|\]$/g, "");
-  // Deliberate, and narrow: a LITERAL private or loopback address is one a
-  // person typed. A name is not, whatever it resolves to.
+  // Deliberate, and narrow: the opening is for a LITERAL private or loopback
+  // address in the pasted origin. A name is not opened, whatever it resolves
+  // to, which is the case that matters because that is DNS rebinding.
+  //
+  // SAY WHO "PASTED" IT, because the docstring above used to claim a person
+  // did and nothing here enforces that. `a2a.share.preview` is management
+  // rather than human-only, and `a2a.pair.request` is reachable by a model
+  // through the `a2a_connections` tool's `request` action, so the origin may
+  // have come from text an agent read. What the opening is worth to such a
+  // caller is thin -- the answer has to parse as a `v: 1` card before anything
+  // is shown, and the failure detail is swallowed -- so it is a coarse
+  // reachability oracle rather than a channel. It is named here rather than
+  // left as an invariant the code does not hold.
   const pastedPrivateLiteral = isPrivateIpAddress(literal) || literal.toLowerCase() === "localhost";
   return {
     hostnameAllowlist: [hostname],
@@ -284,5 +325,38 @@ export async function fetchA2aShareProfile(target: A2aPeerTarget): Promise<A2aPr
     log.info(`a2a share picture refused for ${a2aShareTokenFingerprint(target.shareToken)}: not png, jpeg or webp`);
     return { ok: true, profile: { card: parsed } };
   }
-  return { ok: true, profile: { card: parsed, picture: { bytes: picture.bytes, type } } };
+  // RE-ENCODED, NOT STORED AS SENT, and the sniff above is only the cheap
+  // rejection in front of it.
+  //
+  // Eight magic bytes say what a file CLAIMS to start as and nothing about the
+  // rest of it. Two things walk straight past a signature check: a POLYGLOT,
+  // whose first eight bytes are a PNG header and whose remainder is anything at
+  // all; and a DECOMPRESSION BOMB, a well-formed PNG under the cap whose header
+  // declares 65535x65535 and decodes to roughly 17 GB. Nothing on this runtime
+  // decodes the bytes -- they are stat-ed and served -- so the instance is
+  // safe; the operator's own BROWSER is what pays, which is the worst place for
+  // the cost to land because it is the one place nobody is watching for it.
+  //
+  // `compressMaster` is the same transform every avatar in this product goes
+  // through on the way out, so this is the reuse the brief asked for rather
+  // than a second image pipeline: it decodes, refuses anything past sharp's own
+  // pixel limit, resizes to the 250px bound and re-encodes as PNG. The
+  // remainder of a polyglot does not survive a re-encode, and a bomb never gets
+  // past the decode. A picture that will not transcode is simply no picture:
+  // this is a face, and dropping it costs a generated one.
+  let normalized: Buffer;
+  try {
+    normalized = await compressMaster(picture.bytes, A2A_SHARED_PICTURE_MAX_EDGE);
+  } catch (error) {
+    log.info(
+      `a2a share picture refused for ${a2aShareTokenFingerprint(target.shareToken)}: ` +
+        `it would not transcode (${error instanceof Error ? error.message : String(error)})`,
+    );
+    return { ok: true, profile: { card: parsed } };
+  }
+  return {
+    ok: true,
+    // PNG whatever arrived, because that is what the transform emits.
+    profile: { card: parsed, picture: { bytes: normalized, type: A2A_SHARED_AVATAR_TYPES[0] } },
+  };
 }

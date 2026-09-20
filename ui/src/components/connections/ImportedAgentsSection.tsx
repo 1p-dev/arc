@@ -11,7 +11,6 @@ import {
   importedUnavailableReason,
   peerName,
   publicationCard,
-  publicationName,
   shortKeyId,
   type A2aImportedAgentRow,
   type A2aPeerRow,
@@ -47,7 +46,11 @@ export function ImportedAgentsSection({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const remove = async (row: A2aImportedAgentRow) => {
-    const what = publicationName(publicationById.get(row.publicationId), row.publicationId);
+    // The CARD's name, not `publicationName`, which falls back to the host's
+    // own agent id. The row above already draws the card; a confirm dialog and
+    // a toast naming the other operator's private word for their agent is the
+    // same defect in a smaller place.
+    const what = publicationCard(publicationById.get(row.publicationId)).displayName;
     if (
       !window.confirm(
         `Remove ${what} from your agents?\n\nThis takes the row away here. If access has not been ended, it is ended too.`,

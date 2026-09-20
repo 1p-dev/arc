@@ -276,7 +276,7 @@ export async function unpublishLocalAgent(input: {
       kind: "revoked",
       grantId: grant.grantId,
       peerLabel: peer?.label ?? peer?.keyId.slice(0, 12) ?? "a peer",
-      agentLabel: publication.displayName ?? publication.hostAgentId,
+      publication,
       direction: "export",
     });
   }

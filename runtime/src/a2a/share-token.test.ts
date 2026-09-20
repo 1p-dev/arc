@@ -79,6 +79,22 @@ describe("the share URL the token goes in", () => {
     expect(parseA2aShareUrl(`https://ACME.example:443/__a2a__/share/${token}`)).toEqual(expected);
   });
 
+  it("answers null for a malformed percent escape rather than throwing", () => {
+    // `decodeURIComponent("%zz")` throws a URIError, and this parser is called
+    // from `a2a.share.preview`, from `a2a.pair.request` and from the management
+    // tool's `request` action -- so an unguarded throw came out of the RPC as
+    // "URI malformed" instead of `bad_url`. A half-encoded paste is ordinary
+    // when a link arrives through a chat app.
+    expect(parseA2aShareUrl("https://acme.example/__a2a__/share/%zz")).toBeNull();
+    expect(parseA2aShareUrl("https://acme.example/__a2a__/share/%E0%A4%A")).toBeNull();
+    // The control: a WELL-FORMED escape still decodes, so this refuses the
+    // malformed input rather than all encoded input.
+    expect(parseA2aShareUrl("https://acme.example/__a2a__/share/a%2Db")).toEqual({
+      origin: "https://acme.example",
+      shareToken: "a-b",
+    });
+  });
+
   it("does not read a protocol endpoint as a share link", () => {
     // The two paths are different things: one is a link a person is sent, the
     // other is where JSON-RPC goes once there is a grant. A paste of the

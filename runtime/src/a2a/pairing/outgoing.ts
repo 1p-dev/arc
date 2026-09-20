@@ -70,6 +70,7 @@ import type { A2aImportedAgent, A2aPairingRequest, A2aPeer, A2aPublishedAgent } 
 import { authorizeA2aPairingConfirmation, authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
 import { a2aProtocolUrl, parseA2aShareUrl, type A2aPeerPairingTransport } from "./peer-client.js";
+import { A2A_DISPLAY_NAME_MAX_CHARS, readA2aPeerText } from "../peer-text.js";
 import { writeA2aSharedAvatar } from "../profile/avatar-store.js";
 import { importA2aShareProfileBeforeRegistration } from "../profile/service.js";
 import { registerImportedAgent } from "./register-imported.js";
@@ -230,7 +231,16 @@ export async function startOutgoingPairingRequest(input: {
   // real and measured: pasted `researcher`, imported `admin-bot`.) What is
   // checked here is only that there IS one, because the protocol endpoint is
   // built from it.
-  if (typeof sent.reply.hostAgentId !== "string" || !sent.reply.hostAgentId.trim()) {
+  //
+  // BOUNDED LIKE EVERY OTHER STRING A PEER SENDS, through the one owner of that
+  // rule. It was checked for being a non-empty string and nothing else, and it
+  // is then stored raw, embedded in `cardUrl`, hashed into the SAS transcript,
+  // rendered in this instance's UI and written into a persisted chat entry a
+  // model reads -- so a megabyte of it, or a line of it carrying a newline, was
+  // accepted at every one of those. Line breaks are NOT folded here: a newline
+  // in an id would break the one-line marker exactly as it would in a name.
+  const hostAgentId = readA2aPeerText(sent.reply.hostAgentId, A2A_DISPLAY_NAME_MAX_CHARS);
+  if (!hostAgentId) {
     return { ok: false, reason: "peer_refused", detail: "the other instance named no agent" };
   }
   // The expiry was the one field the version-skew fix missed. Absent gave
@@ -254,12 +264,12 @@ export async function startOutgoingPairingRequest(input: {
   // link before asking.
   const publication = await upsertA2aPublishedAgent({
     hostPeerId: peer.peerId,
-    hostAgentId: sent.reply.hostAgentId.trim(),
+    hostAgentId,
     // The PROTOCOL endpoint, built from the origin our person pasted and the id
     // the owner answered with -- which the code binds. `cardUrl` is where
     // JSON-RPC goes (`transport/target.ts`), never the share link; the share
     // link is the token beside it, kept so a profile refresh can ask again.
-    cardUrl: a2aProtocolUrl({ origin: target.origin, hostAgentId: sent.reply.hostAgentId.trim() }),
+    cardUrl: a2aProtocolUrl({ origin: target.origin, hostAgentId }),
     shareToken: target.shareToken,
     now,
   });
@@ -361,7 +371,7 @@ export async function startOutgoingPairingRequest(input: {
       kind: "requested",
       requestId: request.requestId,
       peerLabel: peer.label ?? peer.keyId.slice(0, 12),
-      agentLabel: publication.displayName ?? publication.hostAgentId,
+      publication,
       direction: "import",
     });
   }
@@ -680,7 +690,7 @@ export async function claimOutgoingPairingRequest(input: {
       kind: "approved",
       grantId: grant.grantId,
       peerLabel: peer.label ?? peer.keyId.slice(0, 12),
-      agentLabel: named.displayName ?? named.hostAgentId,
+      publication: named,
       // The roster row, so the card can draw the picture this instance has
       // just imported rather than a nameless strip.
       localAgentId: registered.registration.localAgentId,

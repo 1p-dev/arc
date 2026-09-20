@@ -20,6 +20,8 @@ import { loadConfig } from "../../config/config.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { buildAgentMainSessionKey } from "../../routing/session-key.js";
 import { A2A_PAIR_CARD_TYPES, type A2aPairCardData, type A2aPairCardProfile } from "../contract.js";
+import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
+import type { A2aPublishedAgent } from "../store/types.js";
 import { findA2aSharedAvatarPath } from "../profile/avatar-store.js";
 
 /**
@@ -35,37 +37,65 @@ import { findA2aSharedAvatarPath } from "../profile/avatar-store.js";
  * card's `data`: what goes in the transcript is the path, which is a thing the
  * browser can already ask for.
  */
+/**
+ * WHAT TO CALL THE AGENT A NOTICE IS ABOUT, and it is not one rule but two.
+ *
+ * A notice is a PERSISTED SYSTEM ENTRY in the operator's main chat, which a
+ * model reads. So the name in it is a model-facing surface and the operator's
+ * ruling of 2026-09-20 applies: what a share shows is authored for the share,
+ * and a field left empty shows a neutral default rather than internal data.
+ *
+ * On an IMPORT the publication is a PEER'S, and `hostAgentId` is the name its
+ * operator uses privately -- exactly the string the ruling keeps off a shared
+ * surface. It is also unbounded peer text until it reaches this instance, so
+ * falling back to it would put an arbitrary string into a line the module below
+ * requires to stay one line.
+ *
+ * On an EXPORT the publication is OURS. `hostAgentId` is this instance's own id
+ * for its own agent, shown to its own operator, and falling back to it is both
+ * safe and more useful than a neutral word.
+ *
+ * The callers used to write `publication.displayName ?? publication.hostAgentId`
+ * inline at six sites, three of them on the import side, and every one of those
+ * three was the ruling broken. Taking the publication instead of a rendered
+ * label is what makes a seventh site impossible to get wrong.
+ */
+export function a2aPairingNoticeAgentLabel(notice: A2aPairingNotice): string {
+  const named = notice.publication?.displayName?.trim();
+  if (named) {
+    return named;
+  }
+  if (notice.direction === "export") {
+    return notice.publication?.hostAgentId ?? A2A_NEUTRAL_SHARE_NAME;
+  }
+  return A2A_NEUTRAL_SHARE_NAME;
+}
+
+type A2aPairingNoticeCommon = {
+  peerLabel: string;
+  /**
+   * The publication the notice is about, or null when the chain behind a grant
+   * has already gone. The label is derived from it and from the direction; a
+   * caller never renders one itself.
+   */
+  publication: A2aPublishedAgent | null;
+  /** The roster row this notice is about, when there is one yet. */
+  localAgentId?: string;
+  direction: "import" | "export";
+};
+
 export type A2aPairingNotice =
-  | {
+  | (A2aPairingNoticeCommon & {
       kind: "requested";
       /** The LOCAL request id. The UI resolves the rest from it. */
       requestId: string;
-      peerLabel: string;
-      agentLabel: string;
-      /** The roster row this notice is about, when there is one yet. */
-      localAgentId?: string;
-      direction: "import" | "export";
-    }
-  | {
-      kind: "approved";
-      grantId: string;
-      peerLabel: string;
-      agentLabel: string;
-      localAgentId?: string;
-      direction: "import" | "export";
-    }
-  | {
-      kind: "revoked";
-      grantId: string;
-      peerLabel: string;
-      agentLabel: string;
-      localAgentId?: string;
-      direction: "import" | "export";
-    };
+    })
+  | (A2aPairingNoticeCommon & { kind: "approved"; grantId: string })
+  | (A2aPairingNoticeCommon & { kind: "revoked"; grantId: string });
 
 /** The card's profile, or undefined when there is nothing to draw with. */
 function noticeProfile(notice: A2aPairingNotice): A2aPairCardProfile | undefined {
-  const displayName = notice.agentLabel.trim();
+  const displayName = a2aPairingNoticeAgentLabel(notice).trim();
   if (!displayName) {
     return undefined;
   }
@@ -74,19 +104,20 @@ function noticeProfile(notice: A2aPairingNotice): A2aPairCardProfile | undefined
 }
 
 function noticeText(notice: A2aPairingNotice): string {
+  const agentLabel = a2aPairingNoticeAgentLabel(notice);
   if (notice.kind === "requested") {
     return notice.direction === "export"
-      ? `${notice.peerLabel} asked to use ${notice.agentLabel}. Open Connections to review it and enter the code they send you.`
-      : `Access to ${notice.agentLabel} on ${notice.peerLabel} has been requested. Open Connections for the code to send them.`;
+      ? `${notice.peerLabel} asked to use ${agentLabel}. Open Connections to review it and enter the code they send you.`
+      : `Access to ${agentLabel} on ${notice.peerLabel} has been requested. Open Connections for the code to send them.`;
   }
   if (notice.kind === "approved") {
     return notice.direction === "export"
-      ? `${notice.peerLabel} can now use ${notice.agentLabel}.`
-      : `${notice.agentLabel} on ${notice.peerLabel} is now available here.`;
+      ? `${notice.peerLabel} can now use ${agentLabel}.`
+      : `${agentLabel} on ${notice.peerLabel} is now available here.`;
   }
   return notice.direction === "export"
-    ? `${notice.peerLabel} can no longer use ${notice.agentLabel}. Anything already sent to them stays with them.`
-    : `Access to ${notice.agentLabel} on ${notice.peerLabel} has ended. Anything already sent stays with them.`;
+    ? `${notice.peerLabel} can no longer use ${agentLabel}. Anything already sent to them stays with them.`
+    : `Access to ${agentLabel} on ${notice.peerLabel} has ended. Anything already sent stays with them.`;
 }
 
 // The trio has one owner: `../contract.ts`, which the UI lane reads too.

@@ -59,6 +59,13 @@ afterAll(async () => {
 
 const TOKEN = "t".repeat(43);
 
+/** The eight bytes every PNG starts with. */
+function isPng(bytes: Buffer | undefined): boolean {
+  return Boolean(
+    bytes && bytes.length > 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  );
+}
+
 async function fetchProfile() {
   return await fetchA2aShareProfile({ origin, shareToken: TOKEN });
 }
@@ -78,8 +85,13 @@ describe("fetching a share profile", () => {
       description: "Reads long documents.",
       picture: true,
     });
+    // RE-ENCODED, not the bytes the peer sent. A signature says what a file
+    // claims to start as and nothing about the rest of it, so what is kept is
+    // the output of the same transform every avatar in this product goes
+    // through -- always PNG, always within the 250px bound.
     expect(result.profile.picture?.type.contentType).toBe("image/png");
-    expect(result.profile.picture?.bytes).toEqual(ONE_PIXEL_PNG);
+    expect(isPng(result.profile.picture?.bytes)).toBe(true);
+    expect(result.profile.picture?.bytes).not.toEqual(ONE_PIXEL_PNG);
   });
 
   it("does not ask for a picture the card did not advertise", async () => {
@@ -199,7 +211,50 @@ describe("the outbound policy", () => {
   });
 
   it("pins nothing an origin it cannot parse", () => {
-    expect(a2aShareFetchPolicy("not a url").hostnameAllowlist).toEqual(["no.such.host."]);
+    // A space, because `new URL("http://a b/")` throws and `normalizeHostname`
+    // only trims and lower-cases: no hostname the guard is ever handed can
+    // equal it. Two earlier sentinels were unmatchable for reasons that were
+    // not true -- a trailing dot is stripped, and an underscore is legal.
+    expect(a2aShareFetchPolicy("not a url").hostnameAllowlist).toEqual(["no such host"]);
+  });
+});
+
+describe("what re-encoding the picture closes", () => {
+  it("drops the trailing half of a polyglot rather than storing it", async () => {
+    // A file whose first eight bytes are a PNG signature and whose remainder is
+    // anything at all walks straight past a magic-byte check. It does not
+    // survive a decode and a re-encode.
+    const polyglot = Buffer.concat([ONE_PIXEL_PNG, Buffer.alloc(200 * 1024, 0x41)]);
+    cardAnswer = json({ v: 1, displayName: "Rae", picture: true });
+    pictureAnswer = image(polyglot);
+    const result = await fetchProfile();
+    const kept = result.ok ? result.profile.picture?.bytes : undefined;
+    expect(kept, "the picture was dropped entirely rather than cleaned").toBeTruthy();
+    expect(isPng(kept)).toBe(true);
+    // The payload is gone: what is kept is a one-pixel image, not 200 KB of it.
+    expect(kept!.length).toBeLessThan(polyglot.length / 10);
+    expect(kept!.includes(Buffer.alloc(1024, 0x41))).toBe(false);
+  });
+
+  it("keeps nothing that will not decode, which is what a bomb does not", async () => {
+    // A decompression bomb is a well-formed PNG under the byte cap whose header
+    // declares an enormous frame -- 65535x65535 decodes to roughly 17 GB.
+    // Nothing on this runtime decodes a stored picture, so the cost lands in
+    // the operator's own browser, which is the worst place for it. The decode
+    // here is what refuses it: sharp has its own pixel limit and this asserts
+    // the outcome rather than the mechanism, so a file that fails to decode for
+    // any reason is equally not stored.
+    const header = Buffer.from(ONE_PIXEL_PNG);
+    // IHDR width and height, big-endian, at the fixed offset a PNG puts them.
+    header.writeUInt32BE(0xffff, 16);
+    header.writeUInt32BE(0xffff, 20);
+    cardAnswer = json({ v: 1, displayName: "Rae", picture: true });
+    pictureAnswer = image(header);
+    const result = await fetchProfile();
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.profile.picture, "a picture that will not decode was stored").toBeUndefined();
+    // And the card survives: a face is worth dropping, a name is not.
+    expect(result.ok && result.profile.card.displayName).toBe("Rae");
   });
 });
 

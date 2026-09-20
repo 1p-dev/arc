@@ -33,17 +33,28 @@
  * identical bodies were for.
  *
  * So every answer waits for a fixed floor, on a DEADLINE rather than a
- * duration. After it, comparing the two answers that are byte-identical -- a
- * published agent with no profile against a token nobody published -- the p50s
- * are 16.877 ms and 16.082 ms: a relative difference of about five per cent
- * where it was about a hundred and forty.
+ * duration, and both paths do the same reads before it.
  *
- * IT IS NOT CONSTANT TIME AND IS NOT CLAIMED TO BE. About 0.8 ms of signal
- * remains at every percentile, consistent enough to be systematic rather than
- * noise, and it was not tracked down. What the floor buys is that the residual
- * is a small fraction of an answer rather than a multiple of one, which puts it
- * under the jitter of any real network between the two instances; what it costs
- * is a lazy delay on a request a person makes once per pasted link.
+ * THE RESIDUAL WAS FOUR READS, NOT JITTER. A first version floored the answer
+ * and still measured 0.872 ms of difference at every percentile, which this
+ * file recorded as "consistent enough to be systematic and not tracked down".
+ * The independent review tracked it down: `selfPublicationForToken` returned at
+ * its first `if (!publication)`, so an unknown token skipped the identity load
+ * and the self-peer lookup that a live one paid. Hoisting them above that
+ * return takes the difference to **0.079 ms at p50, and to -0.385 ms at p90** --
+ * the two populations cross over, which is what indistinguishable looks like
+ * when it is measured rather than asserted. (300 samples each, loopback, this
+ * box, comparing the two answers that are byte-identical: a published agent
+ * with no profile against a token nobody published.)
+ *
+ * IT IS STILL NOT CONSTANT TIME, AND THE GUARANTEE IS CONDITIONAL. The floor is
+ * a MINIMUM: it delays an answer that finished early and does nothing for one
+ * that finished late, so it holds only while the live path stays under it. On a
+ * loaded instance, a cold PVC or a large `openclaw.json` it may not, and what
+ * cannot be equalised at all is the config read and the file stat that a live
+ * publication needs and a missing one has nothing to do with. Anyone raising
+ * the work on the live path should re-measure rather than assume the floor
+ * still absorbs it.
  *
  * WHAT IS DELIBERATELY NOT HERE. Nothing about the agent behind the
  * publication: not its id, not its model, not its skills, not the name its own
@@ -68,6 +79,7 @@ import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
 import { A2A_HTTP_ROUTE_PREFIX, A2A_SHARE_ROUTE_SEGMENT } from "../pairing/peer-client.js";
+import { A2A_SHARED_AVATAR_TYPES } from "../profile/avatar-store.js";
 import { buildA2aShareCardBody, type A2aShareCardBody } from "../profile/share-profile.js";
 import { findA2aPublishedAgentByShareToken } from "../store/publications.js";
 import { getA2aPeerByKeyId } from "../store/peers.js";
@@ -181,25 +193,40 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
 
 /** Our OWN publication behind a token, or null. Never a peer's. */
 function selfPublicationForToken(token: string): A2aPublishedAgent | null {
-  const publication = findA2aPublishedAgentByShareToken(token);
-  if (!publication) {
-    return null;
-  }
+  // BOTH PATHS PAY THE SAME READS, and the order is why. This used to return at
+  // the first `if (!publication)`, so an unknown token skipped the identity
+  // load and the self-peer lookup entirely while a live one paid both and then
+  // a config load and a stat on top. That is four extra reads on one path and
+  // none on the other -- and it is not noise, it is the 0.8 ms this route
+  // measured at every percentile and first recorded as untracked. Work scales
+  // with the box in a way jitter does not, so on a loaded instance or a cold
+  // PVC it is the thing that pushes the live path over the floor and brings the
+  // whole signal back at full amplitude.
   const identity = loadA2aInstanceIdentity();
-  if (!identity.ok) {
-    return null;
-  }
+  const self = identity.ok ? getA2aPeerByKeyId(identity.identity.keyId) : null;
+  const publication = findA2aPublishedAgentByShareToken(token);
   // The table also holds rows for publications PEERS host, carrying the token
   // our own person pasted. Serving a card for one of those would make this
   // instance answer for somebody else's agent.
-  const self = getA2aPeerByKeyId(identity.identity.keyId);
-  return self && publication.hostPeerId === self.peerId ? publication : null;
+  return publication && self && publication.hostPeerId === self.peerId ? publication : null;
 }
 
-/** The file behind a publication's picture, or null when it has none. */
+/**
+ * The file behind a publication's picture, or null when it has none.
+ *
+ * "None" includes an avatar this route would refuse to serve -- an SVG, say --
+ * so the card's `picture` flag and the picture endpoint cannot disagree. The
+ * extension is what the local operator configured, which is why it can be
+ * checked here before any transcode.
+ */
 function pictureFileForPublication(publication: A2aPublishedAgent): string | null {
   try {
-    return resolveAgentAvatarFile(loadConfig(), publication.hostAgentId);
+    const filePath = resolveAgentAvatarFile(loadConfig(), publication.hostAgentId);
+    if (!filePath) {
+      return null;
+    }
+    const extension = filePath.slice(filePath.lastIndexOf(".")).toLowerCase();
+    return A2A_SHARED_AVATAR_TYPES.some((type) => type.ext === extension) ? filePath : null;
   } catch {
     // A publication whose agent has gone, or a config that will not load. The
     // card then says there is no picture, which is true from outside.
@@ -247,6 +274,25 @@ async function handlePicture(
     res.end("no picture");
     return;
   }
+  // WHAT THE TRANSCODE HANDS BACK IS NOT ALWAYS AN IMAGE THIS ROUTE MAY SERVE.
+  // `loadAgentAvatarHttpImage` transcodes to PNG and, when `compressMaster`
+  // throws on a malformed or unsupported source, falls back to the RAW bytes
+  // with a content type taken from the file extension -- and `.svg` is an
+  // accepted local avatar extension, so that fallback can hand this route
+  // `image/svg+xml`. Serving it would put a scriptable document on this
+  // instance's own origin, to a stranger holding a link. The importing side
+  // already refuses SVG however a peer labels it; the publishing side is the
+  // one exposed to strangers and had no such check.
+  //
+  // Anything outside the three raster types is therefore no picture at all, and
+  // `buildCardBody` says `picture: false` for the same publication, so the card
+  // and the endpoint agree rather than advertising something this refuses.
+  if (!A2A_SHARED_AVATAR_TYPES.some((type) => type.contentType === image.contentType)) {
+    await holdUntilFloor(startedAt);
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+    res.end("no picture");
+    return;
+  }
   // The same bounded derivative every avatar on this instance is served as, and
   // the same validators, so a refreshing importer can be answered with a 304
   // rather than the whole body. No `?v=` fingerprint is advertised on this
@@ -259,6 +305,11 @@ async function handlePicture(
   res.writeHead(200, {
     "Content-Type": image.contentType,
     "Content-Length": image.data.length,
+    // The one header that makes "we declared it an image" binding on the
+    // browser. This route serves a picture to a STRANGER holding a link, under
+    // a type this instance decided; without it a browser may sniff the bytes
+    // and reach a different conclusion.
+    "X-Content-Type-Options": "nosniff",
     ...cacheHeaders,
   });
   res.end(image.data);

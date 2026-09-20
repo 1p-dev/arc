@@ -172,12 +172,24 @@ export async function removeA2aSharedAvatar(key: string, options?: { except?: st
 }
 
 /**
+ * How many previews for unpaired links are kept at once.
+ *
+ * BY COUNT AS WELL AS BY AGE, because age alone is not a bound. Each preview is
+ * up to a few hundred kilobytes, `a2a.share.preview` is management rather than
+ * human-only, and nothing throttles it locally -- the rate limiter is on the
+ * SERVING side. A loop over distinct tokens would otherwise fill the state
+ * directory, which is the volume that also holds `openclaw.json`. The same
+ * shape `pairing-decoy.ts` bounds its table with, and for the same reason.
+ */
+const MAX_PENDING_PREVIEWS = 64;
+
+/**
  * Drop previews for links nobody went on to pair with.
  *
- * A preview is written by anybody who can paste a URL into the page, so it is
- * bounded by time rather than left to accumulate. Only the pending prefix is
- * touched: an imported agent's picture belongs to its roster row and is removed
- * with it.
+ * A preview is written by anybody who can reach the preview RPC, so it is
+ * bounded by time AND by count rather than left to accumulate. Only the pending
+ * prefix is touched: an imported agent's picture belongs to its roster row and
+ * is removed with it.
  */
 export async function pruneA2aSharedAvatarPreviews(params: {
   olderThanMs: number;
@@ -192,6 +204,7 @@ export async function pruneA2aSharedAvatarPreviews(params: {
   } catch {
     return 0;
   }
+  const survivors: Array<{ filePath: string; modifiedMs: number }> = [];
   for (const entry of entries) {
     if (!entry.startsWith(PENDING_AVATAR_KEY_PREFIX)) {
       continue;
@@ -205,9 +218,24 @@ export async function pruneA2aSharedAvatarPreviews(params: {
       if (at - stat.mtimeMs > params.olderThanMs) {
         await fsp.rm(filePath, { force: true });
         removed += 1;
+      } else {
+        survivors.push({ filePath, modifiedMs: stat.mtimeMs });
       }
     } catch {
       // Gone under us, which is the outcome anyway.
+    }
+  }
+  // Then the count, oldest first. Age alone bounds nothing against a caller
+  // that can write faster than the window expires.
+  if (survivors.length > MAX_PENDING_PREVIEWS) {
+    survivors.sort((left, right) => left.modifiedMs - right.modifiedMs);
+    for (const stale of survivors.slice(0, survivors.length - MAX_PENDING_PREVIEWS)) {
+      try {
+        await fsp.rm(stale.filePath, { force: true });
+        removed += 1;
+      } catch {
+        // Gone under us.
+      }
     }
   }
   return removed;

@@ -105,6 +105,7 @@ async function reveal(
   const accepted = await recordIncomingPairingReveal({
     requesterPublicKey: publicKey,
     requestId: raised.request.requestId,
+    shareToken: raised.publication.shareToken ?? "",
     ephemeralPublicKey: ephemeral.publicKey,
     // The reveal happens while the request is alive: a case that drives the
     // clock forward has to reveal on the EARLY one, or it is testing expiry
@@ -202,6 +203,25 @@ describe("recording a request", () => {
     });
     expect(result).toEqual({ ok: false, reason: "self_peer" });
     expect(listA2aPairingRequests()).toEqual([]);
+  });
+
+  it("refuses a reveal that names a publication the request did not", async () => {
+    // The token is in the SIGNED reveal body and was declared, type-checked and
+    // then never read. It cannot be wrong without the request id also being
+    // wrong today, which is exactly why the comparison is cheap: it makes an
+    // assumption a reader would make anyway actually true.
+    const raised = await raise();
+    if (!raised.ok) {
+      throw new Error("the request was refused");
+    }
+    expect(
+      await recordIncomingPairingReveal({
+        requesterPublicKey: REMOTE.publicKey,
+        requestId: raised.request.requestId,
+        shareToken: OTHER_SHARE_TOKEN,
+        ephemeralPublicKey: REQUESTER_EPHEMERAL.publicKey,
+      }),
+    ).toEqual({ ok: false, reason: "unknown_request" });
   });
 
   it("refuses a share token this instance has not minted", async () => {

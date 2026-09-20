@@ -83,6 +83,8 @@ async function publishWithFace(params: {
   displayName?: string;
   description?: string;
   withPicture?: boolean;
+  /** A face this route must refuse to serve, however the operator configured it. */
+  withSvgFace?: boolean;
 }): Promise<string> {
   const self = await ensureSelfA2aPeer();
   if (!self.ok) {
@@ -94,7 +96,10 @@ async function publishWithFace(params: {
   // that wrote a face there would be writing outside its own temp directory.
   const workspace = path.join(env.directory, `workspace-${params.hostAgentId}`);
   fs.mkdirSync(workspace, { recursive: true });
-  if (params.withPicture) {
+  if (params.withSvgFace) {
+    fs.writeFileSync(path.join(workspace, "face.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    env.writeAgentsConfig([{ id: params.hostAgentId, workspace, identity: { avatar: "face.svg" } }]);
+  } else if (params.withPicture) {
     fs.writeFileSync(path.join(workspace, "face.png"), ONE_PIXEL_PNG);
     env.writeAgentsConfig([{ id: params.hostAgentId, workspace, identity: { avatar: "face.png" } }]);
   } else {
@@ -229,6 +234,29 @@ describe("GET /__a2a__/share/<token>/picture", () => {
     const token = await publishWithFace({ hostAgentId: "faceless", displayName: "Rae" });
     expect((await get(`/__a2a__/share/${token}`)).text).toContain('"picture":false');
     expect((await get(`/__a2a__/share/${token}/picture`)).status).toBe(404);
+  });
+
+  it("will not serve an SVG, and the card does not advertise one", async () => {
+    // `.svg` IS an accepted local avatar extension, and
+    // `loadAgentAvatarHttpImage` falls back to the RAW bytes with a content
+    // type from the file extension when the transcode throws -- so this route
+    // could hand a stranger a scriptable document from this instance's own
+    // origin. The importing side already refuses SVG however a peer labels it;
+    // the publishing side is the one strangers can reach.
+    const token = await publishWithFace({ hostAgentId: "researcher", displayName: "Rae", withSvgFace: true });
+    // The card and the endpoint agree: it says there is no picture ...
+    expect(JSON.parse((await get(`/__a2a__/share/${token}`)).text)).toMatchObject({ picture: false });
+    // ... and asking anyway gets nothing.
+    expect((await get(`/__a2a__/share/${token}/picture`)).status).toBe(404);
+  });
+
+  it("marks the bytes it does serve as not-to-be-sniffed", async () => {
+    // The one header that makes "we declared it an image" binding on a browser
+    // rather than a suggestion it may overrule, on a route a stranger reaches.
+    const token = await publishWithFace({ hostAgentId: "researcher", displayName: "Rae", withPicture: true });
+    const response = await fetch(`${origin}/__a2a__/share/${token}/picture`);
+    await response.body?.cancel();
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
   });
 
   it("has nothing to serve for a token it does not know", async () => {
