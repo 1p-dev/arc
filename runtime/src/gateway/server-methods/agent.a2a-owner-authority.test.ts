@@ -212,6 +212,31 @@ describe("a hosted conversation's chat", () => {
     expect(dispatchedRun().senderIsOwner).toBe(false);
   });
 
+  it("takes the platform's own re-entry into a turn it started", async () => {
+    // A job callback, a needs-input prompt or a typed notice the durable queue
+    // dispatches for THIS agent's own work. The queue sets `inputSystemEntry`
+    // and the forced synthetic client grants `allowInternalSystemEntry`
+    // (`gateway/server-plugins.ts`), which is exactly the pair the guard reads.
+    // Refusing these would strand the host agent's own work mid-conversation.
+    await openHostedConversation();
+
+    const reEntry = await invokeAgent(
+      {
+        sessionKey: HOSTED_SESSION_KEY,
+        message: "[system] a delivery was dropped",
+        inputSystemEntry: {
+          type: "session-input-failed",
+          text: "a delivery was dropped",
+          idempotencyKey: "system-entry-1",
+        },
+      },
+      { internal: { allowInternalSystemEntry: true } },
+    );
+
+    expect(refusal(reEntry)?.details?.reason).not.toBe("no_return_channel");
+    expect(commandSpy).toHaveBeenCalled();
+  });
+
   it("leaves the same agent's ordinary chat alone", async () => {
     await openHostedConversation();
 
