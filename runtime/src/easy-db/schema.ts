@@ -33,13 +33,14 @@ const A2A_CONVERSATION_CHAIN_SCHEMA_VERSION = A2A_PUBLICATION_PROJECT_SCHEMA_VER
 const A2A_PAIRING_SAS_SCHEMA_VERSION = A2A_CONVERSATION_CHAIN_SCHEMA_VERSION + 1;
 const A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION = A2A_PAIRING_SAS_SCHEMA_VERSION + 1;
 const A2A_SHARE_PROFILE_SCHEMA_VERSION = A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION + 1;
+const A2A_TASK_DELIVERY_SCHEMA_VERSION = A2A_SHARE_PROFILE_SCHEMA_VERSION + 1;
 /**
  * The version a boot migrates to. Exported so a test reads it rather than
  * restating it: the chain above is the one owner of this number, and a literal
  * copy of it in a test goes stale on the next migration and reads as a
  * regression in whatever else that commit touched.
  */
-export const EASY_DB_SCHEMA_VERSION = A2A_SHARE_PROFILE_SCHEMA_VERSION;
+export const EASY_DB_SCHEMA_VERSION = A2A_TASK_DELIVERY_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -492,6 +493,49 @@ function ensureA2aPublicationProjectColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(a2a_published_agents)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "project_id")) {
     db.exec("ALTER TABLE a2a_published_agents ADD COLUMN project_id TEXT");
+  }
+}
+
+/**
+ * What a task row has to carry for an exchange to survive a restart.
+ *
+ * Four columns, three facts, and each one closes a case where the runtime knew
+ * something only in memory.
+ *
+ * `send_idempotency_key` is the key this exchange's delivery notices are
+ * written under. Those notices are a SEQUENCE
+ * (`a2a/conversation/delivery-state.ts`): an honest `pending` that nothing ever
+ * closes is its own kind of lie. The only thing that could close one lived in
+ * the promise chain the send deliberately abandons, so an importer restart lost
+ * it and the chat said "not confirmed yet" for ever. A boot sweep can now read
+ * the row and continue the SAME sequence rather than opening a second one about
+ * the same message. Stamped write-once, the moment the peer names a task.
+ *
+ * `requester_device_id` and `requester_conn_id` are WHO asked for this
+ * exchange. The local Stop rule (`canRequesterAbortChatRun`) is about who OWNS
+ * a run, and a remote turn has no local run, so the remote half of Stop had
+ * nothing to compare and was quietly wider than the local half inside one RPC.
+ * These are the comparison it was missing.
+ *
+ * `reply_mark` is the transcript mark taken when this task's message was
+ * admitted, on the HOSTING side. A reconnect arrives with a task id and nothing
+ * else, so it used to read the conversation's last sixty rows -- every earlier
+ * exchange in it, not this task's reply. The importer deduplicates those on the
+ * host's own entry ids, but that lookup is a scan of its trailing megabyte and
+ * not a uniqueness index, so a replay wider than the window appended twice.
+ *
+ * ALL FOUR ARE NULLABLE AND NONE IS BACKFILLED. A row written before this
+ * migration belongs to an exchange nobody is waiting on any more, and minting a
+ * key, a device or a mark for it would be inventing a fact about work that has
+ * already happened. A row without one is simply skipped by the code that wants
+ * it, which is the honest degradation.
+ */
+function ensureA2aTaskDeliveryColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_tasks)").all() as Array<{ name: string }>;
+  for (const name of ["send_idempotency_key", "requester_device_id", "requester_conn_id", "reply_mark"]) {
+    if (!columns.some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE a2a_tasks ADD COLUMN ${name} TEXT`);
+    }
   }
 }
 
@@ -1762,6 +1806,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureA2aContextChainColumns(db);
   ensureA2aGrantReturnOriginColumn(db);
   ensureA2aShareProfileColumns(db);
+  ensureA2aTaskDeliveryColumns(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);
