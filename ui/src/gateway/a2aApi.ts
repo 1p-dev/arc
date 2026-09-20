@@ -15,6 +15,7 @@
  */
 
 import type { GatewayClient } from "@/gateway/client";
+import { a2aRefusalSentence } from "@/lib/a2a-refusals";
 import {
   A2A_RPC,
   type A2aGrantRevokeResult,
@@ -33,11 +34,14 @@ import {
 
 export class A2aRpcError extends Error {
   readonly code: string;
+  /** Exactly what the runtime sent, before it was worded for a person. */
+  readonly raw: string;
 
-  constructor(code: string, message: string) {
-    super(message);
+  constructor(code: string, raw: string) {
+    super(a2aRefusalSentence(raw));
     this.name = "A2aRpcError";
     this.code = code;
+    this.raw = raw;
   }
 }
 

@@ -1,0 +1,66 @@
+/**
+ * The runtime's refusal tokens, as sentences a person can act on.
+ *
+ * The handlers answer with the service's own `reason` -- `invalid_code`,
+ * `peer_refused`, `no_origin` -- which is a machine token and not a sentence in
+ * anybody's language. Someone standing at the approve box with a code being
+ * read out to them cannot act on `invalid_code`.
+ *
+ * So the words are here, keyed on the TOKEN. That is the distinction the
+ * "never gate on English" rule turns on: this keys on runtime state, which is
+ * what the rule asks for, and never on the prose around it. A token with no
+ * entry falls through to whatever the runtime said, so a new refusal is
+ * readable-ish rather than swallowed.
+ *
+ * Its own file because it is a stopgap that should not outlive its cause. The
+ * fix belongs at the other end: a structured reason on the error
+ * (`error.details.reason`) plus an operator sentence the runtime owns, at which
+ * point this file is deleted rather than translated. Until then the tokens are
+ * a second copy of a runtime vocabulary with no pin on it -- see the note in
+ * `engram/inbox/`.
+ */
+const A2A_REFUSAL_SENTENCES: Record<string, string> = {
+  human_confirmation_required: "Only a person signed in here can do this.",
+  missing_scope: "Your sign-in does not allow this. Ask whoever runs this installation.",
+  unknown_request:
+    "That request is not waiting any more. It may have been answered, run out of time, or used up its tries.",
+  invalid_code: "That code is not right. Check it with them and try again.",
+  too_many_attempts: "Too many wrong codes, so the request has been dropped. Ask them to start again.",
+  already_granted: "They already have access to this agent.",
+  already_requested: "You have already asked for this one.",
+  expired: "The code has run out. Ask again to get a new one.",
+  peer_refused: "The other installation turned this down.",
+  unreachable: "Could not reach the other installation.",
+  refused: "The other installation refused.",
+  malformed_reply: "The other installation answered with something Easy could not read.",
+  bad_url: "That does not look like a link to a shared agent. Ask them to send it again.",
+  self_peer: "That link points back at this installation, and sharing needs two.",
+  bad_public_key: "The other installation did not identify itself properly.",
+  unknown_agent: "There is no such agent on this installation.",
+  imported_agent: "That agent belongs to another installation, so it cannot be shared from here.",
+  no_origin: "This installation does not know its own address, so there is no link to give anybody.",
+  unknown_publication: "There is no such shared agent.",
+  not_local: "That agent is not one of ours.",
+  not_imported: "That agent did not come from another installation.",
+  identity_unavailable:
+    "This installation cannot read its own identity, so it cannot pair with anything. Whoever runs it needs to look at that.",
+  corrupt_identity_file:
+    "This installation cannot read its own identity, so it cannot pair with anything. Whoever runs it needs to look at that.",
+  unwritable_identity_file:
+    "This installation cannot save its own identity, so it cannot pair with anything. Whoever runs it needs to look at that.",
+};
+
+/**
+ * One refusal, as the page should say it.
+ *
+ * The wire form is `<token>` or `<token>: <detail>`, and the detail can be the
+ * other instance's own words, so it is kept rather than dropped.
+ */
+export function a2aRefusalSentence(message: string): string {
+  const separator = message.indexOf(":");
+  const token = (separator === -1 ? message : message.slice(0, separator)).trim();
+  const sentence = A2A_REFUSAL_SENTENCES[token];
+  if (!sentence) return message;
+  const detail = separator === -1 ? "" : message.slice(separator + 1).trim();
+  return detail ? `${sentence} (${detail})` : sentence;
+}

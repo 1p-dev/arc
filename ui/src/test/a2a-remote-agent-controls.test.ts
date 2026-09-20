@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { isRemoteAgent, remoteAgentControlPolicy } from "@/lib/agent-detail-policy";
+import { a2aRefusalSentence } from "@/lib/a2a-refusals";
 import {
   A2A_HUMAN_ONLY_RPC,
   A2A_RPC,
@@ -103,5 +104,32 @@ describe("the wire vocabulary the UI copies", () => {
     expect(publicationName(publication, "pub_2")).toBe("planner");
     expect(publicationName({ ...publication, displayName: "Planner" }, "pub_2")).toBe("Planner");
     expect(publicationName(undefined, "pub_2abcdef")).toBe("Agent pub_2abc");
+  });
+});
+
+describe("a refusal, as a person reads it", () => {
+  it("turns the runtime's token into something a person can act on", () => {
+    // The handlers answer with the service's reason verbatim, so without this
+    // the operator gets "invalid_code" at the moment they are being read a
+    // code down the phone.
+    expect(a2aRefusalSentence("invalid_code")).toMatch(/not right/);
+    expect(a2aRefusalSentence("too_many_attempts")).toMatch(/start again/);
+    expect(a2aRefusalSentence("human_confirmation_required")).toMatch(/Only a person/);
+  });
+
+  it("keeps the detail, which can be the other installation's own words", () => {
+    expect(a2aRefusalSentence("peer_refused: no such publication")).toBe(
+      "The other installation turned this down. (no such publication)",
+    );
+  });
+
+  it("passes through anything it does not recognise, rather than swallowing it", () => {
+    // A token this build has not heard of, and a sentence the runtime already
+    // worded. Both must reach the operator unchanged.
+    expect(a2aRefusalSentence("some_new_reason")).toBe("some_new_reason");
+    expect(a2aRefusalSentence("Koden stemmer ikke.")).toBe("Koden stemmer ikke.");
+    expect(a2aRefusalSentence("invalid a2a.publish params: agentId is required")).toBe(
+      "invalid a2a.publish params: agentId is required",
+    );
   });
 });

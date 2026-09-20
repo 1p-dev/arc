@@ -239,6 +239,21 @@ describe("Connections page", () => {
     expect(alert).toHaveTextContent(refusal);
   });
 
+  it("words the runtime's refusal token as a sentence", async () => {
+    // The handlers answer `invalid_code`, which is not a sentence in anybody's
+    // language. The mapping is keyed on the token, never on prose.
+    answers["a2a.pair.approve"] = { ok: false, error: { code: "INVALID_REQUEST", message: "invalid_code" } };
+    renderPage();
+    await screen.findByText(/Nordvik wants Researcher/);
+
+    fireEvent.change(screen.getByLabelText("Code they read out"), { target: { value: "NOPE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("That code is not right. Check it with them and try again.");
+    expect(alert).not.toHaveTextContent("invalid_code");
+  });
+
   it("fetches the code only when the person asks to see it, and shows it", async () => {
     answers["a2a.pair.code"] = {
       ok: true,
