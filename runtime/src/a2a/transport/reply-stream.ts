@@ -33,6 +33,7 @@ import {
   watchA2aConversationReplies,
 } from "../conversation/reply-source.js";
 import type { A2aHopAdvance } from "../conversation/hop-guard.js";
+import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { notifyA2aTaskState } from "../conversation/native-state.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { advanceA2aContextChain } from "../store/contexts.js";
@@ -109,6 +110,15 @@ export async function* streamA2aConversationReplies(params: {
   // frames so the settle closure reads the final counts and not a snapshot.
   let projected = 0;
   let rowsRead = 0;
+  // ONE HOP PER TURN, NOT PER ROW, because that is what one hop means
+  // everywhere else. A local teammate send takes exactly one
+  // (`agents/team-chat/runtime.ts`: `nextWakeChain` on the send), and a host's
+  // answer to a peer is one causal step whether the agent wrote it in one
+  // assistant row or five. Advancing per projected ROW made an ordinary turn
+  // cost five, so a bound meant as a loop guard measured conversation length
+  // instead. Taken lazily on the first row, so a turn that answers with
+  // nothing spends nothing.
+  let turnChain: TeamChatCausalChain | undefined;
 
   const statusFrame = (state: string, message?: Record<string, unknown>): StreamResponse =>
     sdk.StreamResponse.fromJSON({
@@ -182,15 +192,18 @@ export async function* streamA2aConversationReplies(params: {
       return;
     }
 
-    const hop = await advanceChain(params.conversation.contextKey);
-    if (!hop.ok) {
-      logA2aRefusal({
-        stage: "reply_stream",
-        reason: "hop_limit_exceeded",
-        detail: `hop ${hop.hop} of ${hop.limit}`,
-      });
-      yield await settle("failed");
-      return;
+    if (!turnChain) {
+      const hop = await advanceChain(params.conversation.contextKey);
+      if (!hop.ok) {
+        logA2aRefusal({
+          stage: "reply_stream",
+          reason: "hop_limit_exceeded",
+          detail: `hop ${hop.hop} of ${hop.limit}`,
+        });
+        yield await settle("failed");
+        return;
+      }
+      turnChain = hop.chain;
     }
 
     projected += 1;
@@ -203,7 +216,7 @@ export async function* streamA2aConversationReplies(params: {
       metadata: writeEasyWireEnvelope({
         author: { kind: "agent", displayName: params.publishedAgentName },
         contextId: params.conversation.peerContextId,
-        chain: hop.chain,
+        chain: turnChain,
       }),
     });
   }

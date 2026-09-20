@@ -440,6 +440,77 @@ describe("task rows", () => {
     expect(getA2aContext(key)?.chain).toEqual({ id: "chain-1", hop: 9 });
   });
 
+  /**
+   * THE ONE THAT BITES, and it broke a hosted conversation permanently.
+   *
+   * `recordA2aContextChain` only ever moved forward and never read `chain_id`,
+   * so the hosting side's count could only climb: the two resets are both
+   * driven by a LOCAL human, and the hosting side has no local human in its
+   * path at all. After the bound's worth of exchanges every reply in that
+   * conversation was refused `hop_limit_exceeded` for ever, about a loop that
+   * had not happened, while the importer's person kept typing and kept being
+   * answered into a chat whose answers no longer crossed.
+   */
+  it("adopts a fresh chain from the other instance's person, for ever", async () => {
+    await openBoth();
+    const key = a2aContextKey("grant-a", "ctx-1");
+
+    // The bound's worth of exchanges, each one a person's message on the other
+    // side (a fresh chain at hop 1) and this side's reply.
+    for (let exchange = 1; exchange <= A2A_MAX_CAUSAL_HOPS; exchange += 1) {
+      await recordA2aContextChain(key, { id: `chain-${exchange}`, hop: 1 });
+      expect(await advanceA2aContextChain(key, { newChainId: () => "unused" })).toEqual({
+        ok: true,
+        chain: { id: `chain-${exchange}`, hop: 2 },
+      });
+    }
+
+    // And the next one still works, which is the whole point.
+    await recordA2aContextChain(key, { id: "chain-next", hop: 1 });
+    expect(await advanceA2aContextChain(key, { newChainId: () => "unused" })).toEqual({
+      ok: true,
+      chain: { id: "chain-next", hop: 2 },
+    });
+  });
+
+  it("still stops a genuine agent-to-agent loop, in both directions", async () => {
+    // The control for the case above. A loop keeps ONE chain id, so the
+    // adoption arm never fires, the count climbs on alternate crossings, and
+    // both rows end at the bound with neither side able to send the next one.
+    await openBoth();
+    const host = a2aContextKey("grant-b", "ctx-1");
+    const importer = a2aContextKey("grant-a", "ctx-1");
+    const chainId = () => "loop";
+
+    let outbound = await advanceA2aContextChain(importer, { newChainId: chainId });
+    expect(outbound).toEqual({ ok: true, chain: { id: "loop", hop: 1 } });
+    let crossings = 0;
+    for (; crossings < A2A_MAX_CAUSAL_HOPS * 2; crossings += 1) {
+      if (!outbound.ok) {
+        break;
+      }
+      await recordA2aContextChain(host, outbound.chain);
+      const hostReply = await advanceA2aContextChain(host, { newChainId: chainId });
+      if (!hostReply.ok) {
+        break;
+      }
+      await recordA2aContextChain(importer, hostReply.chain);
+      outbound = await advanceA2aContextChain(importer, { newChainId: chainId });
+    }
+
+    expect(crossings).toBeLessThan(A2A_MAX_CAUSAL_HOPS * 2);
+    expect(await advanceA2aContextChain(host, { newChainId: chainId })).toEqual({
+      ok: false,
+      hop: A2A_MAX_CAUSAL_HOPS + 1,
+      limit: A2A_MAX_CAUSAL_HOPS,
+    });
+    expect(await advanceA2aContextChain(importer, { newChainId: chainId })).toEqual({
+      ok: false,
+      hop: A2A_MAX_CAUSAL_HOPS + 1,
+      limit: A2A_MAX_CAUSAL_HOPS,
+    });
+  });
+
   it("refuses to advance a conversation that has ended", async () => {
     await openBoth();
     const key = a2aContextKey("grant-a", "ctx-1");
