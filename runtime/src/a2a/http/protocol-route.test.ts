@@ -476,14 +476,19 @@ describe("the agent card", () => {
     const card = JSON.parse(reply.body) as {
       capabilities?: { streaming?: boolean; pushNotifications?: boolean; extensions?: Array<{ uri: string }> };
       supportedInterfaces?: Array<{ url: string; protocolBinding: string }>;
-      skills?: unknown[];
+      skills?: Array<{ id?: string }>;
     };
     expect(card.capabilities?.streaming).toBe(true);
     expect(card.capabilities?.pushNotifications).toBeFalsy();
     expect(card.capabilities?.extensions?.[0]?.uri).toBe("https://host.example.com/a2a/ext/conversation/v1");
     expect(card.supportedInterfaces?.[0]?.protocolBinding).toBe("JSONRPC");
     expect(card.supportedInterfaces?.[0]?.url).toBe(harness.agentUrl());
-    expect(card.skills ?? []).toHaveLength(0);
+    // ONE skill, on the wire as well as in the builder. A2A 1.0 section 5.7
+    // forbids an empty required array, and the one entry describes the
+    // endpoint, so the bytes are still identical for every id -- which the
+    // case above is what proves.
+    expect(card.skills ?? []).toHaveLength(1);
+    expect(card.skills?.[0]?.id).toBe("conversation");
   });
 
   it("carries the protocol surface version and no provider, not a build stamp", async () => {
