@@ -350,7 +350,18 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       transport,
     });
     if (!result.ok) {
-      refuse(respond, result.reason, result.detail);
+      // SAY WHAT TO DO NEXT, for the one refusal whose cause is this
+      // connection rather than the address. The private-network opening
+      // follows the same client modes the human-only methods are gated on, so
+      // an operator pairing two instances over loopback from the CLI is
+      // refused here and would otherwise read a bare token and guess.
+      refuse(
+        respond,
+        result.reason,
+        result.reason === "destination_not_allowed"
+          ? "that address is on this machine's own network, and only the Connections page may pair over one: open it there and paste the link"
+          : result.detail,
+      );
       return;
     }
     const self = getSelfA2aPeer();
