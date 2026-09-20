@@ -61,6 +61,15 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
     "This installation cannot read its own identity, so it cannot pair with anything. Whoever runs it needs to look at that.",
   unwritable_identity_file:
     "This installation cannot save its own identity, so it cannot pair with anything. Whoever runs it needs to look at that.",
+  // Opening a publication to anyone. Each of these says what to do next,
+  // because the person reading it is deciding whether to put an agent of theirs
+  // in front of the public.
+  not_sandboxed:
+    "Only a sandboxed agent can be opened to anyone. Put this one in the jail first: everything an open link admits is a stranger, " +
+    "and the jail is what bounds what they can reach.",
+  already_open: "This agent already has a public link. Suspend, rotate or close that one first.",
+  not_open: "There is no public link here to act on.",
+  invalid_settings: "One of those numbers is outside what this can be set to.",
 };
 
 /**

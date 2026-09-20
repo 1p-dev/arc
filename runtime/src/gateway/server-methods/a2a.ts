@@ -34,6 +34,17 @@ import {
 import { a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
 import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
+import {
+  closeOpenPublication,
+  resumeOpenPublication,
+  rotateOpenPublicationToken,
+  suspendOpenPublication,
+  updateOpenPublicationSettings,
+} from "../../a2a/open/manage.js";
+import { confirmOpenPublication, prepareOpenPublication } from "../../a2a/open/lifecycle.js";
+import { isA2aOpenEligible } from "../../a2a/open/eligibility.js";
+import { listA2aOpenPublications } from "../../a2a/open/store.js";
+import { isA2aOpenGranteePeerId, type A2aOpenPublication, type A2aOpenSettingsPatch } from "../../a2a/open/types.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
 import { isHumanOnlyA2aRpcMethod, type A2aImportUnavailableReason } from "../../a2a/contract.js";
 import { A2A_PAIRING_CODE_MAX_ATTEMPTS } from "../../a2a/pairing-code.js";
@@ -107,11 +118,21 @@ function publicationRow(publication: A2aPublishedAgent, selfPeerId: string | und
   };
 }
 
+/**
+ * One grant, with WHAT KIND of grantee it names.
+ *
+ * `granteePeerId` is returned verbatim, and since open publications it can be
+ * the reserved literal `@open`, which is not a peer id and resolves to no peer
+ * row. A page given only the string renders it in a peer column; `granteeKind`
+ * is the one extra fact that lets it render the truth instead, and it is
+ * derived here rather than by every reader pattern-matching a literal.
+ */
 function grantRow(grant: A2aGrant) {
   return {
     grantId: grant.grantId,
     direction: grant.direction,
     granteePeerId: grant.granteePeerId,
+    granteeKind: isA2aOpenGranteePeerId(grant.granteePeerId) ? ("open" as const) : ("peer" as const),
     publicationId: grant.publicationId,
     state: grant.state,
     ...(grant.approvedAtMs === undefined ? {} : { approvedAtMs: grant.approvedAtMs }),
@@ -187,6 +208,56 @@ function stringParam(params: unknown, key: string): string | null {
 function peerTransport() {
   const identity = loadA2aInstanceIdentity();
   return identity.ok ? createHttpA2aPeerPairingTransport({ identity: identity.identity }) : null;
+}
+
+/**
+ * One open publication, as the page sees it.
+ *
+ * NO TOKEN AND NO HASH: `hasLink` is the whole of what a page needs, and the
+ * address exists in exactly two responses, the confirm and the rotate.
+ *
+ * `eligible` is resolved on every read rather than stored, because an operator
+ * can take an agent out of the jail at any moment and a column would record a
+ * fact that stopped being true with nothing to tell the row.
+ */
+function openRow(open: A2aOpenPublication) {
+  const publication = getA2aPublishedAgent(open.publicationId);
+  if (!publication) {
+    return null;
+  }
+  return {
+    publicationId: open.publicationId,
+    hostAgentId: publication.hostAgentId,
+    state: open.state,
+    hasLink: !!open.tokenHash,
+    ...(open.grantId ? { grantId: open.grantId } : {}),
+    caps: open.caps,
+    counters: {
+      conversations: open.counters.conversations,
+      turnsUsed: open.counters.turnsUsed,
+      refusals: open.counters.refusals,
+      ...(open.counters.lastRefusalReason ? { lastRefusalReason: open.counters.lastRefusalReason } : {}),
+      ...(open.counters.lastRefusalAtMs === undefined ? {} : { lastRefusalAtMs: open.counters.lastRefusalAtMs }),
+    },
+    originAllowlist: open.originAllowlist,
+    ...(open.visitorNotice ? { visitorNotice: open.visitorNotice } : {}),
+    restoreWithheldTools: open.restoreWithheldTools,
+    ...(open.suspensionReason ? { suspensionReason: open.suspensionReason } : {}),
+    ...(open.suspendedAtMs === undefined ? {} : { suspendedAtMs: open.suspendedAtMs }),
+    ...(open.allowanceWindowStartedAtMs === undefined
+      ? {}
+      : { allowanceWindowStartedAtMs: open.allowanceWindowStartedAtMs }),
+    ...(open.openedAtMs === undefined ? {} : { openedAtMs: open.openedAtMs }),
+    eligible: isA2aOpenEligible(publication.hostAgentId),
+    createdAtMs: open.createdAtMs,
+    updatedAtMs: open.updatedAtMs,
+  };
+}
+
+/** The settings patch, taken off the wire without trusting any of it. */
+function settingsParam(params: unknown): A2aOpenSettingsPatch | undefined {
+  const value = (params as { settings?: unknown } | undefined)?.settings;
+  return value && typeof value === "object" ? (value as A2aOpenSettingsPatch) : undefined;
 }
 
 const a2aHandlersUngated: GatewayRequestHandlers = {
@@ -499,6 +570,134 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       return;
     }
     respond(true, { localAgentId: result.localAgentId, revokedGrant: result.revokedGrant }, undefined);
+  },
+
+  "a2a.open.prepare": async ({ params, respond, client }) => {
+    const publicationId = stringParam(params, "publicationId");
+    if (!publicationId) {
+      invalid(respond, "invalid a2a.open.prepare params: publicationId is required");
+      return;
+    }
+    const raw = (params ?? {}) as Record<string, unknown>;
+    const result = await prepareOpenPublication({
+      publicationId,
+      proposal: {
+        ...(typeof raw.dailyAllowance === "number" ? { dailyAllowance: raw.dailyAllowance } : {}),
+        ...(typeof raw.retentionDays === "number" ? { retentionDays: raw.retentionDays } : {}),
+        ...(Array.isArray(raw.originAllowlist) ? { originAllowlist: raw.originAllowlist as string[] } : {}),
+        ...(typeof raw.visitorNotice === "string" ? { visitorNotice: raw.visitorNotice } : {}),
+      },
+      caller: callerFor(client),
+    });
+    if (!result.ok) {
+      refuse(respond, result.reason, result.detail);
+      return;
+    }
+    respond(true, { open: openRow(result.open) }, undefined);
+  },
+
+  "a2a.open.confirm": async ({ params, respond, client }) => {
+    const publicationId = stringParam(params, "publicationId");
+    if (!publicationId) {
+      invalid(respond, "invalid a2a.open.confirm params: publicationId is required");
+      return;
+    }
+    const result = await confirmOpenPublication({
+      publicationId,
+      ...(settingsParam(params) ? { settings: settingsParam(params)! } : {}),
+      origin: resolveA2aExpectedOrigin(),
+      caller: callerFor(client),
+    });
+    if (!result.ok) {
+      refuse(respond, result.reason, result.detail);
+      return;
+    }
+    // The URL carries the credential and this is one of the two responses that
+    // may. It is not stored, not logged, and not recoverable from the row.
+    respond(true, { open: openRow(result.open), url: result.url }, undefined);
+  },
+
+  "a2a.open.update": async ({ params, respond, client }) => {
+    const publicationId = stringParam(params, "publicationId");
+    const settings = settingsParam(params);
+    if (!publicationId || !settings) {
+      invalid(respond, "invalid a2a.open.update params: publicationId and settings are required");
+      return;
+    }
+    const result = await updateOpenPublicationSettings({ publicationId, settings, caller: callerFor(client) });
+    if (!result.ok) {
+      refuse(respond, result.reason, result.detail);
+      return;
+    }
+    respond(true, { open: openRow(result.open) }, undefined);
+  },
+
+  "a2a.open.list": ({ respond }) => {
+    respond(true, { open: listA2aOpenPublications().flatMap((row) => openRow(row) ?? []) }, undefined);
+  },
+
+  "a2a.open.suspend": async ({ params, respond, client }) => {
+    const publicationId = stringParam(params, "publicationId");
+    if (!publicationId) {
+      invalid(respond, "invalid a2a.open.suspend params: publicationId is required");
+      return;
+    }
+    const result = await suspendOpenPublication({ publicationId, caller: callerFor(client) });
+    if (!result.ok) {
+      refuse(respond, result.reason, result.detail);
+      return;
+    }
+    respond(true, { open: openRow(result.open) }, undefined);
+  },
+
+  "a2a.open.resume": async ({ params, respond, client }) => {
+    const publicationId = stringParam(params, "publicationId");
+    if (!publicationId) {
+      invalid(respond, "invalid a2a.open.resume params: publicationId is required");
+      return;
+    }
+    const result = await resumeOpenPublication({ publicationId, caller: callerFor(client) });
+    if (!result.ok) {
+      refuse(respond, result.reason, result.detail);
+      return;
+    }
+    respond(true, { open: openRow(result.open) }, undefined);
+  },
+
+  "a2a.open.rotate": async ({ params, respond, client }) => {
+    const publicationId = stringParam(params, "publicationId");
+    if (!publicationId) {
+      invalid(respond, "invalid a2a.open.rotate params: publicationId is required");
+      return;
+    }
+    const result = await rotateOpenPublicationToken({
+      publicationId,
+      origin: resolveA2aExpectedOrigin(),
+      caller: callerFor(client),
+    });
+    if (!result.ok) {
+      refuse(respond, result.reason, result.detail);
+      return;
+    }
+    respond(
+      true,
+      { open: openRow(result.open), url: result.url, endedConversations: result.endedConversations },
+      undefined,
+    );
+  },
+
+  "a2a.open.close": async ({ params, respond, client }) => {
+    const publicationId = stringParam(params, "publicationId");
+    if (!publicationId) {
+      invalid(respond, "invalid a2a.open.close params: publicationId is required");
+      return;
+    }
+    const result = await closeOpenPublication({ publicationId, caller: callerFor(client) });
+    if (!result.ok) {
+      refuse(respond, result.reason, result.detail);
+      return;
+    }
+    respond(true, { publicationId: result.publicationId, revokedGrant: result.revokedGrant }, undefined);
   },
 };
 
