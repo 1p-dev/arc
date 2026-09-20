@@ -48,7 +48,7 @@ export const A2A_SDK_TASK_STATE_NAMES: Readonly<Record<string, A2aPublicTaskStat
 /** The peer's state name as one of ours. Anything else is `unknown`. */
 export function mapA2aSdkTaskStateName(name: unknown): A2aPublicTaskState {
   return typeof name === "string" && name in A2A_SDK_TASK_STATE_NAMES
-    ? (A2A_SDK_TASK_STATE_NAMES[name] as A2aPublicTaskState)
+    ? A2A_SDK_TASK_STATE_NAMES[name]
     : normalizeA2aPublicTaskState(undefined);
 }
 

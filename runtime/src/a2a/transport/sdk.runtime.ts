@@ -42,6 +42,6 @@ export {
   TaskStatusUpdateEvent,
   taskStateToJSON,
 } from "@a2a-js/sdk";
-export { ClientFactory, JsonRpcTransportFactory } from "@a2a-js/sdk/client";
-export { RequestMalformedError, TaskNotFoundError, UnsupportedOperationError } from "@a2a-js/sdk/errors";
+export { ClientFactory, DefaultAgentCardResolver, JsonRpcTransportFactory } from "@a2a-js/sdk/client";
+export { A2AError, RequestMalformedError, TaskNotFoundError, UnsupportedOperationError } from "@a2a-js/sdk/errors";
 export { JsonRpcTransportHandler, ServerCallContext } from "@a2a-js/sdk/server";

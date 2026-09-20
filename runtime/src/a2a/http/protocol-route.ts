@@ -49,6 +49,7 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type AuthRateLimiter, createAuthRateLimiter } from "../../gateway/auth-rate-limit.js";
+import { INLINE_USER_TURN_LIMIT_BYTES } from "../../gateway/inline-user-turn-limit.js";
 import { advanceA2aHopChain } from "../conversation/hop-guard.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../pairing/peer-client.js";
 import { authorizeA2aRequest } from "../service.js";
@@ -80,16 +81,17 @@ export const A2A_AGENT_ROUTE_PREFIX = `${A2A_HTTP_ROUTE_PREFIX}/agent`;
 export const A2A_MAX_RPC_BODY_BYTES = 256 * 1024;
 
 /**
- * The cap on the text of one message.
+ * The cap on the text of one message, and it is NOT a number of ours.
  *
- * A peer message becomes an inline user turn on the receiving side, and that
- * path has a limit of its own; a message over it fails deep inside the queue
- * where a peer learns nothing useful. This refuses earlier, with its own token,
- * so the caller is told which of the two sizes it broke. The number is a
- * deliberate under-estimate of the queue's own limit and is to be reconciled
- * with it when the ingress lane reports the exact figure.
+ * A peer's message becomes an inline user turn on the receiving side, and that
+ * path already owns the limit (`gateway/inline-user-turn-limit.ts`). Writing a
+ * second number here would be a copy that drifts, and the direction it drifts
+ * decides whether a peer is refused for something the queue would have taken or
+ * accepted into something that fails deeper in. So the constant is imported and
+ * the refusal simply happens EARLIER, before a task row exists, under the token
+ * the ingress uses for the same cause.
  */
-export const A2A_MAX_MESSAGE_TEXT_BYTES = 24 * 1024;
+export const A2A_MAX_MESSAGE_TEXT_BYTES = INLINE_USER_TURN_LIMIT_BYTES;
 
 const RATE_LIMIT = { maxAttempts: 10, windowMs: 60_000, lockoutMs: 60_000 } as const;
 const RATE_LIMIT_SCOPE = "a2a-protocol";
@@ -316,7 +318,9 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, agentId: str
     sendJson(res, 200, result);
     return;
   }
-  res.writeHead(200, { ...sdk.SSE_HEADERS, connection: "keep-alive" });
+  // The SDK owns the SSE header set; adding a second spelling of
+  // `Connection` here would put two of it on the wire.
+  res.writeHead(200, { ...sdk.SSE_HEADERS });
   try {
     for await (const frame of result) {
       if (res.writableEnded) {

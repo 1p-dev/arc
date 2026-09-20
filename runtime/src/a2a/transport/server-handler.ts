@@ -240,13 +240,6 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     // The server names a new task; a peer continuing one names it. The row is
     // grant-scoped either way, so two peers cannot collide on one id.
     const peerTaskId = message.taskId || randomUUID();
-    await touchA2aTask({
-      contextKey: conversation.contextKey,
-      grantId: call.grantId,
-      peerTaskId,
-      initialState: "working",
-      now,
-    });
     const outcome = await receive(
       {
         grantId: call.grantId,
@@ -263,8 +256,21 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       { now },
     );
     if (outcome.state.status === "refused" || outcome.state.status === "failed") {
+      // NOTHING DURABLE ON A REFUSAL. The row is written only once the ingress
+      // has accepted, so a refused message leaves no task behind for a later
+      // reader to mistake for work that was started.
       throw refuseExchange(outcome.state.reason, "ingress", outcome.state.detail);
     }
+    // Idempotent, and the ingress has usually written it already: a message is
+    // evidence the task EXISTS and no evidence that it is working, which is why
+    // this touches rather than recording a state.
+    await touchA2aTask({
+      contextKey: conversation.contextKey,
+      grantId: call.grantId,
+      peerTaskId,
+      initialState: "working",
+      now,
+    });
     return {
       task: taskFor({ peerTaskId, peerContextId: conversation.peerContextId, state: taskStateOf(call.grantId, peerTaskId) }),
       conversation,

@@ -110,6 +110,11 @@ export const A2A_EXCHANGE_REFUSAL_WIRE_TOKEN = {
   unknown_context: "unknown_context",
   chat_deleted: "chat_deleted",
   unknown_target: "unknown_context",
+  // An unreadable frozen return route is this instance's own fault and not
+  // something a peer can act on, so it collapses with the rest: the operator
+  // fact is in the log line.
+  return_route_unreadable: "unknown_context",
+  message_too_large: "message_too_large",
   peer_unreachable: "unknown_context",
   peer_refused: "unknown_context",
   wire_version_unsupported: "wire_version_unsupported",
