@@ -10,6 +10,7 @@ import {
   markBrowserAgentConnectionDetached,
 } from "./agent-activity.js";
 import { withNoProxyForCdpUrl } from "./cdp-proxy-bypass.js";
+import { cdpRelayConnectOptionsForUrl } from "./cdp-relay/registry.js";
 import {
   closeUnresponsivePageTargets,
   describeUnresponsiveTargets,
@@ -524,7 +525,14 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
         const wsUrl = await getChromeWebSocketUrl(normalized, timeout).catch(() => null);
         const endpoint = wsUrl ?? normalized;
         const headers = getHeadersWithAuth(endpoint);
-        const noDefaults = Boolean(getVisualBrowserBackendForCdpUrl(normalized));
+        // A browser this runtime does not own is connected to with Playwright's
+        // own `noDefaults`: the visible browser wants its own context defaults
+        // left alone, and a person's browser behind a CDP relay cannot answer
+        // `Browser.setDownloadBehavior` at all (`cdp-relay/shims.ts`), so
+        // without the flag `connectOverCDP` fails at connect.
+        const noDefaults =
+          Boolean(getVisualBrowserBackendForCdpUrl(normalized)) ||
+          Boolean(cdpRelayConnectOptionsForUrl(normalized)?.noDefaults);
         // Bypass proxy for loopback CDP connections (#31219)
         const browser = await withNoProxyForCdpUrl(endpoint, () =>
           chromium.connectOverCDP(endpoint, { timeout, headers, noDefaults }),

@@ -7,6 +7,7 @@ import { resolveProfile } from "./config.js";
 import { BrowserProfileNotFoundError, toBrowserErrorResponse } from "./errors.js";
 import { InvalidBrowserNavigationUrlError } from "./navigation-guard.js";
 import { getBrowserProfileCapabilities } from "./profile-capabilities.js";
+import { isCdpRelayProfileName } from "./relay-profiles.js";
 import { refreshResolvedBrowserConfigFromDisk, resolveBrowserProfileWithHotReload } from "./resolved-config-refresh.js";
 import { createProfileAvailability } from "./server-context.availability.js";
 import { createProfileResetOps } from "./server-context.reset.js";
@@ -159,6 +160,14 @@ export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteCon
 
     for (const name of listKnownProfileNames(current)) {
       signal?.throwIfAborted();
+      // A person's own browser behind a CDP relay is an attachment, not a
+      // profile anybody manages: it cannot be linked, defaulted or deleted, it
+      // exists only while their browser is attached, and its URL carries the
+      // token that keeps other processes off that endpoint. `browser status`
+      // on the node answers what an agent needs to know about it instead.
+      if (isCdpRelayProfileName(name)) {
+        continue;
+      }
       const profileState = current.profiles.get(name);
       const profile = resolveProfile(current.resolved, name) ?? profileState?.profile;
       if (!profile) {

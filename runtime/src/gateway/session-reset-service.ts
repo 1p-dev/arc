@@ -6,6 +6,7 @@ import { abortEmbeddedPiRun, waitForEmbeddedPiRunEnd } from "../agents/pi-embedd
 import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import { stopSubagentsForRequester } from "../auto-reply/reply/abort.js";
 import { clearSessionQueues } from "../auto-reply/reply/queue.js";
+import { releaseCdpRelayEndpointsForSessions } from "../browser/cdp-relay/registry.js";
 import { closeTrackedBrowserTabsForSessions } from "../browser/session-tab-registry.js";
 import {
   preflightChatSessionIdentityTransition,
@@ -179,13 +180,21 @@ async function ensureSessionRuntimeCleanup(params: {
   target: ReturnType<typeof resolveGatewaySessionStoreTarget>;
   sessionId?: string;
 }) {
-  const closeTrackedBrowserTabs = async () => {
+  const releaseSessionBrowserHolds = async () => {
     const closeKeys = new Set<string>([
       params.key,
       params.target.canonicalKey,
       ...params.target.storeKeys,
       params.sessionId ?? "",
     ]);
+    // A CDP relay is this chat's hold on a person's own browser, with their
+    // browser's debugging banner up for as long as it lasts. It ends with the
+    // chat, beside the tabs: nobody is going to come back and use it, and the
+    // banner is the person's sign that somebody still might.
+    await releaseCdpRelayEndpointsForSessions({
+      sessionKeys: [...closeKeys],
+      reason: "the chat ended",
+    }).catch((err) => logVerbose(`cdp relay release failed: ${String(err)}`));
     return await closeTrackedBrowserTabsForSessions({
       sessionKeys: [...closeKeys],
       onWarn: (message) => logVerbose(message),
@@ -204,14 +213,14 @@ async function ensureSessionRuntimeCleanup(params: {
   });
   if (!params.sessionId) {
     clearBootstrapSnapshot(params.target.canonicalKey);
-    await closeTrackedBrowserTabs();
+    await releaseSessionBrowserHolds();
     return undefined;
   }
   abortEmbeddedPiRun(params.sessionId);
   const ended = await waitForEmbeddedPiRunEnd(params.sessionId, 15_000);
   clearBootstrapSnapshot(params.target.canonicalKey);
   if (ended) {
-    await closeTrackedBrowserTabs();
+    await releaseSessionBrowserHolds();
     return undefined;
   }
   return errorShape(ErrorCodes.UNAVAILABLE, `Session ${params.key} is still active; try again in a moment.`);

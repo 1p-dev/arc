@@ -19,6 +19,7 @@ import {
   LEGACY_OPENCLAW_BROWSER_PROFILE_NAME,
 } from "./constants.js";
 import { CDP_PORT_RANGE_START } from "./profiles.js";
+import { cdpRelayProfiles } from "./relay-profiles.js";
 
 export const DEFAULT_BROWSER_IDLE_FAILSAFE_HOURS = 1;
 export const DEFAULT_BROWSER_WATCHDOG_ACTION_BUDGET_MS = 60_000;
@@ -230,6 +231,21 @@ function ensureDefaultProfile(
 }
 
 /**
+ * Add a profile for every browser a CDP relay is attached to right now.
+ *
+ * The relay's profiles are the runtime's own and never reach the config file
+ * (`relay-profiles.ts` says why), so this is the one place they join the table
+ * every reader resolves against. Added LAST on purpose: while a person's
+ * browser is attached, the live endpoint is the truth for its own name, and
+ * that name carries a digest of the node id, so a configured row could only
+ * collide with it deliberately.
+ */
+function withCdpRelayProfiles(profiles: Record<string, BrowserProfileConfig>): Record<string, BrowserProfileConfig> {
+  const relays = cdpRelayProfiles();
+  return Object.keys(relays).length > 0 ? { ...profiles, ...relays } : profiles;
+}
+
+/**
  * Ensure a built-in "user" profile exists for Chrome's existing-session attach flow.
  */
 function ensureDefaultUserBrowserProfile(
@@ -301,8 +317,10 @@ export function resolveBrowserConfig(cfg: BrowserConfig | undefined, rootConfig?
   const legacyCdpPort = rawCdpUrl ? cdpInfo.port : undefined;
   const isWsUrl = cdpInfo.parsed.protocol === "ws:" || cdpInfo.parsed.protocol === "wss:";
   const legacyCdpUrl = rawCdpUrl && isWsUrl ? cdpInfo.normalized : undefined;
-  const profiles = ensureDefaultUserBrowserProfile(
-    ensureDefaultProfile(cfg?.profiles, defaultColor, legacyCdpPort, cdpPortRangeStart, legacyCdpUrl),
+  const profiles = withCdpRelayProfiles(
+    ensureDefaultUserBrowserProfile(
+      ensureDefaultProfile(cfg?.profiles, defaultColor, legacyCdpPort, cdpPortRangeStart, legacyCdpUrl),
+    ),
   );
   const cdpProtocol = cdpInfo.parsed.protocol === "https:" ? "https" : "http";
 
