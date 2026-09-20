@@ -8,6 +8,7 @@ import {
   resolvePairingPaths,
   writeJsonAtomic,
 } from "./pairing-files.js";
+import { recordFailedPairingAttempt } from "./pairing-attempts.js";
 import { generatePairingToken, verifyPairingToken } from "./pairing-token.js";
 
 /**
@@ -191,13 +192,18 @@ export async function redeemDeviceCode(params: DeviceCodeRedeemParams): Promise<
     }
     const [key, record] = found;
     if (!safeEqualSecret(deriveCodeChallenge(params.codeVerifier), record.challenge)) {
-      const attempts = record.attempts + 1;
-      if (attempts >= DEVICE_CODE_MAX_ATTEMPTS) {
+      // The attempt rule is shared with the A2A peer pairing; only the store
+      // differs. See `./pairing-attempts.ts`.
+      const outcome = recordFailedPairingAttempt({
+        attempts: record.attempts,
+        maxAttempts: DEVICE_CODE_MAX_ATTEMPTS,
+      });
+      if (outcome.kind === "burn") {
         delete state[key];
         await persistState(state, params.baseDir);
         return { ok: false, reason: "too_many_attempts" };
       }
-      state[key] = { ...record, attempts };
+      state[key] = { ...record, attempts: outcome.attempts };
       await persistState(state, params.baseDir);
       return { ok: false, reason: "verifier_mismatch" };
     }
