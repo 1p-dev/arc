@@ -298,6 +298,21 @@ export async function receiveA2aPeerMessage(
     );
   }
 
+  if (!context.returnRoute) {
+    // `return-route.ts` says a conversation with no readable route delivers
+    // nothing, and this is where that is true rather than merely stated. The
+    // column is written once when the conversation opens and no statement
+    // anywhere updates it, so an unreadable one is a corrupt row, not a chat
+    // with nowhere to answer. Delivering anyway would run the turn and answer
+    // into the dashboard while the person waiting is on a channel.
+    return settle(
+      { status: "refused", reason: "return_route_unreadable" },
+      onReturnPath,
+      context.contextKey,
+      context.localSessionKey,
+    );
+  }
+
   const correlation = onReturnPath;
   const peerId = resolveA2aGrantPeerId(grant);
   const remoteAuthor = peerId
@@ -330,7 +345,7 @@ export async function receiveA2aPeerMessage(
       // is matched EXACTLY against an active run's channel and a mismatch
       // declines the steer, which would turn an interrupt into a queued turn for
       // the common case of a dashboard chat.
-      ...(context.returnRoute?.delivery.deliver ? { delivery: context.returnRoute.delivery } : {}),
+      ...(context.returnRoute.delivery.deliver ? { delivery: context.returnRoute.delivery } : {}),
       steerMode: "interrupt",
     });
     // `processed` is a receipt for a message the queue has already RUN, so a

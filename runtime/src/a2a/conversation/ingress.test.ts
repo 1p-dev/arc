@@ -484,6 +484,59 @@ describe("receiving a peer's message", () => {
     expect(outcome.state).toMatchObject({ status: "delivered" });
   });
 
+  it("refuses rather than answering into the wrong place when the frozen route cannot be read", async () => {
+    const { grant, context } = await setUpPublished();
+    // The column is written once when a conversation opens and no statement
+    // anywhere updates it, so this is a corrupt row rather than a chat with
+    // nowhere to answer. The schema's own `json_valid` check means it cannot be
+    // broken JSON; what it can be is valid JSON that is not a route, which is
+    // what a row from another build looks like.
+    getEasyDb()
+      .prepare("UPDATE a2a_contexts SET return_route_json = ? WHERE context_key = ?")
+      .run('{"delivery":{}}', context.contextKey);
+
+    const outcome = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+
+    // Not a silent degrade to "no external destination", which would run the
+    // turn and answer into the dashboard while the person waiting is on a
+    // channel.
+    expect(outcome.state).toMatchObject({ status: "refused", reason: "return_route_unreadable" });
+    expect(delivered).toEqual([]);
+  });
+
+  it("does not lose an async observer's failure to an unhandled rejection", async () => {
+    const { grant } = await setUpPublished();
+    const logged: string[] = [];
+    setA2aObserverFailureLogger((message) => logged.push(message));
+    // `async` is assignable to a `=> void` signature, so this is what a section
+    // will write; before, its rejection arrived as an unhandled rejection with
+    // nothing naming which observer produced it.
+    registerA2aConversationObserver({
+      id: "slow-and-broken",
+      onExchangeState: async () => {
+        await Promise.resolve();
+        throw new Error("a rejected observer must not break a conversation either");
+      },
+    });
+
+    const outcome = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    // The catch runs on a microtask, so let it.
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(outcome.state).toMatchObject({ status: "delivered" });
+    expect(delivered).toHaveLength(1);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain("slow-and-broken");
+    expect(logged[0]).toContain("must not break a conversation either");
+  });
+
   it("tells its observers what happened without waking anything itself", async () => {
     const { grant } = await setUpPublished();
     const seen: string[] = [];

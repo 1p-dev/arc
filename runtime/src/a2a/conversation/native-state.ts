@@ -21,7 +21,11 @@
  *
  * A THROWING OBSERVER NEVER BREAKS A CONVERSATION. Notification is best-effort
  * and each subscriber is isolated: a section that fails to render a notice must
- * not be able to stop a message being delivered.
+ * not be able to stop a message being delivered. That covers a handler that
+ * REJECTS as well as one that throws, and neither is awaited -- fan-out runs on
+ * the path that answers the peer, so a subscriber's own work never holds that
+ * answer up. A subscriber doing something slow SYNCHRONOUSLY still does, and
+ * nothing here can prevent that; its work belongs behind its own await.
  */
 
 import { createSubsystemLogger, type SubsystemLogger } from "../../logging/subsystem.js";
@@ -48,6 +52,15 @@ export type A2aExchangeRefusal =
   | "unknown_context"
   /** The conversation's chat has been deleted. A late message cannot recreate it. */
   | "chat_deleted"
+  /**
+   * The conversation's recorded destination cannot be read.
+   *
+   * The route is frozen when a conversation opens and is never rewritten, so
+   * an unreadable one is a corrupt or half-written row rather than a chat with
+   * nowhere to answer. Refused, because the alternative is a turn that runs and
+   * answers into the dashboard while the person waiting is on a channel.
+   */
+  | "return_route_unreadable"
   /**
    * The conversation's local agent is not registered, or is not authorized for
    * its chat. The chat itself is intact, so this is refused and NOT terminal:
@@ -129,12 +142,25 @@ export type A2aArtifactNotice = {
   atMs: number;
 };
 
+/**
+ * A handler may be `async`, so its failures arrive as a rejected promise.
+ *
+ * Declaring the return type as `void` never stopped anyone writing one: an
+ * `async` function is assignable to a `() => void` signature, so a section
+ * whose observer threw after its first `await` produced an unhandled rejection
+ * with nothing naming which observer produced it -- the exact failure this
+ * module's own header says it prevents, arriving through the one door the type
+ * left open. `void | Promise<void>` makes the shape the code has to handle
+ * visible in the shape callers are allowed to write.
+ */
+export type A2aObserverHandler<T> = (update: T) => void | Promise<void>;
+
 export type A2aConversationObserver = {
   /** A name, so a failing observer can be attributed in a log. */
   id: string;
-  onExchangeState?: (update: A2aExchangeStateUpdate) => void;
-  onTaskState?: (update: A2aTaskStateUpdate) => void;
-  onArtifact?: (notice: A2aArtifactNotice) => void;
+  onExchangeState?: A2aObserverHandler<A2aExchangeStateUpdate>;
+  onTaskState?: A2aObserverHandler<A2aTaskStateUpdate>;
+  onArtifact?: A2aObserverHandler<A2aArtifactNotice>;
 };
 
 const observers = new Map<string, A2aConversationObserver>();
@@ -186,7 +212,11 @@ function reportObserverFailure(message: string): void {
   subsystem.warn(message);
 }
 
-function fanOut<T>(name: string, update: T, pick: (observer: A2aConversationObserver) => ((value: T) => void) | undefined): void {
+function fanOut<T>(
+  name: string,
+  update: T,
+  pick: (observer: A2aConversationObserver) => A2aObserverHandler<T> | undefined,
+): void {
   // A snapshot, so an observer that registers or drops another one while it is
   // being called cannot change who this event reaches.
   const current = Array.from(observers.values());
@@ -195,12 +225,21 @@ function fanOut<T>(name: string, update: T, pick: (observer: A2aConversationObse
     if (!handler) {
       continue;
     }
-    try {
-      handler(update);
-    } catch (error) {
+    const failed = (error: unknown): void => {
       reportObserverFailure(
         `a2a conversation observer "${observer.id}" failed on ${name}: ${error instanceof Error ? error.message : String(error)}`,
       );
+    };
+    try {
+      // Not awaited: fan-out runs on the path that answers the peer, and a
+      // subscriber's own work is never allowed to hold that answer up. The
+      // catch is attached all the same, because an unattributed unhandled
+      // rejection is the one failure shape a later diagnosis cannot recover
+      // from -- the conversation carries on correctly and the section that
+      // failed looks like it was never told.
+      void Promise.resolve(handler(update)).catch(failed);
+    } catch (error) {
+      failed(error);
     }
   }
 }
