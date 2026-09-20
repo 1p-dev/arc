@@ -1,0 +1,102 @@
+/**
+ * The requester's half, against the real store and a fake owner.
+ *
+ * The owner is faked rather than booted because what is under test is what
+ * THIS side does with what it gets back, and the owner's own half has its own
+ * file. The fake dedups the way the real one does (`incoming.ts` keeps the
+ * FIRST commitment for a peer and a publication), which is the behaviour the
+ * duplicate-paste case turns on.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
+import { listA2aPairingRequests } from "../store/pairing-requests.js";
+import type { A2aPairingCaller } from "./authz.js";
+import type { A2aPeerPairingTransport } from "./peer-client.js";
+import { readOutgoingPairingCode, startOutgoingPairingRequest } from "./outgoing.js";
+
+const OWNER = createA2aTestKeys();
+const HUMAN: A2aPairingCaller = { kind: "human", role: "operator", scopes: ["operator.write"] };
+const SHARE_URL = "https://acme.example/__a2a__/agent/researcher";
+
+let env: A2aTestEnvironment;
+let seen: Array<{ hostAgentId: string; codeCommitment: string }>;
+
+/** An owner that answers, records the first commitment it sees, and keeps it. */
+function fakeOwner(): A2aPeerPairingTransport {
+  let assigned: string | null = null;
+  return {
+    requestPairing: async (_target, body) => {
+      seen.push({ hostAgentId: body.hostAgentId, codeCommitment: body.codeCommitment });
+      assigned ??= "owner-request-1";
+      return {
+        ok: true,
+        reply: {
+          requestId: assigned,
+          expiresAtMs: Date.now() + 600_000,
+          peerPublicKey: OWNER.publicKey,
+          hostAgentId: body.hostAgentId,
+        },
+      };
+    },
+    pollPairing: async () => ({
+      ok: true,
+      reply: { state: "pending", peerPublicKey: OWNER.publicKey, hostAgentId: "researcher" },
+    }),
+  };
+}
+
+beforeEach(() => {
+  env = createA2aTestEnvironment("a2a-pairing-outgoing-");
+  seen = [];
+});
+
+afterEach(() => {
+  env.dispose();
+});
+
+describe("startOutgoingPairingRequest", () => {
+  it("refuses a second request for a target that already has a live one", async () => {
+    const transport = fakeOwner();
+    const first = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, label: "acme", transport });
+    expect(first.ok).toBe(true);
+
+    const again = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, label: "acme", transport });
+
+    // The owner keeps the FIRST commitment, so a second local row holds a code
+    // that can never be right -- and every attempt with it costs the owner one
+    // of five. A double click, a retry after a slow first attempt or a second
+    // tab all reach this, and neither person can see why the code is refused.
+    expect(again).toMatchObject({ ok: false, reason: "already_requested" });
+    if (!again.ok) {
+      // And it says WHICH request is the live one, so the page can show the
+      // code the other side is actually waiting for.
+      expect(again.requestId).toBe(first.ok ? first.request.requestId : undefined);
+    }
+    expect(listA2aPairingRequests()).toHaveLength(1);
+  });
+
+  it("does not ask the owner twice", async () => {
+    const transport = fakeOwner();
+    await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
+    await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
+    // The refusal is local: a duplicate paste costs the other instance nothing,
+    // including a rate-limit attempt.
+    expect(seen).toHaveLength(1);
+  });
+
+  it("keeps the code the first request minted", async () => {
+    const transport = fakeOwner();
+    const first = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
+    const code = readOutgoingPairingCode({
+      requestId: first.ok ? first.request.requestId : "",
+      caller: HUMAN,
+    });
+    await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
+    const after = readOutgoingPairingCode({
+      requestId: first.ok ? first.request.requestId : "",
+      caller: HUMAN,
+    });
+    expect(after.ok && code.ok && after.code).toBe(code.ok ? code.code : null);
+  });
+});

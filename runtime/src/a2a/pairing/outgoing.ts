@@ -33,9 +33,14 @@ import {
   createA2aPairingRequest,
   deleteA2aPairingRequest,
   getA2aPairingRequest,
+  listA2aPairingRequests,
 } from "../store/pairing-requests.js";
 import { deriveA2aPeerKeyId, getA2aPeer, getA2aPeerByKeyId, upsertA2aPeer } from "../store/peers.js";
-import { getA2aPublishedAgent, upsertA2aPublishedAgent } from "../store/publications.js";
+import {
+  getA2aPublishedAgent,
+  listA2aPublishedAgents,
+  upsertA2aPublishedAgent,
+} from "../store/publications.js";
 import type { A2aImportedAgent, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../store/types.js";
 import { authorizeA2aPairingConfirmation, authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
@@ -56,7 +61,18 @@ export type A2aStartRequestFailure =
 
 export type A2aStartRequestResult =
   | { ok: true; request: A2aPairingRequest; peer: A2aPeer; publication: A2aPublishedAgent }
-  | { ok: false; reason: A2aStartRequestFailure; scope?: string; detail?: string };
+  | {
+      ok: false;
+      reason: A2aStartRequestFailure;
+      scope?: string;
+      detail?: string;
+      /**
+       * On `already_requested`, the pairing that is already live. The page
+       * shows THAT code: the owner keeps the first commitment it was sent, so
+       * any other code is one the other side can never accept.
+       */
+      requestId?: string;
+    };
 
 /**
  * Start a request from a pasted URL.
@@ -87,6 +103,20 @@ export async function startOutgoingPairingRequest(input: {
   const self = await ensureSelfA2aPeer(now);
   if (!self.ok) {
     return { ok: false, reason: "identity_unavailable", detail: self.detail };
+  }
+
+  // A SECOND PASTE OF THE SAME LINK IS NOT A SECOND PAIRING.
+  //
+  // The owner dedups on its side and keeps the FIRST commitment it was sent, so
+  // a second local row holds a code that can never be accepted -- and every
+  // attempt with it costs the owner one of five, which five duplicate pastes
+  // spend outright. Neither person can see why: the owner sees a wrong code and
+  // the requester reads out the code the page shows them. Caught here, before
+  // the network call, on the URL that was pasted, so a double click costs the
+  // other instance nothing at all.
+  const alreadyLive = findLiveOutgoingRequestForCardUrl(input.url, now);
+  if (alreadyLive) {
+    return { ok: false, reason: "already_requested", requestId: alreadyLive.requestId };
   }
 
   const code = generateA2aPairingCode();
@@ -135,6 +165,15 @@ export async function startOutgoingPairingRequest(input: {
     })
   ) {
     return { ok: false, reason: "already_requested" };
+  }
+  // The same check again, now that the reply has resolved the publication: two
+  // different spellings of one agent's URL reach the same row here and not
+  // above.
+  const livePending = listA2aPairingRequests({ direction: A2A_OUTGOING_GRANT_DIRECTION, now }).find(
+    (candidate) => candidate.publicationId === publication.publicationId,
+  );
+  if (livePending) {
+    return { ok: false, reason: "already_requested", requestId: livePending.requestId };
   }
 
   const request = await createA2aPairingRequest({
@@ -292,6 +331,32 @@ export async function claimOutgoingPairingRequest(input: {
     });
   }
   return { ok: true, state: "approved", imported: registered.registration, peer, publication: named };
+}
+
+/**
+ * A live outgoing request for the publication this URL points at, if there is
+ * one.
+ *
+ * Keyed on the stored `cardUrl`, which is the URL the person pasted the first
+ * time, so this answers before any network call. A different spelling of the
+ * same agent's URL is caught by the second check, after the owner's reply has
+ * resolved the publication.
+ */
+function findLiveOutgoingRequestForCardUrl(url: string, now: () => number): A2aPairingRequest | null {
+  const trimmed = url.trim();
+  const publicationIds = new Set(
+    listA2aPublishedAgents()
+      .filter((publication) => publication.cardUrl === trimmed)
+      .map((publication) => publication.publicationId),
+  );
+  if (publicationIds.size === 0) {
+    return null;
+  }
+  return (
+    listA2aPairingRequests({ direction: A2A_OUTGOING_GRANT_DIRECTION, now }).find((request) =>
+      publicationIds.has(request.publicationId),
+    ) ?? null
+  );
 }
 
 /** The origin a publication was reached at, from the URL we stored for it. */
