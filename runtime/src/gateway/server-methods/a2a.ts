@@ -499,33 +499,55 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
 };
 
 /**
- * The two methods only a person may call, refused to a connection that says it
- * is not one.
+ * The three methods only a person may call, refused to a connection that is not
+ * one of the two surfaces a person actually sits in front of.
  *
  * `A2A_HUMAN_ONLY_RPC_METHODS` is stated in the contract "so the tool, the
  * handlers and their tests compare against one list rather than three copies of
- * a judgement", and until now it had ZERO production callers: the tool relied on
- * its action union and the handlers on the pairing functions, so a fifteenth
- * method that touched a code would have been caught by a reviewer and by
- * nothing else. This is the one place that reads the list.
+ * a judgement", and before this it had ZERO production callers: the tool relied
+ * on its action union and the handlers on the pairing functions, so a
+ * sixteenth method that touched a code would have been caught by a reviewer and
+ * by nothing else. This is the one place that reads the list.
  *
- * WHAT IT IS WORTH, EXACTLY. `client.mode` is self-declared in the connect
- * frame, so this raises the bar and is not a boundary. `easy gateway call` is
- * unvalidated and runs with the CLI's default operator scopes, which include
- * pairing; an agent with approved host exec can therefore reach these methods
- * by declaring another mode. That is the same statement this house already
- * makes about `device.pair.approve`, and section 01's acceptance line is
- * restated to match: no model-driven surface reaches these, and an agent that
- * can execute shell as the operator IS the operator. The independent review of
- * chunks B and C traced the paths; this closes the documented one.
+ * AN ALLOW-LIST, AND IT WAS A DENY-LIST, and the deny-list was refusing the
+ * wrong party. It named `cli` and `backend` and let everything else through:
+ * `node`, `probe`, `test`, `webchat` and -- read as a person on purpose -- an
+ * ABSENT mode, so a bespoke WebSocket client with operator scopes and no
+ * `client` block reached `a2a.pair.code` and `a2a.pair.approve`. Worse in the
+ * other direction: the control UI declares `mode: "backend"`, so the deny-list
+ * turned away the actual Connections page and the two methods were refused to
+ * the only caller that should ever have made them. The browser now declares
+ * `ui`, which is what it is, and this is the set of modes that ARE a person's
+ * page. An absent mode is refused rather than assumed.
+ *
+ * WHAT IT IS WORTH, EXACTLY, AND IT IS UNCHANGED. `client.mode` is
+ * self-declared in the connect frame, so an allow-list raises the bar and is
+ * still not a boundary: anything that can already run as the operator can
+ * declare `ui`. `easy gateway call` is unvalidated and runs with the CLI's
+ * default operator scopes, which include pairing. That is the same statement
+ * this house already makes about `device.pair.approve`, and section 01's
+ * acceptance line says it: no model-driven surface reaches these, and an agent
+ * that can execute shell as the operator IS the operator. The independent
+ * reviews traced the paths; this closes the documented ones and the limitation
+ * stays written down.
  */
-const AUTOMATED_CLIENT_MODES = new Set<string>([GATEWAY_CLIENT_MODES.CLI, GATEWAY_CLIENT_MODES.BACKEND]);
+const PERSON_CLIENT_MODES = new Set<string>([GATEWAY_CLIENT_MODES.UI, GATEWAY_CLIENT_MODES.WEBCHAT]);
+
+/**
+ * The same set, for the pin that reads the browser's own source.
+ *
+ * Exported rather than restated, because a parity test that spelled the modes
+ * out again would be a third copy of the judgement this file exists to hold.
+ */
+export const PERSON_CLIENT_MODES_FOR_TESTS: ReadonlySet<string> = PERSON_CLIENT_MODES;
 
 function personDrivenConnection(client: { connect?: { client?: { mode?: string } } } | null | undefined): boolean {
   const mode = client?.connect?.client?.mode;
-  // An absent mode is a person: an older client that sends none is the browser
-  // or a human tool, and refusing it would break a pairing rather than a probe.
-  return typeof mode !== "string" || !AUTOMATED_CLIENT_MODES.has(mode);
+  // An absent mode is NOT a person. It used to be read as one, for older
+  // clients that send none; every client in this repository sends one, and
+  // "assume the caller is a human when it declines to say" is the shape of the
+  // hole rather than a kindness to it.
+  return typeof mode === "string" && PERSON_CLIENT_MODES.has(mode);
 }
 
 export const a2aHandlers: GatewayRequestHandlers = Object.fromEntries(
