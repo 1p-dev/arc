@@ -146,6 +146,18 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // it cannot retract what the peer already received, and the entry says so
   // rather than implying a recall.
   "a2a-pair-revoked",
+  // An A2A exchange is terminally undeliverable: an outbound send that ran out
+  // of its bounded retries, or an accepted inbound message that could not reach
+  // its chat. PASSIVE, and modelled on `session-input-failed`, which is the same
+  // fact one layer down. Appended, never delivered: a notice that woke the agent
+  // would be inviting it to retry a send the runtime has already given up on.
+  "a2a-delivery-failed",
+  // A file crossed, or failed to cross, an A2A connection. Owned here by section
+  // 02 so this file is touched once for the feature; emitted by section 03, which
+  // owns transfer. Passive by default -- a transfer has many fragments and
+  // receipts and none of them is news for an agent -- and delivered only for a
+  // TERMINAL outcome the agent is genuinely waiting on.
+  "a2a-transfer",
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];
