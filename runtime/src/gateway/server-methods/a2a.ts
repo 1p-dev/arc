@@ -33,6 +33,7 @@ import {
 } from "../../a2a/pairing/outgoing.js";
 import { a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
+import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
 import type { A2aImportUnavailableReason } from "../../a2a/contract.js";
 import { A2A_PAIRING_CODE_MAX_ATTEMPTS } from "../../a2a/pairing-code.js";
@@ -393,30 +394,21 @@ export const a2aHandlers: GatewayRequestHandlers = {
     respond(true, { peers: listA2aPeers().map(peerRow), grants: listA2aGrants().map(grantRow) }, undefined);
   },
 
-  "a2a.grant.revoke": async ({ params, respond }) => {
+  "a2a.grant.revoke": async ({ params, respond, client }) => {
     const grantId = stringParam(params, "grantId");
     if (!grantId) {
       invalid(respond, "invalid a2a.grant.revoke params: grantId is required");
       return;
     }
-    const before = getA2aGrant(grantId);
-    const grant = await revokeA2aGrantById(grantId);
-    if (!grant) {
-      refuse(respond, "unknown_grant");
+    // Through the module, like every other mutation in this family: the scope
+    // gate above is the gateway's and is skipped for a dispatch with no connect
+    // frame, so the authorization that matters is the one inside.
+    const result = await revokeA2aGrantForCaller({ grantId, caller: callerFor(client) });
+    if (!result.ok) {
+      refuse(respond, result.reason);
       return;
     }
-    if (before && isA2aGrantUsable(before.state)) {
-      const publication = getA2aPublishedAgent(grant.publicationId);
-      const peer = getA2aPeer(grant.granteePeerId);
-      await appendA2aPairingNotice({
-        kind: "revoked",
-        grantId: grant.grantId,
-        peerLabel: peer?.label ?? peer?.keyId.slice(0, 12) ?? "a peer",
-        agentLabel: publication?.displayName ?? publication?.hostAgentId ?? "an agent",
-        direction: grant.direction,
-      });
-    }
-    respond(true, { grant: grantRow(grant) }, undefined);
+    respond(true, { grant: grantRow(result.grant) }, undefined);
   },
 
   "a2a.imported.list": ({ respond }) => {

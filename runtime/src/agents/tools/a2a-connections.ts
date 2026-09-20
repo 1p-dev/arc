@@ -31,11 +31,26 @@ import { startOutgoingPairingRequest } from "../../a2a/pairing/outgoing.js";
 import { a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
-import { resolveImportedA2aTarget, revokeA2aGrantById } from "../../a2a/service.js";
+import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
+import { resolveImportedA2aTarget } from "../../a2a/service.js";
 import { listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
 import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
 import { getA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
 import { getA2aPublishedAgent } from "../../a2a/store/publications.js";
+
+/**
+ * The tool's name, as a literal, beside the contract that owns it.
+ *
+ * `platform-tests/unit/agent-tool-reachability-inventory.test.ts` reads every
+ * tool factory STATICALLY, with the TypeScript AST and no evaluation, to tell
+ * which tools exist without booting anything. An imported constant is not a
+ * string to that reader: it followed the delegation chain out of this file and
+ * failed six hops later inside `shared/global-singleton.ts`, naming a symbol
+ * that has nothing to do with this tool. So the literal lives here and
+ * `a2a-connections.test.ts` pins it to `A2A_MANAGEMENT_TOOL_NAME`, which is the
+ * same copy-and-pin the canon uses wherever a reader cannot import.
+ */
+const TOOL_NAME = "a2a_connections";
 
 /** Every call from this tool is an agent, by construction. */
 const AGENT_CALLER: A2aPairingCaller = { kind: "agent" };
@@ -86,7 +101,7 @@ function describeConnections(): string {
 
 export function createA2aConnectionsTool() {
   return {
-    name: A2A_MANAGEMENT_TOOL_NAME,
+    name: TOOL_NAME,
     label: "A2A Connections",
     description:
       "Manage connections to agents on other Easy instances. " +
@@ -202,11 +217,11 @@ export function createA2aConnectionsTool() {
           if (!args.grantId) {
             return text("revoke needs a grantId.");
           }
-          const grant = await revokeA2aGrantById(args.grantId);
-          if (!grant) {
-            return text("No such grant.");
+          const result = await revokeA2aGrantForCaller({ grantId: args.grantId, caller: AGENT_CALLER });
+          if (!result.ok) {
+            return text(result.reason === "unknown_grant" ? "No such grant." : `Could not revoke: ${result.reason}`);
           }
-          const peer = getA2aPeer(grant.granteePeerId);
+          const peer = getA2aPeer(result.grant.granteePeerId);
           return text(
             `Ended. ${peer?.label ?? "That peer"} can no longer use it, and we can no longer reach it through that grant. Anything already sent stays where it went.`,
           );
