@@ -123,7 +123,13 @@ async function startAbandonedStream(signal: AbortSignal): Promise<void> {
   }
 }
 
-async function waitFor(condition: () => boolean, ms = 4000): Promise<boolean> {
+/**
+ * Generous on purpose. These cases open real sockets and wait for a generator
+ * on the other side of one, on a box that runs several vitest workers and other
+ * agents' suites at once; the assertion is about what the route DOES, never
+ * about how quickly it does it, so a tight budget here only buys flakes.
+ */
+async function waitFor(condition: () => boolean, ms = 15_000): Promise<boolean> {
   const until = Date.now() + ms;
   while (Date.now() < until) {
     if (condition()) {
