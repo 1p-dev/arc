@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { hasAgentExecutionKind } from "../../canon/agent-execution-kind.js";
 import { loadConfig } from "../../config/config.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../projects/types.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
@@ -58,6 +59,18 @@ type AgentListEntry = {
  * card is operator-editable and passthrough's has been seen carrying
  * `role: worker`, which would otherwise advertise the relay as a teammate.
  */
+/**
+ * Why this agent cannot be given work, or null when it can.
+ *
+ * READ OFF THE REGISTRATION, so this and the dispatch gate cannot disagree.
+ * `isAuthorizedSessionAgent` refuses every imported id centrally, so a roster
+ * that called one dispatchable sent a coordinator to a `teammate` call that
+ * refuses -- the exact dead end `agents-list-dispatch-agreement.test.ts` was
+ * written for, arriving through the third agent kind its own docstring warned
+ * about. The grant's state is deliberately NOT consulted: a roster row is read
+ * far more often than a turn is sent, and being remote is the whole reason this
+ * surface cannot dispatch, whatever the connection is doing.
+ */
 function resolveDispatchBlock(record: AgentRegistryRecord): string | null {
   if (record.agentId === PASSTHROUGH_AGENT_ID) {
     return "Relay endpoint, not a teammate: no tools, no skills and no memory, so it cannot claim a task, report completion or reply. Reachable only as a model endpoint.";
@@ -67,6 +80,9 @@ function resolveDispatchBlock(record: AgentRegistryRecord): string | null {
   }
   if (record.sandbox) {
     return "Sandboxed customer-facing agent: runs on a tight exclusive allowlist with no shell or workspace access, so internal work assigned to it fails immediately.";
+  }
+  if (hasAgentExecutionKind(record.entry.runtime, "a2a")) {
+    return "Runs on another instance: a person can chat with it, but it cannot be started as a teammate or given task work from here.";
   }
   return null;
 }

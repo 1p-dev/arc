@@ -116,7 +116,7 @@ Tune via the Memories UI Sleep tab or the `memory_system_settings_set` tool. Lea
 
 **`agents_list`** is the authoritative roster. Called plain it returns the agents you can dispatch to in the current Project, each with `id`, `name`, `role`, `domain`, `sandbox` and a one-line `description`.
 
-- Every entry carries `dispatchable`. When it is `false` the agent exists but cannot be started as a teammate or given job work, and `notDispatchableReason` explains why — the `passthrough` relay (no tools, skills or memory), `engram` (reserved for memory maintenance), and sandboxed customer-facing agents.
+- Every entry carries `dispatchable`. When it is `false` the agent exists but cannot be started as a teammate or given job work, and `notDispatchableReason` explains why — the `passthrough` relay (no tools, skills or memory), `engram` (reserved for memory maintenance), sandboxed customer-facing agents, and agents shared from another installation, which a person chats with directly and which take no team or job work from here.
 - `agents_list({ agentId: "<id>" })` narrows to one agent.
 - `agents_list({ detail: true })` adds capabilities, anti-patterns, search keywords, full strengths, workspace path, model and skills.
 - `agents_list({ agentId: "<id>", tools: true })` returns that agent's resolved tool policy. Ask for it one agent at a time: an allow list runs to hundreds of entries, so requesting it across the roster dwarfs everything else in the response.
