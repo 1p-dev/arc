@@ -159,7 +159,12 @@ async function postSigned<TReply>(params: {
       body: JSON.stringify(params.body),
     });
   } catch (error) {
-    return { ok: false, reason: "unreachable", detail: (error as Error).message };
+    // Node wraps a connection failure as a bare "fetch failed"; the cause is
+    // the only part that says what actually happened, and an operator reading
+    // "peer_refused: fetch failed" has nothing to act on.
+    const cause = (error as { cause?: unknown })?.cause;
+    const causeText = cause instanceof Error ? `: ${cause.message}` : cause ? `: ${String(cause)}` : "";
+    return { ok: false, reason: "unreachable", detail: `${(error as Error).message}${causeText}` };
   }
   const text = await response.text().catch(() => "");
   if (!response.ok) {
