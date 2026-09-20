@@ -95,6 +95,7 @@ const INCOMING = {
   granteePeerId: "peer_1",
   publicationId: "pub_1",
   attempts: 1,
+  maxAttempts: 3,
   createdAtMs: NOW - 60_000,
   expiresAtMs: NOW + 300_000,
   holdsCode: false,
@@ -106,6 +107,7 @@ const OUTGOING = {
   granteePeerId: "peer_1",
   publicationId: "pub_2",
   attempts: 0,
+  maxAttempts: 3,
   createdAtMs: NOW - 30_000,
   expiresAtMs: NOW + 240_000,
   holdsCode: true,
@@ -127,10 +129,21 @@ const IMPORTED = {
   peerId: "peer_1",
   publicationId: "pub_2",
   dispatchable: false,
+  reason: "no_transport" as const,
   createdAtMs: NOW - 1_000_000,
 };
 
-type Answer = { ok: true; payload: unknown } | { ok: false; error: { code: string; message: string } };
+type Answer =
+  | { ok: true; payload: unknown }
+  | {
+      ok: false;
+      error: {
+        code: string;
+        message: string;
+        /** The runtime's refusal token and whatever travelled with it. */
+        details?: { reason?: string; detail?: string };
+      };
+    };
 
 const LISTS: Record<string, unknown> = {
   "a2a.publication.list": { publications: [OUR_PUBLICATION, THEIR_PUBLICATION] },
@@ -194,7 +207,9 @@ describe("Connections page", () => {
     expect(card).toHaveTextContent("key_abcdef012345…");
     expect(card).toHaveTextContent("Someone else's instance uses an agent of ours.");
     expect(card).toHaveTextContent(/good for another/);
-    expect(card).toHaveTextContent("1 wrong try so far");
+    // What is left, not what is spent: a person being read a code wants to
+    // know whether a mishearing is recoverable.
+    expect(card).toHaveTextContent("2 tries left");
   });
 
   it("never asks for a code to draw the page", async () => {
@@ -228,7 +243,7 @@ describe("Connections page", () => {
     // Deliberately not English: the page must render what it is given rather
     // than recognise a phrase and substitute copy of its own.
     const refusal = "Koden stemmer ikke. Du har to forsøk igjen.";
-    answers["a2a.pair.approve"] = { ok: false, error: { code: "a2a_bad_code", message: refusal } };
+    answers["a2a.pair.approve"] = { ok: false, error: { code: "INVALID_REQUEST", message: refusal } };
     renderPage();
     await screen.findByText(/Nordvik wants Researcher/);
 
@@ -242,7 +257,14 @@ describe("Connections page", () => {
   it("words the runtime's refusal token as a sentence", async () => {
     // The handlers answer `invalid_code`, which is not a sentence in anybody's
     // language. The mapping is keyed on the token, never on prose.
-    answers["a2a.pair.approve"] = { ok: false, error: { code: "INVALID_REQUEST", message: "invalid_code" } };
+    answers["a2a.pair.approve"] = {
+      ok: false,
+      error: {
+        code: "INVALID_REQUEST",
+        message: "invalid_code",
+        details: { reason: "invalid_code" },
+      },
+    };
     renderPage();
     await screen.findByText(/Nordvik wants Researcher/);
 
@@ -252,6 +274,28 @@ describe("Connections page", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("That code is not right. Check it with them and try again.");
     expect(alert).not.toHaveTextContent("invalid_code");
+  });
+
+  it("keeps the other installation's own words when it passes one on", async () => {
+    answers["a2a.pair.request"] = {
+      ok: false,
+      error: {
+        code: "INVALID_REQUEST",
+        message: "peer_refused: HTTP 409",
+        details: { reason: "peer_refused", detail: "HTTP 409" },
+      },
+    };
+    renderPage();
+    await screen.findByText(/Nordvik wants Researcher/);
+
+    fireEvent.change(screen.getByLabelText("Link they sent you"), {
+      target: { value: "https://theirs.example/a2a/pub_2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Ask for access" }));
+
+    await waitFor(() =>
+      expect(h.toastError).toHaveBeenCalledWith("The other installation turned this down. (HTTP 409)"),
+    );
   });
 
   it("fetches the code only when the person asks to see it, and shows it", async () => {
@@ -272,7 +316,12 @@ describe("Connections page", () => {
   it("asks for access from a pasted link", async () => {
     answers["a2a.pair.request"] = {
       ok: true,
-      payload: { request: OUTGOING, peer: PEER, publication: THEIR_PUBLICATION },
+      payload: {
+        request: OUTGOING,
+        peer: PEER,
+        publication: THEIR_PUBLICATION,
+        cardUrl: "https://theirs.example/a2a/pub_2",
+      },
     };
     renderPage();
     await screen.findByText(/Nordvik wants Researcher/);

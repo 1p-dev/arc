@@ -9,6 +9,7 @@ import { a2aPairApprove, a2aPairReject } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import { useNow } from "@/hooks/useNow";
 import {
+  attemptsLeftWords,
   directionWords,
   peerName,
   publicationName,
@@ -140,9 +141,7 @@ function IncomingRequestRow({
       </p>
       <p className="text-[11px] text-muted-foreground" title={formatLocalInstant(row.expiresAtMs)}>
         {remaining ? `Their code is good for another ${remaining}` : "Their code has run out"}
-        {row.attempts > 0
-          ? ` · ${row.attempts} wrong ${row.attempts === 1 ? "try" : "tries"} so far`
-          : ""}
+        {` · ${attemptsLeftWords(row)}`}
       </p>
       <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
         <label htmlFor={inputId} className="text-xs text-muted-foreground sm:sr-only">

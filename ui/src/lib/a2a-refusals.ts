@@ -42,6 +42,7 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
   unknown_publication: "There is no such shared agent.",
   not_local: "That agent is not one of ours.",
   not_imported: "That agent did not come from another installation.",
+  unknown_grant: "The approval behind this is gone, so there is nothing to act on.",
   identity_unavailable:
     "This installation cannot read its own identity, so it cannot pair with anything. Whoever runs it needs to look at that.",
   corrupt_identity_file:
@@ -53,14 +54,25 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
 /**
  * One refusal, as the page should say it.
  *
- * The wire form is `<token>` or `<token>: <detail>`, and the detail can be the
- * other instance's own words, so it is kept rather than dropped.
+ * Two ways in, and the first is the one that should be used. With a `detail`
+ * argument the caller has the runtime's structured `details.reason` and this
+ * looks the token up whole -- no parsing, nothing that could mistake a colon in
+ * a sentence for a separator. Without one it falls back to splitting the
+ * combined `<token>: <detail>` message, which is all a caller had before the
+ * structured reason existed and is what the parity pin exercises.
+ *
+ * The detail can be the other instance's own words, so it is kept either way.
  */
-export function a2aRefusalSentence(message: string): string {
+export function a2aRefusalSentence(message: string, detail?: string): string {
+  if (detail !== undefined) {
+    const sentence = A2A_REFUSAL_SENTENCES[message];
+    if (!sentence) return detail ? `${message}: ${detail}` : message;
+    return detail ? `${sentence} (${detail})` : sentence;
+  }
   const separator = message.indexOf(":");
   const token = (separator === -1 ? message : message.slice(0, separator)).trim();
   const sentence = A2A_REFUSAL_SENTENCES[token];
   if (!sentence) return message;
-  const detail = separator === -1 ? "" : message.slice(separator + 1).trim();
-  return detail ? `${sentence} (${detail})` : sentence;
+  const rest = separator === -1 ? "" : message.slice(separator + 1).trim();
+  return rest ? `${sentence} (${rest})` : sentence;
 }

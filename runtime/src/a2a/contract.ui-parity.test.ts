@@ -39,7 +39,7 @@ type UiRefusals = { a2aRefusalSentence: (message: string) => string };
  * Named one by one so the list is visible and shrinks, and asserted to still BE
  * gaps, so it cannot rot into a list of things that were fixed years ago.
  */
-const NOT_YET_IN_THE_UI = new Set<string>(["unknown_grant"]);
+const NOT_YET_IN_THE_UI = new Set<string>([]);
 
 let connections: UiConnections;
 let refusals: UiRefusals;

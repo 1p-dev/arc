@@ -34,13 +34,16 @@ import {
 
 export class A2aRpcError extends Error {
   readonly code: string;
+  /** The runtime's refusal token, when it sent one. Branch on this, never on the message. */
+  readonly reason: string | undefined;
   /** Exactly what the runtime sent, before it was worded for a person. */
   readonly raw: string;
 
-  constructor(code: string, raw: string) {
-    super(a2aRefusalSentence(raw));
+  constructor(code: string, raw: string, reason?: string, detail?: string) {
+    super(reason ? a2aRefusalSentence(reason, detail ?? "") : a2aRefusalSentence(raw));
     this.name = "A2aRpcError";
     this.code = code;
+    this.reason = reason;
     this.raw = raw;
   }
 }
@@ -52,7 +55,12 @@ async function call<T>(
 ): Promise<T> {
   const res = await gateway.request(method, params);
   if (!res.ok) {
-    throw new A2aRpcError(res.error?.code ?? "unknown", res.error?.message ?? `${method} failed`);
+    throw new A2aRpcError(
+      res.error?.code ?? "unknown",
+      res.error?.message ?? `${method} failed`,
+      res.error?.details?.reason,
+      res.error?.details?.detail,
+    );
   }
   return (res.payload ?? {}) as T;
 }

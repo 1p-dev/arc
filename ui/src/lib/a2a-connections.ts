@@ -18,7 +18,7 @@
  * row is wrong, not the rule.
  */
 
-/** The fifteen method names, exactly as the gateway advertises them. */
+/** The fourteen method names, exactly as the gateway advertises them. */
 export const A2A_RPC = {
   publish: "a2a.publish",
   unpublish: "a2a.unpublish",
@@ -87,20 +87,34 @@ export type A2aPairingRequestRow = {
   granteePeerId: string;
   publicationId: string;
   attempts: number;
+  /** What `attempts` counts towards. The runtime owns the limit; this carries it. */
+  maxAttempts: number;
   createdAtMs: number;
   expiresAtMs: number;
   /** True when this side holds the code, i.e. we started the request. */
   holdsCode: boolean;
 };
 
+/** Why a registered import cannot be sent work. Owned by the contract. */
+export type A2aImportUnavailableReason =
+  | "grant_revoked"
+  | "grant_pending"
+  | "no_transport"
+  | "not_imported"
+  | "unmapped"
+  | "unknown_grant"
+  | "unknown_publication"
+  | "unknown_peer";
+
 export type A2aImportedAgentRow = {
   localAgentId: string;
   grantId: string;
+  /** Empty when the chain behind the registration is broken; `reason` says so. */
   peerId: string;
   publicationId: string;
   /** Registered and dispatchable are separate claims. */
   dispatchable: boolean;
-  reason?: "grant_revoked" | "grant_pending";
+  reason?: A2aImportUnavailableReason;
   createdAtMs: number;
 };
 
@@ -115,6 +129,8 @@ export type A2aPairRequestResult = {
   request: A2aPairingRequestRow;
   peer: A2aPeerRow;
   publication: A2aPublicationRow;
+  /** The URL just pasted, echoed back. Always present, unlike a row's. */
+  cardUrl: string;
 };
 /** The only result in the family that carries a secret. */
 export type A2aPairCodeResult = { requestId: string; code: string; expiresAtMs: number };
@@ -182,17 +198,47 @@ export function grantStateWords(state: A2aGrantState): string {
 /**
  * Why a shared agent cannot be used right now, in the operator's terms.
  *
- * The runtime names two causes. It has no name for the third, which is the one
- * that is true of every imported agent today: nothing can dispatch to a paired
- * instance until the conversation section lands. Saying "unavailable" and
- * stopping would be the grey collapse `ui-design` warns about, so the honest
- * sentence is written here rather than guessed at the call site.
+ * Three different answers with three different remedies, and collapsing them
+ * into one grey "unavailable" destroys the only thing the operator needed
+ * (`dev-skills/ui-design`, report at the true level). `no_transport` is the one
+ * true of every imported agent today and it is the runtime's word, not a guess
+ * this file makes on its behalf.
+ *
+ * The last group is a broken chain behind the registration -- the row exists
+ * and what it pointed at does not. Nothing an operator can fix from the outside,
+ * so it says what is true and points at the one control that helps.
  */
+const IMPORT_UNAVAILABLE_SENTENCES: Record<A2aImportUnavailableReason, string> = {
+  grant_revoked: "Access to this agent has ended. Ask the other side to share it again.",
+  grant_pending: "Waiting for the other side to approve. Nothing can be sent yet.",
+  no_transport: "Shared agents cannot be messaged from this installation yet.",
+  not_imported: "This agent did not come from another installation.",
+  unmapped: "Easy has lost the link between this agent and the installation it came from. Remove it and pair again.",
+  unknown_grant: "The approval behind this agent is gone. Remove it and pair again.",
+  unknown_publication: "The agent it points at is no longer shared. Remove it and pair again.",
+  unknown_peer: "The installation this agent came from is no longer known here. Remove it and pair again.",
+};
+
 export function importedUnavailableReason(row: A2aImportedAgentRow): string | null {
   if (row.dispatchable) return null;
-  if (row.reason === "grant_revoked") return "Access to this agent has ended. Ask the other side to share it again.";
-  if (row.reason === "grant_pending") return "Waiting for the other side to approve. Nothing can be sent yet.";
-  return "Shared agents cannot be messaged from this installation yet.";
+  const sentence = row.reason ? IMPORT_UNAVAILABLE_SENTENCES[row.reason] : undefined;
+  // A reason this build has not heard of still gets an answer, because a row
+  // that goes quiet reads as a bug in the roster.
+  return sentence ?? "This agent cannot be used right now.";
+}
+
+/**
+ * How many goes are left at the code, in words.
+ *
+ * The count spent is not the useful half: a person being read a code down the
+ * phone wants to know whether a mishearing is recoverable. The limit is the
+ * runtime's, carried on the row, so this never keeps a copy of it.
+ */
+export function attemptsLeftWords(row: { attempts: number; maxAttempts: number }): string {
+  const left = row.maxAttempts - row.attempts;
+  if (left <= 0) return "no tries left";
+  if (left === 1) return "last try";
+  return `${left} tries left`;
 }
 
 /** Controls that belong to the instance that HOSTS an agent, never to us. */

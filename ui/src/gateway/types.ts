@@ -64,7 +64,14 @@ export interface ResponseFrame {
     // Structured connect-error detail. `details.code` distinguishes e.g.
     // PAIRING_REQUIRED from DEVICE_REVOKED (a revoked device must force a fresh
     // login, not a silent retry).
-    details?: { code?: string; reason?: string; safeToDiscardCredentialRef?: boolean };
+    // `reason` is also the A2A operator refusal token (a2a/contract.ts), with
+    // `detail` carrying whatever travelled with it -- a peer's own words, say.
+    details?: {
+      code?: string;
+      reason?: string;
+      detail?: string;
+      safeToDiscardCredentialRef?: boolean;
+    };
   };
 }
 

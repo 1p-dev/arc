@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { isRemoteAgent, remoteAgentControlPolicy } from "@/lib/agent-detail-policy";
 import { a2aRefusalSentence } from "@/lib/a2a-refusals";
 import {
+  attemptsLeftWords,
   A2A_HUMAN_ONLY_RPC,
   A2A_RPC,
   importedUnavailableReason,
@@ -62,19 +63,40 @@ describe("what a shared agent's page may offer", () => {
 });
 
 describe("why a shared agent cannot be used", () => {
-  it("names the cause the runtime gave", () => {
+  it("names the cause the runtime gave, and the three causes differ", () => {
     expect(importedUnavailableReason({ ...IMPORTED, reason: "grant_revoked" })).toMatch(/has ended/);
     expect(importedUnavailableReason({ ...IMPORTED, reason: "grant_pending" })).toMatch(/approve/);
+    // True of every imported agent until section 02 lands, and the runtime's
+    // own word for it rather than a guess this page makes.
+    expect(importedUnavailableReason({ ...IMPORTED, reason: "no_transport" })).toMatch(
+      /cannot be messaged/,
+    );
+  });
+
+  it("does not collapse a broken chain into the same grey answer", () => {
+    const unmapped = importedUnavailableReason({ ...IMPORTED, reason: "unmapped" });
+    const unknownPeer = importedUnavailableReason({ ...IMPORTED, reason: "unknown_peer" });
+    expect(unmapped).toMatch(/pair again/);
+    expect(unknownPeer).toMatch(/pair again/);
+    expect(unmapped).not.toBe(unknownPeer);
   });
 
   it("still says something when the runtime named no cause", () => {
-    // Every imported agent is in this state until the conversation work lands.
-    // Silence here would read as a bug in the roster.
-    expect(importedUnavailableReason(IMPORTED)).toMatch(/cannot be messaged/);
+    expect(importedUnavailableReason(IMPORTED)).toBeTruthy();
   });
 
   it("says nothing at all when the agent works", () => {
     expect(importedUnavailableReason({ ...IMPORTED, dispatchable: true })).toBeNull();
+  });
+});
+
+describe("how many goes are left", () => {
+  it("counts down rather than up, and names the last one", () => {
+    expect(attemptsLeftWords({ attempts: 0, maxAttempts: 3 })).toBe("3 tries left");
+    expect(attemptsLeftWords({ attempts: 1, maxAttempts: 3 })).toBe("2 tries left");
+    expect(attemptsLeftWords({ attempts: 2, maxAttempts: 3 })).toBe("last try");
+    // The request is gone by now, but a stale row must not read as "-1 tries".
+    expect(attemptsLeftWords({ attempts: 3, maxAttempts: 3 })).toBe("no tries left");
   });
 });
 
@@ -118,9 +140,18 @@ describe("a refusal, as a person reads it", () => {
   });
 
   it("keeps the detail, which can be the other installation's own words", () => {
+    // Structured: the runtime sent the token and the detail separately.
+    expect(a2aRefusalSentence("peer_refused", "HTTP 409")).toBe(
+      "The other installation turned this down. (HTTP 409)",
+    );
+    // Combined: the older shape, still what the parity pin exercises.
     expect(a2aRefusalSentence("peer_refused: no such publication")).toBe(
       "The other installation turned this down. (no such publication)",
     );
+  });
+
+  it("words the refusal the parity pin used to list as unsayable", () => {
+    expect(a2aRefusalSentence("unknown_grant")).not.toBe("unknown_grant");
   });
 
   it("passes through anything it does not recognise, rather than swallowing it", () => {

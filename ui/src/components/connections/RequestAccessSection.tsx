@@ -56,6 +56,8 @@ export function RequestAccessSection({
   const [asking, setAsking] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [codes, setCodes] = useState<Record<string, { code: string; expiresAtMs: number }>>({});
+  /** The address each request was started from, echoed back by the runtime. */
+  const [askedUrls, setAskedUrls] = useState<Record<string, string>>({});
 
   const outgoing = useMemo(() => requests.filter((row) => row.holdsCode), [requests]);
   const showingCodeFor = useMemo(
@@ -106,6 +108,7 @@ export function RequestAccessSection({
       const result = await a2aPairRequest(gateway, { url: target, ...(name ? { label: name } : {}) });
       setUrl("");
       setLabel("");
+      setAskedUrls((current) => ({ ...current, [result.request.requestId]: result.cardUrl }));
       toast.success("Asked. Show the code and read it out to them.");
       await onChanged();
       await revealCode(result.request.requestId);
@@ -186,6 +189,11 @@ export function RequestAccessSection({
                   on {peerName(peer, row.granteePeerId)}
                   {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
                 </p>
+                {askedUrls[row.requestId] ?? publication?.cardUrl ? (
+                  <p className="truncate text-[11px] text-muted-foreground" title={askedUrls[row.requestId] ?? publication?.cardUrl}>
+                    {askedUrls[row.requestId] ?? publication?.cardUrl}
+                  </p>
+                ) : null}
                 <p className="text-[11px] text-muted-foreground" title={formatLocalInstant(row.expiresAtMs)}>
                   {remaining ? `Code good for another ${remaining}` : "The code has run out"}
                 </p>
