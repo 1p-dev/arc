@@ -80,7 +80,9 @@ function commitment(): { codeSalt: string; sasCommitment: string } {
   };
 }
 
-async function post(path: string, keys: Keys, body: unknown): Promise<{ status: number; body: any }> {
+type RouteReply = Record<string, unknown>;
+
+async function post(path: string, keys: Keys, body: unknown): Promise<{ status: number; body: RouteReply }> {
   const url = `${origin}${path}`;
   const raw = JSON.stringify({ v: A2A_PAIRING_WIRE_VERSION, ...(body as Record<string, unknown>) });
   const headers = await signA2aRequest({
@@ -92,7 +94,7 @@ async function post(path: string, keys: Keys, body: unknown): Promise<{ status: 
   });
   const response = await fetch(url, { method: "POST", headers, body: raw });
   const text = await response.text();
-  return { status: response.status, body: text ? JSON.parse(text) : null };
+  return { status: response.status, body: text ? (JSON.parse(text) as RouteReply) : {} };
 }
 
 /** Publish one of this instance's agents, the way `a2a.publish` does. */

@@ -37,8 +37,8 @@ function makeKeys(keyId: string): Keys {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
   return {
     keyId,
-    publicKey: publicKeyRawBase64UrlFromPem(publicKey.export({ type: "spki", format: "pem" }) as string),
-    privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }) as string,
+    publicKey: publicKeyRawBase64UrlFromPem(publicKey.export({ type: "spki", format: "pem" }).toString()),
+    privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
   };
 }
 

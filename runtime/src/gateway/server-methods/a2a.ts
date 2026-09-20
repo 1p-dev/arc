@@ -21,7 +21,6 @@
  * projection into the wire rows the contract promised.
  */
 
-import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
 import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
 import type { A2aPairingCaller } from "../../a2a/pairing/authz.js";
@@ -37,13 +36,12 @@ import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
 import { isHumanOnlyA2aRpcMethod, type A2aImportUnavailableReason } from "../../a2a/contract.js";
 import { A2A_PAIRING_CODE_MAX_ATTEMPTS } from "../../a2a/pairing-code.js";
-import { resolveImportedA2aTarget, revokeA2aGrantById } from "../../a2a/service.js";
-import { listA2aGrants, getA2aGrant, listA2aImportedAgents } from "../../a2a/store/grants.js";
+import { resolveImportedA2aTarget } from "../../a2a/service.js";
+import { listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
 import { getA2aPeer, getSelfA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
 import { getA2aPublishedAgent } from "../../a2a/store/publications.js";
 import type { A2aGrant, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../../a2a/store/types.js";
 import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
-import { appendA2aPairingNotice } from "../../a2a/pairing/notices.js";
 import { GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";

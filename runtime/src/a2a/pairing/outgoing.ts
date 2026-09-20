@@ -28,7 +28,6 @@ import {
   a2aPairingCodeCommitment,
   generateA2aPairingCodeSalt,
   formatA2aPairingCode,
-  generateA2aPairingCode,
 } from "../pairing-code.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant, findLiveA2aGrant } from "../store/grants.js";

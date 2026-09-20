@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
-import { A2A_PAIRING_CODE_MAX_ATTEMPTS, a2aPairingCodeCommitment, generateA2aPairingCode } from "../pairing-code.js";
+import { A2A_PAIRING_CODE_MAX_ATTEMPTS, a2aPairingCodeCommitment } from "../pairing-code.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { findLiveA2aGrant, listA2aGrants } from "../store/grants.js";
 import { getA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
@@ -86,7 +86,7 @@ async function raise(overrides?: { publicKey?: string; hostAgentId?: string; eph
  */
 async function reveal(
   raised: Awaited<ReturnType<typeof raise>>,
-  overrides?: { publicKey?: string; ephemeral?: A2aSasKeyPair },
+  overrides?: { publicKey?: string; ephemeral?: A2aSasKeyPair; now?: () => number },
 ): Promise<string> {
   if (!raised.ok) {
     throw new Error("the request was refused");
@@ -97,6 +97,10 @@ async function reveal(
     requesterPublicKey: publicKey,
     requestId: raised.request.requestId,
     ephemeralPublicKey: ephemeral.publicKey,
+    // The reveal happens while the request is alive: a case that drives the
+    // clock forward has to reveal on the EARLY one, or it is testing expiry
+    // twice and the approval not at all.
+    ...(overrides?.now ? { now: overrides.now } : {}),
   });
   if (!accepted.ok) {
     throw new Error(`the reveal was refused: ${accepted.reason}`);
@@ -118,7 +122,6 @@ async function reveal(
 describe("recording a request", () => {
   it("records a pending request and grants nothing (control: the flow runs)", async () => {
     const raised = await raise();
-    const code = await reveal(raised);
     expect(raised.ok).toBe(true);
     if (!raised.ok) {
       return;
@@ -165,7 +168,6 @@ describe("recording a request", () => {
   it("returns the same request when a peer asks twice", async () => {
     // Two pending requests for one triple would mean two codes, and a person
     // approving the older one after the peer moved on.
-    const code = generateA2aPairingCode();
     const first = await raise();
     const again = await raise();
     expect(first.ok && again.ok && again.request.requestId).toBe(first.ok ? first.request.requestId : "");
@@ -202,7 +204,7 @@ describe("recording a request", () => {
     const raised = await raise();
     const code = await reveal(raised);
     const approved = await approveIncomingPairingRequest({
-      requestId: listA2aPairingRequests()[0]!.requestId,
+      requestId: listA2aPairingRequests()[0].requestId,
       code,
       caller: HUMAN,
     });
@@ -305,16 +307,16 @@ describe("approving a request", () => {
   });
 
   it("refuses an expired request exactly as it refuses one that never existed", async () => {
-    const code = generateA2aPairingCode();
     const now = 1_000_000;
     const raised = await recordIncomingPairingRequest({
       requesterPublicKey: REMOTE.publicKey,
       hostAgentId: HOST_AGENT,
       codeSalt: SALT,
-    sasCommitment: a2aSasCommitment(REQUESTER_EPHEMERAL.publicKey),
+      sasCommitment: a2aSasCommitment(REQUESTER_EPHEMERAL.publicKey),
       now: () => now,
     });
     expect(raised.ok).toBe(true);
+    const code = await reveal(raised, { now: () => now });
     const later = () => now + 60 * 60 * 1000;
     expect(
       await approveIncomingPairingRequest({
@@ -338,7 +340,6 @@ describe("approving a request", () => {
     }
     await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: "planner" });
     const first = await pending();
-    const secondCode = generateA2aPairingCode();
     const second = await recordIncomingPairingRequest({
       requesterPublicKey: OTHER.publicKey,
       hostAgentId: "planner",
@@ -389,7 +390,7 @@ describe("approving a request", () => {
 describe("rejecting a request", () => {
   it("drops it, and takes the same authority as approving", async () => {
     const raised = await raise();
-    const code = await reveal(raised);
+    await reveal(raised);
     const requestId = raised.ok ? raised.request.requestId : "";
     expect(await rejectIncomingPairingRequest({ requestId, caller: AGENT })).toMatchObject({ ok: false });
     expect(getA2aPairingRequest(requestId)).not.toBeNull();

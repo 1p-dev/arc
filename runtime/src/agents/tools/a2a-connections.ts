@@ -19,7 +19,6 @@
 
 import {
   A2A_MANAGEMENT_TOOL_ACTIONS,
-  A2A_MANAGEMENT_TOOL_NAME,
   A2A_TOOL_HUMAN_ONLY_REFUSAL,
   type A2aManagementToolAction,
   type A2aManagementToolArgs,

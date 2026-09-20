@@ -232,7 +232,11 @@ async function postSigned<TReply>(params: {
     // the only part that says what actually happened, and an operator reading
     // "peer_refused: fetch failed" has nothing to act on.
     const cause = (error as { cause?: unknown })?.cause;
-    const causeText = cause instanceof Error ? `: ${cause.message}` : cause ? `: ${String(cause)}` : "";
+    // `String(cause)` on an object is "[object Object]", which is worse than
+    // nothing: an operator reads the detail and learns less than the bare
+    // message would have told them.
+    const causeText =
+      cause instanceof Error ? `: ${cause.message}` : typeof cause === "string" && cause ? `: ${cause}` : "";
     return { ok: false, reason: "unreachable", detail: `${(error as Error).message}${causeText}` };
   }
   const text = await response.text().catch(() => "");

@@ -82,7 +82,7 @@ export type A2aTestKeys = {
 /** A peer's key material, with the key id derived the way the store derives it. */
 export function createA2aTestKeys(): A2aTestKeys {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
-  const pem = publicKey.export({ type: "spki", format: "pem" }) as string;
+  const pem = publicKey.export({ type: "spki", format: "pem" }).toString();
   const keyId = deriveDeviceIdFromPublicKey(pem);
   if (!keyId) {
     throw new Error("could not derive a key id for the fixture");
@@ -90,6 +90,6 @@ export function createA2aTestKeys(): A2aTestKeys {
   return {
     keyId,
     publicKey: publicKeyRawBase64UrlFromPem(pem),
-    privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }) as string,
+    privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
   };
 }
