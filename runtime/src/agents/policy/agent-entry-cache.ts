@@ -28,6 +28,15 @@
  * `stale` is exposed so a caller that wants to log or degrade differently can;
  * none does yet, and it is there because silently serving a frozen answer with
  * no way to tell is the defect one layer up.
+ *
+ * CALL THE FACTORY LAZILY, NEVER AT MODULE SCOPE. Its callers sit inside an
+ * import cycle (`sandboxed-agents` -> here -> `config/mutate` -> ... ->
+ * `agent-registry` -> `sandboxed-agents`), and a factory call during module
+ * evaluation runs before the bundler's own helpers are defined. Under vitest it
+ * survives; under the real CLI loader the gateway dies at boot with
+ * `TypeError: __name is not a function`, naming an esbuild helper and not the
+ * cycle. Found by the two-instance e2e, which is the only thing in the suite
+ * that boots a real gateway. Every caller below builds its cache on first use.
  */
 
 import * as fs from "node:fs";

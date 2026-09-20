@@ -26,12 +26,19 @@
  */
 
 import { resolveAgentExecutionKind } from "../../canon/agent-execution-kind.js";
-import { createAgentIdSetCache } from "./agent-entry-cache.js";
+import { type AgentIdSetCache, createAgentIdSetCache } from "./agent-entry-cache.js";
 
-const importedAgents = createAgentIdSetCache({
-  stateKey: Symbol.for("easy.agents.a2a.imported-cache"),
-  matches: (entry) => resolveAgentExecutionKind(entry.runtime as { type?: unknown } | undefined) === "a2a",
-});
+// Built on first use, never at module scope: see the note in
+// `./agent-entry-cache.ts` on the import cycle and `__name is not a function`.
+let importedAgentsCache: AgentIdSetCache | null = null;
+
+function importedAgents(): AgentIdSetCache {
+  importedAgentsCache ??= createAgentIdSetCache({
+    stateKey: Symbol.for("easy.agents.a2a.imported-cache"),
+    matches: (entry) => resolveAgentExecutionKind(entry.runtime as { type?: unknown } | undefined) === "a2a",
+  });
+  return importedAgentsCache;
+}
 
 /**
  * Is this agent id registered as an imported (`a2a`) agent?
@@ -43,12 +50,12 @@ const importedAgents = createAgentIdSetCache({
  * why an unreadable config keeps the previous answer instead of forgetting.
  */
 export function isImportedAgentId(agentId: string | null | undefined): boolean {
-  return importedAgents.has(agentId);
+  return importedAgents().has(agentId);
 }
 
 /** Snapshot of every imported agent id, sorted. */
 export function listImportedAgentIds(): string[] {
-  return importedAgents.list();
+  return importedAgents().list();
 }
 
 /**
@@ -80,5 +87,5 @@ export function assertNotImportedAgent(agentId: string | null | undefined): void
  * want the next read to be unambiguous.
  */
 export function invalidateImportedAgentCache(): void {
-  importedAgents.invalidate();
+  importedAgents().invalidate();
 }

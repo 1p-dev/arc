@@ -23,21 +23,28 @@
  * projection that DID parse.
  */
 
-import { createAgentIdSetCache } from "../policy/agent-entry-cache.js";
+import { type AgentIdSetCache, createAgentIdSetCache } from "../policy/agent-entry-cache.js";
 
-const sandboxedAgents = createAgentIdSetCache({
-  stateKey: Symbol.for("easy.agents.sandbox.flag-cache"),
-  matches: (entry) => isActiveSandboxMode(entry.sandbox),
-});
+// Built on first use, never at module scope: see the note in
+// `../policy/agent-entry-cache.ts` on the import cycle this module sits in.
+let sandboxedAgentsCache: AgentIdSetCache | null = null;
+
+function sandboxedAgents(): AgentIdSetCache {
+  sandboxedAgentsCache ??= createAgentIdSetCache({
+    stateKey: Symbol.for("easy.agents.sandbox.flag-cache"),
+    matches: (entry) => isActiveSandboxMode(entry.sandbox),
+  });
+  return sandboxedAgentsCache;
+}
 
 /** Return true if the named agent declares an active `sandbox` block. */
 export function isAgentSandboxed(agentId: string): boolean {
-  return sandboxedAgents.has(agentId);
+  return sandboxedAgents().has(agentId);
 }
 
 /** Snapshot of all sandboxed agent ids. */
 export function listSandboxedAgents(): string[] {
-  return sandboxedAgents.list();
+  return sandboxedAgents().list();
 }
 
 /**
@@ -46,7 +53,7 @@ export function listSandboxedAgents(): string[] {
  * tests that write a fixture and want the next read to be unambiguous.
  */
 export function invalidateSandboxCache(): void {
-  sandboxedAgents.invalidate();
+  sandboxedAgents().invalidate();
 }
 
 /**

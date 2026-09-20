@@ -15,7 +15,7 @@
  * than demoting every agent to "worker" until the next good read.
  */
 
-import { createAgentEntryCache } from "../policy/agent-entry-cache.js";
+import { type AgentEntryCache, createAgentEntryCache } from "../policy/agent-entry-cache.js";
 import { isImportedAgentId } from "../policy/imported-agents.js";
 import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
 
@@ -23,28 +23,35 @@ export type AgentSkillRole = "main" | "worker" | "coordinator" | "sandbox";
 
 type SkillRoleSets = { mainIds: Set<string>; coordinatorIds: Set<string> };
 
-const skillRoles = createAgentEntryCache<SkillRoleSets>({
-  stateKey: Symbol.for("easy.agents.skill-role-cache"),
-  empty: () => ({ mainIds: new Set<string>(), coordinatorIds: new Set<string>() }),
-  project: (entries) => {
-    const mainIds = new Set<string>();
-    const coordinatorIds = new Set<string>();
-    for (const entry of entries) {
-      if (typeof entry.id !== "string") {
-        continue;
+// Built on first use, never at module scope: see the note in
+// `../policy/agent-entry-cache.ts` on the import cycle this module sits in.
+let skillRolesCache: AgentEntryCache<SkillRoleSets> | null = null;
+
+function skillRoles(): AgentEntryCache<SkillRoleSets> {
+  skillRolesCache ??= createAgentEntryCache<SkillRoleSets>({
+    stateKey: Symbol.for("easy.agents.skill-role-cache"),
+    empty: () => ({ mainIds: new Set<string>(), coordinatorIds: new Set<string>() }),
+    project: (entries) => {
+      const mainIds = new Set<string>();
+      const coordinatorIds = new Set<string>();
+      for (const entry of entries) {
+        if (typeof entry.id !== "string") {
+          continue;
+        }
+        if (entry.default === true) {
+          mainIds.add(entry.id);
+        }
+        // Coordinator identified by the well-known id or the messaging tool
+        // profile (legacy heuristic consistent with agent-provision.ts).
+        if (entry.id === "coordinator" || (entry.tools as { profile?: unknown } | undefined)?.profile === "messaging") {
+          coordinatorIds.add(entry.id);
+        }
       }
-      if (entry.default === true) {
-        mainIds.add(entry.id);
-      }
-      // Coordinator identified by the well-known id or the messaging tool
-      // profile (legacy heuristic consistent with agent-provision.ts).
-      if (entry.id === "coordinator" || (entry.tools as { profile?: unknown } | undefined)?.profile === "messaging") {
-        coordinatorIds.add(entry.id);
-      }
-    }
-    return { mainIds, coordinatorIds };
-  },
-});
+      return { mainIds, coordinatorIds };
+    },
+  });
+  return skillRolesCache;
+}
 
 /**
  * Resolve an agent's role for skill routing. Returns one of the four
@@ -61,7 +68,7 @@ export function resolveAgentSkillRole(agentId: string): AgentSkillRole | null {
   // role would have skills-sync build it a local skills tree.
   if (isImportedAgentId(agentId)) return null;
   if (isAgentSandboxed(agentId)) return "sandbox";
-  const roles = skillRoles.value();
+  const roles = skillRoles().value();
   if (roles.mainIds.has(agentId)) return "main";
   if (roles.coordinatorIds.has(agentId)) return "coordinator";
   // Everything else with a non-empty id is a worker.
@@ -74,5 +81,5 @@ export function resolveAgentSkillRole(agentId: string): AgentSkillRole | null {
  * tests that write a fixture and want the next read to be unambiguous.
  */
 export function invalidateAgentRoleCache(): void {
-  skillRoles.invalidate();
+  skillRoles().invalidate();
 }
