@@ -1,3 +1,5 @@
+import * as fs from "fs/promises";
+import * as path from "path";
 /**
  * Sandbox KB proxy tools: `sandbox_memory_search` + `sandbox_search_get_file`.
  *
@@ -34,8 +36,7 @@
  * nothing widens.
  */
 import { agentHasLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
-import * as fs from "fs/promises";
-import * as path from "path";
+import { isAgentWriteOnlyWorkspaceFile } from "../canon/agent-write-only-workspace-files.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { listSharesForAgent, getShare } from "../workspaces/sandbox.js";
@@ -181,6 +182,8 @@ export type ResolvedFile = { ok: true; absPath: string; size: number } | { ok: f
  *    on case-insensitive filesystems normalise here too.
  * 5. Only regular files pass. Encoded separators (`%2e%2e%2f`, …) are never
  *    decoded -- they stay literal filename bytes that simply won't exist.
+ * 6. The agent-write-only workspace files are refused as `not_found` even
+ *    inside a granted root (canon/agent-write-only-workspace-files.ts).
  *
  * A path that fails containment reports plain `not_found`-grade errors and
  * never confirms whether anything exists outside the grant.
@@ -230,6 +233,15 @@ export async function resolveFileUnderRoot(root: string, relPath: string): Promi
   if (realTarget !== realRoot && !realTarget.startsWith(realRoot + path.sep)) {
     // A symlink inside the root points outside it. Same message shape as
     // not_found -- do not confirm anything about the link target.
+    return { ok: false, error: "not_found", message: `no such file under the granted root: ${relPath}` };
+  }
+
+  // A jailed agent's write-only notebook stays write-only whichever route asks
+  // for it. This one matters when the granted source is a SHARED WORKSPACE:
+  // without it, sharing agent A's workspace to agent B hands B everything A's
+  // customers talked it into writing down. Decided on the canonicalised target,
+  // so a symlink under another name is caught here as well.
+  if (isAgentWriteOnlyWorkspaceFile(realTarget)) {
     return { ok: false, error: "not_found", message: `no such file under the granted root: ${relPath}` };
   }
 
@@ -441,6 +453,11 @@ export async function listFilesUnderRoot(
         continue;
       }
       if (e.isSymbolicLink()) {
+        continue;
+      }
+      // Not listed, for the same reason it is not readable: the listing is the
+      // other half of the answer, and a name in it is an invitation to ask.
+      if (isAgentWriteOnlyWorkspaceFile(e.name)) {
         continue;
       }
       const childRel = rel ? `${rel}/${e.name}` : e.name;
