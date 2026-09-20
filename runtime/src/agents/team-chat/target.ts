@@ -106,6 +106,19 @@ export async function checkAgentChatTargetAccess(params: {
   targetSessionKey: string;
 }): Promise<{ ok: true } | { ok: false; status: string; error: string }> {
   const targetAgentId = resolveAgentIdFromSessionKey(params.targetSessionKey);
+  // EVERY ARGUMENT FORM REACHES THIS. The `agentId` form asks the same resolver
+  // earlier, above any local preparation, which is where the architecture
+  // requires the branch to be; `sessionKey`, `label` and a thread arrive here,
+  // and without this they fell through to `isAuthorizedSessionAgent` and were
+  // told `Unknown agent "<id>"` about an agent the roster plainly shows. Same
+  // resolver, so the two call sites cannot disagree about which side of the
+  // boundary an agent is on, and the caller gets the connection's real reason
+  // whichever way it addressed the target.
+  const a2aExecution = resolveA2aExecution(targetAgentId);
+  if (a2aExecution.kind !== "local") {
+    const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("no_transport" as const);
+    return { ok: false, status: "error", error: describeA2aExecutionRefusal(reason, targetAgentId) };
+  }
   const loaded = params.context.loadSessionEntry(params.targetSessionKey);
   if (
     !isAuthorizedSessionAgent({

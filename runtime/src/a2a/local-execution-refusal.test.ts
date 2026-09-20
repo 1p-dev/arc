@@ -9,11 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 const channelPluginMocks = vi.hoisted(() => ({ getChannelPlugin: vi.fn() }));
 vi.mock("../channels/plugins/index.js", async (importOriginal) => ({
-  ...((await importOriginal()) as object),
+  ...(await importOriginal<typeof import("../channels/plugins/index.js")>()),
   getChannelPlugin: channelPluginMocks.getChannelPlugin,
 }));
 
 import { isRegisteredAgentId, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { checkAgentChatTargetAccess, type AgentChatToolContext } from "../agents/team-chat/target.js";
 import { isImportedAgentId } from "../agents/policy/imported-agents.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { primeCompiledBindingRegistry } from "../channels/plugins/configured-binding-compiler.js";
@@ -147,5 +148,48 @@ describe("the paths that do not consult it", () => {
     // this case by accident.
     expect(rules.map((rule) => rule.binding.agentId)).toContain(LOCAL);
     expect(rules.map((rule) => rule.binding.agentId)).not.toContain(IMPORTED);
+  });
+
+  /**
+   * The teammate tool's other three argument forms.
+   *
+   * `agentId` asks the same resolver earlier, above any local preparation,
+   * which is where the architecture requires the branch to be. `sessionKey`,
+   * `label` and a thread all resolve a key and arrive at this one check, and
+   * before it they fell through to `isAuthorizedSessionAgent` and were told
+   * `Unknown agent "<id>"` about an agent the roster plainly shows -- safe, and
+   * the exact misleading sentence the early branch exists to avoid.
+   */
+  it("gives every teammate argument form the connection's real reason", async () => {
+    const cfg = configWith([{ id: IMPORTED, runtime: { type: "a2a" } }, { id: LOCAL }]);
+    const context = {
+      cfg,
+      requesterAgentId: LOCAL,
+      requesterSessionKey: buildAgentMainSessionKey({ agentId: LOCAL }),
+      loadSessionEntry: () => ({ cfg, entry: undefined, canonicalKey: "", storePath: "" }),
+      restrictToSpawned: false,
+      mainKey: "main",
+      alias: "main",
+      mainSessionKey: buildAgentMainSessionKey({ agentId: LOCAL }),
+    } as unknown as AgentChatToolContext;
+
+    const refused = await checkAgentChatTargetAccess({
+      context,
+      targetSessionKey: `agent:${IMPORTED}:main`,
+    });
+
+    expect(refused.ok).toBe(false);
+    const error = refused.ok ? "" : refused.error;
+    // No grant row here, so the reason is `unmapped` rather than
+    // `no_transport`. Which reason it is depends on the connection's state;
+    // that it is the CONNECTION's reason and not "unknown agent" is the rule.
+    expect(error).toContain("remote agent");
+    expect(error).not.toContain("Unknown agent");
+    expect(error).not.toContain("oc_agents_list");
+
+    // Control: a local target still reaches the ordinary checks, so a blanket
+    // refusal could not pass the case above.
+    const local = await checkAgentChatTargetAccess({ context, targetSessionKey: `agent:${LOCAL}:main` });
+    expect(local.ok ? "" : local.error).not.toContain("remote agent");
   });
 });

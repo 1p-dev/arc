@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
@@ -690,6 +691,40 @@ export const agentHandlers: GatewayRequestHandlers = {
         return;
       }
     }
+    // AN AGENT THAT RUNS ELSEWHERE IS REFUSED HERE, before session loading,
+    // owner-authority inheritance, spawn admission and delivery-plan
+    // resolution. `isRegisteredAgentId` above answers true for an imported
+    // agent -- registration and dispatch eligibility are separate claims -- so
+    // this was the one entry point where the refusal came late, from
+    // `prepareAgentCommandExecution`, as "Session agent is not registered or
+    // its ACP runtime is unavailable", which is neither the cause nor
+    // something a caller can act on. Channels, flows, cron, webhooks and the
+    // two HTTP surfaces all arrive through this method, so it is worth more
+    // here than anywhere else. Same resolver as `chat.send` and the teammate
+    // tool, with the token in `details.reason` so a page can branch on it.
+    for (const candidate of [
+      agentId,
+      requestedSessionKeyRaw && classifySessionKeyShape(requestedSessionKeyRaw) === "agent"
+        ? resolveAgentIdFromSessionKey(requestedSessionKeyRaw)
+        : undefined,
+    ]) {
+      if (!candidate) {
+        continue;
+      }
+      const a2aExecution = resolveA2aExecution(candidate);
+      if (a2aExecution.kind !== "local") {
+        const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("no_transport" as const);
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, describeA2aExecutionRefusal(reason, candidate), {
+            details: { reason },
+          }),
+        );
+        return;
+      }
+    }
+
     let requestedSessionKey =
       requestedSessionKeyRaw ??
       resolveExplicitAgentSessionKey({
