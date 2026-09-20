@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { applyInputProvenanceToUserMessage, type InputProvenance } from "../../../sessions/input-provenance.js";
 import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../../../sessions/team-chat.js";
 
 /**
@@ -29,6 +30,15 @@ import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../../
  * persistence-side call becomes the no-op its own guard already provides for a
  * message that arrives carrying one. The marker itself is never written here:
  * it stays provider-copy-only (`engram/events/2026/08/01.md`).
+ *
+ * A remote peer's message has the same gap and closes it the same way, one
+ * carrier along: its author rides the input provenance, and pi's own copy of
+ * the run input carried no provenance at all, so the FIRST provider request of
+ * the turn that delivered it would have gone out unattributed and only the
+ * replay would have been marked -- F8 exactly, from the other side. The same
+ * function persistence uses is called here too, and it is idempotent on a
+ * message that already has a provenance, so the persistence-side call becomes
+ * the no-op its own guard provides.
  */
 
 type PromptCapableAgent = {
@@ -44,9 +54,12 @@ type PromptCapableAgent = {
 export function installIncomingTeamChatRunInputRecord(params: {
   agent: unknown;
   teamChat: TeamChatRunContext | undefined;
+  /** Stamped for a remote peer, whose author is the only thing that carries it. */
+  inputProvenance?: InputProvenance | undefined;
 }): (() => void) | undefined {
-  const teamChat = params.teamChat;
-  if (teamChat?.record.direction !== "incoming") {
+  const teamChat = params.teamChat?.record.direction === "incoming" ? params.teamChat : undefined;
+  const inputProvenance = params.inputProvenance?.kind === "remote_peer" ? params.inputProvenance : undefined;
+  if (!teamChat && !inputProvenance) {
     return undefined;
   }
   const agent = params.agent as PromptCapableAgent;
@@ -54,7 +67,8 @@ export function installIncomingTeamChatRunInputRecord(params: {
   if (typeof originalPrompt !== "function") {
     return undefined;
   }
-  const stamp = (message: AgentMessage): AgentMessage => applyTeamChatToPersistedMessage(message, teamChat);
+  const stamp = (message: AgentMessage): AgentMessage =>
+    applyInputProvenanceToUserMessage(applyTeamChatToPersistedMessage(message, teamChat), inputProvenance);
   // `Agent.prompt` takes an array, one message, or a bare string, and
   // `AgentSession` always hands it an array (`_runAgentPrompt`). The string arm
   // matters all the same: a caller on that arm would otherwise be attributed by

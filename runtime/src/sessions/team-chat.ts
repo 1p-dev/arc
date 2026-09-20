@@ -4,7 +4,22 @@ import {
   normalizeInputProvenance,
   type InputProvenance,
 } from "./input-provenance.js";
+import {
+  buildRemoteAuthorModelMarker,
+  normalizeTeamChatRemoteAuthor,
+  REMOTE_AUTHOR_MARKER_LINE,
+  type TeamChatRemoteAuthor,
+} from "./remote-author.js";
 import { buildSystemEntryMessage, normalizeSystemEntryMeta, type SystemEntryAgentMessage } from "./system-entry.js";
+
+// Re-exported so the many readers of a team-chat record keep one import, while
+// the author itself has one owner beside the marker that renders it.
+export {
+  buildRemoteAuthorModelMarker,
+  normalizeTeamChatRemoteAuthor,
+  REMOTE_AUTHOR_MARKER_LINE,
+  type TeamChatRemoteAuthor,
+};
 
 export const TEAM_CHAT_DELIVERY_MODES = ["wake", "next-turn"] as const;
 export const TEAM_CHAT_DIRECTIONS = ["incoming", "outgoing", "notice"] as const;
@@ -18,35 +33,6 @@ export type TeamChatDirection = (typeof TEAM_CHAT_DIRECTIONS)[number];
 export type TeamChatCausalChain = {
   id: string;
   hop: number;
-};
-
-/**
- * Who actually said a shared message, when that is not a local agent.
- *
- * OPTIONAL, and absent for every local teammate message, which is why this
- * extends the existing record rather than starting another chat layout: the
- * teammate presentation already renders an incoming message on the left with a
- * name and an avatar, and `docs/conversations.md` asks for a remote human to use
- * exactly that rather than a second one.
- *
- * `peerId` is the authenticated peer, so the label is namespaced to the
- * connection that vouched for it. A remote human label confers NO local
- * permission: it is a display fact, and nothing reads it to decide authority.
- * `fromAgentId` and `fromSessionKey` beside it stay the LOCAL canonical ids, so
- * a peer's spellings never enter this instance's agent namespace.
- *
- * Absent or unreadable authorship degrades to `{ kind: "agent" }` named after
- * the published agent, never to an invented person and never to the viewing
- * operator: "you" is only ever the person reading the chat.
- */
-export type TeamChatRemoteAuthor = {
-  kind: "human" | "agent";
-  /** What to show. Never an identity, never a principal. */
-  displayName: string;
-  /** Section 01's stable peer identity. Not a URL and not a name. */
-  peerId: string;
-  /** Resolved through the existing avatar handling, never a remote URL. */
-  avatarRef?: string;
 };
 
 export type TeamChatRecord = {
@@ -67,7 +53,19 @@ export type TeamChatRecord = {
   jobId?: string;
   taskId?: string;
   chain?: TeamChatCausalChain;
-  /** Present only when the sender is on another instance. See the type above. */
+  /**
+   * Present only when the sender is on another instance.
+   *
+   * OPTIONAL, and absent for every local teammate message, which is why this
+   * extends the existing record rather than starting another chat layout: the
+   * teammate presentation already renders an incoming message on the left with
+   * a name and an avatar, and `docs/conversations.md` asks for a remote human
+   * to use exactly that rather than a second one. `fromAgentId` and
+   * `fromSessionKey` beside it stay the LOCAL canonical ids, so a peer's
+   * spellings never enter this instance's agent namespace -- which is also why
+   * a peer with no local agent id at all (one addressing an agent we published)
+   * carries its author on the input provenance instead, and not here.
+   */
   remoteAuthor?: TeamChatRemoteAuthor;
 };
 
@@ -140,34 +138,6 @@ export function normalizeTeamChatCausalChain(value: unknown): TeamChatCausalChai
     return undefined;
   }
   return { id, hop };
-}
-
-/**
- * A stored or received author block, or undefined.
- *
- * Undefined rather than a partial: a block missing its peer or its name cannot
- * be attributed to anybody, and half of an attribution rendered next to somebody
- * s words is worse than none. The caller degrades to honest remote attribution.
- */
-export function normalizeTeamChatRemoteAuthor(value: unknown): TeamChatRemoteAuthor | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const row = value as Record<string, unknown>;
-  if (row.kind !== "human" && row.kind !== "agent") {
-    return undefined;
-  }
-  const displayName = readRequiredString(row.displayName);
-  const peerId = readRequiredString(row.peerId);
-  if (!displayName || !peerId) {
-    return undefined;
-  }
-  return {
-    kind: row.kind,
-    displayName,
-    peerId,
-    avatarRef: readOptionalString(row.avatarRef),
-  };
 }
 
 export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefined {
@@ -355,7 +325,16 @@ export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord
   return `${prefix}\nTeam-chat metadata: ${metadata}.\n\n${message}`;
 }
 
-export function buildTeamChatModelMarker(teamChat: { fromAgentId?: string }): string {
+export function buildTeamChatModelMarker(teamChat: {
+  fromAgentId?: string;
+  remoteAuthor?: TeamChatRemoteAuthor;
+}): string {
+  // The remote author wins when there is one. A record carrying one names a
+  // sender on another instance, and the local id beside it is this instance's
+  // handle for the conversation rather than the person or agent who spoke.
+  if (teamChat.remoteAuthor) {
+    return buildRemoteAuthorModelMarker(teamChat.remoteAuthor);
+  }
   const fromAgentId = teamChat.fromAgentId?.trim();
   return fromAgentId
     ? `[Team chat: message from agent ${JSON.stringify(fromAgentId)}, not the operator]`
@@ -459,6 +438,10 @@ const RESERVED_TEAM_CHAT_METADATA_RE =
   /^(?:\[thread=[^\]\r\n]+(?: [^\]\r\n]+)*\]|Team-chat metadata: thread=[^\r\n]+\.)$/;
 const RESERVED_TEAM_CHAT_REPLY_ROUTE_RE = /^\[Team chat reply route: [^\r\n]*\]$/;
 
+function isReservedModelEnvelopeHeader(line: string): boolean {
+  return RESERVED_TEAM_CHAT_HEADER_RE.test(line) || REMOTE_AUTHOR_MARKER_LINE.test(line);
+}
+
 function stripTeamChatReplyRouteFooter(text: string): string {
   const lines = text.split(/\r?\n/);
   let lastContent = lines.length - 1;
@@ -485,7 +468,7 @@ export function stripTeamChatModelEnvelope(text: string): string {
   const firstBreak = withoutReplyRoute.indexOf("\n", start);
   const firstEnd = firstBreak < 0 ? withoutReplyRoute.length : firstBreak;
   const firstLine = withoutReplyRoute.slice(start, firstEnd).replace(/\r$/, "");
-  if (!RESERVED_TEAM_CHAT_HEADER_RE.test(firstLine)) {
+  if (!isReservedModelEnvelopeHeader(firstLine)) {
     return withoutReplyRoute;
   }
 

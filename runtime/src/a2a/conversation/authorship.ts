@@ -22,7 +22,10 @@
  * which is why nothing here can produce a local identity.
  */
 
+import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
+import { getA2aPublishedAgent } from "../store/publications.js";
+import type { A2aGrant } from "../store/types.js";
 import { type A2aWireEnvelopeRead, resolveA2aWireAuthor } from "../wire/envelope.js";
 
 export type A2aAuthorshipInput = {
@@ -68,4 +71,22 @@ export function toTeamChatRemoteAuthor(input: A2aAuthorshipInput): TeamChatRemot
  */
 export function isRemoteHumanAuthor(author: TeamChatRemoteAuthor | undefined): boolean {
   return author?.kind === "human";
+}
+
+/**
+ * Which peer is on the other end of this grant.
+ *
+ * Derived from the grant rather than taken as an argument, so the peer an
+ * author is namespaced to is the one the approval names and never one a caller
+ * passed in. `direction` is the AUTHORIZATION direction: on an export grant the
+ * peer is the grantee we let in, and on an import grant it is the host that
+ * published the agent we imported. Null when the publication row behind an
+ * import grant cannot be read, which is a broken chain and fails closed like
+ * every other one.
+ */
+export function resolveA2aGrantPeerId(grant: A2aGrant): string | null {
+  if (grant.direction === A2A_INCOMING_GRANT_DIRECTION) {
+    return grant.granteePeerId;
+  }
+  return getA2aPublishedAgent(grant.publicationId)?.hostPeerId ?? null;
 }

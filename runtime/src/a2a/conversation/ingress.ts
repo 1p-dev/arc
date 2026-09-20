@@ -65,6 +65,7 @@ import { touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 import type { A2aInboundEvent } from "../transport/types.js";
 import { resolveA2aWireAuthor, type A2aWireAuthor } from "../wire/envelope.js";
+import { resolveA2aGrantPeerId, toTeamChatRemoteAuthor } from "./authorship.js";
 import {
   a2aContextKey,
   a2aCorrelationKey,
@@ -264,6 +265,10 @@ export async function receiveA2aPeerMessage(
   }
 
   const correlation = onReturnPath;
+  const peerId = resolveA2aGrantPeerId(grant);
+  const remoteAuthor = peerId
+    ? toTeamChatRemoteAuthor({ envelope: message.event.envelope, peerId, publishedAgentName: message.publishedAgentName })
+    : undefined;
   try {
     const delivery = await deliverSessionInput({
       sessionKey: context.localSessionKey,
@@ -278,6 +283,11 @@ export async function receiveA2aPeerMessage(
           // The conversation, in the one spelling the store uses. A reader that
           // wants the grant or the peer context splits it there.
           continuationId: context.contextKey,
+          // Who said it, carried to the model and to the chat. Without it the
+          // turn reaches both as the local operator's own words, which is the
+          // impersonation `docs/access.md` forbids. The peer is derived from
+          // the grant, so a peer cannot name itself under another connection.
+          ...(remoteAuthor ? { remoteAuthor } : {}),
         },
       },
       // The frozen destination, so an idle queued turn answers where the

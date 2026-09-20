@@ -8,6 +8,11 @@ import {
   buildTeamChatModelMarker,
   type TeamChatRecord,
 } from "../sessions/team-chat.js";
+import {
+  buildMidTurnRemoteAuthorHeader,
+  buildRemoteAuthorModelMarker,
+  type TeamChatRemoteAuthor,
+} from "../sessions/remote-author.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import { resolveSessionLane } from "./pi-embedded-runner/lanes.js";
 import {
@@ -40,11 +45,17 @@ import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./stee
  *   transcript projection, not the routing callback, acknowledges the UI row.
  * - source "inter_session": follows the same durable lifecycle as user input,
  *   but tells the model that another agent, not the user, sent the message.
+ * - source "remote_peer": the same again for a message from an authenticated
+ *   A2A peer, naming the remote human or agent who actually sent it. It is a
+ *   fourth source rather than a reuse of "user", because "user" renders as
+ *   "the user sent this while you were working" and a peer is not this
+ *   instance's user; `docs/access.md` forbids remote identity metadata
+ *   impersonating a local operator.
  * - source "runtime": internal events (e.g. subagent completion announces);
  *   no drain tracking needed.
  */
 
-export type MidTurnSteerSource = "user" | "inter_session" | "runtime";
+export type MidTurnSteerSource = "user" | "inter_session" | "runtime" | "remote_peer";
 export type MidTurnSteerRejectReason = EmbeddedSteerRejectReason;
 
 export const MID_TURN_CUSTOM_TYPE = MID_TURN_MESSAGE_CUSTOM_TYPE;
@@ -72,16 +83,27 @@ export function formatMidTurnSteerText(
   text: string,
   source: MidTurnSteerSource = "user",
   senderAgentId?: string,
+  remoteAuthor?: TeamChatRemoteAuthor,
 ): string {
   const header =
     source === "runtime"
       ? MID_TURN_RUNTIME_HEADER
       : source === "inter_session"
         ? buildMidTurnInterSessionHeader(senderAgentId)
-        : MID_TURN_USER_HEADER;
-  const teamChatMarker =
-    source === "inter_session" ? `${buildTeamChatModelMarker({ fromAgentId: senderAgentId })}\n\n` : "";
-  return `${header}\n\n${teamChatMarker}${text}`;
+        : source === "remote_peer"
+          ? buildMidTurnRemoteAuthorHeader(remoteAuthor)
+          : MID_TURN_USER_HEADER;
+  // The marker goes in the steered text, not only in the header, for the same
+  // reason the teammate marker does: replaying the text replays the marker, so
+  // the attribution survives every later request of the run without the
+  // annotator having to re-derive it.
+  const attribution =
+    source === "inter_session"
+      ? `${buildTeamChatModelMarker({ fromAgentId: senderAgentId })}\n\n`
+      : source === "remote_peer" && remoteAuthor
+        ? `${buildRemoteAuthorModelMarker(remoteAuthor)}\n\n`
+        : "";
+  return `${header}\n\n${attribution}${text}`;
 }
 
 /**
@@ -275,9 +297,13 @@ export function steerIntoActiveRun(
   const source = opts?.source ?? "user";
   const displayText = opts?.displayText?.trim();
   const senderAgentId = source === "inter_session" ? resolveInterSessionSenderAgentId(opts ?? {}) : undefined;
+  // Read from the provenance the delivery already carries, exactly as the
+  // teammate label is: one carrier, so the header cannot disagree with what the
+  // transcript records or with what a later request is annotated from.
+  const remoteAuthor = source === "remote_peer" ? opts?.inputProvenance?.remoteAuthor : undefined;
   const midTurnMessage = {
     customType: MID_TURN_CUSTOM_TYPE,
-    content: formatMidTurnSteerText(text, source, senderAgentId),
+    content: formatMidTurnSteerText(text, source, senderAgentId, remoteAuthor),
     // Keep the raw custom record hidden from pi's own TUI/export surfaces;
     // Easy's transcript readers project details.displayText instead.
     display: false,

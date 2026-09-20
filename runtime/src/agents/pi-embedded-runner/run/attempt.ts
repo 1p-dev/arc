@@ -3070,16 +3070,18 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // it writes: the run's own record onto pi's copy of the run input. A
       // resumed turn, a system-entry turn and a tools-load continuation are not
       // the delivery of this teammate message.
-      const runInputTeamChat =
+      const isRunInputDelivery =
         !params.resumeFailedTurn &&
         !params.inputSystemEntry &&
         !params.inputSystemEntries &&
-        !isToolsLoadContinuationInputProvenance(params.inputProvenance)
-          ? params.teamChat
-          : undefined;
+        !isToolsLoadContinuationInputProvenance(params.inputProvenance);
+      const runInputTeamChat = isRunInputDelivery ? params.teamChat : undefined;
       removeTeamChatRunInputRecord = installIncomingTeamChatRunInputRecord({
         agent: activeSession.agent,
         teamChat: runInputTeamChat,
+        // Same gate, same reason: a remote peer's author is stamped only on the
+        // run that is the delivery of that peer's message.
+        ...(isRunInputDelivery ? { inputProvenance: params.inputProvenance } : {}),
       });
       // The annotator is gated on nothing. It attributes each payload message
       // from that message's own record, so a teammate turn replayed inside an

@@ -24,7 +24,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * What the exact model-visible text says is pinned where it is built:
  * `agents/steering.test.ts` for the mid-turn header against a real run handle,
  * and `agents/pi-embedded-runner/team-chat-model-context.test.ts` for the idle
- * annotator. This file pins the join -- that the message reaches both of them.
+ * annotator. This file pins the join -- that the message and its author reach
+ * both of them.
  */
 
 vi.mock("../../auto-reply/dispatch.js", () => ({
@@ -235,8 +236,18 @@ describe("a peer's message through the real session-input queue", () => {
     expect(harness.steers).toHaveLength(2);
     expect(harness.runs).toEqual([]);
     for (const steer of harness.steers) {
+      // Never "user": a peer's words are not the local operator's.
+      expect(steer.opts.source).toBe("remote_peer");
       expect((steer.opts.inputProvenance as { kind: string }).kind).toBe("remote_peer");
     }
+    expect((harness.steers[0]?.opts.inputProvenance as { remoteAuthor?: unknown }).remoteAuthor).toMatchObject({
+      kind: "human",
+      displayName: "Dana",
+    });
+    expect((harness.steers[1]?.opts.inputProvenance as { remoteAuthor?: unknown }).remoteAuthor).toMatchObject({
+      kind: "agent",
+      displayName: "Rae",
+    });
   });
 
   it("starts a turn on an idle chat for a remote human and for a remote agent", async () => {
@@ -265,8 +276,16 @@ describe("a peer's message through the real session-input queue", () => {
       "the quarterly numbers are ready",
       "the quarterly numbers are ready",
     ]);
-    expect(harness.runs[0]?.inputProvenance).toMatchObject({ kind: "remote_peer" });
-    expect(harness.runs[1]?.inputProvenance).toMatchObject({ kind: "remote_peer" });
+    // The author rides the provenance, which is what the run persists and what
+    // the provider-boundary annotator reads back on every later request.
+    expect(harness.runs[0]?.inputProvenance).toMatchObject({
+      kind: "remote_peer",
+      remoteAuthor: { kind: "human", displayName: "Dana" },
+    });
+    expect(harness.runs[1]?.inputProvenance).toMatchObject({
+      kind: "remote_peer",
+      remoteAuthor: { kind: "agent", displayName: "Rae" },
+    });
   });
 
   it("queues a remote agent's own reply nowhere, because a projection is not input", async () => {

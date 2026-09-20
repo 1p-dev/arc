@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { normalizeTeamChatRemoteAuthor, type TeamChatRemoteAuthor } from "./remote-author.js";
 
 /**
  * Where a turn's input came from, as the one vocabulary every reader compares
@@ -29,6 +30,19 @@ export type InputProvenance = {
   sourceChannel?: string;
   sourceTool?: string;
   continuationId?: string;
+  /**
+   * Who said it on the other instance. Only ever set for `remote_peer`.
+   *
+   * It rides here because this is already the field that answers "where did
+   * this turn come from", it is already persisted on the user message, and it
+   * already reaches the provider boundary on every later request -- so one
+   * addition attributes a peer's words live, on replay and in the UI, with no
+   * second carrier to keep in step. `sessions/remote-author.ts` owns what it
+   * means and how it is rendered; it is attribution and never authority, and
+   * it is deliberately absent from the wire schema
+   * (`gateway/protocol/schema/primitives.ts`), so no client can mint one.
+   */
+  remoteAuthor?: TeamChatRemoteAuthor;
 };
 
 function normalizeOptionalString(value: unknown): string | undefined {
@@ -58,6 +72,9 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
     sourceChannel: normalizeOptionalString(record.sourceChannel),
     sourceTool: normalizeOptionalString(record.sourceTool),
     continuationId: normalizeOptionalString(record.continuationId),
+    // Only on the kind that can have one: an author on any other kind is a
+    // caller trying to attribute a local turn to somebody remote.
+    remoteAuthor: record.kind === "remote_peer" ? normalizeTeamChatRemoteAuthor(record.remoteAuthor) : undefined,
   };
 }
 
@@ -95,6 +112,12 @@ export function isInterSessionInputProvenance(value: unknown): boolean {
  */
 export function isRemotePeerInputProvenance(value: unknown): boolean {
   return normalizeInputProvenance(value)?.kind === "remote_peer";
+}
+
+/** The author of a remote peer's message, for a reader that renders it. */
+export function readRemotePeerAuthor(value: unknown): TeamChatRemoteAuthor | undefined {
+  const provenance = normalizeInputProvenance(value);
+  return provenance?.kind === "remote_peer" ? provenance.remoteAuthor : undefined;
 }
 
 export function isToolsLoadContinuationInputProvenance(value: unknown): boolean {
