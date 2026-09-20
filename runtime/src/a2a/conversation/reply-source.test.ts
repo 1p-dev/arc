@@ -1,0 +1,145 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * What the agent in a conversation said, read out of a REAL transcript file.
+ *
+ * THE MODULE THIS COVERS HAD NO TEST, AND THAT IS WHY IT SHIPPED BROKEN.
+ * `reply-source.ts` decides what a peer hears, and the only coverage near it
+ * drove `reply-stream.ts` with a scripted watcher -- so the one thing never
+ * exercised was this module reading a transcript the runtime actually wrote.
+ * On two real instances the hosting agent answered three times out of three,
+ * the peer received nothing, and the task still settled `completed`: settling
+ * is decided by runtime state, not by whether anything was sent, so every
+ * observable said the exchange had finished normally.
+ *
+ * The cause was a shape. `readTranscriptTailBranch` hands back the raw parsed
+ * LINE -- an envelope, `{ id, parentId, type, message }` -- and the projection's
+ * assistant arm reads `role` off whatever it is handed. Given the envelope it
+ * answered undefined every time.
+ *
+ * So the fixture writes the transcript through the REAL appender rather than
+ * hand-rolling rows: a hand-rolled row records what I believed the shape was,
+ * which is the belief that was wrong. One double, at the edge, for the reason
+ * the sibling suites double it -- a unit test has no session store on disk.
+ */
+
+const doubles = vi.hoisted(() => ({ loadSessionEntry: vi.fn() }));
+
+vi.mock("../../gateway/session-utils.lookup.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../gateway/session-utils.lookup.js")>()),
+  loadSessionEntry: doubles.loadSessionEntry,
+}));
+
+import { createSessionTranscriptHeader } from "../../config/sessions.js";
+import {
+  appendAssistantTranscriptMessage,
+  appendUserTranscriptMessage,
+} from "../../gateway/server-methods/chat-transcript-append.js";
+import { markA2aConversationLeaf, readA2aConversationReplies } from "./reply-source.js";
+
+const SESSION_KEY = "agent:general:a2a:6b1f0c2d";
+const SESSION_ID = "session-reply-source-1";
+
+let home: string;
+let transcriptPath: string;
+
+function appendAssistant(message: string): void {
+  const written = appendAssistantTranscriptMessage({
+    message,
+    sessionId: SESSION_ID,
+    storePath: path.join(home, "sessions.json"),
+    sessionFile: transcriptPath,
+    agentId: "general",
+  });
+  expect(written.ok, JSON.stringify(written)).toBe(true);
+}
+
+function appendUser(message: string): void {
+  const written = appendUserTranscriptMessage({
+    message,
+    savedImages: [],
+    sessionKey: SESSION_KEY,
+    sessionId: SESSION_ID,
+    storePath: path.join(home, "sessions.json"),
+    sessionFile: transcriptPath,
+    agentId: "general",
+    idempotencyKey: `user-${message}`,
+    timestamp: Date.now(),
+  });
+  expect(written.ok, JSON.stringify(written)).toBe(true);
+}
+
+beforeEach(() => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), "a2a-reply-source-"));
+  transcriptPath = path.join(home, `${SESSION_ID}.jsonl`);
+  fs.writeFileSync(
+    transcriptPath,
+    `${JSON.stringify(createSessionTranscriptHeader({ sessionId: SESSION_ID }))}\n`,
+    "utf8",
+  );
+  doubles.loadSessionEntry.mockReturnValue({
+    cfg: {},
+    storePath: path.join(home, "sessions.json"),
+    entry: { sessionId: SESSION_ID, sessionFile: transcriptPath },
+    canonicalKey: SESSION_KEY,
+  });
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+describe("what the conversation's agent has said", () => {
+  // THE ONE THAT BITES.
+  it("projects an assistant row the runtime really wrote", () => {
+    appendUser("please repeat exactly: swordfish");
+    appendAssistant("swordfish");
+
+    const read = readA2aConversationReplies({ localSessionKey: SESSION_KEY });
+    expect(read.ok, JSON.stringify(read)).toBe(true);
+    if (!read.ok) {
+      return;
+    }
+    expect(read.replies).toHaveLength(1);
+    expect(read.replies[0]?.parts).toEqual([{ kind: "text", text: "swordfish" }]);
+    // The id is the ENTRY's, not the inner message's: the peer deduplicates on
+    // it and the entry is what has one id for the life of the row.
+    expect(read.replies[0]?.entryId).toBeTruthy();
+  });
+
+  it("sends nothing of the operator's own turn", () => {
+    appendUser("please repeat exactly: swordfish");
+
+    const read = readA2aConversationReplies({ localSessionKey: SESSION_KEY });
+    expect(read.ok).toBe(true);
+    expect(read.ok ? read.replies : null).toEqual([]);
+  });
+
+  it("answers only what came after the mark", () => {
+    appendUser("first question");
+    appendAssistant("first answer");
+    const mark = markA2aConversationLeaf(SESSION_KEY);
+    expect(mark).toBeTruthy();
+    appendUser("second question");
+    appendAssistant("second answer");
+
+    const read = readA2aConversationReplies({
+      localSessionKey: SESSION_KEY,
+      ...(mark ? { sinceEntryId: mark } : {}),
+    });
+    expect(read.ok).toBe(true);
+    const texts = read.ok ? read.replies.flatMap((reply) => reply.parts.map((part) => ("text" in part ? part.text : ""))) : [];
+    expect(texts).toEqual(["second answer"]);
+  });
+
+  it("says the session is missing rather than answering emptily", () => {
+    doubles.loadSessionEntry.mockReturnValue({ cfg: {}, storePath: undefined, entry: undefined, canonicalKey: SESSION_KEY });
+    const read = readA2aConversationReplies({ localSessionKey: SESSION_KEY });
+    expect(read.ok).toBe(false);
+    expect(read.ok ? null : read.reason).toBe("session_missing");
+  });
+});

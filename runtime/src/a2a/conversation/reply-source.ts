@@ -51,6 +51,28 @@ import { projectForPeer, type A2aProjectable, type A2aPublicPart } from "../proj
  */
 const REPLY_TAIL_ENTRY_LIMIT = 60;
 
+/**
+ * The pi message inside a transcript entry.
+ *
+ * THE ENTRY IS AN ENVELOPE AND THE ROLE IS INSIDE IT.
+ * `readTranscriptTailBranch` hands back the raw parsed LINE -- `{ id, parentId,
+ * type, message }` -- and the projection's assistant arm reads `role` off
+ * whatever it is given. Handed the envelope it answered undefined for every row,
+ * so no reply could ever cross: on two real instances the hosting agent replied
+ * three times out of three, the peer received nothing, and the task still
+ * settled `completed`, because settling is decided by runtime state and not by
+ * whether anything was sent. Nothing looked broken anywhere.
+ *
+ * An entry that is not a message -- a model change, a thinking-level record, a
+ * typed system entry -- carries no `message`, and is passed through unchanged so
+ * the projection refuses it for the reason it always did rather than for the
+ * shape of this function.
+ */
+function transcriptMessage(entry: unknown): unknown {
+  const message = (entry as { message?: unknown } | undefined)?.message;
+  return message && typeof message === "object" ? message : entry;
+}
+
 /** One row of a local transcript, as a peer would receive it. */
 export type A2aConversationReply = {
   /** The transcript entry id, so a caller can mark and never send one twice. */
@@ -170,7 +192,7 @@ export function readA2aConversationReplies(params: {
       continue;
     }
     const project = params.project ?? projectForPeer;
-    const parts = project({ kind: "transcript_message", message: row });
+    const parts = project({ kind: "transcript_message", message: transcriptMessage(row) });
     if (parts?.length) {
       replies.push({ entryId: id, parts });
     }
