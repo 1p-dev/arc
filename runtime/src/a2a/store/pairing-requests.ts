@@ -193,9 +193,26 @@ export async function chargeFailedA2aPairingAttempt(params: {
  * because a request points at one; a row nobody approved, with no grant and no
  * request left, is the write an unauthenticated caller was able to leave behind
  * for good.
+ *
+ * ITS PRODUCTION CALLER IS `infra/db-maintenance/maintenance-pass.ts`, the
+ * hourly pass the job orchestrator's tick drives. That is worth naming here,
+ * because for a while this function and `pruneUnapprovedA2aPeers` had NO
+ * production caller at all: the test that claimed to prove pruning called the
+ * prune itself, so in a running instance every unauthenticated probe left a
+ * permanent `a2a_peers` row and no expired request was ever deleted. Expiry is
+ * a read-time filter (`getA2aPairingRequest`, `listA2aPairingRequests`) and
+ * always was; reclaiming is this, and it only reclaims if something calls it.
+ *
+ * Counts are returned so the pass can say what it did in its log line. A sweep
+ * nobody can see the size of is the shape the first defect took.
  */
-export async function pruneExpiredA2aPairingRequests(now: () => number = Date.now): Promise<void> {
+export async function pruneExpiredA2aPairingRequests(
+  now: () => number = Date.now,
+): Promise<{ requests: number; peers: number }> {
   const at = now();
-  await runEasyDbWrite(() => db().prepare("DELETE FROM a2a_pairing_requests WHERE expires_at <= ?").run(at));
-  await pruneUnapprovedA2aPeers();
+  const result = await runEasyDbWrite(() =>
+    db().prepare("DELETE FROM a2a_pairing_requests WHERE expires_at <= ?").run(at),
+  );
+  const peers = await pruneUnapprovedA2aPeers();
+  return { requests: Number((result as { changes?: number } | undefined)?.changes ?? 0), peers };
 }
