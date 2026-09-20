@@ -1311,7 +1311,10 @@ describe("Cron issue regressions", () => {
     const result = await resultPromise;
 
     expect(result.status).toBe("error");
-    expect(result.error).toContain("timed out");
+    // Not "timed out": this abort had no reason of its own, and that text was
+    // being classified as a timeout and told to the owner as one.
+    expect(result.error).toContain("aborted before it finished");
+    expect(result.errorKind).toBeUndefined();
     expect(enqueueSystemEvent).toHaveBeenCalledTimes(1);
     expect(runSentryOnce).toHaveBeenCalled();
     expect(requestSentryNow).not.toHaveBeenCalled();

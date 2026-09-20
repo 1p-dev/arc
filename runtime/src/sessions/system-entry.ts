@@ -93,6 +93,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // as an instruction to stop, never as a lock -- see dev-skills/system-entry-turns.
   "job-cancelled-stop",
   "timer-callback", // a scheduled callback injected into its originating chat
+  // A scheduled task failed, timed out, lost its delivery path, or recovered
+  // after a run of failures. Delivered as a turn into the owner's own chat so
+  // the agent says it in their language; absent from
+  // ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES because the owner decides what to
+  // do about a broken schedule, not the agent.
+  "scheduled-task-alert",
   "browser-handback", // a person returned a managed browser profile to the agent
   "browser-control-request", // an operator requested input control of a visible browser
   // A command approval was requested, resolved or completed. The requested and

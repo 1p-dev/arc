@@ -382,6 +382,17 @@ async function resolveBrowserNodeTarget(params: {
     return null;
   }
   if (params.target && params.target !== "node") {
+    // Somebody asked for a managed browser by name. That is a legitimate
+    // choice, but if the person is sitting in their own browser it is worth
+    // saying which one this went to rather than letting them assume.
+    if (chatIsLiveInPersonsBrowser(params.agentSessionKey)) {
+      const store = ranInStore.getStore();
+      if (store) {
+        store.note =
+          `This did NOT run in the person's own browser: the call asked for target="${params.target}", which is ` +
+          "a managed browser on this instance. Leave target out to work in the browser they are sitting in front of.";
+      }
+    }
     return null;
   }
   if (mode === "manual" && params.target !== "node" && !params.requestedNode) {
@@ -976,10 +987,29 @@ export function createBrowserTool(opts?: {
           },
         });
       }
+      /**
+       * Is the person sitting in a browser we can reach, for this chat?
+       *
+       * Asked HERE, before a profile is chosen, because a project's default
+       * browser profile used to decide the question by accident: it set
+       * `target = "host"`, and `resolveBrowserNodeTarget` returns at the first
+       * sight of a target that is not "node" -- before it ever asks whose
+       * browser this is. So on any project with a default profile, page work
+       * went silently to a managed browser while the person sat in front of
+       * their own, and the only way out was the `node=` nobody should have to
+       * type. Found on mai, 2026-09-20, from an agent that had worked it out
+       * for itself: "an oc_browser call with no node does not land on the
+       * Rider-paired browser even when the standing line shows Easy Rider".
+       *
+       * A profile the caller ASKED for still wins -- that is somebody naming a
+       * managed browser on purpose. It is only the default, which nobody typed,
+       * that yields to the person who is actually there.
+       */
+      const theirBrowserIsHere = chatIsLiveInPersonsBrowser(opts?.agentSessionKey);
       let profile = explicitProfile;
       if (!profile && !requestedNode && target !== "sandbox" && target !== "node") {
         profile = projectDefaultProfile;
-        if (profile && !target) {
+        if (profile && !target && !theirBrowserIsHere) {
           target = "host";
         }
       }
@@ -1121,7 +1151,9 @@ export function createBrowserTool(opts?: {
         if (!target && !requestedNode) {
           target = "host";
         }
-      } else if (profile && !target && !requestedNode) {
+      } else if (profile && !target && !requestedNode && !(theirBrowserIsHere && !explicitProfile)) {
+        // Same rule as above: a profile nobody typed does not get to decide
+        // that the person in front of their own browser is not there.
         target = "host";
       }
 
@@ -1141,6 +1173,25 @@ export function createBrowserTool(opts?: {
         sandboxBridgeUrl: opts?.sandboxBridgeUrl,
         agentSessionKey: opts?.agentSessionKey,
       });
+
+      /**
+       * A managed browser's profile is not a thing a person's browser has.
+       *
+       * The project default was still riding along after the routing picked
+       * their browser, and the extension refused it by name:
+       * `RIDER_INVALID_PARAMS: This browser has one profile, "rider-browser"`.
+       * The agent then did as that message said, passed `rider-browser`, and
+       * got a MANAGED browser's error listing profiles that were not theirs --
+       * two confusing messages for one wrong argument. Live on mai,
+       * 2026-09-20, immediately after the routing itself was fixed.
+       *
+       * A profile the caller ASKED for is left alone, so naming one still
+       * fails loudly rather than being silently dropped; it is only the
+       * default, which nobody typed, that does not travel.
+       */
+      if (nodeTarget && !explicitProfile) {
+        profile = undefined;
+      }
 
       // Which path a call to a person's browser takes is decided per request,
       // not per caller. The extension answers what it serves in one round trip,
