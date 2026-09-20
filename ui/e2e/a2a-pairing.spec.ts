@@ -303,7 +303,12 @@ test.describe("two instances pair through the Connections page", () => {
 
     await test.step("the shared agent is in beta's roster, marked as shared", async () => {
       await beta.goto("/agents");
-      await expect(beta.getByText("Shared with you").first()).toBeVisible({ timeout: 60_000 });
+      const badge = beta.getByText("Shared with you").first();
+      await expect(badge).toBeVisible({ timeout: 60_000 });
+      // The page scrolls inside its own container, so `fullPage` captures one
+      // viewport and the badge can sit below it. Bring it into view, or the
+      // screenshot is evidence of the wrong thing.
+      await badge.scrollIntoViewIfNeeded();
       await capture(beta, "beta-roster-badge");
     });
 
