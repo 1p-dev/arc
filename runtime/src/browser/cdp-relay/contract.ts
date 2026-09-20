@@ -81,13 +81,14 @@ export type CdpRelayDetachResult = {
 };
 
 /**
- * The node event that carries one CDP event frame up from the browser.
+ * The payload of `RIDER_CDP_EVENT`, which carries one CDP event frame up from
+ * the browser.
  *
  * One event per frame, never a batch: a batch would have to define its own
  * ordering rules on top of the protocol's, and the protocol already has them.
+ * The event's NAME lives with the verb in `infra/rider-contract.ts`, because
+ * the two halves of a relay are one agreement and the extension pins that file.
  */
-export const RIDER_CDP_EVENT = "rider.cdp.event";
-
 export type RiderCdpEventPayload = {
   payload: CdpServerFrame;
 };
