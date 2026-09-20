@@ -252,3 +252,30 @@ export const REMOTE_AGENT_HOSTED_CONTROLS = [
 
 export const REMOTE_AGENT_CONTROL_REASON =
   "This agent runs on the instance that shared it. Its model, effort, tools, files and memory are set there.";
+
+/**
+ * What to call a message from another instance whose authorship will not read.
+ *
+ * The runtime's conversion is total and degrades to an honest remote agent, so
+ * this is the residual case: a stored block that lost a field, or an older row.
+ * The answer is still remote and still not local -- what it must never become is
+ * the chat's own agent, which would attribute a peer's words to something that
+ * runs here, or the viewing operator, which would attribute them to the reader.
+ */
+export const REMOTE_AUTHOR_FALLBACK_NAME = "Shared agent";
+
+/**
+ * Who else reads what is typed into a chat with a shared agent.
+ *
+ * `planning/a2a-agent-sharing/docs/conversations.md` requires the shared
+ * composer to make its external audience clear, and this is that sentence. It
+ * says where the words GO, which is a fact about the connection rather than a
+ * warning: the operator chose to import the agent, and an alarming tone about
+ * their own decision teaches them to ignore the line.
+ *
+ * Here rather than in the composer so the one place that owns this feature's
+ * words owns this one too, beside the reason the agent's controls are absent.
+ */
+export function externalAudienceNotice(agentDisplayName: string): string {
+  return `Messages here are sent to the instance that shares ${agentDisplayName}, where its operator can read them.`;
+}

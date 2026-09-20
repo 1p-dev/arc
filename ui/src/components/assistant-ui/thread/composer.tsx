@@ -8,7 +8,8 @@ import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
-import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
+import { isAcpHarnessSession, isRemoteAgent } from "@/lib/agent-detail-policy";
+import { ExternalAudienceNotice } from "@/components/chat/ExternalAudienceNotice";
 import { Progress } from "@/components/ui/progress";
 import {
   DropdownMenu,
@@ -67,7 +68,7 @@ import {
   getContinueListeningReplyAction,
 } from "@/lib/continue-listening-lifecycle";
 import { useChatComposer, useChatIsCompacting, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { useSingleModelLookup, splitModelRef } from "@/monitors/hooks";
+import { useAgentList, useSingleModelLookup, splitModelRef } from "@/monitors/hooks";
 import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
@@ -867,6 +868,16 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // break it talks about. Built here rather than in the gauge: the gauge is a
   // leaf that several tests render on its own, and giving it routing would
   // have made every one of them need a Router.
+  // A chat with an imported agent has an audience outside this instance, and the
+  // composer is where that has to be said -- the badges in the transcript speak
+  // about messages already sent. The roster's execution kind is the one source:
+  // the runtime decided it and sent it, and re-deriving it from the id here is
+  // how the UI ends up calling a local agent remote after a rename.
+  const composerAgents = useAgentList();
+  const composerAgent = composerAgents.find((agent) => agent.id === composerAgentName);
+  const externalAudienceAgentName = isRemoteAgent(composerAgent)
+    ? (composerAgent?.identity?.name ?? composerAgent?.name ?? composerAgentName)
+    : null;
   const startAgentChat = useStartAgentChat();
   const newChatAgentId = composerSessionKey
     ? parseAgentIdFromKey(composerSessionKey)
@@ -1538,6 +1549,12 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                 )}
               >
                 <SlashCommandPalette />
+                {externalAudienceAgentName && (
+                  <ExternalAudienceNotice
+                    agentDisplayName={externalAudienceAgentName}
+                    className={cn("pt-1", compact ? "px-3.5" : "px-5")}
+                  />
+                )}
                 {uploadProgress.active && (
                   <div className="px-4 pt-1 pb-2">
                     <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">

@@ -14,6 +14,13 @@ import { useNavigate } from "react-router-dom";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
+import { isRemoteAgent } from "@/lib/agent-detail-policy";
+import {
+  remoteAuthorPresentation,
+  type UiTeamChatRemoteAuthor,
+} from "@/lib/remoteAuthorPresentation";
+import { REMOTE_AUTHOR_FALLBACK_NAME } from "@/lib/a2a-connections";
 import { CompactLayoutContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
 import {
   MessageCopyButton,
@@ -38,6 +45,24 @@ export interface TeamChatMessageCardProps {
   /** First-class thread metadata. Legacy callers may still pass only
    *  sourceSessionKey while old provenance records remain in history. */
   teamChat?: UiTeamChatRecord;
+  /**
+   * This row arrived from a paired instance (`provenance.kind ===
+   * "remote_peer"`), whatever the author block turns out to say.
+   *
+   * Passed separately from the record because the two do not always travel
+   * together: a peer's conversational input is persisted with its provenance
+   * before anything builds a thread record for it, and a user-role row with no
+   * record would otherwise take the operator's own bubble. "You" is only ever
+   * the viewing operator, so the flag alone is enough to keep it out of there.
+   */
+  remotePeer?: boolean;
+  /**
+   * Who spoke, when it is carried outside the record.
+   *
+   * `provenance.remoteAuthor` is the same block the record carries, lifted by
+   * the converter; whichever arrives is used, and the record wins when both do.
+   */
+  remoteAuthor?: UiTeamChatRemoteAuthor;
   /** Rendered inside another message (for example, a historical waited reply
    *  under a sessions_send tool pill). Uses a plain div
    *  instead of a second MessagePrimitive.Root, and drops the overflow menu
@@ -110,6 +135,8 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   createdAt,
   statusNote,
   teamChat,
+  remotePeer,
+  remoteAuthor,
   embedded,
 }: TeamChatMessageCardProps) {
   const navigate = useNavigate();
@@ -134,13 +161,44 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
     () => new Map(agents.map((agent) => [agent.id, agent])),
     [agents],
   );
-  const senderAgent = agentsById.get(sourceAgentId ?? "") ?? { id: sourceAgentId ?? "agent" };
+  // Who actually spoke, when the speaker is on another instance. The decision
+  // is made in `lib/remoteAuthorPresentation`, so this component never reads an
+  // A2A shape -- it renders the same name-avatar-tint layout it always has.
+  const resolvedRemoteAuthor = teamChat?.remoteAuthor ?? remoteAuthor;
+  const remotePresentation = resolvedRemoteAuthor
+    ? remoteAuthorPresentation(resolvedRemoteAuthor)
+    : null;
+  const rosterSender = agentsById.get(sourceAgentId ?? "");
+  // A person on the other instance is theirs, not an agent's: their own name and
+  // face. An agent is the imported one, so this instance's roster row -- the
+  // operator named it and can open its page -- with the remote author's name as
+  // the fallback when the import has since been removed.
+  const senderAgent =
+    remotePresentation && !remotePresentation.preferLocalAgentIdentity
+      ? remotePresentation.avatarSubject
+      : (rosterSender ?? remotePresentation?.avatarSubject ?? { id: sourceAgentId ?? "agent" });
+  // With an author block, the block says whether an agent or a person spoke.
+  // Without one, the roster's execution kind answers, which is what gives a
+  // message with unreadable authorship the honest remote-agent attribution
+  // rather than a silently local-looking one.
+  const senderIsRemoteAgent = remotePresentation
+    ? remotePresentation.remoteAgent
+    : Boolean(remotePeer) || isRemoteAgent(rosterSender);
+  // A remote person has no page on this instance, so their name and face are not
+  // links. Every other sender keeps the navigation it had.
+  const senderAgentPageId =
+    remotePresentation && !remotePresentation.preferLocalAgentIdentity ? null : sourceAgentId;
+  // A peer's row with no readable author at all. Still remote, still not the
+  // chat's own agent and never the reader: an honest name rather than a guess.
+  const unauthoredRemoteName = remotePeer && !remotePresentation ? REMOTE_AUTHOR_FALLBACK_NAME : undefined;
   const destinationAgent = agentsById.get(destinationAgentId ?? "") ?? {
     id: destinationAgentId ?? "agent",
   };
   const senderDisplayName =
     (senderAgent as { name?: string; identity?: { name?: string } }).identity?.name ??
     (senderAgent as { name?: string }).name ??
+    remotePresentation?.displayName ??
+    unauthoredRemoteName ??
     sourceAgentId ??
     "Agent";
   const senderAvatarUrl = getAgentAvatarUrl(senderAgent);
@@ -174,13 +232,13 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
         draggable={false}
       />
     );
-    if (!sourceAgentId) {
+    if (!senderAgentPageId) {
       return <span className={`shrink-0 rounded-full ${className}`}>{image}</span>;
     }
     return (
       <button
         type="button"
-        onClick={() => navigate(`/agents/${sourceAgentId}`)}
+        onClick={() => navigate(`/agents/${senderAgentPageId}`)}
         className={`group shrink-0 rounded-full cursor-pointer ${className}`}
         title={`Open ${senderDisplayName}'s page`}
         aria-label={`Open ${senderDisplayName}'s page`}
@@ -247,17 +305,23 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
               <span className="ml-1.5 truncate">{destinationDisplayName}</span>
             )}
           </>
-        ) : sourceAgentId ? (
-          <button
-            type="button"
-            onClick={() => navigate(`/agents/${sourceAgentId}`)}
-            className="truncate cursor-pointer hover:underline"
-            title={`Open ${senderDisplayName}'s page`}
-          >
-            {senderDisplayName}
-          </button>
+        ) : senderAgentPageId ? (
+          <>
+            <button
+              type="button"
+              onClick={() => navigate(`/agents/${senderAgentPageId}`)}
+              className="truncate cursor-pointer hover:underline"
+              title={`Open ${senderDisplayName}'s page`}
+            >
+              {senderDisplayName}
+            </button>
+            {senderIsRemoteAgent ? <RemoteAgentBadge /> : null}
+          </>
         ) : (
-          senderDisplayName
+          <>
+            <span className="truncate">{senderDisplayName}</span>
+            {senderIsRemoteAgent ? <RemoteAgentBadge /> : null}
+          </>
         )}
       </div>
       <div className="text-foreground pb-3 text-base">
