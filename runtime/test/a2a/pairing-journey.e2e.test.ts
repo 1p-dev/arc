@@ -107,20 +107,31 @@ async function hotReloadOnly(configPath: string): Promise<void> {
 /**
  * Wait until the instance has the agents a full boot provisions.
  *
- * `/healthz`, which is what the fixture waits for, comes up well before
- * provisioning has written the default agents, so an instance can be "ready"
- * and answer `unknown_agent` for `main`. Nothing here is being tested yet; this
- * is the boot finishing.
+ * `/healthz`, which the fixture waits for, comes up well before provisioning
+ * has written them, so an instance can be "ready" and answer `unknown_agent`
+ * for the agent a test is about to name. Nothing here is being tested; this is
+ * the boot finishing.
+ *
+ * AND IT WAITS FOR `general`, NOT FOR `main`. `main` is not an agent on a fresh
+ * home: `listAgentIds` answers `[main]` while `agents.list` is EMPTY, through
+ * the default-id fallback, and the moment provisioning writes the real list
+ * `main` stops being in it. A test that waits for `main` is therefore satisfied
+ * by the fallback and then publishes into the provisioned list, which is the
+ * race this used to lose about half the time.
  */
+const PROVISIONED_AGENT_ID = "general";
+
 async function waitForProvisionedAgents(instance: EasyInstancePair["alpha"]): Promise<void> {
   const deadline = Date.now() + 120_000;
   for (;;) {
     const roster = await instance.rpc<{ agents: Array<{ id: string }> }>("agents.list", {});
-    if (roster.agents.some((agent) => agent.id === "main")) {
+    if (roster.agents.some((agent) => agent.id === PROVISIONED_AGENT_ID)) {
       return;
     }
     if (Date.now() > deadline) {
-      throw new Error(`${instance.name} never provisioned its default agents`);
+      throw new Error(
+        `${instance.name} never provisioned ${PROVISIONED_AGENT_ID}; it has ${roster.agents.map((agent) => agent.id).join(", ")}`,
+      );
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
@@ -139,11 +150,11 @@ describe("two instances pair through their people", () => {
 
       // --- ALPHA publishes one of its agents -------------------------------
       const published = await alpha.rpc<PublishResult>("a2a.publish", {
-        agentId: "main",
-        displayName: "Alpha main",
+        agentId: PROVISIONED_AGENT_ID,
+        displayName: "Alpha general",
       });
       expect(published.shareUrl).toContain("/__a2a__/agent/");
-      expect(published.publication.hostAgentId).toBe("main");
+      expect(published.publication.hostAgentId).toBe(PROVISIONED_AGENT_ID);
 
       // Publishing grants nothing. Nobody has access to it yet.
       const beforePairing = await alpha.rpc<{ grants: unknown[] }>("a2a.peer.list", {});
