@@ -25,7 +25,8 @@ const SESSION_REPORT_PRUNE_SCHEMA_VERSION = SESSION_REPORT_REPAIR_SCHEMA_VERSION
 const SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION = SESSION_REPORT_PRUNE_SCHEMA_VERSION + 1;
 const AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION = SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION + 1;
 const A2A_SHARING_SCHEMA_VERSION = AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION + 1;
-const EASY_DB_SCHEMA_VERSION = A2A_SHARING_SCHEMA_VERSION;
+const A2A_PAIRING_REQUESTER_COLUMNS_SCHEMA_VERSION = A2A_SHARING_SCHEMA_VERSION + 1;
+const EASY_DB_SCHEMA_VERSION = A2A_PAIRING_REQUESTER_COLUMNS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -319,6 +320,31 @@ function ensureApiKeyStorePreviewColumn(db: DatabaseSync): void {
     // own traffic, and a log of bare numbers cannot be matched to anything they
     // remember doing. Keys that front someone else's data turn it off (#430).
     db.exec("ALTER TABLE api_keys ADD COLUMN store_preview INTEGER NOT NULL DEFAULT 1 CHECK (store_preview IN (0, 1))");
+  }
+}
+
+/**
+ * The two columns only the REQUESTING side of a pairing fills in.
+ *
+ * `code` is the plaintext code, and it is here on purpose: `docs/access.md`
+ * has the requesting person read it out to the owner, possibly minutes after
+ * the request, so the authenticated UI has to be able to show it again. It
+ * lives only on the requester's own row, only until the request expires, and
+ * the pruner deletes the row rather than blanking the column. The owner's row
+ * never has it -- that side stores the hash and nothing else.
+ *
+ * `remote_request_id` is the id the OWNER assigned, which is what the
+ * requester quotes when it asks whether a human has approved yet. Ids are not
+ * shared between the two instances; each side keeps its own and remembers the
+ * other's.
+ */
+function ensureA2aPairingRequesterColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "code")) {
+    db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN code TEXT");
+  }
+  if (!columns.some((column) => column.name === "remote_request_id")) {
+    db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN remote_request_id TEXT");
   }
 }
 
@@ -1477,6 +1503,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   `);
 
   ensureApiKeyStorePreviewColumn(db);
+  ensureA2aPairingRequesterColumns(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);

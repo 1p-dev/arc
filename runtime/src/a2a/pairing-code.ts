@@ -1,0 +1,113 @@
+/**
+ * The short-lived code one human reads out to another.
+ *
+ * This module owns ONE thing the runtime did not already have: an encoding a
+ * person can say over a phone. Everything else about the code flow is borrowed.
+ * The commitment is `deriveCodeChallenge` from `../infra/device-code.ts`, the
+ * same S256 the desktop sign-in commits with, so there is one code-hash
+ * spelling in the runtime rather than two. The comparison is `safeEqualSecret`.
+ * The attempt rule is `recordFailedPairingAttempt` in
+ * `../infra/pairing-attempts.ts`, extracted out of the device-code flow so both
+ * use it. The TTL-prune-on-load and burn-on-last-miss shape is that flow's,
+ * carried over to the A2A tables.
+ *
+ * WHY A NEW ENCODING AT ALL. `docs/access.md` step 3 has the requesting person
+ * send the code to the owner "through their normal messaging or a phone call".
+ * The two existing code generators are both for pasting: `pairing-token.ts` is
+ * 32 random bytes of base64url for a URL, and the device-pair extension's
+ * `encodeSetupCode` is a base64 JSON payload for a text field. Neither can be
+ * read aloud, and a mis-heard character has to fail as a wrong code rather than
+ * as a different code. So: ten characters of Crockford base32, which has no I,
+ * L, O or U, grouped in fives, with the classic substitutions folded away on
+ * the way in.
+ *
+ * Ten characters of a 32-symbol alphabet is 50 bits. With five attempts and a
+ * ten-minute life, guessing is not the threat; the attempt counter is for a
+ * code that leaked into a chat log or was read out in the wrong room, exactly
+ * as the device code's is.
+ */
+
+import crypto from "node:crypto";
+import { deriveCodeChallenge } from "../infra/device-code.js";
+import { safeEqualSecret } from "../security/secret-equal.js";
+
+/** Crockford base32 without I, L, O or U. 32 symbols, so one byte maps unbiased. */
+const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+export const A2A_PAIRING_CODE_LENGTH = 10;
+
+/** How the code is shown to a person: two groups of five. */
+export const A2A_PAIRING_CODE_GROUP = 5;
+
+export const A2A_PAIRING_CODE_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Entry attempts a single code survives, applied through
+ * `recordFailedPairingAttempt`. Five covers a genuine mistype and stops a
+ * leaked code being ground against a list of candidates.
+ */
+export const A2A_PAIRING_CODE_MAX_ATTEMPTS = 5;
+
+/** The characters a person is likely to substitute, and what they meant. */
+const CONFUSABLES: Record<string, string> = { I: "1", L: "1", O: "0", U: "V" };
+
+export function generateA2aPairingCode(): string {
+  const bytes = crypto.randomBytes(A2A_PAIRING_CODE_LENGTH);
+  let code = "";
+  for (const byte of bytes) {
+    code += CODE_ALPHABET[byte % CODE_ALPHABET.length];
+  }
+  return code;
+}
+
+/**
+ * The canonical form of whatever a person typed.
+ *
+ * Case, spaces, hyphens and the four confusable letters all fold away, so the
+ * code on the phone and the code in the box are the same string before either
+ * is hashed. Returns null when nothing usable is left, and every caller treats
+ * that as a wrong code rather than as a distinct error -- a malformed code and
+ * a wrong code must look the same from outside.
+ */
+export function normalizeA2aPairingCode(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  let out = "";
+  for (const character of raw.toUpperCase()) {
+    if (character === " " || character === "-" || character === "\t") {
+      continue;
+    }
+    const mapped = CONFUSABLES[character] ?? character;
+    if (!CODE_ALPHABET.includes(mapped)) {
+      return null;
+    }
+    out += mapped;
+  }
+  return out.length === A2A_PAIRING_CODE_LENGTH ? out : null;
+}
+
+/** The code as a person should see it: `XXXXX-XXXXX`. */
+export function formatA2aPairingCode(code: string): string {
+  const groups: string[] = [];
+  for (let index = 0; index < code.length; index += A2A_PAIRING_CODE_GROUP) {
+    groups.push(code.slice(index, index + A2A_PAIRING_CODE_GROUP));
+  }
+  return groups.join("-");
+}
+
+/**
+ * What the owner stores: the requester's commitment to its code.
+ *
+ * The requester sends this with its pairing request and never sends the code,
+ * so a proxy that logged the request body has learned nothing that lets it
+ * approve anything. Same S256 the device sign-in uses.
+ */
+export function a2aPairingCodeCommitment(code: string): string {
+  return deriveCodeChallenge(code);
+}
+
+/** Constant-time check of a typed code against a stored commitment. */
+export function a2aPairingCodeMatches(typed: string, commitment: string): boolean {
+  return safeEqualSecret(a2aPairingCodeCommitment(typed), commitment);
+}

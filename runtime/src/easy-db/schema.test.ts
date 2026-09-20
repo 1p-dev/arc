@@ -64,7 +64,7 @@ describe("easy.db schema", () => {
     expect(() => insertPublication.run("pub-c", "p1")).toThrow();
 
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "37",
+      value: "38",
     });
     db.close();
   });
@@ -81,7 +81,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "37",
+      value: "38",
     });
     expect(db.prepare("PRAGMA table_info(chat_history_offsets)").all()).toEqual(
       expect.arrayContaining([
@@ -196,7 +196,7 @@ describe("easy.db schema", () => {
       ]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "37",
+      value: "38",
     });
     db.close();
   });
@@ -214,7 +214,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "lastExternalUserAt" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "37",
+      value: "38",
     });
     db.close();
   });
@@ -232,7 +232,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "isArchived", dflt_value: "0" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "37",
+      value: "38",
     });
     db.close();
   });
@@ -250,7 +250,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "contextProjectionSource", dflt_value: null })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "37",
+      value: "38",
     });
     db.close();
   });
@@ -607,7 +607,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "37",
+      value: "38",
     });
     db.close();
   });
@@ -1193,7 +1193,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "37",
+      value: "38",
     });
     db.close();
   });

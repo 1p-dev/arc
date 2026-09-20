@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import {
+  chargeFailedA2aPairingAttempt,
   createA2aPairingRequest,
   deleteA2aPairingRequest,
   getA2aPairingRequest,
@@ -35,7 +36,11 @@ const BASE = {
 
 describe("pairing requests", () => {
   it("binds a request to its exact peer, publication and direction", async () => {
-    const request = await createA2aPairingRequest({ ...BASE, direction: "export", expiresAtMs: Date.now() + 60_000 });
+    const request = await createA2aPairingRequest({
+      ...BASE,
+      direction: "export",
+      expiresAtMs: Date.now() + 60_000,
+    });
     expect(getA2aPairingRequest(request.requestId)).toMatchObject({
       direction: "export",
       granteePeerId: "peer-a",
@@ -48,10 +53,39 @@ describe("pairing requests", () => {
   it("keeps two opposite-direction requests as two rows", async () => {
     // Two instances asking each other at the same moment. Neither request can
     // stand in for the other, because direction is part of what the code binds.
-    const outgoing = await createA2aPairingRequest({ ...BASE, direction: "import", expiresAtMs: Date.now() + 60_000 });
-    const incoming = await createA2aPairingRequest({ ...BASE, direction: "export", expiresAtMs: Date.now() + 60_000 });
+    const outgoing = await createA2aPairingRequest({
+      ...BASE,
+      direction: "import",
+      expiresAtMs: Date.now() + 60_000,
+    });
+    const incoming = await createA2aPairingRequest({
+      ...BASE,
+      direction: "export",
+      expiresAtMs: Date.now() + 60_000,
+    });
     expect(outgoing.requestId).not.toBe(incoming.requestId);
     expect(listA2aPairingRequests()).toHaveLength(2);
+  });
+
+  it("carries the code and the remote id only on the requesting side", async () => {
+    const outgoing = await createA2aPairingRequest({
+      ...BASE,
+      direction: "import",
+      code: "ABCDE12345",
+      remoteRequestId: "their-id",
+      expiresAtMs: Date.now() + 60_000,
+    });
+    const incoming = await createA2aPairingRequest({
+      ...BASE,
+      direction: "export",
+      expiresAtMs: Date.now() + 60_000,
+    });
+    expect(getA2aPairingRequest(outgoing.requestId)).toMatchObject({
+      code: "ABCDE12345",
+      remoteRequestId: "their-id",
+    });
+    expect(getA2aPairingRequest(incoming.requestId)?.code).toBeUndefined();
+    expect(getA2aPairingRequest(incoming.requestId)?.remoteRequestId).toBeUndefined();
   });
 
   // THE ONE THAT BITES.
@@ -63,10 +97,10 @@ describe("pairing requests", () => {
       expiresAtMs: now + 10,
       now: () => now,
     });
-    expect(getA2aPairingRequest(request.requestId)).not.toBeNull();
+    expect(getA2aPairingRequest(request.requestId, () => now)).not.toBeNull();
     await pruneExpiredA2aPairingRequests(() => now + 1_000);
-    expect(getA2aPairingRequest(request.requestId)).toBeNull();
-    expect(getA2aPairingRequest("never-existed")).toBeNull();
+    expect(getA2aPairingRequest(request.requestId, () => now)).toBeNull();
+    expect(getA2aPairingRequest("never-existed", () => now)).toBeNull();
   });
 
   it("leaves a live request alone when the pruner runs", async () => {
@@ -78,17 +112,55 @@ describe("pairing requests", () => {
       now: () => now,
     });
     await pruneExpiredA2aPairingRequests(() => now + 1_000);
-    expect(getA2aPairingRequest(request.requestId)).not.toBeNull();
+    expect(getA2aPairingRequest(request.requestId, () => now + 1_000)).not.toBeNull();
+  });
+
+  it("counts a wrong code and burns the record on the last attempt", async () => {
+    let request = await createA2aPairingRequest({
+      ...BASE,
+      direction: "export",
+      expiresAtMs: Date.now() + 60_000,
+    });
+    expect(await chargeFailedA2aPairingAttempt({ request, maxAttempts: 3 })).toBe("counted");
+    request = getA2aPairingRequest(request.requestId)!;
+    expect(request.attempts).toBe(1);
+    expect(await chargeFailedA2aPairingAttempt({ request, maxAttempts: 3 })).toBe("counted");
+    request = getA2aPairingRequest(request.requestId)!;
+    expect(request.attempts).toBe(2);
+    // The last miss deletes the row, so the next caller cannot tell "you used
+    // them all" from "no such request".
+    expect(await chargeFailedA2aPairingAttempt({ request, maxAttempts: 3 })).toBe("burned");
+    expect(getA2aPairingRequest(request.requestId)).toBeNull();
   });
 
   it("drops a request outright when asked", async () => {
-    const request = await createA2aPairingRequest({ ...BASE, direction: "export", expiresAtMs: Date.now() + 60_000 });
+    const request = await createA2aPairingRequest({
+      ...BASE,
+      direction: "export",
+      expiresAtMs: Date.now() + 60_000,
+    });
     await deleteA2aPairingRequest(request.requestId);
     expect(getA2aPairingRequest(request.requestId)).toBeNull();
   });
 
+  it("hides an expired request on read, before any pruner runs", async () => {
+    const now = 1_000_000;
+    const request = await createA2aPairingRequest({
+      ...BASE,
+      direction: "export",
+      expiresAtMs: now + 10,
+      now: () => now,
+    });
+    expect(getA2aPairingRequest(request.requestId, () => now + 1_000)).toBeNull();
+    expect(listA2aPairingRequests({ now: () => now + 1_000 })).toEqual([]);
+  });
+
   it("survives a restart", async () => {
-    const request = await createA2aPairingRequest({ ...BASE, direction: "export", expiresAtMs: Date.now() + 60_000 });
+    const request = await createA2aPairingRequest({
+      ...BASE,
+      direction: "export",
+      expiresAtMs: Date.now() + 60_000,
+    });
     env.restart();
     expect(getA2aPairingRequest(request.requestId)?.codeHash).toBe("hash-of-a-code");
   });

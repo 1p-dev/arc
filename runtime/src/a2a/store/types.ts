@@ -59,8 +59,16 @@ export type A2aPairingRequest = {
   direction: A2aGrantDirection;
   granteePeerId: string;
   publicationId: string;
-  /** Only the hash. The code itself never reaches this table. */
+  /** The requester's S256 commitment to its code. The code itself never crosses the wire. */
   codeHash: string;
+  /**
+   * The code in plain, present ONLY on the requesting side and only until the
+   * request expires: that side's human has to be able to read it out again.
+   * The owner's row never carries it.
+   */
+  code?: string;
+  /** The id the OWNER assigned, which the requester quotes when it asks for a decision. */
+  remoteRequestId?: string;
   attempts: number;
   createdAtMs: number;
   expiresAtMs: number;

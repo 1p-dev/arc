@@ -86,6 +86,8 @@ export function rowToPairingRequest(row: Row): A2aPairingRequest | null {
     granteePeerId: String(row.grantee_peer_id),
     publicationId: String(row.publication_id),
     codeHash: String(row.code_hash),
+    code: optionalText(row.code),
+    remoteRequestId: optionalText(row.remote_request_id),
     attempts: Number(row.attempts),
     createdAtMs: Number(row.created_at),
     expiresAtMs: Number(row.expires_at),

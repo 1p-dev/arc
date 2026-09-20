@@ -17,24 +17,39 @@
 import crypto from "node:crypto";
 import type { A2aGrantDirection } from "../../canon/a2a-grant-state.js";
 import { runEasyDbWrite } from "../../easy-db/database.js";
+import { recordFailedPairingAttempt } from "../../infra/pairing-attempts.js";
 import { db, type Row, rowToPairingRequest } from "./rows.js";
 import type { A2aPairingRequest } from "./types.js";
 
-
-export function getA2aPairingRequest(requestId: string): A2aPairingRequest | null {
+/**
+ * Read a request, treating anything past its expiry as absent.
+ *
+ * The prune is a side effect of the read, exactly as the device-code store
+ * prunes on load: a caller that asks about an expired request gets the same
+ * answer as one that invented an id, and no code path has to remember to sweep
+ * before it checks.
+ */
+export function getA2aPairingRequest(requestId: string, now: () => number = Date.now): A2aPairingRequest | null {
   const row = db().prepare("SELECT * FROM a2a_pairing_requests WHERE request_id = ?").get(requestId) as
-    | Record<string, unknown>
+    | Row
     | undefined;
-  return row ? rowToPairingRequest(row) : null;
+  const request = row ? rowToPairingRequest(row) : null;
+  return request && request.expiresAtMs > now() ? request : null;
 }
 
-export function listA2aPairingRequests(): A2aPairingRequest[] {
-  const rows = db()
-    .prepare("SELECT * FROM a2a_pairing_requests ORDER BY created_at ASC")
-    .all() as Row[];
+/** Every live request, oldest first. Expired rows are left out, not shown as expired. */
+export function listA2aPairingRequests(filter?: {
+  direction?: A2aGrantDirection;
+  now?: () => number;
+}): A2aPairingRequest[] {
+  const at = (filter?.now ?? Date.now)();
+  const rows = db().prepare("SELECT * FROM a2a_pairing_requests ORDER BY created_at ASC").all() as Row[];
   return rows.flatMap((row) => {
     const request = rowToPairingRequest(row);
-    return request ? [request] : [];
+    if (!request || request.expiresAtMs <= at) {
+      return [];
+    }
+    return filter?.direction && request.direction !== filter.direction ? [] : [request];
   });
 }
 
@@ -43,6 +58,10 @@ export async function createA2aPairingRequest(params: {
   granteePeerId: string;
   publicationId: string;
   codeHash: string;
+  /** Requesting side only: the code its human reads out. */
+  code?: string;
+  /** Requesting side only: the id the owner assigned. */
+  remoteRequestId?: string;
   expiresAtMs: number;
   now?: () => number;
 }): Promise<A2aPairingRequest> {
@@ -52,8 +71,9 @@ export async function createA2aPairingRequest(params: {
     db()
       .prepare(
         `INSERT INTO a2a_pairing_requests
-           (request_id, direction, grantee_peer_id, publication_id, code_hash, attempts, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+           (request_id, direction, grantee_peer_id, publication_id, code_hash, code, remote_request_id,
+            attempts, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
       )
       .run(
         requestId,
@@ -61,6 +81,8 @@ export async function createA2aPairingRequest(params: {
         params.granteePeerId,
         params.publicationId,
         params.codeHash,
+        params.code ?? null,
+        params.remoteRequestId ?? null,
         now,
         params.expiresAtMs,
       ),
@@ -71,6 +93,8 @@ export async function createA2aPairingRequest(params: {
     granteePeerId: params.granteePeerId,
     publicationId: params.publicationId,
     codeHash: params.codeHash,
+    code: params.code,
+    remoteRequestId: params.remoteRequestId,
     attempts: 0,
     createdAtMs: now,
     expiresAtMs: params.expiresAtMs,
@@ -79,6 +103,33 @@ export async function createA2aPairingRequest(params: {
 
 export async function deleteA2aPairingRequest(requestId: string): Promise<void> {
   await runEasyDbWrite(() => db().prepare("DELETE FROM a2a_pairing_requests WHERE request_id = ?").run(requestId));
+}
+
+/**
+ * Charge a wrong code to a request, and say whether that was its last.
+ *
+ * The rule is `recordFailedPairingAttempt`, shared with the device-code flow;
+ * only the store differs. A burn DELETES the row, so the next attempt finds
+ * nothing and cannot tell "you used them all" from "no such request".
+ */
+export async function chargeFailedA2aPairingAttempt(params: {
+  request: A2aPairingRequest;
+  maxAttempts: number;
+}): Promise<"burned" | "counted"> {
+  const outcome = recordFailedPairingAttempt({
+    attempts: params.request.attempts,
+    maxAttempts: params.maxAttempts,
+  });
+  if (outcome.kind === "burn") {
+    await deleteA2aPairingRequest(params.request.requestId);
+    return "burned";
+  }
+  await runEasyDbWrite(() =>
+    db()
+      .prepare("UPDATE a2a_pairing_requests SET attempts = ? WHERE request_id = ?")
+      .run(outcome.attempts, params.request.requestId),
+  );
+  return "counted";
 }
 
 /** Drop every request past its expiry. An expired request must read as absent. */
