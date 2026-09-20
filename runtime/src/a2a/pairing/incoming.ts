@@ -245,6 +245,14 @@ export async function recordIncomingPairingReveal(input: {
     return { ok: false, reason: "bad_reveal" };
   }
 
+  // The agent this request is for, from OUR publication row rather than from
+  // anything the caller sent: the requester puts the id its person pasted into
+  // the transcript, and the two only agree when they are the same agent.
+  const publication = getA2aPublishedAgent(request.publicationId);
+  if (!publication) {
+    return { ok: false, reason: "unknown_request" };
+  }
+
   let code: string;
   try {
     code = deriveA2aSasCode({
@@ -252,6 +260,7 @@ export async function recordIncomingPairingReveal(input: {
       peerEphemeralPublicKey: input.ephemeralPublicKey,
       requesterKeyId,
       ownerKeyId: self.peer.keyId,
+      hostAgentId: publication.hostAgentId,
       requestId: request.requestId,
       salt: request.codeSalt ?? "",
     });

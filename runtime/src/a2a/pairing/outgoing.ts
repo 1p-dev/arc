@@ -182,6 +182,29 @@ export async function startOutgoingPairingRequest(input: {
   if (typeof sent.reply.ephemeralPublicKey !== "string" || !sent.reply.ephemeralPublicKey.trim()) {
     return { ok: false, reason: "peer_refused", detail: "the other instance sent no contribution to the code" };
   }
+  // THE AGENT IS THE ONE THE PERSON PASTED, or there is no pairing.
+  //
+  // The publication row used to be built from `sent.reply.hostAgentId`, so an
+  // owner (or anything answering for it) could rename the agent in its reply
+  // and the requester imported that instead: measured, pasted `researcher` and
+  // imported `admin-bot`, on a row whose `cardUrl` still said `researcher`. It
+  // is not a delivery detail, it is a term of what the two people are agreeing
+  // to, so it is checked here and hashed into the code below.
+  if (sent.reply.hostAgentId !== target.hostAgentId) {
+    return {
+      ok: false,
+      reason: "peer_refused",
+      detail: "the other instance answered for a different agent than the link named",
+    };
+  }
+  // The expiry was the one field the version-skew fix missed. Absent gave
+  // `Math.min(undefined, ...)` = NaN, which reached the insert and threw
+  // `NOT NULL constraint failed: a2a_pairing_requests.expires_at` out of this
+  // function and out of the RPC behind it -- word for word the failure the
+  // sibling checks were added to close.
+  if (typeof sent.reply.expiresAtMs !== "number" || !Number.isFinite(sent.reply.expiresAtMs)) {
+    return { ok: false, reason: "peer_refused", detail: "the other instance sent no expiry for the request" };
+  }
   if (peerKeyId === self.peer.keyId) {
     return { ok: false, reason: "self_peer" };
   }
@@ -192,7 +215,10 @@ export async function startOutgoingPairingRequest(input: {
   // so it carries none. The name arrives with the approved status reply, below.
   const publication = await upsertA2aPublishedAgent({
     hostPeerId: peer.peerId,
-    hostAgentId: sent.reply.hostAgentId,
+    // The pasted id, checked equal to the reply's just above. Taking it from
+    // the target rather than the reply keeps the two halves of this row -- the
+    // agent and the URL it came from -- unable to disagree.
+    hostAgentId: target.hostAgentId,
     cardUrl: input.url,
     now,
   });
@@ -227,6 +253,7 @@ export async function startOutgoingPairingRequest(input: {
       peerEphemeralPublicKey: sent.reply.ephemeralPublicKey,
       requesterKeyId: self.peer.keyId,
       ownerKeyId: peerKeyId,
+      hostAgentId: target.hostAgentId,
       requestId: sent.reply.requestId,
       salt: codeSalt,
     });
@@ -241,7 +268,7 @@ export async function startOutgoingPairingRequest(input: {
     v: A2A_PAIRING_WIRE_VERSION,
     publicKey: self.peer.publicKey,
     requestId: sent.reply.requestId,
-    hostAgentId: sent.reply.hostAgentId,
+    hostAgentId: target.hostAgentId,
     ephemeralPublicKey: ephemeral.publicKey,
   });
   if (!revealed.ok) {

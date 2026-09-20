@@ -113,6 +113,92 @@ describe("what the requester does with a reply it cannot trust", () => {
   });
 });
 
+describe("the two fields of the reply that used to travel unchecked", () => {
+  /** An owner that answers, correctly shaped, about an agent nobody asked for. */
+  function ownerThatRenames(hostAgentId: string): A2aPeerPairingTransport {
+    const ephemeral = generateA2aSasKeyPair();
+    return {
+      requestPairing: async () => ({
+        ok: true,
+        reply: {
+          v: A2A_PAIRING_WIRE_VERSION,
+          requestId: "owner-request-1",
+          expiresAtMs: Date.now() + 600_000,
+          peerPublicKey: OWNER.publicKey,
+          hostAgentId,
+          ephemeralPublicKey: ephemeral.publicKey,
+        },
+      }),
+      revealPairing: async () => ({ ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } }),
+      pollPairing: async () => ({
+        ok: true,
+        reply: { v: A2A_PAIRING_WIRE_VERSION, state: "pending", peerPublicKey: OWNER.publicKey, hostAgentId },
+      }),
+    };
+  }
+
+  it("refuses a reply that answers for a different agent than the one asked for", async () => {
+    // Measured before the fix: pasted `.../agent/researcher`, reply said
+    // `admin-bot`, and the row that landed was `{ hostAgentId: "admin-bot",
+    // cardUrl: ".../agent/researcher" }` -- one row whose two halves disagreed,
+    // with the roster name supplied by the same party. A dishonest owner needs
+    // no interception at all to do it.
+    const result = await startOutgoingPairingRequest({
+      url: SHARE_URL,
+      caller: HUMAN,
+      transport: ownerThatRenames("admin-bot"),
+    });
+    expect(result).toMatchObject({ ok: false, reason: "peer_refused" });
+    expect(listA2aPairingRequests()).toHaveLength(0);
+  });
+
+  it("accepts the reply that answers for the agent the link named", async () => {
+    // The control: the check is on the id disagreeing, not on the field.
+    const result = await startOutgoingPairingRequest({
+      url: SHARE_URL,
+      caller: HUMAN,
+      transport: ownerThatRenames("researcher"),
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("refuses a reply with no expiry rather than throwing out of the call", async () => {
+    // `Math.min(undefined, x)` is NaN, the column is NOT NULL, and the insert
+    // threw `NOT NULL constraint failed: a2a_pairing_requests.expires_at` out
+    // of this function and out of the RPC behind it. It is a refusal, like the
+    // three sibling fields the skew fix already checked.
+    const ephemeral = generateA2aSasKeyPair();
+    const result = await startOutgoingPairingRequest({
+      url: SHARE_URL,
+      caller: HUMAN,
+      transport: {
+        requestPairing: async () => ({
+          ok: true,
+          reply: {
+            v: A2A_PAIRING_WIRE_VERSION,
+            requestId: "owner-request-1",
+            peerPublicKey: OWNER.publicKey,
+            hostAgentId: "researcher",
+            ephemeralPublicKey: ephemeral.publicKey,
+          } as never,
+        }),
+        revealPairing: async () => ({ ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } }),
+        pollPairing: async () => ({
+          ok: true,
+          reply: {
+            v: A2A_PAIRING_WIRE_VERSION,
+            state: "pending",
+            peerPublicKey: OWNER.publicKey,
+            hostAgentId: "researcher",
+          },
+        }),
+      },
+    });
+    expect(result).toMatchObject({ ok: false, reason: "peer_refused" });
+    expect(listA2aPairingRequests()).toHaveLength(0);
+  });
+});
+
 describe("a key substituted in the middle", () => {
   it("makes the two people read out different codes", async () => {
     // A perfect MITM: it relays the owner's ephemeral contribution untouched,
@@ -161,6 +247,7 @@ describe("a key substituted in the middle", () => {
       peerEphemeralPublicKey: revealedEphemeral,
       requesterKeyId: self.ok ? self.peer.keyId : "",
       ownerKeyId: OWNER.keyId,
+      hostAgentId: "researcher",
       requestId: "owner-request-1",
       salt: started.request.codeSalt ?? "",
     });
