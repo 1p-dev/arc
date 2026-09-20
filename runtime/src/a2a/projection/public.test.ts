@@ -77,6 +77,45 @@ describe("the public projection", () => {
     ).toEqual([{ kind: "file", name: "q3.csv", uri: "https://host/__files__/abc/q3.csv", bytes: 12 }]);
   });
 
+  it("carries a string a local actor chose to send, sanitised the same way", () => {
+    // The arm exists so the OUTBOUND side goes through this allowlist rather
+    // than around it: the operator's own words in a direct chat with an
+    // imported agent, and a local agent's explicit teammate message.
+    expect(projectForPeer({ kind: "local_message", text: "Could you look at the launch copy?" })).toEqual([
+      { kind: "text", text: "Could you look at the launch copy?" },
+    ]);
+  });
+
+  it("strips local directive markup out of a local actor's own words", () => {
+    // `[[reply_to:...]]` and `[[audio_as_voice]]` are routing instructions to
+    // THIS instance. A peer would read them as content, and they are exactly as
+    // local in a person's sentence as in an agent's reply.
+    const parts = projectForPeer({
+      kind: "local_message",
+      text: "[[reply_to: +15550001111]] Please review this.",
+    });
+    expect(parts).toHaveLength(1);
+    expect((parts?.[0] as { text: string }).text).not.toContain("reply_to");
+    expect((parts?.[0] as { text: string }).text).toContain("Please review this.");
+  });
+
+  it("redacts a secret-shaped literal a person pasted, and says it did", () => {
+    const parts = projectForPeer({
+      kind: "local_message",
+      text: "use sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA for this",
+    });
+    const text = (parts?.[0] as { text: string }).text;
+    expect(text).not.toContain("sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+    expect(text).toContain("redacted");
+  });
+
+  it("sends nothing at all rather than an empty message", () => {
+    // An empty message is still a message, and would tell a peer that something
+    // happened here.
+    expect(projectForPeer({ kind: "local_message", text: "   " })).toBeNull();
+    expect(projectForPeer({ kind: "local_message", text: "[[audio_as_voice]]" })).toBeNull();
+  });
+
   it("drops everything private out of a mixed list rather than failing on it", () => {
     expect(
       projectAllForPeer([

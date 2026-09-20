@@ -8,8 +8,9 @@
  * extend, and the thing it fails to name is by definition the thing nobody
  * thought about.
  *
- * WHAT MAY CROSS. An agent's intended reply, a file reference somebody
- * deliberately shared, and a basic task state. That is the whole of it.
+ * WHAT MAY CROSS. An agent's intended reply, a string a local actor chose to
+ * send, a file reference somebody deliberately shared, and a basic task state.
+ * That is the whole of it.
  *
  * WHAT MAY NOT, and why each one is named rather than left to the default:
  * assistant reasoning, because it is in the same transcript rows as the reply;
@@ -53,6 +54,25 @@ export type A2aPublicPart =
 export type A2aProjectable =
   /** A row out of a local transcript. Only an assistant row survives. */
   | { kind: "transcript_message"; message: unknown }
+  /**
+   * A string a LOCAL ACTOR deliberately chose to send.
+   *
+   * The operator's own words typed into a direct chat with an imported agent,
+   * and a local agent's explicit teammate message: the two outbound cases where
+   * the text is not a transcript row to be selected from but a message somebody
+   * already decided to send. It exists so the outbound side goes through this
+   * allowlist rather than around it -- without an arm of its own a caller has
+   * nowhere to put the one thing it legitimately sends, and the honest next step
+   * from there is to skip the projection entirely.
+   *
+   * THE CALLER HAS ALREADY DONE THE SELECTING, so this arm does the SANITISING:
+   * the same directive-tag strip and the same redaction the assistant arm gets,
+   * because local framing and a secret-shaped literal are exactly as local in a
+   * person's sentence as in an agent's. Never hand it surrounding history,
+   * reply guidance or a system record; those have arms of their own, and both of
+   * those arms answer null.
+   */
+  | { kind: "local_message"; text: string }
   /** A typed system entry. None survives; see the note above. */
   | { kind: "system_entry"; entryType: string }
   /** A file a local actor deliberately shared. Section 03 decides that; this shapes it. */
@@ -107,6 +127,10 @@ export function projectForPeer(item: A2aProjectable): A2aPublicPart[] | null {
         return null;
       }
       const text = cleanOutboundText(said);
+      return text ? [{ kind: "text", text }] : null;
+    }
+    case "local_message": {
+      const text = cleanOutboundText(item.text);
       return text ? [{ kind: "text", text }] : null;
     }
     case "system_entry":
