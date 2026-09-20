@@ -164,7 +164,7 @@ export function readA2aConversationReplies(params: {
   const replies: A2aConversationReply[] = [];
   // Oldest first: the walk was backwards, and a peer reads a conversation in the
   // order it happened.
-  for (const row of walked.reverse()) {
+  for (const row of walked.toReversed()) {
     const id = entryId(row);
     if (!id) {
       continue;

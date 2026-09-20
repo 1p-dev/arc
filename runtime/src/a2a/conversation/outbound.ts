@@ -280,7 +280,7 @@ export async function sendA2aDirectChatMessage(params: {
           messageId,
         },
         text: outboundText,
-        author: resolveA2aOutboundAuthor({ ...(params.provenance ? { provenance: params.provenance } : {}) }),
+        author: resolveA2aOutboundAuthor(params.provenance ? { provenance: params.provenance } : {}),
         chain: hop.chain,
       },
       (event) => {
