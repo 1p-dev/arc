@@ -11,7 +11,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
-import { generateA2aSasKeyPair } from "./sas.js";
+import { deriveA2aSasCode, generateA2aSasKeyPair } from "./sas.js";
+import { normalizeA2aPairingCode } from "../pairing-code.js";
+import { ensureSelfA2aPeer } from "../service.js";
 import { listA2aPairingRequests } from "../store/pairing-requests.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
 import type { A2aPeerPairingTransport } from "./peer-client.js";
@@ -101,6 +103,61 @@ describe("what the requester does with a reply it cannot trust", () => {
     // The id is what every later poll quotes. A row that stored `undefined` for
     // it would poll for a request the owner cannot resolve, for ever.
     expect(result).toMatchObject({ ok: false, reason: "peer_refused" });
+  });
+});
+
+describe("a key substituted in the middle", () => {
+  it("makes the two people read out different codes", async () => {
+    // A perfect MITM: it relays the owner's ephemeral contribution untouched,
+    // so the Diffie-Hellman succeeds, and substitutes the LONG-TERM key in the
+    // reply -- which is the one thing the old pairing recorded on trust.
+    const ownerEphemeral = generateA2aSasKeyPair();
+    const attacker = createA2aTestKeys();
+    const transport: A2aPeerPairingTransport = {
+      requestPairing: async (_target, body) => ({
+        ok: true,
+        reply: {
+          v: A2A_PAIRING_WIRE_VERSION,
+          requestId: "owner-request-1",
+          expiresAtMs: Date.now() + 600_000,
+          peerPublicKey: attacker.publicKey,
+          hostAgentId: body.hostAgentId,
+          ephemeralPublicKey: ownerEphemeral.publicKey,
+        },
+      }),
+      revealPairing: async (_target, body) => {
+        revealedEphemeral = body.ephemeralPublicKey;
+        return { ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } };
+      },
+      pollPairing: async () => ({
+        ok: true,
+        reply: { v: A2A_PAIRING_WIRE_VERSION, state: "pending", peerPublicKey: attacker.publicKey, hostAgentId: "researcher" },
+      }),
+    };
+    let revealedEphemeral = "";
+
+    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
+    expect(started.ok).toBe(true);
+    if (!started.ok) {
+      return;
+    }
+    const shown = readOutgoingPairingCode({ requestId: started.request.requestId, caller: HUMAN });
+    expect(shown.ok).toBe(true);
+
+    // What the REAL owner would derive from the same exchange, with its own
+    // long-term key: a different string, so the person reading it out and the
+    // person typing it in do not agree, and the pairing fails in front of them
+    // instead of succeeding around them.
+    const self = await ensureSelfA2aPeer();
+    const ownersCode = deriveA2aSasCode({
+      privateKeyPem: ownerEphemeral.privateKeyPem,
+      peerEphemeralPublicKey: revealedEphemeral,
+      requesterKeyId: self.ok ? self.peer.keyId : "",
+      ownerKeyId: OWNER.keyId,
+      requestId: "owner-request-1",
+      salt: started.request.codeSalt ?? "",
+    });
+    expect(shown.ok && normalizeA2aPairingCode(shown.code)).not.toBe(ownersCode);
   });
 });
 
