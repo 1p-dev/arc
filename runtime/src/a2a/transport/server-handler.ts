@@ -58,7 +58,8 @@ import { markA2aConversationLeaf } from "../conversation/reply-source.js";
 import type { A2aReplyWatchDeps } from "../conversation/reply-source.js";
 import { streamA2aConversationReplies, type A2aReplyWatcher } from "./reply-stream.js";
 import { projectForPeer as realProjectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
-import { findA2aContext, listA2aContextsForGrant } from "../store/contexts.js";
+import { advanceA2aContextChain, findA2aContext, getA2aContext, listA2aContextsForGrant } from "../store/contexts.js";
+import type { A2aHopAdvance } from "../conversation/hop-guard.js";
 import { admitA2aGrantConversation, admitA2aGrantTurn, openA2aGrantStream } from "./grant-budget.js";
 import { getA2aTask, markA2aTaskCancelRequested, touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
@@ -170,6 +171,29 @@ export const A2A_REFUSING_HANDLER_METHODS = [
 /** Conversations this grant still holds open, which is what the bound counts. */
 function countOpenA2aConversations(grantId: string): number {
   return listA2aContextsForGrant(grantId).filter((context) => context.state === "active").length;
+}
+
+/** The conversation a task belongs to, when it is still one a peer may read. */
+function findA2aConversationForTask(contextKey: string): A2aContext | null {
+  const context = getA2aContext(contextKey);
+  return context && context.state === "active" ? context : null;
+}
+
+/**
+ * The chain a RECONNECT rides, which is the one already spent.
+ *
+ * A HOP IS A CAUSAL STEP, NOT A DELIVERY. The turn being re-read spent its hop
+ * when the live stream sent its first row, or it will spend one when it does.
+ * Charging again for the same answer arriving by a second route would let a
+ * flaky network shorten a conversation's life, which is the ratchet the chunk B
+ * review found on the hosting side (F1) coming back through another door. So a
+ * resubscribe takes the conversation's current chain as it stands and advances
+ * nothing. A conversation with no chain yet has had no reply cross, so there is
+ * nothing to re-read and the first one still costs a hop.
+ */
+async function reattachChain(contextKey: string): Promise<A2aHopAdvance> {
+  const chain = getA2aContext(contextKey)?.chain;
+  return chain ? { ok: true, chain } : await advanceA2aContextChain(contextKey);
 }
 
 export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequestHandler {
@@ -439,12 +463,56 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     resubscribe(params, context): AsyncGenerator<StreamResponse, void, undefined> {
       const self = handler;
       return (async function* stream() {
-        // One honest frame: what this instance currently knows about the task.
-        // A resubscribe that replayed history would be the transcript replay
-        // `docs/conversations.md` forbids, and there is no live event stream to
-        // attach to because the run is not bound to a socket.
+        // The task's current state first, which is the SDK's stream contract and
+        // is grant-scoped: an id this grant has no row for is a
+        // `TaskNotFoundError` here exactly as it is on `getTask`.
+        const call = requireCall(context);
         const task = await self.getTask({ tenant: "", id: params.id }, context);
         yield sdk.StreamResponse.fromJSON({ task: sdk.Task.toJSON(task) });
+
+        // AND THEN THE ANSWER, WHICH IS THE POINT. This used to yield the state
+        // and return, so a peer whose stream dropped could learn that its task
+        // was `completed` and never learn what the agent had said -- with the
+        // reply sitting finished in this instance's transcript the whole time.
+        // The design's own claim is that a reconnect reconciling from the
+        // transcript gives the same answer as the lost stream, and this is the
+        // half that was missing. It is NOT the transcript replay
+        // `docs/conversations.md` forbids: the same projection, the same reply
+        // source and the same bounded tail as the live stream, and the peer
+        // deduplicates on the entry ids it has already received.
+        const row = getA2aTask(a2aTaskKey(call.grantId, params.id));
+        const conversation = row ? findA2aConversationForTask(row.contextKey) : null;
+        if (!row || !conversation) {
+          return;
+        }
+        const slot = openA2aGrantStream(call.grantId);
+        if (!slot.ok) {
+          throw refuseExchange("grant_budget_exceeded", "grant_stream_budget", slot.detail);
+        }
+        try {
+          yield* streamA2aConversationReplies({
+            conversation,
+            peerTaskId: row.peerTaskId,
+            grantId: call.grantId,
+            publishedAgentName: call.publishedAgentName,
+            // NO MARK, deliberately. The mark a live stream uses is taken when
+            // the message is admitted and lives in that stream's closure; a
+            // reconnect arrives with nothing but a task id. So it reads the
+            // conversation's bounded tail, which on a hosted chat is this same
+            // peer's own exchange -- the door keeps that chat to one writer --
+            // and the rows it has already had are appended once on its side.
+            deps: {
+              sdk,
+              project,
+              now,
+              advanceChain: reattachChain,
+              ...(deps.watchReplies ? { watchReplies: deps.watchReplies } : {}),
+              ...(deps.replyWatchDeps ? { watchDeps: deps.replyWatchDeps } : {}),
+            },
+          });
+        } finally {
+          slot.release();
+        }
       })();
     },
 

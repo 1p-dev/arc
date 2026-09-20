@@ -416,6 +416,7 @@ describe("resolveImportedA2aTarget", () => {
   const NO_TRANSPORT_DOUBLE: A2aTransport = {
     send: async () => ({ status: "refused", reason: "peer_unreachable" }),
     stream: async () => ({ status: "refused", reason: "peer_unreachable" }),
+    resubscribe: async () => ({ status: "refused", reason: "peer_unreachable" }),
     cancel: async () => ({ status: "refused", reason: "peer_unreachable" }),
     fetchTask: async () => ({ status: "absent" as const }),
   };
