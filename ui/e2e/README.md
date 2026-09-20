@@ -95,7 +95,10 @@ Specs that don't pin a project run against `chromium`.
   `runtime/test/a2a/pairing-ui-journey.harness.ts`, mints a bootstrap token per
   browser context, then publishes on one side, asks on the other, reads the code
   out of one browser and types it into the other, gets it wrong once, gets it
-  right, claims, checks the roster badge and revokes. Screenshots land in
+  right, is told the other side approved WITHOUT anything being imported,
+  confirms on the asking side that the code was accepted, checks the roster
+  badge and revokes. That confirmation is a person's act since the key-binding
+  review: the page polls and reports, and only a press finishes the import. Screenshots land in
   `test-results/a2a/` in journey order. Opt-in, because it costs two runtimes
   (~80s and ~800 MB each):
 
