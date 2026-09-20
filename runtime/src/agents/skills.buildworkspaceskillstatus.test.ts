@@ -1,8 +1,34 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { createSyntheticSourceInfo } from "@earendil-works/pi-coding-agent/core/source-info";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { withEnv } from "../test-utils/env.js";
 import { buildWorkspaceSkillStatus } from "./skills-status.js";
 import type { SkillEntry } from "./skills/types.js";
+
+const tempDirs: string[] = [];
+
+afterAll(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** A bundled tree holding exactly the named skills, and nothing this repo ships. */
+function makeBundledSkillsDir(names: string[]): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "status-bundled-"));
+  tempDirs.push(root);
+  for (const name of names) {
+    fs.mkdirSync(path.join(root, name), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, name, "SKILL.md"),
+      ["---", `name: ${name}`, `description: desc:${name}`, "---", "", "Body.", ""].join("\n"),
+      "utf-8",
+    );
+  }
+  return root;
+}
 
 function makeEntry(params: {
   name: string;
@@ -99,16 +125,40 @@ describe("buildWorkspaceSkillStatus", () => {
       source: "openclaw-bundled",
     });
 
-    const report = buildWorkspaceSkillStatus("/tmp/ws", {
-      entries: [entry],
-      config: { skills: { allowBundled: ["other-skill"] } },
-    });
+    // `bundled` comes from the NAMES in the shipped tree when that tree
+    // resolves, and only falls back to the source label when it does not. The
+    // name set is the authoritative answer -- a managed copy of a shipped skill
+    // carries `openclaw-managed` and is still bundled -- and it is why the
+    // branch exists. Until #751 the resolver missed on every layout, so the set
+    // was always empty, the fallback was the only live path, and this case
+    // passed on the label alone. Name the tree the fixture belongs to instead
+    // of leaving the answer to whichever skills this repo happens to ship.
+    const report = withEnv({ EASY_BUNDLED_SKILLS_DIR: makeBundledSkillsDir(["peekaboo"]) }, () =>
+      buildWorkspaceSkillStatus("/tmp/ws", {
+        entries: [entry],
+        config: { skills: { allowBundled: ["other-skill"] } },
+      }),
+    );
     const skill = report.skills.find((reportEntry) => reportEntry.name === "peekaboo");
 
     expect(skill).toBeDefined();
     expect(skill?.blockedByAllowlist).toBe(true);
     expect(skill?.eligible).toBe(false);
     expect(skill?.bundled).toBe(true);
+  });
+
+  it("does not call a skill bundled just because its source says so", async () => {
+    // The other side of the same gate, and the reason the name set is worth
+    // having: a skill whose label claims the bundle but whose name is not in
+    // the shipped tree is not bundled. Without this the case above passes
+    // against a build where the name set is ignored entirely.
+    const entry = makeEntry({ name: "not-shipped", source: "openclaw-bundled" });
+
+    const report = withEnv({ EASY_BUNDLED_SKILLS_DIR: makeBundledSkillsDir(["something-else"]) }, () =>
+      buildWorkspaceSkillStatus("/tmp/ws", { entries: [entry] }),
+    );
+
+    expect(report.skills.find((reportEntry) => reportEntry.name === "not-shipped")?.bundled).toBe(false);
   });
 
   it("filters install options by OS", async () => {

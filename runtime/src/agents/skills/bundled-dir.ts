@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { BUNDLED_SKILLS_DIRNAME, easyBundledContentDirCandidates } from "../../canon/bundled-content-dir.js";
 import { resolveEasyPackageRootSync } from "../../infra/easy-root.js";
 
 function looksLikeSkillsDir(dir: string): boolean {
@@ -43,7 +44,7 @@ export function resolveBundledSkillsDir(opts: BundledSkillsResolveOptions = {}):
   try {
     const execPath = opts.execPath ?? process.execPath;
     const execDir = path.dirname(execPath);
-    const sibling = path.join(execDir, "skills");
+    const sibling = path.join(execDir, BUNDLED_SKILLS_DIRNAME);
     if (fs.existsSync(sibling)) {
       return sibling;
     }
@@ -51,7 +52,7 @@ export function resolveBundledSkillsDir(opts: BundledSkillsResolveOptions = {}):
     // ignore
   }
 
-  // npm/dev: resolve `<packageRoot>/skills` relative to this module.
+  // npm/dev: resolve the shipped tree relative to this module.
   try {
     const moduleUrl = opts.moduleUrl ?? import.meta.url;
     const moduleDir = path.dirname(fileURLToPath(moduleUrl));
@@ -63,14 +64,29 @@ export function resolveBundledSkillsDir(opts: BundledSkillsResolveOptions = {}):
       cwd,
     });
     if (packageRoot) {
-      const candidate = path.join(packageRoot, "skills");
+      // `<packageRoot>/assets/skills`, which is where the runtime has shipped
+      // its content since ruling R4 and where the image, a bare-metal install
+      // and a source checkout all put it. Taken from the canon module rather
+      // than rebuilt here, so the layout has one owner. Without this rung the
+      // resolver missed on every container -- `<packageRoot>/skills` is
+      // `/app/skills`, which no build creates -- and each boot logged
+      // "Bundled skills directory could not be resolved" while
+      // `/app/assets/skills` sat beside the code (#751).
+      for (const candidate of easyBundledContentDirCandidates(packageRoot, BUNDLED_SKILLS_DIRNAME)) {
+        if (looksLikeSkillsDir(candidate)) {
+          return candidate;
+        }
+      }
+      // npm/dev's older flattened layout, kept: a package that ships `skills/`
+      // at its root still resolves.
+      const candidate = path.join(packageRoot, BUNDLED_SKILLS_DIRNAME);
       if (looksLikeSkillsDir(candidate)) {
         return candidate;
       }
     }
     let current = moduleDir;
     for (let depth = 0; depth < 6; depth += 1) {
-      const candidate = path.join(current, "skills");
+      const candidate = path.join(current, BUNDLED_SKILLS_DIRNAME);
       if (looksLikeSkillsDir(candidate)) {
         return candidate;
       }

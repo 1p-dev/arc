@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withEnvAsync } from "../../test-utils/env.js";
 import { createA2aTestKeys } from "../a2a.test-helpers.js";
 import { signA2aRequest, verifyA2aRequestSignature, type A2aSignatureVerification } from "../request-auth.js";
+import { A2A_OUTBOUND_CAPS } from "../outbound-fetch.js";
 import { createA2aSignedFetch } from "../signed-fetch.js";
 import { resolveA2aRequestUrl } from "./request-url.js";
 
@@ -63,7 +64,11 @@ afterAll(async () => {
 
 async function post(path: string): Promise<A2aSignatureVerification> {
   return await withEnvAsync({ EASY_GATEWAY_PUBLIC_URL: origin }, async () => {
-    const signedFetch = createA2aSignedFetch({ identity: keys });
+    const signedFetch = createA2aSignedFetch({
+      identity: keys,
+      destination: { origin, personApprovedOrigin: true },
+      caps: A2A_OUTBOUND_CAPS.pairing,
+    });
     const response = await signedFetch(`${origin}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -102,7 +107,11 @@ describe("a signed A2A request over a socket", () => {
 
   it("refuses when the instance answers for a different origin", async () => {
     const wrong = await withEnvAsync({ EASY_GATEWAY_PUBLIC_URL: "https://elsewhere.test" }, async () => {
-      const signedFetch = createA2aSignedFetch({ identity: keys });
+      const signedFetch = createA2aSignedFetch({
+      identity: keys,
+      destination: { origin, personApprovedOrigin: true },
+      caps: A2A_OUTBOUND_CAPS.pairing,
+    });
       const response = await signedFetch(`${origin}/__a2a__/pair/request`, {
         method: "POST",
         headers: { "content-type": "application/json" },

@@ -21,6 +21,7 @@
  * been processed on the other side.
  */
 
+import { A2aOutboundBlockedError } from "../outbound-fetch.js";
 import type { A2aTransportRefusal } from "./types.js";
 
 /**
@@ -90,6 +91,20 @@ function describe(error: unknown): string {
  */
 export function classifyA2aCallFailure(error: unknown, observed: A2aCallObservation): A2aCallFailure {
   const detail = describe(error);
+  if (error instanceof A2aOutboundBlockedError) {
+    // THE STRONGEST NEVER-ARRIVED THERE IS: the outbound guard refused the
+    // destination, so no socket was opened and no bytes were written. Leaving
+    // it to fall through to `uncertain` would have this instance reconciling
+    // for ever against a task on a peer it never called.
+    //
+    // It reports as `peer_unreachable` rather than as a refusal of its own,
+    // deliberately: `A2aTransportRefusal` crosses into the conversation layer,
+    // the delivery-state entries and the UI, and a fifth member is a change
+    // three surfaces have to agree on for a case that means, accurately, that
+    // this instance did not reach the peer. The honest sentence travels in
+    // `detail`, where it says nothing about the address.
+    return { kind: "refused", reason: "peer_unreachable", detail };
+  }
   if (observed.answered && typeof observed.status === "number") {
     if (observed.status >= 400 && observed.status < 500) {
       return { kind: "refused", reason: "peer_refused", detail };

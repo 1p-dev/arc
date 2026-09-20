@@ -14,9 +14,17 @@
  * exchange rather than only the next conversation. `docs/access.md` requires
  * every operation to recheck the current grant scope, resumed downloads
  * included, and a fetch built once at the start of a task would not.
+ *
+ * AND IT SIGNS ONLY: WHERE THE REQUEST MAY GO IS `outbound-fetch.ts`. This
+ * module used to resolve its own transport, ending at a bare `fetch` with no
+ * address guard, no DNS pinning, no cap and no timeout. A destination and a set
+ * of caps are now REQUIRED arguments rather than a default, because the caller
+ * is the only one that knows which origin a person vouched for and what kind of
+ * call this is; a default here would be the unguarded path back under a name
+ * that sounds safe.
  */
 
-import { resolveProxyFetchFromEnv } from "../infra/net/proxy-fetch.js";
+import { createA2aGuardedFetch, type A2aOutboundCaps, type A2aOutboundDestination } from "./outbound-fetch.js";
 import { type A2aInstanceIdentity } from "./identity.js";
 import { signA2aRequest } from "./request-auth.js";
 
@@ -35,11 +43,14 @@ export type A2aSignedFetchParams = {
    * Bind it to `lookupA2aGrantForTarget` for the grant this client serves.
    */
   assertGrantUsable?: () => boolean | Promise<boolean>;
+  /** The one origin these requests may reach, and whether a person vouched for it. */
+  destination: A2aOutboundDestination;
+  /** What this kind of call may spend. `A2A_OUTBOUND_CAPS` holds the three sets. */
+  caps: A2aOutboundCaps;
   /**
-   * Defaults to the runtime's proxy-aware fetch. An Easy instance may sit
-   * behind HTTPS_PROXY, and a peer call that ignored it would be the one
-   * outbound request on the box that cannot leave. Only for a test or a
-   * transport 02 wires deliberately.
+   * Only for a test or a transport 02 wires deliberately. It goes INTO the
+   * guard rather than in place of it, so an injected fetch still meets every
+   * address check, cap and deadline.
    */
   fetchImpl?: typeof fetch;
   now?: () => number;
@@ -54,7 +65,11 @@ export type A2aSignedFetchParams = {
  * second read of it is how a digest and a body come apart.
  */
 export function createA2aSignedFetch(params: A2aSignedFetchParams): typeof fetch {
-  const underlying = params.fetchImpl ?? resolveProxyFetchFromEnv() ?? fetch;
+  const underlying = createA2aGuardedFetch({
+    destination: params.destination,
+    caps: params.caps,
+    ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
+  });
   return async function signedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     if (params.assertGrantUsable && !(await params.assertGrantUsable())) {
       throw new A2aGrantRevokedError();
@@ -79,6 +94,9 @@ export function createA2aSignedFetch(params: A2aSignedFetchParams): typeof fetch
       method: request.method,
       headers: signedHeaders,
       body: request.method === "GET" || request.method === "HEAD" ? undefined : body,
+      // Kept although the guard sets it too: this is the line that says a
+      // redirect is not followed, and the guard refusing one at zero hops is
+      // what makes that true rather than intended.
       redirect: "manual",
       signal: request.signal,
     });

@@ -101,6 +101,24 @@ describe("what the requester does with a reply it cannot trust", () => {
     expect(result).toMatchObject({ ok: false, reason: "peer_refused" });
   });
 
+  it("keeps the guard's refusal as its own reason, rather than blaming the peer", async () => {
+    // The two are opposite facts. `peer_refused` sends an operator to check
+    // the other instance; this one says THIS instance would not make the call,
+    // and it is what the `a2a_connections` tool turns into a sentence telling
+    // the person to paste the link themselves. Flattening it would leave an
+    // agent reporting that somebody else's box is down.
+    const result = await startOutgoingPairingRequest({
+      url: SHARE_URL,
+      caller: AGENT,
+      transport: {
+        requestPairing: async () => ({ ok: false, reason: "destination_not_allowed" }),
+        revealPairing: async () => ({ ok: false, reason: "destination_not_allowed" }),
+        pollPairing: async () => ({ ok: false, reason: "destination_not_allowed" }),
+      },
+    });
+    expect(result).toMatchObject({ ok: false, reason: "destination_not_allowed" });
+  });
+
   it("refuses a reply with no request id", async () => {
     const result = await startOutgoingPairingRequest({
       url: SHARE_URL,

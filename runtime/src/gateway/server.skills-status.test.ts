@@ -8,9 +8,10 @@ import { withServer } from "./test-with-server.js";
 
 installGatewayTestHooks({ scope: "suite" });
 
-// The bundled `skills/` tree is not vendored into this repo, so pointing the
-// resolver at <cwd>/skills found nothing and the discord row never appeared.
-// Build the one skill this test needs instead, which also pins the fixture.
+// Build the one skill this test needs, and point the resolver at it. Since
+// #751 the resolver does find this repo's own `runtime/assets/skills`, so
+// without the override the row under test would arrive among 166 shipped ones
+// and the case would turn on whichever of them happens to ship next.
 let bundledSkillsDir: string | undefined;
 async function createBundledDiscordSkillDir(): Promise<string> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-skills-status-"));
