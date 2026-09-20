@@ -1174,6 +1174,25 @@ export function createBrowserTool(opts?: {
         agentSessionKey: opts?.agentSessionKey,
       });
 
+      /**
+       * A managed browser's profile is not a thing a person's browser has.
+       *
+       * The project default was still riding along after the routing picked
+       * their browser, and the extension refused it by name:
+       * `RIDER_INVALID_PARAMS: This browser has one profile, "rider-browser"`.
+       * The agent then did as that message said, passed `rider-browser`, and
+       * got a MANAGED browser's error listing profiles that were not theirs --
+       * two confusing messages for one wrong argument. Live on mai,
+       * 2026-09-20, immediately after the routing itself was fixed.
+       *
+       * A profile the caller ASKED for is left alone, so naming one still
+       * fails loudly rather than being silently dropped; it is only the
+       * default, which nobody typed, that does not travel.
+       */
+      if (nodeTarget && !explicitProfile) {
+        profile = undefined;
+      }
+
       // Which path a call to a person's browser takes is decided per request,
       // not per caller. The extension answers what it serves in one round trip,
       // which is what Observe only can serve and what keeps the masking on, so
