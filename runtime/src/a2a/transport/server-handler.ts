@@ -27,6 +27,13 @@
  * They refuse with the SDK's unsupported-operation error rather than answering
  * emptily, because an empty list reads as "you have no tasks".
  *
+ * WHAT ONE GRANT MAY SPEND. A human approved this peer to talk to an agent,
+ * which is not approval to spend the host's model budget, storage and open
+ * streams without bound. `grant-budget.ts` holds the four numbers and where
+ * each came from; this module asks it at the three places work is accepted --
+ * a new conversation, a turn, a stream -- and answers `grant_budget_exceeded`,
+ * which is the one refusal on this surface a peer can act on by waiting.
+ *
  * A PEER-SUPPLIED `contextId` IS ECHOED, NEVER TRUSTED. Continuity comes from
  * `findA2aContext(grantId, peerContextId)` -- this instance's own row, keyed by
  * the grant -- and an id with no row is refused rather than admitted. A peer
@@ -43,7 +50,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentCard, Message, SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
-import { a2aTaskKey, parseA2aContextKey } from "../conversation/correlation.js";
+import { a2aTaskKey, isKeyableSegment, parseA2aContextKey } from "../conversation/correlation.js";
 import type { A2aExchangeRefusal } from "../conversation/native-state.js";
 import type { A2aPublicTaskState } from "../conversation/task-state.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
@@ -51,7 +58,8 @@ import { markA2aConversationLeaf } from "../conversation/reply-source.js";
 import type { A2aReplyWatchDeps } from "../conversation/reply-source.js";
 import { streamA2aConversationReplies, type A2aReplyWatcher } from "./reply-stream.js";
 import { projectForPeer as realProjectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
-import { findA2aContext } from "../store/contexts.js";
+import { findA2aContext, listA2aContextsForGrant } from "../store/contexts.js";
+import { admitA2aGrantConversation, admitA2aGrantTurn, openA2aGrantStream } from "./grant-budget.js";
 import { getA2aTask, markA2aTaskCancelRequested, touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 import { readEasyWireEnvelope } from "../wire/envelope.js";
@@ -115,6 +123,12 @@ export type A2aServerHandlerDeps = {
     peerContextId: string;
   }) => Promise<A2aContext | null>;
   receiveMessage?: typeof receiveA2aPeerMessage;
+  /**
+   * How many conversations this grant already has open, for the per-grant
+   * bound. The store's own answer by default; injected so a handler test can
+   * drive the bound without opening sixty-four chats.
+   */
+  countOpenConversations?: (grantId: string) => number;
   projectForPeer?: (item: A2aProjectable) => A2aPublicPart[] | null;
   /**
    * What the conversation's agent says while the stream is open.
@@ -152,6 +166,11 @@ export const A2A_REFUSING_HANDLER_METHODS = [
   "listTaskPushNotificationConfigs",
   "deleteTaskPushNotificationConfig",
 ] as const;
+
+/** Conversations this grant still holds open, which is what the bound counts. */
+function countOpenA2aConversations(grantId: string): number {
+  return listA2aContextsForGrant(grantId).filter((context) => context.state === "active").length;
+}
 
 export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequestHandler {
   const sdk = deps.sdk;
@@ -222,11 +241,30 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
 
   /** Resolve the conversation this message belongs to, or refuse. */
   async function resolveContext(call: A2aAuthorizedCall, peerContextId: string | undefined): Promise<A2aContext> {
+    // A REFUSAL TOKEN, NEVER A THROW. The raw id went straight to
+    // `findA2aContext`, which builds the key, which THREW for an empty id, an
+    // id holding a control character or -- once the grammar gained a bound --
+    // an id longer than a key may be. On `message/stream` that reached the
+    // peer as an SSE `stream_failed` frame after the headers had gone out, and
+    // the route's own tagged refusal line never ran. The ingress has always
+    // asked this question; on the admission path the ingress runs AFTER this
+    // function, so the guard sat behind the door it was guarding.
+    if (peerContextId !== undefined && !isKeyableSegment(peerContextId)) {
+      throw refuse("unknown_context", "resolve_context", "the peer's context id is not one a key may be built from");
+    }
     if (peerContextId) {
       const existing = findA2aContext({ grantId: call.grantId, peerContextId });
       if (existing) {
         return existing;
       }
+    }
+    // A NEW conversation, which is the expensive one: a chat record, a
+    // transcript, a catalogue row and a project assignment, all durable. The
+    // grant's budget is asked before any of it exists.
+    const countOpen = deps.countOpenConversations ?? countOpenA2aConversations;
+    const budget = admitA2aGrantConversation({ grantId: call.grantId, openConversations: countOpen(call.grantId) });
+    if (!budget.ok) {
+      throw refuseExchange("grant_budget_exceeded", "grant_budget", budget.detail);
     }
     const opened = await deps.admitContext?.({ call, peerContextId: peerContextId ?? randomUUID() });
     if (!opened) {
@@ -252,12 +290,22 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       throw new sdk.RequestMalformedError({ message: "a message is required" });
     }
     const conversation = await resolveContext(call, message.contextId || undefined);
+    // One accepted turn is one model call on the host, which is the host's
+    // money. Asked after the conversation resolves so a refused message leaves
+    // nothing behind, and before the ingress so nothing durable is written.
+    const turnBudget = admitA2aGrantTurn(call.grantId);
+    if (!turnBudget.ok) {
+      throw refuseExchange("grant_budget_exceeded", "grant_budget", turnBudget.detail);
+    }
     // The mark comes BEFORE the delivery, so everything the agent writes in
     // answer is new and the conversation's existing history -- which is this
     // instance's own and private -- is never walked at all.
     const mark = (deps.markLeaf ?? markA2aConversationLeaf)(conversation.localSessionKey);
     // The server names a new task; a peer continuing one names it. The row is
     // grant-scoped either way, so two peers cannot collide on one id.
+    if (message.taskId && !isKeyableSegment(message.taskId)) {
+      throw refuse("unknown_context", "resolve_task", "the peer's task id is not one a key may be built from");
+    }
     const peerTaskId = message.taskId || randomUUID();
     const outcome = await receive(
       {
@@ -316,30 +364,48 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       return (async function* stream() {
         // The SDK's stream contract: the first frame is a task or a message.
         const { task, conversation, peerTaskId, call, mark } = await deliver(params, context);
-        yield sdk.StreamResponse.fromJSON({ task: sdk.Task.toJSON(task) });
-        // And then the agent's answer, on this same stream, which is the
-        // standard A2A shape and the only one that works for a peer with no
-        // inbound endpoint of its own. `reply-stream.ts` carries the reasoning
-        // and `conversation/reply-source.ts` decides when the turn has settled.
-        yield* streamA2aConversationReplies({
-          conversation,
-          peerTaskId,
-          grantId: call.grantId,
-          publishedAgentName: call.publishedAgentName,
-          ...(mark ? { sinceEntryId: mark } : {}),
-          deps: {
-            sdk,
-            project,
-            now,
-            ...(deps.watchReplies ? { watchReplies: deps.watchReplies } : {}),
-            ...(deps.replyWatchDeps ? { watchDeps: deps.replyWatchDeps } : {}),
-          },
-        });
+        // A STREAMING SLOT, HELD FOR AS LONG AS THE STREAM IS. Each one polls
+        // the chat's transcript every 750 ms for up to ten minutes, so an
+        // unbounded number of them is an unbounded number of file reads on the
+        // host. Taken after the delivery so a refused message costs no slot,
+        // and released in a `finally`, which runs when the consumer breaks out
+        // of the `for await` as well as when the generator ends.
+        const slot = openA2aGrantStream(call.grantId);
+        if (!slot.ok) {
+          throw refuseExchange("grant_budget_exceeded", "grant_stream_budget", slot.detail);
+        }
+        try {
+          yield sdk.StreamResponse.fromJSON({ task: sdk.Task.toJSON(task) });
+          // And then the agent's answer, on this same stream, which is the
+          // standard A2A shape and the only one that works for a peer with no
+          // inbound endpoint of its own. `reply-stream.ts` carries the
+          // reasoning and `conversation/reply-source.ts` decides when the turn
+          // has settled.
+          yield* streamA2aConversationReplies({
+            conversation,
+            peerTaskId,
+            grantId: call.grantId,
+            publishedAgentName: call.publishedAgentName,
+            ...(mark ? { sinceEntryId: mark } : {}),
+            deps: {
+              sdk,
+              project,
+              now,
+              ...(deps.watchReplies ? { watchReplies: deps.watchReplies } : {}),
+              ...(deps.replyWatchDeps ? { watchDeps: deps.replyWatchDeps } : {}),
+            },
+          });
+        } finally {
+          slot.release();
+        }
       })();
     },
 
     async getTask(params, context): Promise<Task> {
       const call = requireCall(context);
+      if (!isKeyableSegment(params.id)) {
+        throw new sdk.TaskNotFoundError({ message: "no such task" });
+      }
       const row = getA2aTask(a2aTaskKey(call.grantId, params.id));
       if (!row) {
         // Grant-scoped, so a peer asking after another grant's task id is told
@@ -351,6 +417,9 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
 
     async cancelTask(params, context): Promise<Task> {
       const call = requireCall(context);
+      if (!isKeyableSegment(params.id)) {
+        throw new sdk.TaskNotFoundError({ message: "no such task" });
+      }
       const taskKey = a2aTaskKey(call.grantId, params.id);
       const row = getA2aTask(taskKey);
       if (!row) {
