@@ -32,6 +32,7 @@ If something already hosted is **down** -- the public link 404s after a restart,
 | A page that must post results back into the chat (picker, form, dropzone) -- not a public site | `interactive-page` |
 | An already-hosted site is down / 404s after a restart / won't stay up | `heal-hosting` |
 | A daemon with no web page -- "run this in the background", "start at boot", a sync agent or userspace VPN (e.g. Tailscale) | `background-services` |
+| A temporary public address for a port on a machine that has none (a paired computer, a box behind NAT): a local model, SSH or another TCP port, a webhook receiver for an afternoon | `cloudflare-quick-tunnel` |
 | Platform super-admin managing tenants' custom-domain bindings (UAT) | `easy-admin-api` |
 
 Whatever you host, record it in `nano-services` (the registry) so health checks can find it.
