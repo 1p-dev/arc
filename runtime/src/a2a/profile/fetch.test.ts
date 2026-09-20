@@ -193,6 +193,22 @@ describe("fetching a share profile", () => {
     );
     expect(result).toMatchObject({ ok: false, reason: "unreachable" });
   });
+
+  it("tells a refused destination apart from a peer that is down, by the error's TYPE", async () => {
+    // Opposite facts, and the classification used to turn on the guard's own
+    // wording (`/blocked/i` on the message) -- somebody else's copy, with no
+    // test pinning the word. The same address with the flag flipped is the
+    // sharp half: nothing about the network changed, only who was asking.
+    expect(
+      await fetchA2aShareProfile(
+        { origin: "http://169.254.169.254", shareToken: TOKEN },
+        { personApprovedOrigin: true },
+      ),
+    ).toMatchObject({ ok: false, reason: "blocked" });
+    expect(
+      await fetchA2aShareProfile({ origin: "http://127.0.0.1:1", shareToken: TOKEN }, { personApprovedOrigin: false }),
+    ).toMatchObject({ ok: false, reason: "blocked" });
+  });
 });
 
 describe("what re-encoding the picture closes", () => {

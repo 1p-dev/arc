@@ -25,6 +25,7 @@ import http from "node:http";
 import net from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { resolvePinnedHostnameWithPolicy, SsrFBlockedError } from "../infra/net/ssrf.js";
+import { withEnvAsync } from "../test-utils/env.js";
 import {
   A2A_REPLY_WATCH_DEADLINE_MS,
   A2A_REPLY_WATCH_START_GRACE_MS,
@@ -338,6 +339,25 @@ describe("a guarded call to a real peer", () => {
       });
       expect(accepted, target).toBe(0);
     }
+  });
+
+  it("does not let a configured proxy become a way past the address rules", async () => {
+    // `resolveProxyFetchFromEnv()` was the transport here until this lane, and
+    // it hands undici a dispatcher that REPLACES the guard's pinned one -- so
+    // the checks would run and something else would make the connection. The
+    // guard's own trusted-env-proxy mode is the supported composition, and the
+    // destination is classified before any dispatcher exists either way.
+    await withEnvAsync({ HTTPS_PROXY: "http://127.0.0.1:9", HTTP_PROXY: "http://127.0.0.1:9" }, async () => {
+      const accepted = await withConnectionCount(async () => {
+        await expect(
+          createA2aGuardedFetch({
+            destination: { origin: "http://169.254.169.254", personApprovedOrigin: true },
+            caps: A2A_OUTBOUND_CAPS.pairing,
+          })("http://169.254.169.254/latest/meta-data/"),
+        ).rejects.toBeInstanceOf(A2aOutboundBlockedError);
+      });
+      expect(accepted).toBe(0);
+    });
   });
 
   it("says the same sentence whatever the address was", async () => {

@@ -44,6 +44,7 @@
 
 import { compressMaster } from "../../branding/transcode.js";
 import { fetchWithSsrFGuard } from "../../infra/net/fetch-guard.js";
+import { SsrFBlockedError } from "../../infra/net/ssrf.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { a2aOutboundFetchPolicy, type A2aOutboundDestination } from "../outbound-fetch.js";
 import { a2aShareCardUrl, a2aSharePictureUrl, type A2aPeerTarget } from "../pairing/peer-client.js";
@@ -203,8 +204,11 @@ async function guardedGet(params: {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // The guard's own refusal reads as `blocked` so the operator is told the
-    // destination was not allowed rather than that the peer was down.
-    const blocked = /blocked/i.test(message);
+    // destination was not allowed rather than that the peer was down. It is
+    // the ERROR TYPE that decides, not its wording: this matched `/blocked/i`
+    // on the message, which is a classification that turns on somebody else's
+    // copy, and the guard has no test that pins the word.
+    const blocked = error instanceof SsrFBlockedError;
     return { ok: false, reason: blocked ? "blocked" : "unreachable", detail: message };
   }
   try {
