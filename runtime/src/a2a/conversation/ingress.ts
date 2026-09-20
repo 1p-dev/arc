@@ -260,12 +260,28 @@ export async function receiveA2aPeerMessage(
     // that the task exists and no evidence at all that it is working. Writing
     // `working` here would take a completed task back to running and invite a
     // reconnect to re-run finished work. Status updates own the state.
-    await touchA2aTask({
+    const task = await touchA2aTask({
       contextKey: context.contextKey,
       grantId: message.grantId,
       peerTaskId: message.event.peerTaskId,
       now,
     });
+    if (task.contextKey !== context.contextKey) {
+      // The peer reused one task id across two of its own conversations. The
+      // store never re-points a row, so the task still belongs to the first,
+      // and carrying on would attribute this message's work to that chat --
+      // under an export grant, to a different customer's chat.
+      return settle(
+        {
+          status: "refused",
+          reason: "unknown_context",
+          detail: "that task belongs to a different conversation on this connection",
+        },
+        onReturnPath,
+        context.contextKey,
+        context.localSessionKey,
+      );
+    }
   }
 
   const disposition = resolveA2aInboundDisposition(context);

@@ -286,4 +286,90 @@ describe("task rows", () => {
     expect((await bindA2aTaskToLocalJob({ taskKey: key, localJobId: "job-1" }))?.localJobId).toBe("job-1");
     expect((await bindA2aTaskToLocalJob({ taskKey: key, localJobId: "job-2" }))?.localJobId).toBe("job-1");
   });
+
+  /**
+   * A peer reusing one task id across two of its own conversations.
+   *
+   * The key is `<grantId>:<peerTaskId>`, so both name one row. Under an export
+   * grant the two conversations are two chats of one published agent, which
+   * makes this the state of one customer's work reported into another's.
+   */
+  it("keeps a task in the conversation that first claimed it", async () => {
+    await openBoth();
+    const first = a2aContextKey("grant-a", "ctx-1");
+    const second = a2aContextKey("grant-a", "ctx-2");
+    await openA2aContext({
+      grantId: "grant-a",
+      role: "client",
+      peerContextId: "ctx-2",
+      localSessionKey: "agent:acme-researcher:subagent:second",
+      localAgentId: "acme-researcher",
+      returnRoute: ROUTE,
+    });
+
+    await recordA2aTaskState({ contextKey: first, grantId: "grant-a", peerTaskId: "task-1", state: "working", seq: 1 });
+    // The same task id, from the peer's OTHER conversation.
+    const intruder = await recordA2aTaskState({
+      contextKey: second,
+      grantId: "grant-a",
+      peerTaskId: "task-1",
+      state: "completed",
+      seq: 2,
+    });
+
+    // Neither the conversation nor the state moved, and the caller is handed
+    // the row that owns it so it can see that it was.
+    expect(intruder.contextKey).toBe(first);
+    expect(intruder.state).toBe("working");
+    expect(listA2aTasksForContext(second)).toEqual([]);
+
+    // And touching it says the same thing.
+    const touched = await touchA2aTask({ contextKey: second, grantId: "grant-a", peerTaskId: "task-1" });
+    expect(touched.contextKey).toBe(first);
+  });
+
+  it("does not let an unsequenced update reopen a finished task", async () => {
+    await openBoth();
+    const key = a2aContextKey("grant-a", "ctx-1");
+    await recordA2aTaskState({ contextKey: key, grantId: "grant-a", peerTaskId: "task-2", state: "completed", seq: 10 });
+
+    // No sequence, so it is ordered by nothing: a poll's answer and a replayed
+    // old event look the same. Applying it would take a finished task back to
+    // running and invite a reconnect to re-run the work.
+    const stray = await recordA2aTaskState({
+      contextKey: key,
+      grantId: "grant-a",
+      peerTaskId: "task-2",
+      state: "working",
+    });
+    expect(stray.state).toBe("completed");
+    expect(stray.lastSeq).toBe(10);
+
+    // A sequenced one still advances.
+    const later = await recordA2aTaskState({
+      contextKey: key,
+      grantId: "grant-a",
+      peerTaskId: "task-2",
+      state: "failed",
+      seq: 11,
+    });
+    expect(later.state).toBe("failed");
+  });
+
+  it("still applies an unsequenced update to a task that is still live", async () => {
+    await openBoth();
+    const key = a2aContextKey("grant-a", "ctx-1");
+    // Sequenced first, so the mark exists and only the terminality rule can
+    // decide this: an unsequenced poll answer is the newest thing anyone knows
+    // about a task still waiting on somebody.
+    await recordA2aTaskState({ contextKey: key, grantId: "grant-a", peerTaskId: "task-3", state: "working", seq: 7 });
+    const next = await recordA2aTaskState({
+      contextKey: key,
+      grantId: "grant-a",
+      peerTaskId: "task-3",
+      state: "input-required",
+    });
+    expect(next.state).toBe("input-required");
+    expect(next.lastSeq).toBe(7);
+  });
 });

@@ -58,5 +58,14 @@ export function normalizeA2aPublicTaskState(value: unknown): A2aPublicTaskState 
  * live task is quietly abandoned.
  */
 export function isTerminalA2aTaskState(state: A2aPublicTaskState): boolean {
-  return state === "completed" || state === "canceled" || state === "failed" || state === "rejected";
+  return TERMINAL_A2A_TASK_STATES.includes(state as (typeof TERMINAL_A2A_TASK_STATES)[number]);
 }
+
+/**
+ * The same fact as `isTerminalA2aTaskState`, as values a SQL statement can hold.
+ *
+ * The store has to ask this question inside an upsert, where it cannot call a
+ * function, and restating the list in SQL is how the two would drift. Exported
+ * so the statement is built from this one list.
+ */
+export const TERMINAL_A2A_TASK_STATES = ["completed", "canceled", "failed", "rejected"] as const;

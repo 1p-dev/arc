@@ -14,12 +14,27 @@
  *
  * `recordA2aTaskState` is ordered by `lastSeq`: an update whose sequence is not
  * newer than the stored one is dropped, which is how a resubscribe that replays
- * events does not walk a task backwards.
+ * events does not walk a task backwards. An update carrying NO sequence is
+ * ordered by nothing at all -- a poll's answer and a replayed old event look
+ * identical -- so it may not move a task out of a TERMINAL state. `completed`
+ * at sequence 10 followed by an unsequenced `working` used to walk the task
+ * back to running and invite a reconnect to re-run finished work; an
+ * unsequenced update to a task that is still live is the newest thing anyone
+ * knows about it and is applied as before.
+ *
+ * A TASK BELONGS TO THE CONVERSATION THAT FIRST CLAIMED IT. The key is
+ * `<grantId>:<peerTaskId>`, and a peer reusing one task id across two of its
+ * own conversations under one grant would otherwise have the second
+ * conversation's updates land on the first conversation's row -- and under an
+ * export grant those are two chats of one published agent, so the state of one
+ * customer's work would be reported into another's. No statement here ever
+ * re-points a row, and the row a caller gets back names the conversation that
+ * owns it, so a caller handed somebody else's task can see that it was.
  */
 
 import { runEasyDbWrite } from "../../easy-db/database.js";
 import { a2aTaskKey } from "../conversation/correlation.js";
-import type { A2aPublicTaskState } from "../conversation/task-state.js";
+import { type A2aPublicTaskState, TERMINAL_A2A_TASK_STATES } from "../conversation/task-state.js";
 import { db, type Row, rowToTask } from "./rows.js";
 import type { A2aTask } from "./types.js";
 
@@ -58,6 +73,9 @@ export type RecordA2aTaskStateParams = {
  * forward. The `seq` guard is in the SQL rather than in a read-then-write, so two
  * events arriving together cannot both win.
  */
+/** `?, ?, ?, ?` for the terminal states, so the SQL holds no second copy of the list. */
+const terminalPlaceholders = TERMINAL_A2A_TASK_STATES.map(() => "?").join(", ");
+
 export async function recordA2aTaskState(params: RecordA2aTaskStateParams): Promise<A2aTask> {
   const now = (params.now ?? Date.now)();
   const taskKey = a2aTaskKey(params.grantId, params.peerTaskId);
@@ -73,11 +91,30 @@ export async function recordA2aTaskState(params: RecordA2aTaskStateParams): Prom
            -- next replayed event walks the task backwards unopposed.
            last_seq = COALESCE(excluded.last_seq, a2a_tasks.last_seq),
            updated_at = excluded.updated_at
-         WHERE excluded.last_seq IS NULL
-            OR a2a_tasks.last_seq IS NULL
-            OR excluded.last_seq > a2a_tasks.last_seq`,
+         -- The row stays where it is: never re-pointed at another conversation,
+         -- and never updated by one that does not own it.
+         WHERE a2a_tasks.context_key = excluded.context_key
+           AND (
+             -- A sequenced update advances the mark, or is a replay and is dropped.
+             (excluded.last_seq IS NOT NULL AND (a2a_tasks.last_seq IS NULL OR excluded.last_seq > a2a_tasks.last_seq))
+             -- An unsequenced one is ordered by nothing, so it may not move a
+             -- finished task. The COALESCE above was added to stop it erasing
+             -- the mark; this stops it stepping over what that mark was
+             -- protecting, which is the same defect one column along.
+             OR (excluded.last_seq IS NULL AND a2a_tasks.state NOT IN (${terminalPlaceholders}))
+           )`,
       )
-      .run(taskKey, params.contextKey, params.grantId, params.peerTaskId, params.state, params.seq ?? null, now, now),
+      .run(
+        taskKey,
+        params.contextKey,
+        params.grantId,
+        params.peerTaskId,
+        params.state,
+        params.seq ?? null,
+        now,
+        now,
+        ...TERMINAL_A2A_TASK_STATES,
+      ),
   );
   const stored = getA2aTask(taskKey);
   if (!stored) {
@@ -94,6 +131,10 @@ export async function recordA2aTaskState(params: RecordA2aTaskStateParams): Prom
  * no evidence at all that it is working. `recordA2aTaskState` would overwrite a
  * terminal state with the initial one, which is how a completed task quietly
  * goes back to running and a reconnect re-runs finished work.
+ *
+ * The returned row is the STORED one, so a caller that reused a task id across
+ * two of its conversations gets back the conversation that owns it rather than
+ * the one it asked about. Compare `contextKey` before acting on it.
  */
 export async function touchA2aTask(params: {
   contextKey: string;
