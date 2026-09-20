@@ -74,7 +74,7 @@ export function riderRequestFrameClose(win: { parent: { postMessage(message: unk
  * different set from the one `frame-ancestors` admits cannot sign in and says
  * nothing about why.
  */
-export const RIDER_EXTENSION_ORIGINS: readonly string[] = ["chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb"];
+export const RIDER_EXTENSION_ORIGINS: readonly string[] = ["chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb", "chrome-extension://flnabefpklgfgenlnjgkibgiieliholn"];
 
 /** One of the Rider extensions, and nothing else: not another extension, not
  *  a web origin, not the `null` origin an opaque document reports. */

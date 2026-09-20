@@ -55,6 +55,28 @@ export type A2aGrant = {
   granteePeerId: string;
   publicationId: string;
   state: A2aGrantState;
+  /**
+   * The REQUESTING side's return address for this pairing, as
+   * `https://host[:port]`, or absent when it had none to give.
+   *
+   * One meaning in both directions, which is the only way a column like this
+   * stays readable: it is always the address of the instance that ASKED. On the
+   * hosting side's export grant it is where that instance may send a later
+   * message; on the requesting side's own import grant it is the record of what
+   * it published to them.
+   *
+   * SET ONCE, from the approved pairing, and never updated. It was in the
+   * signed pairing request and in the code the two people compared, and the
+   * approving person was told in words that approving lets their instance send
+   * later messages back to it; a value that could change afterwards would be a
+   * conversation quietly redirected past the approval that allowed it. Changing
+   * where an instance can be reached means pairing again.
+   *
+   * Absent is legitimate. Answers inside a task come back on the requester's
+   * own outbound exchange, so an instance with no public URL can hold a
+   * conversation and simply cannot be sent a later follow-up.
+   */
+  returnOrigin?: string;
   approvedAtMs?: number;
   revokedAtMs?: number;
   createdAtMs: number;
@@ -80,6 +102,14 @@ export type A2aPairingRequest = {
   sasCommitment?: string;
   /** This side's ephemeral private key, until the code is derived. */
   sasPrivateKeyPem?: string;
+  /**
+   * The REQUESTING side's return address, from the signed request body.
+   *
+   * Kept on the owner's row because the owner needs it twice after the request:
+   * at the reveal, to derive the same code, and at the approval, to put it on
+   * the grant. Absent when the requester has no public URL.
+   */
+  returnOrigin?: string;
   /**
    * WHETHER this side holds the code, which is the only thing about it that
    * belongs on a row every reader sees. The code itself is not on this type:

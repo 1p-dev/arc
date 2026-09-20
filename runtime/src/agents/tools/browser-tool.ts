@@ -1,3 +1,5 @@
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import path from "node:path";
 import { withAgentBrowserExecution } from "../../browser/agent-activity.js";
@@ -47,6 +49,7 @@ import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "../../browse
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/proxy-files.js";
 import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
+import { chooseRiderBrowserNodeForChat } from "../../browser/rider-browser-choice.js";
 import type { NativeBrowserRuntimeInfo } from "../../browser/server-context.js";
 import {
   claimTrackedTargetForSession,
@@ -363,6 +366,8 @@ async function resolveBrowserNodeTarget(params: {
   requestedNode?: string;
   target?: "sandbox" | "host" | "node";
   sandboxBridgeUrl?: string;
+  /** Which chat is asking, which is how the rule below knows whose browser. */
+  agentSessionKey?: string;
 }): Promise<BrowserNodeTarget | null> {
   const cfg = browserToolDeps.loadConfig();
   const policy = cfg.gateway?.nodes?.browser;
@@ -402,11 +407,46 @@ async function resolveBrowserNodeTarget(params: {
     return { nodeId, label: node?.displayName ?? node?.remoteIp ?? nodeId };
   }
 
-  // Nobody named a node, so this is the automatic choice, and a person's own
-  // browser is never it (`infra/rider-contract.ts`). `target="node"` still
-  // reaches one, but only when no headless browser node could serve the call
-  // instead: an instance that had a node host yesterday must keep being routed
-  // to it the day somebody installs the extension.
+  // Nobody named a node, so this is the automatic choice -- and the first
+  // question it asks is whether the person is talking to us FROM a browser we
+  // can reach. If they are, that browser is where their page work belongs: it
+  // is the tab in front of them, already signed in as them, and they are there
+  // to be asked. `browser/rider-browser-choice.ts` holds the rule, what ties a
+  // panel to a node, and what it refuses to guess.
+  const theirBrowser = chooseRiderBrowserNodeForChat({
+    sessionKey: params.agentSessionKey,
+    browserNodes,
+  });
+  if (theirBrowser.node) {
+    const node = theirBrowser.node;
+    return { nodeId: node.nodeId, label: node.displayName ?? node.remoteIp ?? node.nodeId };
+  }
+
+  // It declined, and WHY is worth saying out loud whenever a person's browser
+  // was paired and did not get the work. Discarding it is how an agent came to
+  // snapshot a managed browser on 2026-09-20 and only notice because the pages
+  // in it were somebody else's. The rule is not changed by this; what changes
+  // is that the caller can tell what happened and say so, or name the browser.
+  const theirs = browserNodes.filter((node) => isRiderBrowserSurfaceNode(node));
+  if (theirs.length > 0) {
+    const named = theirs.map((node) => node.displayName ?? node.nodeId).join(", ");
+    const store = ranInStore.getStore();
+    if (store) {
+      store.note =
+        theirBrowser.reason === "several-connected"
+          ? `This did NOT run in the person's own browser: ${theirs.length} of their browsers are paired (${named}), ` +
+            "so Easy did not guess which one they are sitting at. Name one with node=<id|name> to work in it."
+          : `This did NOT run in the person's own browser, although ${named} is paired: this chat is not open in its ` +
+            "Easy Rider side panel, which is the only thing that says the person is in front of it. Ask them to open " +
+            "this chat in the panel, or name the browser with node=<id|name>.";
+    }
+  }
+
+  // They are not, so a person's own browser is not the automatic choice and
+  // never was (`infra/rider-contract.ts`). `target="node"` still reaches one,
+  // but only when no headless browser node could serve the call instead: an
+  // instance that had a node host yesterday must keep being routed to it the
+  // day somebody installs the extension.
   const candidates = browserNodes.filter((node) => !isRiderBrowserSurfaceNode(node));
   const pool = candidates.length > 0 ? candidates : params.target === "node" ? browserNodes : [];
 
@@ -494,6 +534,48 @@ async function callBrowserProxy(params: {
  * and it would go stale the first time either half grew a route.
  */
 const RIDER_UNKNOWN_COMMAND = "RIDER_UNKNOWN_COMMAND";
+
+/**
+ * Which browser this call went to, carried from where that is decided to the
+ * one place every result passes through.
+ *
+ * On 2026-09-20 a transcript could not be read afterwards: the only thing
+ * separating a run in the operator's own browser from one in this instance's
+ * managed browser was the SHAPE of the targetId -- a tab id written out, or
+ * thirty-two hex digits -- and reading it wrong turned a run that never
+ * touched their machine into a claim that it had. An agent has no better way
+ * of knowing than a reader does, so it can say in good faith that it worked in
+ * their browser when it did not.
+ *
+ * `AsyncLocalStorage` rather than a variable in scope, because two tool calls
+ * in one turn interleave and a shared variable would hand one call's answer to
+ * the other. The label is the node's display name, which is what the standing
+ * line and every refusal already call it, so all three agree.
+ */
+type RanIn = { label: string | null; note: string | null };
+const ranInStore = new AsyncLocalStorage<RanIn>();
+
+/** The trusted half of the answer: a line of ours, outside anything a page wrote. */
+function sayWhichBrowser(result: AgentToolResult<unknown>, where: RanIn): AgentToolResult<unknown> {
+  const lines = [
+    ...(where.label ? [`This ran in ${where.label}, the person's own browser.`] : []),
+    ...(where.note ? [where.note] : []),
+  ];
+  if (lines.length === 0) return result;
+  const details =
+    result.details && typeof result.details === "object" && !Array.isArray(result.details)
+      ? {
+          ...(result.details as Record<string, unknown>),
+          ...(where.label ? { browser: where.label } : {}),
+          ...(where.note ? { routing: where.note } : {}),
+        }
+      : result.details;
+  return {
+    ...result,
+    content: [...(result.content ?? []), { type: "text" as const, text: lines.join(" ") }],
+    details,
+  };
+}
 
 /**
  * A node error's own code, which is how a `RIDER_` refusal travels.
@@ -812,8 +894,7 @@ export function createBrowserTool(opts?: {
       "start_login, observe and login_status return the persistent downloadDir and completed downloads with exact sourcePath values. Use login_status after a remote-browser download when the file must be inspected, processed or copied into a workspace.",
       'For the logged-in user browser on the local host, use profile="user". A supported Chromium-based browser (v144+) must be running. Use only when existing logins/cookies matter and the user is present.',
       'When a node-hosted browser proxy is available, the tool may auto-route to it. Pin a node with node=<id|name> or target="node".',
-      'A person\'s own browser (Easy Rider in their Chrome, Brave or Edge) is never auto-routed: reach it with target="node" or node=<id|name>, and load easy-rider-use first, since it serves only the tab in front of them.',
-      "There, calls go through their extension in one round trip, which is what Observe only can serve. Pass relay=true for the whole DevTools protocol instead (evaluate, console, pdf, upload, dialog): it attaches to their tab, so their browser raises its debugging banner and they need Change things with Act on the page. A call their extension does not serve escalates to the relay by itself, so you need not choose; open, focus and close are refused on both paths, and stop lets go of their browser rather than stopping it.",
+      "When the person is talking to you from their own browser (Easy Rider in their Chrome, Brave or Edge), page work goes there on its own: the tab in front of them, signed in as them. They are asked before it is touched, may refuse, and see their browser's debugging banner while it is held. Every result from their browser carries browser=<its name>, so say which browser you worked in rather than assuming. Load easy-rider-use before working there; tabs lists all of their tabs and a targetId from it works in another one, open, focus and close need a tick of their own, and stop lets go of their browser rather than stopping it.",
       "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
       'For actionable, self-resolving refs, use snapshotFormat="ai" with refs="aria" (Playwright aria-ref ids such as e12). snapshotFormat="aria" is inspection-only and returns raw Chrome AX node ids such as ax12, which cannot be passed to act. Requests containing refs are automatically normalised to snapshotFormat="ai".',
       "Use snapshot+act for UI automation. Avoid act:wait by default; use only in exceptional cases when no reliable UI state exists.",
@@ -1027,14 +1108,25 @@ export function createBrowserTool(opts?: {
         requestedNode: requestedNode ?? undefined,
         target,
         sandboxBridgeUrl: opts?.sandboxBridgeUrl,
+        agentSessionKey: opts?.agentSessionKey,
       });
 
-      const wantsRelay = params.relay === true;
+      // Which path a call to a person's browser takes is decided per request,
+      // not per caller. The extension answers what it serves in one round trip,
+      // which is what Observe only can serve and what keeps the masking on, so
+      // that is where every call starts; the one refusal that names a gap
+      // (`RIDER_UNKNOWN_COMMAND`) escalates to the whole protocol below. `relay`
+      // survives only as an override for somebody debugging a browser: true
+      // attaches from the first call, false holds to the extension's own routes
+      // and lets its refusal through as itself. Ordinary work passes neither.
+      const relayOverride = typeof params.relay === "boolean" ? params.relay : undefined;
+      const wantsRelay = relayOverride === true;
+      const holdToProxy = relayOverride === false;
       const relayRefusal = BROWSER_RELAY_REFUSED_ACTIONS.get(action);
       if (wantsRelay && !nodeTarget) {
         throw new Error(
-          "relay drives a person's own browser (Easy Rider in their Chrome, Brave or Edge): " +
-            'reach it with target="node" or node=<id|name>.',
+          "relay drives a person's own browser (Easy Rider in their Chrome, Brave or Edge), " +
+            "and this chat is not reaching one. Name it with node=<id|name>.",
         );
       }
       if (wantsRelay && relayRefusal) {
@@ -1112,6 +1204,14 @@ export function createBrowserTool(opts?: {
         }
       };
 
+      // Which browser this call went to, told to whoever reads the result.
+      // The store is read by the wrapper at the end of `createBrowserTool`,
+      // which is the one place every action's result passes through.
+      const whereItRan = ranInStore.getStore();
+      if (whereItRan && nodeTarget) {
+        whereItRan.label = nodeTarget.label ?? nodeTarget.nodeId;
+      }
+
       const proxyRequest = nodeTarget
         ? async (request: {
             method: string;
@@ -1144,8 +1244,9 @@ export function createBrowserTool(opts?: {
               // it is what escalates -- and the person's own gate still decides
               // whether the attachment happens, exactly as if relay was asked
               // for. Anything else is their refusal or a real failure and is
-              // passed straight up.
-              if (relayRefusal || readNodeErrorCode(err) !== RIDER_UNKNOWN_COMMAND) {
+              // passed straight up, as is everything when a caller debugging
+              // this browser asked to be held to the extension's own routes.
+              if (relayRefusal || holdToProxy || readNodeErrorCode(err) !== RIDER_UNKNOWN_COMMAND) {
                 throw err;
               }
               relay = await openBrowserRelay({
@@ -1507,6 +1608,10 @@ export function createBrowserTool(opts?: {
   };
   const execute = tool.execute;
   tool.execute = async (...args) =>
-    await withAgentBrowserExecution(opts?.agentSessionKey, async () => await execute(...args));
+    await withAgentBrowserExecution(opts?.agentSessionKey, async () => {
+      const where: RanIn = { label: null, note: null };
+      const result = await ranInStore.run(where, async () => await execute(...args));
+      return sayWhichBrowser(result, where);
+    });
   return tool;
 }

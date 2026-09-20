@@ -115,6 +115,19 @@ export const A2aPairingRequestRowSchema = Type.Object(
     expiresAtMs: Timestamp,
     /** True when this side holds the code, i.e. we are the requester. */
     holdsCode: Type.Boolean(),
+    /**
+     * WHERE THE ASKING INSTANCE MAY BE CALLED BACK, on an incoming request.
+     *
+     * On the wire because the approving person has to be told what they are
+     * agreeing to: approving also lets this instance send later messages in
+     * those conversations back to this address. Absent means the other
+     * instance gave none, which is legitimate -- it can still hold a
+     * conversation, because answers inside a task travel on its own outbound
+     * exchange -- and the page says which of the two it is.
+     *
+     * Not a secret: it was in a signed request body and it is a public URL.
+     */
+    returnOrigin: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

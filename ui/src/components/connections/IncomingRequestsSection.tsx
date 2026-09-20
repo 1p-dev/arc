@@ -143,6 +143,17 @@ function IncomingRequestRow({
         {remaining ? `Their code is good for another ${remaining}` : "Their code has run out"}
         {` · ${attemptsLeftWords(row)}`}
       </p>
+      {/* WHAT ELSE APPROVING DOES, said before they press it. A grant lets this
+          installation send later messages in those conversations back to the
+          other one, and that needs an address the other side gave in its signed
+          request. The person is told which address, or that there is none and
+          what that costs, because "approve" should not quietly also mean
+          "and you may call us". */}
+      <p className="text-[11px] text-muted-foreground">
+        {row.returnOrigin
+          ? `Approving also lets this installation send later messages in those conversations back to ${row.returnOrigin}.`
+          : "They gave no address to reply to, so this installation will not be able to send them anything after a conversation goes quiet. They can still start one and get answers."}
+      </p>
       <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
         <label htmlFor={inputId} className="text-xs text-muted-foreground sm:sr-only">
           Code they read out

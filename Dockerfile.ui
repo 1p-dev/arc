@@ -116,8 +116,8 @@ RUN set -eux; \
 # contained script before node ever sees them, so the UI build's type graph is
 # untouched and nothing resolves at runtime.
 #
-# The three modules import nothing but `node:crypto` and a type from
-# `node:http`, so this needs no package install at all -- only esbuild, pinned.
+# The modules import nothing but `node:crypto` and a type from `node:http`, so
+# this needs no package install at all -- only esbuild, pinned.
 # ============================================
 FROM node:22-bookworm-slim AS policy-generator
 
@@ -129,6 +129,12 @@ COPY runtime/src/gateway/control-ui-csp.ts ./src/gateway/
 COPY runtime/src/gateway/control-ui-routing.ts ./src/gateway/
 COPY runtime/src/gateway/control-ui-http-utils.ts ./src/gateway/
 COPY runtime/src/gateway/rider-extension-origins.ts ./src/gateway/
+# The extension ids themselves, which that module re-exports. Their owner
+# imports nothing, so it needs nothing beside it; forgetting it is what broke
+# this stage once (9501ce6a2), and runtime/src/dockerfile.test.ts now walks the
+# generator's imports against this list so the next one fails in a test rather
+# than in a tagged release.
+COPY runtime/src/infra/rider-extension-ids.ts ./src/infra/
 COPY runtime/scripts/generate-ui-nginx-policy.ts ./scripts/
 
 # .mjs, not .js: the bundle is ESM, and a .js file is ESM to node only through

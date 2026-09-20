@@ -207,10 +207,11 @@ const TOOL_LABELS: Record<RiderTool, string> = {
   files: "Files",
 };
 
-/** The browser panel's two boxes, as the person sees them there. */
+/** The browser panel's three boxes, as the person sees them there. */
 const BROWSER_TOOL_LABELS: Record<RiderBrowserTool, string> = {
   page: "See the page",
   act: "Act on the page",
+  tabs: "Open and close tabs",
 };
 
 export function riderToolLabel(tool: string, surface: RiderSurface = RIDER_DEFAULT_SURFACE): string {

@@ -71,7 +71,12 @@ describe("BootstrapGate composer actions", () => {
     providersButton.focus();
     fireEvent.click(providersButton);
     expect(await screen.findByRole("heading", { name: "Manage providers" })).toBeInTheDocument();
-    expect(screen.getByTestId("providers-section")).toBeInTheDocument();
+    // The heading is eager and the section is not: `ProvidersSection` is a
+    // `lazyWithRetry` import behind `<Suspense fallback={null}>`
+    // (`BootstrapGate.tsx:487`), so it mounts a tick after the dialog. Reading
+    // it synchronously wins on an idle box and loses under a full-suite run,
+    // which is how this file came back red in a sweep where it passed alone.
+    expect(await screen.findByTestId("providers-section")).toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

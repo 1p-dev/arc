@@ -13,7 +13,8 @@
  */
 
 import crypto from "node:crypto";
-import type { A2aGrantDirection, A2aGrantState } from "../../canon/a2a-grant-state.js";
+import { isA2aGrantUsable, type A2aGrantDirection, type A2aGrantState } from "../../canon/a2a-grant-state.js";
+import { normalizeA2aOrigin } from "../origin.js";
 import { runEasyDbWrite } from "../../easy-db/database.js";
 import { markA2aContextsRevoked } from "./contexts.js";
 import { db, type Row, rowToGrant } from "./rows.js";
@@ -97,17 +98,25 @@ export async function createA2aGrant(params: {
   granteePeerId: string;
   publicationId: string;
   state?: A2aGrantState;
+  /**
+   * Where the peer may call back, from the SIGNED pairing request that earned
+   * this grant. Written here and nowhere else: there is deliberately no updater
+   * for this column, because the address was in the code the two people
+   * compared and in the sentence the approving person read.
+   */
+  returnOrigin?: string | null;
   now?: () => number;
 }): Promise<A2aGrant> {
   const now = (params.now ?? Date.now)();
   const state: A2aGrantState = params.state ?? "pending";
   const grantId = crypto.randomUUID();
+  const returnOrigin = normalizeA2aOrigin(params.returnOrigin);
   await runEasyDbWrite(() =>
     db()
       .prepare(
         `INSERT INTO a2a_grants
-           (grant_id, direction, grantee_peer_id, publication_id, state, approved_at, revoked_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+           (grant_id, direction, grantee_peer_id, publication_id, state, return_origin, approved_at, revoked_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
       )
       .run(
         grantId,
@@ -115,6 +124,7 @@ export async function createA2aGrant(params: {
         params.granteePeerId,
         params.publicationId,
         state,
+        returnOrigin,
         state === "active" ? now : null,
         now,
         now,
@@ -126,10 +136,27 @@ export async function createA2aGrant(params: {
     granteePeerId: params.granteePeerId,
     publicationId: params.publicationId,
     state,
+    ...(returnOrigin ? { returnOrigin } : {}),
     approvedAtMs: state === "active" ? now : undefined,
     createdAtMs: now,
     updatedAtMs: now,
   };
+}
+
+/**
+ * Where a peer may call this instance back for one grant, or null.
+ *
+ * THE ONE READ for the return address, so a caller cannot reach past it to the
+ * row and treat the column as advisory. Null for a grant that is not live: a
+ * revoked grant authorises nothing, and an address on a dead grant is exactly
+ * the stale reach `docs/access.md` requires to fail closed.
+ */
+export function a2aGrantReturnOrigin(grantId: string): string | null {
+  const grant = getA2aGrant(grantId);
+  if (!grant || !isA2aGrantUsable(grant.state)) {
+    return null;
+  }
+  return grant.returnOrigin ?? null;
 }
 
 /**

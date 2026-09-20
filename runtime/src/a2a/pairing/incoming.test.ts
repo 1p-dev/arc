@@ -118,6 +118,7 @@ async function reveal(
     requesterKeyId: deriveA2aPeerKeyId(publicKey),
     ownerKeyId: self.peer.keyId,
     hostAgentId: raised.publication.hostAgentId,
+    returnOrigin: raised.request.returnOrigin ?? "",
     requestId: raised.request.requestId,
     salt: SALT,
   });

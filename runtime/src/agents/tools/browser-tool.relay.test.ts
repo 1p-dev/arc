@@ -7,6 +7,7 @@ import {
   stopAllCdpRelayEndpoints,
 } from "../../browser/cdp-relay/registry.js";
 import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
+import { refreshSurface, RIDER_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
 import { __testing as browserToolTesting, createBrowserTool } from "./browser-tool.js";
 
@@ -92,7 +93,7 @@ type FakeNode = {
   /** Every `browser.proxy` route the tool asked for, in order. */
   readonly proxyRoutes: string[];
   /** Every route dispatched against the relay's profile, in order. */
-  readonly relayRoutes: Array<{ method: string; path: string; profile: string | null }>;
+  readonly relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }>;
   /** Refuse the next attach with a code of the extension's own. */
   refuseAttach(code: string, message: string): void;
   /** Refuse every `browser.proxy` call with a code of the extension's own. */
@@ -104,7 +105,7 @@ type FakeNode = {
 function installFakeNode(nodes: Array<Record<string, unknown>> = [EXTENSION_NODE]): FakeNode {
   const cdpActions: string[] = [];
   const proxyRoutes: string[] = [];
-  const relayRoutes: Array<{ method: string; path: string; profile: string | null }> = [];
+  const relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }> = [];
   let attachRefusal: { code: string; message: string } | null = null;
   let proxyRefusal: { code: string; message: string } | null = null;
   let relayHook: (() => void | Promise<void>) | null = null;
@@ -140,12 +141,13 @@ function installFakeNode(nodes: Array<Record<string, unknown>> = [EXTENSION_NODE
     throw new Error(`unexpected node command ${invoke.command}`);
   });
 
-  const fetchBrowserJson = vi.fn(async (url: string, init?: { method?: string }) => {
+  const fetchBrowserJson = vi.fn(async (url: string, init?: { method?: string; body?: unknown }) => {
     const parsed = new URL(url, "http://localhost");
     relayRoutes.push({
       method: init?.method ?? "GET",
       path: parsed.pathname,
       profile: parsed.searchParams.get("profile"),
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : (init?.body ?? null),
     });
     await relayHook?.();
     relayHook = null;
@@ -188,6 +190,20 @@ function relayTool() {
   return createBrowserTool({ agentSessionKey: SESSION_KEY });
 }
 
+/**
+ * A chat the person has open in the extension's own side panel.
+ *
+ * The presence registry is anchored on globalThis, so each case takes a key
+ * nothing else in the run has used. `refreshSurface` registers without writing
+ * a transcript entry, which is what an attach would do.
+ */
+let panelSeq = 0;
+function toolInTheirBrowser() {
+  const sessionKey = `agent:main:aa:panel-${(panelSeq += 1)}`;
+  refreshSurface(sessionKey, { surface: RIDER_BROWSER_SURFACE, instanceId: "panel-1" });
+  return createBrowserTool({ agentSessionKey: sessionKey });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -196,6 +212,148 @@ afterEach(async () => {
   await stopAllCdpRelayEndpoints("test finished");
   browserToolTesting.setDepsForTest(null);
   browserToolActionsTesting.setDepsForTest(null);
+});
+
+describe("a person talking to Easy from their own browser", () => {
+  it("has their page work land there with nothing named and nothing to type", async () => {
+    const node = installFakeNode();
+
+    await toolInTheirBrowser().execute?.("call-1", { action: "snapshot" });
+
+    expect(node.proxyRoutes, "one round trip through their extension, which is what Observe only serves").toEqual([
+      "GET /snapshot",
+    ]);
+    expect(node.cdpActions, "and no attachment, so no banner they did not ask for").toEqual([]);
+    expect(node.relayRoutes).toEqual([]);
+  });
+
+  it("is escalated to the whole protocol without anyone asking for a relay", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("RIDER_UNKNOWN_COMMAND", "this browser does not serve /pdf");
+
+    const result = await toolInTheirBrowser().execute?.("call-1", { action: "navigate", url: "https://x.test/" });
+
+    expect(node.proxyRoutes, "the cheap path first, every time").toEqual(["POST /navigate"]);
+    expect(node.cdpActions[0], "and the relay only where the extension said it could not").toBe("attach");
+    expect(result?.details).toMatchObject({ via: "relay" });
+  });
+
+  // 2026-09-20, live on mai: an agent in the operator's own browser met a date
+  // picker the accessibility outline had nothing clickable for, and went round
+  // it by guessing at the site's own URLs rather than by selector. The routes
+  // were never the limit; the skill's word "never by selector" was. A selector
+  // is what the extension cannot serve itself, which is exactly the refusal
+  // that reaches for the whole protocol, where Playwright finds the cell.
+  it("reaches a page element the outline does not name, by selector, over the protocol", async () => {
+    const node = installFakeNode();
+    node.refuseProxy(
+      "RIDER_UNKNOWN_COMMAND",
+      "What the extension serves itself acts by ref: take a snapshot and use the refs it gives. " +
+        "A CSS selector is served over the whole DevTools protocol instead, which needs Change things with Act on the page.",
+    );
+
+    const result = await toolInTheirBrowser().execute?.("call-1", {
+      action: "act",
+      kind: "click",
+      selector: '[data-date="2026-10-16"]',
+    });
+
+    expect(node.proxyRoutes, "the extension is still asked first").toEqual(["POST /act"]);
+    expect(node.cdpActions[0], "and its refusal is what attaches").toBe("attach");
+    expect(result?.details).toMatchObject({ via: "relay" });
+    expect(
+      node.relayRoutes.at(-1)?.body,
+      "the selector travels whole: the agent wrote it once and nothing on this side rewrote it",
+    ).toMatchObject({ kind: "click", selector: '[data-date="2026-10-16"]' });
+  });
+
+  // 2026-09-20: a transcript could not be read afterwards, because the only
+  // thing separating a run in the operator's own browser from one in this
+  // instance's managed browser was the shape of the targetId. Reading it wrong
+  // turned a run that never touched their machine into a claim that it had.
+  it("says which browser it worked in, on both paths", async () => {
+    const node = installFakeNode();
+
+    // The name is a line of ours, added outside anything the page wrote, and
+    // it is on the details as well for whoever reads those instead.
+    const proxied = await toolInTheirBrowser().execute?.("call-1", { action: "snapshot" });
+    const text = proxied?.content?.map((part) => ("text" in part ? part.text : "")).join("") ?? "";
+    expect(text).toContain("This ran in Brave on Windows, the person's own browser.");
+    expect(proxied?.details).toMatchObject({ browser: "Brave on Windows" });
+
+    node.refuseProxy("RIDER_UNKNOWN_COMMAND", "this browser does not serve /pdf");
+    const relayed = await toolInTheirBrowser().execute?.("call-2", { action: "navigate", url: "https://x.test/" });
+    expect(relayed?.details).toMatchObject({ browser: "Brave on Windows", via: "relay" });
+
+    // And this instance's own managed browser says nothing of the kind, so the
+    // line means what it says rather than appearing on every result.
+    installFakeNode([]);
+    const managed = await createBrowserTool({ agentSessionKey: "agent:main:aa:no-panel" }).execute?.("call-3", {
+      action: "status",
+    });
+    expect(JSON.stringify(managed ?? {})).not.toContain("the person's own browser");
+  });
+
+  // 2026-09-20, reported from a live run: an agent's first snapshot went to a
+  // managed browser with somebody else's pages open, and it only noticed
+  // because it recognised the pages. The rule that declined was right; throwing
+  // away WHY it declined was not.
+  it("says so when their browser is paired and did not get the work", async () => {
+    installFakeNode();
+
+    // A chat with no panel presence: the web app in an ordinary tab, or a
+    // scheduled turn. Their browser is paired all the same.
+    const result = await Promise.resolve(
+      createBrowserTool({ agentSessionKey: "agent:main:aa:no-panel" }).execute?.("call-1", { action: "status" }),
+    ).catch(() => null);
+
+    const said = JSON.stringify(result ?? {});
+    expect(said, "it must not be silent about working somewhere else").toContain(
+      "did NOT run in the person's own browser",
+    );
+    expect(said).toContain("Brave on Windows");
+    expect(said, "and it must say what would reach it").toContain("node=<id|name>");
+  });
+
+  it("is left alone when a different chat asks", async () => {
+    const node = installFakeNode();
+
+    // The panel is open on a chat of its own; this one is somebody else's
+    // session, on another machine or in a scheduled job. Nothing about their
+    // browser is reachable from it, so it never leaves this instance.
+    toolInTheirBrowser();
+    // Whatever this instance's own browser does with the call is not the
+    // subject; that it never leaves for their machine is.
+    await Promise.allSettled([
+      createBrowserTool({ agentSessionKey: "agent:main:cron:nightly" }).execute?.("call-1", { action: "status" }),
+    ]);
+
+    expect(node.proxyRoutes).toEqual([]);
+    expect(node.cdpActions).toEqual([]);
+    expect(node.relayRoutes).toEqual([]);
+  });
+});
+
+describe("the explicit override, for somebody debugging a browser", () => {
+  it("holds to the extension's own routes on relay=false, and lets its refusal through", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("RIDER_UNKNOWN_COMMAND", "this browser does not serve /pdf");
+
+    await expect(
+      toolInTheirBrowser().execute?.("call-1", { action: "navigate", relay: false, url: "https://x.test/" }),
+    ).rejects.toThrow(/RIDER_UNKNOWN_COMMAND/);
+    expect(node.cdpActions, "held to the proxy means held to it, refusal and all").toEqual([]);
+    expect(node.relayRoutes).toEqual([]);
+  });
+
+  it("attaches from the first call on relay=true, with no node named", async () => {
+    const node = installFakeNode();
+
+    await toolInTheirBrowser().execute?.("call-1", { action: "snapshot", relay: true });
+
+    expect(node.cdpActions[0]).toBe("attach");
+    expect(node.proxyRoutes, "the relay is not the proxy with extra steps").toEqual([]);
+  });
 });
 
 describe("which path a call to a person's browser takes", () => {
@@ -221,7 +379,9 @@ describe("which path a call to a person's browser takes", () => {
 
     expect(node.cdpActions[0]).toBe("attach");
     expect(node.proxyRoutes, "the relay is not the proxy with extra steps").toEqual([]);
-    expect(node.relayRoutes).toEqual([{ method: "POST", path: "/navigate", profile: cdpRelayProfileName(NODE_ID) }]);
+    expect(node.relayRoutes).toEqual([
+      { method: "POST", path: "/navigate", profile: cdpRelayProfileName(NODE_ID), body: { url: "https://calendar.example/" } },
+    ]);
     expect(result?.details).toMatchObject({ via: "relay" });
     expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);
   });
@@ -319,7 +479,9 @@ describe("a caller who asks for something the extension cannot serve", () => {
 
     expect(node.proxyRoutes, "it asked the cheap path first").toEqual(["POST /navigate"]);
     expect(node.cdpActions[0], "and escalated only after the extension said it could not").toBe("attach");
-    expect(node.relayRoutes).toEqual([{ method: "POST", path: "/navigate", profile: cdpRelayProfileName(NODE_ID) }]);
+    expect(node.relayRoutes).toEqual([
+      { method: "POST", path: "/navigate", profile: cdpRelayProfileName(NODE_ID), body: { url: "https://x.test/" } },
+    ]);
     expect(result?.details).toMatchObject({ via: "relay" });
   });
 

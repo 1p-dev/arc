@@ -111,7 +111,9 @@ async function main(): Promise<void> {
   let pair: EasyInstancePair | undefined;
   let stopping = false;
   const stop = async (signal: string) => {
-    if (stopping) return;
+    if (stopping) {
+      return;
+    }
     stopping = true;
     process.stdout.write(`a2a-ui-harness stopping on ${signal}\n`);
     if (!pair) {

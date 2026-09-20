@@ -69,6 +69,9 @@ vi.mock("@/monitors/hooks", () => ({
             isDefault: false,
             sessions: { count: 0 },
             tags: ["Writing", "Research"],
+            // Imported from a paired installation. Nothing else on the card
+            // would say where this agent runs, so the badge is pinned below.
+            executionKind: "a2a",
           },
         ],
       },
@@ -142,7 +145,12 @@ vi.mock("@/lib/agentAvatar", () => ({
   handleAvatarError: vi.fn(),
 }));
 
-vi.mock("@/lib/agent-detail-policy", () => ({
+// The card reads several rules from this module and only the chat gate needs
+// forcing, so the rest stay real. A factory that lists exports by hand goes red
+// the next time the gallery reads a new one, which is how the remote badge
+// broke this suite on 2026-09-20.
+vi.mock("@/lib/agent-detail-policy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/agent-detail-policy")>()),
   canChatWithAgent: () => false,
 }));
 
@@ -301,6 +309,24 @@ describe("Agents project scope", () => {
     );
     expect(screen.getByRole("img", { name: "Alpha Agent" })).toBeInTheDocument();
     expect(screen.queryByRole("img", { name: "Beta Agent" })).not.toBeInTheDocument();
+  });
+
+  /**
+   * A shared agent sits in this gallery like any other, so the card is the
+   * only place that can say it runs somewhere else. Read from the execution
+   * kind the roster carries, never from the id: a local agent renamed to look
+   * remote must stay unbadged.
+   */
+  it("marks the agent that runs on a paired installation, and only that one", () => {
+    state.allProjects = true;
+
+    renderPage("/agents?view=cards");
+
+    const beta = screen.getByRole("heading", { name: "Beta Agent" });
+    const alpha = screen.getByRole("heading", { name: "Alpha Agent" });
+    expect(beta.parentElement?.querySelector("[data-remote-agent-badge]")).not.toBeNull();
+    expect(alpha.parentElement?.querySelector("[data-remote-agent-badge]")).toBeNull();
+    expect(document.querySelectorAll("[data-remote-agent-badge]")).toHaveLength(1);
   });
 
   it("keeps fitting tabs beside All and moves only the remainder into the ellipsis", async () => {

@@ -290,6 +290,12 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
     hostAgentId: body.hostAgentId,
     codeSalt: body.codeSalt,
     sasCommitment: body.sasCommitment,
+    // Where this caller may be called back. It is part of the SIGNED body, so
+    // it is the caller's own claim proved with the caller's own key, and it is
+    // in the code both people compare, so it cannot be swapped in flight. A
+    // non-string is simply absent: an unreadable address is no address, and a
+    // pairing without one still works for everything but a later follow-up.
+    ...(typeof body.returnOrigin === "string" ? { returnOrigin: body.returnOrigin } : {}),
   });
 
   const identity = loadA2aInstanceIdentity();

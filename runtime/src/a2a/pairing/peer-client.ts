@@ -107,6 +107,30 @@ export type A2aPairingRequestBody = A2aPairingWireEnvelope & {
    */
   codeSalt: string;
   /**
+   * WHERE THIS INSTANCE CAN BE CALLED BACK, as `https://host[:port]`.
+   *
+   * Answers within a task come back on the requester's own outbound exchange
+   * and need no address at all. A PROACTIVE message from the hosting side --
+   * its person speaking later, its agent following up after a task ended --
+   * needs the host to call the importer, and until now the host had no address
+   * for it and the importer had no way to authorise the call.
+   * `docs/conversations.md` specified it ("both instances can act as A2A
+   * clients and servers, with an authenticated return destination resolving to
+   * the existing mapped chat ... disclosed in the same human approval") and it
+   * was never built.
+   *
+   * It is in the SIGNED request body and in the key-binding transcript, so it
+   * cannot be swapped in flight: an address substituted between the two
+   * instances changes the code one side derives and the two people read out
+   * strings that do not match.
+   *
+   * ABSENT IS A REAL ANSWER, not a failure. An instance with no configured
+   * public URL cannot be called back, and it can still hold a conversation,
+   * because in-task answers travel on its own outbound exchange. What it loses
+   * is the later follow-up, and the owner's person is told so at approval.
+   */
+  returnOrigin?: string;
+  /**
    * A COMMITMENT TO AN EPHEMERAL KEY, not to a code.
    *
    * The requester no longer picks the code: both sides derive it from the

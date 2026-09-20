@@ -11,8 +11,12 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
  * Author: lane `{01u}`. `runtime/test/a2a/pairing-journey.e2e.test.ts` walks
  * the same journey through the RPCs; this walks it through the UI, which is the
  * only thing that proves the page and not just the contract it was built from.
- * A person does the two halves no machine may: reads a code out of one browser
- * and types it into the other.
+ * A person does the three halves no machine may: reads a code out of one
+ * browser, types it into the other, and -- since the key-binding review -- says
+ * back in the first one that the other person accepted it. That third act is
+ * what makes the code mean anything on the asking side; without it the page
+ * imported by itself on an unsigned "approved" and anybody who owned the link
+ * could answer it.
  *
  * Opt-in, because it costs two full-boot runtimes (about 80 seconds and 800 MB
  * each) and a browser:
@@ -231,7 +235,7 @@ test.describe("two instances pair through the Connections page", () => {
     });
   });
 
-  test("publish, ask, read a code out, get it wrong, get it right, and revoke", async ({ browser }) => {
+  test("publish, ask, read a code out, get it wrong, get it right, confirm, and revoke", async ({ browser }) => {
     test.setTimeout(20 * 60 * 1000);
 
     const alphaContext = await browser.newContext();
@@ -274,7 +278,12 @@ test.describe("two instances pair through the Connections page", () => {
       await alpha.getByRole("button", { name: "Approve" }).click();
       const refusal = alpha.getByRole("alert").first();
       await expect(refusal).toBeVisible({ timeout: 30_000 });
-      await expect(refusal).toContainText(/code is not right/i);
+      // The wording moved with the derivation and this was the third place
+      // still pinning the old sentence. A mismatch was a typo; the code is
+      // derived from the exchange now, so it is a typo OR somebody in the
+      // middle, and the page says both in that order.
+      await expect(refusal).toContainText(/does not match/i);
+      await expect(refusal).toContainText(/somebody may be in the middle/i);
       await capture(alpha, "alpha-wrong-code");
     });
 
@@ -286,15 +295,26 @@ test.describe("two instances pair through the Connections page", () => {
       await capture(alpha, "alpha-approved");
     });
 
-    await test.step("beta claims it and the agent arrives", async () => {
-      // The page polls the claim every five seconds while a code is on screen,
-      // so the button may already have done its job and unmounted with the
-      // request. Clicking it is the operator's path; not needing to is the
-      // page working. Either way the agent has to arrive.
-      const check = beta.getByRole("button", { name: "Check if they approved" });
-      if (await check.isVisible().catch(() => false)) {
-        await check.click().catch(() => {});
-      }
+    await test.step("beta is told they approved, and nothing is imported until a person says so", async () => {
+      // THE SECOND HUMAN ACT, and the step this spec exists to prove. The page
+      // polls `a2a.pair.poll` every five seconds while a code is on screen, and
+      // that call reports and imports nothing: before the key-binding review it
+      // was the claim, and the agent landed here by itself on the other side's
+      // unsigned word. What the person sees is that they have approved and a
+      // button that says what pressing it means.
+      const approvedNotice = beta.getByText("They have approved on their side.");
+      await expect(approvedNotice).toBeVisible({ timeout: 60_000 });
+      // And the sentence that makes the code worth reading out: what to ask,
+      // and that "no request here" means stop.
+      await expect(beta.getByText(/did a request from you arrive/)).toBeVisible();
+      await expect(beta.getByText(/stop here and do not finish it/)).toBeVisible();
+      // Nothing has arrived yet, which is the whole point of the split.
+      await expect(beta.getByText(/cannot be messaged from this installation yet/)).toHaveCount(0);
+      await capture(beta, "beta-approved-awaiting-confirmation");
+    });
+
+    await test.step("beta's person confirms the code was accepted, and the agent arrives", async () => {
+      await beta.getByRole("button", { name: "They said the code was accepted" }).click();
       await expect(beta.getByText(/cannot be messaged from this installation yet/)).toBeVisible({
         timeout: 60_000,
       });
@@ -302,7 +322,13 @@ test.describe("two instances pair through the Connections page", () => {
     });
 
     await test.step("the shared agent is in beta's roster, marked as shared", async () => {
-      await beta.goto("/agents");
+      // A bare `goto` here resolved without the page leaving the Connections
+      // route, and the badge assertion then spent its whole minute looking at
+      // the wrong page and reported "element not found" -- which reads as a
+      // missing badge and is a navigation that did not happen. Wait for the
+      // document, then say where we are, so a failure names the real one.
+      await beta.goto("/agents", { waitUntil: "domcontentloaded" });
+      await expect(beta).toHaveURL(/\/agents$/, { timeout: 30_000 });
       const badge = beta.getByText("Shared with you").first();
       await expect(badge).toBeVisible({ timeout: 60_000 });
       // The page scrolls inside its own container, so `fullPage` captures one

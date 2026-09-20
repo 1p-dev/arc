@@ -22,10 +22,9 @@ accounts are already connected, whether the sync service is running, and what
 is already attached with its last sync result. Most requests end up needing
 none of the other tools.
 
-Pass `workspace` when you know which one you mean. Omitting it works while
-there is only one workspace you can reach; when there are several the call
-answers `workspace_required` and lists them by name, so pick one and repeat the
-call rather than guessing.
+Pass `workspace` when you know which one you mean. Omitting it works while there is only one workspace you can reach; when there are several the call answers `workspace_required` and lists them by name, so pick one and repeat the call rather than guessing.
+
+These tools are project-scoped. A workspace that belongs to another project answers `workspace_in_another_project: '<name>' belongs to project <theirs>; this chat is in project <yours>` -- the workspace exists and nothing is broken, it is simply not reachable from here. Move this chat with `project_current` to the named project, do the work, and switch back.
 
 ## Connecting an account
 

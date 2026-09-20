@@ -29,6 +29,17 @@ describe("easy.db schema", () => {
       { name: "a2a_tasks" },
     ]);
 
+    // THE RETURN ADDRESS, on the grant and on the pending request.
+    //
+    // A migration that runs twice must not add it twice, which is why this
+    // asserts the column after `migrateEasyDb` has been called twice above. It
+    // is nullable on purpose: an instance with no public URL gives no address,
+    // holds conversations anyway, and simply cannot be sent a later follow-up.
+    const columnNames = (table: string): string[] =>
+      (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((column) => column.name);
+    expect(columnNames("a2a_grants")).toContain("return_origin");
+    expect(columnNames("a2a_pairing_requests")).toContain("return_origin");
+
     const insertGrant = db.prepare(
       `INSERT INTO a2a_grants
          (grant_id, direction, grantee_peer_id, publication_id, state, created_at, updated_at)
@@ -66,7 +77,7 @@ describe("easy.db schema", () => {
     expect(() => insertPublication.run("pub-c", "p1")).toThrow();
 
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "43",
+      value: "44",
     });
     db.close();
   });
@@ -140,7 +151,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "43",
+      value: "44",
     });
     expect(db.prepare("PRAGMA table_info(chat_history_offsets)").all()).toEqual(
       expect.arrayContaining([
@@ -255,7 +266,7 @@ describe("easy.db schema", () => {
       ]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "43",
+      value: "44",
     });
     db.close();
   });
@@ -273,7 +284,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "lastExternalUserAt" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "43",
+      value: "44",
     });
     db.close();
   });
@@ -291,7 +302,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "isArchived", dflt_value: "0" })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "43",
+      value: "44",
     });
     db.close();
   });
@@ -309,7 +320,7 @@ describe("easy.db schema", () => {
       expect.arrayContaining([expect.objectContaining({ name: "contextProjectionSource", dflt_value: null })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "43",
+      value: "44",
     });
     db.close();
   });
@@ -666,7 +677,7 @@ describe("easy.db schema", () => {
       history_aggregated: 1,
     });
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "43",
+      value: "44",
     });
     db.close();
   });
@@ -1252,7 +1263,7 @@ describe("easy.db schema", () => {
         .run("https://fold.example.test", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
     ).toThrow();
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "43",
+      value: "44",
     });
     db.close();
   });

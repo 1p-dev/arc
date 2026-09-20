@@ -42,6 +42,12 @@ gws gmail <resource> <method> [flags]
   - `settings` — Operations on the 'settings' resource
   - `threads` — Operations on the 'threads' resource
 
+## Working through many messages
+
+Segment with `messages.list` queries before you fetch anything individually. Gmail's query syntax is the cheapest classifier available: a query that already proves what you were going to check per message (sender, subject, label, age, `is:unread`) leaves nothing to inspect, so a handful of `list` calls replaces dozens of per-message `get` calls. Write the segments so they are disjoint and no message needs reconciling across two of them.
+
+Then act on a segment in one call rather than per message. `users.messages.batchModify` takes up to 1000 ids in its body -- `{"ids": [...], "addLabelIds": [...], "removeLabelIds": [...]}`, with `userId` as the path parameter -- and marking read is `"removeLabelIds": ["UNREAD"]`. **It answers with an empty body on success**, so its response says nothing about what changed: run the segment's `messages.list` again afterwards and report from that, never from the silence.
+
 ## Discovering Commands
 
 Before calling any API method, inspect it:

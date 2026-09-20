@@ -65,6 +65,8 @@ export async function createA2aPairingRequest(params: {
   sasCommitment?: string;
   /** This side's ephemeral private key, cleared once the code is derived. */
   sasPrivateKeyPem?: string;
+  /** The REQUESTING side's return address, from the signed request body. */
+  returnOrigin?: string;
   /** Requesting side only: the code its human reads out. */
   code?: string;
   /** Requesting side only: the id the owner assigned. */
@@ -79,8 +81,8 @@ export async function createA2aPairingRequest(params: {
       .prepare(
         `INSERT INTO a2a_pairing_requests
            (request_id, direction, grantee_peer_id, publication_id, code_hash, code_salt,
-            sas_commitment, sas_private, code, remote_request_id, attempts, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+            sas_commitment, sas_private, return_origin, code, remote_request_id, attempts, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
       )
       .run(
         requestId,
@@ -91,6 +93,7 @@ export async function createA2aPairingRequest(params: {
         params.codeSalt ?? null,
         params.sasCommitment ?? null,
         params.sasPrivateKeyPem ?? null,
+        params.returnOrigin ?? null,
         params.code ?? null,
         params.remoteRequestId ?? null,
         now,
@@ -106,6 +109,7 @@ export async function createA2aPairingRequest(params: {
     ...(params.codeSalt ? { codeSalt: params.codeSalt } : {}),
     ...(params.sasCommitment ? { sasCommitment: params.sasCommitment } : {}),
     ...(params.sasPrivateKeyPem ? { sasPrivateKeyPem: params.sasPrivateKeyPem } : {}),
+    ...(params.returnOrigin ? { returnOrigin: params.returnOrigin } : {}),
     holdsCode: Boolean(params.code),
     remoteRequestId: params.remoteRequestId,
     attempts: 0,

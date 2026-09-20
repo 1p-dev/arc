@@ -107,6 +107,17 @@ type SurfaceDescriptor = {
   withMeta?: (meta: string) => string;
 };
 
+/**
+ * The surface the Easy Rider extension's side panel reports itself under.
+ *
+ * Named here, where the descriptor lives, because it is no longer only a label:
+ * a live record of this surface is what tells the browser tool that the chat is
+ * open in the panel of somebody's own browser, and page work may go there
+ * (`browser/rider-browser-choice.ts`). Two readers of one string is exactly how
+ * a routing rule ends up keyed on a typo.
+ */
+export const RIDER_BROWSER_SURFACE = "rider-browser";
+
 const SURFACE_DESCRIPTORS: Record<string, SurfaceDescriptor> = {
   webchat: { label: "webchat (Easy web app, replies render as markdown)", entryWorthy: false },
   voice: { label: "live voice call (replies are spoken aloud)", entryWorthy: false },
@@ -130,7 +141,7 @@ const SURFACE_DESCRIPTORS: Record<string, SurfaceDescriptor> = {
     entryWorthy: true,
     withMeta: (meta) => `rider-desktop (native chat window on ${meta})`,
   },
-  "rider-browser": {
+  [RIDER_BROWSER_SURFACE]: {
     // Entry-worthy, same reasoning; replaces the never-called `easy-rider` id.
     // The meta is the origin of the tab the operator attached, when they have.
     label: "rider-browser (Easy Rider extension, operator's live browser session)",
@@ -150,7 +161,13 @@ const SURFACE_DESCRIPTORS: Record<string, SurfaceDescriptor> = {
 
 /** Dynamic surfaces the presence RPC accepts. Voice attaches through its own
  *  session lifecycle (voice.session.start/end), never through the RPC. */
-export const RPC_ATTACHABLE_SURFACES = new Set(["webchat", "site-assist", "rider-desktop", "rider-browser", "forge"]);
+export const RPC_ATTACHABLE_SURFACES = new Set([
+  "webchat",
+  "site-assist",
+  "rider-desktop",
+  RIDER_BROWSER_SURFACE,
+  "forge",
+]);
 
 /**
  * The environment identifiers an attachment may report, rendered as ONE extra

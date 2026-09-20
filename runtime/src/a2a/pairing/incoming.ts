@@ -40,6 +40,7 @@ import {
   a2aPairingCodeMatches,
   normalizeA2aPairingCode,
 } from "../pairing-code.js";
+import { normalizeA2aOrigin } from "../origin.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant, findLiveA2aGrant } from "../store/grants.js";
 import {
@@ -92,6 +93,17 @@ export type RecordIncomingPairingRequestInput = {
   sasCommitment: string;
   /** The exchange's salt: the HKDF salt both sides derive the code with. */
   codeSalt: string;
+  /**
+   * WHERE THE REQUESTER MAY BE CALLED BACK, from the signed request body.
+   *
+   * Recorded on the request and carried to the grant at approval, because a
+   * proactive message from this side -- our person speaking later, our agent
+   * following up after a task ended -- needs an address, and there was none.
+   * Absent when the requester has no public URL, which is legitimate: it can
+   * still hold a conversation, because answers inside a task come back on its
+   * own outbound exchange.
+   */
+  returnOrigin?: string;
   now?: () => number;
 };
 
@@ -174,6 +186,9 @@ export async function recordIncomingPairingRequest(
   // (`sas.ts`). The private key lives on the row until the reveal derives the
   // code, and goes with it.
   const ephemeral = generateA2aSasKeyPair();
+  // Normalised on the way in, once, so the transcript and the grant carry the
+  // same bytes and a peer cannot make two spellings of one address.
+  const returnOrigin = normalizeA2aOrigin(input.returnOrigin);
   const request = await createA2aPairingRequest({
     direction: A2A_INCOMING_GRANT_DIRECTION,
     granteePeerId: peer.peerId,
@@ -183,6 +198,7 @@ export async function recordIncomingPairingRequest(
     codeSalt: input.codeSalt,
     sasCommitment: input.sasCommitment,
     sasPrivateKeyPem: ephemeral.privateKeyPem,
+    ...(returnOrigin ? { returnOrigin } : {}),
     expiresAtMs: now() + A2A_PAIRING_CODE_TTL_MS,
     now,
   });
@@ -262,6 +278,9 @@ export async function recordIncomingPairingReveal(input: {
       requesterKeyId,
       ownerKeyId: self.peer.keyId,
       hostAgentId: publication.hostAgentId,
+      // From OUR row, which took it from the signed request body. A reveal
+      // cannot restate it: the address is a term the code already covers.
+      returnOrigin: request.returnOrigin ?? "",
       requestId: request.requestId,
       salt: request.codeSalt ?? "",
     });
@@ -382,6 +401,12 @@ export async function approveIncomingPairingRequest(input: {
     granteePeerId: peer.peerId,
     publicationId: publication.publicationId,
     state: "active",
+    // THE ADDRESS THE PERSON JUST APPROVED. It was in the signed request, it
+    // was in the code they compared, and the page told them approving lets this
+    // instance send later messages back to it. Written here, once; there is no
+    // updater, because a value that could change afterwards would be a
+    // conversation redirected past the approval that allowed it.
+    ...(request.returnOrigin ? { returnOrigin: request.returnOrigin } : {}),
     now,
   });
   await appendA2aPairingNotice({
