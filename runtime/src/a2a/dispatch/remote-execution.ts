@@ -110,6 +110,8 @@ export function describeA2aExecutionRefusal(reason: A2aExchangeRefusal, agentId:
       return `That conversation with "${agentId}" has been deleted.`;
     case "return_route_unreadable":
       return `That conversation with "${agentId}" has no destination this instance can read, so nothing was sent.`;
+    case "nothing_to_send":
+      return `Nothing in that message could be sent to "${agentId}".`;
     case "message_too_large":
       return `That message is too long to send to "${agentId}" in one turn. Send less text, or send it as a file.`;
     case "unknown_target":

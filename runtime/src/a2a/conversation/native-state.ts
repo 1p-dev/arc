@@ -76,6 +76,16 @@ export type A2aExchangeRefusal =
    * which every local turn is held to as well.
    */
   | "message_too_large"
+  /**
+   * The projection left nothing of an outbound message, so none was sent.
+   *
+   * OUTBOUND ONLY, and a refusal rather than a silent drop: a message whose
+   * whole content was local framing or was redacted away is a message the
+   * sender believes they sent. A peer can never receive this cause -- nothing
+   * left this instance for it to answer -- which is why it collapses on the
+   * wire with everything else a peer may not learn.
+   */
+  | "nothing_to_send"
   | "peer_unreachable"
   | "peer_refused"
   | "wire_version_unsupported"

@@ -158,6 +158,7 @@ describe("the remote execution branch", () => {
       "unknown_grant",
       "unknown_publication",
       "unknown_peer",
+      "nothing_to_send",
     ] as const;
     for (const reason of reasons) {
       const sentence = describeA2aExecutionRefusal(reason, "acme-researcher");

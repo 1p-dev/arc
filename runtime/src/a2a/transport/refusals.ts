@@ -115,6 +115,9 @@ export const A2A_EXCHANGE_REFUSAL_WIRE_TOKEN = {
   // fact is in the log line.
   return_route_unreadable: "unknown_context",
   message_too_large: "message_too_large",
+  // Never reaches a peer: it is refused before anything leaves. Mapped anyway,
+  // because the exhaustiveness above is what makes that claim checkable.
+  nothing_to_send: "unknown_context",
   peer_unreachable: "unknown_context",
   peer_refused: "unknown_context",
   wire_version_unsupported: "wire_version_unsupported",
