@@ -116,9 +116,9 @@ async function reapA2aContentGrants(
   log?: MaintenanceLogger,
 ): Promise<{ grants: number; tempFiles: number; skippedTempFiles: number }> {
   try {
-    return await reapExpiredA2aContentGrants({
-      ...(log ? { log: { warn: (message: string) => log.warn({ evt: "db-maintenance-a2a-content", message }) } } : {}),
-    });
+    return await reapExpiredA2aContentGrants(
+      log ? { log: { warn: (message: string) => log.warn({ evt: "db-maintenance-a2a-content", message }) } } : {},
+    );
   } catch (err) {
     log?.warn({ evt: "db-maintenance-a2a-content-error", error: String(err) });
     return { grants: 0, tempFiles: 0, skippedTempFiles: 0 };

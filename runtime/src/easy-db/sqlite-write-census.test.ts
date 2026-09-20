@@ -350,7 +350,22 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "chat-catalog/session-index.ts": { store: "easy.db+orchestration.db", route: "slot" },
   "trash/chat-trash.ts": { store: "easy.db+orchestration.db", route: "sync" },
 
-  // ---- easy.db (19) ----
+  // ---- easy.db (27) ----
+  // The A2A stores. Every one of them routes its writes through
+  // `runEasyDbWrite`, which is the slot: a peer's request arrives on the
+  // gateway's loop and none of these may block it. Section 01 landed seven of
+  // them without a census line and this guard was red on `main` from that
+  // moment; section 03's content grants made it eight, which is how it was
+  // noticed. Recorded together rather than one at a time, because the decision
+  // is the same for all of them.
+  "a2a/store/content-grants.ts": { store: "easy.db", route: "slot" },
+  "a2a/store/contexts.ts": { store: "easy.db", route: "slot" },
+  "a2a/store/grants.ts": { store: "easy.db", route: "slot" },
+  "a2a/store/nonces.ts": { store: "easy.db", route: "slot" },
+  "a2a/store/pairing-requests.ts": { store: "easy.db", route: "slot" },
+  "a2a/store/peers.ts": { store: "easy.db", route: "slot" },
+  "a2a/store/publications.ts": { store: "easy.db", route: "slot" },
+  "a2a/store/tasks.ts": { store: "easy.db", route: "slot" },
   "agents/session-input/store.ts": { store: "easy.db", route: "sync" },
   "chat-catalog/store.ts": { store: "easy.db", route: "slot" },
   "chat-catalog/title-cache.ts": { store: "easy.db", route: "sync" },
