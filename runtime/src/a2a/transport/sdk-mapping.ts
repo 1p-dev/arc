@@ -117,3 +117,23 @@ export function a2aSdkTaskState(task: Pick<Task, "status">, toName: (state: numb
 export function a2aSdkStatusMessage(task: Pick<Task, "status">): Message | undefined {
   return task.status?.message ?? undefined;
 }
+
+/**
+ * The protobuf name for a state of ours, or null when there is none.
+ *
+ * `unknown` has no name and that is the point: a state this build could not
+ * classify is not a fact to tell a peer about its own task, so the caller sends
+ * `TASK_STATE_UNSPECIFIED` instead of inventing one. The table is derived from
+ * `A2A_SDK_TASK_STATE_NAMES` rather than written twice, so the two directions
+ * cannot disagree.
+ */
+const TASK_STATE_NAME_BY_PUBLIC: ReadonlyMap<A2aPublicTaskState, string> = new Map(
+  Object.entries(A2A_SDK_TASK_STATE_NAMES).map(([name, state]) => [state, name] as const),
+);
+
+export function a2aSdkTaskStateName(state: A2aPublicTaskState): string | null {
+  return TASK_STATE_NAME_BY_PUBLIC.get(state) ?? null;
+}
+
+/** What the SDK calls a state it has not been told. */
+export const A2A_SDK_TASK_STATE_UNSPECIFIED = "TASK_STATE_UNSPECIFIED";

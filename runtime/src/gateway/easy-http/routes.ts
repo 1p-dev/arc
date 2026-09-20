@@ -27,6 +27,7 @@ import { resolveEasyStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
 import { a2aHttpHandler } from "../../a2a/http/pairing-route.js";
+import { A2A_AGENT_ROUTE_PREFIX, a2aProtocolHttpHandler } from "../../a2a/http/protocol-route.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
 import { jobsHttpHandler } from "./handler.js";
 
@@ -163,6 +164,17 @@ export function installEasyHttpRoutes(): void {
   api.registerHttpRoute({
     path: A2A_HTTP_ROUTE_PREFIX,
     handler: a2aHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
+  // The protocol endpoint, on a LONGER prefix than the pairing one above so the
+  // dispatcher's descending-length order reaches it first. A second
+  // registration rather than a branch inside 01's handler: the two routes have
+  // different owners and different denial paths, and `registerCoreHttpRoute`
+  // keys on the path, so one registration cannot serve both.
+  api.registerHttpRoute({
+    path: A2A_AGENT_ROUTE_PREFIX,
+    handler: a2aProtocolHttpHandler,
     auth: "plugin",
     match: "prefix",
   });

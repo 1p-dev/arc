@@ -28,6 +28,9 @@
 
 export {
   AgentCard,
+  SSE_HEADERS,
+  formatSSEErrorEvent,
+  formatSSEEvent,
   Message,
   Part,
   Role,
@@ -40,5 +43,5 @@ export {
   taskStateToJSON,
 } from "@a2a-js/sdk";
 export { ClientFactory, JsonRpcTransportFactory } from "@a2a-js/sdk/client";
-export { TaskNotFoundError, UnsupportedOperationError } from "@a2a-js/sdk/errors";
-export { JsonRpcTransportHandler } from "@a2a-js/sdk/server";
+export { RequestMalformedError, TaskNotFoundError, UnsupportedOperationError } from "@a2a-js/sdk/errors";
+export { JsonRpcTransportHandler, ServerCallContext } from "@a2a-js/sdk/server";
