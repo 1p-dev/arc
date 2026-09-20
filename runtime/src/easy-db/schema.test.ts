@@ -140,6 +140,9 @@ describe("easy.db schema", () => {
       { content_grant_id: "a2a_one", owned_temp_path: null },
       { content_grant_id: "a2a_two", owned_temp_path: null },
     ]);
+    db.close();
+  });
+
   it("gives a publication a share token and a description, and refuses two rows the same token", () => {
     // The unguessable link, and the words on the card behind it. The index is
     // the load-bearing part and it is PARTIAL on purpose: a publication written
