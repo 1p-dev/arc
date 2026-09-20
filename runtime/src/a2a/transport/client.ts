@@ -348,6 +348,74 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
       : { status: "uncertain", detail: classified.detail };
   }
 
+  /**
+   * Drive one SSE stream to its end and report what it said.
+   *
+   * ONE READER FOR BOTH STREAMING METHODS. `sendMessageStream` and
+   * `resubscribeTask` differ only in how the stream is opened -- one carries a
+   * message and one names a task -- and everything after that is the same
+   * closed-union walk, the same last-seen bookkeeping and the same rule about a
+   * broken connection. A second copy would be the place the default-deny rule
+   * quietly stopped applying to one of them.
+   *
+   * THE LAST STATE IS REPORTED, AND IT IS THE HALF THE CALLER DECIDES ON. A
+   * stream that ends with no terminal state is a stream that did not finish --
+   * the host hit its deadline and deliberately sent nothing terminal, or the
+   * connection went -- and the conversation layer reconciles rather than
+   * reporting the exchange as done. That distinction is invisible in the
+   * `accepted` status alone, which is why it is carried beside it.
+   */
+  async function consumeStream(params: {
+    sdk: A2aSdk;
+    correlation: A2aOutboundMessage["correlation"];
+    startingTaskId?: string;
+    observed: A2aCallObservation;
+    onEvent: (event: A2aInboundEvent) => void;
+    open: () => Promise<AsyncIterable<StreamResponse>>;
+  }): Promise<A2aSendResult> {
+    const sdk = params.sdk;
+    let seenAny = false;
+    let lastTaskId: string | undefined = params.startingTaskId;
+    let lastState: A2aPublicTaskState | undefined;
+    const answer = (): A2aSendResult => ({
+      status: "accepted",
+      ...(lastTaskId ? { peerTaskId: lastTaskId } : {}),
+      ...(lastState ? { taskState: lastState } : {}),
+    });
+    try {
+      for await (const frame of await params.open()) {
+        const events = a2aInboundFromStreamFrame(sdk, frame, params.correlation.peerContextId);
+        if (events === null) {
+          return {
+            status: "refused",
+            reason: "wire_version_unsupported",
+            detail: "the peer sent a stream payload this build cannot classify",
+          };
+        }
+        for (const event of events) {
+          seenAny = true;
+          if (event.kind === "task_status") {
+            lastTaskId = event.peerTaskId;
+            lastState = event.state;
+          } else if (event.peerTaskId) {
+            lastTaskId = event.peerTaskId;
+          }
+          params.onEvent(event);
+        }
+      }
+      return answer();
+    } catch (error) {
+      forgetA2aPeerCard(params.correlation.grantId);
+      if (seenAny) {
+        // Events arrived, so acceptance is not in doubt; what was lost is the
+        // rest of the stream, and the caller can tell because the last state it
+        // is handed is not a terminal one.
+        return answer();
+      }
+      return failureToSendResult(sdk, error, params.observed);
+    }
+  }
+
   return {
     async send(message) {
       const resolution = resolveA2aClientTarget(message.correlation.grantId);
@@ -378,57 +446,49 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
         return { status: "refused", reason: resolution.reason, detail: resolution.detail };
       }
       const observed: A2aCallObservation = { answered: false };
-      let seenAny = false;
-      let lastTaskId: string | undefined = message.peerTaskId;
-      let lastState: A2aPublicTaskState | undefined;
       const loadedSdk = await loadA2aSdk();
-      try {
-        const sdk = loadedSdk;
-        const client = await clientFor(sdk, message.correlation.grantId, resolution.target.cardUrl, observed);
-        const stream = client.sendMessageStream(
-          sdk.SendMessageRequest.fromJSON({
-            message: sdk.Message.toJSON(outboundMessageJson(sdk, message)),
-            configuration: { acceptedOutputModes: ["text/plain"] },
-          }),
-        );
-        for await (const frame of stream) {
-          const events = a2aInboundFromStreamFrame(sdk, frame, message.correlation.peerContextId);
-          if (events === null) {
-            return {
-              status: "refused",
-              reason: "wire_version_unsupported",
-              detail: "the peer sent a stream payload this build cannot classify",
-            };
-          }
-          for (const event of events) {
-            seenAny = true;
-            if (event.kind === "task_status") {
-              lastTaskId = event.peerTaskId;
-              lastState = event.state;
-            } else if (event.peerTaskId) {
-              lastTaskId = event.peerTaskId;
-            }
-            onEvent(event);
-          }
-        }
-        return {
-          status: "accepted",
-          ...(lastTaskId ? { peerTaskId: lastTaskId } : {}),
-          ...(lastState ? { taskState: lastState } : {}),
-        };
-      } catch (error) {
-        forgetA2aPeerCard(message.correlation.grantId);
-        if (seenAny) {
-          // Events arrived, so acceptance is not in doubt; what was lost is the
-          // rest of the stream, which a reconnect reconciles from task state.
-          return {
-            status: "accepted",
-            ...(lastTaskId ? { peerTaskId: lastTaskId } : {}),
-            ...(lastState ? { taskState: lastState } : {}),
-          };
-        }
-        return failureToSendResult(loadedSdk, error, observed);
+      return await consumeStream({
+        sdk: loadedSdk,
+        correlation: message.correlation,
+        startingTaskId: message.peerTaskId,
+        observed,
+        onEvent,
+        open: async () => {
+          const sdk = loadedSdk;
+          const client = await clientFor(sdk, message.correlation.grantId, resolution.target.cardUrl, observed);
+          return client.sendMessageStream(
+            sdk.SendMessageRequest.fromJSON({
+              message: sdk.Message.toJSON(outboundMessageJson(sdk, message)),
+              configuration: { acceptedOutputModes: ["text/plain"] },
+            }),
+          );
+        },
+      });
+    },
+
+    async resubscribe(params, onEvent) {
+      const resolution = resolveA2aClientTarget(params.correlation.grantId);
+      if (!resolution.ok) {
+        return { status: "refused", reason: resolution.reason, detail: resolution.detail };
       }
+      const observed: A2aCallObservation = { answered: false };
+      const loadedSdk = await loadA2aSdk();
+      return await consumeStream({
+        sdk: loadedSdk,
+        correlation: params.correlation,
+        startingTaskId: params.peerTaskId,
+        observed,
+        onEvent,
+        // NOTHING IS SENT. `resubscribeTask` names a task the peer already has,
+        // so there is no message, no envelope and no hop: a reconnect cannot
+        // duplicate a turn on the other machine, which is the whole reason the
+        // conversation layer reconciles with this rather than by resending.
+        open: async () => {
+          const sdk = loadedSdk;
+          const client = await clientFor(sdk, params.correlation.grantId, resolution.target.cardUrl, observed);
+          return client.resubscribeTask(sdk.SubscribeToTaskRequest.fromJSON({ tenant: "", id: params.peerTaskId }));
+        },
+      });
     },
 
     async cancel(params) {

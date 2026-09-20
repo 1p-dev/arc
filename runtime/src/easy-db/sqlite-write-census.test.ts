@@ -351,13 +351,18 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "trash/chat-trash.ts": { store: "easy.db+orchestration.db", route: "sync" },
 
   // ---- easy.db (27) ----
-  // The A2A stores. Every one of them routes its writes through
-  // `runEasyDbWrite`, which is the slot: a peer's request arrives on the
-  // gateway's loop and none of these may block it. Section 01 landed seven of
-  // them without a census line and this guard was red on `main` from that
-  // moment; section 03's content grants made it eight, which is how it was
-  // noticed. Recorded together rather than one at a time, because the decision
-  // is the same for all of them.
+  "agents/session-input/store.ts": { store: "easy.db", route: "sync" },
+  "chat-catalog/store.ts": { store: "easy.db", route: "slot" },
+  "chat-catalog/title-cache.ts": { store: "easy.db", route: "sync" },
+  "connections/store.ts": { store: "easy.db", route: "sync" },
+  "context-sources/store.ts": { store: "easy.db", route: "sync" },
+  // The A2A stores, all seven of which route every statement through the slot.
+  // They were writing to easy.db without an entry here since section 01 landed,
+  // which is what this guard exists to catch: a module cannot start writing to a
+  // cross-process store without the decision being taken. Taken now, and the
+  // answer is the one the guard wants -- a peer's request must never stop the
+  // event loop waiting on another writer's WAL lock.
+  // Section 03's content grants, on the same reasoning as the seven below.
   "a2a/store/content-grants.ts": { store: "easy.db", route: "slot" },
   "a2a/store/contexts.ts": { store: "easy.db", route: "slot" },
   "a2a/store/grants.ts": { store: "easy.db", route: "slot" },
@@ -366,11 +371,12 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "a2a/store/peers.ts": { store: "easy.db", route: "slot" },
   "a2a/store/publications.ts": { store: "easy.db", route: "slot" },
   "a2a/store/tasks.ts": { store: "easy.db", route: "slot" },
-  "agents/session-input/store.ts": { store: "easy.db", route: "sync" },
-  "chat-catalog/store.ts": { store: "easy.db", route: "slot" },
-  "chat-catalog/title-cache.ts": { store: "easy.db", route: "sync" },
-  "connections/store.ts": { store: "easy.db", route: "sync" },
-  "context-sources/store.ts": { store: "easy.db", route: "sync" },
+  // The open publication row and the per-conversation turn count. Every write
+  // is on an operator action or an ACCEPTED turn: a refused caller reaches no
+  // statement at all, which is deliberate and pinned, because a write per
+  // refusal on a public endpoint is a denial-of-service surface and a timing
+  // distinguisher that tells a stranger their token is real.
+  "a2a/open/store.ts": { store: "easy.db", route: "slot" },
   "easy-db/database.ts": { store: "easy.db", route: "slot" },
   "easy-db/schema.ts": { store: "easy.db", route: "sync" },
   "engram/store.ts": { store: "easy.db", route: "sync" },

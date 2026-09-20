@@ -36,24 +36,31 @@
 
 import { randomUUID } from "node:crypto";
 import { appendUserTranscriptMessage } from "../../gateway/server-methods/chat-transcript-append.js";
-import { appendSystemEntry } from "../../gateway/system-entry.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { A2aImportedTarget } from "../service.js";
 import { getSelfA2aPeer } from "../store/peers.js";
-import { recordA2aTaskState, touchA2aTask } from "../store/tasks.js";
+import { touchA2aTask } from "../store/tasks.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
 import type { A2aContext } from "../store/types.js";
 import { projectForPeer } from "../projection/public.js";
-import type { A2aInboundEvent, A2aSendResult, A2aTransport } from "../transport/types.js";
+import type { A2aSendResult, A2aTransport } from "../transport/types.js";
 import type { A2aWireAuthor } from "../wire/envelope.js";
 import { openA2aClientContext } from "./context-service.js";
+import { noteA2aDeliveryState } from "./delivery-state.js";
 import { ensureA2aImportedChat } from "./local-chat.js";
 import { receiveA2aPeerMessage } from "./ingress.js";
 import { resolveA2aLocalActor, takeA2aOutboundHop } from "./local-actor.js";
 import type { A2aExchangeRefusal } from "./native-state.js";
+import {
+  absorbA2aInboundEvent,
+  reconcileA2aExchange,
+  settleA2aAbsorbChain,
+  type A2aExchangeReconciliation,
+} from "./reconcile.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
+import { isTerminalA2aTaskState } from "./task-state.js";
 
 const log = createSubsystemLogger("a2a-conversation");
 
@@ -79,6 +86,14 @@ export type A2aOutboundDeps = {
   /** Awaited by a test instead of left running; production never passes it. */
   onSettled?: (result: A2aSendResult) => void;
   receiveMessage?: typeof receiveA2aPeerMessage;
+  /**
+   * How an unfinished exchange is chased. The real one by default.
+   *
+   * Injected so a case can assert WHICH state was reported without standing up
+   * a peer that answers `getTask` and `resubscribe`; the real reconciliation
+   * has its own suite and the paired scenarios run it end to end.
+   */
+  reconcile?: typeof reconcileA2aExchange;
 };
 
 /** The author block for a turn this instance is sending. */
@@ -144,41 +159,6 @@ async function conversationFor(params: {
   return opened.ok
     ? { ok: true, context: opened.context }
     : { ok: false, reason: opened.reason, ...(opened.detail ? { detail: opened.detail } : {}) };
-}
-
-/**
- * Feed one frame from the peer to the ingress, or record what it was.
- *
- * Only a message is conversational. A status is the task moving and an artifact
- * is section 03's; both are recorded or ignored and neither wakes anything,
- * which is `docs/conversations.md`'s rule that a receipt is not a message.
- */
-async function absorbInboundEvent(params: {
-  event: A2aInboundEvent;
-  context: A2aContext;
-  grantId: string;
-  publishedAgentName: string;
-  receive: typeof receiveA2aPeerMessage;
-  now: () => number;
-}): Promise<void> {
-  const { event } = params;
-  if (event.kind === "message") {
-    await params.receive(
-      { grantId: params.grantId, event, publishedAgentName: params.publishedAgentName },
-      { now: params.now },
-    );
-    return;
-  }
-  if (event.kind === "task_status") {
-    await recordA2aTaskState({
-      contextKey: params.context.contextKey,
-      grantId: params.grantId,
-      peerTaskId: event.peerTaskId,
-      state: event.state,
-      ...(event.seq === undefined ? {} : { seq: event.seq }),
-      now: params.now,
-    });
-  }
 }
 
 /**
@@ -288,7 +268,7 @@ export async function sendA2aDirectChatMessage(params: {
         // the ingress must see them in it, and an async callback per frame would
         // interleave a status with the message it belongs to.
         pending = pending.then(async () => {
-          await absorbInboundEvent({
+          await absorbA2aInboundEvent({
             event,
             context,
             grantId: context.grantId,
@@ -300,7 +280,15 @@ export async function sendA2aDirectChatMessage(params: {
       },
     )
     .then(async (result) => {
-      await pending;
+      // A FRAME THAT COULD NOT BE ABSORBED MUST NOT READ AS "IT NEVER ARRIVED".
+      // `pending` is one `absorbA2aInboundEvent` per frame, each of which
+      // writes to the store; a rejection used to take the whole `.then` into
+      // the `.catch` below, which says "did not reach the other instance"
+      // about an exchange that reached it, was answered, and whose answer is
+      // very likely already in the transcript. Same rule the reconciliation
+      // applies to its own chain, and now the same owner. Found by the
+      // independent review of chunk C part 1 (K4).
+      const absorbed = await settleA2aAbsorbChain(pending, `context=${context.contextKey}`);
       if (result.status === "accepted" && result.peerTaskId) {
         await touchA2aTask({
           contextKey: context.contextKey,
@@ -310,20 +298,31 @@ export async function sendA2aDirectChatMessage(params: {
           now,
         });
       }
-      if (result.status === "refused") {
-        noteUndeliverable({
-          sessionKey: params.sessionKey,
-          idempotencyKey: params.idempotencyKey,
-          detail: result.detail ?? result.reason,
-        });
-      }
+      await reportOutcome({
+        result,
+        absorbed,
+        context,
+        messageId,
+        publishedAgentName,
+        sessionKey: params.sessionKey,
+        idempotencyKey: params.idempotencyKey,
+        transport: params.transport,
+        receive,
+        now,
+        reconcile: deps.reconcile ?? reconcileA2aExchange,
+      });
       deps.onSettled?.(result);
       return result;
     })
     .catch((error: unknown) => {
       const detail = error instanceof Error ? error.message : String(error);
       log.warn(`evt=a2a_send_failed context=${context.contextKey} detail=${JSON.stringify(detail)}`);
-      noteUndeliverable({ sessionKey: params.sessionKey, idempotencyKey: params.idempotencyKey, detail });
+      noteA2aDeliveryState({
+        sessionKey: params.sessionKey,
+        idempotencyKey: params.idempotencyKey,
+        state: "failed",
+        detail,
+      });
       const result: A2aSendResult = { status: "refused", reason: "peer_unreachable", detail };
       deps.onSettled?.(result);
       return result;
@@ -336,22 +335,119 @@ export async function sendA2aDirectChatMessage(params: {
 }
 
 /**
- * Tell the chat that a message did not reach the other instance.
+ * Say what happened to one message, and chase it when that is not yet known.
  *
- * A PASSIVE typed entry, which is what `a2a-delivery-failed` was added for: an
- * entry that woke the agent would be inviting it to retry a send the runtime
- * has already given up on. Best effort -- a chat that cannot take the notice
- * has a bigger problem than the notice.
+ * THREE SILENCES, ONE DOOR. A refused send, an `uncertain` one and a stream
+ * that ended without a terminal state were three separate ways for a chat to
+ * show the person's question and nothing else, for ever. They are one branch
+ * now, and the discriminant is runtime state rather than wording: the peer's
+ * own last reported task state, asked of `isTerminalA2aTaskState`.
+ *
+ * WHY AN `accepted` SEND CAN STILL BE UNFINISHED. The host ends a stream that
+ * ran past its deadline with nothing terminal, deliberately -- saying
+ * `completed` because it stopped listening would be the optimism
+ * `docs/conversations.md` forbids -- and a connection that breaks mid-answer
+ * ends the same way. The importer read both as "accepted" and stopped there.
+ * `accepted` is true and it is about the REQUEST; whether the exchange
+ * finished is a different fact and is the one the person is waiting on.
+ *
+ * NOT AWAITED BY THE SEND. Reconciliation is one more request to the other
+ * instance and can take as long as any other; the caller is an RPC that has
+ * already returned. It reports into the chat, which is where the person is
+ * looking.
  */
-function noteUndeliverable(params: { sessionKey: string; idempotencyKey: string; detail: string }): void {
-  const written = appendSystemEntry({
-    sessionKey: params.sessionKey,
-    type: "a2a-delivery-failed",
-    text: `That message did not reach the other instance: ${params.detail}`,
-    severity: "warn",
-    idempotencyKey: `a2a-delivery-failed:${params.idempotencyKey}`,
-  });
-  if (!written.ok) {
-    log.warn(`evt=a2a_delivery_notice_failed session=${params.sessionKey} detail=${JSON.stringify(written.error ?? "")}`);
+async function reportOutcome(params: {
+  result: A2aSendResult;
+  /** False when a frame the peer sent could not be absorbed. Never silent. */
+  absorbed: boolean;
+  context: A2aContext;
+  messageId: string;
+  publishedAgentName: string;
+  sessionKey: string;
+  idempotencyKey: string;
+  transport: A2aTransport;
+  receive: typeof receiveA2aPeerMessage;
+  now: () => number;
+  reconcile: typeof reconcileA2aExchange;
+}): Promise<void> {
+  const { result } = params;
+  if (result.status === "refused") {
+    noteA2aDeliveryState({
+      sessionKey: params.sessionKey,
+      idempotencyKey: params.idempotencyKey,
+      state: "failed",
+      detail: result.detail ?? result.reason,
+    });
+    return;
   }
+  // A TERMINAL STATE IS NOT A SUCCESSFUL ONE, and reading it as one put F5's
+  // own sentence back inside the branch the F5 fix created.
+  // `TERMINAL_A2A_TASK_STATES` holds `failed` and `rejected` as well, and the
+  // host settles `failed` for two reasons of its own: its chat has gone, and
+  // its reply hit the causal bound. Both left the person's message in the chat
+  // with nothing after it. Found by the independent review (K3).
+  //
+  // `completed` and `canceled` are the two the person does not need telling
+  // about -- one produced the answer they are reading, and the other is what
+  // they asked for -- and they are named rather than inferred from the set.
+  const state = result.status === "accepted" ? result.taskState : undefined;
+  if (params.absorbed && (state === "completed" || state === "canceled")) {
+    return;
+  }
+  if (params.absorbed && state !== undefined && isTerminalA2aTaskState(state)) {
+    // Terminal and unsuccessful. The other instance has told us how it ended,
+    // so there is nothing to reconcile -- only something to say.
+    noteA2aDeliveryState({
+      sessionKey: params.sessionKey,
+      idempotencyKey: params.idempotencyKey,
+      state: "failed",
+      detail: `the other instance ended the exchange as ${state}`,
+    });
+    return;
+  }
+  const detail = !params.absorbed
+    ? "part of the other instance's answer could not be recorded here"
+    : result.status === "uncertain"
+      ? result.detail
+      : `the other instance ended the exchange without a final state${result.taskState ? ` (${result.taskState})` : ""}`;
+  noteA2aDeliveryState({
+    sessionKey: params.sessionKey,
+    idempotencyKey: params.idempotencyKey,
+    state: "pending",
+    detail,
+  });
+  // A RECONCILIATION THAT THROWS IS `unknown`, NEVER `failed`. The real
+  // transport answers rather than throwing -- that is the whole point of
+  // `A2aTaskFetchResult`'s third arm -- but the send's own `catch` is right
+  // there, and letting a throw fall into it would report "did not reach the
+  // other instance" about an exchange nobody established anything about. The
+  // three states are only worth having if the failure mode of asking is one of
+  // them rather than the most alarming one.
+  let reconciled: A2aExchangeReconciliation;
+  try {
+    reconciled = await params.reconcile({
+      context: params.context,
+      ...(result.peerTaskId ? { peerTaskId: result.peerTaskId } : {}),
+      messageId: params.messageId,
+      transport: params.transport,
+      publishedAgentName: params.publishedAgentName,
+      receive: params.receive,
+      now: params.now,
+    });
+  } catch (error) {
+    reconciled = {
+      state: "unknown",
+      detail: `asking the other instance about it failed: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  log.info(
+    `evt=a2a_exchange_reconciled context=${params.context.contextKey} state=${reconciled.state}` +
+      ` detail=${JSON.stringify(reconciled.detail)}`,
+  );
+  noteA2aDeliveryState({
+    sessionKey: params.sessionKey,
+    idempotencyKey: params.idempotencyKey,
+    state: reconciled.state,
+    detail: reconciled.detail,
+  });
 }

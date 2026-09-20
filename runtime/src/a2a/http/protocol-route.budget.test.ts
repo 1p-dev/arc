@@ -213,7 +213,7 @@ describe("what one grant may spend", () => {
     // At the bound, not one short of it: the thirtieth turn is served and the
     // thirty-first is refused.
     expect(reasons.slice(0, A2A_GRANT_BUDGET.turnsPerMinute)).toEqual(
-      new Array<string | undefined>(A2A_GRANT_BUDGET.turnsPerMinute).fill(undefined),
+      Array.from<string | undefined>({ length: A2A_GRANT_BUDGET.turnsPerMinute }).fill(undefined),
     );
     expect(reasons.at(-1)).toBe("grant_budget_exceeded");
   });

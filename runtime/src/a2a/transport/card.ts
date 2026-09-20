@@ -32,12 +32,19 @@
  * `extendedAgentCard` is absent because there is no second card. An advertised
  * capability that is not built is a promise a peer will act on.
  *
- * `skills` IS EMPTY, deliberately. A skill list describes what an agent can do,
- * which is exactly the per-agent fact the paragraph above keeps off this
- * surface.
+ * `skills` HOLDS EXACTLY ONE ENTRY, AND IT IS THE SAME ENTRY FOR EVERY ID. It
+ * used to be empty, which A2A 1.0 §5.7 forbids: a required array is non-empty,
+ * so `skills: []` is an invalid card and a strict client is entitled to refuse
+ * it. The fix cannot be a real skill list -- that is precisely the per-agent
+ * fact the paragraphs above keep off this surface, and one card per publication
+ * is the enumeration oracle 01 closed, rebuilt. So the entry describes the
+ * ENDPOINT rather than the agent: every Easy publication offers the same one
+ * thing over A2A, which is a conversation, and it says so in bytes that do not
+ * vary with the id. A caller learns what it may send; it learns nothing about
+ * what is behind the door.
  */
 
-import type { AgentCard } from "@a2a-js/sdk";
+import type { AgentCard, AgentSkill } from "@a2a-js/sdk";
 import { A2A_EASY_CARD_EXTENSION_URI, A2A_EASY_WIRE_VERSION } from "../wire/envelope.js";
 
 /**
@@ -68,6 +75,31 @@ export const A2A_CARD_DESCRIPTION =
 /** What a message may be made of, in either direction. */
 export const A2A_CARD_INPUT_MODES = ["text/plain"] as const;
 export const A2A_CARD_OUTPUT_MODES = ["text/plain"] as const;
+
+/**
+ * The one skill every Easy publication advertises.
+ *
+ * A FIXED ENTRY, NOT A DESCRIPTION OF THE AGENT. `id`, `name`, `description`
+ * and `tags` are constants of this module, so two ids produce identical bytes
+ * and the card still needs no store read. `examples` is empty on purpose: an
+ * example is the one field here that would tempt a future edit into saying what
+ * a particular agent is for.
+ *
+ * The modes repeat the card's defaults rather than narrowing them, because a
+ * skill that supported less than its own endpoint would be a second, quieter
+ * answer to "what may I send".
+ */
+export const A2A_CARD_SKILL: AgentSkill = {
+  id: "conversation",
+  name: "Conversation",
+  description:
+    "Send a message and receive this agent's reply on the same task. What the agent is for, and what it can reach, is its operator's to disclose and is not published here.",
+  tags: ["conversation"],
+  examples: [],
+  inputModes: [...A2A_CARD_INPUT_MODES],
+  outputModes: [...A2A_CARD_OUTPUT_MODES],
+  securityRequirements: [],
+};
 
 export type A2aAgentCardParams = {
   /** The share URL this request arrived at, which is also the RPC endpoint. */
@@ -114,7 +146,11 @@ export function buildA2aAgentCard(params: A2aAgentCardParams): AgentCard {
     securityRequirements: [],
     defaultInputModes: [...A2A_CARD_INPUT_MODES],
     defaultOutputModes: [...A2A_CARD_OUTPUT_MODES],
-    skills: [],
+    // A fresh copy per call, so a caller that mutates what it was handed cannot
+    // change the next caller's card -- which, on a surface whose whole promise
+    // is "the same bytes for every id", would be the defect rather than a
+    // tidiness point.
+    skills: [{ ...A2A_CARD_SKILL, tags: [...A2A_CARD_SKILL.tags] }],
     signatures: [],
   };
 }
