@@ -1,9 +1,9 @@
 ---
 name: easy-rider-troubleshoot
 parent: rider-router
-description: "What each Easy Rider refusal and failure means and what fixes it: a command or capture refused for the access or a missing tick, a paired computer not connected, a device removed on the instance, a missing Mac grant, an installer that will not open. Load when something on a paired computer does not work."
+description: "What each Easy Rider refusal and failure means and what fixes it: a command or capture refused for the access or a missing tick, a paired computer not connected, a device removed on the instance, a missing Mac grant, an installer that will not open, an instance too old to sign a browser extension in, and a snapshot that came back blank. Load when something on a paired computer or in a paired browser does not work."
 tier: deferred
-tags: [easy-rider, troubleshoot, refused, not-connected, disconnected, revoked, permissions, screen-recording, accessibility, smartscreen, pairing, devices, failure, fix, gatekeeper, keychain, stale, duplicate, node-commands, went-away, offline, tick, windows, mac, warning, turned-off, paired-computer]
+tags: [easy-rider, troubleshoot, refused, not-connected, disconnected, revoked, permissions, screen-recording, accessibility, smartscreen, pairing, devices, failure, fix, gatekeeper, keychain, stale, duplicate, node-commands, went-away, offline, tick, windows, mac, warning, turned-off, paired-computer, browser, extension, blank-snapshot, empty-snapshot, depth, sign-in, connect-device, redirect]
 metadata:
   easy:
     emoji: "🩺"
@@ -61,3 +61,11 @@ Every refusal names its cause, and almost every fix is one thing the person does
 **Duplicate or stale pairings.** A reinstall or a fresh sign-in can leave a second row for the same machine in `oc_nodes devices`. Offer to `forget` entries not seen for a long time. Never forget a connected computer unless the person asks for that computer by name; for a connected one the app asks its owner to confirm.
 
 **Access dropped to Off by itself.** Switching which connection controls the computer puts it at Off on purpose, and the tray's **Pause all access** parks it and says so in the Access line. A restart keeps what each connection was set to. Ask them to choose the access again on the connection's page, or to turn Pause off.
+
+## The browser extension
+
+**The instance cannot sign a browser in.** The extension says "This instance cannot sign a browser extension in yet: it needs the Easy update that accepts this extension's redirect." That instance is on a build from before browser sign-in accepted an extension's return address; no retry helps and nothing in the browser fixes it. Until it is updated, **Advanced** on the sign-in card takes a username and password instead. The same fault often shows as a sign-in tab that closed on its own, because an instance that will not redirect answers its own page rather than sending the browser back, so read "the sign-in tab was closed before it finished" against an old instance as this rather than as the person cancelling.
+
+**A snapshot came back with nothing in it.** Almost always a filter, not a page that cannot be read: a small `depth` on a deeply nested site keeps no element at all, measured on x.com on 2026-09-20 where a `depth` of 3 met seventeen levels of nesting. The snapshot now answers with what was asked for, how many elements the page really has and how deep they go, so read that line and ask again with no filters. Do not conclude that the tab cannot be driven, and do not reach for a CSS selector: a browser does not serve them.
+
+**Anything else a browser refuses** has its own table in `easy-rider-use`, under "When a browser refuses". The codes are the computer's, plus `RIDER_SITE_NEVER_CAPTURED` and `RIDER_PAGE_NOT_ATTACHABLE`, and every remedy is in the Easy Rider panel in the browser rather than in the app.

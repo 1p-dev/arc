@@ -1,9 +1,9 @@
 ---
 name: easy-rider-setup
 parent: rider-router
-description: "Install Easy Rider on a person's Windows PC or Mac and connect it to this instance: acceptance of what it controls, download, install, add the connection, browser sign-in, device approval and choosing the access. Load to set up, install or pair Easy Rider, or when the companion will not connect."
+description: "Install Easy Rider on a person's Windows PC or Mac and connect it to this instance: acceptance of what it controls, download, install, add the connection, browser sign-in, device approval and choosing the access. Also the Easy Rider browser extension, which pairs the browser itself: unpacked install today, the Chrome Web Store later. Load to set up, install or pair Easy Rider, or when the companion or the extension will not connect."
 tier: deferred
-tags: [easy-rider, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access, download, wizard, companion, gatekeeper, smartscreen, power-user, tick-boxes, off, computer, machine, fix, approve]
+tags: [easy-rider, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access, download, wizard, companion, gatekeeper, smartscreen, power-user, tick-boxes, off, computer, machine, fix, approve, browser, extension, chrome, brave, edge, unpacked, web-store, side-panel, debugger, never-capture]
 metadata:
   easy:
     emoji: "🔌"
@@ -56,6 +56,18 @@ Signing in is the only verb that connects, and signing out is the only one that 
 
 A person can change any of this at any moment. It survives a restart of the app and of the computer; it goes back to Off when they switch which connection controls the computer, and **Pause all access** in the tray parks everything until it is turned off again.
 
+## The browser extension
+
+Easy Rider also comes as a browser extension, which pairs the browser itself rather than the computer it runs on. It is a pairing of its own: a person can have both, or either, and page work belongs to the extension where there is one. One Chromium build serves Chrome, Brave and Edge.
+
+**It is not in the Chrome Web Store yet**, so there is no address to send anyone to and no automatic update. Today it is installed unpacked, from a built folder somebody has given them: **Developer mode** on at the top right of `chrome://extensions` (or `brave://extensions`, `edge://extensions`), **Load unpacked**, choose that folder, then pin the Easy Rider icon from the puzzle-piece menu and click it to open the side panel. The store listing comes later, unlisted first. Do not offer this to a customer as a download; if they have no folder to point at, the answer is that the extension is not out yet.
+
+The browser's install prompt names the **debugger** permission, and the browser shows "Easy Rider started debugging this browser" for as long as Easy is on a page. That banner is the point: it is how they see when an agent is working in their tab, and cancelling it takes control back.
+
+**Signing in** is the instance's own page, as on a computer. In the panel they put this instance's address in **Instance URL** and press **Sign in**; a tab opens on this instance's `/connect-device`, they sign in there however they normally do and approve the connection, and the tab comes back with the pairing done. No password reaches the extension. The browser asks once to allow the extension on that instance's address, and it has to be allowed for the sign-in to finish. **Advanced** holds a username and password fallback for an instance whose page cannot do this yet.
+
+**The access** is the same ladder cut to what a browser has: **Off**, **Observe only** and **Change things**, with **See the page** and **Act on the page** under them. No Full access, no Run commands and no Files, because there is no shell and no disk. No wizard, no tray and no operating-system grants either. One thing worth pointing out while they are in there: **Sites Easy never sees** in the panel is a list of sites Easy is refused on whatever the access says, which is where a bank or a work mailbox belongs. It covers every connection in that browser, and **Pause all access** and **Stop** are both there too.
+
 ## When it does not work
 
-A companion that will not connect, a refusal, a device removed on the instance or a missing OS permission: `easy-rider-troubleshoot` has each one and its fix.
+A companion or an extension that will not connect, a refusal, a device removed on the instance or a missing OS permission: `easy-rider-troubleshoot` has each one and its fix.

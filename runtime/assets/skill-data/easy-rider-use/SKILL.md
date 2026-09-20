@@ -1,9 +1,9 @@
 ---
 name: easy-rider-use
 parent: rider-router
-description: "Operating manual for a computer paired through Easy Rider: screenshots, reading a window's elements, clicking, typing, scrolling, dragging and drawing, the granted folders, and exec on the host node with a persistent shell. Load when a computer is connected and you need to see or act on it."
+description: "Operating manual for a computer paired through Easy Rider: screenshots, reading a window's elements, clicking, typing, scrolling, dragging and drawing, the granted folders, and exec on the host node with a persistent shell. Also for the browser the extension pairs: snapshots and acting by ref in the tab in front of the person, the consent prompt, masking, the never-capture list and every browser refusal. Load when a computer or a browser is connected and you need to see or act on it."
 tier: deferred
-tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references]
+tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references, browser, extension, my-browser, page, tab, snapshot, ref, chrome, brave, edge, masking, never-capture, consent, take-control]
 metadata:
   easy:
     emoji: "⌨️"
@@ -13,6 +13,8 @@ disable-model-invocation: true
 # Working on a computer through Easy Rider
 
 The manual behind `rider-router`, which carries the standing line and the basics. What follows is every parameter, limit and rule, and worked examples. With more than one computer paired, the `node` parameter of `exec` and the nodes tool picks which one; the person's words ("the office PC", "the NAS") say which line they mean. One computer paired needs no `node` at all.
+
+A standing line that reads `Easy Rider **in**` is the browser the extension paired, not a computer. It is a different surface with a different tool and different rules, and "In the person's own browser" below is all of it; nothing between here and there applies to one.
 
 The standing line, for reference: `screen` is looking (screenshots, the window list, `ui_snapshot` and `ui_verify`); `act` is clicking, typing, keys and dragging; `shell` is commands through `exec`; `files` is the `fs_` actions on the folders in the brackets, read-only under Observe only whatever it says. Full access has everything on and its line carries no list.
 
@@ -159,6 +161,57 @@ Every input verb but `input_drag` runs in the background by default and leaves t
 - Text aimed at a window rather than an element does not arrive on those apps. Always pass `element` to `input_type`.
 - What "background click" means differs per toolkit, so the answer is in each result rather than in a rule you can carry between apps.
 
+## In the person's own browser
+
+The Easy Rider extension pairs the browser a person is using, and its standing line reads **in** rather than **on**:
+
+```
+[Easy Rider in Brave on Windows: Change things: page, act]
+```
+
+Three accesses, not four: **Off**, **Observe only**, **Change things**. Two ticks: **See the page** (`page`) is the snapshot, a screenshot and which tab it is; **Act on the page** (`act`) is clicking, typing, keys and navigating, and ticking it ticks See the page. There is no Full access, no shell and no folders, so `exec` and every `oc_nodes` action are for computers and a browser answers none of them.
+
+**Page work goes here first** while that line is in your prompt: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Easy's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
+
+**Ask for it by name.** A person's browser is never the automatic choice, so an untargeted `browser` call lands on a headless host or on this instance's own managed browser instead:
+
+```
+browser { action: "snapshot", target: "node" }
+browser { action: "act", node: "Brave on Windows", kind: "click", ref: "e13" }
+```
+
+`node` matters only when a headless browser host is attached as well.
+
+### What is different here
+
+- **One tab, the one they are looking at.** The active tab of the window they used last, and only that. Easy cannot open, close or switch tabs, and `tabs` reports that one tab and never their others. A page you need is a page they open.
+- **Act by ref, never by selector.** Snapshot, then act on the refs it gives. A CSS selector is refused on every route that takes one, `wait` included.
+- **They may be asked first.** A request no standing allowance covers puts a prompt in front of them naming the tab, and they answer **Allow once**, **Allow always** or **Deny**. An Allow once covers the run, standing for two minutes past the last request it let through, so expect one prompt and not one per call. A Deny is an answer, not a failure: say what you wanted the page for and leave it with them.
+- **Some sites are never seen.** A site on their never-capture list is refused before anything attaches. The refusal names that site and no other, and the rest of the list is theirs: do not ask what is on it.
+- **Secrets come back masked.** Passwords, one-time codes and card numbers read `[masked]` in the snapshot. A screenshot still shows a code or a card number as typed, and a code a site prints as ordinary text is not in a field to mask. It is a reduction, not a guarantee.
+- **The page is let go thirty seconds after the last request.** The browser's "is debugging this browser" banner is up while it is held and comes down with it. Refs belong to the attachment they came from, so a ref older than that is refused rather than misapplied; the answer is always a fresh snapshot and never the same call again.
+- **They can take control at any moment**, by cancelling that banner or pressing Stop in the panel. Everything is refused until they hand back, and the first act after a hand back is refused until you have taken a new snapshot, as on a computer.
+
+### Snapshot the whole page first
+
+On a site you do not know, ask for the snapshot with no filters at all. A small `depth` on a deeply nested site keeps nothing: measured on x.com on 2026-09-20, where `depth=3` against seventeen levels of nesting answered with no elements, and the blank was read as a page that could not be seen. A filter that empties a readable page now says so and names how deep the page really is, so read that line rather than concluding the tab cannot be driven. Filters are for trimming a page you have already looked at.
+
+### When a browser refuses
+
+| Code | What to do |
+|---|---|
+| `RIDER_MODE_REFUSED` | The access is too low, or everything is paused. The message names the entry to choose. Ask them to choose it on the connection in the Easy Rider panel, or to turn the pause off. |
+| `RIDER_TOOL_NOT_GRANTED` | The access is already right and that box is not ticked; `details.tool` names it, `page` or `act`. Ask them to tick it. Raising the access is not the control that fixes this. |
+| `RIDER_TAKEOVER_REQUIRED` | They denied the prompt, or nobody answered it. Say what the page is for and ask them to press **Allow once**, or **Allow always** if they would rather not be asked again. |
+| `RIDER_SITE_NEVER_CAPTURED` | The site is on their never-capture list and nothing was read. Only they can take it off, in the Easy Rider panel. Ask, or do the work another way. |
+| `RIDER_PAGE_NOT_ATTACHABLE` | The tab is one no extension may attach to: the browser's own pages (`chrome://`, `brave://`), the Web Store, another extension's page. Ask them for an ordinary web page. |
+| `RIDER_PAUSED_BY_USER` | They have taken control. Stop, and say what you were part-way through. |
+| `RIDER_REOBSERVE_REQUIRED` | They handed back and the page may have moved. Take a fresh snapshot before acting. |
+| `RIDER_STALE_ELEMENT` | Those refs came from a snapshot taken before the current attachment. Take a fresh snapshot and use its refs. |
+| `RIDER_UNKNOWN_COMMAND` | A route, an act kind or a variant a browser does not serve, and no tick admits it: opening, focusing or closing tabs, downloads, uploads, PDF, tracing, cookies, site storage, the console and network logs, `evaluate`, and acting by selector. The message says why. Do it another way, or ask them to. |
+
+Every one of them names the browser it came from, so with two paired you can say which refused.
+
 ## Files on the computer
 
 The folders in the standing line are the whole of what the `fs_` actions can reach: `Documents rw` is read and write, `Projects r` is read only. No `files (...)` in the line means the owner has granted no folder, and nothing you do with a path will find one; ask them to add it on the connection page.
@@ -176,7 +229,7 @@ Paths are absolute, or start with `~`. There is no working directory here the wa
 
 ## When it refuses
 
-Every refusal names its cause and `easy-rider-troubleshoot` has each one with its fix. The two to tell apart on sight: `RIDER_MODE_REFUSED` names a mode the person has to choose, `RIDER_TOOL_NOT_GRANTED` names a box they have to tick.
+Every refusal names its cause and `easy-rider-troubleshoot` has each one with its fix; a browser's own are in the table above. The two to tell apart on sight, on either surface: `RIDER_MODE_REFUSED` names a mode the person has to choose, `RIDER_TOOL_NOT_GRANTED` names a box they have to tick.
 
 ## What Full access is
 
@@ -186,7 +239,7 @@ So treat destructive work as you would on someone else's laptop: say what you ar
 
 ## The paired computers
 
-`oc_nodes devices` lists every computer paired to this instance: its name, its platform, the machine it is (`MacBook Air (Mac15,12), Apple M3, 16 GB`) where the companion said so, and whether it is connected right now with the access it is on, or when it was last seen.
+`oc_nodes devices` lists every computer paired to this instance: its name, its platform, the machine it is (`MacBook Air (Mac15,12), Apple M3, 16 GB`) where the companion said so, and whether it is connected right now with the access it is on, or when it was last seen. A paired browser is a row here too, under the name it calls itself ("Brave on Windows") and with no machine, since an extension cannot read one.
 
 `oc_nodes forget <device>` removes one pairing, immediately for a computer that is offline, and for a connected one only after the owner confirms a prompt.
 
