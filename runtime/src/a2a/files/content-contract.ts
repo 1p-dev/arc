@@ -46,6 +46,9 @@ export const A2A_CONTENT_VERSION = 1;
  */
 export const A2A_CONTENT_GRANT_ID_PREFIX = "a2a_";
 
+/** The route those ids live under. One owner, so the projection can check a uri against it. */
+export const A2A_CONTENT_ROUTE_PREFIX = "/__files__";
+
 /** Random bytes behind the prefix. 256 bits, so the id is never a guess. */
 export const A2A_CONTENT_GRANT_ID_BYTES = 32;
 
@@ -115,6 +118,32 @@ export const A2A_CONTENT_MAX_BYTES = 1_000_000_000;
  * which is why the chunk size above is the number it is.
  */
 export const A2A_CONTENT_MAX_CONCURRENT_PER_GRANT = 2;
+
+/**
+ * How long a response may make NO progress before it is destroyed.
+ *
+ * A slow reader is not a rare case and it is not an attack: it is a phone on a
+ * train. A reader that has STOPPED is different, and nothing else ends it --
+ * the slot, the descriptor and the verified chunk are released on the stream's
+ * close and by nothing on a clock, and Node sets no response-write timeout of
+ * its own (`server.timeout` defaults to 0, and `requestTimeout` bounds
+ * RECEIVING a request). Descriptors run out before memory does: at a default
+ * `ulimit -n` of 1024 that is roughly 500 stalled transfers, and exhausting
+ * descriptors is an instance-wide failure rather than a per-peer one.
+ *
+ * Thirty seconds of no drain at all. A live transfer resets it on every write.
+ */
+export const A2A_CONTENT_IDLE_TIMEOUT_MS = 30_000;
+
+/**
+ * The ceiling on one response however steadily it trickles.
+ *
+ * The idle deadline above catches a reader that stops; this catches one that
+ * reads just fast enough to keep resetting it. An hour for the 1 GB ceiling is
+ * about 280 KiB/s sustained, which is below any link worth serving a gigabyte
+ * over and far above a stall.
+ */
+export const A2A_CONTENT_TOTAL_TIMEOUT_MS = 60 * 60_000;
 
 /**
  * The response headers that are ours rather than HTTP's, in one place.
