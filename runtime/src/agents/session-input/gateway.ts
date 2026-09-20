@@ -82,7 +82,7 @@ function assertSessionInputAgentAvailable(params: {
       entry: params.entry,
     })
   ) {
-    throw new SessionInputTargetNotFoundError(`target agent "${agentId}" is no longer registered`);
+    throw new SessionInputTargetNotFoundError(`target agent "${agentId}" is no longer registered`, "agent_unavailable");
   }
   return agentId;
 }
@@ -367,7 +367,10 @@ export function createGatewaySessionInputDeliveryService(params: {
       const admission = engramAdmissions.get(item.deliveryId);
       if (isEngramAgentId(targetAgentId)) {
         if (!admission) {
-          throw new SessionInputTargetNotFoundError("engram session input admission was not restored");
+          throw new SessionInputTargetNotFoundError(
+            "engram session input admission was not restored",
+            "admission_unavailable",
+          );
         }
         preflightEngramRunAdmission({
           agentId: targetAgentId,
@@ -435,7 +438,10 @@ export function createGatewaySessionInputDeliveryService(params: {
       const engramAdmission = engramAdmissions.get(item.deliveryId);
       if (isEngramAgentId(targetAgentId)) {
         if (!engramAdmission) {
-          throw new SessionInputTargetNotFoundError("engram session input admission was not restored");
+          throw new SessionInputTargetNotFoundError(
+            "engram session input admission was not restored",
+            "admission_unavailable",
+          );
         }
         preflightEngramRunAdmission({
           agentId: targetAgentId,
@@ -444,7 +450,7 @@ export function createGatewaySessionInputDeliveryService(params: {
         });
       }
       if (!loaded.entry?.sessionId) {
-        throw new SessionInputTargetNotFoundError("target chat no longer exists");
+        throw new SessionInputTargetNotFoundError("target chat no longer exists", "session_missing");
       }
       const input = item.payload.input;
       const delivery = item.payload.delivery;

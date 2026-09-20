@@ -168,11 +168,39 @@ export type CancelSessionInputResult = {
   reason?: "missing" | "processed" | "dropped" | "started";
 };
 
+/**
+ * Why a delivery had no target, as a token rather than as a sentence.
+ *
+ * One error class covers causes a caller has to tell apart, and a caller that
+ * cannot tell them apart takes the most destructive reading of all three: the
+ * A2A ingress recorded a conversation as permanently deleted whenever this was
+ * raised, including when the chat was merely waiting for its agent's
+ * registration to come back. Gating on the message text would be gating on
+ * English, so the cause travels as a token.
+ *
+ *   session_missing        no session record, or one with no session id: the
+ *                          chat does not exist, or no longer does
+ *   agent_unavailable      the chat exists and its agent is not registered or
+ *                          not authorized for it; the chat is not gone
+ *   admission_unavailable  an Engram continuation whose admission capability
+ *                          was not restored
+ */
+export const SESSION_INPUT_TARGET_MISSING_REASONS = [
+  "session_missing",
+  "agent_unavailable",
+  "admission_unavailable",
+] as const;
+
+export type SessionInputTargetMissingReason = (typeof SESSION_INPUT_TARGET_MISSING_REASONS)[number];
+
 /** Permanent delivery failure: the target no longer has a session record. */
 export class SessionInputTargetNotFoundError extends Error {
-  constructor(message = "target chat does not exist") {
+  readonly reason: SessionInputTargetMissingReason;
+
+  constructor(message = "target chat does not exist", reason: SessionInputTargetMissingReason = "session_missing") {
     super(message);
     this.name = "SessionInputTargetNotFoundError";
+    this.reason = reason;
   }
 }
 

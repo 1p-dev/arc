@@ -288,6 +288,28 @@ describe("a peer's message through the real session-input queue", () => {
     });
   });
 
+  it("refuses a message over the inline limit with a token, and keeps the conversation", async () => {
+    const { grant, context } = await setUpPublished();
+    const harness = startService();
+
+    const outcome = await receiveA2aPeerMessage({
+      grantId: grant.grantId,
+      event: peerMessage({ text: "x".repeat(31 * 1024) }),
+      publishedAgentName: "Rae",
+    }, { deliverSessionInput: harness.deliver });
+    await harness.settle();
+
+    // The limit is the platform's own `INLINE_USER_TURN_LIMIT_BYTES`, 30 KiB,
+    // which every local turn is held to; it used to escape this path as an
+    // unhandled throw.
+    expect(outcome.state).toMatchObject({ status: "refused", reason: "message_too_large" });
+    expect(harness.steers).toEqual([]);
+    expect(harness.runs).toEqual([]);
+    expect(
+      getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
+    ).toEqual({ state: "active" });
+  });
+
   it("queues a remote agent's own reply nowhere, because a projection is not input", async () => {
     const { grant } = await setUpImportedDirectChat();
     const harness = startService();

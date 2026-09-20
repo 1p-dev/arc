@@ -48,8 +48,21 @@ export type A2aExchangeRefusal =
   | "unknown_context"
   /** The conversation's chat has been deleted. A late message cannot recreate it. */
   | "chat_deleted"
-  /** The conversation's local agent is no longer registered. */
+  /**
+   * The conversation's local agent is not registered, or is not authorized for
+   * its chat. The chat itself is intact, so this is refused and NOT terminal:
+   * a registration that comes back makes the conversation usable again, and
+   * ending it here would destroy a live conversation over a config reload.
+   */
   | "unknown_target"
+  /**
+   * The peer sent more inline text than a turn may carry.
+   *
+   * A refusal the peer can act on by sending less or sending a file, and not a
+   * failure of the conversation: the limit is `INLINE_USER_TURN_LIMIT_BYTES`,
+   * which every local turn is held to as well.
+   */
+  | "message_too_large"
   | "peer_unreachable"
   | "peer_refused"
   | "wire_version_unsupported"

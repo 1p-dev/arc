@@ -55,6 +55,7 @@ import {
   type DeliverSessionInputParams,
   type DeliverSessionInputResult,
 } from "../../agents/session-input/types.js";
+import { InlineUserTurnRejectedError } from "../../gateway/inline-user-turn-limit.js";
 import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
@@ -310,13 +311,42 @@ export async function receiveA2aPeerMessage(
           : { status: "delivered", deliveryId: delivery.deliveryId };
     return settle(state, correlation, context.contextKey, context.localSessionKey, disposition);
   } catch (error) {
-    if (error instanceof SessionInputTargetNotFoundError) {
-      // The chat or the agent behind this conversation is gone. Record it on the
-      // row so the NEXT late message refuses without touching the session store
-      // at all, and so nothing downstream reads the conversation as live.
-      await markA2aContextDeleted(context.contextKey, now);
+    if (error instanceof InlineUserTurnRejectedError) {
+      // The peer sent more inline text than a turn may carry. It is the same
+      // limit a local turn is held to, so it is a refusal the peer can act on
+      // -- send less, or send a file -- and not a fault in the conversation.
+      // The queue has already written the passive notice into the chat.
       return settle(
-        { status: "refused", reason: "chat_deleted", detail: error.message },
+        { status: "refused", reason: "message_too_large", detail: error.message },
+        correlation,
+        context.contextKey,
+        context.localSessionKey,
+        disposition,
+      );
+    }
+    if (error instanceof SessionInputTargetNotFoundError) {
+      // ONE ERROR CLASS, THREE CAUSES, AND ONLY ONE OF THEM ENDS ANYTHING.
+      // Recording every one as `chat_deleted` made a conversation terminal
+      // whenever its agent's registration was momentarily absent, and -- before
+      // the hosting side created its chat at admission -- on the very first
+      // message of every conversation it hosted.
+      if (error.reason === "session_missing") {
+        // The chat is genuinely gone. Record it on the row so the NEXT late
+        // message refuses without touching the session store at all, and so
+        // nothing downstream reads the conversation as live.
+        await markA2aContextDeleted(context.contextKey, now);
+        return settle(
+          { status: "refused", reason: "chat_deleted", detail: error.message },
+          correlation,
+          context.contextKey,
+          context.localSessionKey,
+          disposition,
+        );
+      }
+      // The chat is there and its agent is not usable right now. Refused, and
+      // the conversation stays exactly as it was.
+      return settle(
+        { status: "refused", reason: "unknown_target", detail: error.message },
         correlation,
         context.contextKey,
         context.localSessionKey,

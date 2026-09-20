@@ -303,6 +303,35 @@ describe("receiving a peer's message", () => {
     ).toEqual({ state: "deleted" });
   });
 
+  it("refuses without ending the conversation when the agent is momentarily unusable", async () => {
+    const { grant, context } = await setUpPublished();
+    const unregistered = async (params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> => {
+      delivered.push(params);
+      // What the real queue throws when the chat is there and its agent is not.
+      throw new SessionInputTargetNotFoundError('target agent "wanda" is no longer registered', "agent_unavailable");
+    };
+    const outcome = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      { deliverSessionInput: unregistered },
+    );
+
+    // The token that already existed for this exact cause, and nothing else.
+    expect(outcome.state).toMatchObject({ status: "refused", reason: "unknown_target" });
+    // The conversation is intact: a registration that comes back makes it
+    // usable again, so ending it here would destroy a live conversation over a
+    // config reload.
+    expect(
+      getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
+    ).toEqual({ state: "active" });
+
+    // And it keeps refusing rather than latching: the next message tries again.
+    await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage({ peerMessageId: "msg-2" }), publishedAgentName: "Rae" },
+      { deliverSessionInput: unregistered },
+    );
+    expect(delivered).toHaveLength(2);
+  });
+
   it("tells the truth on the next exchange after a revocation", async () => {
     const { grant } = await setUpPublished();
     await revokeA2aGrant(grant.grantId);

@@ -108,6 +108,8 @@ export function describeA2aExecutionRefusal(reason: A2aExchangeRefusal, agentId:
       return `That conversation with "${agentId}" is not one this instance knows.`;
     case "chat_deleted":
       return `That conversation with "${agentId}" has been deleted.`;
+    case "message_too_large":
+      return `That message is too long to send to "${agentId}" in one turn. Send less text, or send it as a file.`;
     case "unknown_target":
     case "not_imported":
       return `"${agentId}" cannot be reached.`;

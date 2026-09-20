@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { markA2aContextDeleted } from "../store/contexts.js";
 import { createA2aGrant, revokeA2aGrant } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { admitA2aServerContext, openA2aClientContext } from "./context-service.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
 
@@ -30,6 +31,9 @@ async function grants() {
   if (!self.ok) {
     throw new Error("self peer unavailable");
   }
+  // Admission creates the published agent's chat, so the agent has to be
+  // registered here the way it is on a real instance.
+  env.writeAgentsConfig([{ id: "wanda", default: true }, { id: "acme-researcher", runtime: { type: "a2a" } }]);
   const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
   const theirs = await upsertA2aPublishedAgent({ hostPeerId: peer.peerId, hostAgentId: "researcher" });
   const ours = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: "wanda" });
@@ -154,5 +158,58 @@ describe("opening a conversation", () => {
       ok: false,
       reason: "unknown_grant",
     });
+  });
+
+  /**
+   * The hosting side's first message.
+   *
+   * A published agent's chat does not exist until somebody talks to it. The
+   * durable queue refuses a target with no session record, and the ingress read
+   * that refusal as the chat having been deleted, so hosting a conversation
+   * used to end it on the first message.
+   */
+  it("gives the published agent a chat when a peer's first message is admitted", async () => {
+    const { exportGrant } = await grants();
+    expect(loadSessionEntry("agent:wanda:main").entry?.sessionId).toBeFalsy();
+
+    const first = await admitA2aServerContext({ grantId: exportGrant.grantId, peerContextId: "ctx-1", ...SERVER });
+
+    expect(first).toMatchObject({ ok: true, created: true });
+    const sessionId = loadSessionEntry("agent:wanda:main").entry?.sessionId;
+    expect(sessionId).toBeTruthy();
+
+    // A retried first message finds the chat rather than minting a second.
+    const retry = await admitA2aServerContext({ grantId: exportGrant.grantId, peerContextId: "ctx-1", ...SERVER });
+    expect(retry).toMatchObject({ ok: true, created: false });
+    expect(loadSessionEntry("agent:wanda:main").entry?.sessionId).toBe(sessionId);
+  });
+
+  it("stamps the chat with the project the publisher chose, never one a caller supplied", async () => {
+    const { exportGrant } = await grants();
+    const assignInitialSessionProject = vi.fn(async () => ({}) as never);
+
+    await admitA2aServerContext({
+      grantId: exportGrant.grantId,
+      peerContextId: "ctx-project",
+      ...SERVER,
+      localProjectId: "project-of-the-publisher",
+      chatDeps: { assignInitialSessionProject },
+    });
+
+    expect(assignInitialSessionProject).toHaveBeenCalledWith("agent:wanda:main", "project-of-the-publisher");
+  });
+
+  it("stamps no project when the publisher chose none", async () => {
+    const { exportGrant } = await grants();
+    const assignInitialSessionProject = vi.fn(async () => ({}) as never);
+
+    await admitA2aServerContext({
+      grantId: exportGrant.grantId,
+      peerContextId: "ctx-no-project",
+      ...SERVER,
+      chatDeps: { assignInitialSessionProject },
+    });
+
+    expect(assignInitialSessionProject).not.toHaveBeenCalled();
   });
 });

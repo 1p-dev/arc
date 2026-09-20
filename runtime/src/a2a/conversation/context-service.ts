@@ -22,6 +22,13 @@
  * instance owns its project ids and the publishing side selects the approved
  * local scope. The project stored on the row is this instance's choice, passed
  * by the local caller, and nothing reads it off the wire.
+ *
+ * ADMISSION ALSO BRINGS THE CHAT INTO BEING. `admitA2aServerContext` is the one
+ * inbound path allowed to create anything, so it is where the published agent's
+ * local chat is created if it does not exist yet (`local-chat.ts`). Without
+ * that the conversation's FIRST message found no session record, the queue
+ * refused it, and the ingress read that refusal as the chat having been
+ * deleted -- so hosting a conversation killed it on arrival.
  */
 
 import crypto from "node:crypto";
@@ -29,6 +36,7 @@ import { A2A_INCOMING_GRANT_DIRECTION, A2A_OUTGOING_GRANT_DIRECTION, isA2aGrantU
 import { getA2aGrant } from "../store/grants.js";
 import { findA2aContext, openA2aContext } from "../store/contexts.js";
 import type { A2aContext } from "../store/types.js";
+import { ensureA2aLocalChat, type EnsureA2aLocalChatDeps } from "./local-chat.js";
 import type { A2aReturnRoute } from "./return-route.js";
 import type { A2aExchangeRefusal } from "./native-state.js";
 
@@ -125,7 +133,7 @@ export async function openA2aClientContext(
  * chat for one conversation.
  */
 export async function admitA2aServerContext(
-  params: OpenParams & { peerContextId: string },
+  params: OpenParams & { peerContextId: string; chatDeps?: Partial<EnsureA2aLocalChatDeps> },
 ): Promise<A2aContextOpenResult> {
   const refused = grantRefusal(params.grantId);
   if (refused) {
@@ -148,6 +156,16 @@ export async function admitA2aServerContext(
   if (ended) {
     return ended;
   }
+  // The chat FIRST, so a conversation row never points at a chat that does not
+  // exist. Both halves are idempotent, so a retried first message finds both.
+  await ensureA2aLocalChat(
+    {
+      sessionKey: params.localSessionKey,
+      agentId: params.localAgentId,
+      ...(params.localProjectId ? { projectId: params.localProjectId } : {}),
+    },
+    params.chatDeps ?? {},
+  );
   const context = await openA2aContext({
     grantId: params.grantId,
     role: "server",
