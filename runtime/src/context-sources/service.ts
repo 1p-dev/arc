@@ -10,6 +10,7 @@
  * so context_search can query remote/hosted Fold instances directly.
  */
 
+import { isImportedAgentId } from "../agents/policy/imported-agents.js";
 import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { emitContextConnectionsUpdated } from "../infra/domain-events/publishers.js";
@@ -849,6 +850,12 @@ export type AgentFoldStatus =
 
 export function getAgentFoldStatus(agentId: string): AgentFoldStatus {
   if (!agentId) {
+    return { kind: "no_agent_workspace" };
+  }
+  // An imported agent has no workspace here, so it has no indexed one either.
+  // Answering anything else would name a local workspace in a remote agent's
+  // status and invite a caller to attach a source to it.
+  if (isImportedAgentId(agentId)) {
     return { kind: "no_agent_workspace" };
   }
   try {

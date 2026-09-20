@@ -33,6 +33,7 @@
  * lists; even if invoked, every check keys on the caller's own agent id, so
  * nothing widens.
  */
+import { isImportedAgentId } from "../agents/policy/imported-agents.js";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { truncateForModel } from "../infra/truncate-for-model.js";
@@ -91,6 +92,13 @@ export type JailGrant = "owner" | "named" | "public_fallback";
  */
 export function jailReadAccess(row: MemorySystemRow, agentId: string | undefined): JailGrant | null {
   if (!agentId) {
+    return null;
+  }
+  // The second memory ACL in the runtime, and it has to agree with the first.
+  // `resolveMemorySystemAccess` denies an imported agent everything including
+  // its own primary; a jail reader that still honoured an owners entry would be
+  // the one path back in.
+  if (isImportedAgentId(agentId)) {
     return null;
   }
   if (row.access_json.owners.includes(agentId)) {

@@ -1,3 +1,4 @@
+import { isImportedAgentId } from "../agents/policy/imported-agents.js";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
@@ -37,6 +38,12 @@ export function getDefaultMediaLocalRoots(): readonly string[] {
 export function getAgentScopedMediaLocalRoots(cfg: EasyConfig, agentId?: string): readonly string[] {
   const roots = buildMediaLocalRoots(resolveStateDir());
   if (!agentId?.trim()) {
+    return roots;
+  }
+  // No agent workspace is added for an imported agent: it has none here, and
+  // resolving one would both create a directory in its name and widen the set
+  // of local paths a caller may read on its behalf.
+  if (isImportedAgentId(agentId)) {
     return roots;
   }
   const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);

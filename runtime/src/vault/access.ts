@@ -1,3 +1,4 @@
+import { isImportedAgentId } from "../agents/policy/imported-agents.js";
 import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
 import { resolveActiveProjectId } from "../agents/skills/resolution.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
@@ -170,6 +171,13 @@ export function resolveDefaultAgentId(config?: AgentConfig): string {
 export function isVaultAgentSurfaceAllowed(context: VaultToolContext): boolean {
   const agentId = nonEmptyString(context.agentId);
   if (!agentId || agentId === PASSTHROUGH_AGENT_ID) {
+    return false;
+  }
+  // An imported (`a2a`) agent executes on another instance and holds none of
+  // this one's credentials. It is refused here rather than only at the Vault's
+  // grant evaluation, because a grant naming it would otherwise be a grant that
+  // could be written and would then work.
+  if (isImportedAgentId(agentId)) {
     return false;
   }
   return !isAgentSandboxed(agentId);

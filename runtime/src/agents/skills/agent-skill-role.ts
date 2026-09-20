@@ -16,6 +16,7 @@
  */
 
 import { createAgentEntryCache } from "../policy/agent-entry-cache.js";
+import { isImportedAgentId } from "../policy/imported-agents.js";
 import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
 
 export type AgentSkillRole = "main" | "worker" | "coordinator" | "sandbox";
@@ -55,6 +56,10 @@ const skillRoles = createAgentEntryCache<SkillRoleSets>({
  */
 export function resolveAgentSkillRole(agentId: string): AgentSkillRole | null {
   if (!agentId) return null;
+  // An imported agent has no role HERE: it is not built from this instance's
+  // skills and never loads them. Null rather than "worker", because a worker
+  // role would have skills-sync build it a local skills tree.
+  if (isImportedAgentId(agentId)) return null;
   if (isAgentSandboxed(agentId)) return "sandbox";
   const roles = skillRoles.value();
   if (roles.mainIds.has(agentId)) return "main";

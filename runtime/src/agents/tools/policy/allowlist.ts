@@ -21,6 +21,7 @@
  * agent.
  */
 
+import { isImportedAgentId } from "../../policy/imported-agents.js";
 import { promises as fsp, readFileSync, statSync } from "node:fs";
 import { resolveEasyConfigPath } from "../../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../../config/mutate.js";
@@ -108,6 +109,12 @@ function requiredOrdinaryRuntimeTools(entry: AgentEntry, tools: AgentToolPolicy)
  *  including the invariant that main (profile:"full") is NOT treated as unclamped (which
  *  would over-grant the coordinator-only plugin tools). */
 export function allowlistFromConfig(config: ConfigShape | null, agentId: string): Set<string> | null {
+  // An imported agent has no tool surface here at all. An empty set is the
+  // enforcement ceiling, not the absence of a policy: null would mean "no
+  // policy for this agent", which the callers read as unclamped.
+  if (isImportedAgentId(agentId)) {
+    return new Set();
+  }
   const entry = agentEntryFromConfig(config, agentId);
   if (!entry) {
     return new Set();

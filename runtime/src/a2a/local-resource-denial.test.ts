@@ -5,7 +5,15 @@ import {
   isImportedAgentId,
   listImportedAgentIds,
 } from "../agents/policy/imported-agents.js";
+import { resolveAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
+import { resolveAgentTools } from "../agents/registry/provision-tool-policy.js";
+import { resolveAgentSkillRole } from "../agents/skills/agent-skill-role.js";
+import { allowlistFromConfig } from "../agents/tools/policy/allowlist.js";
+import { getAgentFoldStatus } from "../context-sources/service.js";
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
+import { jailReadAccess } from "../knowledge/sandbox-memory-search.js";
+import { getAgentScopedMediaLocalRoots } from "../media/local-roots.js";
+import { isVaultAgentSurfaceAllowed } from "../vault/access.js";
 import type { Workspace } from "../orchestration/types.js";
 import { listAccessibleWorkspaces, requireWorkspaceAccess, resolveWorkspaceCallerAccess } from "../workspaces/access.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "./a2a.test-helpers.js";
@@ -214,5 +222,65 @@ describe("workspaces", () => {
 
   it("lists no workspaces for an imported agent", async () => {
     await expect(listAccessibleWorkspaces({ agentId: IMPORTED, sandboxed: false })).resolves.toEqual([]);
+  });
+});
+
+/**
+ * The resolvers milestone 1 depends on, each keyed on an agent id.
+ *
+ * The chunk A review found these by reading every caller of an agent id rather
+ * than every caller of the execution kind, and none of them consulted it. They
+ * are listed together because "no local resource access" is one promise, and a
+ * promise kept in seven places and broken in an eighth is broken.
+ *
+ * Credentials come first because they are the worst of them: a Vault grant
+ * naming an imported agent would be a grant a person could write and that would
+ * then work.
+ */
+describe("the other resolvers keyed on an agent id", () => {
+  it("gives an imported agent no Vault surface (control: a local agent has one)", () => {
+    expect(isVaultAgentSurfaceAllowed({ agentId: IMPORTED } as never)).toBe(false);
+    expect(isVaultAgentSurfaceAllowed({ agentId: LOCAL } as never)).toBe(true);
+  });
+
+  it("gives it no workspace directory here", () => {
+    expect(() => resolveAgentWorkspaceDirSync(IMPORTED)).toThrow(
+      new RegExp(`^${IMPORTED_AGENT_LOCAL_RESOURCE_DENIAL}:`),
+    );
+    expect(() => resolveAgentWorkspaceDirSync(LOCAL)).not.toThrow();
+  });
+
+  it("gives it no tools, as a ceiling rather than an absent policy", () => {
+    // An empty set is the ceiling. Null would mean "no policy for this agent",
+    // which every caller reads as unclamped.
+    const config = { agents: { list: [{ id: IMPORTED, tools: { allow: ["read", "exec"] } }] } };
+    expect(allowlistFromConfig(config as never, IMPORTED)?.size).toBe(0);
+    expect(resolveAgentTools(IMPORTED, "worker", false)).toMatchObject({ allow: [], deny: [] });
+  });
+
+  it("gives it no role in this instance's skills tree", () => {
+    expect(resolveAgentSkillRole(IMPORTED)).toBeNull();
+    expect(resolveAgentSkillRole(LOCAL)).toBe("worker");
+  });
+
+  it("gives it nothing through the jail's own memory reader", () => {
+    // The second memory ACL has to agree with the first, or it is the way back
+    // in for the primary the first one denies.
+    const row = {
+      access_json: { audience: "internal", owners: [IMPORTED], agents: { [IMPORTED]: { r: true, w: true, s: true } } },
+    };
+    expect(jailReadAccess(row as never, IMPORTED)).toBeNull();
+    expect(jailReadAccess(row as never, LOCAL)).toBeNull();
+  });
+
+  it("adds no agent workspace to the media roots it may read", () => {
+    const cfg = { agents: { list: [{ id: IMPORTED }, { id: LOCAL }] } } as never;
+    const importedRoots = getAgentScopedMediaLocalRoots(cfg, IMPORTED);
+    const localRoots = getAgentScopedMediaLocalRoots(cfg, LOCAL);
+    expect(importedRoots.length).toBeLessThan(localRoots.length);
+  });
+
+  it("reports no indexed workspace for it", () => {
+    expect(getAgentFoldStatus(IMPORTED)).toEqual({ kind: "no_agent_workspace" });
   });
 });
