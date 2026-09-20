@@ -102,7 +102,12 @@ type FakeNode = {
   beforeRelayDispatch(hook: () => void | Promise<void>): void;
 };
 
-function installFakeNode(nodes: Array<Record<string, unknown>> = [EXTENSION_NODE]): FakeNode {
+function installFakeNode(
+  nodes: Array<Record<string, unknown>> = [EXTENSION_NODE],
+  /** A project's default browser profile, which most cases leave unset and
+   *  which is the whole subject of one of them. */
+  projectDefaultProfile: string | null = null,
+): FakeNode {
   const cdpActions: string[] = [];
   const proxyRoutes: string[] = [];
   const relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }> = [];
@@ -160,7 +165,7 @@ function installFakeNode(nodes: Array<Record<string, unknown>> = [EXTENSION_NODE
     callGatewayTool: callGatewayTool as never,
     fetchBrowserJson: fetchBrowserJson as never,
     getSessionProjectId: (() => "project-1") as never,
-    getProjectDefaultBrowserProfile: (() => null) as never,
+    getProjectDefaultBrowserProfile: (() => projectDefaultProfile) as never,
     listProjectBrowserProfiles: (() => []) as never,
     isBrowserLoginActive: (() => false) as never,
     listChromeMcpSessions: (() => []) as never,
@@ -328,6 +333,23 @@ describe("a person talking to Easy from their own browser", () => {
     const said = JSON.stringify(result ?? {});
     expect(said).toContain("did NOT run in the person's own browser");
     expect(said).toContain("not connected to this instance yet");
+  });
+
+  // The bug an agent on mai diagnosed for itself on 2026-09-20: "an oc_browser
+  // call with no node does not land on the Rider-paired browser even when the
+  // standing line shows Easy Rider in Brave on Windows". A project's default
+  // browser profile set target="host", and the resolver returns at the first
+  // sight of a target that is not "node" -- before it ever asks whose browser
+  // this is. Every test here passed while that was true, because none of them
+  // gave the project a default profile.
+  it("goes to their browser even when the project has a default browser profile", async () => {
+    // The one thing every other case leaves unset.
+    const node = installFakeNode([EXTENSION_NODE], "the-project-browser");
+
+    const result = await toolInTheirBrowser().execute?.("call-1", { action: "snapshot" });
+
+    expect(node.proxyRoutes, "their browser, not the project's managed one").toEqual(["GET /snapshot"]);
+    expect(JSON.stringify(result ?? {})).toContain("Brave on Windows");
   });
 
   it("is left alone when a different chat asks", async () => {
