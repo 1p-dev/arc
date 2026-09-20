@@ -15,7 +15,26 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
   },
 }));
 
+/**
+ * The one edge a unit test cannot have: a session store on disk.
+ *
+ * Everything past it is product. The projection branch writes the remote
+ * agent's reply through the real `appendAssistantTranscriptMessage` into the
+ * real transcript this file creates, so the reflection case below asserts both
+ * halves of the rule -- nothing was queued, AND the reply became a transcript
+ * row -- rather than only the half that is an absence.
+ */
+const sessionDouble = vi.hoisted(() => ({ loadSessionEntry: vi.fn() }));
+
+vi.mock("../../gateway/session-utils.lookup.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../gateway/session-utils.lookup.js")>()),
+  loadSessionEntry: sessionDouble.loadSessionEntry,
+}));
+
+import fs from "node:fs";
+import path from "node:path";
 import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
+import { createSessionTranscriptHeader } from "../../config/sessions.js";
 import {
   SessionInputTargetNotFoundError,
   type DeliverSessionInputParams,
@@ -141,9 +160,40 @@ async function setUpImportedDirectChat() {
   return { peer, publication, grant, context };
 }
 
+/** The direct chat's real transcript, rewritten fresh for every case. */
+let projectionTranscript: string;
+
+function projectedAssistantTexts(): string[] {
+  if (!fs.existsSync(projectionTranscript)) {
+    return [];
+  }
+  return fs
+    .readFileSync(projectionTranscript, "utf8")
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((line) => JSON.parse(line) as { type?: string; message?: Record<string, unknown> })
+    .filter((row) => row.type === "message" && row.message?.role === "assistant")
+    .map((row) => {
+      const content = row.message?.content as Array<{ type: string; text: string }> | undefined;
+      return content?.[0]?.text ?? "";
+    });
+}
+
 beforeEach(() => {
   env = createA2aTestEnvironment("a2a-ingress-");
   delivered = [];
+  projectionTranscript = path.join(env.directory, "projection-session.jsonl");
+  fs.writeFileSync(
+    projectionTranscript,
+    `${JSON.stringify(createSessionTranscriptHeader({ sessionId: "projection-session" }))}\n`,
+    "utf8",
+  );
+  sessionDouble.loadSessionEntry.mockReturnValue({
+    cfg: {},
+    storePath: path.join(env.directory, "sessions.json"),
+    entry: { sessionId: "projection-session", sessionFile: projectionTranscript },
+    canonicalKey: "agent:acme-researcher:main",
+  });
 });
 
 afterEach(() => {
@@ -165,6 +215,49 @@ describe("receiving a peer's message", () => {
     expect(outcome.correlation.kind).toBe("run_output");
     // Nothing was queued, so nothing starts a turn, so nothing goes back out.
     expect(delivered).toEqual([]);
+    // And it did not vanish: it is the remote agent's own assistant row, in
+    // that agent's chat, written through the real transcript writer.
+    expect(projectedAssistantTexts()).toEqual(["here they are"]);
+  });
+
+  it("appends the projected reply once when a peer retries it", async () => {
+    const { grant } = await setUpImportedDirectChat();
+    const event = peerMessage({ text: "here they are" });
+    const first = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event, publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    const retry = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event, publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+
+    expect(first.state).toEqual({ status: "accepted" });
+    // The peer never saw our acknowledgement and sent the same message id
+    // again. The correlation key is the idempotency key, so the chat gains
+    // nothing and the peer is told it was a duplicate.
+    expect(retry.state).toMatchObject({ status: "duplicate" });
+    expect(projectedAssistantTexts()).toEqual(["here they are"]);
+    expect(delivered).toEqual([]);
+  });
+
+  it("ends the conversation when the direct chat's session has gone", async () => {
+    const { grant } = await setUpImportedDirectChat();
+    sessionDouble.loadSessionEntry.mockReturnValue({
+      cfg: {},
+      storePath: undefined,
+      entry: undefined,
+      canonicalKey: "agent:acme-researcher:main",
+    });
+    const outcome = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage({ text: "late" }), publishedAgentName: "Rae" },
+      { deliverSessionInput: fakeDeliver() },
+    );
+    // A late reply into a chat that is gone is refused, and refused terminally,
+    // the same way the input path treats a missing session. It never recreates
+    // the chat and it never writes a detached transcript.
+    expect(outcome.state).toMatchObject({ status: "refused", reason: "chat_deleted" });
+    expect(projectedAssistantTexts()).toEqual([]);
   });
 
   it("wakes a local agent through the queue, whatever the author and whatever the wording", async () => {

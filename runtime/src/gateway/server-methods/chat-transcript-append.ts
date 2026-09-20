@@ -140,6 +140,8 @@ export function appendAssistantTranscriptMessage(params: {
   idempotencyKey?: string;
   abortMeta?: GatewayInjectedAbortMeta;
   system?: Record<string, unknown>;
+  /** The canonical session key, so the live push does not have to find it. */
+  broadcastSessionKey?: string;
 }): TranscriptAppendResult {
   const transcriptPath = resolveTranscriptPath({
     sessionId: params.sessionId,
@@ -179,6 +181,7 @@ export function appendAssistantTranscriptMessage(params: {
     idempotencyKey: params.idempotencyKey,
     abortMeta: params.abortMeta,
     system: params.system,
+    broadcastSessionKey: params.broadcastSessionKey,
   });
 }
 

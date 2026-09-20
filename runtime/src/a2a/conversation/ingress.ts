@@ -75,6 +75,7 @@ import {
   isKeyableSegment,
 } from "./correlation.js";
 import { type A2aExchangeState, notifyA2aExchangeState } from "./native-state.js";
+import { appendA2aProjectedReply } from "./projection-append.js";
 
 /** The tool name stamped on every remote turn's provenance. */
 export const A2A_INGRESS_SOURCE_TOOL = "a2a-adapter";
@@ -144,9 +145,10 @@ export type A2aIngressOutcome = {
  * `docs/access.md` requires every operation to recheck current scope and a
  * revocation can land between the authorization and the delivery.
  *
- * A `projection` outcome is accepted and NOT delivered: chunk B writes the
- * assistant transcript row for it, with the same correlation key as its
- * idempotency, so a retried delivery appends once.
+ * A `projection` outcome is NOT delivered to the queue. It is appended as the
+ * remote agent's own assistant row, under the same correlation key this
+ * exchange is reported by, so a retried delivery appends once. See
+ * `projection-append.ts`.
  */
 export async function receiveA2aPeerMessage(
   message: A2aIngressMessage,
@@ -301,9 +303,32 @@ export async function receiveA2aPeerMessage(
     // The remote agent answering in its own chat. It is that agent's run output
     // and it belongs in the transcript; handing it to the queue would submit the
     // reply back to the peer as a fresh prompt, which is the reflection loop.
+    const projected = correlationFor("run_output");
+    const written = appendA2aProjectedReply({
+      context,
+      text: message.event.text,
+      // The same key this exchange is reported under, so a peer that retries
+      // because it never saw our acknowledgement appends once.
+      correlationKey: a2aCorrelationKey(projected),
+    });
+    if (written.status === "failed") {
+      // `session_missing` is the chat being gone, which ends the conversation
+      // the way a deleted chat does; a write failure is this instance's problem
+      // and leaves the conversation alone so a retry can still land.
+      const state: A2aExchangeState =
+        written.reason === "session_missing"
+          ? { status: "refused", reason: "chat_deleted", detail: written.detail }
+          : { status: "failed", reason: "unknown_target", attempts: 1, detail: written.detail };
+      if (written.reason === "session_missing") {
+        await markA2aContextDeleted(context.contextKey, now);
+      }
+      return settle(state, projected, context.contextKey, context.localSessionKey, disposition);
+    }
     return settle(
-      { status: "accepted", ...(message.event.peerTaskId ? { peerTaskId: message.event.peerTaskId } : {}) },
-      correlationFor("run_output"),
+      written.status === "duplicate"
+        ? { status: "duplicate" }
+        : { status: "accepted", ...(message.event.peerTaskId ? { peerTaskId: message.event.peerTaskId } : {}) },
+      projected,
       context.contextKey,
       context.localSessionKey,
       disposition,
