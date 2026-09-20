@@ -26,7 +26,7 @@ import type { A2aIngressOutcome } from "../conversation/ingress.js";
 import { signA2aRequest } from "../request-auth.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { openA2aContext } from "../store/contexts.js";
-import { A2A_GRANT_BUDGET, countA2aGrantStreams } from "../transport/grant-budget.js";
+import { A2A_GRANT_BUDGET, admitA2aGrantTurn, countA2aGrantStreams } from "../transport/grant-budget.js";
 import { configureA2aProtocolRoute } from "./protocol-route.js";
 
 let harness: A2aRouteHarness;
@@ -184,6 +184,50 @@ describe("what one grant may spend", () => {
     });
 
     expect(rpcReason(reply)).toBe("grant_budget_exceeded");
+  });
+
+  it("stops a peer starting more turns a minute than the bound", async () => {
+    // THE BOUND THE HOST PAYS FOR. One accepted turn is one model call on the
+    // host, which is the host's money, and it was the only one of the four
+    // with no test: the conversation case sends nine messages, well under
+    // thirty, so the turn window ran and never refused. Found by the
+    // independent re-review of chunk B (R4).
+    configureRoute();
+    // ONE context, so this measures turns and not new conversations: the first
+    // message opens the conversation and every later one finds it.
+    const contextId = "ctx-turns";
+    const reasons: (string | undefined)[] = [];
+    for (let turn = 0; turn < A2A_GRANT_BUDGET.turnsPerMinute + 1; turn += 1) {
+      const reply = await harness.post({
+        body: a2aRpcBody({ messageId: `m-turn-${turn}`, contextId, metadata: a2aTestEnvelope() }),
+      });
+      reasons.push(rpcReason(reply));
+    }
+
+    // At the bound, not one short of it: the thirtieth turn is served and the
+    // thirty-first is refused.
+    expect(reasons.slice(0, A2A_GRANT_BUDGET.turnsPerMinute)).toEqual(
+      new Array<string | undefined>(A2A_GRANT_BUDGET.turnsPerMinute).fill(undefined),
+    );
+    expect(reasons.at(-1)).toBe("grant_budget_exceeded");
+  });
+
+  it("lets the turn window roll", async () => {
+    // Through the real budget at its own boundary, with an injected clock: the
+    // window is a sliding minute rather than a lockout, so a peer that waits
+    // is served again. The route has no way to move time, which is why this
+    // half is asked here.
+    const grantId = "grant-window-roll";
+    let at = 1_000_000;
+    const now = (): number => at;
+    for (let turn = 0; turn < A2A_GRANT_BUDGET.turnsPerMinute; turn += 1) {
+      expect(admitA2aGrantTurn(grantId, now).ok).toBe(true);
+    }
+    expect(admitA2aGrantTurn(grantId, now).ok).toBe(false);
+
+    at += A2A_GRANT_BUDGET.windowMs + 1;
+
+    expect(admitA2aGrantTurn(grantId, now).ok).toBe(true);
   });
 
   it("stops a peer holding more streams open than the bound", async () => {
