@@ -98,10 +98,23 @@ export type A2aPairingRequestReply = {
   /** The id the OWNER assigned. The requester quotes it when it polls. */
   requestId: string;
   expiresAtMs: number;
-  /** The owner's own public key, proved by its signature on this reply. */
+  /**
+   * The owner's own public key, AS IT PRESENTED IT. The reply is plain JSON and
+   * is not signed, so this proves nothing on its own: what proves it is the
+   * owner's next signed request, which fails closed against the row we record
+   * here. `outgoing.ts` says the same at length, and section 01's handoff
+   * carries it as a named limitation.
+   */
   peerPublicKey: string;
   hostAgentId: string;
-  displayName?: string;
+  /**
+   * NO DISPLAY NAME, DELIBERATELY. This reply is the one an unapproved stranger
+   * can obtain, so every field in it is a field an unauthenticated caller
+   * learns. An agent this instance does not publish answers with exactly these
+   * four, so a probe cannot tell a real publication from a decoy; a name would
+   * be the tell. The owner sends the display name in the STATUS reply once a
+   * person has approved, and the requester takes it then.
+   */
 };
 
 export type A2aPairingStatusBody = {

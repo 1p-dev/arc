@@ -12,13 +12,16 @@
 import http from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
-import { a2aHttpHandler } from "./pairing-route.js";
+import { a2aHttpHandler, resetA2aPairingRateLimitForTests } from "./pairing-route.js";
 import { signA2aRequest } from "../request-auth.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant } from "../store/grants.js";
 import { listA2aPeers, upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { a2aPairingCodeCommitment, generateA2aPairingCode } from "../pairing-code.js";
+import { deleteA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
+import { pruneUnapprovedA2aPeers } from "../store/peers.js";
+import { setA2aPairingNoticeSinkForTests } from "../pairing/notices.js";
 
 let env: A2aTestEnvironment;
 let server: http.Server;
@@ -46,6 +49,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  resetA2aPairingRateLimitForTests();
   env = createA2aTestEnvironment("a2a-route-");
   previousPublicUrl = process.env.EASY_GATEWAY_PUBLIC_URL;
   process.env.EASY_GATEWAY_PUBLIC_URL = origin;
@@ -165,5 +169,104 @@ describe("POST /__a2a__/pair/status", () => {
     });
     expect(reply.body.state).toBe("unknown");
     expect(reply.body.hostAgentId).toBe("");
+  });
+});
+
+describe("POST /__a2a__/pair/request", () => {
+  it("does not say whether an agent id is published", async () => {
+    await publish("researcher", "Rae");
+    const known = createA2aTestKeys();
+    const stranger = createA2aTestKeys();
+    const onPublished = await post("/__a2a__/pair/request", known, {
+      publicKey: known.publicKey,
+      hostAgentId: "researcher",
+      codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+    });
+    const onNothing = await post("/__a2a__/pair/request", stranger, {
+      publicKey: stranger.publicKey,
+      hostAgentId: "no-such-agent",
+      codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+    });
+    // Before a person has approved anything, the two must be one answer: the
+    // status, the shape and the fields. Only the owner's own page knows which
+    // of its agents exist.
+    expect(onNothing.status).toBe(onPublished.status);
+    expect(Object.keys(onNothing.body).toSorted()).toEqual(Object.keys(onPublished.body).toSorted());
+    expect(onNothing.body.hostAgentId).toBe("no-such-agent");
+  });
+
+  it("records nothing for an agent it does not publish", async () => {
+    await publish("researcher", "Rae");
+    const before = { peers: listA2aPeers().length, requests: listA2aPairingRequests().length };
+    const stranger = createA2aTestKeys();
+    await post("/__a2a__/pair/request", stranger, {
+      publicKey: stranger.publicKey,
+      hostAgentId: "no-such-agent",
+      codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+    });
+    // The reply above is indistinguishable from a real one. Behind it, nothing
+    // was written: an answer a stranger cannot tell apart is worth nothing if
+    // the row it creates is the tell.
+    expect(listA2aPeers().length).toBe(before.peers);
+    expect(listA2aPairingRequests().length).toBe(before.requests);
+  });
+
+  it("stops answering a caller that probes it in a loop", async () => {
+    await publish("researcher", "Rae");
+    const statuses: number[] = [];
+    for (let index = 0; index < 14; index += 1) {
+      const keys = createA2aTestKeys();
+      const reply = await post("/__a2a__/pair/request", keys, {
+        publicKey: keys.publicKey,
+        hostAgentId: "researcher",
+        codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+      });
+      statuses.push(reply.status);
+    }
+    // Fourteen fresh keypairs from one address: a stranger minting an identity
+    // per probe is the shape this defends against, so the counter is the
+    // address and not the key.
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThan(0);
+    // And the table stops growing when the answers stop.
+    expect(listA2aPeers().length).toBeLessThan(14);
+  });
+
+  it("keeps no peer row once an unapproved request has gone", async () => {
+    await publish("researcher", "Rae");
+    const keys = createA2aTestKeys();
+    const requested = await post("/__a2a__/pair/request", keys, {
+      publicKey: keys.publicKey,
+      hostAgentId: "researcher",
+      codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+    });
+    expect(listA2aPeers().some((peer) => peer.keyId === keys.keyId)).toBe(true);
+
+    // The request expires. A peer row is a name for a key, and a name nobody
+    // approved and nothing references is not worth keeping.
+    await deleteA2aPairingRequest(String(requested.body.requestId));
+    await pruneUnapprovedA2aPeers();
+    expect(listA2aPeers().some((peer) => peer.keyId === keys.keyId)).toBe(false);
+  });
+
+  it("does not fire a second card while the same peer is already waiting", async () => {
+    await publish("researcher", "Rae");
+    await publish("secretary");
+    const keys = createA2aTestKeys();
+    const notices: string[] = [];
+    const unhook = setA2aPairingNoticeSinkForTests((notice) => notices.push(notice.kind));
+    try {
+      for (const hostAgentId of ["researcher", "secretary"]) {
+        await post("/__a2a__/pair/request", keys, {
+          publicKey: keys.publicKey,
+          hostAgentId,
+          codeCommitment: a2aPairingCodeCommitment(generateA2aPairingCode()),
+        });
+      }
+    } finally {
+      unhook();
+    }
+    // One peer, two agents, one card: the operator is told somebody is waiting,
+    // not told once per thing they asked for.
+    expect(notices).toEqual(["requested"]);
   });
 });

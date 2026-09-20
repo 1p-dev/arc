@@ -24,10 +24,13 @@
  * instance publishes, whether a peer is known, or how many tries are left.
  */
 
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { createAuthRateLimiter, type AuthRateLimiter } from "../../gateway/auth-rate-limit.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
+import { A2A_PAIRING_CODE_TTL_MS } from "../pairing-code.js";
 import { verifyA2aRequestSignature } from "../request-auth.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { findLiveA2aGrant } from "../store/grants.js";
@@ -46,6 +49,59 @@ import { A2A_HTTP_ROUTE_PREFIX } from "../pairing/peer-client.js";
 import { resolveA2aRequestUrl, type A2aOriginResolution } from "./request-url.js";
 
 const log = createSubsystemLogger("a2a-pairing");
+
+/**
+ * What one address may cost this instance in a minute.
+ *
+ * The route is unauthenticated by construction -- a peer has no operator token
+ * and never will -- so before a person has approved anything, every caller is a
+ * stranger who minted a keypair. The independent review of chunks B and C
+ * measured thirty of them writing thirty rows in 429 ms.
+ *
+ * The counter is the ADDRESS and not the key, because a key costs a stranger
+ * nothing. `exemptLoopback` is off, which is the one deliberate difference from
+ * every other user of this limiter: loopback here is not a local operator, it
+ * is a peer or the proxy in front of one. THE COST OF THAT: an instance behind
+ * a reverse proxy that does not set a forwarding header sees every peer as one
+ * address, so a noisy peer slows the rest. That is the right way round -- the
+ * alternative is no bound at all -- and it is why the window is a minute rather
+ * than an hour.
+ */
+const PAIRING_RATE_LIMIT = { maxAttempts: 10, windowMs: 60_000, lockoutMs: 60_000 } as const;
+const PAIRING_RATE_LIMIT_SCOPE = "a2a-pairing";
+
+// Built on first use, never at module scope: the limiter starts an interval.
+let rateLimiter: AuthRateLimiter | null = null;
+
+function pairingRateLimiter(): AuthRateLimiter {
+  rateLimiter ??= createAuthRateLimiter({ ...PAIRING_RATE_LIMIT, exemptLoopback: false });
+  return rateLimiter;
+}
+
+/** For a test that wants the next case to start from an empty counter. */
+export function resetA2aPairingRateLimitForTests(): void {
+  rateLimiter?.dispose();
+  rateLimiter = null;
+}
+
+/**
+ * Charge one attempt to the caller's address, and refuse when it is spent.
+ *
+ * Every request counts, not just the failures: on this route the WRITE is the
+ * cost, so a successful probe is the expensive one.
+ */
+function withinRateLimit(req: IncomingMessage, res: ServerResponse): boolean {
+  const limiter = pairingRateLimiter();
+  const ip = req.socket?.remoteAddress;
+  const verdict = limiter.check(ip, PAIRING_RATE_LIMIT_SCOPE);
+  if (!verdict.allowed) {
+    res.setHeader("retry-after", String(Math.ceil(verdict.retryAfterMs / 1000)));
+    refuse(res, 429, "too_many_requests");
+    return false;
+  }
+  limiter.recordFailure(ip, PAIRING_RATE_LIMIT_SCOPE);
+  return true;
+}
 
 /** A pairing body is small by construction; anything larger is not one. */
 const MAX_BODY_BYTES = 8 * 1024;
@@ -111,6 +167,9 @@ async function verifyPeerRequest<TBody extends { publicKey?: unknown }>(params: 
   const { req, res, origin } = params;
   if ((req.method ?? "").toUpperCase() !== "POST") {
     refuse(res, 405, "method_not_allowed");
+    return null;
+  }
+  if (!withinRateLimit(req, res)) {
     return null;
   }
   if (!origin.ok) {
@@ -212,24 +271,46 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
     hostAgentId: body.hostAgentId,
     codeCommitment: body.codeCommitment,
   });
-  if (!recorded.ok) {
-    // `unknown_publication` and `already_granted` are both 409-shaped from the
-    // caller's side: nothing it sends will change the answer right now.
-    refuse(res, recorded.reason === "identity_unavailable" ? 503 : 409, recorded.reason, recorded.detail);
-    return;
-  }
 
   const identity = loadA2aInstanceIdentity();
   if (!identity.ok) {
     refuse(res, 503, "identity_unavailable", identity.detail);
     return;
   }
+
+  if (!recorded.ok && recorded.reason === "unknown_publication") {
+    // AN AGENT WE DO NOT PUBLISH ANSWERS LIKE ONE WE DO.
+    //
+    // The 409 here was an existence oracle: one probe per name told a stranger
+    // exactly which agents an instance publishes, and the route's own docstring
+    // claimed the opposite. The reply below is the same shape, the same status
+    // and the same fields as a real one, and NOTHING is recorded behind it --
+    // no peer row, no request, no card. A requester that is genuinely waiting
+    // on an agent this instance does not publish polls and reads `unknown`,
+    // which is what a request nobody approved reads like anyway.
+    log.info(`a2a pairing decoy: no publication for "${body.hostAgentId}"`);
+    sendJson(res, 200, {
+      requestId: randomUUID(),
+      expiresAtMs: Date.now() + A2A_PAIRING_CODE_TTL_MS,
+      peerPublicKey: identity.identity.publicKey,
+      hostAgentId: body.hostAgentId,
+    } satisfies A2aPairingRequestReply);
+    return;
+  }
+  if (!recorded.ok) {
+    // `already_granted` is 409-shaped from the caller's side and tells it
+    // nothing it does not hold already; `identity_unavailable` is ours.
+    refuse(res, recorded.reason === "identity_unavailable" ? 503 : 409, recorded.reason, recorded.detail);
+    return;
+  }
+
+  // The same four fields the decoy above sends, in the same order, for the same
+  // reason: before a person has approved, the two answers must be one answer.
   const reply: A2aPairingRequestReply = {
     requestId: recorded.request.requestId,
     expiresAtMs: recorded.request.expiresAtMs,
     peerPublicKey: identity.identity.publicKey,
     hostAgentId: recorded.publication.hostAgentId,
-    ...(recorded.publication.displayName ? { displayName: recorded.publication.displayName } : {}),
   };
   sendJson(res, 200, reply);
 }

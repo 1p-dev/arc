@@ -18,6 +18,7 @@ import crypto from "node:crypto";
 import type { A2aGrantDirection } from "../../canon/a2a-grant-state.js";
 import { runEasyDbWrite } from "../../easy-db/database.js";
 import { recordFailedPairingAttempt } from "../../infra/pairing-attempts.js";
+import { pruneUnapprovedA2aPeers } from "./peers.js";
 import { db, type Row, rowToPairingRequest } from "./rows.js";
 import type { A2aPairingRequest } from "./types.js";
 
@@ -132,8 +133,16 @@ export async function chargeFailedA2aPairingAttempt(params: {
   return "counted";
 }
 
-/** Drop every request past its expiry. An expired request must read as absent. */
+/**
+ * Drop every request past its expiry. An expired request must read as absent.
+ *
+ * And the peer rows it stranded. The route creates a peer row for whoever asks,
+ * because a request points at one; a row nobody approved, with no grant and no
+ * request left, is the write an unauthenticated caller was able to leave behind
+ * for good.
+ */
 export async function pruneExpiredA2aPairingRequests(now: () => number = Date.now): Promise<void> {
   const at = now();
   await runEasyDbWrite(() => db().prepare("DELETE FROM a2a_pairing_requests WHERE expires_at <= ?").run(at));
+  await pruneUnapprovedA2aPeers();
 }

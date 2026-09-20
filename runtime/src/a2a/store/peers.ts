@@ -115,6 +115,35 @@ export async function upsertA2aPeer(params: {
  * requires to fail closed, and a remote rotation is a new peer row plus a new
  * human approval.
  */
+/**
+ * Drop peer rows nobody approved and nothing references.
+ *
+ * A peer row is a NAME FOR A KEY, not an approval, and the pairing route
+ * creates one for whoever asks -- it has to, because a pending request points
+ * at a peer. That made an unauthenticated caller able to write to this table at
+ * will: the independent review of chunks B and C measured thirty rows in 429 ms
+ * from thirty fresh keypairs, and nothing ever swept them.
+ *
+ * So the row lives exactly as long as a reason to keep it: a grant in either
+ * direction, a pairing request, or being us. Everything else goes. Called after
+ * a request is deleted, and by the request store's own expiry prune, so a
+ * probe's row leaves with the request it created.
+ */
+export async function pruneUnapprovedA2aPeers(): Promise<number> {
+  const result = await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `DELETE FROM a2a_peers
+          WHERE is_self = 0
+            AND peer_id NOT IN (SELECT grantee_peer_id FROM a2a_grants)
+            AND peer_id NOT IN (SELECT grantee_peer_id FROM a2a_pairing_requests)
+            AND peer_id NOT IN (SELECT host_peer_id FROM a2a_published_agents)`,
+      )
+      .run(),
+  );
+  return Number((result as { changes?: number } | undefined)?.changes ?? 0);
+}
+
 export async function moveA2aPeerToKey(params: {
   peerId: string;
   publicKey: string;

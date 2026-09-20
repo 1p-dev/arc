@@ -118,11 +118,12 @@ export async function startOutgoingPairingRequest(input: {
   const peer =
     getA2aPeerByKeyId(peerKeyId) ??
     (await upsertA2aPeer({ publicKey: sent.reply.peerPublicKey, label: input.label, now }));
+  // No display name yet: the reply to a request is what a stranger can obtain,
+  // so it carries none. The name arrives with the approved status reply, below.
   const publication = await upsertA2aPublishedAgent({
     hostPeerId: peer.peerId,
     hostAgentId: sent.reply.hostAgentId,
     cardUrl: input.url,
-    ...(sent.reply.displayName ? { displayName: sent.reply.displayName } : {}),
     now,
   });
 
@@ -264,18 +265,33 @@ export async function claimOutgoingPairingRequest(input: {
       now,
     }));
 
-  const registered = await registerImportedAgent({ grantId: grant.grantId, peer, publication, now });
+  // The owner's display name arrives HERE, in the approved status reply, and
+  // not in the reply to the request: that one is obtainable by a stranger, so
+  // it carries nothing but the id they already named. This is the first moment
+  // a person has agreed to anything, and it is where the roster gets its name.
+  const named =
+    typeof status.reply.displayName === "string" && status.reply.displayName.trim()
+      ? await upsertA2aPublishedAgent({
+          hostPeerId: publication.hostPeerId,
+          hostAgentId: publication.hostAgentId,
+          ...(publication.cardUrl ? { cardUrl: publication.cardUrl } : {}),
+          displayName: status.reply.displayName.trim(),
+          now,
+        })
+      : publication;
+
+  const registered = await registerImportedAgent({ grantId: grant.grantId, peer, publication: named, now });
   await deleteA2aPairingRequest(request.requestId);
   if (registered.created) {
     await appendA2aPairingNotice({
       kind: "approved",
       grantId: grant.grantId,
       peerLabel: peer.label ?? peer.keyId.slice(0, 12),
-      agentLabel: publication.displayName ?? publication.hostAgentId,
+      agentLabel: named.displayName ?? named.hostAgentId,
       direction: "import",
     });
   }
-  return { ok: true, state: "approved", imported: registered.registration, peer, publication };
+  return { ok: true, state: "approved", imported: registered.registration, peer, publication: named };
 }
 
 /** The origin a publication was reached at, from the URL we stored for it. */

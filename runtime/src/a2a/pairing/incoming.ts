@@ -132,6 +132,14 @@ export async function recordIncomingPairingRequest(
     return { ok: true, request: pending, peer, publication, created: false };
   }
 
+  // Is this peer already waiting for something? The card is coalesced on that,
+  // not on the request: one peer asking after five agents is one thing an
+  // operator has to deal with, and five cards is the notification target the
+  // independent review measured.
+  const alreadyWaiting = listA2aPairingRequests({ direction: A2A_INCOMING_GRANT_DIRECTION, now }).some(
+    (candidate) => candidate.granteePeerId === peer.peerId,
+  );
+
   const request = await createA2aPairingRequest({
     direction: A2A_INCOMING_GRANT_DIRECTION,
     granteePeerId: peer.peerId,
@@ -140,13 +148,15 @@ export async function recordIncomingPairingRequest(
     expiresAtMs: now() + A2A_PAIRING_CODE_TTL_MS,
     now,
   });
-  await appendA2aPairingNotice({
-    kind: "requested",
-    requestId: request.requestId,
-    peerLabel: peer.label ?? peer.keyId.slice(0, 12),
-    agentLabel: publication.displayName ?? publication.hostAgentId,
-    direction: "export",
-  });
+  if (!alreadyWaiting) {
+    await appendA2aPairingNotice({
+      kind: "requested",
+      requestId: request.requestId,
+      peerLabel: peer.label ?? peer.keyId.slice(0, 12),
+      agentLabel: publication.displayName ?? publication.hostAgentId,
+      direction: "export",
+    });
+  }
   return { ok: true, request, peer, publication, created: true };
 }
 

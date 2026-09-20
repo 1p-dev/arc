@@ -59,7 +59,25 @@ function noticeText(notice: A2aPairingNotice): string {
  * card is a cosmetic loss where a thrown error would be an operator whose
  * approval appeared to fail after it had in fact succeeded.
  */
+/**
+ * A test's window onto what the operator would be told.
+ *
+ * The cards go through `appendSystemEntryInSessionLane`, which needs a booted
+ * session lane; a test that wants to assert WHICH cards fired, rather than that
+ * the transcript received them, hooks here. Production never sets it.
+ */
+type A2aPairingNoticeSink = (notice: A2aPairingNotice) => void;
+let noticeSink: A2aPairingNoticeSink | null = null;
+
+export function setA2aPairingNoticeSinkForTests(sink: A2aPairingNoticeSink): () => void {
+  noticeSink = sink;
+  return () => {
+    noticeSink = null;
+  };
+}
+
 export async function appendA2aPairingNotice(notice: A2aPairingNotice): Promise<void> {
+  noticeSink?.(notice);
   try {
     const cfg = loadConfig();
     const sessionKey = buildAgentMainSessionKey({ agentId: resolveDefaultAgentId(cfg) });
