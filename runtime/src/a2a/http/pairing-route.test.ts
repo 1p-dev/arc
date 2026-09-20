@@ -12,6 +12,7 @@
 import http from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
+import { resetA2aPairingDecoysForTests } from "./pairing-decoy.js";
 import { a2aHttpHandler, resetA2aPairingRateLimitForTests } from "./pairing-route.js";
 import { signA2aRequest } from "../request-auth.js";
 import { ensureSelfA2aPeer } from "../service.js";
@@ -52,6 +53,10 @@ afterAll(async () => {
 
 beforeEach(() => {
   resetA2aPairingRateLimitForTests();
+  // The decoy table outlives a case the way the rate limiter does: both are
+  // module state, and a case that inherited either would pass for the wrong
+  // reason.
+  resetA2aPairingDecoysForTests();
   env = createA2aTestEnvironment("a2a-route-");
   previousPublicUrl = process.env.EASY_GATEWAY_PUBLIC_URL;
   process.env.EASY_GATEWAY_PUBLIC_URL = origin;
@@ -209,6 +214,59 @@ describe("POST /__a2a__/pair/request", () => {
     expect(onNothing.status).toBe(onPublished.status);
     expect(Object.keys(onNothing.body).toSorted()).toEqual(Object.keys(onPublished.body).toSorted());
     expect(onNothing.body.hostAgentId).toBe("no-such-agent");
+  });
+
+  // THE SECOND ORACLE, and the one the shape check above cannot see because it
+  // probes two DIFFERENT names once each.
+  it("answers a repeated probe the same way whether the agent is published or not", async () => {
+    await publish("researcher", "Rae");
+    const asker = createA2aTestKeys();
+    const stranger = createA2aTestKeys();
+    const body = (keys: ReturnType<typeof createA2aTestKeys>, hostAgentId: string) => ({
+      publicKey: keys.publicKey,
+      hostAgentId,
+      ...commitment(),
+    });
+
+    // The SAME signed body twice, which is what a prober sends.
+    const publishedFirst = await post("/__a2a__/pair/request", asker, body(asker, "researcher"));
+    const publishedAgain = await post("/__a2a__/pair/request", asker, body(asker, "researcher"));
+    const decoyFirst = await post("/__a2a__/pair/request", stranger, body(stranger, "no-such-agent"));
+    const decoyAgain = await post("/__a2a__/pair/request", stranger, body(stranger, "no-such-agent"));
+
+    // A real publication dedups: same request id, same expiry, same
+    // contribution. The decoy minted fresh ones every time, so three stable
+    // values meant "published" and three fresh ones meant "not" -- two probes
+    // per name, inside the ten-a-minute budget. Measured by the independent
+    // review of the key binding.
+    for (const field of ["requestId", "expiresAtMs", "ephemeralPublicKey"] as const) {
+      expect(publishedAgain.body[field], `a published agent moved its ${field}`).toEqual(
+        publishedFirst.body[field],
+      );
+      expect(decoyAgain.body[field], `the decoy's ${field} is a tell`).toEqual(decoyFirst.body[field]);
+    }
+    // And still nothing behind the decoy.
+    expect(listA2aPeers().some((peer) => peer.keyId === stranger.keyId)).toBe(false);
+  });
+
+  it("gives a different caller a different decoy, as a real request would", async () => {
+    const one = createA2aTestKeys();
+    const two = createA2aTestKeys();
+    const first = await post("/__a2a__/pair/request", one, {
+      publicKey: one.publicKey,
+      hostAgentId: "no-such-agent",
+      ...commitment(),
+    });
+    const second = await post("/__a2a__/pair/request", two, {
+      publicKey: two.publicKey,
+      hostAgentId: "no-such-agent",
+      ...commitment(),
+    });
+    // Remembering must be per (caller, agent), like the dedup it imitates. One
+    // decoy shared between callers would be a tell in the other direction:
+    // two strangers cannot be handed one instance's single answer.
+    expect(second.body.requestId).not.toBe(first.body.requestId);
+    expect(second.body.ephemeralPublicKey).not.toBe(first.body.ephemeralPublicKey);
   });
 
   it("records nothing for an agent it does not publish", async () => {

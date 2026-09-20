@@ -22,9 +22,14 @@
  * `unknown`, and `unknown` covers an id that never existed, one that expired
  * and one whose attempts ran out. Nothing here tells a caller which agents this
  * instance publishes, whether a peer is known, or how many tries are left.
+ *
+ * And not saying it is about BEHAVIOUR as well as shape. An agent this instance
+ * does not publish answers with the same four fields as one it does, and -- the
+ * half that was missing -- it answers the same way twice, because a real
+ * publication dedups and a decoy that minted fresh values on every probe was
+ * distinguishable in two calls. See `pairing-decoy.ts`.
  */
 
-import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import {
@@ -35,7 +40,7 @@ import {
 import { createAuthRateLimiter, type AuthRateLimiter } from "../../gateway/auth-rate-limit.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
-import { A2A_PAIRING_CODE_TTL_MS } from "../pairing-code.js";
+import { a2aPairingDecoyFor } from "./pairing-decoy.js";
 import { readA2aRequestBody } from "./request-body.js";
 import { verifyA2aRequestSignature } from "../request-auth.js";
 import { ensureSelfA2aPeer } from "../service.js";
@@ -45,7 +50,6 @@ import { deriveA2aPeerKeyId, getA2aPeerByKeyId } from "../store/peers.js";
 import { listA2aPublishedAgents } from "../store/publications.js";
 import type { A2aPublishedAgent } from "../store/types.js";
 import { recordIncomingPairingRequest, recordIncomingPairingReveal } from "../pairing/incoming.js";
-import { generateA2aSasKeyPair } from "../pairing/sas.js";
 import type {
   A2aPairingRequestBody,
   A2aPairingRequestReply,
@@ -305,15 +309,20 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
     // on an agent this instance does not publish polls and reads `unknown`,
     // which is what a request nobody approved reads like anyway.
     log.info(`a2a pairing decoy: no publication for "${body.hostAgentId}"`);
+    // REMEMBERED, NOT MINTED. A real publication dedups, so the same signed
+    // body twice comes back with the same three values; a decoy that minted
+    // fresh ones each time was distinguishable in two probes, whatever its
+    // shape. `pairing-decoy.ts` says what that cost and what bounds it.
+    const decoy = a2aPairingDecoyFor({ requesterKeyId: verified.keyId, hostAgentId: body.hostAgentId });
     sendJson(res, 200, {
       v: A2A_PAIRING_WIRE_VERSION,
-      requestId: randomUUID(),
-      expiresAtMs: Date.now() + A2A_PAIRING_CODE_TTL_MS,
+      requestId: decoy.requestId,
+      expiresAtMs: decoy.expiresAtMs,
       peerPublicKey: identity.identity.publicKey,
       hostAgentId: body.hostAgentId,
       // A contribution to an exchange that will never be approved: the decoy
       // has to carry one or its shape is the tell.
-      ephemeralPublicKey: generateA2aSasKeyPair().publicKey,
+      ephemeralPublicKey: decoy.ephemeralPublicKey,
     } satisfies A2aPairingRequestReply);
     return;
   }
