@@ -17,12 +17,19 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import { A2A_CONTENT_VERSION } from "../files/content-contract.js";
-import { resetA2aOpenRouteForTests } from "../http/open-route.js";
+import { A2A_OPEN_SSE_KEEP_ALIVE, a2aOpenHttpHandler, resetA2aOpenRouteForTests } from "../http/open-route.js";
 import { db } from "../store/rows.js";
 import { writeEasyWireEnvelope } from "../wire/envelope.js";
 import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
 import { A2A_OPEN_UNKNOWN_MESSAGE } from "./request-handler.js";
-import { call, fieldOf, lightOpenRouteForTest, type LitOpenRoute } from "./route.test-helpers.js";
+import {
+  call,
+  captureResponse,
+  fieldOf,
+  lightOpenRouteForTest,
+  request,
+  type LitOpenRoute,
+} from "./route.test-helpers.js";
 import { A2A_OPEN_GRANTEE_PEER_ID, A2A_OPEN_ROUTE_PREFIX } from "./types.js";
 import { mintA2aOpenTaskId, storedA2aOpenVisitorId } from "./visitor-ids.js";
 
@@ -177,6 +184,43 @@ describe("the stream, over the route", () => {
     expect(read).toMatchObject({ id: first.id, contextId: first.contextId });
     const again = sseEvents((await rpc("SubscribeToTask", { id: first.id })).body);
     expect(fieldOf<{ task: { id: string } }>(again, 0, "result").task.id).toBe(first.id);
+  });
+
+  it("says it is still there while the agent thinks, in a comment every SSE parser discards", async () => {
+    // THE CONTROL FIRST: the same held stream at the production interval
+    // carries no comment, so the ones below come from the timer and not from
+    // anything the stream writes anyway.
+    const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+    lit.thinking = pause(120);
+    expect((await rpc("SendStreamingMessage", message())).body).not.toContain(A2A_OPEN_SSE_KEEP_ALIVE);
+
+    resetA2aOpenRouteForTests();
+    lit = lightOpenRouteForTest({ keepAliveMs: 20 });
+    lit.thinking = pause(120);
+    // The LIVE capture, not a copy of it, so a write after the end would show.
+    const { res, captured: answer } = captureResponse();
+    await a2aOpenHttpHandler(
+      request({
+        method: "POST",
+        url: urlOf(link.token),
+        body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "SendStreamingMessage", params: message() }),
+      }),
+      res,
+    );
+
+    // BETWEEN the task frame and the settled state, never inside either.
+    const [beforeThinking, ...rest] = answer.body.split(A2A_OPEN_SSE_KEEP_ALIVE);
+    expect(rest.length).toBeGreaterThanOrEqual(2);
+    expect(sseEvents(beforeThinking ?? "")).toHaveLength(1);
+    // AND A PARSER SEES EXACTLY THE FRAMES IT SAW WITHOUT THEM.
+    const events = sseEvents(answer.body);
+    expect(events).toHaveLength(2);
+    expect(fieldOf<{ task: { id: string } }>(events, 0, "result").task.id).toBeTruthy();
+    expect(fieldOf<{ statusUpdate: unknown }>(events, 1, "result").statusUpdate).toBeTruthy();
+    // The timer stops with the stream: nothing is written after the end.
+    const settledBody = answer.body;
+    await pause(60);
+    expect(answer.body).toBe(settledBody);
   });
 
   it("tells a refused STREAM the same JSON-RPC error a refused call gets", async () => {

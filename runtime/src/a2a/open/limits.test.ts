@@ -27,7 +27,7 @@ import {
   isA2aOpenLimitSet,
 } from "./limits.js";
 import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
-import { a2aOpenConversationTurnsUsed, getA2aOpenPublication, recordA2aOpenConversationTurn } from "./store.js";
+import { a2aOpenConversationTurnsUsed, acceptA2aOpenTurn, getA2aOpenPublication } from "./store.js";
 import { A2A_OPEN_DEFAULT_CAPS, type A2aOpenCaps } from "./types.js";
 
 describe("whether a limit bounds anything", () => {
@@ -120,15 +120,13 @@ describe("a conversation that never ends, against the real store", () => {
 
     const contextKey = "grant-1:visitor-1";
     for (let turn = 1; turn <= 1_000; turn += 1) {
-      const used = await recordA2aOpenConversationTurn({
-        contextKey,
-        publicationId: harness.publicationId,
-      });
+      // THE ACCEPTANCE POINT'S OWN FUNCTION, not a counter beside it: what is
+      // measured is the thing the open handler calls before it delivers.
+      const verdict = await acceptA2aOpenTurn({ contextKey, publicationId: harness.publicationId });
       // The counter counts past every old ceiling, and nothing refuses.
-      expect(a2aOpenLimitMet(used - 1, caps?.turnsPerConversation ?? null), `turn ${turn}`).toBe(false);
+      expect(verdict, `turn ${turn}`).toEqual({ accepted: true, conversationTurnsUsed: turn });
       if (turn === 101) {
-        expect(used).toBe(101);
-        expect(used).toBeGreaterThan(TEAM_CHAT_MAX_CAUSAL_HOPS);
+        expect(turn).toBeGreaterThan(TEAM_CHAT_MAX_CAUSAL_HOPS);
       }
     }
     // Read off the DATABASE, not from the returned value, which is the only
@@ -147,10 +145,11 @@ describe("a conversation that never ends, against the real store", () => {
     const contextKey = "grant-1:visitor-2";
     const verdicts: boolean[] = [];
     for (let turn = 1; turn <= 4; turn += 1) {
-      const used = await recordA2aOpenConversationTurn({ contextKey, publicationId: harness.publicationId });
-      verdicts.push(a2aOpenLimitMet(used - 1, caps?.turnsPerConversation ?? null));
+      verdicts.push((await acceptA2aOpenTurn({ contextKey, publicationId: harness.publicationId })).accepted);
     }
-    expect(verdicts).toEqual([false, false, false, true]);
+    expect(verdicts).toEqual([true, true, true, false]);
+    // And the refused fourth was not counted: a met limit spends nothing.
+    expect(a2aOpenConversationTurnsUsed(contextKey)).toBe(3);
   });
 
   it("keeps the count across a restart, so the limit is not reset by one", async () => {
@@ -159,8 +158,8 @@ describe("a conversation that never ends, against the real store", () => {
     // the chunk A review named as A1.
     await openTheLink(harness, { proposal: { turnsPerConversation: 5 } });
     const contextKey = "grant-1:visitor-3";
-    await recordA2aOpenConversationTurn({ contextKey, publicationId: harness.publicationId });
-    await recordA2aOpenConversationTurn({ contextKey, publicationId: harness.publicationId });
+    await acceptA2aOpenTurn({ contextKey, publicationId: harness.publicationId });
+    await acceptA2aOpenTurn({ contextKey, publicationId: harness.publicationId });
     harness.env.restart();
     expect(a2aOpenConversationTurnsUsed(contextKey)).toBe(2);
   });

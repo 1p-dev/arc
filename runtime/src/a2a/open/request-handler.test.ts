@@ -38,6 +38,7 @@ import { streamA2aConversationReplies } from "../transport/reply-stream.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
 import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
 import { buildA2aOpenCard } from "./card.js";
+import { a2aOpenFloodGuardFor, resetA2aOpenFloodGuardForTests } from "./flood-guard.js";
 import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
 import { fieldOf } from "./route.test-helpers.js";
 import {
@@ -82,6 +83,7 @@ function callFor(grantId: string): A2aOpenAuthorizedCall {
     publishedAgentName: "Shop assistant",
     author: buildVisitorRemoteAuthor({ peerId: A2A_OPEN_GRANTEE_PEER_ID }),
     open,
+    flood: a2aOpenFloodGuardFor("203.0.113.7"),
   };
 }
 
@@ -166,6 +168,7 @@ async function drain(frames: AsyncGenerator<StreamResponse, void, undefined>): P
 }
 
 beforeEach(async () => {
+  resetA2aOpenFloodGuardForTests();
   sdk = await loadA2aSdk();
   harness = await startOpenTestHarness({ prefix: "a2a-open-handler-" });
   link = await openTheLink(harness);

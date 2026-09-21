@@ -108,6 +108,8 @@ export type LitOpenRoute = {
   delivered: DeliverSessionInputParams[];
   /** What the scripted transcript yields on the NEXT stream. Assign to change it. */
   script: A2aConversationOutput[];
+  /** Awaited before the script is yielded: an agent that is still thinking. */
+  thinking?: Promise<void>;
 };
 
 let litSessions = 0;
@@ -124,7 +126,7 @@ let litSessions = 0;
  *
  * The caller owns `resetA2aOpenRouteForTests()` in its `afterEach`.
  */
-export function lightOpenRouteForTest(): LitOpenRoute {
+export function lightOpenRouteForTest(options?: { keepAliveMs?: number }): LitOpenRoute {
   const lit: LitOpenRoute = { delivered: [], script: [{ kind: "settled", reason: "turn_settled" }] };
   configureA2aOpenRoute({
     admitContext: async ({ call: admitted, peerContextId }) =>
@@ -145,11 +147,13 @@ export function lightOpenRouteForTest(): LitOpenRoute {
         },
       }),
     watchReplies: async function* scripted() {
+      await lit.thinking;
       for (const output of lit.script) {
         yield output;
       }
     },
     markLeaf: () => "entry-0",
+    ...(options?.keepAliveMs ? { keepAliveMs: options.keepAliveMs } : {}),
   });
   return lit;
 }
