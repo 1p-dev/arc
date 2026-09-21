@@ -66,6 +66,9 @@ export type RemoteTeammateAnswer =
 /** The actions that mean something for a conversation with no local thread. */
 const REMOTE_TEAMMATE_ACTIONS = new Set(["start", "send"]);
 
+/** The arguments that address a session on THIS instance, which a remote agent never has. */
+const LOCAL_ADDRESS_ARGS = ["sessionKey", "label", "threadId"] as const;
+
 /**
  * Why an action that needs a thread cannot have one here.
  *
@@ -76,16 +79,35 @@ const REMOTE_TEAMMATE_ACTIONS = new Set(["start", "send"]);
  */
 const NO_LOCAL_THREAD: Record<string, (agentId: string) => string> = {
   status: (agentId) =>
-    `"${agentId}" runs on another instance, so this conversation has no local thread to report on. Send it a message and its answer arrives in this chat.`,
+    `"${agentId}" runs on another instance, so this conversation has no local thread to report on. Send it a message with agentId="${agentId}" and its answer arrives in this chat.`,
   open: (agentId) =>
-    `"${agentId}" runs on another instance, so there is no local thread to open. action=send starts the conversation and continues it.`,
+    `"${agentId}" runs on another instance, so there is no local thread to open. action=send with agentId="${agentId}" starts the conversation and continues it.`,
   wait: (agentId) =>
     `"${agentId}" runs on another instance, so there is no local run to wait for. Its answer arrives in this chat when it is ready.`,
   "set-label": (agentId) =>
     `"${agentId}" runs on another instance, so there is no local session here to name.`,
   post: (agentId) =>
-    `"${agentId}" runs on another instance, which has no queue of this instance's to post into. Use action=send.`,
+    `"${agentId}" runs on another instance, which has no queue of this instance's to post into. Use action=send with agentId="${agentId}".`,
 };
+
+/**
+ * Does this `agentId` name an agent on another instance?
+ *
+ * Exported for the ONE caller that has to ask before this module runs: the
+ * `teammate` tool validates its arguments above the runtime, and its rules for
+ * `send` are about addressing a LOCAL session -- a `sessionKey` or a `label`,
+ * and never an `agentId`. A remote teammate has none of the three, by design,
+ * so those rules refused every continuation of a remote conversation before
+ * `answerRemoteTeammateAction` was reached, and the sentences above cheerfully
+ * sent an agent into that refusal. Found by the paired journey.
+ *
+ * It is the same resolver the arm itself asks, so the tool and the arm cannot
+ * disagree about which side of the boundary an agent is on.
+ */
+export function namesARemoteTeammate(agentId: unknown): boolean {
+  const named = typeof agentId === "string" ? agentId.trim() : "";
+  return named ? resolveA2aExecution(normalizeAgentId(named)).kind !== "local" : false;
+}
 
 export type RemoteTeammateDeps = {
   send?: typeof sendA2aConversationMessage;
@@ -131,6 +153,24 @@ export async function answerRemoteTeammateAction(params: {
         : `"${agentId}" runs on another instance, and action=${params.action} needs a local thread it does not have.`,
     };
   }
+  // TWO ADDRESSES IN ONE CALL IS REFUSED, NOT RESOLVED IN THE REMOTE ONE'S
+  // FAVOUR. Once the tool lets `send` name a remote agent by `agentId`, a call
+  // carrying that AND a `sessionKey`, a `label` or a `threadId` names a session
+  // on this instance as well, and this arm runs above every local lookup, so it
+  // would win silently: words meant for a local session would leave the
+  // instance. Before the tool's rule was relaxed that call was refused ("send
+  // does not accept agentId"), and crossing the boundary is the wrong default
+  // for an ambiguous one.
+  const localAddress = LOCAL_ADDRESS_ARGS.find((name) => {
+    const value = params.args[name];
+    return typeof value === "string" && value.trim();
+  });
+  if (localAddress) {
+    return {
+      kind: "refused",
+      error: `"${agentId}" runs on another instance and is named by agentId alone; ${localAddress} addresses a session on this instance. Send again with agentId="${agentId}" and no ${localAddress}, or drop agentId to message the local session.`,
+    };
+  }
   const message = typeof params.args.message === "string" ? params.args.message.trim() : "";
   if (!message) {
     return { kind: "refused", error: "message is required." };
@@ -172,7 +212,13 @@ export async function answerRemoteTeammateAction(params: {
       // own durable count rather than a second counter.
       hopsRemaining: a2aHopsRemaining(chain),
       maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
-      sessionKey: params.context.requesterSessionKey,
+      // NO `sessionKey`, AND THAT IS THE CORRECTION THE JOURNEY FORCED. This
+      // answered the REQUESTER's own session key, while the local arm's
+      // `sessionKey` means the TARGET's -- the one an agent is told to pass
+      // back to `action=send`. So a model following the tool's own contract
+      // would have addressed itself. A remote teammate has no session key on
+      // this instance at all; `agentId` is how it is named, and `remote` says
+      // which of the two shapes this answer is.
       remote: true,
     },
   };

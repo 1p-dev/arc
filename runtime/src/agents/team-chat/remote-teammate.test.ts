@@ -19,15 +19,26 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
+import type { EasyConfig } from "../../config/config.js";
 import { ensureSelfA2aPeer } from "../../a2a/service.js";
 import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../../a2a/store/grants.js";
 import { upsertA2aPeer } from "../../a2a/store/peers.js";
 import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
 import type { A2aContext } from "../../a2a/store/types.js";
 import { setA2aTransport, type A2aTransport } from "../../a2a/transport/types.js";
+import { createTeammateTool } from "../tools/teammate-tool.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
-import { answerRemoteTeammateAction } from "./remote-teammate.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
+import { answerRemoteTeammateAction, namesARemoteTeammate } from "./remote-teammate.js";
 import { resolveAgentChatToolContext } from "./target.js";
+
+/** What the `teammate` tool needs to be built at all; the arm reads none of it. */
+const TOOL_CONFIG = {
+  tools: {
+    sessions: { visibility: "all" },
+    agentToAgent: { enabled: true, allow: ["main"] },
+  },
+} as EasyConfig;
 
 const REMOTE_KEYS = createA2aTestKeys();
 const IMPORTED = "acme-researcher";
@@ -172,6 +183,29 @@ describe("a teammate message to an agent on another instance", () => {
     expect(answer.kind).toBe("local");
   });
 
+  // Once `send` may name a remote agent by `agentId`, a call carrying a local
+  // address as well names two targets, and this arm runs above every local
+  // lookup. Resolving that in the remote one's favour would send words meant
+  // for a session on this instance to another one.
+  for (const localAddress of ["sessionKey", "label", "threadId"]) {
+    it(`refuses a remote agentId that arrives with a ${localAddress}, and nothing leaves`, async () => {
+      const answer = await answerRemoteTeammateAction({
+        action: "send",
+        args: { agentId: IMPORTED, [localAddress]: "agent:wanda:subagent:x", message: "for the local one" },
+        context: context(),
+        deps: deps(),
+      });
+
+      expect(answer.kind, JSON.stringify(answer)).toBe("refused");
+      if (answer.kind !== "refused") {
+        return;
+      }
+      expect(answer.error).toContain(localAddress);
+      expect(answer.error).toContain("runs on another instance");
+      expect(sends, "an ambiguous call crossed to the other instance").toEqual([]);
+    });
+  }
+
   it("gives the connection's own reason when the grant is revoked, not a thread sentence", async () => {
     await revokeA2aGrant(grantId);
 
@@ -216,4 +250,56 @@ describe("the actions a conversation with no local thread cannot answer", () => 
       expect(sends, `${action} reached the transport`).toEqual([]);
     });
   }
+
+  /**
+   * THE DOOR THE SENTENCES ABOVE SEND AN AGENT THROUGH, and it was shut.
+   *
+   * `open` and `post` tell an agent to use `action=send` with this `agentId`.
+   * The `teammate` TOOL validates its arguments above the runtime, and its two
+   * rules for `send` -- a `sessionKey` or a `label` is required, and `agentId`
+   * is not accepted -- are about addressing an existing LOCAL session. A remote
+   * teammate has none of the three by design, so every continuation of a remote
+   * conversation was refused with "sessionKey or label is required for send."
+   * before `answerRemoteTeammateAction` ever ran.
+   *
+   * Found by the paired journey (`test/a2a/teammate-journey.e2e.test.ts`),
+   * which is the only place the two halves meet: the arm's own suite injects
+   * the tool's arguments and the tool's own suite has no imported agent.
+   */
+  describe("the teammate tool's own argument rules", () => {
+    it("lets action=send name a remote agent, which is the only way to continue one", async () => {
+      expect(namesARemoteTeammate(IMPORTED), "the fixture registered no remote agent").toBe(true);
+      const tool = createTeammateTool({ agentSessionKey: COORDINATOR_CHAT, config: TOOL_CONFIG });
+
+      const result = await tool.execute("send-remote", { action: "send", agentId: IMPORTED, message: "hello" });
+
+      // It reached the arm rather than the argument rules. The arm answers on
+      // the real send here, which has no peer to reach in this process, so what
+      // is asserted is the SHAPE of the answer: never the local rules' words.
+      const said = textFromUnknown(result.content);
+      expect(said, "the tool refused before the remote arm was asked").not.toContain(
+        "sessionKey or label is required for send.",
+      );
+      expect(said, "the tool refused before the remote arm was asked").not.toContain("send does not accept agentId.");
+    });
+
+    it("still holds both rules for an ordinary local agent, which is every call today", async () => {
+      expect(namesARemoteTeammate(COORDINATOR)).toBe(false);
+      const tool = createTeammateTool({ agentSessionKey: COORDINATOR_CHAT, config: TOOL_CONFIG });
+
+      await expect(tool.execute("send-local-1", { action: "send", message: "hello" })).resolves.toMatchObject({
+        details: { status: "error", error: "sessionKey or label is required for send." },
+      });
+      await expect(
+        tool.execute("send-local-2", {
+          action: "send",
+          agentId: COORDINATOR,
+          sessionKey: `agent:${COORDINATOR}:other`,
+          message: "hello",
+        }),
+      ).resolves.toMatchObject({
+        details: { status: "error", error: expect.stringContaining("send does not accept agentId.") },
+      });
+    });
+  });
 });
