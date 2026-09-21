@@ -2,6 +2,14 @@
  * What a chat is told about a file crossing between two instances, on both
  * sides of it.
  *
+ * TWO DOORS IN THIS FILE UNTIL THE OLD TRANSFER PATH IS REMOVED. The SET door at
+ * the bottom (`createA2aTransferNoticeQueue`) is the one the instance transfer
+ * adapter uses, and its `data` shape is the one a card will read. The per-FILE
+ * door directly below is the old path's, keyed on a row whose writer leaves with
+ * `inbound-transfer.ts`, `outbound-offer.ts` and `receipt-inbound.ts`; it goes
+ * in the same commit as they do. Everything down to the set door's own header
+ * describes the per-file door.
+ *
  * ONE DOOR, TWO SUBJECTS. `conversation/delivery-state.ts` is the door for what
  * happened to a MESSAGE this instance sent; this is the door for what happened
  * to a FILE. They share every rule -- one typed entry, appended and never
@@ -52,10 +60,18 @@
  * remote-author marker's quoting rule. New mechanism count: zero.
  */
 
+import { agentHasLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
 import { sanitizeForPromptLiteral } from "../../agents/sanitize-for-prompt.js";
+import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
 import { appendSystemEntry } from "../../gateway/system-entry.js";
+import type { TransferEvent, TransferRefusalToken } from "../../instance-transfer/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { formatPayloadBytes } from "../../plugin-sdk/tool-payload-bounds.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { getA2aContext } from "../store/contexts.js";
 import { markA2aFileTransferNotified, type A2aFileTransfer } from "../store/file-transfers.js";
+import { A2A_TRANSFER_PURPOSE_KIND } from "./transfer-authority.js";
+import { a2aTransferInboxFolder, a2aTransferSetTag } from "./transfer-destination.js";
 
 const log = createSubsystemLogger("a2a-files");
 
@@ -272,4 +288,302 @@ export async function noteA2aTransferState(params: {
     );
     return { said: false, reason: "not_taken" };
   }
+}
+
+/*
+ * ---------------------------------------------------------------------------
+ * THE SET DOOR: what a chat is told about a SET of files moved by the instance
+ * transfer component (`instance-transfer/README.md`).
+ *
+ * ONE ENTRY PER SET PER STATE PER CHAT, NEVER ONE PER PROGRESS EVENT. The
+ * component emits `fetching` again as a transfer advances, and `retrying` each
+ * time an attempt parks. `onEvent` looks at the set id and the event's type,
+ * finds the state already said (or a type that is not a state a chat is told
+ * at all, which `retrying` is: it is the adapter's timer that wants it), and
+ * returns. A long transfer is a run of map lookups and one entry.
+ *
+ * `onEvent` IS SYNCHRONOUS AND NEVER THROWS (the component's review, N13). The
+ * component calls it inside a `try` that cannot catch a rejected promise, so
+ * the port only pushes a small job onto this module's own serial queue and the
+ * writing happens behind it.
+ *
+ * COUNT AND TOTAL SIZE, AND NOTHING ELSE, IN WHAT THE MODEL READS, in every
+ * state and on both sides (`{a80}`'s ruling). No file name: on the receiving
+ * side a name is the other instance's words, and on the sending side it is
+ * simply not needed to say what happened. `data.a2aTransfer.names` exists for a
+ * later card ONLY, holds this instance's own person's names on the SENDING side
+ * and is never filled on the receiving side: a peer's names never enter an
+ * entry at all.
+ *
+ * WRITTEN FOR THE LIGHT EVENT, TOLERANT OF THE HEAVY ONE. An event carries its
+ * own counts, `filesFailed` among them, and only the failed and skipped entries
+ * of `files`. An older event that carried every entry and no `filesFailed` is
+ * still read: the failures are then counted from the entries that say `failed`.
+ *
+ * `recovered` IS THE COMPONENT'S WORD AND MEANS ONE THING PER SIDE. On the
+ * RECEIVING side a set that was mid-fetch when the process stopped has been
+ * picked up again. On the SENDING side a set this chat was told had failed
+ * reached the other instance after all (a late receipt). The side is in `data`,
+ * so a card can tell them apart the same way the sentence does.
+ *
+ * WHO IS WOKEN. An inbound set that arrived or failed, and an outbound set that
+ * failed, are terminal news somebody may be waiting on, so they go through the
+ * centralised session-input helper with `steerMode: "interrupt"`, which starts
+ * a turn in an idle chat and joins a running one. ONLY where the chat's agent is
+ * LOCAL: a person's direct chat with an imported agent has nobody here to wake.
+ * Everything else is appended and wakes nobody. A chat the queue will not take
+ * is still told, passively, under the same key.
+ *
+ * WHAT IS REMEMBERED, AND THE EDGE. The states already said live in memory, and
+ * the idempotency key `a2a-transfer:<setId>:<state>` covers a repeat after a
+ * restart as far as the transcript's trailing window reaches
+ * (`sessions/transcript-idempotency.ts`). Accepted edge: a very long transfer
+ * that is restarted can say `fetching` a second time once the first has left
+ * that window. The durable truth is the component's `status()`, never this.
+ * ---------------------------------------------------------------------------
+ */
+
+/** The five states a chat is told. The component's other event types are not news for a chat. */
+export type A2aTransferSetState = "offered" | "fetching" | "arrived" | "failed" | "recovered";
+
+const SET_STATES: readonly string[] = ["offered", "fetching", "arrived", "failed", "recovered"] satisfies
+  A2aTransferSetState[];
+
+/** The state an event tells a chat, or null for an event that is not news for one (`retrying`). */
+export function a2aTransferSetStateOf(event: TransferEvent): A2aTransferSetState | null {
+  return SET_STATES.includes(event.type) ? (event.type as A2aTransferSetState) : null;
+}
+
+/** At most this many of the sender's own file names ride in `data`, for a card. */
+export const A2A_TRANSFER_NOTICE_MAX_NAMES = 20;
+/** And each is cut to this many characters. */
+export const A2A_TRANSFER_NOTICE_NAME_CHARS = 120;
+/** How many sets' said-states are remembered. Beyond it the oldest is forgotten and the idempotency key stands alone. */
+export const A2A_TRANSFER_NOTICE_REMEMBERED_SETS = 256;
+
+/**
+ * `data.a2aTransfer` on a set's entry. FROZEN by `{a80}`: a card renders from
+ * it, so a member added or renamed is a conversation before it is a commit.
+ */
+export type A2aTransferSetNotice = {
+  /** This instance's own short name for the set: the first 8 hex of sha256(setId). */
+  set: string;
+  state: A2aTransferSetState;
+  side: A2aTransferNoticeSide;
+  filesTotal: number;
+  filesDone: number;
+  filesFailed: number;
+  bytesTotal: number;
+  bytesDone: number;
+  /** A refusal token, only when `failed`. */
+  reason?: TransferRefusalToken;
+  /** The workspace-relative inbox folder. Receiver only. */
+  folder?: string;
+  /** The LOCAL person's own file names. Sender only, bounded, for a card only. */
+  names?: string[];
+};
+
+const count = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+
+/** A refusal token has a token's shape. Anything else in that position is not said. */
+const REASON_SHAPE = /^[a-z][a-z_]{0,39}$/;
+
+function failureReason(event: TransferEvent): TransferRefusalToken {
+  const files = Array.isArray(event.files) ? event.files : [];
+  const candidate = event.reason ?? files.find((file) => file?.state === "failed")?.reason;
+  return typeof candidate === "string" && REASON_SHAPE.test(candidate) ? candidate : "unavailable";
+}
+
+/** One event as the frozen shape. Pure, so the shape is tested without a chat. */
+export function a2aTransferSetNotice(
+  event: TransferEvent,
+  state: A2aTransferSetState,
+  ownNames?: readonly string[],
+): A2aTransferSetNotice {
+  const side: A2aTransferNoticeSide = event.direction === "outbound" ? "sender" : "receiver";
+  const files = Array.isArray(event.files) ? event.files : [];
+  const names =
+    side === "sender" && ownNames
+      ? ownNames
+          .filter((name): name is string => typeof name === "string" && name.length > 0)
+          .slice(0, A2A_TRANSFER_NOTICE_MAX_NAMES)
+          .map((name) => name.slice(0, A2A_TRANSFER_NOTICE_NAME_CHARS))
+      : [];
+  return {
+    set: a2aTransferSetTag(event.setId),
+    state,
+    side,
+    filesTotal: count(event.filesTotal),
+    filesDone: count(event.filesDone),
+    filesFailed:
+      typeof event.filesFailed === "number"
+        ? count(event.filesFailed)
+        : files.filter((file) => file?.state === "failed").length,
+    bytesTotal: count(event.bytesTotal),
+    bytesDone: count(event.bytesDone),
+    ...(state === "failed" ? { reason: failureReason(event) } : {}),
+    ...(side === "receiver" ? { folder: a2aTransferInboxFolder(event.setId) } : {}),
+    ...(names.length > 0 ? { names } : {}),
+  };
+}
+
+/**
+ * The fallback sentence for a set. A count, a size, a folder this instance
+ * chose and a token from a closed vocabulary: nothing anybody else wrote.
+ */
+export function a2aTransferSetSentence(notice: A2aTransferSetNotice): string {
+  const one = notice.filesTotal === 1;
+  const what = `${notice.filesTotal} ${one ? "file" : "files"} (${formatPayloadBytes(notice.bytesTotal)})`;
+  const receiver = notice.side === "receiver";
+  const where = notice.folder ? ` ${one ? "It is" : "They are"} in the workspace folder "${notice.folder}".` : "";
+  switch (notice.state) {
+    case "offered":
+      return receiver
+        ? `The other instance has shared ${what} with this chat. Nothing has been fetched yet.`
+        : `${what} from this chat ${one ? "has" : "have"} been offered to the other instance.`;
+    case "fetching":
+      return receiver
+        ? `${what} from the other instance ${one ? "is" : "are"} being fetched.`
+        : `The other instance is fetching ${what} shared from this chat.`;
+    case "recovered":
+      return receiver
+        ? `Fetching ${what} from the other instance has resumed after a restart.`
+        : `${what} shared from this chat reached the other instance after all and ${one ? "was" : "were"} verified there.`;
+    case "arrived":
+      return receiver
+        ? `${what} from the other instance arrived and ${one ? "was" : "were"} verified.${where}`
+        : `${what} shared from this chat reached the other instance and ${one ? "was" : "were"} verified there.`;
+    case "failed": {
+      const why = notice.reason ? ` (${notice.reason})` : "";
+      if (notice.filesDone === 0) {
+        return receiver
+          ? `${what} from the other instance did not arrive${why}.`
+          : `${what} shared from this chat did not reach the other instance${why}.`;
+      }
+      return receiver
+        ? `Only ${notice.filesDone} of ${what} from the other instance arrived${why}.${where}`
+        : `Only ${notice.filesDone} of ${what} shared from this chat reached the other instance${why}.`;
+    }
+  }
+}
+
+/** Terminal news somebody may be waiting on. Whether anybody is HERE to wake is the chat's question, asked at write time. */
+function isWakingNotice(notice: A2aTransferSetNotice): boolean {
+  return notice.side === "receiver"
+    ? notice.state === "arrived" || notice.state === "failed"
+    : notice.state === "failed";
+}
+
+type DeliverSystemInput = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
+
+export type A2aTransferNoticeQueue = {
+  /** The component's `onEvent` port. Synchronous, never throws. */
+  onEvent(event: TransferEvent): void;
+  /** Resolves when everything queued so far has been written. For a test and for shutdown. */
+  idle(): Promise<void>;
+};
+
+export function createA2aTransferNoticeQueue(
+  deps: {
+    /** The sending side's own file names for a set, remembered by whoever made the offer. */
+    namesOf?: (setId: string) => readonly string[] | undefined;
+    /** A test's queue. Production reaches the centralised helper through its lazy boundary. */
+    deliver?: DeliverSystemInput;
+  } = {},
+): A2aTransferNoticeQueue {
+  const said = new Map<string, Set<A2aTransferSetState>>();
+  let tail: Promise<void> = Promise.resolve();
+
+  function statesSaid(setId: string): Set<A2aTransferSetState> {
+    let states = said.get(setId);
+    if (!states) {
+      states = new Set();
+      said.set(setId, states);
+      if (said.size > A2A_TRANSFER_NOTICE_REMEMBERED_SETS) {
+        const oldest = said.keys().next().value;
+        if (oldest !== undefined) {
+          said.delete(oldest);
+        }
+      }
+    }
+    return states;
+  }
+
+  async function write(setId: string, contextKey: string, notice: A2aTransferSetNotice): Promise<boolean> {
+    const sessionKey = getA2aContext(contextKey)?.localSessionKey;
+    if (!sessionKey) {
+      log.warn(`evt=a2a_transfer_set_notice_failed set=${notice.set} state=${notice.state} detail="no chat"`);
+      return false;
+    }
+    const entry = {
+      type: "a2a-transfer" as const,
+      text: a2aTransferSetSentence(notice),
+      severity: notice.state === "failed" ? ("warn" as const) : ("info" as const),
+      data: { a2aTransfer: notice },
+    };
+    const idempotencyKey = `a2a-transfer:${setId}:${notice.state}`;
+    if (isWakingNotice(notice) && agentHasLocalResourcePrincipal(resolveAgentIdFromSessionKey(sessionKey))) {
+      try {
+        const deliver =
+          deps.deliver ??
+          (await import("../../agents/session-input/system-delivery.runtime.js")).deliverSystemSessionInput;
+        const delivered = await deliver({
+          sessionKey,
+          idempotencyKey,
+          input: { kind: "system", ...entry },
+          steerMode: "interrupt",
+        });
+        if (delivered.status !== "dropped") {
+          return true;
+        }
+      } catch {
+        // Told passively below: a chat that cannot be woken is still a chat that should know.
+      }
+      log.warn(`evt=a2a_transfer_set_wake_failed set=${notice.set} state=${notice.state}`);
+    }
+    const written = appendSystemEntry({ sessionKey, ...entry, idempotencyKey });
+    if (!written.ok) {
+      log.warn(
+        `evt=a2a_transfer_set_notice_failed set=${notice.set} state=${notice.state}` +
+          ` detail=${JSON.stringify(written.error ?? "")}`,
+      );
+    }
+    return written.ok;
+  }
+
+  return {
+    onEvent(event) {
+      try {
+        const state = event?.purpose?.kind === A2A_TRANSFER_PURPOSE_KIND ? a2aTransferSetStateOf(event) : null;
+        if (!state || typeof event.setId !== "string") {
+          return;
+        }
+        const states = statesSaid(event.setId);
+        if (states.has(state)) {
+          return;
+        }
+        states.add(state);
+        if (state === "recovered" && event.direction === "inbound") {
+          // A set that resumes was fetching before the restart and said so then.
+          states.add("fetching");
+        }
+        const setId = event.setId;
+        const contextKey = event.purpose.ref;
+        const notice = a2aTransferSetNotice(event, state, deps.namesOf?.(setId));
+        tail = tail
+          .then(() => write(setId, contextKey, notice))
+          .catch(() => false)
+          .then((taken) => {
+            if (!taken) {
+              // NOT REMEMBERED AS SAID, so the next event in this state says it.
+              states.delete(notice.state);
+            }
+          });
+      } catch {
+        log.warn("evt=a2a_transfer_set_notice_failed detail=\"the event could not be read\"");
+      }
+    },
+    idle: () => tail,
+  };
 }

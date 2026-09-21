@@ -26,6 +26,7 @@ import { ensureA2aLocalChat } from "../conversation/local-chat.js";
 import { a2aTransferSetTag, A2A_TRANSFER_INBOX_FOLDER } from "./transfer-destination.js";
 import {
   A2A_TRANSFER_RECHECK_INTERVAL_MS,
+  a2aTransferArrivedRefs,
   admitA2aTransferStorage,
   decodeA2aTransferPublishedRef,
   encodeA2aTransferDestination,
@@ -306,6 +307,27 @@ describe("space for a set", () => {
     expect(heldSince(before)).toBe(4_000_000);
     reservation.release();
     expect(heldSince(before)).toBe(0);
+  });
+});
+
+describe("the files of a set that really landed", () => {
+  // A PURE FUNCTION OVER THE CONTRACT TYPE, and honestly so: producing a failed
+  // entry that carries a reference for real needs a peer's manifest with planted
+  // keys, which the component now refuses to store at all.
+  it("reads a reference only from an entry whose own state is `arrived`", () => {
+    const landed = JSON.stringify({ workspaceId: "ws-host", path: `${FOLDER}/notes/readme.txt` });
+    const planted = JSON.stringify({ workspaceId: "ws-host", path: "AGENTS.md" });
+    expect(
+      a2aTransferArrivedRefs({
+        files: [
+          { index: 0, state: "arrived", bytesDone: 5, publishedRef: landed, outcome: "received" },
+          { index: 1, state: "failed", bytesDone: 0, reason: "content_missing", publishedRef: planted },
+          { index: 2, state: "pending", bytesDone: 0, publishedRef: planted },
+          { index: 3, state: "arrived", bytesDone: 5, publishedRef: "not a reference" },
+          { index: 4, state: "arrived", bytesDone: 5 },
+        ],
+      }),
+    ).toEqual([{ workspaceId: "ws-host", path: `${FOLDER}/notes/readme.txt` }]);
   });
 });
 
