@@ -248,6 +248,7 @@ beforeEach(() => {
   h.request.mockReset();
   h.toastSuccess.mockReset();
   h.toastError.mockReset();
+  h.toastMessage.mockReset();
   h.rosterRefresh.mockClear();
   h.roster = [
     {
@@ -319,15 +320,34 @@ describe("Connections page", () => {
     expect(methodsCalled()).not.toContain("a2a.pair.code");
   });
 
-  it("sends the typed code through a2a.pair.approve", async () => {
+  it("takes a long pasted code, untidy as it came, and sends exactly that through a2a.pair.approve", async () => {
+    // Pairing wire 4: the code is a thirty-character secret in six groups,
+    // pasted out of a message. This is the page's REAL submit path: the box,
+    // the Approve button, the RPC. The page has no decoder of its own, so what
+    // reaches the runtime is what was pasted, whole: lower case, a doubled
+    // space, a line's worth of padding and all. Forgiving those is the job of
+    // the ONE decoder (`normalizeA2aPairingSecret`), and the runtime's
+    // `incoming.test.ts` pins that it does.
+    const pasted = "  k7m2q-9xwld ab3kf  7qmzp-HJ4TN-c8r5v ";
+    answers["a2a.pair.approve"] = { ok: true, payload: { grant: GRANT, peer: PEER, publication: OUR_PUBLICATION } };
     renderPage(TAB.requests);
     await screen.findByText(/Nordvik wants this agent/);
 
-    fireEvent.change(screen.getByLabelText("Code they read out"), { target: { value: "AB3K9-7QMZP" } });
+    const box = screen.getByLabelText("Code they sent you") as HTMLInputElement;
+    // Nothing on the box cuts a long code short or guesses at its shape.
+    expect(box.getAttribute("maxlength")).toBeNull();
+    expect(box.getAttribute("pattern")).toBeNull();
+    // The person is told, before they press anything, that untidy is fine.
+    expect(box).toHaveAccessibleDescription(/Spaces, hyphens and capitals do not matter/);
+
+    fireEvent.change(box, { target: { value: pasted } });
+    expect(box.value).toBe(pasted);
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
     await waitFor(() => expect(methodsCalled()).toContain("a2a.pair.approve"));
-    expect(paramsFor("a2a.pair.approve")).toEqual({ requestId: "req_in", code: "AB3K9-7QMZP" });
+    expect(paramsFor("a2a.pair.approve")).toEqual({ requestId: "req_in", code: pasted });
+    // WHO was let in, and to what, said on success.
+    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalledWith("Approved. Nordvik can use Researcher."));
   });
 
   it("lets an empty box reach the runtime, because an empty code is a wrong one", async () => {
@@ -348,7 +368,7 @@ describe("Connections page", () => {
     renderPage(TAB.requests);
     await screen.findByText(/Nordvik wants this agent/);
 
-    fireEvent.change(screen.getByLabelText("Code they read out"), { target: { value: "NOPE" } });
+    fireEvent.change(screen.getByLabelText("Code they sent you"), { target: { value: "NOPE" } });
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
     const alert = await screen.findByRole("alert");
@@ -369,13 +389,15 @@ describe("Connections page", () => {
     renderPage(TAB.requests);
     await screen.findByText(/Nordvik wants this agent/);
 
-    fireEvent.change(screen.getByLabelText("Code they read out"), { target: { value: "NOPE" } });
+    fireEvent.change(screen.getByLabelText("Code they sent you"), { target: { value: "NOPE" } });
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
     const alert = await screen.findByRole("alert");
-    // The wording moved with the derivation: a mismatch was a typo, and is now
-    // a typo OR somebody in the middle, so the sentence says both.
-    expect(alert).toHaveTextContent("That code does not match.");
+    // The wording moved with the wire: under wire 4 a mismatch is a code that
+    // lost a piece, a code for another request, or a request that is not from
+    // the person who sent the code, so the sentence says all three.
+    expect(alert).toHaveTextContent("That code does not match this request.");
+    expect(alert).toHaveTextContent("turn the request down");
     expect(alert).toHaveTextContent("somebody may be in the middle");
     expect(alert).not.toHaveTextContent("invalid_code");
   });
@@ -415,6 +437,104 @@ describe("Connections page", () => {
 
     expect(await screen.findByText("QF7T2-9XWLD")).toBeVisible();
     expect(paramsFor("a2a.pair.code")).toEqual({ requestId: "req_out" });
+  });
+
+  it("hands the code over whole in a copy box, with the PATH of the other person's Requests tab", async () => {
+    const code = "K7M2Q-9XWLD-AB3KF-7QMZP-HJ4TN-C8R5V";
+    answers["a2a.pair.code"] = { ok: true, payload: { requestId: "req_out", code, expiresAtMs: NOW + 240_000 } };
+    renderPage(TAB.sharedWithYou);
+    await settled();
+    fireEvent.click(screen.getByRole("button", { name: "Show the code" }));
+
+    // Whole, in one element, never cut off with an ellipsis: a code a person
+    // can only see part of is a code somebody retypes.
+    const shown = await screen.findByText(code);
+    expect(shown.tagName).toBe("CODE");
+    expect(shown.className).not.toMatch(/truncate/);
+    const row = shown.closest("li") as HTMLElement;
+    expect(within(row).getByRole("button", { name: "Copy code" })).toBeVisible();
+    // Where the OTHER person pastes it: a path, which opens on their address.
+    expect(within(row).getByText(TAB.requests).tagName).toBe("CODE");
+    expect(within(row).getByRole("button", { name: "Copy path" })).toBeVisible();
+    // And never a link: one made here would open THIS installation.
+    expect(row.querySelector('a[href*="/admin/connections"]')).toBeNull();
+    // It goes to a person, and the row says that is the whole of their part.
+    expect(row).toHaveTextContent(/Whoever enters it is who gets connected/);
+    // Nothing is left for this side's person to press: no read-it-out, no
+    // "they said it was accepted".
+    expect(row).not.toHaveTextContent(/read (this|it) out|on the call/i);
+    expect(within(row).queryByRole("button", { name: /code was accepted/i })).toBeNull();
+  });
+
+  it("finishes by itself once the other installation has proved a yes", async () => {
+    answers["a2a.pair.poll"] = { ok: true, payload: { state: "approved" } };
+    answers["a2a.pair.claim"] = {
+      ok: true,
+      payload: { state: "approved", imported: { ...IMPORTED, localAgentId: "a2a:peer_1:planner" } },
+    };
+    renderPage(TAB.sharedWithYou);
+    await settled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Check if they approved" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.pair.claim"));
+    expect(paramsFor("a2a.pair.claim")).toEqual({ requestId: "req_out" });
+    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalledWith("Done. The agent is in your list now."));
+  });
+
+  it("imports nothing while they have not entered it, and claims nothing either", async () => {
+    answers["a2a.pair.poll"] = { ok: true, payload: { state: "pending" } };
+    renderPage(TAB.sharedWithYou);
+    await settled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Check if they approved" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.pair.poll"));
+    await waitFor(() =>
+      expect(h.toastMessage).toHaveBeenCalledWith("Not approved yet. They still have to paste the code in."),
+    );
+    expect(methodsCalled()).not.toContain("a2a.pair.claim");
+  });
+
+  it("keeps a forged link's refusal on the row, in words, and claims nothing", async () => {
+    answers["a2a.pair.poll"] = {
+      ok: false,
+      error: { code: "INVALID_REQUEST", message: "peer_unproven", details: { reason: "peer_unproven" } },
+    };
+    renderPage(TAB.sharedWithYou);
+    await settled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Check if they approved" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/could not prove it holds the code you sent/);
+    expect(alert).toHaveTextContent(/Nothing was added/);
+    expect(alert).not.toHaveTextContent("peer_unproven");
+    expect(alert.closest("li")).not.toBeNull();
+    expect(methodsCalled()).not.toContain("a2a.pair.claim");
+  });
+
+  it("says why above the list when the runtime ends a request, because the row goes with it", async () => {
+    answers["a2a.pair.poll"] = {
+      ok: false,
+      error: { code: "INVALID_REQUEST", message: "peer_unproven_ended", details: { reason: "peer_unproven_ended" } },
+    };
+    renderPage(TAB.sharedWithYou);
+    await settled();
+    const listsBefore = methodsCalled().filter((method) => method === "a2a.pair.list").length;
+
+    fireEvent.click(screen.getByRole("button", { name: "Check if they approved" }));
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("alert").some((alert) => alert.closest("li") === null && /has been dropped/.test(alert.textContent ?? "")),
+      ).toBe(true),
+    );
+    // The lists are read again, which is what takes the dead row away.
+    await waitFor(() =>
+      expect(methodsCalled().filter((method) => method === "a2a.pair.list").length).toBeGreaterThan(listsBefore),
+    );
+    expect(methodsCalled()).not.toContain("a2a.pair.claim");
   });
 
   it("asks for access from a pasted link", async () => {

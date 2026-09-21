@@ -33,9 +33,18 @@ import { useAgentList } from "@/monitors/hooks";
  * Every fact on a row is one a peer is allowed to know we know -- who is
  * asking, which of our agents, which way the access runs, how long the code
  * lasts and how many tries have been spent. The code itself is on neither side
- * of this list; it arrives by voice or message from the other person and goes
- * straight from the box to `a2a.pair.approve`, which the runtime refuses to
- * everything except an authenticated person.
+ * of this list and this installation does not have it in any form: it is a
+ * secret the ASKING installation minted (pairing wire 4), it arrives in a
+ * message from the other person, and it goes straight from the box to
+ * `a2a.pair.approve`, which the runtime refuses to everything except an
+ * authenticated person.
+ *
+ * THE BOX TAKES A LONG PASTED CODE AND CHANGES NOTHING IN IT. Thirty characters
+ * in six groups, so it is pasted and not typed, and the box is as wide as the
+ * row. Grouping, spaces and capitals are forgiven by the ONE decoder the code
+ * has, `normalizeA2aPairingSecret` in the runtime's `a2a/pairing-code.ts`: the
+ * page sends exactly what is in the box, because a second decoder here would be
+ * a second opinion about what a valid code is.
  *
  * A refusal is shown exactly as the runtime worded it, beside the box and not
  * only in a toast. The page does not read the words to decide anything: Easy is
@@ -72,8 +81,8 @@ export function IncomingRequestsSection({
     <ConnectionsSection title="Waiting for you" headingHidden headingRef={heading}>
       {incoming.length === 0 ? (
         <ConnectionsEmpty icon={Inbox} title="Nothing is waiting for you">
-          When somebody opens a link you sent them and asks for access, their request appears here with a code to
-          check.
+          When somebody opens a link you sent them and asks for access, their request appears here. They send you a
+          code, and you paste it in to let them in.
         </ConnectionsEmpty>
       ) : (
         <ul className="space-y-2">
@@ -118,6 +127,7 @@ function IncomingRequestRow({
   const roster = useAgentList();
   const now = useNow(15_000).getTime();
   const inputId = useId();
+  const hintId = useId();
   const errorId = useId();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<"approve" | "reject" | null>(null);
@@ -201,21 +211,27 @@ function IncomingRequestRow({
           : "They gave no address to reply to, so this installation will not be able to send them anything after a conversation goes quiet. They can still start one and get answers."}
       </p>
       <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end">
-        <div className="space-y-1">
+        <div className="min-w-0 flex-1 space-y-1">
           <Label htmlFor={inputId} className="text-xs font-medium text-foreground">
-            Code they read out
+            Code they sent you
           </Label>
           <Input
             id={inputId}
             value={code}
             onChange={(event) => setCode(event.target.value)}
             autoComplete="off"
+            autoCapitalize="characters"
+            autoCorrect="off"
             spellCheck={false}
+            placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
             disabled={busy !== null}
-            aria-describedby={refusal ? errorId : undefined}
+            aria-describedby={refusal ? `${hintId} ${errorId}` : hintId}
             aria-invalid={refusal !== null}
-            className="h-11 font-mono text-sm tracking-widest sm:h-8 sm:w-56"
+            className="h-11 w-full font-mono text-sm sm:h-8"
           />
+          <p id={hintId} className="text-[11px] text-muted-foreground">
+            Paste it as it came. Spaces, hyphens and capitals do not matter.
+          </p>
         </div>
         <RowAction primary icon={Check} busy={busy === "approve"} disabled={busy !== null} onClick={() => void approve()}>
           Approve

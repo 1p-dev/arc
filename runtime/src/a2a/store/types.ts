@@ -118,29 +118,43 @@ export type A2aPairingRequest = {
   direction: A2aGrantDirection;
   granteePeerId: string;
   publicationId: string;
-  /** The requester's SALTED commitment to its code. The code itself never crosses the wire. */
-  codeHash: string;
-  /** The salt behind that commitment, and the HKDF salt of the derivation. */
-  codeSalt?: string;
-  /** What the REQUESTER committed to before it saw the owner's contribution. Owner side. */
-  sasCommitment?: string;
-  /** This side's ephemeral private key, until the code is derived. */
-  sasPrivateKeyPem?: string;
+  /**
+   * OWNER SIDE: the asking installation's proof of knowledge, once it has landed.
+   *
+   * A MAC under the secret the asking person copied out, over the pairing as
+   * the ASKING side sees it. The secret the owner's person enters is checked
+   * against this and nothing else. A row without one cannot be approved by any
+   * secret, which is what a request whose `pair/prove` never arrived is.
+   */
+  requesterProof?: string;
+  /**
+   * OWNER SIDE: this installation's own proof, written by the approval that
+   * CONSUMED the row.
+   *
+   * Present means approved: the row can never be approved again, and it stays
+   * only so the asking side's next status call can fetch this and verify it
+   * before importing anything. It goes when the row expires.
+   */
+  ownerProof?: string;
   /**
    * The REQUESTING side's return address, from the signed request body.
    *
-   * Kept on the owner's row because the owner needs it twice after the request:
-   * at the reveal, to derive the same code, and at the approval, to put it on
-   * the grant. Absent when the requester has no public URL.
+   * Kept on the owner's row because the owner needs it three times after the
+   * request: to show its person what they are approving, to rebuild the
+   * transcript the proofs are over, and to put it on the grant. Absent when the
+   * requester has no public URL.
    */
   returnOrigin?: string;
   /**
-   * WHETHER this side holds the code, which is the only thing about it that
-   * belongs on a row every reader sees. The code itself is not on this type:
+   * WHETHER this side holds the code (the secret its own person copies out),
+   * which is the only thing about it that belongs on a row every reader sees.
+   * True on the ASKING side's row alone: the owner never stores the secret at
+   * all. The code itself is not on this type:
    * `listA2aPairingRequests` and `getA2aPairingRequest` handed the plaintext to
    * every caller, and three call sites remembered to strip it. One accessor
-   * returns it now -- `readA2aPairingRequestCode` -- and one function calls
-   * that, the human-only one.
+   * returns it now -- `readA2aPairingRequestCode` -- and its callers are the
+   * two in `pairing/outgoing.ts`: the reader that shows it to this side's own
+   * person, and the check of the owner's proof.
    */
   holdsCode: boolean;
   /** The id the OWNER assigned, which the requester quotes when it asks for a decision. */

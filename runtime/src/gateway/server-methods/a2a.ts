@@ -477,8 +477,10 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
    * The peer's answer, reported. NOTHING IS IMPORTED HERE.
    *
    * Management, so the page can run it on a beat while a code is on screen.
-   * `approved` means "they say yes, go and check with them"; the import itself
-   * is `a2a.pair.claim`.
+   * `approved` means "they entered the code, and their installation PROVED it
+   * holds it": an unproved `approved` is refused inside, as `peer_unproven`,
+   * and never reaches this answer. The import itself is `a2a.pair.claim`, which
+   * the page calls on the same beat.
    */
   "a2a.pair.poll": async ({ params, respond, client }) => {
     const requestId = stringParam(params, "requestId");
@@ -499,10 +501,11 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
     respond(true, { state: result.state }, undefined);
   },
 
-  // The page's "They said the code was accepted". Management since the ruling
-  // of 2026-09-21: the tool finishes an import through the same owner
-  // (`claimOutgoingPairingRequest`), and `a2a/contract.ts` records what a
-  // person's press here still proves that an agent's claim does not.
+  // Finishing the import. Management since the ruling of 2026-09-21: the page
+  // (on its poll's beat), a person's press and the tool all finish an import
+  // through the same owner (`claimOutgoingPairingRequest`), and under pairing
+  // wire 4 it no longer matters which: nothing is imported without the owner's
+  // verified proof. `a2a/contract.ts` records the history.
   "a2a.pair.claim": async ({ params, respond, client }) => {
     const requestId = stringParam(params, "requestId");
     if (!requestId) {
@@ -576,7 +579,10 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
     );
   },
 
-  // A PERSON only, and the one place a typed code is accepted.
+  // A PERSON only, and the one place a code is accepted. It is the secret the
+  // asking side minted, arriving from this instance's own person and from
+  // nowhere else: it is never logged here, and the refusal carries a reason
+  // token and no detail.
   "a2a.pair.approve": async ({ params, respond, client }) => {
     const requestId = stringParam(params, "requestId");
     const code = (params as { code?: unknown })?.code;

@@ -35,7 +35,6 @@ let answer: { status: number; body: string | Buffer } = {
     expiresAtMs: Date.now() + 600_000,
     peerPublicKey: "k",
     hostAgentId: "researcher",
-    ephemeralPublicKey: "e",
   }),
 };
 
@@ -78,8 +77,7 @@ function request(target: A2aPeerTarget) {
     v: A2A_PAIRING_WIRE_VERSION,
     publicKey: "pk",
     shareToken: target.shareToken,
-    codeSalt: "salt",
-    sasCommitment: "commit",
+    returnOrigin: "https://asking.example",
   };
 }
 
@@ -90,7 +88,10 @@ describe("a pairing call to a loopback peer", () => {
     expect(result).toMatchObject({ ok: true });
     expect(connections).toBe(1);
     expect(received[0]?.url).toBe("/__a2a__/pair/request");
-    expect(JSON.parse(received[0]?.body ?? "{}")).toMatchObject({ shareToken: TOKEN, sasCommitment: "commit" });
+    expect(JSON.parse(received[0]?.body ?? "{}")).toMatchObject({
+      shareToken: TOKEN,
+      returnOrigin: "https://asking.example",
+    });
   });
 
   it("is refused for the agent tool, and no socket is opened", async () => {
@@ -134,14 +135,13 @@ describe("a pairing call to a loopback peer", () => {
           expiresAtMs: Date.now() + 600_000,
           peerPublicKey: "k",
           hostAgentId: "researcher",
-          ephemeralPublicKey: "e",
         }),
       };
     }
   });
 
   it("refuses all three calls of a pairing, not only the first", async () => {
-    // `reveal` and `status` are separate calls on separate URLs, and a guard
+    // `prove` and `status` are separate calls on separate URLs, and a guard
     // wired into one of the three would look exactly like a guard wired into
     // all of them until somebody got as far as the second.
     const target: A2aPeerTarget = { origin: "http://10.0.0.7:8080", shareToken: TOKEN };
@@ -151,12 +151,12 @@ describe("a pairing call to a loopback peer", () => {
       reason: "destination_not_allowed",
     });
     expect(
-      await tool.revealPairing(target, {
+      await tool.provePairing(target, {
         v: A2A_PAIRING_WIRE_VERSION,
         publicKey: "pk",
         requestId: "req-1",
         shareToken: TOKEN,
-        ephemeralPublicKey: "e",
+        proof: "p",
       }),
     ).toMatchObject({ ok: false, reason: "destination_not_allowed" });
     expect(

@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import {
   chargeFailedA2aPairingAttempt,
+  consumeA2aPairingRequest,
   readA2aPairingRequestCode,
+  recordA2aPairingRequesterProof,
   createA2aPairingRequest,
   deleteA2aPairingRequest,
   getA2aPairingRequest,
@@ -32,7 +34,6 @@ afterEach(() => {
 const BASE = {
   granteePeerId: "peer-a",
   publicationId: "pub-1",
-  codeHash: "hash-of-a-code",
 } as const;
 
 describe("pairing requests", () => {
@@ -46,7 +47,6 @@ describe("pairing requests", () => {
       direction: "export",
       granteePeerId: "peer-a",
       publicationId: "pub-1",
-      codeHash: "hash-of-a-code",
       attempts: 0,
     });
   });
@@ -159,6 +159,46 @@ describe("pairing requests", () => {
     expect(listA2aPairingRequests({ now: () => now + 1_000 })).toEqual([]);
   });
 
+  it("keeps the LATEST proof for a pending request, and none at all once it is consumed", async () => {
+    const request = await createA2aPairingRequest({ ...BASE, direction: "export", expiresAtMs: Date.now() + 60_000 });
+    expect(await recordA2aPairingRequesterProof({ requestId: request.requestId, proof: "first" })).toBe(true);
+    expect(await recordA2aPairingRequesterProof({ requestId: request.requestId, proof: "second" })).toBe(true);
+    expect(getA2aPairingRequest(request.requestId)?.requesterProof).toBe("second");
+    // Nothing to write to is an answer, not a throw.
+    expect(await recordA2aPairingRequesterProof({ requestId: "never-existed", proof: "x" })).toBe(false);
+
+    expect(await consumeA2aPairingRequest({ requestId: request.requestId, ownerProof: "ours" })).toBe(true);
+    expect(await recordA2aPairingRequesterProof({ requestId: request.requestId, proof: "third" })).toBe(false);
+    expect(getA2aPairingRequest(request.requestId)).toMatchObject({ requesterProof: "second", ownerProof: "ours" });
+  });
+
+  it("consumes a request exactly once, whoever asks second", async () => {
+    // The guard is in the statement, so two approvals racing on one row cannot
+    // both win, and a replayed one changes nothing.
+    const request = await createA2aPairingRequest({ ...BASE, direction: "export", expiresAtMs: Date.now() + 60_000 });
+    const [first, second] = await Promise.all([
+      consumeA2aPairingRequest({ requestId: request.requestId, ownerProof: "one" }),
+      consumeA2aPairingRequest({ requestId: request.requestId, ownerProof: "two" }),
+    ]);
+    expect([first, second].filter(Boolean)).toHaveLength(1);
+    expect(await consumeA2aPairingRequest({ requestId: request.requestId, ownerProof: "three" })).toBe(false);
+    expect(getA2aPairingRequest(request.requestId)?.ownerProof).toBe(first ? "one" : "two");
+  });
+
+  it("lists pending requests only: a consumed one is kept for one reader, by id", async () => {
+    const pending = await createA2aPairingRequest({ ...BASE, direction: "export", expiresAtMs: Date.now() + 60_000 });
+    const consumed = await createA2aPairingRequest({
+      ...BASE,
+      publicationId: "pub-2",
+      direction: "export",
+      expiresAtMs: Date.now() + 60_000,
+    });
+    await consumeA2aPairingRequest({ requestId: consumed.requestId, ownerProof: "ours" });
+    expect(listA2aPairingRequests().map((row) => row.requestId)).toEqual([pending.requestId]);
+    // The status route reads it by id, which is how the asking side gets the proof.
+    expect(getA2aPairingRequest(consumed.requestId)?.ownerProof).toBe("ours");
+  });
+
   it("survives a restart", async () => {
     const request = await createA2aPairingRequest({
       ...BASE,
@@ -166,6 +206,6 @@ describe("pairing requests", () => {
       expiresAtMs: Date.now() + 60_000,
     });
     env.restart();
-    expect(getA2aPairingRequest(request.requestId)?.codeHash).toBe("hash-of-a-code");
+    expect(getA2aPairingRequest(request.requestId)?.publicationId).toBe("pub-1");
   });
 });

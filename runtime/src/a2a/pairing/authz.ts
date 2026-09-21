@@ -75,7 +75,8 @@ export function authorizeA2aPairingManagement(caller: A2aPairingCaller): A2aPair
  * scopes its session holds. `incoming.ts` holds its callers in the pairing
  * half: approving, and turning a request down, which is as final. Reading a
  * code and finishing an import are management (`outgoing.ts`), and
- * `contract.ts` records what that ruling gave up.
+ * `contract.ts` records what that ruling gave up for a day and how pairing
+ * wire 4 gave it back.
  */
 export function authorizeA2aPairingConfirmation(caller: A2aPairingCaller): A2aPairingAuthz {
   if (caller.kind === "agent") {

@@ -299,8 +299,6 @@ describe("the other two callers of the same rule", () => {
       v: A2A_PAIRING_WIRE_VERSION,
       publicKey: "pk",
       shareToken: target.shareToken,
-      codeSalt: "salt",
-      sasCommitment: "commit",
     });
     // `malformed_reply` reads to an operator as "that is not an Easy instance",
     // and it used to arrive with 200 bytes of somebody's HTML attached.

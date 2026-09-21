@@ -11,8 +11,11 @@
  * NOT A SECOND MECHANISM. Every call here is the operator RPC a person's UI
  * makes, in the order a person makes it, against `{07}`'s unmodified fixture.
  * Nothing is stubbed and no shortcut is taken: there is no way to mint a grant
- * that skips the spoken code, and this deliberately does not invent one, because
- * a test that paired by writing rows would prove nothing about pairing.
+ * that skips the code a person carries across, and this deliberately does not
+ * invent one, because a test that paired by writing rows would prove nothing
+ * about pairing. Since pairing wire 4 the code is a secret the requester mints
+ * and both installations prove they hold; the five calls and their order are
+ * the same, so no caller of this module changed.
  *
  * ## It throws; it does not assert
  *
@@ -24,8 +27,8 @@
  *
  * ## Who is who
  *
- * `owner` hosts the agent and approves. `requester` pastes the link, reads the
- * code out and claims. They are not symmetrical and the names say so: a
+ * `owner` hosts the agent and approves. `requester` pastes the link, hands the
+ * code over and claims. They are not symmetrical and the names say so: a
  * reciprocal import is two runs of this with the roles swapped, which is the
  * shape `docs/conversations.md` requires for separate mappings.
  *
@@ -43,7 +46,7 @@
 
 import { randomUUID } from "node:crypto";
 import { A2A_PAIRING_WIRE_VERSION } from "../../src/a2a/contract.js";
-import { normalizeA2aPairingCode } from "../../src/a2a/pairing-code.js";
+import { normalizeA2aPairingSecret } from "../../src/a2a/pairing-code.js";
 import { signA2aRequest } from "../../src/a2a/request-auth.js";
 import { publicKeyRawBase64UrlFromPem } from "../../src/infra/device-identity.js";
 import type { EasyInstance } from "./easy-instance.js";
@@ -163,10 +166,13 @@ export async function requestPairing(params: {
 }
 
 /**
- * The requester's person reads the code out.
+ * The requester's person copies the code, to send to the owner's person.
  *
- * It exists on the requester's row alone -- the owner holds only a commitment to
- * it, which is what makes speaking it aloud mean anything.
+ * Under pairing wire 4 it is a secret the REQUESTER minted, and it exists on
+ * the requester's row alone: the owner holds only the requester's proof of it,
+ * which is what makes entering it on the owner's side mean anything. The name
+ * and the signature are wire 3's and are kept, because every paired scenario
+ * calls this.
  */
 export async function readPairingCode(params: {
   requester: EasyInstance;
@@ -178,7 +184,8 @@ export async function readPairingCode(params: {
   // it is a browser. Added by {01} with the gate, so this helper keeps working.
   const result = await personRpc<CodeResult>(params.requester, "a2a.pair.code", { requestId: params.requestId });
   const code = require(result.code, "code", "code");
-  require(normalizeA2aPairingCode(code), "code", "readable code");
+  // The ONE decoder: a code it cannot read is not a code the owner could enter.
+  require(normalizeA2aPairingSecret(code), "code", "readable code");
   return code;
 }
 
@@ -222,14 +229,12 @@ export async function approvePairing(params: {
  * The claim CONSUMES the request, so calling this twice is refused with
  * `unknown_request` and produces no second roster row.
  *
- * AS THE PERSON, like reading the code out and typing it in. The independent
- * review of the key binding found that the requester's side used to claim by
- * itself on an unsigned "approved", which left the spoken code protecting only
- * the owner; the operator ruling makes this the third human-only call, so the
- * requester's person confirms before an agent is imported. Routed through the
- * person client here BEFORE that gate lands rather than after: a person-shaped
- * client is a perfectly ordinary caller for a method that is not yet gated, so
- * this is correct in both worlds and there is no window where the helper breaks.
+ * AS THE PERSON, because that is who these scenarios stand in for. Who claims
+ * no longer matters to safety: under pairing wire 4 the claim imports nothing
+ * until the owner has PROVED it holds the requester's secret, so a person, the
+ * page on its poll's beat and an agent all finish the same import or none of
+ * them does (`src/a2a/pairing/outgoing.ts`). The person client also reaches a
+ * loopback peer, which the fixture's cli-mode client is refused.
  */
 export async function claimPairing(params: {
   requester: EasyInstance;

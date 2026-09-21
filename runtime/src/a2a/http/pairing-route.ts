@@ -1,8 +1,9 @@
 /**
- * The two HTTP endpoints a peer reaches during pairing.
+ * The three HTTP endpoints a peer reaches during pairing.
  *
  *   POST /__a2a__/pair/request   a peer asks to use one of our published agents
- *   POST /__a2a__/pair/status    it asks whether a person here has approved
+ *   POST /__a2a__/pair/prove     it hands over its proof that it holds the secret
+ *   POST /__a2a__/pair/status    it asks whether a person here has entered it
  *
  * Registered with `auth: "plugin"`, which means the gateway's bearer check does
  * NOT run and this route owns its entire denial path. That is correct and it is
@@ -16,15 +17,20 @@
  * the signature against the key in the body and then checks the key id in the
  * signature equals the key id derived from that body. That proves possession of
  * the key being presented -- all it can prove, and all it needs to. It says
- * nothing about WHO holds it, which is exactly what the human code settles.
+ * nothing about WHO holds it, which is what the copied secret settles: the
+ * asking side's proof is kept here until a person enters the secret, and our
+ * own proof goes back on an approved status answer (`../pairing/proof.ts`).
+ *
+ * NOTHING HERE EVER SEES THE SECRET. It arrives from this instance's own
+ * person, through the authenticated `a2a.pair.approve`, and from nowhere else.
  *
  * WHAT THE HANDLERS WILL NOT SAY. A status reply is `pending`, `approved` or
  * `unknown`, and `unknown` covers an id that never existed, one that expired
  * and one whose attempts ran out. Nothing here tells a caller which agents this
  * instance publishes, whether a peer is known, or how many tries are left.
  *
- * And not saying it is about BEHAVIOUR as well as shape. An agent this instance
- * does not publish answers with the same four fields as one it does, and -- the
+ * And not saying it is about BEHAVIOUR as well as shape. A token this instance
+ * does not know answers with the same four fields as one it does, and -- the
  * half that was missing -- it answers the same way twice, because a real
  * publication dedups and a decoy that minted fresh values on every probe was
  * distinguishable in two calls. See `pairing-decoy.ts`.
@@ -57,12 +63,12 @@ import { getA2aPairingRequest } from "../store/pairing-requests.js";
 import { deriveA2aPeerKeyId, getA2aPeerByKeyId } from "../store/peers.js";
 import { listA2aPublishedAgents } from "../store/publications.js";
 import type { A2aPublishedAgent } from "../store/types.js";
-import { recordIncomingPairingRequest, recordIncomingPairingReveal } from "../pairing/incoming.js";
+import { recordIncomingPairingProof, recordIncomingPairingRequest } from "../pairing/incoming.js";
 import type {
+  A2aPairingProveBody,
+  A2aPairingProveReply,
   A2aPairingRequestBody,
   A2aPairingRequestReply,
-  A2aPairingRevealBody,
-  A2aPairingRevealReply,
   A2aPairingStatusBody,
   A2aPairingStatusReply,
 } from "../pairing/peer-client.js";
@@ -253,8 +259,8 @@ export async function a2aHttpHandler(req: IncomingMessage, res: ServerResponse):
     await handlePairRequest(req, res);
     return true;
   }
-  if (path === `${A2A_HTTP_ROUTE_PREFIX}/pair/reveal`) {
-    await handlePairReveal(req, res);
+  if (path === `${A2A_HTTP_ROUTE_PREFIX}/pair/prove`) {
+    await handlePairProve(req, res);
     return true;
   }
   if (path === `${A2A_HTTP_ROUTE_PREFIX}/pair/status`) {
@@ -271,11 +277,7 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
     return;
   }
   const { body } = verified;
-  if (
-    typeof body.shareToken !== "string" ||
-    typeof body.sasCommitment !== "string" ||
-    typeof body.codeSalt !== "string"
-  ) {
+  if (typeof body.shareToken !== "string") {
     refuse(res, 400, "malformed_body");
     return;
   }
@@ -284,11 +286,10 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
     requesterPublicKey: verified.publicKey,
     ...(typeof body.label === "string" ? { requesterLabel: body.label } : {}),
     shareToken: body.shareToken,
-    codeSalt: body.codeSalt,
-    sasCommitment: body.sasCommitment,
     // Where this caller may be called back. It is part of the SIGNED body, so
     // it is the caller's own claim proved with the caller's own key, and it is
-    // in the code both people compare, so it cannot be swapped in flight. A
+    // in the transcript both proofs are over, so it cannot be swapped in
+    // flight. A
     // non-string is simply absent: an unreadable address is no address, and a
     // pairing without one still works for everything but a later follow-up.
     ...(typeof body.returnOrigin === "string" ? { returnOrigin: body.returnOrigin } : {}),
@@ -315,7 +316,7 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
     // can read logs. The fingerprint is enough to tell two probes apart.
     log.info(`a2a pairing decoy: no publication for share ${a2aShareTokenFingerprint(body.shareToken)}`);
     // REMEMBERED, NOT MINTED. A real publication dedups, so the same signed
-    // body twice comes back with the same three values; a decoy that minted
+    // body twice comes back with the same values; a decoy that minted
     // fresh ones each time was distinguishable in two probes, whatever its
     // shape. `pairing-decoy.ts` says what that cost and what bounds it.
     const decoy = a2aPairingDecoyFor({ requesterKeyId: verified.keyId, shareToken: body.shareToken });
@@ -329,9 +330,6 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
       // own id for the agent behind the token, so an empty string here would be
       // the tell that used to be the 409.
       hostAgentId: decoy.hostAgentId,
-      // A contribution to an exchange that will never be approved: the decoy
-      // has to carry one or its shape is the tell.
-      ephemeralPublicKey: decoy.ephemeralPublicKey,
     } satisfies A2aPairingRequestReply);
     return;
   }
@@ -350,57 +348,50 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
     expiresAtMs: recorded.request.expiresAtMs,
     peerPublicKey: identity.identity.publicKey,
     hostAgentId: recorded.publication.hostAgentId,
-    ephemeralPublicKey: recorded.ephemeralPublicKey,
   };
   sendJson(res, 200, reply);
 }
 
 /**
- * The requester's contribution, after it has seen ours.
+ * The asking side's proof that it holds the secret, kept for our person to
+ * check the secret against.
  *
- * Both sides can derive the code once this lands, and neither could before:
- * that is the commit-then-reveal order, and it is why this is its own call
- * rather than a field on the request.
+ * Its own call rather than a field on the request, because the transcript it is
+ * over names OUR request id and OUR key as the asking side saw them, and both
+ * are in the reply to `pair/request`.
+ *
+ * ONE ANSWER FOR EVERYTHING THAT IS NOT A LIVE, PENDING REQUEST OF THIS PEER'S:
+ * status 200 and `unknown`, for an id that never existed, one that expired, one
+ * for another peer, one for another publication and one already approved. A
+ * body whose proof is not the SHAPE of one is `malformed_body`, judged before
+ * any row is read, so it says nothing about what exists.
  */
-async function handlePairReveal(req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function handlePairProve(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const origin = resolveA2aRequestUrl(req);
-  const verified = await verifyPeerRequest<A2aPairingRevealBody>({ req, res, origin });
+  const verified = await verifyPeerRequest<A2aPairingProveBody>({ req, res, origin });
   if (!verified) {
     return;
   }
   const { body } = verified;
-  if (
-    typeof body.requestId !== "string" ||
-    typeof body.shareToken !== "string" ||
-    typeof body.ephemeralPublicKey !== "string"
-  ) {
+  if (typeof body.requestId !== "string" || typeof body.shareToken !== "string" || typeof body.proof !== "string") {
     refuse(res, 400, "malformed_body");
     return;
   }
-  const recorded = await recordIncomingPairingReveal({
+  const recorded = await recordIncomingPairingProof({
     requesterPublicKey: verified.publicKey,
     requestId: body.requestId,
     shareToken: body.shareToken,
-    ephemeralPublicKey: body.ephemeralPublicKey,
+    proof: body.proof,
   });
-  if (!recorded.ok && recorded.reason === "identity_unavailable") {
-    refuse(res, 503, "identity_unavailable");
-    return;
-  }
-  if (!recorded.ok && recorded.reason === "bad_reveal") {
-    // The contribution is not the one that was committed to. Refused loudly:
-    // this is the step that stops a party steering the code, and a caller that
-    // gets it wrong is either broken or trying.
-    refuse(res, 400, "bad_reveal");
+  if (!recorded.ok && recorded.reason === "bad_proof") {
+    refuse(res, 400, "malformed_body");
     return;
   }
   if (!recorded.ok) {
-    // An id that never existed, one that expired, one for another peer and one
-    // already revealed all read the same.
-    sendJson(res, 200, { v: A2A_PAIRING_WIRE_VERSION, state: "unknown" } satisfies A2aPairingRevealReply);
+    sendJson(res, 200, { v: A2A_PAIRING_WIRE_VERSION, state: "unknown" } satisfies A2aPairingProveReply);
     return;
   }
-  sendJson(res, 200, { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } satisfies A2aPairingRevealReply);
+  sendJson(res, 200, { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } satisfies A2aPairingProveReply);
 }
 
 async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -444,16 +435,22 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
   // every answer below is about that publication alone.
   const named = findSelfPublicationByShareToken(verified.body.shareToken);
 
-  // A pending request first: while one is live the answer is `pending`
-  // whatever else is true.
-  const pending = getA2aPairingRequest(verified.body.requestId);
-  if (
+  // The request THIS caller named, if it is this caller's and for that
+  // publication. Bound three ways, because its row carries our proof and that
+  // goes to nobody but the peer it was made for.
+  const row = getA2aPairingRequest(verified.body.requestId);
+  const request =
     named &&
-    pending &&
-    pending.direction === A2A_INCOMING_GRANT_DIRECTION &&
-    pending.granteePeerId === peer.peerId &&
-    pending.publicationId === named.publicationId
-  ) {
+    row &&
+    row.direction === A2A_INCOMING_GRANT_DIRECTION &&
+    row.granteePeerId === peer.peerId &&
+    row.publicationId === named.publicationId
+      ? row
+      : null;
+
+  // A pending request first: while one is live and nobody has entered the
+  // secret, the answer is `pending` whatever else is true.
+  if (named && request && !request.ownerProof) {
     sendJson(res, 200, {
       v: A2A_PAIRING_WIRE_VERSION,
       state: "pending",
@@ -488,6 +485,13 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
     // whole profile -- name, description and picture -- from the card on a
     // fresh pairing, through the outbound guard.
     hostAgentId: named.hostAgentId,
+    // OUR PROOF, which is what makes this `approved` worth anything to the
+    // asking side: it imports nothing without verifying it. Written by the
+    // approval that consumed the request, and here for as long as that row
+    // lives. After that the grant still reads `approved` with no proof, which
+    // tells a peer only what calling the agent would tell it, and a requester
+    // that never fetched the proof pairs again.
+    ...(request?.ownerProof ? { proof: request.ownerProof } : {}),
   } satisfies A2aPairingStatusReply);
 }
 

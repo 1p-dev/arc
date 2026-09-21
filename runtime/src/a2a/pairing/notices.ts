@@ -6,13 +6,14 @@
  * uses it. `dev-skills/system-entry-turns` records the measurement: a notice
  * whose only remedy is a person doing something was delivered as a TURN nine
  * times on mai, and every one of those turns was tool-free and could only
- * report that the agent could do nothing. Approving a pairing means typing a
- * code another person read out. No turn can do that. So these start no turn.
+ * report that the agent could do nothing. Approving a pairing means entering
+ * a code another person sent. No turn can do that. So these start no turn.
  *
- * What the card carries is the request id and safe facts. Never the code: a
- * notice is persisted and outlives a ten-minute code, and it is written on both
- * sides, where only the requester's has a code to show. The person sees that in
- * the copy box the tool's answer carries, or on the page.
+ * What the card carries is the request id and safe facts. NEVER THE CODE: under
+ * pairing wire 4 it is a bearer secret, a notice is persisted and outlives a
+ * ten-minute code, and it is written on both sides, where only the requester's
+ * has a code to show. The person sees that in the copy box the tool's answer
+ * carries, or on the page, and nowhere else (`secret-never-logged.test.ts`).
  *
  * A sentence that sends a person to the page names the TAB, by the label the
  * page gives it (`a2aConnectionsTabName`, the contract's pinned copy). The card

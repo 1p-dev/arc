@@ -179,7 +179,7 @@ export function PublishSection({
   return (
     <ConnectionsSection
       title="Agents you share"
-      description="Publish one of your agents to get a link. The link alone gives nobody access: they ask, then you approve with a code they read out to you."
+      description="Publish one of your agents to get a link. The link alone gives nobody access: they ask, then you approve with a code they send you."
       headingRef={heading}
     >
       <div className="space-y-2 rounded-lg border border-border bg-card p-3">

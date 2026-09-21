@@ -6,7 +6,14 @@ import { AskForAccessForm } from "@/components/connections/AskForAccessForm";
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
 import { OutgoingRequestRow } from "@/components/connections/OutgoingRequestRow";
 import { isIncomingRequest } from "@/components/connections/tabs";
-import { a2aPairClaim, a2aPairCode, a2aPairPoll, a2aPairRequest, a2aSharePreview } from "@/gateway/a2aApi";
+import {
+  A2aRpcError,
+  a2aPairClaim,
+  a2aPairCode,
+  a2aPairPoll,
+  a2aPairRequest,
+  a2aSharePreview,
+} from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useNow } from "@/hooks/useNow";
@@ -24,25 +31,29 @@ import {
 const STATUS_POLL_MS = 5_000;
 
 /**
- * Asking another instance for access, and reading out the code that proves it
- * is really you asking.
+ * Asking another installation for access, and handing over the code that lets
+ * the person there say yes.
  *
  * The code comes from `a2a.pair.code` and from nowhere else. It is never on a
  * list row, so this section fetches it for one request when the person asks to
- * see it, and the call is made by the page because the runtime refuses it to
- * anything that is not an authenticated person: there is deliberately no path
- * by which an agent could put this on screen.
+ * see it. It is a SECRET THIS INSTALLATION MINTED (pairing wire 4): the other
+ * installation never has it, the person sends it to their friend, and the
+ * friend pastes it in on their own Requests tab.
  *
- * TWO CALLS WHERE THERE USED TO BE ONE, AND THE PERSON IS BETWEEN THEM.
- * `a2a.pair.poll` asks the other installation whether somebody there has
- * approved, and runs on a beat while a code is showing; it imports nothing.
- * `a2a.pair.claim` finishes the import, and only a press of the button below
- * makes it. That is not ceremony: this page used to claim by itself within five
- * seconds of an UNSIGNED reply saying "approved", so the code the person was
- * reading out protected the OTHER side and nothing on this one -- anybody who
- * owned the link they were given could answer both calls and land an agent in
- * the roster mid-sentence. The code is compared at both ends or it is
- * decoration, which is what RFC 6189 says and what `m.sas.v1` does.
+ * THE PAGE FINISHES BY ITSELF, AND THAT IS SAFE NOW. `a2a.pair.poll` runs on a
+ * beat while a code is showing and reports `approved` only once the other
+ * installation has PROVED it holds the code; `a2a.pair.claim` then asks and
+ * verifies again before anything is imported. For a day this page made a
+ * person press a button between the two, because an `approved` was then the
+ * peer's unsigned word and anybody who owned the link could say it. A forged
+ * link never learns the code, so it cannot make the proof, so it cannot
+ * complete, whoever or whatever asks: the press protected nothing any more and
+ * is gone.
+ *
+ * What a wrong link looks like from here is a refusal on the beat
+ * (`peer_unproven`), kept on the row and not in a toast, and after a few of
+ * them the runtime ends the request. The row goes with it, so that last
+ * sentence is kept above the list where it cannot vanish with the row.
  */
 export function RequestAccessSection({
   requests,
@@ -69,10 +80,10 @@ export function RequestAccessSection({
   const [codes, setCodes] = useState<Record<string, { code: string; expiresAtMs: number }>>({});
   /** The address each request was started from, echoed back by the runtime. */
   const [askedUrls, setAskedUrls] = useState<Record<string, string>>({});
-  /** Requests the other side says are approved. Nothing is imported until the person confirms. */
-  const [approved, setApproved] = useState<Record<string, true>>({});
   /** Where the answer was not "yes" or "not yet": shown on the row rather than as a toast that goes. */
   const [warnings, setWarnings] = useState<Record<string, string>>({});
+  /** What the runtime said when it ENDED a request, which takes the row and its warning away. */
+  const [ended, setEnded] = useState<string | null>(null);
 
   const outgoing = useMemo(() => requests.filter((row) => !isIncomingRequest(row)), [requests]);
   const showingCodeFor = useMemo(
@@ -86,80 +97,67 @@ export function RequestAccessSection({
       delete next[requestId];
       return next;
     });
-    setApproved((current) => {
-      const next = { ...current };
-      delete next[requestId];
-      return next;
-    });
   }, []);
 
   /**
-   * Ask, and only ask. A `pending` answer is not an error and a repeated one is
-   * not news, so the beat says nothing; the row is what changes.
+   * A refusal from the poll or the claim, kept where it can be read.
+   *
+   * On the row, because one of them means the link did not lead where the code
+   * went and a toast is gone in four seconds. Branching on the runtime's TOKEN
+   * and never on its words: `unknown_request` and `expired` mean the row is
+   * gone here as well, and `peer_unproven_ended` means the runtime has just
+   * deleted it, so those are said above the list and the lists are read again.
+   */
+  const refused = useCallback(
+    async (requestId: string, error: unknown, options?: { quiet?: boolean }) => {
+      const said = a2aRefusalSentence(error instanceof Error ? error.message : String(error));
+      const reason = error instanceof A2aRpcError ? error.reason : undefined;
+      setWarnings((current) => ({ ...current, [requestId]: said }));
+      if (reason === "peer_unproven_ended" || reason === "unknown_request" || reason === "expired") {
+        forget(requestId);
+        setEnded(said);
+        await onChanged();
+      }
+      if (!options?.quiet) toast.error(said);
+    },
+    [forget, onChanged],
+  );
+
+  /**
+   * Ask the other installation, and FINISH when it has proved a yes.
+   *
+   * A `pending` answer is not an error and a repeated one is not news, so the
+   * beat says nothing. `approved` reaches this page only with the other side's
+   * proof verified, and the claim verifies it again before it imports, so there
+   * is nothing here for a person to confirm and nothing a timer can get wrong.
    */
   const poll = useCallback(
     async (requestId: string, options?: { quiet?: boolean }) => {
       try {
-        const result = await a2aPairPoll(gateway, requestId);
+        const asked = await a2aPairPoll(gateway, requestId);
         setWarnings((current) => {
           const next = { ...current };
           delete next[requestId];
           return next;
         });
-        if (result.state === "approved") {
-          setApproved((current) => ({ ...current, [requestId]: true }));
+        if (asked.state !== "approved") {
+          if (!options?.quiet) toast.message("Not approved yet. They still have to paste the code in.");
           return;
         }
-        setApproved((current) => {
-          const next = { ...current };
-          delete next[requestId];
-          return next;
-        });
-        if (!options?.quiet) toast.message("Not approved yet. Ask them to enter the code.");
-      } catch (e) {
-        const said = a2aRefusalSentence(e instanceof Error ? e.message : String(e));
-        // A refusal on this beat is worth keeping on the row: one of them means
-        // somebody may be in the middle, and a toast is gone in four seconds.
-        setWarnings((current) => ({ ...current, [requestId]: said }));
-        setApproved((current) => {
-          const next = { ...current };
-          delete next[requestId];
-          return next;
-        });
-        if (!options?.quiet) toast.error(said);
-      }
-    },
-    [gateway],
-  );
-
-  /**
-   * The person says the other person accepted the code. This is the import.
-   *
-   * Never called on a timer and never called from the poll: it is a press, and
-   * the sentence above the button is what it means.
-   */
-  const confirm = useCallback(
-    async (requestId: string) => {
-      setBusyId(requestId);
-      try {
+        setBusyId(requestId);
         const result = await a2aPairClaim(gateway, requestId);
         if (result.state === "approved") {
           forget(requestId);
           toast.success("Done. The agent is in your list now.");
-        } else {
-          toast.message("They have not entered the code yet. Wait until they tell you they have.");
+          await onChanged();
         }
-        await onChanged();
       } catch (e) {
-        const said = a2aRefusalSentence(e instanceof Error ? e.message : String(e));
-        setWarnings((current) => ({ ...current, [requestId]: said }));
-        toast.error(said);
-        await onChanged();
+        await refused(requestId, e, options);
       } finally {
-        setBusyId(null);
+        setBusyId((current) => (current === requestId ? null : current));
       }
     },
-    [gateway, onChanged, forget],
+    [gateway, onChanged, forget, refused],
   );
 
   useVisiblePolling(
@@ -217,7 +215,8 @@ export function RequestAccessSection({
         return;
       }
       setAskedUrls((current) => ({ ...current, [requestId]: result.cardUrl }));
-      toast.success("Asked. Show the code and read it out to them.");
+      setEnded(null);
+      toast.success("Asked. Copy the code and send it to them.");
       await onChanged();
       await revealCode(requestId);
     } catch (e) {
@@ -245,7 +244,7 @@ export function RequestAccessSection({
   return (
     <ConnectionsSection
       title="Agents you have asked for"
-      description="Paste a link someone sent you. Easy gives you a short code to read out to them. They enter it on their side, tell you it was accepted, and you finish it here. The code only means something if both of you check it."
+      description="Paste a link someone sent you. Easy gives you a code to copy and send to them, in a message only they will read. They paste it in on their side, and the agent arrives here by itself. A link that leads anywhere but their installation cannot finish, because only the person you sent the code to can enter it."
     >
       <AskForAccessForm
         url={url}
@@ -263,6 +262,12 @@ export function RequestAccessSection({
         onLook={() => void look()}
         onAsk={() => void ask()}
       />
+
+      {ended ? (
+        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+          {ended}
+        </p>
+      ) : null}
 
       {outgoing.length === 0 ? (
         <ConnectionsEmpty icon={Send} title="You have not asked anyone for an agent">
@@ -286,12 +291,10 @@ export function RequestAccessSection({
               now={now}
               askedUrl={askedUrls[row.requestId]}
               shown={codes[row.requestId]}
-              theySaidYes={approved[row.requestId] === true}
               warning={warnings[row.requestId]}
               busy={busyId === row.requestId}
               onReveal={() => void revealCode(row.requestId)}
               onPoll={() => void poll(row.requestId)}
-              onConfirm={() => void confirm(row.requestId)}
             />
             );
           })}
