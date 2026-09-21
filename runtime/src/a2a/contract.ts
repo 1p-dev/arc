@@ -153,8 +153,11 @@ export type A2aRpcMethod = (typeof A2A_RPC_METHODS)[keyof typeof A2A_RPC_METHODS
  * secret this instance minted, over a transcript naming both identity keys as
  * this side sees them (`pairing/proof.ts`). A forged link never learns the
  * secret, so it cannot complete, WHOEVER presses finish: a person, the page on
- * its poll, or an agent. `pairClaim` by an agent is safe by construction, and
- * the mitigation wording is gone from the tool.
+ * its poll, or an agent. `pairClaim` by an agent is safe by construction.
+ *
+ * `pairCode` STAYS OFF THIS LIST. An agent may read the code, so the tool's words carry the rule: the code goes to the agent's own person and nowhere else
+ * (`planning/a2a-agent-sharing/docs/pairing-security.md`, "What it guarantees,
+ * and the known limit").
  */
 export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [
   A2A_RPC_METHODS.pairApprove,
