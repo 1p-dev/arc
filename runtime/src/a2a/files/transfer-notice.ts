@@ -66,7 +66,7 @@ import { agentHasLocalResourcePrincipal } from "../../agents/policy/local-resour
 import { sanitizeForPromptLiteral } from "../../agents/sanitize-for-prompt.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
 import { deliverA2aPeerSessionInput } from "../../gateway/session-input-runtime.js";
-import { appendSystemEntry } from "../../gateway/system-entry.js";
+import { appendSystemEntry, sessionTranscriptHasClientMessage } from "../../gateway/system-entry.js";
 import type { TransferEvent, TransferRefusalToken } from "../../instance-transfer/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { formatPayloadBytes } from "../../plugin-sdk/tool-payload-bounds.js";
@@ -354,6 +354,22 @@ export async function noteA2aTransferState(params: {
  * direct chat with an imported agent has nobody here to wake. A wake that
  * cannot be delivered is logged and the entry stands.
  *
+ * BENEATH THE MESSAGE THAT CARRIED THEM (operator: the entry is the line
+ * beneath the bubble; `{a80}`'s ruling on how). A person's message is taken by
+ * the session-input queue at once and its row is written when its turn STARTS,
+ * while a small set is offered, fetched and arrived within that same half
+ * second, so all three entries used to land ABOVE the message they came with.
+ * So whoever accepts an inbound set that came with a delivered message says so
+ * (`holdForMessage`), and that set's FIRST entry waits until the message is in
+ * the chat's transcript, as a user row or as a mid-turn message. Every later
+ * entry of the set is queued behind the first, so the order holds with no
+ * second wait. BOUNDED: after `A2A_TRANSFER_NOTICE_MESSAGE_WAIT_MS` the entry is
+ * written anyway and nothing is said about it, because a line out of place is
+ * better than a line missing. Files with no words name no message and wait for
+ * nothing, and neither does anything on the way back from a host. Each set has
+ * its own queue, so one chat's slow turn never holds another chat's news, and
+ * the poll is a timer that ends with the wait: none survives the set.
+ *
  * WHAT IS REMEMBERED, AND THE EDGE. The states already said live in memory, and
  * the idempotency key `a2a-transfer:<setId>:<state>` covers a repeat after a
  * restart as far as the transcript's trailing window reaches
@@ -380,6 +396,10 @@ export const A2A_TRANSFER_NOTICE_MAX_NAMES = 20;
 export const A2A_TRANSFER_NOTICE_NAME_CHARS = 120;
 /** How many sets' said-states are remembered. Beyond it the oldest is forgotten and the idempotency key stands alone. */
 export const A2A_TRANSFER_NOTICE_REMEMBERED_SETS = 256;
+/** How long an inbound set's first entry waits for the message that carried it to be in the chat. Then it is written anyway. */
+export const A2A_TRANSFER_NOTICE_MESSAGE_WAIT_MS = 5_000;
+/** How often the transcript is asked while waiting. */
+const MESSAGE_POLL_MS = 100;
 
 /**
  * `data.a2aTransfer` on a set's entry. FROZEN by `{a80}`: a card renders from
@@ -508,9 +528,17 @@ type DeliverPeerInput = (params: DeliverSessionInputParams) => Promise<DeliverSe
 /** What a notice calls a peer this instance holds no usable label for. */
 export const A2A_TRANSFER_NOTICE_UNNAMED_PEER = "a connected instance";
 
+/** The delivered message an inbound set came with: the chat it was delivered to, and the delivery's own key. */
+export type A2aTransferCarryingMessage = { sessionKey: string; clientMessageId: string };
+
 export type A2aTransferNoticeQueue = {
   /** The component's `onEvent` port. Synchronous, never throws. */
   onEvent(event: TransferEvent): void;
+  /**
+   * Said BEFORE the set is accepted, by whoever accepts it: this set came with that message, so its first
+   * entry belongs beneath it. Never called for files with no words. Synchronous, never throws.
+   */
+  holdForMessage(setId: string, message: A2aTransferCarryingMessage): void;
   /** Resolves when everything queued so far has been written. For a test and for shutdown. */
   idle(): Promise<void>;
 };
@@ -523,10 +551,49 @@ export function createA2aTransferNoticeQueue(
     skippedOf?: (setId: string) => number | undefined;
     /** A test's queue. Production is the A2A peer door onto the durable session-input queue. */
     deliver?: DeliverPeerInput;
+    /** A test's transcript. Production asks the chat's own, through the system entry door's resolver. */
+    messageIsThere?: (sessionKey: string, clientMessageId: string) => Promise<boolean>;
+    /** A test's bound on the wait. */
+    messageWaitMs?: number;
   } = {},
 ): A2aTransferNoticeQueue {
   const said = new Map<string, Set<A2aTransferSetState>>();
-  let tail: Promise<void> = Promise.resolve();
+  const holds = new Map<string, A2aTransferCarryingMessage>();
+  // ONE QUEUE PER SET: a set's entries stay in order, and a wait in one chat holds up nobody else's.
+  const tails = new Map<string, Promise<void>>();
+
+  function enqueue(setId: string, job: () => Promise<void>): void {
+    const next = (tails.get(setId) ?? Promise.resolve()).then(job).catch(() => {});
+    tails.set(setId, next);
+    void next.then(() => {
+      if (tails.get(setId) === next) {
+        tails.delete(setId);
+      }
+    });
+  }
+
+  /** The bounded wait before a held set's first entry. Resolves either way, and leaves no timer behind. */
+  async function waitForTheCarryingMessage(setId: string): Promise<void> {
+    const message = holds.get(setId);
+    if (!message) {
+      return;
+    }
+    holds.delete(setId);
+    const isThere = deps.messageIsThere ?? sessionTranscriptHasClientMessage;
+    const deadline = Date.now() + (deps.messageWaitMs ?? A2A_TRANSFER_NOTICE_MESSAGE_WAIT_MS);
+    for (;;) {
+      if (await isThere(message.sessionKey, message.clientMessageId).catch(() => false)) {
+        return;
+      }
+      if (Date.now() >= deadline) {
+        // Written anyway. A line out of place is better than a line missing.
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, MESSAGE_POLL_MS).unref?.();
+      });
+    }
+  }
 
   function statesSaid(setId: string): Set<A2aTransferSetState> {
     let states = said.get(setId);
@@ -635,19 +702,34 @@ export function createA2aTransferNoticeQueue(
         const setId = event.setId;
         const contextKey = event.purpose.ref;
         const notice = a2aTransferSetNotice(event, state, deps.namesOf?.(setId), deps.skippedOf?.(setId));
-        tail = tail
-          .then(() => write(setId, contextKey, notice))
-          .catch(() => false)
-          .then((taken) => {
-            if (!taken) {
-              // NOT REMEMBERED AS SAID, so the next event in this state says it.
-              states.delete(notice.state);
-            }
-          });
+        enqueue(setId, async () => {
+          await waitForTheCarryingMessage(setId);
+          const taken = await write(setId, contextKey, notice).catch(() => false);
+          if (!taken) {
+            // NOT REMEMBERED AS SAID, so the next event in this state says it.
+            states.delete(notice.state);
+          }
+        });
       } catch {
         log.warn("evt=a2a_transfer_set_notice_failed detail=\"the event could not be read\"");
       }
     },
-    idle: () => tail,
+    holdForMessage(setId, message) {
+      if (typeof setId !== "string" || !message?.sessionKey || !message.clientMessageId) {
+        return;
+      }
+      holds.set(setId, { sessionKey: message.sessionKey, clientMessageId: message.clientMessageId });
+      if (holds.size > A2A_TRANSFER_NOTICE_REMEMBERED_SETS) {
+        const oldest = holds.keys().next().value;
+        if (oldest !== undefined) {
+          holds.delete(oldest);
+        }
+      }
+    },
+    idle: async () => {
+      while (tails.size > 0) {
+        await Promise.all(tails.values());
+      }
+    },
   };
 }

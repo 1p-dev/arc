@@ -519,6 +519,9 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     // the transfer graph. The GRANT is the authenticated call's, and it is the
     // only thing the observer reads the sending peer from; nothing in a part
     // says who sent it. A redelivered message offers again, which is one set.
+    // The observer is also told WHICH delivered turn these files came with, so
+    // its entries can land beneath that message's row; a wordless message
+    // delivered none, names none, and nothing waits for it.
     offers.forEach((offer, index) => {
       notifyA2aArtifact({
         grantId: call.grantId,
@@ -528,6 +531,7 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
         atMs: now(),
         artifactId: `${message.messageId}:${index}`,
         offer,
+        ...(outcome ? { deliveredMessageKey: outcome.correlationKey } : {}),
       });
     });
     // WHERE THIS TASK'S ANSWER BEGINS, KEPT WHERE A RECONNECT CAN FIND IT.

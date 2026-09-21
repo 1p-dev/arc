@@ -14,6 +14,7 @@
 
 import fs from "node:fs";
 import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcript-append.js";
+import { appendInjectedUserMessageToTranscript } from "../../gateway/server-methods/chat-transcript-inject.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import type { A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { ensureA2aLocalChat } from "../conversation/local-chat.js";
@@ -92,4 +93,61 @@ export function readA2aTransferNotices(sessionKey: string): A2aTransferNoticeRow
     });
   }
   return notices;
+}
+
+function transcriptPathOf(sessionKey: string): string | null {
+  const { entry, storePath } = loadSessionEntry(sessionKey);
+  const sessionId = entry?.sessionId;
+  if (!sessionId) {
+    return null;
+  }
+  const transcriptPath = resolveTranscriptPath({ sessionId, storePath, sessionFile: entry?.sessionFile });
+  return transcriptPath && fs.existsSync(transcriptPath) ? transcriptPath : null;
+}
+
+/**
+ * A delivered message's row, written by the transcript's real user-row writer.
+ *
+ * What a turn that STARTS does to a chat: the session-input queue took the
+ * message earlier, and only now does a row carry the delivery's key as its
+ * `clientMessageId`. A test calls this late to stand in for a slow turn start.
+ */
+export function appendA2aDeliveredMessageRow(params: { sessionKey: string; clientMessageId: string; text: string }): void {
+  const transcriptPath = transcriptPathOf(params.sessionKey);
+  if (!transcriptPath) {
+    throw new Error(`no transcript for ${params.sessionKey}`);
+  }
+  const written = appendInjectedUserMessageToTranscript({
+    transcriptPath,
+    message: params.text,
+    clientMessageId: params.clientMessageId,
+    provenance: { kind: "remote_peer" },
+  });
+  if (!written.ok) {
+    throw new Error(`the message row was not written: ${JSON.stringify(written)}`);
+  }
+}
+
+/** What a chat holds, in order: a delivered message as `message:<client id>`, a set's entry as its state. */
+export function readA2aTransferChatOrder(sessionKey: string): string[] {
+  const transcriptPath = transcriptPathOf(sessionKey);
+  if (!transcriptPath) {
+    return [];
+  }
+  const order: string[] = [];
+  for (const line of fs.readFileSync(transcriptPath, "utf8").split("\n")) {
+    let message: { clientMessageId?: unknown; openclawSystem?: { type?: string; data?: { a2aTransfer?: { state?: unknown } } } } | undefined;
+    try {
+      message = (JSON.parse(line) as { message?: typeof message })?.message;
+    } catch {
+      continue;
+    }
+    if (message?.openclawSystem?.type === "a2a-transfer") {
+      const state = message.openclawSystem.data?.a2aTransfer?.state;
+      order.push(typeof state === "string" ? state : "");
+    } else if (typeof message?.clientMessageId === "string") {
+      order.push(`message:${message.clientMessageId}`);
+    }
+  }
+  return order;
 }

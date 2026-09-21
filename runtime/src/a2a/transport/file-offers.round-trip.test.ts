@@ -247,6 +247,9 @@ describe("an importer's files, on the message that carries them", () => {
     // THE MESSAGE WAS DELIVERED AT ONCE, AND IT IS THE PEER'S OWN TEXT, UNCHANGED: nothing of ours is written
     // inside somebody else's words. That files are following is the set's own entry, once the offer is taken.
     expect(delivered).toEqual([{ text: "please read these" }]);
+    // AND THE OBSERVER IS TOLD WHICH DELIVERED TURN THE FILES CAME WITH, by the ingress's own key for it, so the
+    // set's entries can land beneath that message's row.
+    expect(artifacts[0].deliveredMessageKey).toBe("k-1");
   });
 
   it("delivers NO turn for files with no words, and still hands the offer on under a task the peer can ask after", async () => {
@@ -257,6 +260,8 @@ describe("an importer's files, on the message that carries them", () => {
     expect(delivered).toEqual([]);
     expect(artifacts).toHaveLength(1);
     expect(artifacts[0].offer).toEqual(OFFER);
+    // No turn was delivered, so no message is named and nothing will wait for one.
+    expect(artifacts[0]).not.toHaveProperty("deliveredMessageKey");
     expect(findA2aContext({ grantId: harness.grantId, peerContextId: PEER_CONTEXT })).not.toBeNull();
   });
 

@@ -356,6 +356,41 @@ describe("taking a set another instance offered", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("names the message a NEW set came with BEFORE it accepts, and names none for a wordless one or a repeat", async () => {
+    const conversation = await hostedConversation();
+    const transfer = await adapter();
+    const order: string[] = [];
+    const held: unknown[] = [];
+    const watching = async () => ({
+      accept: async (p: Parameters<A2aInstanceTransferAdapter["accept"]>[0]) => {
+        order.push("accept");
+        return await transfer.accept(p);
+      },
+      component: transfer.component,
+      notices: {
+        ...transfer.notices,
+        holdForMessage: (setId: string, message: unknown) => {
+          order.push("hold");
+          held.push({ setId, message });
+        },
+      },
+    });
+    const withWords = peerOffer();
+    await acceptA2aOfferedArtifact({ ...notice(conversation, withWords), deliveredMessageKey: "a2a:message:g:c:m-1" }, watching);
+    // BEFORE the accept: the component says `offered` from inside it, and the entry must already know to wait.
+    expect(order).toEqual(["hold", "accept"]);
+    expect(held).toEqual([
+      { setId: withWords.setId, message: { sessionKey: conversation.sessionKey, clientMessageId: "a2a:message:g:c:m-1" } },
+    ]);
+
+    // Files with no words delivered no turn: the notice names no message and nothing is held.
+    await acceptA2aOfferedArtifact(notice(conversation, peerOffer()), watching);
+    // A redelivered message offers a set this instance already holds: its entries have been said, nothing waits.
+    await acceptA2aOfferedArtifact({ ...notice(conversation, withWords), deliveredMessageKey: "a2a:message:g:c:m-1" }, watching);
+    expect(held).toHaveLength(1);
+    expect(order).toEqual(["hold", "accept", "accept", "accept"]);
+  });
+
   it("says a refused offer ONCE in the chat it was for, and never speaks over a real set", async () => {
     const conversation = await hostedConversation();
     const transfer = await adapter();

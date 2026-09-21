@@ -442,6 +442,9 @@ export function createA2aInstanceTransferAdapter(deps: {
  * formed and the component holds no set of that id, so a real set's own news is
  * never spoken over. `unauthorized` and anything else is a log line. The sending side learns from
  * its own set running out of time.
+ *
+ * AND IT SAYS WHICH MESSAGE THE FILES CAME WITH, when the notice names one, so
+ * the set's entries land beneath that message in the chat and not above it.
  */
 export const A2A_TRANSFER_OFFER_OBSERVER_ID = "a2a-instance-transfer";
 
@@ -457,6 +460,15 @@ export async function acceptA2aOfferedArtifact(
   const grant = getA2aGrant(notice.grantId);
   const fromPeerId = grant ? resolveA2aGrantPeerId(grant) : null;
   const adapter = fromPeerId ? await adapterOf() : null;
+  // BEFORE the accept, because the component says `offered` from inside it: a NEW set that came with a
+  // delivered message has its first entry wait for that message's row (`transfer-notice.ts`).
+  const offeredSetId = (notice.offer as { setId?: unknown } | null)?.setId;
+  if (notice.deliveredMessageKey && typeof offeredSetId === "string" && adapter?.component && !adapter.component.status(offeredSetId)) {
+    adapter.notices?.holdForMessage(offeredSetId, {
+      sessionKey: notice.localSessionKey,
+      clientMessageId: notice.deliveredMessageKey,
+    });
+  }
   const taken =
     adapter && fromPeerId
       ? await adapter.accept({

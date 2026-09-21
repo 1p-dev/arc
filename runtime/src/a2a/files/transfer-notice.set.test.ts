@@ -14,7 +14,7 @@
  * it: a member added or renamed is a conversation with the coordinator first.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { getEasyDb } from "../../easy-db/database.js";
@@ -39,7 +39,11 @@ import {
   createA2aTransferNoticeQueue,
   type A2aTransferSetNotice,
 } from "./transfer-notice.js";
-import { readA2aTransferNotices } from "./transfer-notice.test-helpers.js";
+import {
+  appendA2aDeliveredMessageRow,
+  readA2aTransferChatOrder,
+  readA2aTransferNotices,
+} from "./transfer-notice.test-helpers.js";
 
 const LOCAL_AGENT = "transfer-notice-host";
 const IMPORTED_AGENT = "transfer-notice-imported";
@@ -338,6 +342,99 @@ describe("a chat being told where a set of files has got to", () => {
     await queue.idle();
 
     expect(readA2aTransferNotices(chat.sessionKey)).toEqual([]);
+  });
+});
+
+describe("a set's entries land beneath the message that carried them", () => {
+  const arrivedAll = { filesDone: 3, bytesDone: 5 * 1024 * 1024 };
+
+  /** The whole of a small set's life, which in production is over before the message's turn has started. */
+  function wholeSet(queue: ReturnType<typeof wakingQueue>["queue"], chat: { contextKey: string; setId: string }): void {
+    queue.onEvent(event(chat, "offered"));
+    queue.onEvent(event(chat, "fetching", { bytesDone: 1024 }));
+    queue.onEvent(event(chat, "arrived", arrivedAll));
+  }
+
+  it("waits for a slow turn start, then says all three in order AFTER the message, over the real transcript", async () => {
+    const chat = await conversation("imported");
+    const { queue } = wakingQueue();
+    const clientMessageId = `a2a:message:${grantId}:their-context:m-1`;
+    queue.holdForMessage(chat.setId, { sessionKey: chat.sessionKey, clientMessageId });
+    wholeSet(queue, chat);
+
+    // THE CONTROL: the set is over and the chat has been told nothing, because its message is not there yet.
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(readA2aTransferChatOrder(chat.sessionKey)).toEqual([]);
+
+    appendA2aDeliveredMessageRow({ sessionKey: chat.sessionKey, clientMessageId, text: "please read these" });
+    await queue.idle();
+    expect(readA2aTransferChatOrder(chat.sessionKey)).toEqual([`message:${clientMessageId}`, "offered", "fetching", "arrived"]);
+  });
+
+  it("says them at once for files that came with no words, and for a set nobody named a message for", async () => {
+    const chat = await conversation("imported");
+    const { queue } = wakingQueue();
+    const asked: string[] = [];
+    const waiting = createA2aTransferNoticeQueue({
+      messageIsThere: async (_sessionKey, clientMessageId) => {
+        asked.push(clientMessageId);
+        return false;
+      },
+    });
+    const began = Date.now();
+    wholeSet(queue, chat);
+    await queue.idle();
+    expect(readA2aTransferChatOrder(chat.sessionKey)).toEqual(["offered", "fetching", "arrived"]);
+
+    // And a queue that WOULD wait is never asked about a set it was handed no message for.
+    const other = await conversation("imported");
+    wholeSet(waiting, other);
+    await waiting.idle();
+    expect(asked).toEqual([]);
+    expect(readA2aTransferChatOrder(other.sessionKey)).toEqual(["offered", "fetching", "arrived"]);
+    expect(Date.now() - began).toBeLessThan(2_000);
+  });
+
+  it("lets them go at the bound when the message's row never appears, holds nobody else up, and leaves no timer", async () => {
+    const held = await conversation("imported");
+    const free = await conversation("imported");
+    const asked: string[] = [];
+    const queue = createA2aTransferNoticeQueue({
+      messageWaitMs: 400,
+      messageIsThere: async (sessionKey) => {
+        asked.push(sessionKey);
+        return false;
+      },
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      queue.holdForMessage(held.setId, { sessionKey: held.sessionKey, clientMessageId: "a2a:message:never" });
+      wholeSet(queue, held);
+      wholeSet(queue, free);
+
+      // ANOTHER CHAT'S SET IS NOT BEHIND IT: told at once, while the held one still waits.
+      await vi.advanceTimersByTimeAsync(150);
+      expect(readA2aTransferChatOrder(free.sessionKey)).toEqual(["offered", "fetching", "arrived"]);
+      expect(readA2aTransferChatOrder(held.sessionKey)).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(400);
+      await queue.idle();
+      // Written anyway, in order, having asked more than once while it waited, about ITS chat only.
+      expect(readA2aTransferChatOrder(held.sessionKey)).toEqual(["offered", "fetching", "arrived"]);
+      expect(asked.length).toBeGreaterThan(1);
+      expect(new Set(asked)).toEqual(new Set([held.sessionKey]));
+
+      // ONE WAIT PER SET, AND NO TIMER SURVIVES IT: a later entry asks nothing, and a minute on the
+      // clock finds no poll still running to ask again.
+      const askedWhileItWaited = asked.length;
+      queue.onEvent(event(held, "recovered"));
+      await vi.advanceTimersByTimeAsync(60_000);
+      await queue.idle();
+      expect(asked.length).toBe(askedWhileItWaited);
+      expect(readA2aTransferChatOrder(held.sessionKey)).toEqual(["offered", "fetching", "arrived", "recovered"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

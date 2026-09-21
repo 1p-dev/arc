@@ -29,7 +29,10 @@ import {
   type SystemSeverity,
   systemForwardingPolicy,
 } from "../sessions/system-entry.js";
-import { findIdempotentEntryInTranscriptTailSync } from "../sessions/transcript-idempotency.js";
+import {
+  findClientMessageInTranscriptTail,
+  findIdempotentEntryInTranscriptTailSync,
+} from "../sessions/transcript-idempotency.js";
 import { appendInjectedUserMessageToTranscript } from "./server-methods/chat-transcript-inject.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
 import { prepareTranscriptForSystemEntryAppend } from "./transcript-warm.js";
@@ -367,6 +370,21 @@ function resolveTranscriptPathForWarm(sessionKey: string): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Has this chat's transcript got a delivered message yet?
+ *
+ * For a writer whose entry belongs BENEATH a message that was handed to the
+ * session-input queue a moment ago: the queue takes a message at once and its
+ * row is written when its turn starts, so an entry appended straight away lands
+ * above it. `clientMessageId` is the delivery's own key, which the row carries
+ * (on the user row, or on the mid-turn message when it joined a running turn).
+ * A chat or a transcript that cannot be found answers "not yet".
+ */
+export async function sessionTranscriptHasClientMessage(sessionKey: string, clientMessageId: string): Promise<boolean> {
+  const transcriptPath = resolveTranscriptPathForWarm(sessionKey);
+  return transcriptPath ? (await findClientMessageInTranscriptTail(transcriptPath, clientMessageId)) !== undefined : false;
 }
 
 /**
