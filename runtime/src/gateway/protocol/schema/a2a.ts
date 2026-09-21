@@ -516,19 +516,28 @@ export const A2aImportedRemoveResultSchema = Type.Object(
 // ---------------------------------------------------------------------------
 
 /**
- * The caps, on the wire, in the same thirteen names the row carries.
+ * The caps, on the wire, in the same twelve names the row carries.
  *
  * Integers with a floor of one and no ceiling stated here: the ceilings are the
- * runtime's, they include one that is DERIVED from the causal-hop bound rather
- * than chosen, and a copy of them in a schema would be a second owner that goes
+ * runtime's, and a copy of them in a schema would be a second owner that goes
  * stale the day an operator decision moves one. The handler refuses an
  * out-of-range value with `invalid_settings` and names the field.
+ *
+ * THREE OF THEM ARE NULLABLE AND NULL MEANS UNLIMITED. The daily allowance, the
+ * per-conversation turn cap and the retention window are the operator's choice
+ * rather than the platform's default (operator ruling, 2026-09-20), so the wire
+ * has to be able to say "no limit" and to tell that apart from "unset". The
+ * other nine are flood, concurrency and runaway guards: adjustable, never
+ * absent, so a null is refused for them.
  */
 const OpenCapInteger = Type.Integer({ minimum: 1 });
 
+/** A limit the operator chose, or null because they were asked and said no. */
+const OpenLimitInteger = Type.Union([OpenCapInteger, Type.Null()]);
+
 export const A2aOpenCapsSchema = Type.Object(
   {
-    turnsPerConversation: OpenCapInteger,
+    turnsPerConversation: OpenLimitInteger,
     turnsPerMinutePerConversation: OpenCapInteger,
     newConversationsPerHourPerAddress: OpenCapInteger,
     concurrentConversations: OpenCapInteger,
@@ -538,8 +547,8 @@ export const A2aOpenCapsSchema = Type.Object(
     concurrentStreamsPerAddress: OpenCapInteger,
     roundTripCeiling: OpenCapInteger,
     streamDeadlineMs: OpenCapInteger,
-    dailyAllowance: OpenCapInteger,
-    retentionDays: OpenCapInteger,
+    dailyAllowance: OpenLimitInteger,
+    retentionDays: OpenLimitInteger,
   },
   { additionalProperties: false },
 );
@@ -613,26 +622,43 @@ export const A2aOpenSettingsSchema = Type.Object(
 );
 
 /**
- * Propose one. Admits nobody: no grant, no token, nothing to reach.
+ * Open one, in a single call, and get the address back once.
  *
- * The four terms an agent may propose are the four the design says an operator
- * sets when they open the link. The other nine caps take their defaults and are
- * the operator's to edit, because an agent proposing a per-minute rate teaches a
+ * The terms named here are the three business limits and the two browser-facing
+ * settings, which are the questions the skill tells an agent to ASK before it
+ * opens anything. The nine guards take their defaults and are adjustable
+ * afterwards, because an agent proposing a per-minute flood threshold teaches a
  * person nothing and widens what a model can be argued into asking for.
+ *
+ * An omitted limit is left off, and an explicit null is the same thing said
+ * deliberately.
  */
-export const A2aOpenPrepareParamsSchema = Type.Object(
+export const A2aOpenCreateParamsSchema = Type.Object(
   {
     publicationId: NonEmptyString,
-    dailyAllowance: Type.Optional(OpenCapInteger),
-    retentionDays: Type.Optional(OpenCapInteger),
+    dailyAllowance: Type.Optional(OpenLimitInteger),
+    turnsPerConversation: Type.Optional(OpenLimitInteger),
+    retentionDays: Type.Optional(OpenLimitInteger),
     originAllowlist: Type.Optional(Type.Array(Type.String())),
     visitorNotice: Type.Optional(Type.String()),
   },
   { additionalProperties: false },
 );
 
-export const A2aOpenPrepareResultSchema = Type.Object(
-  { open: A2aOpenPublicationRowSchema },
+/**
+ * THE ADDRESS IS HERE, ONCE, AND ONLY WHEN THIS CALL OPENED THE LINK.
+ *
+ * `opened` is false on an instance that set `a2a.open.requireConfirmation`:
+ * there is a pending proposal and a person has still to click, so there is no
+ * address yet and the field is absent. Everywhere else it is true and `url`
+ * carries the credential, which is not stored and not recoverable from the row.
+ */
+export const A2aOpenCreateResultSchema = Type.Object(
+  {
+    open: A2aOpenPublicationRowSchema,
+    opened: Type.Boolean(),
+    url: Type.Optional(NonEmptyString),
+  },
   { additionalProperties: false },
 );
 

@@ -43,7 +43,7 @@ import {
   suspendOpenPublication,
   updateOpenPublicationSettings,
 } from "../../a2a/open/manage.js";
-import { confirmOpenPublication, prepareOpenPublication } from "../../a2a/open/lifecycle.js";
+import { confirmOpenPublication, createOpenPublication } from "../../a2a/open/lifecycle.js";
 import { isA2aOpenEligible } from "../../a2a/open/eligibility.js";
 import { listA2aOpenPublications } from "../../a2a/open/store.js";
 import { isA2aOpenGranteePeerId, type A2aOpenPublication, type A2aOpenSettingsPatch } from "../../a2a/open/types.js";
@@ -682,28 +682,44 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
     respond(true, { localAgentId: result.localAgentId, revokedGrant: result.revokedGrant }, undefined);
   },
 
-  "a2a.open.prepare": async ({ params, respond, client }) => {
+  "a2a.open.create": async ({ params, respond, client }) => {
     const publicationId = stringParam(params, "publicationId");
     if (!publicationId) {
-      invalid(respond, "invalid a2a.open.prepare params: publicationId is required");
+      invalid(respond, "invalid a2a.open.create params: publicationId is required");
       return;
     }
     const raw = (params ?? {}) as Record<string, unknown>;
-    const result = await prepareOpenPublication({
+    // `null` is a real answer for the three business limits and means "no
+    // limit", so it is carried through rather than filtered out with the
+    // absent case: `typeof x === "number"` alone would silently drop an
+    // operator's deliberate "I do not want that one".
+    const limit = (key: string): number | null | undefined =>
+      typeof raw[key] === "number" || raw[key] === null ? (raw[key] as number | null) : undefined;
+    const result = await createOpenPublication({
       publicationId,
       proposal: {
-        ...(typeof raw.dailyAllowance === "number" ? { dailyAllowance: raw.dailyAllowance } : {}),
-        ...(typeof raw.retentionDays === "number" ? { retentionDays: raw.retentionDays } : {}),
+        ...(limit("dailyAllowance") !== undefined ? { dailyAllowance: limit("dailyAllowance") } : {}),
+        ...(limit("turnsPerConversation") !== undefined ? { turnsPerConversation: limit("turnsPerConversation") } : {}),
+        ...(limit("retentionDays") !== undefined ? { retentionDays: limit("retentionDays") } : {}),
         ...(Array.isArray(raw.originAllowlist) ? { originAllowlist: raw.originAllowlist as string[] } : {}),
         ...(typeof raw.visitorNotice === "string" ? { visitorNotice: raw.visitorNotice } : {}),
       },
+      origin: resolveA2aExpectedOrigin(),
       caller: callerFor(client),
     });
     if (!result.ok) {
       refuse(respond, result.reason, result.detail);
       return;
     }
-    respond(true, { open: openRow(result.open) }, undefined);
+    // The URL carries the credential and this is one of the two responses that
+    // may. It is not stored, not logged, and not recoverable from the row.
+    respond(
+      true,
+      result.opened
+        ? { open: openRow(result.open), opened: true, url: result.url }
+        : { open: openRow(result.open), opened: false },
+      undefined,
+    );
   },
 
   "a2a.open.confirm": async ({ params, respond, client }) => {

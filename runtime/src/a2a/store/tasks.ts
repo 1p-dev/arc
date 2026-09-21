@@ -183,6 +183,80 @@ export async function markA2aTaskCancelRequested(taskKey: string, now: () => num
 }
 
 /**
+ * Say, once, who asked for this exchange and where its chat is being told about it.
+ *
+ * WRITE-ONCE, AND THAT IS NOT A CONVENIENCE. The two facts belong to the
+ * message that opened the task: the key its delivery notices are keyed on, and
+ * the device that pressed send. A second write would re-point a live exchange's
+ * notice sequence at a different message and hand a different device the right
+ * to stop it, which is precisely the confusion the columns exist to remove. On
+ * this path a task carries exactly one message anyway -- the importer sends no
+ * task id, so the host mints a fresh one per message -- so the guard is belt
+ * and braces rather than arbitration.
+ *
+ * CALLED FROM THE STREAM, NOT FROM ITS `.then`. The row appears on the peer's
+ * FIRST frame (a task frame, which `absorbA2aInboundEvent` records), and the
+ * window this is for is a restart DURING the host's turn. Stamping at the end
+ * of the send would leave exactly that window with a row and nothing to say
+ * about it.
+ */
+export async function stampA2aTaskOrigin(params: {
+  taskKey: string;
+  /** The key `noteA2aDeliveryState` writes this exchange's notices under. */
+  sendIdempotencyKey: string;
+  requesterDeviceId?: string;
+  requesterConnId?: string;
+  now?: () => number;
+}): Promise<A2aTask | null> {
+  const at = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_tasks
+            SET send_idempotency_key = ?, requester_device_id = ?, requester_conn_id = ?, updated_at = ?
+          WHERE task_key = ? AND send_idempotency_key IS NULL`,
+      )
+      .run(
+        params.sendIdempotencyKey,
+        params.requesterDeviceId ?? null,
+        params.requesterConnId ?? null,
+        at,
+        params.taskKey,
+      ),
+  );
+  return getA2aTask(params.taskKey);
+}
+
+/**
+ * Remember where in the chat this task's answer begins.
+ *
+ * THE HOSTING SIDE'S HALF, and the reason a reconnect can stop reading the
+ * conversation's tail. The live stream takes a mark when the message is
+ * admitted and keeps it in its own closure; a reconnect has only a task id, so
+ * it read back `REPLY_TAIL_ENTRY_LIMIT` rows and replayed every earlier
+ * exchange in the conversation along with this one. The mark on the row is the
+ * same question, asked durably.
+ *
+ * LATEST WINS, unlike the origin stamp above. A peer may put a second message
+ * on a task it already has, and the answer a reconnect is owed is the latest
+ * turn's; keeping the first mark would make every later reconnect replay from
+ * the start of the task.
+ */
+export async function recordA2aTaskReplyMark(params: {
+  taskKey: string;
+  replyMark: string;
+  now?: () => number;
+}): Promise<A2aTask | null> {
+  const at = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare("UPDATE a2a_tasks SET reply_mark = ?, updated_at = ? WHERE task_key = ?")
+      .run(params.replyMark, at, params.taskKey),
+  );
+  return getA2aTask(params.taskKey);
+}
+
+/**
  * Bind a task to the local job task it is doing the work for.
  *
  * Section 05's seam, here rather than there because the column belongs to this

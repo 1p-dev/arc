@@ -20,61 +20,67 @@ import {
 } from "../contract.js";
 
 describe("the management tool's action union", () => {
-  it("has one action for opening and none that confirms", () => {
-    expect(A2A_MANAGEMENT_TOOL_ACTIONS).toContain("open");
-    // An action that does not exist cannot be called by a model that has been
-    // argued into trying. This is the whole enforcement.
-    for (const forbidden of ["confirm", "openConfirm", "open.confirm", "resume", "rotate", "update", "code", "approve"]) {
+  it("lets an agent open a link and manage it, which is the operator's ruling", () => {
+    // a sandboxed public share needs no approval, and an agent may "also suspend, resume, rotate,
+    // update and close". Every one of those is an action or the ruling is not
+    // built: a model reaches this tool and nothing else.
+    for (const action of ["open", "open_update", "open_suspend", "open_resume", "open_rotate", "open_close"]) {
+      expect(A2A_MANAGEMENT_TOOL_ACTIONS as readonly string[], action).toContain(action);
+    }
+  });
+
+  it("still has no action that reads or confirms a PAIRING code", () => {
+    // The pairing half of the human-only rule is untouched by the open ruling,
+    // and this is where it is enforced: an action that does not exist cannot be
+    // called by a model that has been argued into trying.
+    for (const forbidden of ["code", "approve", "claim", "confirm", "openConfirm", "open.confirm"]) {
       expect(A2A_MANAGEMENT_TOOL_ACTIONS as readonly string[], forbidden).not.toContain(forbidden);
     }
   });
 
-  it("names no action that could hand an address back", () => {
-    // The credential leaves the runtime in two RPC results and nowhere else. A
-    // tool action that returned it would put it in a transcript, which is a
-    // model path, and that is the rule `docs/access.md` sets for the pairing
-    // code and this credential is strictly stronger.
-    expect(A2A_MANAGEMENT_TOOL_ACTIONS as readonly string[]).not.toContain("link");
-    expect(A2A_MANAGEMENT_TOOL_ACTIONS as readonly string[]).not.toContain("token");
+  it("prefixes every open verb, so a model cannot close a link meaning to revoke a grant", () => {
+    // `close`, `revoke` and `unpublish` end three different things. The prefix
+    // is what makes the wrong one unnameable rather than merely discouraged.
+    for (const bare of ["suspend", "resume", "rotate", "update", "close"]) {
+      expect(A2A_MANAGEMENT_TOOL_ACTIONS as readonly string[], bare).not.toContain(bare);
+    }
   });
 });
 
 describe("which open methods only a person may call", () => {
-  it("gates the four that admit the public or raise what it may spend", () => {
-    for (const method of [
-      A2A_RPC_METHODS.openConfirm,
-      A2A_RPC_METHODS.openUpdate,
-      A2A_RPC_METHODS.openResume,
-      A2A_RPC_METHODS.openRotate,
-    ]) {
-      expect(isHumanOnlyA2aRpcMethod(method), method).toBe(true);
-    }
+  it("gates the confirm CLICK and nothing else about an open link", () => {
+    // The click exists only for an instance that set
+    // `a2a.open.requireConfirmation`, and the whole of what that operator asked
+    // for is a click an agent cannot press.
+    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openConfirm)).toBe(true);
   });
 
-  it("leaves the four that narrow or end access to management", () => {
-    // The inverse, and it matters: an agent must be able to prepare one and to
-    // stop one. A rule that gated everything would make the suspend switch
-    // wait for a person at the moment it is most needed.
+  it("leaves opening, changing, stopping, resuming, rotating and closing to management", () => {
+    // THE RULING, and the inverse case that makes the one above mean something.
+    // Three of these were human-only and are not any more: "the sandboxed public
+    // share must not need approval", and a limit is now the operator's choice
+    // rather than the platform's imposition, so raising one is not the lever it
+    // was.
     for (const method of [
-      A2A_RPC_METHODS.openPrepare,
+      A2A_RPC_METHODS.openCreate,
       A2A_RPC_METHODS.openList,
       A2A_RPC_METHODS.openSuspend,
       A2A_RPC_METHODS.openClose,
+      A2A_RPC_METHODS.openUpdate,
+      A2A_RPC_METHODS.openResume,
+      A2A_RPC_METHODS.openRotate,
     ]) {
       expect(isHumanOnlyA2aRpcMethod(method), method).toBe(false);
     }
   });
 
-  it("keeps the three pairing methods gated beside them", () => {
+  it("keeps the three pairing methods gated beside it", () => {
     expect([...A2A_HUMAN_ONLY_RPC_METHODS].toSorted()).toEqual(
       [
         A2A_RPC_METHODS.pairCode,
         A2A_RPC_METHODS.pairApprove,
         A2A_RPC_METHODS.pairClaim,
         A2A_RPC_METHODS.openConfirm,
-        A2A_RPC_METHODS.openUpdate,
-        A2A_RPC_METHODS.openResume,
-        A2A_RPC_METHODS.openRotate,
       ].toSorted(),
     );
   });

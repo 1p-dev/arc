@@ -204,6 +204,25 @@ export type A2aTask = {
   lastSeq?: number;
   /** Section 05's bridge to a local claimed job task. */
   localJobId?: string;
+  /**
+   * CLIENT ROLE. The key this exchange's delivery notices are written under, so
+   * a boot sweep continues the sequence the live send started rather than
+   * opening a second one about the same message. Absent on a row from before
+   * the column existed, and on every hosted task.
+   */
+  sendIdempotencyKey?: string;
+  /**
+   * CLIENT ROLE. The device and connection that asked for this exchange, which
+   * is what the remote half of Stop compares instead of the run owner it does
+   * not have.
+   */
+  requesterDeviceId?: string;
+  requesterConnId?: string;
+  /**
+   * SERVER ROLE. The transcript mark this task's message was admitted at, so a
+   * reconnect asks for this task's reply rather than the conversation's tail.
+   */
+  replyMark?: string;
   createdAtMs: number;
   updatedAtMs: number;
 };

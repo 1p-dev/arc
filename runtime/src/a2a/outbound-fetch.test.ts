@@ -405,9 +405,21 @@ describe("what a peer may spend of this instance", () => {
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 
-  it("refuses one frame that never ends, well before the whole-body cap", async () => {
+  it("refuses one frame that never ends, and ONLY the frame cap can be what refused it", async () => {
+    // THIS CASE WAS WEAK AND A MUTATION CAUGHT IT. With the frame check
+    // disabled it still passed, because the stream ran on until the TOTAL byte
+    // cap fired -- same error, same `too_large`, different mechanism, and the
+    // assertion could not tell them apart.
+    //
+    // The arithmetic is now what makes the case exclusive. `/one-huge-frame`
+    // writes 64 KiB every 5 ms, so three seconds delivers at most about 38 MiB
+    // against a 256 MiB body cap that therefore cannot fire; the idle timeout
+    // cannot fire either, because bytes never stop arriving; and the deadline
+    // aborts with an AbortError rather than an `A2aOutboundCapError`. So a
+    // `too_large` here is the frame cap and nothing else.
+    const started = Date.now();
     const response = await guarded({
-      caps: { totalMs: 10_000, idleMs: 5_000, maxBytes: 64 * 1024 * 1024, maxFrameBytes: 128 * 1024 },
+      caps: { totalMs: 3_000, idleMs: 2_500, maxBytes: 256 * 1024 * 1024, maxFrameBytes: 128 * 1024 },
     })(`${origin}/one-huge-frame`);
     const failure = await response.text().then(
       () => null,
@@ -415,6 +427,8 @@ describe("what a peer may spend of this instance", () => {
     );
     expect(failure).toBeInstanceOf(A2aOutboundCapError);
     expect((failure as A2aOutboundCapError).failure).toBe("too_large");
+    // And it bit at the frame, not at a cap that needed the whole window.
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 
   it("does not count a complete frame against the next one", async () => {

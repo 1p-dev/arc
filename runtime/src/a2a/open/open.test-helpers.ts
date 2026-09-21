@@ -18,7 +18,8 @@ import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a.test-h
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "../pairing/authz.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
-import { confirmOpenPublication, prepareOpenPublication } from "./lifecycle.js";
+import { confirmOpenPublication, createOpenPublication } from "./lifecycle.js";
+import type { A2aOpenProposal } from "./types.js";
 
 export const OPEN_TEST_ORIGIN = "https://acme.example";
 
@@ -82,18 +83,61 @@ export async function startOpenTestHarness(options?: {
   };
 }
 
-/** Prepare and confirm one, the way an agent and then a person would. */
+export type OpenedLink = { token: string; url: string; grantId: string };
+
+/**
+ * Open one the way an agent does: one call, no person, an address back.
+ *
+ * The caller is `AGENT_CALLER` deliberately, because that is the path the
+ * operator's ruling created and the one every test downstream of it should be
+ * exercising. A helper that opened as an operator would pass against a build
+ * that had quietly put the human-only gate back.
+ */
 export async function openTheLink(
   harness: OpenTestHarness,
-  options?: { proposal?: Parameters<typeof prepareOpenPublication>[0]["proposal"] },
-): Promise<{ token: string; url: string; grantId: string }> {
-  const prepared = await prepareOpenPublication({
+  options?: { proposal?: A2aOpenProposal },
+): Promise<OpenedLink> {
+  const created = await createOpenPublication({
     publicationId: harness.publicationId,
     ...(options?.proposal ? { proposal: options.proposal } : {}),
+    origin: OPEN_TEST_ORIGIN,
     caller: AGENT_CALLER,
+  });
+  if (!created.ok) {
+    throw new Error(`open refused: ${created.reason}`);
+  }
+  if (!created.opened) {
+    throw new Error("open left a pending proposal: this instance asked for the confirm click");
+  }
+  return { token: created.token, url: created.url, grantId: created.grant.grantId };
+}
+
+/**
+ * The OTHER path: an instance that set `a2a.open.requireConfirmation`, where an
+ * agent prepares and a person clicks.
+ *
+ * Kept beside the one above so the pair of them constrains the setting. A test
+ * that only ever opened one way would pass against a build that ignored the
+ * setting in either direction.
+ */
+export const CONFIRMATION_REQUIRED_CONFIG = { a2a: { open: { requireConfirmation: true } } };
+
+export async function openTheLinkWithConfirmation(
+  harness: OpenTestHarness,
+  options?: { proposal?: A2aOpenProposal },
+): Promise<OpenedLink> {
+  const prepared = await createOpenPublication({
+    publicationId: harness.publicationId,
+    ...(options?.proposal ? { proposal: options.proposal } : {}),
+    origin: OPEN_TEST_ORIGIN,
+    caller: AGENT_CALLER,
+    config: CONFIRMATION_REQUIRED_CONFIG,
   });
   if (!prepared.ok) {
     throw new Error(`prepare refused: ${prepared.reason}`);
+  }
+  if (prepared.opened) {
+    throw new Error("the confirmation setting was ignored: the link opened without a person");
   }
   const confirmed = await confirmOpenPublication({
     publicationId: harness.publicationId,

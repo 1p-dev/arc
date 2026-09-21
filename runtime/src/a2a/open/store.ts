@@ -82,11 +82,19 @@ function parseOriginAllowlist(value: unknown): string[] | null {
   }
 }
 
+/**
+ * The caps on a row, with a NULL column meaning what the type says it means.
+ *
+ * For a business limit that is "no limit", and the default is also null, so the
+ * fallback and the stored value agree. For a guard it is "this build knows a
+ * number and the row does not", which is the pre-existing behaviour and the
+ * only safe one: a guard read as absent would be a guard that stopped guarding.
+ */
 function capsFromRow(row: Row): A2aOpenCaps {
-  const caps = {} as Record<keyof A2aOpenCaps, number>;
+  const caps = { ...A2A_OPEN_DEFAULT_CAPS };
+  const capWrites = caps as Record<string, number | null>;
   for (const key of A2A_OPEN_CAP_KEYS) {
-    const stored = optionalNumber(row[CAP_COLUMNS[key]]);
-    caps[key] = stored ?? A2A_OPEN_DEFAULT_CAPS[key];
+    capWrites[key] = optionalNumber(row[CAP_COLUMNS[key]]) ?? A2A_OPEN_DEFAULT_CAPS[key];
   }
   return caps;
 }
@@ -181,6 +189,8 @@ export async function createPendingA2aOpenPublication(params: {
 }): Promise<A2aOpenPublication> {
   const now = (params.now ?? Date.now)();
   const capColumns = A2A_OPEN_CAP_KEYS.map((key) => CAP_COLUMNS[key]);
+  // A null cap is written as SQL NULL, which is how "no limit" survives a
+  // restart. Only the three business limits can be null; a guard is a number.
   const capValues = A2A_OPEN_CAP_KEYS.map((key) => params.caps[key]);
   await runEasyDbWrite(() =>
     db()
@@ -277,7 +287,11 @@ export async function updateA2aOpenPublicationSettings(params: {
   const values: Array<string | number | null> = [];
   for (const key of A2A_OPEN_CAP_KEYS) {
     const value = params.patch[key];
-    if (typeof value === "number") {
+    // `undefined` leaves the column alone; `null` WRITES a null, which is how an
+    // operator turns a limit off rather than merely declining to mention it.
+    // Testing `typeof value === "number"` here is what dropped that edit
+    // silently, so the two absences are told apart on purpose.
+    if (value !== undefined) {
       assignments.push(`${CAP_COLUMNS[key]} = ?`);
       values.push(value);
     }

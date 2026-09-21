@@ -2,20 +2,23 @@
  * What an operator does to a link after it exists: edit the terms, suspend it,
  * resume it, give it a new address, or end it.
  *
- * ONE RULE DECIDES WHO MAY DO WHICH, and it is worth stating once rather than
- * per function: anything that ADMITS the public or RAISES what it may spend is a
- * person's, and anything that NARROWS or ENDS access is management an agent may
- * do on its operator's behalf. So `suspend` and `close` take management
- * authority, while `update`, `resume` and `rotate` are human-only. Resuming is
- * in the first list and not the second because an operator's suspend is a safety
- * act, and an agent that could undo it would defeat the switch; rotating is
- * there because it hands back the credential and ends every live conversation.
+ * EVERY ONE OF THEM IS MANAGEMENT AUTHORITY, and that is the operator's ruling
+ * of 2026-09-20 rather than a judgement taken here. The rule used to be that
+ * anything which ADMITS the public or RAISES what it may spend was a person's,
+ * so `update`, `resume` and `rotate` were human-only. Both halves of that were
+ * overruled: opening needs no approval, and "nothing about limits is human-only
+ * any more" now that a limit is something the operator chose rather than
+ * something the platform imposed. An agent that can open a link can also change
+ * its terms, stop it, start it again, give it a new address and end it.
  *
- * WHAT THE AUTHORISERS HERE ARE WORTH. `requirePerson` is a real boundary on the
- * in-process tool path, where the caller is `{kind: "agent"}`, and a scope check
- * on the gateway path, where `callerFor` returns `{kind: "human"}`
- * unconditionally and the client-mode wrapper is what actually refuses. Two
- * mechanisms, one per path.
+ * RESUME STILL ASKS THE ELIGIBILITY QUESTION AFRESH, which is the part of the
+ * old caution worth keeping: a link that suspended itself because its agent left
+ * the jail does not come back merely because somebody pressed resume, whoever
+ * pressed it.
+ *
+ * WHAT THE AUTHORISER HERE IS WORTH. `requireManagement` is a scope check on
+ * the gateway path and a real boundary for any caller without the pairing
+ * scope; it does not refuse an agent, deliberately.
  *
  * SUSPENDING IS NOT REVOKING. `revoked` is terminal in the grant vocabulary and
  * takes every conversation with it, which is exactly what an operator flipping a
@@ -27,7 +30,7 @@
 import { markA2aContextsRevoked } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
-import { authorizeA2aPairingConfirmation, authorizeA2aPairingManagement, type A2aPairingCaller } from "../pairing/authz.js";
+import { authorizeA2aPairingManagement, type A2aPairingCaller } from "../pairing/authz.js";
 import { appendA2aPairingNotice } from "../pairing/notices.js";
 import { revokeA2aGrantById } from "../service.js";
 import {
@@ -55,16 +58,6 @@ function refuse(reason: A2aOpenRefusal["reason"], extra?: Omit<A2aOpenRefusal, "
   return { ok: false, reason, ...extra };
 }
 
-function requirePerson(caller: A2aPairingCaller): A2aOpenRefusal | null {
-  const authorized = authorizeA2aPairingConfirmation(caller);
-  if (authorized.ok) {
-    return null;
-  }
-  return authorized.reason === "human_confirmation_required"
-    ? refuse("human_confirmation_required")
-    : refuse("missing_scope", { scope: authorized.scope });
-}
-
 function requireManagement(caller: A2aPairingCaller): A2aOpenRefusal | null {
   const authorized = authorizeA2aPairingManagement(caller);
   return authorized.ok
@@ -79,7 +72,7 @@ export async function updateOpenPublicationSettings(input: {
   caller: A2aPairingCaller;
   now?: () => number;
 }): Promise<A2aOpenManageResult> {
-  const denied = requirePerson(input.caller);
+  const denied = requireManagement(input.caller);
   if (denied) {
     return denied;
   }
@@ -144,7 +137,7 @@ export async function resumeOpenPublication(input: {
   caller: A2aPairingCaller;
   now?: () => number;
 }): Promise<A2aOpenManageResult> {
-  const denied = requirePerson(input.caller);
+  const denied = requireManagement(input.caller);
   if (denied) {
     return denied;
   }
@@ -205,7 +198,7 @@ export async function rotateOpenPublicationToken(input: {
   caller: A2aPairingCaller;
   now?: () => number;
 }): Promise<A2aOpenRotateResult> {
-  const denied = requirePerson(input.caller);
+  const denied = requireManagement(input.caller);
   if (denied) {
     return denied;
   }

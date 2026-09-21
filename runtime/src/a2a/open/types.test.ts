@@ -8,6 +8,7 @@
  * case rather than a comment.
  */
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
@@ -16,6 +17,8 @@ import { A2A_OPEN_REQUIRED_PRINCIPAL, resolveA2aOpenEligibility } from "./eligib
 import { A2A_GRANT_BUDGET } from "../transport/grant-budget.js";
 import { narrowestA2aOpenLaneWidth, resolveA2aOpenLaneWidth } from "./lane-width.js";
 import {
+  A2A_OPEN_ALWAYS_ON_GUARDS,
+  A2A_OPEN_BUSINESS_LIMITS,
   A2A_OPEN_CAP_BUCKETS,
   A2A_OPEN_CAP_KEYS,
   A2A_OPEN_DEFAULT_LANE_WIDTH,
@@ -29,6 +32,9 @@ import {
   a2aOpenUrl,
   isA2aOpenGranteePeerId,
 } from "./types.js";
+
+/** Read once: the pin below is about what the module imports, not what it exports. */
+const typesSource = readFileSync(new URL("./types.ts", import.meta.url), "utf8");
 
 describe("the open vocabulary", () => {
   it("keeps the route prefix the same as every other A2A surface", () => {
@@ -64,21 +70,48 @@ describe("the open vocabulary", () => {
     expect(a2aGranteeLabel("peer-1", null)).toBe("a peer");
   });
 
-  it("bounds the per-conversation turn cap BELOW the causal hop limit", () => {
-    // Derived rather than chosen. An open conversation has no local human in it,
-    // so nothing resets its causal chain and its hop count climbs one per turn;
-    // a turn cap at or above the hop bound buys an operator a chat that stops
-    // answering for ever with nothing to say why.
-    expect(A2A_OPEN_CAP_MAXIMA.turnsPerConversation).toBeLessThan(TEAM_CHAT_MAX_CAUSAL_HOPS);
-    expect(A2A_OPEN_DEFAULT_CAPS.turnsPerConversation).toBeLessThan(TEAM_CHAT_MAX_CAUSAL_HOPS);
+  // THE CEILING THAT USED TO BE DERIVED FROM THE HOP BOUND IS GONE, on the
+  // operator's ruling of 2026-09-20: "a conversation with a person is never
+  // ended by the causal-hop bound", because each visitor message starts a fresh
+  // chain. A derived ceiling would refuse an operator a number they are entitled
+  // to set, for a failure that does not happen on this path.
+  it("derives no turn ceiling from the causal hop bound", () => {
+    expect(A2A_OPEN_CAP_MAXIMA.turnsPerConversation).toBeGreaterThan(TEAM_CHAT_MAX_CAUSAL_HOPS);
+    // And the module does not reach into the team-chat subsystem for a number at
+    // all any more, which is what stops the derivation coming back by accident.
+    //
+    // The IMPORT, not the string: the file's own doc comment names the constant
+    // on purpose, to say why the derivation was removed. Asserting the string
+    // was absent made the explanation illegal, which is the test telling the
+    // code to be less clear.
+    expect(typesSource).not.toMatch(/^\s*import[^\n]*team-chat/m);
   });
 
-  it("carries the operator's stated defaults as column values", () => {
-    expect(A2A_OPEN_DEFAULT_CAPS.dailyAllowance).toBe(100);
-    expect(A2A_OPEN_DEFAULT_CAPS.roundTripCeiling).toBe(12);
-    expect(A2A_OPEN_DEFAULT_CAPS.retentionDays).toBe(30);
-    expect(A2A_OPEN_DEFAULT_CAPS.turnsPerConversation).toBe(20);
-    expect(A2A_OPEN_DEFAULT_CAPS.streamDeadlineMs).toBe(120_000);
+  it("opens with no business limit at all, because none is the operator's to choose", () => {
+    // The ruling, verbatim: "the skill for sandboxed agents should ask if the
+    // users want that kind of limit protection first, maybe they don't - imagine
+    // a customer gets cut off because of an arbitrrary limit during a sales
+    // call!". Null is unlimited, and null is what a link opens with.
+    expect(A2A_OPEN_DEFAULT_CAPS.dailyAllowance).toBeNull();
+    expect(A2A_OPEN_DEFAULT_CAPS.turnsPerConversation).toBeNull();
+    expect(A2A_OPEN_DEFAULT_CAPS.retentionDays).toBeNull();
+    expect([...A2A_OPEN_BUSINESS_LIMITS].toSorted()).toEqual(
+      ["dailyAllowance", "retentionDays", "turnsPerConversation"].toSorted(),
+    );
+  });
+
+  it("keeps every abuse guard on, with a number, and sized past an ordinary conversation", () => {
+    // The inverse of the case above, and the one that stops a reading of the
+    // ruling that turns everything off. These are adjustable, never absent.
+    for (const key of A2A_OPEN_ALWAYS_ON_GUARDS) {
+      expect(typeof A2A_OPEN_DEFAULT_CAPS[key], key).toBe("number");
+    }
+    // Sized so a person in a hurry, or an office behind one address, never meets
+    // one: six turns a minute and two streams an address both did.
+    expect(A2A_OPEN_DEFAULT_CAPS.turnsPerMinutePerConversation).toBeGreaterThanOrEqual(30);
+    expect(A2A_OPEN_DEFAULT_CAPS.concurrentStreamsPerAddress).toBeGreaterThanOrEqual(8);
+    expect(A2A_OPEN_DEFAULT_CAPS.newConversationsPerHourPerAddress).toBeGreaterThanOrEqual(100);
+    expect(A2A_OPEN_DEFAULT_CAPS.roundTripCeiling).toBeGreaterThanOrEqual(32);
   });
 
   it("gives every cap a default and a ceiling, with no key left behind", () => {
@@ -86,11 +119,20 @@ describe("the open vocabulary", () => {
     // both iterate, so a cap added to the type and not to the list would be
     // silently unstorable and unvalidatable.
     for (const key of A2A_OPEN_CAP_KEYS) {
-      expect(typeof A2A_OPEN_DEFAULT_CAPS[key], key).toBe("number");
-      expect(A2A_OPEN_CAP_MAXIMA[key], key).toBeGreaterThanOrEqual(A2A_OPEN_DEFAULT_CAPS[key]);
+      const value = A2A_OPEN_DEFAULT_CAPS[key];
+      expect(typeof value === "number" || value === null, key).toBe(true);
+      expect(typeof A2A_OPEN_CAP_MAXIMA[key], key).toBe("number");
+      if (typeof value === "number") {
+        expect(A2A_OPEN_CAP_MAXIMA[key], key).toBeGreaterThanOrEqual(value);
+      }
     }
     expect(Object.keys(A2A_OPEN_DEFAULT_CAPS).toSorted()).toEqual([...A2A_OPEN_CAP_KEYS].toSorted());
     expect(Object.keys(A2A_OPEN_CAP_MAXIMA).toSorted()).toEqual([...A2A_OPEN_CAP_KEYS].toSorted());
+    // The split covers the key list exactly, so a new cap cannot land in neither
+    // half and be silently unclassifiable to the notice.
+    expect([...A2A_OPEN_BUSINESS_LIMITS, ...A2A_OPEN_ALWAYS_ON_GUARDS].toSorted()).toEqual(
+      [...A2A_OPEN_CAP_KEYS].toSorted(),
+    );
   });
 
   // THE ONE THAT BITES FOR CHUNK C, and it comes from the independent re-review

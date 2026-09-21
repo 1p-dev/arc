@@ -37,6 +37,36 @@ import type { A2aCorrelation } from "../conversation/correlation.js";
 import type { A2aPublicTaskState } from "../conversation/task-state.js";
 import type { A2aWireAuthor, A2aWireChain, A2aWireEnvelopeRead } from "../wire/envelope.js";
 
+/**
+ * A file this instance is OFFERING, as a reference and never as bytes.
+ *
+ * A2A's file part can carry base64 inline and this deliberately cannot, because
+ * `docs/files.md` requires transfer outside model context: an inline part would
+ * put a megabyte through the SDK, the JSON-RPC envelope and the receiving
+ * route's body cap, and the whole point of the content route is that the bytes
+ * never travel that way.
+ *
+ * `length` IS A COUNT OF BYTES AND IS NOT CALLED `bytes`. A2A's inline case is
+ * spelled `bytes` and holds base64 CONTENT, so a field of that name sitting
+ * next to a uri is the mapping mistake `wire/file-metadata.ts` exists to make
+ * impossible. It is what the receiver admits storage against, before it asks
+ * for a byte.
+ */
+export type A2aOutboundFilePart = {
+  /** Absolute, on this instance's own content route. The projection is what proves that. */
+  uri: string;
+  /** Display only, and untrusted at the far end. */
+  name: string;
+  /** Display only, and untrusted at the far end. */
+  mediaType: string;
+  /** The LENGTH the receiver admits storage against. Never content. */
+  length: number;
+  /** Lower-case hex, whole file, pinned at send time. */
+  sha256: string;
+  /** A reader that does not know this refuses rather than fetching blind. */
+  contentVersion: number;
+};
+
 /** A message this instance is sending. */
 export type A2aOutboundMessage = {
   /** `initiating_request` or `run_output`. The other two never leave. */
@@ -59,6 +89,17 @@ export type A2aOutboundMessage = {
   chain?: A2aWireChain;
   /** Continue an existing task rather than starting one. */
   peerTaskId?: string;
+  /**
+   * Files this message offers. Absent and empty mean the same thing.
+   *
+   * A TRANSPORT THAT CANNOT CARRY ONE REFUSES THE SEND rather than dropping it.
+   * A message that silently lost its attachment is the success `docs/files.md`
+   * forbids a sender from reporting, and it is the shape a send would take by
+   * default: every transport already takes the whole message and maps the parts
+   * it knows. `assertA2aTransportCarriesFiles` is the one check, it fails
+   * closed, and the capability is declared rather than assumed.
+   */
+  files?: A2aOutboundFilePart[];
 };
 
 export type A2aTransportRefusal =
@@ -69,7 +110,15 @@ export type A2aTransportRefusal =
   /** The peer could not be reached at all. */
   | "peer_unreachable"
   /** The peer speaks a dialect this build cannot read, and the fact mattered. */
-  | "wire_version_unsupported";
+  | "wire_version_unsupported"
+  /**
+   * The message offers a file and this transport cannot carry one.
+   *
+   * Its own member rather than a collapse onto `peer_refused`, because nothing
+   * left this instance and the peer said nothing: a sender told its peer
+   * refused would go looking at the other machine.
+   */
+  | "files_unsupported";
 
 /**
  * What one send did.
@@ -126,23 +175,51 @@ export type A2aInboundEvent =
       /** Some terminal statuses carry a final message; it is delivered as its own event. */
       detail?: string;
     }
-  | {
+  | ({
       kind: "task_artifact";
       peerTaskId: string;
       peerContextId: string;
-      artifactId: string;
-      /** Section 03 resolves this. The transport never downloads. */
-      uri?: string;
-      name?: string;
-      bytes?: number;
       seq?: number;
-    };
+    } & A2aTaskArtifact);
+
+/**
+ * What the peer says one of its artifacts is.
+ *
+ * ALL OPTIONAL BUT THE ID, because a general A2A client may offer an artifact
+ * with nothing Easy needs -- a data part, an inline blob, a name and no
+ * location. A reader that wants to DOWNLOAD one requires `uri`, `length`,
+ * `sha256` and a `contentVersion` it knows, and refuses rather than fetching
+ * blind; absent is absent, never a default.
+ *
+ * `length` rather than `bytes`, for the reason `A2aOutboundFilePart` gives.
+ */
+export type A2aTaskArtifact = {
+  artifactId: string;
+  /** Section 03 resolves this. The transport never downloads. */
+  uri?: string;
+  name?: string;
+  mediaType?: string;
+  /** The LENGTH of the file behind the reference, in bytes. Never content. */
+  length?: number;
+  sha256?: string;
+  contentVersion?: number;
+};
 
 export type A2aTaskSnapshot = {
   peerTaskId: string;
   peerContextId: string;
   state: A2aPublicTaskState;
   seq?: number;
+  /**
+   * What the peer says this task holds.
+   *
+   * A RETAINED TASK READ IS HOW A RECEIVER RECOVERS A TRANSFER WHOSE STREAM IT
+   * LOST, so the snapshot has to carry them: without this field a restart
+   * mid-download has the task id, the peer's state and no way back to the
+   * reference it was fetching. Absent means the peer reported none, never that
+   * it was not asked.
+   */
+  artifacts?: A2aTaskArtifact[];
 };
 
 export type A2aCancelResult =
@@ -188,6 +265,18 @@ export type A2aTaskFetchResult =
  * grant it was handed; there is no method that takes a bare peer id or URL.
  */
 export type A2aTransport = {
+  /**
+   * Whether `send` and `stream` put `A2aOutboundMessage.files` on the wire.
+   *
+   * DECLARED, AND ABSENT MEANS NO. A transport is a handful of lines in a test
+   * as often as it is the SDK-backed one, and a double written for a
+   * conversation case has no reason to know that a file part now exists -- so
+   * the safe reading of "it did not say" is "it cannot", and a send that offers
+   * a file is refused before it reaches one. The alternative, inferring the
+   * capability, is how an attachment gets dropped by a transport that was
+   * simply written earlier than the feature.
+   */
+  carriesFiles?: true;
   /** One message, blocking on the peer's answer. */
   send(message: A2aOutboundMessage): Promise<A2aSendResult>;
   /**
@@ -245,4 +334,26 @@ export function setA2aTransport(transport: A2aTransport | null): void {
 
 export function getA2aTransport(): A2aTransport | null {
   return boundTransport;
+}
+
+/**
+ * The refusal a send owes when it offers a file nothing can carry, or null.
+ *
+ * ONE CHECK, CALLED BEFORE THE TRANSPORT. Put inside a transport it would have
+ * to be written again in every implementation, which is the same as not having
+ * it; put at the one send site it runs whichever transport is bound, including
+ * one written before files existed. A message with no files never sees it.
+ */
+export function assertA2aTransportCarriesFiles(
+  transport: Pick<A2aTransport, "carriesFiles">,
+  message: Pick<A2aOutboundMessage, "files">,
+): (A2aSendResult & { status: "refused" }) | null {
+  if (!message.files?.length || transport.carriesFiles) {
+    return null;
+  }
+  return {
+    status: "refused",
+    reason: "files_unsupported",
+    detail: `this transport cannot carry ${message.files.length === 1 ? "a file reference" : "file references"}, so the message was not sent`,
+  };
 }

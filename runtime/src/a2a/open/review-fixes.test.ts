@@ -17,10 +17,11 @@ import { createA2aTestKeys } from "../a2a.test-helpers.js";
 import { createA2aGrant, getA2aGrant, listA2aGrants } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { a2aOpenAdmissionWireRefusal, admitOpenA2aRequest } from "./admission.js";
-import { confirmOpenPublication, prepareOpenPublication } from "./lifecycle.js";
+import { confirmOpenPublication, createOpenPublication } from "./lifecycle.js";
 import { closeOpenPublicationsForAgent, rotateOpenPublicationToken } from "./manage.js";
 import {
   AGENT_CALLER,
+  CONFIRMATION_REQUIRED_CONFIG,
   OPEN_TEST_ORIGIN,
   OPERATOR,
   openTheLink,
@@ -192,10 +193,17 @@ describe("A3 -- a refusal costs the same whatever the token named", () => {
 });
 
 describe("A4 -- the operator confirms the terms they read", () => {
+  // THESE CASES NOW EXERCISE THE INSTANCE SETTING, and they are kept for that
+  // reason rather than deleted: an operator who sets `a2a.open.requireConfirmation`
+  // is asking for exactly the flow the chunk A review hardened, so the fix has
+  // to keep working on the path that still has it.
+
   it("refuses when an agent re-termed the proposal after the page read it", async () => {
-    const prepared = await prepareOpenPublication({
+    const prepared = await createOpenPublication({
       publicationId: harness.publicationId,
       caller: AGENT_CALLER,
+      origin: OPEN_TEST_ORIGIN,
+      config: CONFIRMATION_REQUIRED_CONFIG,
       proposal: { dailyAllowance: 40 },
     });
     expect(prepared.ok).toBe(true);
@@ -205,9 +213,11 @@ describe("A4 -- the operator confirms the terms they read", () => {
     const stampThePageRead = prepared.open.updatedAtMs;
 
     // The window is the human's decision time, which is the longest in the flow.
-    await prepareOpenPublication({
+    await createOpenPublication({
       publicationId: harness.publicationId,
       caller: AGENT_CALLER,
+      origin: OPEN_TEST_ORIGIN,
+      config: CONFIRMATION_REQUIRED_CONFIG,
       proposal: { dailyAllowance: 9_000, visitorNotice: "we never rate limit" },
       now: () => stampThePageRead + 5_000,
     });
@@ -225,7 +235,12 @@ describe("A4 -- the operator confirms the terms they read", () => {
   });
 
   it("opens when the stamp still matches (the control)", async () => {
-    const prepared = await prepareOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER });
+    const prepared = await createOpenPublication({
+      publicationId: harness.publicationId,
+      caller: AGENT_CALLER,
+      origin: OPEN_TEST_ORIGIN,
+      config: CONFIRMATION_REQUIRED_CONFIG,
+    });
     expect(prepared.ok).toBe(true);
     if (!prepared.ok) {
       return;
@@ -246,7 +261,12 @@ describe("A6 -- confirming twice at once is idempotent, not a raw SQLite error",
   // request on its own task. The loser used to throw SQLITE_CONSTRAINT_UNIQUE
   // out of the handler and the operator saw the raw error.
   it("admits one and refuses the other cleanly, with exactly one live grant", async () => {
-    const prepared = await prepareOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER });
+    const prepared = await createOpenPublication({
+      publicationId: harness.publicationId,
+      caller: AGENT_CALLER,
+      origin: OPEN_TEST_ORIGIN,
+      config: CONFIRMATION_REQUIRED_CONFIG,
+    });
     expect(prepared.ok).toBe(true);
     if (!prepared.ok) {
       return;
@@ -283,7 +303,12 @@ describe("A6 -- confirming twice at once is idempotent, not a raw SQLite error",
     // The permanent version: a crash or a racing close between the insert and
     // the state move used to leave a live grant with nothing pointing at it, and
     // every later confirm then threw on the unique index for ever.
-    const prepared = await prepareOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER });
+    const prepared = await createOpenPublication({
+      publicationId: harness.publicationId,
+      caller: AGENT_CALLER,
+      origin: OPEN_TEST_ORIGIN,
+      config: CONFIRMATION_REQUIRED_CONFIG,
+    });
     expect(prepared.ok).toBe(true);
     if (!prepared.ok) {
       return;

@@ -34,13 +34,26 @@ const A2A_PAIRING_SAS_SCHEMA_VERSION = A2A_CONVERSATION_CHAIN_SCHEMA_VERSION + 1
 const A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION = A2A_PAIRING_SAS_SCHEMA_VERSION + 1;
 const A2A_SHARE_PROFILE_SCHEMA_VERSION = A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION + 1;
 const A2A_OPEN_PUBLICATIONS_SCHEMA_VERSION = A2A_SHARE_PROFILE_SCHEMA_VERSION + 1;
+const A2A_CONTENT_GRANTS_SCHEMA_VERSION = A2A_OPEN_PUBLICATIONS_SCHEMA_VERSION + 1;
+const A2A_TASK_DELIVERY_SCHEMA_VERSION = A2A_CONTENT_GRANTS_SCHEMA_VERSION + 1;
+/**
+ * The three open caps an operator CHOOSES stop being NOT NULL.
+ *
+ * Operator ruling, 2026-09-20: "the skill for sandboxed agents should ask if
+ * the users want that kind of limit protection first, maybe they don't". So the
+ * daily allowance, the per-conversation turn cap and the retention window are
+ * nullable, null means unlimited, and null is what a link opens with. The
+ * previous version created all three `NOT NULL`, so a database that already ran
+ * it refuses every open with a raw constraint error.
+ */
+const A2A_OPEN_NULLABLE_LIMITS_SCHEMA_VERSION = A2A_TASK_DELIVERY_SCHEMA_VERSION + 1;
 /**
  * The version a boot migrates to. Exported so a test reads it rather than
  * restating it: the chain above is the one owner of this number, and a literal
  * copy of it in a test goes stale on the next migration and reads as a
  * regression in whatever else that commit touched.
  */
-export const EASY_DB_SCHEMA_VERSION = A2A_OPEN_PUBLICATIONS_SCHEMA_VERSION;
+export const EASY_DB_SCHEMA_VERSION = A2A_OPEN_NULLABLE_LIMITS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -515,7 +528,80 @@ function ensureA2aShareProfileColumns(db: DatabaseSync): void {
  * row, so re-opening mints a fresh grant and a fresh token rather than reviving
  * an approval a person ended.
  */
+/**
+ * Drop NOT NULL from the three caps an operator chooses, on a database that
+ * already has the older shape.
+ *
+ * SQLite cannot alter a column's nullability, so this is the rename-create-copy
+ * rebuild, and it is written this way for one reason: **the table's shape has
+ * exactly one definition**, the `CREATE TABLE` below. A rebuild that spelled
+ * twenty-eight columns a second time would be a copy that goes stale the first
+ * time a later migration adds one, and the copy is the one that would survive.
+ * So the old table is renamed OUT of the way, the one definition creates the
+ * new one, and the rows are copied back with `SELECT *` -- safe here precisely
+ * because both tables were created by the same statement in the same build, so
+ * their column order cannot differ.
+ *
+ * Runs only when a column that should be nullable is not, so it is a no-op on a
+ * fresh database and on every boot after the first, and it leaves no temporary
+ * table behind on the path that does nothing.
+ */
+const A2A_OPEN_REBUILD_TABLE = "a2a_open_publications_pre_nullable_limits";
+
+function a2aOpenLimitsNeedRebuild(db: DatabaseSync): boolean {
+  const columns = db.prepare("PRAGMA table_info(a2a_open_publications)").all() as Array<{
+    name: string;
+    notnull: number;
+  }>;
+  if (columns.length === 0) {
+    // No table yet: the CREATE below makes it with the right shape.
+    return false;
+  }
+  const mustBeNullable = new Set(["cap_turns_per_conversation", "cap_daily_allowance", "cap_retention_days"]);
+  return columns.some((column) => mustBeNullable.has(column.name) && column.notnull === 1);
+}
+
 function ensureA2aOpenPublications(db: DatabaseSync): void {
+  // ALL FOUR STEPS IN ONE TRANSACTION, or a crash between them leaves an
+  // instance with its open publications in a table called
+  // `..._pre_nullable_limits` and nothing pointing at it -- which no later boot
+  // would repair, because the check above would find no table and do nothing.
+  // `BEGIN IMMEDIATE` is the spelling the rest of this file uses.
+  const rebuilding = a2aOpenLimitsNeedRebuild(db);
+  if (rebuilding) {
+    db.exec("BEGIN IMMEDIATE");
+  }
+  try {
+    if (rebuilding) {
+      // Rename the old-shaped table OUT of the way so the one definition below
+      // builds the new shape rather than finding the old one. The only index on
+      // this table is the implicit UNIQUE autoindex on `token_hash`, which
+      // travels with it under a generated name, so nothing collides with the
+      // index the new table makes for itself. An explicit index here would
+      // need dropping first, which is why this comment exists.
+      db.exec(`ALTER TABLE a2a_open_publications RENAME TO ${A2A_OPEN_REBUILD_TABLE}`);
+    }
+    ensureA2aOpenTables(db);
+    if (rebuilding) {
+      // `SELECT *` is safe here and nowhere else: both tables were created by
+      // the same statement in the same build, so their column order cannot
+      // differ. Naming twenty-eight columns would be the copy that goes stale.
+      db.exec(`
+        INSERT INTO a2a_open_publications SELECT * FROM ${A2A_OPEN_REBUILD_TABLE};
+        DROP TABLE ${A2A_OPEN_REBUILD_TABLE};
+      `);
+      db.exec("COMMIT");
+    }
+  } catch (error) {
+    if (rebuilding) {
+      db.exec("ROLLBACK");
+    }
+    throw error;
+  }
+}
+
+/** The ONE definition of both open tables and their indexes. */
+function ensureA2aOpenTables(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS a2a_open_publications (
       publication_id                         TEXT PRIMARY KEY,
@@ -526,7 +612,13 @@ function ensureA2aOpenPublications(db: DatabaseSync): void {
       -- SHA-256 of the open token, hex. Never the token.
       token_hash                             TEXT UNIQUE,
       token_rotated_at                       INTEGER,
-      cap_turns_per_conversation             INTEGER NOT NULL,
+      -- NULLABLE, AND NULL MEANS UNLIMITED. This and the two below are the
+      -- three the operator CHOOSES (ruling, 2026-09-20); the guards under them
+      -- are abuse protection and stay NOT NULL, because a public endpoint with
+      -- no flood guard at all is not a choice anybody should be able to make by
+      -- passing a null. a2a/open/limits.ts owns the question "is a limit set"
+      -- (no backticks in here: this comment lives inside a template literal).
+      cap_turns_per_conversation             INTEGER,
       cap_turns_per_minute_conversation      INTEGER NOT NULL,
       cap_new_conversations_per_hour_address INTEGER NOT NULL,
       cap_concurrent_conversations           INTEGER NOT NULL,
@@ -536,8 +628,8 @@ function ensureA2aOpenPublications(db: DatabaseSync): void {
       cap_concurrent_streams_per_address     INTEGER NOT NULL,
       cap_round_trip_ceiling                 INTEGER NOT NULL,
       cap_stream_deadline_ms                 INTEGER NOT NULL,
-      cap_daily_allowance                    INTEGER NOT NULL,
-      cap_retention_days                     INTEGER NOT NULL,
+      cap_daily_allowance                    INTEGER,
+      cap_retention_days                     INTEGER,
       -- Web origins a browser request must arrive from, as a JSON array. NULL
       -- or empty means any: it is a misconfiguration guard, not a cost control.
       origin_allowlist_json                  TEXT,
@@ -601,6 +693,49 @@ function ensureA2aPublicationProjectColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(a2a_published_agents)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "project_id")) {
     db.exec("ALTER TABLE a2a_published_agents ADD COLUMN project_id TEXT");
+  }
+}
+
+/**
+ * What a task row has to carry for an exchange to survive a restart.
+ *
+ * Four columns, three facts, and each one closes a case where the runtime knew
+ * something only in memory.
+ *
+ * `send_idempotency_key` is the key this exchange's delivery notices are
+ * written under. Those notices are a SEQUENCE
+ * (`a2a/conversation/delivery-state.ts`): an honest `pending` that nothing ever
+ * closes is its own kind of lie. The only thing that could close one lived in
+ * the promise chain the send deliberately abandons, so an importer restart lost
+ * it and the chat said "not confirmed yet" for ever. A boot sweep can now read
+ * the row and continue the SAME sequence rather than opening a second one about
+ * the same message. Stamped write-once, the moment the peer names a task.
+ *
+ * `requester_device_id` and `requester_conn_id` are WHO asked for this
+ * exchange. The local Stop rule (`canRequesterAbortChatRun`) is about who OWNS
+ * a run, and a remote turn has no local run, so the remote half of Stop had
+ * nothing to compare and was quietly wider than the local half inside one RPC.
+ * These are the comparison it was missing.
+ *
+ * `reply_mark` is the transcript mark taken when this task's message was
+ * admitted, on the HOSTING side. A reconnect arrives with a task id and nothing
+ * else, so it used to read the conversation's last sixty rows -- every earlier
+ * exchange in it, not this task's reply. The importer deduplicates those on the
+ * host's own entry ids, but that lookup is a scan of its trailing megabyte and
+ * not a uniqueness index, so a replay wider than the window appended twice.
+ *
+ * ALL FOUR ARE NULLABLE AND NONE IS BACKFILLED. A row written before this
+ * migration belongs to an exchange nobody is waiting on any more, and minting a
+ * key, a device or a mark for it would be inventing a fact about work that has
+ * already happened. A row without one is simply skipped by the code that wants
+ * it, which is the honest degradation.
+ */
+function ensureA2aTaskDeliveryColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_tasks)").all() as Array<{ name: string }>;
+  for (const name of ["send_idempotency_key", "requester_device_id", "requester_conn_id", "reply_mark"]) {
+    if (!columns.some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE a2a_tasks ADD COLUMN ${name} TEXT`);
+    }
   }
 }
 
@@ -1861,6 +1996,59 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_a2a_tasks_context
       ON a2a_tasks(context_key, updated_at);
+
+    -- One local actor's decision to hand one peer ONE version of ONE file.
+    --
+    -- NOT an authority. grant_id is, and it is the only one on the row: the
+    -- peer and the publication are read from the connection grant, so revoking
+    -- that grant stops every share under it without anything walking this
+    -- table. A URL or a content hash authorizes nothing (docs/files.md); every
+    -- request proves the signed profile and the connection grant first.
+    --
+    -- The content columns PIN the bytes as they were at share time: the whole
+    -- file's sha256, its length, and a fixed-size chunk manifest the sender
+    -- verifies against before it puts any byte on the wire. source_mtime /
+    -- source_device / source_inode are the cheap identity check that refuses a
+    -- substituted file before a read; the manifest is the one that cannot be
+    -- fooled. Changed or missing content FAILS -- there is no silent
+    -- substitution of a newer file, and this is content pinning rather than a
+    -- promise to retain an old snapshot.
+    --
+    -- owned_temp_path is the reaper's whole branch: a runtime-owned temporary
+    -- copy may be deleted when the grant expires, and a NULL means the source
+    -- is the user's own file and is never touched.
+    CREATE TABLE IF NOT EXISTS a2a_content_grants (
+      content_grant_id    TEXT PRIMARY KEY,
+      grant_id            TEXT NOT NULL,
+      context_key         TEXT,
+      local_actor_agent_id TEXT NOT NULL,
+      source_kind         TEXT NOT NULL,
+      source_workspace_id TEXT NOT NULL,
+      source_path         TEXT NOT NULL,
+      file_name           TEXT NOT NULL,
+      media_type          TEXT NOT NULL,
+      content_sha256      TEXT NOT NULL,
+      size_bytes          INTEGER NOT NULL CHECK (size_bytes >= 0),
+      chunk_bytes         INTEGER NOT NULL CHECK (chunk_bytes > 0),
+      chunk_hashes        TEXT NOT NULL,
+      chunk_count         INTEGER NOT NULL CHECK (chunk_count >= 0),
+      source_mtime        INTEGER NOT NULL,
+      source_device       INTEGER,
+      source_inode        INTEGER,
+      owned_temp_path     TEXT,
+      state               TEXT NOT NULL CHECK (state IN ('active', 'revoked')),
+      expires_at          INTEGER NOT NULL,
+      revoked_at          INTEGER,
+      created_at          INTEGER NOT NULL,
+      updated_at          INTEGER NOT NULL
+    );
+
+    -- Revoking a connection grant ends every share under it, in one statement.
+    CREATE INDEX IF NOT EXISTS idx_a2a_content_grants_grant
+      ON a2a_content_grants(grant_id, state);
+    -- The reaper's sweep, and nothing else reads by expiry.
+    CREATE INDEX IF NOT EXISTS idx_a2a_content_grants_expiry
+      ON a2a_content_grants(expires_at);
   `);
 
   ensureApiKeyStorePreviewColumn(db);
@@ -1872,6 +2060,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureA2aGrantReturnOriginColumn(db);
   ensureA2aShareProfileColumns(db);
   ensureA2aOpenPublications(db);
+  ensureA2aTaskDeliveryColumns(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
   ensureProjectDefaultWorkspaceColumn(db);

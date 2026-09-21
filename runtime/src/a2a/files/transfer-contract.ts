@@ -1,0 +1,150 @@
+/**
+ * The receiving half of a content transfer: what a downloader may be told, what
+ * it may spend, and which refusals end a reference rather than pausing it.
+ *
+ * SEPARATE FROM `content-contract.ts` AND IMPORTING IT. That module owns the
+ * facts BOTH sides share -- the wire version, the header names, the sender's
+ * refusal tokens, the ceilings. This one owns the facts only a receiver has:
+ * the caps it gives its own fetch, and the terminal-versus-retryable split,
+ * which is a judgement about what to do next and belongs to the side that acts.
+ *
+ * TERMINAL MEANS "THIS REFERENCE IS OVER". `docs/content-http-contract.md`
+ * names four of them -- `content_changed`, `content_missing`,
+ * `content_grant_expired`, `content_grant_revoked` -- and the reason they are
+ * terminal rather than retryable is that each says the SHARE has ended, not
+ * that the network was busy. Retrying one is a loop that cannot succeed, and
+ * `docs/files.md` requires a changed or deleted source to need a new explicit
+ * share rather than a quiet renewal.
+ */
+
+import type { A2aOutboundCaps } from "../outbound-fetch.js";
+import {
+  A2A_CONTENT_IDLE_TIMEOUT_MS,
+  A2A_CONTENT_REFUSALS,
+  A2A_CONTENT_TOTAL_TIMEOUT_MS,
+} from "./content-contract.js";
+
+/**
+ * Every way a download ends badly, in one vocabulary.
+ *
+ * The peer's own tokens are reused rather than renamed, so a reason shown in a
+ * chat on this instance is the same word the other instance logged. The ones
+ * below them are this side's: nothing the peer said, but something this
+ * instance decided about what it was told.
+ */
+export const A2A_TRANSFER_REFUSALS = {
+  // Echoed from the route. `content-contract.ts` owns the spellings.
+  unknownContentGrant: A2A_CONTENT_REFUSALS.unknownContentGrant,
+  contentGrantExpired: A2A_CONTENT_REFUSALS.contentGrantExpired,
+  contentGrantRevoked: A2A_CONTENT_REFUSALS.contentGrantRevoked,
+  contentMissing: A2A_CONTENT_REFUSALS.contentMissing,
+  contentChanged: A2A_CONTENT_REFUSALS.contentChanged,
+  rangeNotSatisfiable: A2A_CONTENT_REFUSALS.rangeNotSatisfiable,
+  contentBusy: A2A_CONTENT_REFUSALS.contentBusy,
+  /** The peer's own limiter. Its spelling is the protocol route's. */
+  tooManyRequests: "too_many_requests",
+
+  // This side's.
+  /** A content version this build does not know. A closed union, default deny. */
+  unsupportedContentVersion: "unsupported_content_version",
+  /** The offer is missing the length, the digest or a usable location. */
+  referenceUnusable: "reference_unusable",
+  /** The uri is not on the origin a person approved for this connection. */
+  destinationNotAllowed: "destination_not_allowed",
+  /** The connection grant is gone, pending, or points the wrong way. */
+  grantNotUsable: "grant_not_usable",
+  /** There is not enough room, on this instance's own measurement. */
+  storageRefused: "storage_refused",
+  /** A 200 to a range request, or a `Content-Range` that is not the one asked for. */
+  rangeNotHonoured: "range_not_honoured",
+  /** What the route says the file is, is not what the offer said. */
+  lengthMismatch: "length_mismatch",
+  /** The whole file did not hash to what was pinned. Nothing is published. */
+  hashMismatch: "hash_mismatch",
+  /** The verified file could not be written where it was meant to go. */
+  destinationUnavailable: "destination_unavailable",
+  /** The stream stopped: a socket, a deadline, a cap, a cancellation. */
+  transferInterrupted: "transfer_interrupted",
+  /** No answer at all. */
+  peerUnreachable: "peer_unreachable",
+  /** This connection already has its bounded transfers running. */
+  transferBudgetExceeded: "transfer_budget_exceeded",
+} as const;
+
+export type A2aTransferRefusal = (typeof A2A_TRANSFER_REFUSALS)[keyof typeof A2A_TRANSFER_REFUSALS];
+
+/**
+ * The ones a later attempt could get past, WITHOUT a new share.
+ *
+ * Everything not named here is terminal, which is the fail-closed direction: a
+ * token this build does not recognise ends the reference rather than being
+ * retried for ever against a peer that has already said no.
+ */
+const RETRYABLE: ReadonlySet<string> = new Set<string>([
+  A2A_TRANSFER_REFUSALS.contentBusy,
+  A2A_TRANSFER_REFUSALS.tooManyRequests,
+  A2A_TRANSFER_REFUSALS.peerUnreachable,
+  A2A_TRANSFER_REFUSALS.transferInterrupted,
+  A2A_TRANSFER_REFUSALS.transferBudgetExceeded,
+  // Somebody freeing space, or another transfer finishing, makes this work
+  // without the sharer doing anything. It is still reported in both chats: a
+  // retry that nobody asked for is not what "retryable" licenses here.
+  A2A_TRANSFER_REFUSALS.storageRefused,
+]);
+
+export function isA2aTransferRefusalTerminal(refusal: string): boolean {
+  return !RETRYABLE.has(refusal);
+}
+
+/**
+ * The slowest link this instance will keep a transfer open for.
+ *
+ * It is the sender's own number read backwards: the route allows one hour for
+ * its 1 GB ceiling, which is 280 KiB/s sustained, so a receiver that gave up
+ * sooner would abandon transfers the sender is still happily serving. Rounded
+ * down to 256 KiB/s so the receiver is the more patient of the two.
+ */
+export const A2A_DOWNLOAD_MIN_THROUGHPUT_BYTES_PER_SECOND = 256 * 1024;
+
+/**
+ * The floor under the derived deadline.
+ *
+ * A small file still needs the peer's agent-card round trip, the signature and
+ * the route's pre-header chunk verification, and dividing a few kilobytes by a
+ * throughput gives a deadline shorter than any of them.
+ */
+export const A2A_DOWNLOAD_MIN_TOTAL_MS = 30_000;
+
+/**
+ * How long this side waits for a byte before calling the transfer stalled.
+ *
+ * HALF AS LONG AGAIN AS THE SENDER'S, deliberately. The route destroys a
+ * response that has made no progress for `A2A_CONTENT_IDLE_TIMEOUT_MS`, and two
+ * timers set to the same value race: the one that fires first decides what the
+ * operator is told, and the sender's refusal is the more informative of the two
+ * because it knows why it stopped. This one is the backstop for a sender that
+ * has gone away without saying so.
+ */
+export const A2A_DOWNLOAD_IDLE_MS = Math.round(A2A_CONTENT_IDLE_TIMEOUT_MS * 1.5);
+
+/** What a `HEAD` may spend: no body worth the name, and a refusal is one line. */
+export const A2A_DOWNLOAD_HEAD_CAPS: A2aOutboundCaps = { totalMs: 30_000, maxBytes: 64 * 1024 };
+
+/**
+ * What one ranged `GET` may spend, sized by what is left to fetch.
+ *
+ * THE BYTE CAP IS THE DECLARED LENGTH AND NOTHING MORE. A peer that sends more
+ * than it said it would is either lying about the file or serving a different
+ * one, and either way this instance stops reading at the number it admitted
+ * storage against rather than at whatever arrives. `docs/files.md` calls this
+ * enforcing the admitted byte bound while streaming, and the cap is where it is
+ * enforced rather than in a counter that could be forgotten.
+ */
+export function a2aDownloadCaps(remainingBytes: number): A2aOutboundCaps {
+  const derived = Math.ceil((remainingBytes / A2A_DOWNLOAD_MIN_THROUGHPUT_BYTES_PER_SECOND) * 1000);
+  return {
+    totalMs: Math.min(Math.max(derived, A2A_DOWNLOAD_MIN_TOTAL_MS), A2A_CONTENT_TOTAL_TIMEOUT_MS),
+    idleMs: A2A_DOWNLOAD_IDLE_MS,
+    maxBytes: remainingBytes,
+  };
+}
