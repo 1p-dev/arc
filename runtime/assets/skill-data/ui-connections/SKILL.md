@@ -1,8 +1,8 @@
 ---
 name: ui-connections
 parent: ui-admin
-description: "The Connections page (/admin/connections): share an agent with another Easy installation, or open one to the public. Tabs: Shared by you, Requests, Shared with you, Public links. Load when the operator asks where to share an agent, about a link someone sent, who has access, or a pairing code."
-tags: [connections, share, sharing, shared, publish, link, share-link, pairing, pair, code, approve, turn-down, request, requests, waiting, access, who-has-access, end-access, revoke, stop-sharing, new-link, remove, refresh-card, imported, remote-agent, another-installation, other-instance, public, public-link, public-links, open-to-anyone, sandboxed, website-chat, chat-bot, support-bot, limits, turns, retention, suspend, resume, new-address, rotate, close, copy-link, view-agent, review-requests, security]
+description: "The Connections page (/admin/connections): share an agent with another Easy installation, or open one to the public. Tabs: Shared by you, Requests, Shared with you, Public links. Load when the operator asks where to share an agent, about a link or a code, who has access, or if sharing is safe."
+tags: [connections, share, sharing, shared, publish, link, share-link, pairing, pair, code, approve, turn-down, request, requests, waiting, access, who-has-access, end-access, revoke, stop-sharing, new-link, remove, refresh-card, imported, remote-agent, another-installation, other-instance, public, public-link, public-links, open-to-anyone, sandboxed, website-chat, chat-bot, support-bot, limits, turns, retention, suspend, resume, new-address, rotate, close, copy-link, view-agent, review-requests, security, safe, safety, is-it-safe, trust, unexpected-request]
 metadata:
   easy:
     emoji: "\U0001F517"
@@ -51,6 +51,19 @@ Somebody who opened a link and asked. The tab carries a count while anyone is wa
 For an agent anyone may talk to: a website chat, a support bot. An agent can be opened only when it is sandboxed and already published on Shared by you; one that cannot is listed with the reason. **Open to anyone** asks three things, each optional and each empty by default: turns a day, turns in one conversation, and days a visitor's chat is kept. Empty means no limit, and with no retention window visitors' chats are kept until somebody deletes them. These are the operator's decisions, so ask rather than choose for them. The address is shown once, when the link is opened; an operator who loses it uses **New address**, which also ends every conversation the old address was carrying. **Suspend** stops the link admitting anyone and keeps its conversations, **Resume** lets it admit again if the agent is still sandboxed, **Change limits** edits the three answers, and **Close** ends the link for good. Each link counts its conversations, turns and the visitors it turned away, with the latest reason in words.
 
 The address answers as soon as the link is open: any client built for the A2A protocol can talk to the agent there, with nothing of ours on its side. The address is itself the agent card URL, and the page says so beside it for whoever builds the client. A visitor who meets a limit is told so in a plain message, in the operator's own words when they wrote a line for it.
+
+## Is this safe?
+
+Answer from these, in the operator's own words and as briefly as they asked.
+
+- **The link is an address, not a key.** Whoever holds it sees the card written for the share and can ask. Holding it grants nothing.
+- **The code is what lets somebody in, and only a person can enter it**, on the installation that owns the agent. No agent and no tool can. It belongs to one request between two particular installations, works once, lasts ten minutes and allows five tries. So nobody reaches an agent here unless its owner typed a code they were given.
+- **The real check is the two people confirming with each other**, over a channel they already trust. The code proves to the owner's side who is asking. It does not prove to the asking side that the link led to the right installation: what catches a wrong link is the other person saying no request reached them.
+- **After pairing the two installations know each other by their keys.** Every message is signed, and one that arrives under a different key is refused.
+- **What the other side can reach.** Sharing ours: they talk to that one agent and get its replies. They cannot open files, memory, tools or other agents here. The agent answers as itself, with what it knows, so share one you would let that company talk to. Using theirs: their agent sees only what is sent to it, nothing else of this installation, and what is sent is read and kept by their operator.
+- **Ending it.** End access stops one installation, Stop sharing stops everyone and kills the link, both from the next message. What was already sent stays where it went.
+- **A request nobody expected:** enter nothing and turn it down. A code is only ever entered for a person the operator expects, who gave it to them directly. A request left alone runs out by itself.
+- **The other side says no request reached them:** the link did not lead to them. Stop. If the agent was already brought in, remove it, and get the link again from that person directly.
 
 ## Your half
 
