@@ -9,9 +9,8 @@
  * whatever a surface puts in the body, it puts the SAME token on the header,
  * and nothing more.
  *
- * `content-route.admission.test.ts`, `protocol-route.test.ts` and
- * `pairing-route.test.ts` drive their own surfaces over real sockets; this is
- * the writer both of the first two share, driven directly, plus the one case
+ * `protocol-route.test.ts` and `pairing-route.test.ts` drive their own surfaces
+ * over real sockets; this is the writer the first of them uses, driven directly, plus the one case
  * that cannot be written anywhere else -- a refusal to a real HEAD, where the
  * body is gone and the header is all there is.
  */
