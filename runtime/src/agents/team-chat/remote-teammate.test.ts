@@ -28,7 +28,6 @@ import type { A2aContext } from "../../a2a/store/types.js";
 import { setA2aTransport, type A2aTransport } from "../../a2a/transport/types.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
-import { textFromUnknown } from "../../shared/unknown-text.js";
 import { answerRemoteTeammateAction, namesARemoteTeammate } from "./remote-teammate.js";
 import { resolveAgentChatToolContext } from "./target.js";
 
@@ -137,6 +136,16 @@ describe("a teammate message to an agent on another instance", () => {
     expect(sends[0]?.sessionKey).toBe(COORDINATOR_CHAT);
     expect(sends[0]?.chat).toEqual({ kind: "local_agent", localAgentId: COORDINATOR });
     expect(sends[0]?.text).toBe("please look this up");
+    // HOW THE MODEL IS TOLD TO CONTINUE IT. The local arm's `sessionKey` is the
+    // TARGET's, the one to pass back to `send`; this arm once answered the
+    // requester's own key there, and a model following the contract would have
+    // addressed itself. A remote teammate is named by `agentId` and has no
+    // session key on this instance to give.
+    if (answer.kind !== "sent") {
+      return;
+    }
+    expect(answer.payload).not.toHaveProperty("sessionKey");
+    expect(answer.payload).toMatchObject({ remote: true, agentId: IMPORTED });
   });
 
   it("answers the hop accounting from the conversation's own durable chain", async () => {
@@ -275,12 +284,20 @@ describe("the actions a conversation with no local thread cannot answer", () => 
 
       // It reached the arm rather than the argument rules. The arm answers on
       // the real send here, which has no peer to reach in this process, so what
-      // is asserted is the SHAPE of the answer: never the local rules' words.
-      const said = textFromUnknown(result.content);
-      expect(said, "the tool refused before the remote arm was asked").not.toContain(
+      // is asserted is that the answer is never the local rules' words.
+      //
+      // READ FROM `details.error`, THE FIELD THE CASE BELOW PROVES CARRIES THEM.
+      // The first version read the rendered content and asserted the sentences
+      // ABSENT from it; the rendered content never holds them, so it passed
+      // whatever the tool did, and the mutation that put the local rules back
+      // stayed green. An absence is only evidence beside a presence in the same
+      // place, and the local case is that presence.
+      const details = (result.details ?? {}) as { error?: unknown };
+      const refusal = typeof details.error === "string" ? details.error : "";
+      expect(refusal, "the tool refused before the remote arm was asked").not.toContain(
         "sessionKey or label is required for send.",
       );
-      expect(said, "the tool refused before the remote arm was asked").not.toContain("send does not accept agentId.");
+      expect(refusal, "the tool refused before the remote arm was asked").not.toContain("send does not accept agentId.");
     });
 
     it("still holds both rules for an ordinary local agent, which is every call today", async () => {
