@@ -64,12 +64,19 @@ type AgentListEntry = {
  *
  * READ OFF THE REGISTRATION, so this and the dispatch gate cannot disagree.
  * `isAuthorizedSessionAgent` refuses every imported id centrally, so a roster
- * that called one dispatchable sent a coordinator to a `teammate` call that
+ * that called one dispatchable sent a coordinator to a job assignment that
  * refuses -- the exact dead end `agents-list-dispatch-agreement.test.ts` was
  * written for, arriving through the third agent kind its own docstring warned
  * about. The grant's state is deliberately NOT consulted: a roster row is read
  * far more often than a turn is sent, and being remote is the whole reason this
  * surface cannot dispatch, whatever the connection is doing.
+ *
+ * NOT DISPATCHABLE IS NOT UNREACHABLE. An imported agent runs no session here,
+ * so it still takes no job task and cannot be started as a local helper. What
+ * it can do is be CONSULTED: the `teammate` tool's remote arm
+ * (`team-chat/remote-teammate.ts`) sends to it by `agentId` and its answer
+ * wakes the sender. The reason sentence says both halves, because the first
+ * half alone sent coordinators away from the one thing that works.
  */
 function resolveDispatchBlock(record: AgentRegistryRecord): string | null {
   if (record.agentId === PASSTHROUGH_AGENT_ID) {
@@ -82,7 +89,7 @@ function resolveDispatchBlock(record: AgentRegistryRecord): string | null {
     return "Sandboxed customer-facing agent: runs on a tight exclusive allowlist with no shell or workspace access, so internal work assigned to it fails immediately.";
   }
   if (hasAgentExecutionKind(record.entry.runtime, "a2a")) {
-    return "Runs on another instance: a person can chat with it, but it cannot be started as a teammate or given task work from here.";
+    return "Runs on another instance: it cannot take job tasks or be started as a helper here, and it sees nothing on this instance. It can be consulted: teammate with its agentId sends it a message, and its answer arrives in your chat.";
   }
   return null;
 }

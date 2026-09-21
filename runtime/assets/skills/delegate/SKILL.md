@@ -72,6 +72,15 @@ Delivery reaches a stalled helper before its next turn, so one deep in a slow mo
 
 Stateful repairs are where this bites -- logins, pairings, connected services, anything a user completed by hand. A woken helper following an old repair plan undoes the finished one.
 
+## An agent on another instance
+
+`oc_agents_list` also lists agents that run on a connected instance. They show `dispatchable: false`, because they cannot take job tasks or be started as a helper here, and the reason says so. You can still CONSULT one with `teammate`, always named by `agentId`: `action: "start"` with a `title` opens the conversation, and `action: "send"` with the same `agentId` continues it. The result carries `remote: true` and no `sessionKey`, because that agent has no session on this instance.
+
+- It sees nothing local: no files, workspaces, chats or memory of this instance. Put everything it needs in the message.
+- Its answer arrives in this chat and wakes you, as a local helper's does. There is no transcript here to inspect and nothing to poll.
+- It may take a long time. Each send lets its answer arrive for a day. `teammate({ action: "wait", agentId, hours })` sets how long a late answer is still welcome, up to a week, and `hours: 0` stops waiting. `wait` returns at once and never blocks, so carry on with other work.
+- Stop in this chat also stops waiting for it.
+
 ## How far one exchange can go
 
 One causal chain carries at most **100** accepted waking sends, whether the teammate is on this instance or on another one it is connected to. Every accepted `teammate` result tells you how many are left (`hopsRemaining`, `maxHops`), so you never have to count.
