@@ -1,5 +1,10 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { normalizeTeamChatRemoteAuthor, type TeamChatRemoteAuthor } from "./remote-author.js";
+import {
+  type HostedChatLocalAuthor,
+  normalizeHostedChatLocalAuthor,
+  normalizeTeamChatRemoteAuthor,
+  type TeamChatRemoteAuthor,
+} from "./remote-author.js";
 
 /**
  * Where a turn's input came from, as the one vocabulary every reader compares
@@ -53,6 +58,12 @@ export type InputProvenance = {
    * being true on 2026-09-20.
    */
   remoteAuthor?: TeamChatRemoteAuthor;
+  /**
+   * The owner of this instance, writing privately in a chat another instance
+   * opened. Only ever set for `external_user`, and only through the one door
+   * `sessions/remote-author.ts` names; it is attribution and never authority.
+   */
+  localAuthor?: HostedChatLocalAuthor;
 };
 
 function normalizeOptionalString(value: unknown): string | undefined {
@@ -85,6 +96,8 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
     // Only on the kind that can have one: an author on any other kind is a
     // caller trying to attribute a local turn to somebody remote.
     remoteAuthor: record.kind === "remote_peer" ? normalizeTeamChatRemoteAuthor(record.remoteAuthor) : undefined,
+    // And the mirror of it: the owner is a local person or is nobody.
+    localAuthor: record.kind === "external_user" ? normalizeHostedChatLocalAuthor(record.localAuthor) : undefined,
   };
 }
 
@@ -128,6 +141,11 @@ export function isRemotePeerInputProvenance(value: unknown): boolean {
 export function readRemotePeerAuthor(value: unknown): TeamChatRemoteAuthor | undefined {
   const provenance = normalizeInputProvenance(value);
   return provenance?.kind === "remote_peer" ? provenance.remoteAuthor : undefined;
+}
+
+/** True when this is the owner's private message in a chat another instance opened. */
+export function isHostedOwnerInputProvenance(value: unknown): boolean {
+  return normalizeInputProvenance(value)?.localAuthor?.kind === "owner";
 }
 
 export function isToolsLoadContinuationInputProvenance(value: unknown): boolean {

@@ -316,6 +316,16 @@ export async function handleGatewayRequest(
     if (refusalDetails?.inlineUserTurnRejected === true) {
       return undefined;
     }
+    // NOR A MESSAGE REFUSED AT A HOSTED CHAT'S DOOR. Persisting it left a
+    // person's row in a chat another instance writes in, answered by nobody:
+    // the next turn there read it as a run that had died ("Response
+    // interrupted", with nothing having restarted), and the agent took it for
+    // the OTHER instance's words and answered them to it. A person writes to
+    // their agent in that chat through `chat.appendMessage`, which is answered;
+    // what is refused here is given back to the composer, unwritten.
+    if (refusalDetails?.reason === "no_return_channel") {
+      return undefined;
+    }
     const sessionKey = requestParams.sessionKey;
     const message = requestParams.message;
     const idempotencyKey = requestParams.idempotencyKey;

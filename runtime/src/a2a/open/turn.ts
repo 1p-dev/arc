@@ -15,8 +15,8 @@
  * stranger's turn.
  *
  * Which chat is hosted at all is `conversation/hosted-turn.ts`'s answer, and
- * the per-turn cost it keeps for every other chat on the instance is one
- * substring test. This module only adds whose grant is behind the row.
+ * the per-turn cost it keeps for every other chat on the instance is one string
+ * split. This module only adds whose grant is behind the row.
  */
 
 import { resolveA2aHostedTurn } from "../conversation/hosted-turn.js";

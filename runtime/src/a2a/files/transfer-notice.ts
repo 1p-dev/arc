@@ -79,7 +79,7 @@ import { getA2aPeer } from "../store/peers.js";
 import type { A2aContext } from "../store/types.js";
 import { markA2aFileTransferNotified, type A2aFileTransfer } from "../store/file-transfers.js";
 import { A2A_TRANSFER_PURPOSE_KIND } from "./transfer-authority.js";
-import { a2aTransferInboxFolder, a2aTransferSetTag } from "./transfer-destination.js";
+import { a2aTransferInboxFolder, a2aTransferSetTag, resolveA2aTransferDestination } from "./transfer-destination.js";
 
 const log = createSubsystemLogger("a2a-files");
 
@@ -419,6 +419,15 @@ export type A2aTransferSetNotice = {
   reason?: TransferRefusalToken;
   /** The workspace-relative inbox folder. Receiver only. */
   folder?: string;
+  /**
+   * The workspace `folder` is in, so the page can link to it. Receiver only, and
+   * absent when the destination rule has no answer. For a card ONLY: it is in
+   * `data`, never in the sentence, so the model does not read it. It is the
+   * rule's answer WHEN THE ENTRY IS WRITTEN, asked afresh as the storage adapter
+   * asks it (`transfer-storage.ts`), with that adapter's accepted edge: a chat
+   * moved to another project in the middle of a transfer.
+   */
+  workspaceId?: string;
   /** The LOCAL person's own file names. Sender only, bounded, for a card only. */
   names?: string[];
   /** How many files the sender named and could not read here, so they were never offered. Sender only. */
@@ -470,6 +479,18 @@ export function a2aTransferSetNotice(
     ...(names.length > 0 ? { names } : {}),
     ...(side === "sender" && count(skippedHere) > 0 ? { skipped: count(skippedHere) } : {}),
   };
+}
+
+/**
+ * A receiver's entry with the workspace its folder is in. Pure. Never the
+ * sending side's: that entry names no folder, and this instance's workspace is
+ * nothing a card about files that LEFT has a use for.
+ */
+export function withA2aTransferWorkspace(
+  notice: A2aTransferSetNotice,
+  workspaceId: string | undefined,
+): A2aTransferSetNotice {
+  return notice.side === "receiver" && notice.folder && workspaceId ? { ...notice, workspaceId } : notice;
 }
 
 /**
@@ -555,6 +576,8 @@ export function createA2aTransferNoticeQueue(
     messageIsThere?: (sessionKey: string, clientMessageId: string) => Promise<boolean>;
     /** A test's bound on the wait. */
     messageWaitMs?: number;
+    /** A test's workspace for a chat's inbox. Production asks the one destination rule. */
+    workspaceOf?: (sessionKey: string, setId: string) => string | undefined;
   } = {},
 ): A2aTransferNoticeQueue {
   const said = new Map<string, Set<A2aTransferSetState>>();
@@ -655,19 +678,35 @@ export function createA2aTransferNoticeQueue(
     log.warn(`evt=a2a_transfer_set_wake_failed set=${notice.set} state=${notice.state}`);
   }
 
+  /** The workspace a receiver's folder is in, or undefined. A link is a convenience: it never costs the entry. */
+  function inboxWorkspace(sessionKey: string, setId: string, notice: A2aTransferSetNotice): string | undefined {
+    if (notice.side !== "receiver") {
+      return undefined;
+    }
+    try {
+      return deps.workspaceOf
+        ? deps.workspaceOf(sessionKey, setId)
+        : resolveA2aTransferDestination({ sessionKey, setId })?.workspaceId;
+    } catch {
+      return undefined;
+    }
+  }
+
   async function write(setId: string, contextKey: string, notice: A2aTransferSetNotice): Promise<boolean> {
     const context = getA2aContext(contextKey);
     if (!context?.localSessionKey) {
       log.warn(`evt=a2a_transfer_set_notice_failed set=${notice.set} state=${notice.state} detail="no chat"`);
       return false;
     }
+    // The sentence is built from the notice WITHOUT the workspace: what the
+    // model reads is a count, a size and a folder, as before.
     const text = a2aTransferSetSentence(notice);
     const written = appendSystemEntry({
       sessionKey: context.localSessionKey,
       type: "a2a-transfer",
       text,
       severity: notice.state === "failed" ? "warn" : "info",
-      data: { a2aTransfer: notice },
+      data: { a2aTransfer: withA2aTransferWorkspace(notice, inboxWorkspace(context.localSessionKey, setId, notice)) },
       idempotencyKey: `a2a-transfer:${setId}:${notice.state}`,
     });
     if (!written.ok) {

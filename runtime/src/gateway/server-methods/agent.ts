@@ -519,6 +519,20 @@ export const agentHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    // AND THE MIRROR OF IT, for the owner's block. It says "the owner of this
+    // instance, privately, in a chat another instance opened", and it is the
+    // fact the hosted-chat guard below admits a turn on, so only the durable
+    // queue's own dispatch may carry it: the row behind it was written through
+    // `deliverA2aHostedOwnerSessionInput`, whose one caller is a person's own
+    // `chat.appendMessage`.
+    if (request.inputProvenance?.localAuthor !== undefined && !resolveAllowRemoteAuthorFromClient(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "hosted-chat owner attribution is not authorized for this caller."),
+      );
+      return;
+    }
     // Start-time session overrides (model/effort/fast/...) baked into a new
     // session before its first turn. `model` is gated by the same model-override
     // check as the `model`/`provider` params; the other keys are ungated. Only
@@ -783,11 +797,25 @@ export const agentHandlers: GatewayRequestHandlers = {
     // -- the same fact F4 moved this boundary onto next door. The peer's own
     // message and the queue's retry of it both arrive through that row, so both
     // still pass. Found by the independent re-review of chunk B (R3).
+    //
+    // A THIRD FACT, 2026-09-21: THE OWNER, PRIVATELY. The owner of the agent
+    // talks to it inside the chat another instance opened. The owner's MESSAGE
+    // never crosses, by construction: it is a user row, and the one reader of
+    // what crosses sends no user row (`a2a/conversation/reply-source.ts`). What
+    // becomes of the agent's REPLY is that side's to decide, and nothing here
+    // decides per reply who it is for (operator, 2026-09-21: tracking replies
+    // "will never really work"). What this guard does is keep the ways in to
+    // ONE: the owner's turn is admitted on the owner's block, under the same
+    // rule as the peer's, the door and not the declaration. That block is
+    // refused above from any connection but the durable queue's, and the one
+    // door that writes such a row is `chat.appendMessage`'s. A CLI, a channel,
+    // a flow, cron and a webhook are refused as before.
     if (requestedSessionKeyRaw && findA2aHostedConversation(requestedSessionKeyRaw)) {
-      const fromPeer =
-        declaredInputProvenance?.kind === "remote_peer" && resolveAllowRemoteAuthorFromClient(client);
+      const fromQueue = resolveAllowRemoteAuthorFromClient(client);
+      const fromPeer = declaredInputProvenance?.kind === "remote_peer" && fromQueue;
+      const fromOwner = declaredInputProvenance?.localAuthor?.kind === "owner" && fromQueue;
       const platformReEntry = inputSystemEntry !== undefined && allowInternalSystemEntry;
-      if (!fromPeer && !platformReEntry) {
+      if (!fromPeer && !fromOwner && !platformReEntry) {
         const hostedAgentId = resolveAgentIdFromSessionKey(requestedSessionKeyRaw) ?? "";
         respond(
           false,

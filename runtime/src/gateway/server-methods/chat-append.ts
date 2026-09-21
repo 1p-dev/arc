@@ -17,6 +17,7 @@
  * override bag and its validation; `chat-append/inline-user-turn.ts` holds the
  * 30 KiB rejection envelope and its reader.
  */
+import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { loadConfig } from "../../config/config.js";
 import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
@@ -33,6 +34,7 @@ import {
 import { hasDynamicSurface } from "../../sessions/surface-presence.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
+import { A2A_HOSTED_OWNER_PROVENANCE, deliverA2aHostedOwnerSessionInput } from "../session-input-runtime.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import {
   formatInlineUserTurnRejection,
@@ -270,18 +272,35 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
       }
 
       if (startTurn) {
-        const receipt = await sessionInput.deliver({
+        // THE OWNER, PRIVATELY, IN A CHAT ANOTHER INSTANCE OPENED. This is the
+        // one way a local person's message takes a turn there, and it behaves
+        // like any message in a chat: it starts a turn when the chat is idle
+        // and JOINS the turn that is running when one is, the other instance's
+        // included (operator, 2026-09-21: "anything can interrupt though
+        // right? ... why not interrupt?"). Joined mid-turn it reaches the model
+        // under the owner's marker as it does at the head of a turn
+        // (`agents/steering.ts`). The MESSAGE never crosses: it is a user row,
+        // and the one reader of what crosses sends no user row
+        // (`a2a/conversation/reply-source.ts`). What becomes of the agent's
+        // reply is that side's to decide, not this door's. The owner's block is
+        // what the hosted-chat guard in the `agent` method admits the turn on,
+        // so it is written through its own door and never by a caller's say-so.
+        const hostedOwner = findA2aHostedConversation(sessionKey) !== null;
+        const receipt = await (hostedOwner ? deliverA2aHostedOwnerSessionInput : sessionInput.deliver)({
           sessionKey,
           idempotencyKey: idempotencyKey!,
           input: {
             kind: "user",
             text: finalMessage,
             inlineTextBytes: Buffer.byteLength(inlineUserText ?? message, "utf8"),
+            ...(hostedOwner ? { inputProvenance: A2A_HOSTED_OWNER_PROVENANCE } : {}),
             ...(parsedSessionOverrides.value ? { sessionOverrides: parsedSessionOverrides.value } : {}),
             ...(forwardedAttachments ? { attachments: forwardedAttachments } : {}),
             ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
           },
-          steerMode: "defer",
+          // `allow` is the queue's ordinary mode. Every other caller of this
+          // method keeps the dedicated turn it has always reserved.
+          steerMode: hostedOwner ? "allow" : "defer",
         });
         respond(true, {
           ok: true,

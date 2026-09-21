@@ -54,6 +54,15 @@ const RemoteAuthorSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/**
+ * The owner of this instance, writing privately in a chat another instance
+ * opened. Its owner is `sessions/remote-author.ts`; this is the wire copy, on
+ * the schema for the reason `remoteAuthor` is: the same schema validates the
+ * runtime's own in-process dispatch. The `agent` method refuses it from any
+ * connection that is not the durable queue's.
+ */
+const HostedChatLocalAuthorSchema = Type.Object({ kind: Type.Literal("owner") }, { additionalProperties: false });
+
 export const InputProvenanceSchema = Type.Object(
   {
     kind: Type.String({ enum: [...INPUT_PROVENANCE_KIND_VALUES] }),
@@ -63,6 +72,7 @@ export const InputProvenanceSchema = Type.Object(
     sourceTool: Type.Optional(Type.String()),
     continuationId: Type.Optional(Type.String()),
     remoteAuthor: Type.Optional(RemoteAuthorSchema),
+    localAuthor: Type.Optional(HostedChatLocalAuthorSchema),
   },
   { additionalProperties: false },
 );
