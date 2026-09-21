@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 
@@ -39,7 +37,13 @@ const ConfigSchema = z.object({
    * service held that defect for its whole life.
    */
   easyConfigHome: z.string().min(1),
-  homeDir: z.string().min(1).optional(),
+  /**
+   * The RUNTIME user's home, which is a skill root of its own. It is not this
+   * process's home: the indexer runs in its own container, so anything it
+   * worked out for itself would name a directory that has nothing to do with
+   * the runtime.
+   */
+  homeDir: z.string().min(1),
   logLevel: z.enum(["debug", "info", "warn", "error"]).default("info"),
   reindexIntervalMs: z.coerce.number().int().nonnegative().default(ONE_HOUR_MS),
   /**
@@ -59,56 +63,51 @@ const ConfigSchema = z.object({
 export type SearchIndexerConfig = z.infer<typeof ConfigSchema>;
 
 /**
- * Where the runtime keeps its config home, for a process that cannot import
- * the canon.
+ * A path this service is TOLD, and never one it works out for itself.
  *
- * `SEARCH_INDEXER_OPENCLAW_CONFIG_HOME` is the answer whenever the deploy
- * gives one, and it should: the deploy already bind-mounts that tree, so the
- * mount is the single source of truth and this service is merely told which
- * path it landed on. The fallback MIRRORS `runtime/src/canon/config-path.ts`
- * (an existing `~/.easy` first, else an existing `~/.openclaw`, else `~/.easy`)
- * for a bare-metal run with no env set. Importing the real resolver is not
- * possible from here -- this is a separate service with its own build -- so
- * `runtime/src/canon/paths.test.ts` source-pins this function instead, the way
- * `config-path.test.ts` pins the container preflight.
+ * The runtime resolves its roots through `runtime/src/canon/paths.ts`, which
+ * is the one owner of where anything lives. This is a separate service with
+ * its own build and its own container, so it cannot import that canon; what it
+ * must NOT do is keep a second copy of the rule, because a copy answers
+ * confidently with a directory the runtime has never heard of. Every root
+ * therefore arrives as an environment variable from whoever launches the
+ * service, beside the mount that provides it, and an unset one is a startup
+ * error rather than a guess. A guess here fails silently: a root that is not
+ * on disk simply indexes nothing, which is #751 exactly.
+ *
+ * `path.resolve("")` is the working directory, so an unset variable used to
+ * pass a non-empty check and name whatever the container happened to start in.
  */
-export function resolveEasyConfigHomeForIndexer(
-  env: NodeJS.ProcessEnv = process.env,
-  homeDir?: string,
-): string {
-  const explicit = env.SEARCH_INDEXER_OPENCLAW_CONFIG_HOME?.trim();
-  if (explicit) {
-    return path.resolve(explicit);
+function requiredPath(env: NodeJS.ProcessEnv, name: string): string {
+  const raw = env[name]?.trim();
+  if (!raw) {
+    throw new Error(
+      `${name} is required. The search indexer is told every path it reads by whoever launches it, ` +
+        "and resolves none of them itself.",
+    );
   }
-  const home = homeDir?.trim() || env.SEARCH_INDEXER_HOME_DIR?.trim() || os.homedir();
-  const easy = path.join(home, ".easy");
-  if (fs.existsSync(easy)) {
-    return easy;
-  }
-  const openclaw = path.join(home, ".openclaw");
-  return fs.existsSync(openclaw) ? openclaw : easy;
+  return path.resolve(raw);
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchIndexerConfig {
-  const easyStateDir = path.resolve(env.SEARCH_INDEXER_OPENCLAW_STATE_DIR ?? "");
-  const homeDir = env.SEARCH_INDEXER_HOME_DIR ? path.resolve(env.SEARCH_INDEXER_HOME_DIR) : undefined;
+  const easyStateDir = requiredPath(env, "SEARCH_INDEXER_OPENCLAW_STATE_DIR");
   const gatewayApiKeyFile = env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE
     ? path.resolve(env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE)
     : path.join(easyStateDir, HISTORY_READ_CREDENTIAL_RELATIVE_PATH);
   return ConfigSchema.parse({
     port: env.SEARCH_INDEXER_PORT,
     apiKey: env.SEARCH_INDEXER_API_KEY,
-    dbPath: path.resolve(env.SEARCH_INDEXER_DB_PATH ?? ""),
+    dbPath: requiredPath(env, "SEARCH_INDEXER_DB_PATH"),
     gatewayUrl: env.SEARCH_INDEXER_GATEWAY_URL,
     gatewayApiKeyFile,
     gatewayRequestTimeoutMs: env.SEARCH_INDEXER_GATEWAY_REQUEST_TIMEOUT_MS,
     sessionPaceMs: env.SEARCH_INDEXER_SESSION_PACE_MS,
-    easyConfigPath: path.resolve(env.SEARCH_INDEXER_OPENCLAW_CONFIG_PATH ?? ""),
+    easyConfigPath: requiredPath(env, "SEARCH_INDEXER_OPENCLAW_CONFIG_PATH"),
     easyStateDir,
-    pluginDbPath: path.resolve(env.SEARCH_INDEXER_PLUGIN_DB_PATH ?? ""),
-    workspaceBasePath: path.resolve(env.SEARCH_INDEXER_WORKSPACE_BASE_PATH ?? ""),
-    easyConfigHome: resolveEasyConfigHomeForIndexer(env, homeDir),
-    homeDir,
+    pluginDbPath: requiredPath(env, "SEARCH_INDEXER_PLUGIN_DB_PATH"),
+    workspaceBasePath: requiredPath(env, "SEARCH_INDEXER_WORKSPACE_BASE_PATH"),
+    easyConfigHome: requiredPath(env, "SEARCH_INDEXER_OPENCLAW_CONFIG_HOME"),
+    homeDir: requiredPath(env, "SEARCH_INDEXER_HOME_DIR"),
     logLevel: env.SEARCH_INDEXER_LOG_LEVEL,
     reindexIntervalMs: env.SEARCH_INDEXER_REINDEX_INTERVAL_MS,
     fullSweepRetryDelayMs: env.SEARCH_INDEXER_FULL_SWEEP_RETRY_DELAY_MS,

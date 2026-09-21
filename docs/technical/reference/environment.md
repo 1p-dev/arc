@@ -663,6 +663,8 @@ Vite inlines these at build time, so changing one means rebuilding the UI image.
 
 Every setting is an environment variable; there is no config file. `loadConfig` in `services/search-indexer/src/config.ts` validates them, and `services/search-indexer/.env.example` carries a worked set. Two names still spell the runtime's old name.
 
+Every path below is required and none is derived. The service runs in its own container and cannot import the runtime's path canon, so it is told where each tree landed rather than resolving anything itself; an unset or blank one is a startup error naming the variable.
+
 | Name | Meaning | Default |
 | --- | --- | --- |
 | `SEARCH_INDEXER_API_KEY` | Key callers must present. Empty means no authentication. | empty |
@@ -672,8 +674,9 @@ Every setting is an environment variable; there is no config file. `loadConfig` 
 | `SEARCH_INDEXER_GATEWAY_HEALTH_URL` | Health endpoint to wait on before the first sweep. Without it a fixed startup delay is used. | unset |
 | `SEARCH_INDEXER_GATEWAY_REQUEST_TIMEOUT_MS` | Request timeout against the runtime. | `30000` |
 | `SEARCH_INDEXER_GATEWAY_URL` | Runtime endpoint it reads history from. | loopback on the runtime port |
-| `SEARCH_INDEXER_HOME_DIR` | Home directory it resolves relative paths against. | unset |
+| `SEARCH_INDEXER_HOME_DIR` | The runtime user's home, not this service's own. Carries a further skill root at `<home>/.agents/skills`. Required. |  |
 | `SEARCH_INDEXER_LOG_LEVEL` | One of `debug`, `info`, `warn`, `error`. | `info` |
+| `SEARCH_INDEXER_OPENCLAW_CONFIG_HOME` | The runtime's config home, which is where the skills trees live. A different directory from the state dir on every container deploy. Required. |  |
 | `SEARCH_INDEXER_OPENCLAW_CONFIG_PATH` | Config file it reads. Required. |  |
 | `SEARCH_INDEXER_OPENCLAW_STATE_DIR` | State directory it reads. Required. |  |
 | `SEARCH_INDEXER_PLUGIN_DB_PATH` | Orchestration database it reads. Required. |  |
@@ -775,7 +778,7 @@ The tenant image sets these in `Dockerfile`. A self-hoster overrides an `ARG` at
 - **fold.** `ADMIN_API_KEY`, `ADMIN_BOOTSTRAP_TOKEN`, `DATABASE_PATH`, `FILE_WATCHER_ENABLED`, `LLM_PROVIDER_OPENCLAW_API_KEY`, `LLM_PROVIDER_OPENCLAW_BASE_URL`, `LLM_PROVIDER_OPENCLAW_MODEL`, `LLM_PROVIDER_OPENCLAW_PRIORITY`, `LLM_PROVIDER_OPENCLAW_TYPE`, `OPENROUTER_API_KEY`, `OPENROUTER_LLM_ENABLED`, `PORT`, `QDRANT_URL`.
 - **runtime.** `BRAVE_API_KEY`, `DISCORD_BOT_TOKEN`, `DROPBOX_CLIENT_ID`, `DROPBOX_CLIENT_SECRET`, `EASY_ADMIN_API_URL`, `EASY_ADMIN_INSTANCE_TOKEN`, `EASY_GATEWAY_TOKEN`, `EASY_GATEWAY_URL`, `EASY_INTERNAL_SECRET`, `EASY_PUBLIC_URL`, `EASY_SEED_PASSWORD`, `EASY_SEED_USERNAME`, `EASY_STATE_DIR`, `EASY_VAULT_AUTO_INIT`, `EASY_VAULT_KEY_FILE`, `ELEVENLABS_API_KEY`, `FOLD_TOKEN`, `FOLD_URL`, `FOLD_WORKSPACE_PREFIX`, `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, `HOME`, `OPENAI_API_KEY`, `RELAY_CALLBACK_URL`, `RELAY_SECRET`, `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_URL`, `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN`, `TELEGRAM_BOT_TOKEN`, `VOICE_AUTH_SECRET`, `VOICE_BOT_PUBLIC_URL`, `VOICE_BOT_URL`.
 - **qdrant.** `QDRANT__TELEMETRY_DISABLED`.
-- **search-indexer.** `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_DB_PATH`, `SEARCH_INDEXER_GATEWAY_API_KEY_FILE`, `SEARCH_INDEXER_GATEWAY_HEALTH_URL`, `SEARCH_INDEXER_GATEWAY_URL`, `SEARCH_INDEXER_HOME_DIR`, `SEARCH_INDEXER_OPENCLAW_CONFIG_PATH`, `SEARCH_INDEXER_OPENCLAW_STATE_DIR`, `SEARCH_INDEXER_PLUGIN_DB_PATH`, `SEARCH_INDEXER_PORT`, `SEARCH_INDEXER_WORKSPACE_BASE_PATH`.
+- **search-indexer.** `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_DB_PATH`, `SEARCH_INDEXER_GATEWAY_API_KEY_FILE`, `SEARCH_INDEXER_GATEWAY_HEALTH_URL`, `SEARCH_INDEXER_GATEWAY_URL`, `SEARCH_INDEXER_HOME_DIR`, `SEARCH_INDEXER_OPENCLAW_CONFIG_HOME`, `SEARCH_INDEXER_OPENCLAW_CONFIG_PATH`, `SEARCH_INDEXER_OPENCLAW_STATE_DIR`, `SEARCH_INDEXER_PLUGIN_DB_PATH`, `SEARCH_INDEXER_PORT`, `SEARCH_INDEXER_WORKSPACE_BASE_PATH`.
 
 The `ui` service in the same file takes `VITE_SITE_URL`, `VITE_AUTH_MODE` and `VITE_ENABLE_DEVELOPMENT` as build arguments rather than environment, because Vite inlines them.
 

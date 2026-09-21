@@ -42,12 +42,14 @@ It stores one SQLite database: the documents, the FTS5 index, per-session cursor
 | Needs | Value |
 |---|---|
 | Port | 4318 |
-| Environment | `SEARCH_INDEXER_PORT`, `SEARCH_INDEXER_DB_PATH`, `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_GATEWAY_URL`, `SEARCH_INDEXER_GATEWAY_API_KEY_FILE`, `SEARCH_INDEXER_OPENCLAW_STATE_DIR`, `SEARCH_INDEXER_PLUGIN_DB_PATH`, `SEARCH_INDEXER_WORKSPACE_BASE_PATH`, `SEARCH_INDEXER_GATEWAY_HEALTH_URL`, `SEARCH_INDEXER_REINDEX_INTERVAL_MS` |
+| Environment | `SEARCH_INDEXER_PORT`, `SEARCH_INDEXER_DB_PATH`, `SEARCH_INDEXER_API_KEY`, `SEARCH_INDEXER_GATEWAY_URL`, `SEARCH_INDEXER_GATEWAY_API_KEY_FILE`, `SEARCH_INDEXER_OPENCLAW_CONFIG_PATH`, `SEARCH_INDEXER_OPENCLAW_STATE_DIR`, `SEARCH_INDEXER_OPENCLAW_CONFIG_HOME`, `SEARCH_INDEXER_PLUGIN_DB_PATH`, `SEARCH_INDEXER_WORKSPACE_BASE_PATH`, `SEARCH_INDEXER_HOME_DIR`, `SEARCH_INDEXER_GATEWAY_HEALTH_URL`, `SEARCH_INDEXER_REINDEX_INTERVAL_MS` |
 | Runtime side | `SEARCH_INDEXER_URL`, `SEARCH_INDEXER_API_KEY` |
 | Volumes | A writable volume for the database, plus read-only mounts of the state directory, the credential directory, the orchestration database and the workspace root |
 | Status | `GET /admin/status`. The compose file declares no healthcheck for this service, so a monitor has to probe it directly |
 
 `SEARCH_INDEXER_GATEWAY_URL` defaults to `http://127.0.0.1:18789` and the credential file is derived from the state directory, so a same-host deployment can leave both out; a split deployment must set them. The API key guards the ingest and full-reindex routes: `/search` and `/admin/status` answer without it, so the service belongs on a private network.
+
+Every path it reads is required and none is derived, because this service cannot import the runtime's path canon and must not keep a copy of it: the config file, the state directory, the config home, the orchestration database, the workspace root and the runtime user's home all arrive as environment variables beside the mounts that provide them, and an unset one is a startup error naming the variable. The config home matters most: the skills trees live under it and not under the state directory, which is a different directory on every container deploy (#751).
 
 State: shipped. Without `SEARCH_INDEXER_URL` the sink is disabled and search reports itself unconfigured. Asking the assistant to check or rebuild the index uses the `search_index_status` and `search_reindex` tools, which call the same runtime methods as Admin > Chat Index (`/admin/search/index`), where the result and the run history are visible. The mechanism is in [Fold, full-text search and context search](../memory/search.md).
 
