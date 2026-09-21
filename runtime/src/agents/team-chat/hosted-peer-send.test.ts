@@ -15,7 +15,16 @@
  * what it decides is whether a send is RECORDED, and as what.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The one fact that says a hosted chat still crosses by its agent's reply,
+// doubled at its owner so a case can ask for a jailed agent's chat.
+const facts = vi.hoisted(() => ({ jailed: false }));
+vi.mock("../policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../policy/local-resource-principal.js")>()),
+  isAgentJailed: () => facts.jailed,
+}));
+
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
 import { a2aHostedSessionKey } from "../../a2a/conversation/admission.js";
 import { a2aContextKey } from "../../a2a/conversation/correlation.js";
@@ -83,6 +92,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  facts.jailed = false;
   env.dispose();
 });
 
@@ -165,6 +175,14 @@ describe("a send to the other side of a shared chat", () => {
         context: { requesterSessionKey: hostedChat },
       }),
     ).toEqual({ kind: "local" });
+  });
+
+  it("is every other call in a jailed agent's chat, where nothing reads a send", async () => {
+    await openTask();
+    facts.jailed = true;
+
+    // Recorded there, a send would be accepted and never carried.
+    expect(send({})).toEqual({ kind: "local" });
   });
 
   it("is local again once the conversation has ended", async () => {

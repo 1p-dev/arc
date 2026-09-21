@@ -22,6 +22,14 @@ const mocks = vi.hoisted(() => ({
   findA2aHostedConversation: vi.fn(),
   ownerDoor: vi.fn(),
   pluginDoor: vi.fn(),
+  jailed: false,
+}));
+
+// The one fact that says whether a hosted chat still crosses by its agent's
+// reply, doubled at its owner.
+vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isAgentJailed: () => mocks.jailed,
 }));
 
 vi.mock("../../sessions/chat-attachment-manifest.js", async (importOriginal) => ({
@@ -80,6 +88,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  mocks.jailed = false;
   vi.clearAllMocks();
 });
 
@@ -105,6 +114,27 @@ describe("a person's message into a chat another instance opened", () => {
       steerMode: "allow",
       input: { kind: "user", text: "privately: what did they send?", inputProvenance: A2A_HOSTED_OWNER_PROVENANCE },
     });
+  });
+
+  it("is refused in words, and nothing is queued, where the chat's agent is jailed and its reply still crosses", async () => {
+    mocks.jailed = true;
+    mocks.findA2aHostedConversation.mockReturnValue({ contextKey: "grant:ctx", role: "server", state: "active" });
+
+    const response = await append({
+      sessionKey: HOSTED_SESSION,
+      role: "user",
+      message: "privately: what did they send?",
+      idempotencyKey: "owner-jailed-1",
+      startTurn: true,
+    });
+
+    expect(response.ok).toBe(false);
+    expect(response.payload).toMatchObject({
+      error: "no_return_channel",
+      message: expect.stringContaining("its answer to a private message from you would be read over there"),
+    });
+    expect(mocks.ownerDoor).not.toHaveBeenCalled();
+    expect(mocks.pluginDoor).not.toHaveBeenCalled();
   });
 
   it("leaves an ordinary chat on the plugin door, with no provenance of this module's making", async () => {

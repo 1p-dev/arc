@@ -26,7 +26,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * the sibling suites double it -- a unit test has no session store on disk.
  */
 
-const doubles = vi.hoisted(() => ({ loadSessionEntry: vi.fn() }));
+const doubles = vi.hoisted(() => ({ loadSessionEntry: vi.fn(), jailed: false }));
+
+// The one fact that picks the source, doubled at its owner so a case can ask
+// for a jailed agent's chat without standing up a sandbox registration.
+vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: () => doubles.jailed,
+}));
 
 vi.mock("../../gateway/session-utils.lookup.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../gateway/session-utils.lookup.js")>()),
@@ -38,7 +45,10 @@ import {
   appendAssistantTranscriptMessage,
   appendUserTranscriptMessage,
 } from "../../gateway/server-methods/chat-transcript-append.js";
+import { buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
+import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../two-instance-test-mode.js";
+import { buildA2aPeerSendRecord } from "./peer-send.js";
 import {
   A2A_REPLY_WATCH_DEADLINE_MS,
   a2aReplyWatchDeadlineMs,
@@ -50,6 +60,7 @@ import {
 
 const SESSION_KEY = "agent:general:a2a:6b1f0c2d";
 const SESSION_ID = "session-reply-source-1";
+const HOSTED = { localSessionKey: SESSION_KEY, localAgentId: "general" };
 
 let home: string;
 let transcriptPath: string;
@@ -63,6 +74,22 @@ function appendAssistant(message: string): void {
     agentId: "general",
   });
   expect(written.ok, JSON.stringify(written)).toBe(true);
+}
+
+/**
+ * What the `teammate` arm records for a send to the other side, written as the
+ * transcript guard writes it: the record's own builder, the team-chat row's own
+ * builder, the runtime's own appender.
+ */
+function appendSend(message: string, to: { localSessionKey: string; localAgentId: string } = HOSTED): void {
+  appendTranscriptMessage(
+    transcriptPath,
+    buildTeamChatTranscriptMessage({
+      message,
+      teamChat: buildA2aPeerSendRecord({ conversation: to, replyId: `reply-${message}` }),
+      provenance: { kind: "inter_session", sourceSessionKey: to.localSessionKey, sourceTool: "teammate" },
+    }) as TranscriptAppendableMessage,
+  );
 }
 
 function appendUser(message: string): void {
@@ -97,15 +124,19 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  doubles.jailed = false;
   vi.clearAllMocks();
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-describe("what the conversation's agent has said", () => {
-  // THE ONE THAT BITES.
-  it("projects an assistant row the runtime really wrote", () => {
+describe("what the conversation's agent has sent the other side", () => {
+  // THE ONE THAT BITES: a shared chat is a team chat. The agent's prose stays
+  // with its operator, and only what it SENT reaches the other side.
+  it("sends the agent's explicit send, and none of its prose", () => {
     appendUser("please repeat exactly: swordfish");
-    appendAssistant("swordfish");
+    appendAssistant("Memory saved. The tool failed twice before it worked.");
+    appendSend("swordfish");
+    appendAssistant("I have told them.");
 
     const read = readA2aConversationReplies({ localSessionKey: SESSION_KEY });
     expect(read.ok, JSON.stringify(read)).toBe(true);
@@ -124,8 +155,8 @@ describe("what the conversation's agent has said", () => {
     // A model narrating before a tool call writes a row like this one, and
     // then the answer. Here both are drawn properly; over there the first
     // would be a message saying "Checking the calendar" and nothing else.
-    appendAssistant("[*] Checking the calendar");
-    appendAssistant("[*] Reading Tuesday\nYou are free on Tuesday.");
+    appendSend("[*] Checking the calendar");
+    appendSend("[*] Reading Tuesday\nYou are free on Tuesday.");
 
     const read = readA2aConversationReplies({ localSessionKey: SESSION_KEY });
     expect(read.ok, JSON.stringify(read)).toBe(true);
@@ -141,6 +172,45 @@ describe("what the conversation's agent has said", () => {
     expect(onDisk).toContain("[*] Reading Tuesday");
   });
 
+  it("sends nothing that was sent to anybody else: a local helper, or another conversation", () => {
+    appendUser("please look into it");
+    // From inside the same hosted chat, to a local helper.
+    appendTranscriptMessage(
+      transcriptPath,
+      buildTeamChatTranscriptMessage({
+        message: "helper, check the ledger",
+        teamChat: {
+          ...buildA2aPeerSendRecord({ conversation: HOSTED, replyId: "reply-helper" }),
+          toAgentId: "helper",
+          toSessionKey: "agent:helper:subagent:1",
+        },
+      }) as TranscriptAppendableMessage,
+    );
+    // A send recorded for a different hosted conversation.
+    appendSend("for somebody else", { localSessionKey: "agent:general:a2a:0000000000000000", localAgentId: "general" });
+    // THE POSITIVE CONTROL, in the same transcript.
+    appendSend("the ledger balances");
+
+    const read = readA2aConversationReplies({ localSessionKey: SESSION_KEY });
+    expect(read.ok, JSON.stringify(read)).toBe(true);
+    expect(read.ok ? read.replies.map((reply) => reply.parts) : null).toEqual([
+      [{ kind: "text", text: "the ledger balances" }],
+    ]);
+  });
+
+  it("still crosses by the agent's reply when the chat's agent is jailed, because it has no teammate tool to send with", () => {
+    doubles.jailed = true;
+    appendUser("what are your opening hours?");
+    appendAssistant("[*] Looking it up\nNine to five.");
+
+    const read = readA2aConversationReplies({ localSessionKey: SESSION_KEY });
+    expect(read.ok, JSON.stringify(read)).toBe(true);
+    // The reply, with its progress note taken out block by block as before.
+    expect(read.ok ? read.replies.map((reply) => reply.parts) : null).toEqual([
+      [{ kind: "text", text: "Nine to five." }],
+    ]);
+  });
+
   it("sends nothing of the operator's own turn", () => {
     appendUser("please repeat exactly: swordfish");
 
@@ -151,11 +221,11 @@ describe("what the conversation's agent has said", () => {
 
   it("answers only what came after the mark", () => {
     appendUser("first question");
-    appendAssistant("first answer");
+    appendSend("first answer");
     const mark = markA2aConversationLeaf(SESSION_KEY);
     expect(mark).toBeTruthy();
     appendUser("second question");
-    appendAssistant("second answer");
+    appendSend("second answer");
 
     const read = readA2aConversationReplies({
       localSessionKey: SESSION_KEY,
@@ -179,7 +249,7 @@ describe("what the conversation's agent has said", () => {
    */
   it("refuses a mark that is not on the branch rather than walking back past it", () => {
     appendUser("first question");
-    appendAssistant("first answer");
+    appendSend("first answer");
 
     const read = readA2aConversationReplies({
       localSessionKey: SESSION_KEY,
@@ -204,9 +274,9 @@ describe("what the conversation's agent has said", () => {
    */
   it("resynchronises a mark that has left the branch rather than losing the answer", async () => {
     appendUser("first question");
-    appendAssistant("first answer");
+    appendSend("first answer");
     appendUser("second question");
-    appendAssistant("second answer");
+    appendSend("second answer");
 
     let polls = 0;
     const outputs: A2aConversationOutput[] = [];
@@ -266,7 +336,7 @@ describe("what the conversation's agent has said", () => {
    */
   it("says how many rows it walked and how many it projected", async () => {
     appendUser("please repeat exactly: swordfish");
-    appendAssistant("swordfish");
+    appendSend("swordfish");
 
     const outputs: A2aConversationOutput[] = [];
     let polls = 0;

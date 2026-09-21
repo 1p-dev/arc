@@ -108,17 +108,18 @@ export type HostedChatLocalAuthor = { kind: "owner" };
  * caller-influenced substring cannot be talked out of shape.
  *
  * THIS IS AN INSTRUCTION AND NOT A MECHANISM, and it must never be mistaken for
- * one. WHAT EACH HALF OF THE SENTENCE RESTS ON. "Does not see this message":
- * the message is a user row, and the one reader of what crosses sends no user
- * row (`a2a/conversation/reply-source.ts`). "Or your reply to it": a shared chat
- * is a team chat (operator, 2026-09-21), where the agent's prose never crosses
- * and reaches the other side only by an explicit `teammate` send. THAT HALF IS
- * AHEAD OF THE CODE WHERE THIS CONSTANT WAS ADDED: the reply side is a separate
- * change, and until it lands the reader above still sends the agent's ordinary
- * reply, the one it writes to its owner included. Either way one context holds
- * both voices, so in a turn of the other side's the model can repeat what the
- * owner said, and only what it has been told stops it. The rules text an agent
- * reads in a hosted chat names this marker for that reason.
+ * one. WHAT EACH HALF OF THE SENTENCE RESTS ON. "Does not see this message"
+ * and "or your reply to it" rest on the same thing: a shared chat is a team
+ * chat (operator, 2026-09-21), and the one reader of what crosses sends the
+ * agent's explicit `teammate` sends and nothing else
+ * (`a2a/conversation/reply-source.ts`), so neither the owner's row nor the
+ * agent's prose is ever read. The one chat that still crosses by its agent's
+ * reply is a jailed agent's, and the owner's door is shut there, so this marker
+ * is never written in it (`a2a/conversation/hosted-turn.ts`
+ * `a2aHostedCrossing`). Still, one context holds both voices, so in a turn of
+ * the other side's the model can SEND what the owner said, and only what it has
+ * been told stops it. The rules text an agent reads in a hosted chat names this
+ * marker for that reason.
  */
 export const OWNER_PRIVATE_AUTHOR_MODEL_MARKER =
   "[Private: message from the owner of this instance, the operator here. The other side of this conversation does not see this message or your reply to it.]";

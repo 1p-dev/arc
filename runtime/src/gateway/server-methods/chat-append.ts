@@ -18,6 +18,7 @@
  * 30 KiB rejection envelope and its reader.
  */
 import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
+import { A2A_CAPTURE_CHAT_OWNER_REFUSAL, a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { loadConfig } from "../../config/config.js";
 import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
@@ -279,13 +280,21 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         // included (operator, 2026-09-21: "anything can interrupt though
         // right? ... why not interrupt?"). Joined mid-turn it reaches the model
         // under the owner's marker as it does at the head of a turn
-        // (`agents/steering.ts`). The MESSAGE never crosses: it is a user row,
-        // and the one reader of what crosses sends no user row
-        // (`a2a/conversation/reply-source.ts`). What becomes of the agent's
-        // reply is that side's to decide, not this door's. The owner's block is
-        // what the hosted-chat guard in the `agent` method admits the turn on,
-        // so it is written through its own door and never by a caller's say-so.
+        // (`agents/steering.ts`). Neither the MESSAGE nor the agent's answer to
+        // it crosses: the one reader of what crosses sends the agent's explicit
+        // `teammate` sends and nothing else (`a2a/conversation/reply-source.ts`).
+        // The owner's block is what the hosted-chat guard in the `agent` method
+        // admits the turn on, so it is written through its own door and never
+        // by a caller's say-so.
         const hostedOwner = findA2aHostedConversation(sessionKey) !== null;
+        if (hostedOwner && a2aHostedCrossing(sessionKey) === "capture") {
+          // THE DOOR IS SHUT WHERE THE ANSWER WOULD CROSS. A jailed agent's chat
+          // still reaches the other side by the agent's reply, so its answer to
+          // the owner would be read over there. Refused in words, before
+          // anything is queued or written.
+          respond(false, { error: "no_return_channel", message: A2A_CAPTURE_CHAT_OWNER_REFUSAL });
+          return;
+        }
         const receipt = await (hostedOwner ? deliverA2aHostedOwnerSessionInput : sessionInput.deliver)({
           sessionKey,
           idempotencyKey: idempotencyKey!,

@@ -447,6 +447,21 @@ describe("the owner's block at the durable queue", () => {
     expect(harness.deliver).toHaveBeenCalledWith(params);
   });
 
+  it("stays shut where the chat's agent is jailed, because its answer to the owner would cross", async () => {
+    const harness = createHarness();
+    const jailed = vi
+      .spyOn(await import("../agents/policy/local-resource-principal.js"), "isAgentJailed")
+      .mockReturnValue(true);
+    try {
+      await expect(deliverA2aHostedOwnerSessionInput(ownerDelivery())).rejects.toThrow(
+        "the hosted-chat owner door is shut in a chat whose agent's reply crosses",
+      );
+      expect(harness.deliver).not.toHaveBeenCalled();
+    } finally {
+      jailed.mockRestore();
+    }
+  });
+
   it("refuses anything on that door but a person's own message into a hosted chat", async () => {
     const harness = createHarness();
 

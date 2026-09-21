@@ -1,4 +1,4 @@
-import { isA2aHostedSessionKeyShape } from "../a2a/conversation/hosted-turn.js";
+import { a2aHostedCrossing, isA2aHostedSessionKeyShape } from "../a2a/conversation/hosted-turn.js";
 import {
   requestsSessionModelOverride,
   type CancelSessionInputParams,
@@ -155,6 +155,9 @@ export const A2A_HOSTED_OWNER_PROVENANCE = {
   localAuthor: { kind: "owner" },
 } as const;
 
+const A2A_HOSTED_OWNER_CAPTURE_CHAT =
+  "the hosted-chat owner door is shut in a chat whose agent's reply crosses to the other side.";
+
 let hostedOwnerDeliver: ((params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>) | null = null;
 
 /**
@@ -186,6 +189,12 @@ export async function deliverA2aHostedOwnerSessionInput(
     !isA2aHostedSessionKeyShape(params.sessionKey)
   ) {
     throw new Error(A2A_HOSTED_OWNER_DELIVERY_REQUIRED);
+  }
+  // THE BACKSTOP BEHIND `chat.appendMessage`'s refusal in words. Where a chat
+  // still crosses by its agent's reply, the answer to the owner would be read
+  // on the other side, so this door does not open there whoever calls it.
+  if (a2aHostedCrossing(params.sessionKey) === "capture") {
+    throw new Error(A2A_HOSTED_OWNER_CAPTURE_CHAT);
   }
   return await hostedOwnerDeliver(params);
 }

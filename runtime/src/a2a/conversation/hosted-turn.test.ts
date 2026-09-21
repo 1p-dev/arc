@@ -29,7 +29,9 @@ import { a2aContextKey } from "./correlation.js";
 import {
   A2A_HOSTED_TURN_REMINDER,
   A2A_HOSTED_TURN_SKILL,
+  a2aHostedCrossing,
   buildA2aHostedTurnContext,
+  buildA2aSharedChatReminder,
   resolveA2aHostedTurn,
 } from "./hosted-turn.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
@@ -153,7 +155,8 @@ describe("which chats are hosted", () => {
     setEasyDbPathForTests(harness.env.directory);
     expect(() => getEasyDb().prepare("SELECT 1").get()).toThrow();
     expect(resolveA2aHostedTurn(chat)).toEqual({ context: null });
-    expect(buildA2aHostedTurnContext(chat)).toBe(A2A_HOSTED_TURN_REMINDER);
+    // The line needs no row: the route is the chat's own key.
+    expect(buildA2aHostedTurnContext(chat)).toBe(buildA2aSharedChatReminder(chat));
     const names = (
       await resolveSkillVisibility(getDefaultConfig("worker"), ADVISOR, chat, harness.env.directory)
     ).forceLoaded.map((skill) => skill.name);
@@ -196,14 +199,38 @@ describe("what the model is given in a hosted chat", () => {
     expect(`${own.cachedShared}\n${own.rest}`).not.toContain(A2A_HOSTED_TURN_SKILL);
   });
 
-  it("one line on the tail of every hosted turn names the rules, and says nothing false on the operator's own turn", async () => {
+  it("an ordinary agent's hosted chat is a team chat: the line on every turn carries the reply route, and it is the chat's own key", async () => {
     const chat = await hostedChat({ grantId: await pairedGrantId(), agentId: ADVISOR });
-    expect(buildA2aHostedTurnContext(chat)).toBe(A2A_HOSTED_TURN_REMINDER);
-    expect(A2A_HOSTED_TURN_REMINDER).toContain(`the ${A2A_HOSTED_TURN_SKILL} rules in your prompt apply`);
-    // The prompt build does not know who started the turn, and a reply to the
-    // operator's own private message does not leave: the line is about a reply
-    // to a GUEST's message, so it is true on both.
-    expect(A2A_HOSTED_TURN_REMINDER).toContain("your reply to a guest's message leaves this instance");
+    expect(a2aHostedCrossing(chat)).toBe("send");
+    const line = buildA2aHostedTurnContext(chat);
+    expect(line).toBe(buildA2aSharedChatReminder(chat));
+    // THE ROUTE, in the tool's own words, so a model can make the call from the
+    // line alone. It ships on every turn; team chat never rations a route.
+    expect(line).toContain(`teammate(action="send", sessionKey=${JSON.stringify(chat)}, message="...")`);
+    // True whoever started the turn: on the operator's own turn the ordinary
+    // reply still stays here, and a send still crosses.
+    expect(line).toContain("your ordinary reply stays here with your operator");
+    expect(line).toContain(`the ${A2A_HOSTED_TURN_SKILL} rules in your prompt apply to what you send`);
     expect(buildA2aHostedTurnContext(`agent:${ADVISOR}:main`)).toBeUndefined();
+  });
+
+  it("a jailed agent's hosted chat still crosses by its reply, and its line says so", async () => {
+    // A jailed agent has no `teammate` tool, so it could never answer by
+    // sending. The harness's own agent is jailed; the public link's chat is its.
+    const visitor = await hostedChat({ grantId: link.grantId, agentId: harness.agentId });
+    expect(a2aHostedCrossing(visitor)).toBe("capture");
+    expect(buildA2aHostedTurnContext(visitor)).toBe(A2A_HOSTED_TURN_REMINDER);
+    expect(A2A_HOSTED_TURN_REMINDER).toContain("your reply to a guest's message leaves this instance");
+    expect(A2A_HOSTED_TURN_REMINDER).toContain(`the ${A2A_HOSTED_TURN_SKILL} rules in your prompt apply`);
+    // A jailed agent shared by PAIRING is the same fact, not a different route.
+    const publication = await upsertA2aPublishedAgent({ hostPeerId: harness.selfPeerId, hostAgentId: harness.agentId });
+    const grant = await createA2aGrant({
+      direction: A2A_INCOMING_GRANT_DIRECTION,
+      granteePeerId: harness.selfPeerId,
+      publicationId: publication.publicationId,
+      state: "active",
+    });
+    const paired = await hostedChat({ grantId: grant.grantId, agentId: harness.agentId });
+    expect(a2aHostedCrossing(paired)).toBe("capture");
   });
 });

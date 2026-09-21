@@ -1,5 +1,29 @@
 /**
- * What the agent in a conversation has said since a mark, as a peer may see it.
+ * What the agent in a conversation has SENT the other side since a mark, as a
+ * peer may see it.
+ *
+ * THE SOURCE IS THE AGENT'S EXPLICIT SENDS, NOT ITS PROSE (operator,
+ * 2026-09-21: a shared chat is a team chat). Since 2026-07-24 the gateway never
+ * treats assistant prose as transport, because an agent may stop, retry, or say
+ * something unrelated after accepting work
+ * (`engram/concepts/projects/team-chat.md`). This reader did exactly that, and
+ * every defect of the first live try-out came from it: a memory notice and a
+ * tool error crossed, and the owner could not talk to their own agent in that
+ * chat without the answer crossing. So a row crosses when it is an outgoing
+ * team-chat row addressed to this conversation's other side
+ * (`peer-send.ts` owns that test, and the `teammate` arm that writes the row),
+ * and it goes through the projection's `local_message` arm, which was written
+ * for a local agent's explicit teammate message. NOTHING ELSE ABOUT THE ROADS
+ * CHANGED: the walk, the mark, the bound, the resynchronisation and the `sent`
+ * set below are what they were. No audience test is needed: whoever's turn a
+ * send was made in, it was meant for the other side, and prose never is.
+ *
+ * ONE EXCEPTION, BY A FACT AND NOT BY A ROUTE: a chat whose agent is JAILED
+ * still crosses by its assistant rows, because a jailed agent has no `teammate`
+ * tool to send with (`hosted-turn.ts` `a2aHostedCrossing` owns the fact and the
+ * reason). Everything below that speaks of "what the agent said" and of a chat
+ * with one writer describes THAT source; the owner's door stays shut in such a
+ * chat, so it still has one.
  *
  * THE ANSWER COMES BACK ON THE EXCHANGE THAT ASKED. A peer sends a message, the
  * agent that runs here answers, and that answer is streamed back on the same
@@ -80,6 +104,8 @@ import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { readTranscriptTailBranch } from "../../sessions/transcript-tail-branch.js";
 import { projectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
 import { A2A_TWO_INSTANCE_TEST_ENV, isA2aTwoInstanceTestMode } from "../two-instance-test-mode.js";
+import { a2aHostedCrossing } from "./hosted-turn.js";
+import { readA2aPeerSendText } from "./peer-send.js";
 
 /**
  * How far back a read walks.
@@ -257,6 +283,9 @@ export function readA2aConversationReplies(params: {
   }
 
   const replies: A2aConversationReply[] = [];
+  // Asked once per read, of the one owner: the agent's sends, or a jailed
+  // agent's assistant rows.
+  const crossing = a2aHostedCrossing(params.localSessionKey);
   // Oldest first: the walk was backwards, and a peer reads a conversation in the
   // order it happened.
   for (const row of walked.toReversed()) {
@@ -265,7 +294,15 @@ export function readA2aConversationReplies(params: {
       continue;
     }
     const project = params.project ?? projectForPeer;
-    const parts = project({ kind: "transcript_message", message: transcriptMessage(row) });
+    const message = transcriptMessage(row);
+    let item: A2aProjectable | null;
+    if (crossing === "capture") {
+      item = { kind: "transcript_message", message };
+    } else {
+      const sentText = readA2aPeerSendText(message, { localSessionKey: params.localSessionKey });
+      item = sentText === null ? null : { kind: "local_message", text: sentText };
+    }
+    const parts = item ? project(item) : null;
     if (parts?.length) {
       replies.push({ entryId: id, parts });
     }

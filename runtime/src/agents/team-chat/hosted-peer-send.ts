@@ -37,6 +37,7 @@
 
 import crypto from "node:crypto";
 import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
+import { a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
 import { buildA2aPeerSendRecord } from "../../a2a/conversation/peer-send.js";
 import { isTerminalA2aTaskState } from "../../a2a/conversation/task-state.js";
 import { listA2aTasksForContext } from "../../a2a/store/tasks.js";
@@ -74,7 +75,9 @@ export function answerHostedPeerSend(params: {
     return { kind: "local" };
   }
   const conversation = (params.deps?.findConversation ?? findA2aHostedConversation)(route);
-  if (!conversation) {
+  // A chat that crosses by its agent's reply has no reader of sends, so a send
+  // there would be recorded and never carried. It is every other call.
+  if (!conversation || a2aHostedCrossing(route) === "capture") {
     return { kind: "local" };
   }
   // TWO ADDRESSES IN ONE CALL IS REFUSED, as the remote arm refuses it: words
@@ -95,9 +98,7 @@ export function answerHostedPeerSend(params: {
     return { kind: "refused", error: NOTHING_OPEN };
   }
 
-  const replyTo = Array.isArray(params.args.replyTo)
-    ? [...new Set(params.args.replyTo.map(text).filter(Boolean))]
-    : [];
+  const replyTo = Array.isArray(params.args.replyTo) ? [...new Set(params.args.replyTo.map(text).filter(Boolean))] : [];
   const replyId = crypto.randomUUID();
   return {
     kind: "answered",

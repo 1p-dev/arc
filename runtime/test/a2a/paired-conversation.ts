@@ -66,16 +66,47 @@ export type PairedConversation = {
  * nonce, so the sentinel proves the crossing and the nonce proves the reply,
  * with neither echoing the input".
  *
- * This is that fixture. The reply is a `text` step, so its bytes are the
- * caller's and nothing of the request is in them: a word from the host's own
- * context appearing on the importer's side is then the projection, and nothing
- * else.
+ * This is that fixture. The reply's bytes are the caller's and nothing of the
+ * request is in them: a word from the host's own context appearing on the
+ * importer's side is then the projection, and nothing else.
  *
- * ONE STEP CONSUMES ONE PROVIDER REQUEST, so a scenario has to be posted per
- * turn the host is expected to take, and the key is the hosted chat's session
- * key, which the embedded runner puts on every harness request.
+ * A SHARED CHAT IS A TEAM CHAT, SO THE REPLY IS A `teammate` SEND. The host's
+ * agent reaches the other side only by `teammate(action="send")` to the hosted
+ * chat's own key, which is the route the platform hands it on every turn; its
+ * prose stays in the chat. So the script is a `tool_call` step, and then a
+ * `text` step that ends the turn, whose words must NOT cross: `closing` is
+ * there so a journey can assert exactly that.
+ *
+ * ONE STEP CONSUMES ONE PROVIDER REQUEST, and a tool call and the request that
+ * follows its result are two. A scenario has to be posted per turn the host is
+ * expected to take, and the key is the hosted chat's session key, which the
+ * embedded runner puts on every harness request.
  */
 export async function scriptHostReply(
+  paired: Pick<PairedConversation, "ownerHarness" | "hostedChatKey">,
+  params: { text: string; closing?: string },
+): Promise<void> {
+  await putHarnessScenario({
+    origin: paired.ownerHarness.origin,
+    key: paired.hostedChatKey,
+    steps: [
+      {
+        type: "tool_call",
+        name: "teammate",
+        arguments: { action: "send", sessionKey: paired.hostedChatKey, message: params.text },
+      },
+      { type: "text", text: params.closing ?? "Sent." },
+    ],
+  });
+}
+
+/**
+ * Script the host's agent to answer in PROSE and send nothing.
+ *
+ * The negative control of the above: the words stay in the hosted chat, the
+ * other side's task still ends, and it receives no message.
+ */
+export async function scriptHostProse(
   paired: Pick<PairedConversation, "ownerHarness" | "hostedChatKey">,
   params: { text: string },
 ): Promise<void> {
