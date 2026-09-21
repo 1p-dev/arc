@@ -70,7 +70,8 @@ import { notifyA2aArtifact, type A2aExchangeRefusal } from "../conversation/nati
 import { isTerminalA2aTaskState, type A2aPublicTaskState } from "../conversation/task-state.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import { acceptA2aFileReceipt } from "../files/receipt-inbound.js";
-import { markA2aConversationLeaf } from "../conversation/reply-source.js";
+import { a2aHostedCrossing } from "../conversation/hosted-turn.js";
+import { A2A_FINISHED_TASK_READ, markA2aConversationLeaf } from "../conversation/reply-source.js";
 import type { A2aReplyWatchDeps } from "../conversation/reply-source.js";
 import { keepA2aReplyPokeUrl, watchForA2aLateReply } from "./late-reply-watch.js";
 import { streamA2aConversationReplies, type A2aReplyStreamDeps, type A2aReplyWatcher } from "./reply-stream.js";
@@ -750,14 +751,38 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
         if (!row || !conversation) {
           return;
         }
-        // A FINISHED TASK IS ANSWERED BY THE FRAME ABOVE AND NOTHING MORE.
-        // Without this the watch finds no turn in flight, waits out the thirty
-        // second start grace, and settles the task `completed` -- overwriting a
-        // `canceled` state that `cancelTask` deliberately left alone, which is
-        // the one rule the cancellation design is built around. It also held a
-        // streaming slot and replayed the conversation's tail for a task that
-        // had nothing left to say. Found by the independent review (K7).
-        if (isTerminalA2aTaskState(row.state)) {
+        // A FINISHED TASK IS READ ONCE AND NEVER WATCHED, WHICH IS K7'S RULE
+        // WITH ITS HOLE CLOSED. This used to return here, because a watch on a
+        // finished task finds no turn in flight, waits out the thirty second
+        // start grace and settles the task `completed` -- over a `canceled`
+        // that `cancelTask` deliberately left alone, which is the one rule the
+        // cancellation design is built around (the independent review, K7).
+        // Returning kept that rule and left a message with no road: since a
+        // shared chat became a team chat the agent reaches the other side only
+        // by an explicit send, and a send made AFTER their request has ended
+        // -- the owner asking their agent to write to them is exactly that --
+        // sat in this instance's transcript with nobody able to ask for it.
+        //
+        // So the importer asks after the task it already has and is answered
+        // with ONE bounded read of what was sent since that task's mark, each
+        // message carrying the state the task ENDED in, and the stream closes.
+        // No watch, no second settle, no terminal frame of this stream's own
+        // (`reply-stream.ts`, `finishedStateName`). The one read is the
+        // existing watcher told that no turn is in flight and given no start
+        // grace: it reads, yields and ends without sleeping, and it keeps its
+        // own fallback onto the tail when the mark is out of reach -- which
+        // here is the ordinary case and not the edge, because an owner may
+        // talk to their agent for more than one read's worth of rows before
+        // asking it to write. A task that finished while the importer's stream
+        // was lost gets its own reply back the same way, which it never did.
+        //
+        // ONLY WHERE SENDS ARE WHAT CROSSES. In a jailed agent's chat every
+        // assistant row since the mark would cross, which is wider than this
+        // road needs: such an agent has no `teammate` tool and cannot send
+        // late at all. There a finished task keeps the answer it has always
+        // had, the frame above and nothing more.
+        const finished = isTerminalA2aTaskState(row.state);
+        if (finished && a2aHostedCrossing(conversation.localSessionKey) === "capture") {
           return;
         }
         const slot = openA2aGrantStream(call.grantId);
@@ -791,20 +816,33 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
             // mark and gets the old behaviour, which is what it was written
             // under (K5).
             ...(row.replyMark ? { sinceEntryId: row.replyMark } : {}),
+            // The state the first frame carried, through the same projection.
+            ...(finished ? { finishedStateName: projectedStateName(row.state) } : {}),
             deps: {
               sdk,
               project,
               now,
+              // NO HOP FOR A FINISHED TASK'S READ EITHER. Every pull replays
+              // what the task already delivered beside what is new, so charging
+              // per pull would let a poke shorten a conversation's life.
               advanceChain: reattachA2aChain,
               ...(deps.watchReplies ? { watchReplies: deps.watchReplies } : {}),
-              ...(deps.replyWatchDeps ? { watchDeps: deps.replyWatchDeps } : {}),
+              ...(finished
+                ? { watchDeps: { ...deps.replyWatchDeps, ...A2A_FINISHED_TASK_READ } }
+                : deps.replyWatchDeps
+                  ? { watchDeps: deps.replyWatchDeps }
+                  : {}),
               ...(deps.offeredFiles ? { offeredFiles: deps.offeredFiles } : {}),
             },
           });
         } finally {
           slot.release();
-          // A pull that ended with the turn still running is watched again.
-          void watchForA2aLateReply(conversation);
+          // A pull that ended with the turn still running is watched again. A
+          // finished task's read starts nothing: the send that comes after it
+          // starts its own watcher (`agents/team-chat/hosted-peer-send.ts`).
+          if (!finished) {
+            void watchForA2aLateReply(conversation);
+          }
         }
       })();
     },

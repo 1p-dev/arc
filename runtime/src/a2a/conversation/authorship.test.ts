@@ -114,4 +114,23 @@ describe("remote authorship", () => {
     expect(isRemoteHumanAuthor(agent)).toBe(false);
     expect(isRemoteHumanAuthor(undefined)).toBe(false);
   });
+
+  it("writes a person whose instance sent the role for want of a name as Remote Operator, and a claimed name as claimed", () => {
+    // The row is what the page and the model both read, so it is said once,
+    // here. "Operator" beside the other person's words, in a product whose own
+    // person is the operator, was "confusion as to who wrote what".
+    const unnamed = toTeamChatRemoteAuthor({
+      envelope: envelopeWith({ kind: "human", displayName: "Operator" }),
+      peerId: PEER,
+      publishedAgentName: "Researcher",
+    });
+    expect(unnamed).toMatchObject({ kind: "human", displayName: "Remote Operator", peerId: PEER });
+
+    const named = toTeamChatRemoteAuthor({
+      envelope: envelopeWith({ kind: "human", displayName: "Dana" }),
+      peerId: PEER,
+      publishedAgentName: "Researcher",
+    });
+    expect(named.displayName).toBe("Dana");
+  });
 });

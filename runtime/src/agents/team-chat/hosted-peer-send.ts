@@ -1,0 +1,164 @@
+/**
+ * A teammate message to the other side of a chat another instance started.
+ *
+ * THE SHARING SIDE'S ARM, AND THE MIRROR OF `remote-teammate.ts`. There a local
+ * agent names an agent on another instance by `agentId`. Here the agent this
+ * instance shares is answering whoever started its chat, and that party has no
+ * agent id, no session and no label on this instance. What it has is the
+ * conversation, and the conversation IS the hosted chat. So the reply route is
+ * the hosted chat's own session key, in team chat's own terms: an exact
+ * canonical `sessionKey` on `action=send`.
+ *
+ * IT CAN NAME NOTHING THE TOOL COULD NOT NAME BEFORE. The arm answers only when
+ * the `sessionKey` argument equals the CALLER's own session key, which comes
+ * from the trusted tool context and never from an argument, and only when the
+ * store says that chat hosts a live conversation. Every other key is
+ * `kind: "local"` and goes down the ordinary path with its ordinary checks. In
+ * a chat that is not hosted the same call keeps the refusal it has always had
+ * ("cannot target the calling session"). Pasted into any other chat, a route
+ * does nothing.
+ *
+ * IT RECORDS AND IT CALLS NOBODY. The accepted send becomes an outgoing
+ * team-chat row in the hosted chat, through the descriptor every local send
+ * already returns (`agents/session-tool-result-guard.ts` writes the row). What
+ * carries that row to the other instance is the conversation's own transports.
+ *
+ * A SEND AFTER THEIR REQUEST HAS ENDED STILL REACHES THEM, AND IS NEVER
+ * PROMISED. Every road a message takes back rides a task the other side
+ * started. While one of theirs is unfinished, its stream or the watcher that
+ * stream left behind carries the send, and nothing more is done here. Once it
+ * has ended there is no stream, which is the ORDINARY case and not an edge: an
+ * owner asking their agent to write to the other side does so in a turn of
+ * their own, after the other side's request is over. So such a send starts the
+ * host's one detached watcher (`a2a/transport/late-reply-watch.ts`), which
+ * waits for THIS turn to settle and then pokes the address their instance gave;
+ * their instance asks again after its newest task and is answered with what was
+ * sent since (`a2a/transport/server-handler.ts`, `resubscribe`). Once per turn,
+ * because the watcher is one per conversation: two sends in a turn are one poke
+ * and one pull.
+ *
+ * WHAT THE AGENT IS TOLD IS WHAT IS TRUE. Whether the poke is honoured is
+ * decided on THEIR instance, by a reply window on THEIR session that this one
+ * can never see (`a2a/conversation/reply-window.ts`): a day after their last
+ * message, longer if they asked to wait, closed at once if they pressed Stop.
+ * So the answer says sent, and says when it reaches them. With NO address there
+ * is no way to tell them anything is waiting, the send would be recorded and
+ * never collected, and saying `accepted` to that is the one answer that cannot
+ * be recovered from: it is refused in words, as it always was.
+ *
+ * REUSE. `findA2aHostedConversation` (the one owner of "the live conversation a
+ * peer started in this chat"), `listA2aTasksForContext` and
+ * `isTerminalA2aTaskState` (the store and the vocabulary),
+ * `readA2aContextReplyPokeUrl` and `watchForA2aLateReply` (the address and the
+ * watcher the late reply already had), `buildA2aPeerSendRecord` (the record's
+ * one owner), the teammate descriptor.
+ */
+
+import crypto from "node:crypto";
+import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
+import { a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
+import { buildA2aPeerSendRecord } from "../../a2a/conversation/peer-send.js";
+import { isTerminalA2aTaskState } from "../../a2a/conversation/task-state.js";
+import { readA2aContextReplyPokeUrl } from "../../a2a/store/contexts.js";
+import { listA2aTasksForContext } from "../../a2a/store/tasks.js";
+import { watchForA2aLateReply } from "../../a2a/transport/late-reply-watch.js";
+import type { TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
+import type { AgentChatToolContext } from "./target.js";
+
+export type HostedPeerSendAnswer =
+  | { kind: "local" }
+  | { kind: "refused"; error: string }
+  | { kind: "answered"; payload: Record<string, unknown>; teamChatMessages: TeamChatMessageDescriptor[] };
+
+export type HostedPeerSendDeps = {
+  findConversation?: typeof findA2aHostedConversation;
+  listTasks?: typeof listA2aTasksForContext;
+};
+
+/** The arguments that would name a second target beside the route. */
+const OTHER_ADDRESS_ARGS = ["agentId", "label", "threadId"] as const;
+
+/** No request of theirs is open AND their instance gave no address: a send now would never be collected. */
+const NO_WAY_TO_REACH_THEM =
+  "The other side has no request open in this conversation and their instance gave no address to be told at, so a message sent now would not reach them. Send it when they next write; what you say here in the meantime stays with your operator.";
+
+/**
+ * What an accepted send is told when nothing of theirs is open. NEVER A
+ * PROMISE: the window it names lives on their session and cannot be seen here.
+ */
+const SENT_AFTER_THEIR_REQUEST_ENDED =
+  "Sent. The other side has no request open, so their instance is told a message is waiting once this turn ends. It reaches them if they are still expecting a reply: for a day after their last message, longer if they asked to wait, and not at all if they stopped the conversation.";
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export function answerHostedPeerSend(params: {
+  action: string;
+  args: Record<string, unknown>;
+  context: Pick<AgentChatToolContext, "requesterSessionKey">;
+  deps?: HostedPeerSendDeps;
+}): HostedPeerSendAnswer {
+  const route = text(params.args.sessionKey);
+  if (params.action !== "send" || !route || route !== params.context.requesterSessionKey) {
+    return { kind: "local" };
+  }
+  const conversation = (params.deps?.findConversation ?? findA2aHostedConversation)(route);
+  // A chat that crosses by its agent's reply has no reader of sends, so a send
+  // there would be recorded and never carried. It is every other call.
+  if (!conversation || a2aHostedCrossing(route) === "capture") {
+    return { kind: "local" };
+  }
+  // TWO ADDRESSES IN ONE CALL IS REFUSED, as the remote arm refuses it: words
+  // meant for a local session must not leave the instance on a guess.
+  const other = OTHER_ADDRESS_ARGS.find((name) => text(params.args[name]));
+  if (other) {
+    return {
+      kind: "refused",
+      error: `This sessionKey is the route to the other side of this conversation and is used alone; ${other} names somebody on this instance. Send again without ${other}, or with a different sessionKey to message a local session.`,
+    };
+  }
+  const message = text(params.args.message);
+  if (!message) {
+    return { kind: "refused", error: "message is required." };
+  }
+  const tasks = (params.deps?.listTasks ?? listA2aTasksForContext)(conversation.contextKey);
+  // While a request of theirs is unfinished, its stream or the watcher that
+  // stream left behind carries this send. NOTHING IS STARTED THEN, on purpose:
+  // a poke after every ordinary exchange would arm the other instance's
+  // thirty second brake against the late send that really needs it.
+  const theirsIsOpen = tasks.some((task) => !isTerminalA2aTaskState(task.state));
+  if (!theirsIsOpen && !readA2aContextReplyPokeUrl(conversation.contextKey)) {
+    return { kind: "refused", error: NO_WAY_TO_REACH_THEM };
+  }
+  if (!theirsIsOpen) {
+    // Detached and never awaited: it outlives this call by design, waits for
+    // the turn this call is part of to settle, and only then pokes, so the row
+    // this answer becomes is in the transcript before anybody asks for it. One
+    // per conversation, so a second send in the same turn starts nothing.
+    void watchForA2aLateReply(conversation, {}, "late_send");
+  }
+
+  const replyTo = Array.isArray(params.args.replyTo) ? [...new Set(params.args.replyTo.map(text).filter(Boolean))] : [];
+  const replyId = crypto.randomUUID();
+  return {
+    kind: "answered",
+    payload: {
+      status: "accepted",
+      replyId,
+      // The route again, which is how the conversation is continued.
+      sessionKey: route,
+      // The same word the importing side's arm answers with: this message
+      // leaves the instance.
+      remote: true,
+      ...(theirsIsOpen ? {} : { delivery: SENT_AFTER_THEIR_REQUEST_ENDED }),
+    },
+    teamChatMessages: [
+      {
+        message,
+        teamChat: buildA2aPeerSendRecord({ conversation, replyId, replyTo }),
+        provenance: { kind: "inter_session", sourceSessionKey: route, sourceTool: "teammate" },
+      },
+    ],
+  };
+}

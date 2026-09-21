@@ -206,7 +206,9 @@ describe("chat.send and an imported agent", () => {
     const respond = await sendTo(sessionKey);
     const error = respond.mock.calls[0]?.[2] as { message?: string; details?: { reason?: string } } | undefined;
     expect(error?.details?.reason).toBe("no_return_channel");
-    expect(error?.message).toContain("nothing written here reaches it yet");
+    // It says where the way in IS: a person writes to their agent privately
+    // from the chat itself (`chat.appendMessage`), and that is answered.
+    expect(error?.message).toContain("Write to your agent privately from the chat itself");
     expect(dispatchSpy).not.toHaveBeenCalled();
 
     // Control: the SAME agent's ordinary chat is untouched, so the refusal is

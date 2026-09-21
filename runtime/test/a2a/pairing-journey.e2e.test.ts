@@ -33,6 +33,12 @@
  *    asked again and completes on the migrated table, with the code pasted
  *    untidily, which is the ONE decoder's forgiveness end to end.
  *
+ * WHAT "A MESSAGE CROSSES" MEANS IN STEPS 1 AND 4. The importer's person asks,
+ * and the host's agent answers with a `teammate` send to the hosted chat's own
+ * key, which is the only thing that crosses since a shared chat became a team
+ * chat (operator, 2026-09-21). Each time, the prose the agent ends its turn with
+ * is shown to be in the host's chat and nowhere on the importer.
+ *
  * WHAT STEP 4 IS NOT. The connection it keeps was made by THIS build, not by a
  * wire 3 build: there is no wire 3 build to boot here. What is put back is the
  * table the migration keys on, and the grant tables wire 4 never touches are as
@@ -61,13 +67,14 @@ import {
 import { publicKeyRawBase64UrlFromPem } from "../../src/infra/device-identity.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import type { EasyInstance } from "./easy-instance.js";
+import { HARNESS_RESPONSES_MODEL, waitForResponsiveInstance } from "./harness-provider.js";
 import {
-  HARNESS_RESPONSES_MODEL,
-  readHarnessRequests,
-  waitForAssistantText,
-  waitForResponsiveInstance,
-} from "./harness-provider.js";
-import { startPairedConversation, type PairedConversation } from "./paired-conversation.js";
+  exchangeBySend,
+  hostedChatText,
+  importerSideText,
+  startPairedConversation,
+  type PairedConversation,
+} from "./paired-conversation.js";
 import {
   approvePairing,
   claimPairing,
@@ -110,29 +117,27 @@ afterAll(async () => {
   await paired?.stop({ keepHome: anyCaseFailed });
 });
 
-/** One message across the connection step 1 made, answered by a model on the other instance. */
+/**
+ * One message across the connection step 1 made, answered by the agent on the
+ * other instance.
+ *
+ * A SHARED CHAT IS A TEAM CHAT (operator, 2026-09-21), so the answer is the
+ * agent's `teammate` send to the hosted chat's own key and never its prose. The
+ * exchange is `exchangeBySend`'s: three nonces, none an echo of another.
+ */
 async function messageCrosses(tag: string): Promise<void> {
-  const sentinel = `${tag}-${randomUUID().slice(0, 8)}`;
-  const answer = await waitForAssistantText({
-    instance: paired.requester,
-    sessionKey: paired.directChatKey,
-    message: `please repeat exactly: ${sentinel}`,
-    idempotencyKey: `wire4-${sentinel}`,
-    contains: sentinel,
-    deadlineMs: 8 * 60 * 1000,
-    describeFailure: async () => {
-      const captures = await readHarnessRequests({ origin: paired.ownerHarness.origin, key: "all" }).catch(() => []);
-      return `owner harness saw ${captures.length} provider requests`;
-    },
-  });
-  expect(answer).toContain(sentinel);
+  const { ask, sent, closing } = await exchangeBySend(paired, { label: tag });
   // It reached the HOST's chat, so the answer is the other instance's and not
-  // an echo made on this one.
-  const theirs = await paired.owner.rpc<{ messages?: unknown[] }>("chat.history", {
-    sessionKey: paired.hostedChatKey,
-    limit: 100,
-  });
-  expect(JSON.stringify(theirs.messages ?? [])).toContain(sentinel);
+  // something made on this one.
+  const theirs = await hostedChatText(paired);
+  expect(theirs).toContain(ask);
+  const mine = await importerSideText(paired);
+  expect(mine).toContain(sent);
+  // THE NEGATIVE CONTROL: PROSE DOES NOT CROSS. The line the host's agent ended
+  // its turn with is in the host's own chat, and nowhere on this side, read
+  // after the exchange came to rest.
+  expect(theirs, "the host's closing prose is not in its own chat").toContain(closing);
+  expect(mine, "the host's prose reached the importer").not.toContain(closing);
 }
 
 /** The a2a agents in an instance's roster: what "imported" finally means to a person. */

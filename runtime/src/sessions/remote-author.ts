@@ -74,6 +74,105 @@ export type TeamChatRemoteAuthor = {
 };
 
 /**
+ * A FIFTH VOICE, AND IT IS NOT REMOTE AT ALL: the owner of this instance,
+ * writing privately to their own agent inside a chat another instance opened.
+ *
+ * It lives here because this module owns who-said-this in a chat that holds
+ * more than one voice, and the owner's is the one the other four are told apart
+ * FROM. It is a block of its own and not a fifth `kind` above, because
+ * everything about a `TeamChatRemoteAuthor` is somebody else's: a peer id, a
+ * name the other instance supplied, a `remote_peer` door with a peer's lack of
+ * authority. The owner has none of those. The block carries nothing but its
+ * kind, so there is nothing in it a caller could write a name into.
+ *
+ * WHO MAY SET IT. One door: `gateway/session-input-runtime.ts`
+ * `deliverA2aHostedOwnerSessionInput`, whose one caller is
+ * `chat.appendMessage` in a hosted chat. The `agent` method refuses it from any
+ * connection that is not the durable queue's own dispatch, exactly as it
+ * refuses a `remoteAuthor`, and it is the fact the hosted-chat door admits the
+ * owner's turn on (`gateway/server-methods/agent.ts`).
+ */
+export type HostedChatLocalAuthor = { kind: "owner" };
+
+/**
+ * The owner's marker, which the model reads before the owner's words.
+ *
+ * It says the three things the agent has to know to keep the two voices apart:
+ * who is speaking (the owner of this instance, the operator here, which is
+ * exactly what every other marker says its speaker is NOT), that it is private,
+ * and what private means in both directions. "The other side of this
+ * conversation", not "the other instance", so it is also true in a public
+ * link's chat, where there is no instance on the other end.
+ *
+ * NOTHING IS INTERPOLATED, for the visitor marker's reason: a marker with no
+ * caller-influenced substring cannot be talked out of shape.
+ *
+ * THIS IS AN INSTRUCTION AND NOT A MECHANISM, and it must never be mistaken for
+ * one. WHAT EACH HALF OF THE SENTENCE RESTS ON. "Does not see this message"
+ * and "or your reply to it" rest on the same thing: a shared chat is a team
+ * chat (operator, 2026-09-21), and the one reader of what crosses sends the
+ * agent's explicit `teammate` sends and nothing else
+ * (`a2a/conversation/reply-source.ts`), so neither the owner's row nor the
+ * agent's prose is ever read. The one chat that still crosses by its agent's
+ * reply is a jailed agent's, and the owner's door is shut there, so this marker
+ * is never written in it (`a2a/conversation/hosted-turn.ts`
+ * `a2aHostedCrossing`). Still, one context holds both voices, so in a turn of
+ * the other side's the model can SEND what the owner said, and only what it has
+ * been told stops it. The rules text an agent reads in a hosted chat names this
+ * marker for that reason.
+ */
+export const OWNER_PRIVATE_AUTHOR_MODEL_MARKER =
+  "[Private: message from the owner of this instance, the operator here. The other side of this conversation does not see this message or your reply to it.]";
+
+/** A stored or received local author block, or undefined. */
+export function normalizeHostedChatLocalAuthor(value: unknown): HostedChatLocalAuthor | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  return (value as { kind?: unknown }).kind === "owner" ? { kind: "owner" } : undefined;
+}
+
+/**
+ * What a person on another instance is called when their instance sent no name
+ * of their own: on the wire, and as this instance shows and says it.
+ *
+ * TWO WORDS FOR ONE FACT, AND THEY ARE DIFFERENT ON PURPOSE. An instance with
+ * no name recorded for its person sends the ROLE, "Operator"
+ * (`a2a/conversation/outbound.ts`), because the wire forbids an invented human
+ * and an absent author degrades to the published AGENT on the receiving side,
+ * which would be the wrong kind. Read here, that word was taken for a name, and
+ * a hosted chat showed "Operator" beside the other person's words in a product
+ * whose own person is the operator: two people both called Operator, and
+ * "confusion as to who wrote what" (operator, 2026-09-21). So the receiving side
+ * presents it as what it is, until a real name travels. A name a person really
+ * claims is shown as claimed.
+ *
+ * The wire word is unchanged, so an older instance on either side keeps working.
+ */
+export const UNNAMED_REMOTE_HUMAN_WIRE_NAME = "Operator";
+export const UNNAMED_REMOTE_HUMAN_DISPLAY_NAME = "Remote Operator";
+/**
+ * The same for an AGENT that sent no name of its own. An agent's send used to
+ * cross under the person's role word too (`a2a/conversation/outbound.ts` was
+ * never handed the agent's name), so an instance that has not been updated
+ * still sends "Operator" with kind `agent`. The kind is the truth; the word is
+ * not a name.
+ */
+export const UNNAMED_REMOTE_AGENT_DISPLAY_NAME = "Remote Agent";
+
+/** The name to show and to say for a remote author. */
+export function presentRemoteAuthorName(author: Pick<TeamChatRemoteAuthor, "kind" | "displayName">): string {
+  const claimed = author.displayName.trim();
+  if (claimed && claimed !== UNNAMED_REMOTE_HUMAN_WIRE_NAME) {
+    return author.displayName;
+  }
+  if (author.kind === "human") {
+    return UNNAMED_REMOTE_HUMAN_DISPLAY_NAME;
+  }
+  return author.kind === "agent" ? UNNAMED_REMOTE_AGENT_DISPLAY_NAME : author.displayName;
+}
+
+/**
  * What a stranger on a public link is called, and it is not negotiable.
  *
  * A visitor supplies no name and is never asked for one: the open endpoint
@@ -168,8 +267,8 @@ export function buildRemoteAuthorModelMarker(author: TeamChatRemoteAuthor): stri
   }
   const who =
     author.kind === "human"
-      ? `${JSON.stringify(author.displayName)}, a person`
-      : `agent ${JSON.stringify(author.displayName)}`;
+      ? `${JSON.stringify(presentRemoteAuthorName(author))}, a person`
+      : `agent ${JSON.stringify(presentRemoteAuthorName(author))}`;
   return `[Connected instance: message from ${who} on another instance, not the operator here]`;
 }
 
@@ -209,7 +308,7 @@ function literalPattern(value: string): string {
 }
 
 export const REMOTE_AUTHOR_MARKER_LINE = new RegExp(
-  `^(?:${CONNECTED_INSTANCE_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${literalPattern(VISITOR_AUTHOR_MODEL_MARKER)})$`,
+  `^(?:${CONNECTED_INSTANCE_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${literalPattern(VISITOR_AUTHOR_MODEL_MARKER)}|${literalPattern(OWNER_PRIVATE_AUTHOR_MODEL_MARKER)})$`,
 );
 
 /**
@@ -229,8 +328,8 @@ export function buildMidTurnRemoteAuthorHeader(author: TeamChatRemoteAuthor | un
       : author.kind === "notice"
         ? `this instance's own runtime, about ${JSON.stringify(author.displayName)}'s instance`
         : author.kind === "human"
-          ? `${JSON.stringify(author.displayName)}, a person on a connected instance`
-          : `agent ${JSON.stringify(author.displayName)} on a connected instance`;
+          ? `${JSON.stringify(presentRemoteAuthorName(author))}, a person on a connected instance`
+          : `agent ${JSON.stringify(presentRemoteAuthorName(author))} on a connected instance`;
   // The same three facts for every kind, with the one that differs said
   // truthfully: a visitor is not on another instance, and telling the model it
   // is would be the only untrue sentence in the turn.

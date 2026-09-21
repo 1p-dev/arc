@@ -14,11 +14,15 @@
  */
 
 import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { startEasyInstance, waitForProvisionedAgent, type EasyInstance } from "./easy-instance.js";
 import {
   HARNESS_RESPONSES_MODEL,
   putHarnessScenario,
+  readHarnessRequests,
   reserveHarnessProvider,
+  waitForAssistantText,
   waitForResponsiveInstance,
   type HarnessProvider,
 } from "./harness-provider.js";
@@ -66,16 +70,53 @@ export type PairedConversation = {
  * nonce, so the sentinel proves the crossing and the nonce proves the reply,
  * with neither echoing the input".
  *
- * This is that fixture. The reply is a `text` step, so its bytes are the
- * caller's and nothing of the request is in them: a word from the host's own
- * context appearing on the importer's side is then the projection, and nothing
- * else.
+ * This is that fixture. The reply's bytes are the caller's and nothing of the
+ * request is in them: a word from the host's own context appearing on the
+ * importer's side is then the projection, and nothing else.
  *
- * ONE STEP CONSUMES ONE PROVIDER REQUEST, so a scenario has to be posted per
- * turn the host is expected to take, and the key is the hosted chat's session
- * key, which the embedded runner puts on every harness request.
+ * A SHARED CHAT IS A TEAM CHAT, SO THE REPLY IS A `teammate` SEND. The host's
+ * agent reaches the other side only by `teammate(action="send")` to the hosted
+ * chat's own key, which is the route the platform hands it on every turn; its
+ * prose stays in the chat. So the script is a `tool_call` step, and then a
+ * `text` step that ends the turn, whose words must NOT cross: `closing` is
+ * there so a journey can assert exactly that.
+ *
+ * ONE STEP CONSUMES ONE PROVIDER REQUEST, and a tool call and the request that
+ * follows its result are two. A scenario has to be posted per turn the host is
+ * expected to take, and the key is the hosted chat's session key, which the
+ * embedded runner puts on every harness request.
+ *
+ * ANY HOSTED CHAT, not only the fixture's: `hostedChatKey` is whichever chat the
+ * send is to be made in, so a journey that opens a second conversation passes
+ * that one's key. `delayMs` is how long the host's model takes before it sends,
+ * for a journey whose point is WHEN the answer arrives.
  */
 export async function scriptHostReply(
+  paired: Pick<PairedConversation, "ownerHarness" | "hostedChatKey">,
+  params: { text: string; closing?: string; delayMs?: number },
+): Promise<void> {
+  await putHarnessScenario({
+    origin: paired.ownerHarness.origin,
+    key: paired.hostedChatKey,
+    steps: [
+      {
+        type: "tool_call",
+        name: "teammate",
+        arguments: { action: "send", sessionKey: paired.hostedChatKey, message: params.text },
+        ...(params.delayMs === undefined ? {} : { delayMs: params.delayMs }),
+      },
+      { type: "text", text: params.closing ?? "Sent." },
+    ],
+  });
+}
+
+/**
+ * Script the host's agent to answer in PROSE and send nothing.
+ *
+ * The negative control of the above: the words stay in the hosted chat, the
+ * other side's task still ends, and it receives no message.
+ */
+export async function scriptHostProse(
   paired: Pick<PairedConversation, "ownerHarness" | "hostedChatKey">,
   params: { text: string },
 ): Promise<void> {
@@ -84,6 +125,131 @@ export async function scriptHostReply(
     key: paired.hostedChatKey,
     steps: [{ type: "text", text: params.text }],
   });
+}
+
+/**
+ * How many of the importer's own exchanges are still open, read off its file.
+ *
+ * Raw and read-only: the question is what the RUNNING instance put there, and
+ * WAL lets a reader in while the gateway holds it. Opening the shared handle
+ * would migrate a file this process is only meant to observe.
+ */
+export function unfinishedImporterExchanges(paired: Pick<PairedConversation, "requester">): number {
+  const { DatabaseSync } = requireNodeSqlite();
+  const db = new DatabaseSync(path.join(paired.requester.stateDir, "easy.db"), { readOnly: true });
+  try {
+    const row = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM a2a_tasks t JOIN a2a_contexts c ON c.context_key = t.context_key
+          WHERE c.role = 'client' AND t.state NOT IN ('completed', 'failed', 'canceled', 'rejected')`,
+      )
+      .get() as { n: number };
+    return row.n;
+  } finally {
+    db.close();
+  }
+}
+
+/** The hosted chat as the HOST holds it, serialised: the agent's prose lives here. */
+export async function hostedChatText(paired: Pick<PairedConversation, "owner" | "hostedChatKey">): Promise<string> {
+  const history = await paired.owner.rpc<{ messages?: unknown[] }>("chat.history", {
+    sessionKey: paired.hostedChatKey,
+    limit: 200,
+  });
+  return JSON.stringify(history.messages ?? []);
+}
+
+/**
+ * Everything the fixture can read of the IMPORTER: its chat with the imported
+ * agent, and what its own models were handed.
+ *
+ * The instrument of every "this never crossed" claim, so it is the wider of the
+ * two readings on purpose: a word that reached the importer by any road is in
+ * one of these.
+ */
+export async function importerSideText(
+  paired: Pick<PairedConversation, "requester" | "requesterHarness" | "directChatKey">,
+): Promise<string> {
+  const history = await paired.requester.rpc<{ messages?: unknown[] }>("chat.history", {
+    sessionKey: paired.directChatKey,
+    limit: 200,
+  });
+  const captures = await readHarnessRequests({ origin: paired.requesterHarness.origin, key: "all" }).catch(() => []);
+  return `${JSON.stringify(history.messages ?? [])}\n${JSON.stringify(captures.map((capture) => capture.body ?? {}))}`;
+}
+
+export type SentExchange = {
+  /** The nonce in what the importer's person typed. It must reach the host's chat. */
+  ask: string;
+  /** What the host's agent SENT. It must reach the importer, as the agent's reply. */
+  sent: string;
+  /** The nonce in the prose the host's agent ended its turn with. It must NOT reach the importer. */
+  closing: string;
+};
+
+/**
+ * One exchange the way it happens since a shared chat became a team chat: the
+ * importer's person asks, the host's agent SENDS its answer, then says a line
+ * of prose to its own operator.
+ *
+ * WHY IT IS SHARED. Every journey that needs "a message crosses and is answered"
+ * used to lean on the harness's echo, which is prose and no longer crosses. One
+ * copy of the replacement, so the journeys cannot drift apart on what an
+ * exchange is. Three nonces, none an echo of another: `ask` proves the crossing,
+ * `sent` proves the reply, `closing` is what a negative control needs.
+ *
+ * IT RETURNS ONLY WHEN AN ABSENCE WOULD MEAN SOMETHING. After the send has
+ * arrived it waits until the closing prose is in the HOST's chat, so "not on the
+ * importer" is about words that exist, and until the importer holds no
+ * unfinished exchange, so it is about an exchange that is over and not one whose
+ * last frame has yet to land. It throws with the step named; the assertion that
+ * the prose stayed is the journey's own.
+ */
+export async function exchangeBySend(
+  paired: Pick<
+    PairedConversation,
+    "owner" | "requester" | "ownerHarness" | "directChatKey" | "hostedChatKey"
+  >,
+  params: { label: string; deadlineMs?: number },
+): Promise<SentExchange> {
+  const nonce = (label: string): string => `${label}-${randomUUID().slice(0, 8)}`;
+  const ask = nonce(`${params.label}-ask`);
+  const sent = `The word is ${nonce(`${params.label}-sent`)}`;
+  const closing = nonce(`${params.label}-host-only`);
+  await scriptHostReply(paired, { text: sent, closing: `I have told them. ${closing}` });
+  await waitForAssistantText({
+    instance: paired.requester,
+    sessionKey: paired.directChatKey,
+    message: `please look this up: ${ask}`,
+    idempotencyKey: `ask-${ask}`,
+    contains: sent,
+    deadlineMs: params.deadlineMs ?? 8 * 60 * 1000,
+    describeFailure: async () => {
+      const captures = await readHarnessRequests({ origin: paired.ownerHarness.origin, key: "all" }).catch(() => []);
+      return `owner harness saw ${captures.length} provider requests`;
+    },
+  });
+
+  const until = Date.now() + 3 * 60 * 1000;
+  let hostHoldsClosing = false;
+  let open = Number.NaN;
+  while (Date.now() < until) {
+    hostHoldsClosing ||= (await hostedChatText(paired).catch(() => "")).includes(closing);
+    try {
+      open = unfinishedImporterExchanges(paired);
+    } catch {
+      // A reader that met the gateway's write is a retry, not an answer.
+      open = Number.NaN;
+    }
+    if (hostHoldsClosing && open === 0) {
+      return { ask, sent, closing };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+  throw new Error(
+    `a2a exchange "${params.label}" was answered and never came to rest within 180000ms: ` +
+      `host's closing prose in its own chat: ${hostHoldsClosing}; importer's unfinished exchanges: ${open}`,
+  );
 }
 
 type SessionRow = { key?: string; sessionKey?: string };

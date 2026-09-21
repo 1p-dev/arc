@@ -29,6 +29,18 @@
  * at a time, and no more often than the interval below. The webhook route
  * itself has no rate limit, so these are the whole of it.
  *
+ * A POKE THE LAST TWO TURN AWAY IS OWED, NOT LOST. The route answers the host
+ * 200 whatever was decided here, because a consumer callback cannot choose a
+ * status, so the host never tries a braked poke again. That was harmless while
+ * a poke only ever followed a stream on the same conversation. It is not now:
+ * the agent on the other side may send after our request has ended, once per
+ * turn of its own, and two such turns inside one interval would lose the second
+ * send. So the brake's own entry remembers that it turned a poke away, and ONE
+ * pull runs when the interval has passed, however many pokes were turned away.
+ * It meets every brake again, so it buys nobody a pull the brakes would refuse,
+ * and a forged poke still costs at most one pull per interval. In memory: a
+ * restart forgets it, as the host's restart forgets its watcher.
+ *
  * REUSE. `registerSubscription` / `registerSubscriptionCallback` (the webhook
  * system), `mintEndpointName` (its 128-bit name), `resolveA2aExpectedOrigin`
  * (the one owner of this instance's public address, which the grant's return
@@ -52,7 +64,7 @@ import { getA2aContext } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import { listA2aTasksForContext } from "../store/tasks.js";
-import type { A2aContext } from "../store/types.js";
+import type { A2aContext, A2aTask } from "../store/types.js";
 import { getA2aTransport, type A2aTransport } from "../transport/types.js";
 import { reconcileA2aExchange } from "./reconcile.js";
 import { isA2aReplyWindowOpen } from "./reply-window.js";
@@ -142,7 +154,19 @@ export type A2aReplyPokeDeps = {
   transport?: A2aTransport | null;
   reconcile?: typeof reconcileA2aExchange;
   now?: () => number;
+  /**
+   * Run something once, later, and answer how to call it off. An unref'd timer
+   * by default; injected so a test owns the clock instead of waiting on one.
+   */
+  defer?: (run: () => void, afterMs: number) => () => void;
 };
+
+function deferWithTimer(run: () => void, afterMs: number): () => void {
+  const timer = setTimeout(run, afterMs);
+  // Nothing here is worth keeping a process alive for.
+  timer.unref?.();
+  return () => clearTimeout(timer);
+}
 
 /** The publication's display name, so whatever the pull says names the agent a person knows. */
 function publishedAgentNameFor(grantId: string): string {
@@ -162,28 +186,74 @@ export type A2aReplyPokeOutcome =
   | "nothing_outstanding"
   | "pulled";
 
-const pulls = new Map<string, { running: boolean; startedAtMs: number }>();
+/** One conversation's brake: the last pull, and whether a poke was turned away since. */
+type A2aPullBrake = {
+  running: boolean;
+  startedAtMs: number;
+  /** A poke this brake turned away. One pull is owed for it, however many there were. */
+  again: boolean;
+  /** Calls the owed pull off, once it has been scheduled. */
+  cancelOwed?: () => void;
+};
+
+const pulls = new Map<string, A2aPullBrake>();
 
 /** For a test that needs the in-memory brakes back at zero. */
 export function resetA2aReplyPokesForTests(): void {
+  for (const brake of pulls.values()) {
+    brake.cancelOwed?.();
+  }
   pulls.clear();
 }
 
 /**
- * Ask the host what it has for one conversation's unfinished exchanges.
+ * The exchanges one pull asks after.
+ *
+ * THE UNFINISHED ONES, OR ELSE THE NEWEST ONE. An unfinished exchange is a reply
+ * somebody is still waiting for, and while there is one the pull asks after
+ * those and nothing else, newest last. With none left there is still something
+ * to collect: the agent on the other side may have SENT after our request
+ * ended, and the host answers a finished task with what was sent since that
+ * task's mark (`transport/server-handler.ts`, `resubscribe`). The newest task
+ * is the one to name, because the host minted one per message of ours and each
+ * took its mark as it was admitted, so the newest task's mark is the latest one
+ * that is still BEFORE a late send. Newest by CREATION, not by last touch: a
+ * cancel request or a late state touches an older row, and naming that one
+ * would only read the same sends from further back.
+ *
+ * None at all means nothing was ever accepted here, so there is nothing to ask
+ * after.
+ */
+function exchangesToPull(contextKey: string): A2aTask[] {
+  const tasks = listA2aTasksForContext(contextKey);
+  const outstanding = tasks.filter((task) => !isTerminalA2aTaskState(task.state));
+  if (outstanding.length > 0) {
+    // The newest, because the list is oldest first and the reply somebody is
+    // waiting for belongs to the exchange they started last.
+    return outstanding.slice(-PULL_MAX_TASKS);
+  }
+  const newest = tasks.reduce<A2aTask | undefined>(
+    (latest, task) => (!latest || task.createdAtMs >= latest.createdAtMs ? task : latest),
+    undefined,
+  );
+  return newest ? [newest] : [];
+}
+
+/**
+ * Ask the host what it has for these exchanges of one conversation.
  *
  * `reconcileA2aExchange` and nothing else, so a late reply takes the path a
  * reconnect takes. Nothing is written to the chat from here: the reply itself
  * is what the person or the agent was waiting for.
  */
-async function pull(context: A2aContext, transport: A2aTransport, deps: A2aReplyPokeDeps): Promise<number> {
+async function pull(
+  context: A2aContext,
+  exchanges: readonly A2aTask[],
+  transport: A2aTransport,
+  deps: A2aReplyPokeDeps,
+): Promise<void> {
   const reconcile = deps.reconcile ?? reconcileA2aExchange;
-  const outstanding = listA2aTasksForContext(context.contextKey)
-    .filter((task) => !isTerminalA2aTaskState(task.state))
-    // The newest, because the list is oldest first and the reply somebody is
-    // waiting for belongs to the exchange they started last.
-    .slice(-PULL_MAX_TASKS);
-  for (const task of outstanding) {
+  for (const task of exchanges) {
     const reconciled = await reconcile({
       context,
       peerTaskId: task.peerTaskId,
@@ -196,7 +266,39 @@ async function pull(context: A2aContext, transport: A2aTransport, deps: A2aReply
     });
     log.info(`evt=a2a_reply_poke_pulled context=${context.contextKey} task=${task.peerTaskId} state=${reconciled.state}`);
   }
-  return outstanding.length;
+}
+
+/**
+ * A poke was turned away by this brake: owe it one pull, once the interval has
+ * passed.
+ *
+ * ONE, HOWEVER MANY WERE TURNED AWAY, because a pull collects everything sent
+ * before it started and the host pokes only after the turn that sent has ended.
+ * While a pull is RUNNING nothing is scheduled: that pull's own end does it, so
+ * the wait is measured from a pull that has finished. THE ROW IS READ AGAIN when
+ * the time comes and the whole of `pullA2aLateReplies` is asked again, so a
+ * conversation revoked in the meantime, or a window that has closed, gets
+ * nothing; and should the clock say it is still too soon, that refusal owes the
+ * pull again and nothing is lost.
+ */
+function owePull(contextKey: string, brake: A2aPullBrake, deps: A2aReplyPokeDeps, now: () => number): void {
+  brake.again = true;
+  if (brake.running || brake.cancelOwed) {
+    return;
+  }
+  const waitMs = Math.max(0, brake.startedAtMs + A2A_REPLY_POKE_MIN_INTERVAL_MS - now());
+  brake.cancelOwed = (deps.defer ?? deferWithTimer)(() => {
+    brake.cancelOwed = undefined;
+    brake.again = false;
+    // A pull that started in the meantime replaced this brake and took what
+    // was owed with it.
+    const context = pulls.get(contextKey) === brake ? getA2aContext(contextKey) : null;
+    if (!context) {
+      return;
+    }
+    const { outcome } = pullA2aLateReplies(context, deps);
+    log.info(`evt=a2a_reply_poke_owed_pull context=${contextKey} outcome=${outcome}`);
+  }, waitMs);
 }
 
 /**
@@ -223,22 +325,27 @@ export function pullA2aLateReplies(
   }
   const last = pulls.get(context.contextKey);
   if (last?.running) {
+    owePull(context.contextKey, last, deps, now);
     return { outcome: "pull_in_flight", settled: done };
   }
   if (last && now() - last.startedAtMs < A2A_REPLY_POKE_MIN_INTERVAL_MS) {
+    owePull(context.contextKey, last, deps, now);
     return { outcome: "too_soon", settled: done };
   }
   const transport = deps.transport === undefined ? getA2aTransport() : deps.transport;
   if (!transport) {
     return { outcome: "no_transport", settled: done };
   }
-  if (!listA2aTasksForContext(context.contextKey).some((task) => !isTerminalA2aTaskState(task.state))) {
+  const exchanges = exchangesToPull(context.contextKey);
+  if (exchanges.length === 0) {
     return { outcome: "nothing_outstanding", settled: done };
   }
-  const state = { running: true, startedAtMs: now() };
-  pulls.set(context.contextKey, state);
-  const settled = pull(context, transport, deps)
-    .then(() => undefined)
+  // THIS PULL STARTS AFTER ANY POKE THE OLD BRAKE TURNED AWAY, so it collects
+  // what that poke was about and the owed pull is called off with it.
+  last?.cancelOwed?.();
+  const brake: A2aPullBrake = { running: true, startedAtMs: now(), again: false };
+  pulls.set(context.contextKey, brake);
+  const settled = pull(context, exchanges, transport, deps)
     .catch((error: unknown) => {
       log.warn(
         `evt=a2a_reply_poke_pull_failed context=${context.contextKey}` +
@@ -246,7 +353,10 @@ export function pullA2aLateReplies(
       );
     })
     .finally(() => {
-      state.running = false;
+      brake.running = false;
+      if (brake.again) {
+        owePull(context.contextKey, brake, deps, now);
+      }
     });
   return { outcome: "pulled", settled };
 }
@@ -285,7 +395,10 @@ export function installA2aReplyPokeCallback(deps?: A2aReplyPokeDeps): void {
   }
   registerSubscriptionCallback(CALLBACK_ID, (args) => {
     const { outcome } = handleA2aReplyPoke(args, deps);
-    if (outcome !== "pulled") {
+    if (outcome === "too_soon" || outcome === "pull_in_flight") {
+      // Turned away by a brake, and owed one pull when the interval has passed.
+      log.info(`evt=a2a_reply_poke_owed reason=${outcome}`);
+    } else if (outcome !== "pulled") {
       log.info(`evt=a2a_reply_poke_ignored reason=${outcome}`);
     }
   });

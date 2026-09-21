@@ -12,8 +12,13 @@
  * twice over. It needs an address for the importer, which nothing records and
  * which a peer must not be allowed to assert; and it needs the importer to be
  * reachable from the internet, which an instance behind NAT is not. Streaming
- * needs neither. A proactive message AFTER the exchange has ended is a
- * different mechanism with a different authorisation, and it is not this one.
+ * needs neither.
+ *
+ * A MESSAGE SENT AFTER THE EXCHANGE HAS ENDED RIDES THIS TOO, and by no new
+ * authorisation: the importer asks again after a task it already has, over the
+ * same signed path, and is answered with what was sent since that task's mark
+ * (`finishedStateName` below). Nothing is ever pushed at it but a contentless
+ * poke (`late-reply-watch.ts`).
  *
  * TWO LAYERS, AND THE SPLIT IS THE POINT. `conversation/reply-source.ts` knows
  * what the agent said and applies the projection; this module knows how the
@@ -126,6 +131,19 @@ function sdkParts(parts: readonly A2aPublicPart[]): Array<Record<string, unknown
  * reply is not sent: the exchange is over, and the peer is told the task
  * failed rather than left holding a stream that has quietly stopped saying
  * anything.
+ *
+ * A TASK THAT HAS ALREADY ENDED IS READ, NEVER SETTLED AGAIN
+ * (`finishedStateName`). The agent may send after the other side's request has
+ * ended -- its owner asking it to write to them is exactly that -- and the
+ * importer collects such a send by asking after a task it already has. So each
+ * message rides the state the task ENDED in, because `working` about a
+ * finished task is false on the wire and would have the importer's pull report
+ * an exchange still running. And NOTHING here settles: no state is recorded,
+ * no observer is told, no terminal frame closes the stream, at the end or at
+ * the hop bound. The task was settled once, by the stream that watched its
+ * turn, and a `canceled` it was left in is not this stream's to touch (K7).
+ * The store refuses that overwrite as well (`store/tasks.ts`: an unsequenced
+ * update may not move a terminal task), so the rule has two keepers.
  */
 export async function* streamA2aConversationReplies(params: {
   conversation: A2aContext;
@@ -133,6 +151,13 @@ export async function* streamA2aConversationReplies(params: {
   grantId: string;
   publishedAgentName: string;
   sinceEntryId?: string;
+  /**
+   * The state this task has ALREADY ended in, in the SDK's spelling and as the
+   * caller's projection let it cross. Present means the task is finished: see
+   * the docstring. The caller also bounds the watch to one read; this module
+   * does not know how long a watch runs and does not need to.
+   */
+  finishedStateName?: string;
   deps: A2aReplyStreamDeps;
 }): AsyncGenerator<StreamResponse, void, undefined> {
   const sdk = params.deps.sdk;
@@ -266,6 +291,15 @@ export async function* streamA2aConversationReplies(params: {
             ` task=${params.peerTaskId} times=${output.resynced}`,
         );
       }
+      if (params.finishedStateName) {
+        // READ, NOT SETTLED. One line, so a late send that crossed and a pull
+        // that found nothing can be told apart without reading a transcript.
+        log.info(
+          `evt=a2a_finished_task_read grant=${params.grantId} context=${params.conversation.contextKey}` +
+            ` task=${params.peerTaskId} rowsRead=${rowsRead} projected=${projected}`,
+        );
+        return;
+      }
       if (output.reason === "turn_settled") {
         yield await settle("completed");
       } else if (output.reason === "unreadable") {
@@ -286,14 +320,18 @@ export async function* streamA2aConversationReplies(params: {
           reason: "hop_limit_exceeded",
           detail: `hop ${hop.hop} of ${hop.limit}`,
         });
-        yield await settle("failed");
+        // A finished task is not failed over a send it could not carry: it
+        // ended as it ended, and the send stays in this instance's chat.
+        if (!params.finishedStateName) {
+          yield await settle("failed");
+        }
         return;
       }
       turnChain = hop.chain;
     }
 
     projected += 1;
-    yield statusFrame(a2aSdkTaskStateName("working") ?? "TASK_STATE_WORKING", {
+    yield statusFrame(params.finishedStateName ?? a2aSdkTaskStateName("working") ?? "TASK_STATE_WORKING", {
       messageId: output.reply.entryId,
       contextId: params.conversation.peerContextId,
       taskId: params.peerTaskId,

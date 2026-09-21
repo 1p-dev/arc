@@ -220,6 +220,69 @@ describe("a hosted conversation's chat", () => {
     expect(dispatchedRun().senderIsOwner).toBe(false);
   });
 
+  it("takes the owner's private message, from the queue's own dispatch, and mints no owner authority on it", async () => {
+    // The owner of the agent talks to it privately in the chat another instance
+    // opened. The row is written through `deliverA2aHostedOwnerSessionInput`
+    // by the owner's own `chat.appendMessage`, and the queue dispatches it on
+    // the same forced synthetic client the peer's message arrives on. This
+    // pins that it is ANSWERED, which is what removes the half-state a refused
+    // message used to leave behind. What crosses of the exchange is not this
+    // door's to decide (`a2a/conversation/reply-source.ts`).
+    await openHostedConversation();
+
+    await invokeAgent(
+      {
+        sessionKey: HOSTED_SESSION_KEY,
+        message: "privately: what did they send?",
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat", localAuthor: { kind: "owner" } },
+      },
+      { internal: { allowRemoteAuthorAttribution: true } },
+    );
+
+    expect(commandSpy).toHaveBeenCalled();
+    // A session a peer also writes in carries no sticky owner stamp, and this
+    // turn mints none: it declares `external_user`, which never inherits one.
+    expect(dispatchedRun().senderIsOwner).toBe(false);
+  });
+
+  it("refuses a connection that merely DECLARES it is the owner", async () => {
+    // The door and not the declaration, exactly as for the peer: the owner's
+    // block is on the wire schema, so an admin connection can SAY it. Only the
+    // durable queue's dispatch may carry it.
+    await openHostedConversation();
+
+    const respond = await invokeAgent(
+      {
+        sessionKey: HOSTED_SESSION_KEY,
+        message: "privately: what did they send?",
+        inputProvenance: { kind: "external_user", localAuthor: { kind: "owner" } },
+      },
+      { connect: { scopes: ["operator.admin"] } },
+    );
+
+    expect(refusal(respond)?.message).toContain("hosted-chat owner attribution is not authorized");
+    expect(commandSpy).not.toHaveBeenCalled();
+  });
+
+  it("refuses a queued person's message that does not carry the owner's block", async () => {
+    // A plugin may deliver a user input into any chat through the ordinary
+    // door, which refuses the block. Such a row is dispatched with the same
+    // privilege, so the privilege alone must not be enough.
+    await openHostedConversation();
+
+    const respond = await invokeAgent(
+      {
+        sessionKey: HOSTED_SESSION_KEY,
+        message: "a flow's message",
+        inputProvenance: { kind: "external_user", sourceChannel: "webchat" },
+      },
+      { internal: { allowRemoteAuthorAttribution: true } },
+    );
+
+    expect(refusal(respond)?.details?.reason).toBe("no_return_channel");
+    expect(commandSpy).not.toHaveBeenCalled();
+  });
+
   it("refuses a connection that merely DECLARES it is a peer", async () => {
     // The guard admitted any turn that said `kind: "remote_peer"`, and that
     // kind is on the wire schema with no privilege check of its own, so a

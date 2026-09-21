@@ -23,6 +23,7 @@
  */
 
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { presentRemoteAuthorName } from "../../sessions/remote-author.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aGrant } from "../store/types.js";
@@ -56,7 +57,11 @@ export function toTeamChatRemoteAuthor(input: A2aAuthorshipInput): TeamChatRemot
   const author = resolveA2aWireAuthor(input.envelope, input.publishedAgentName);
   return {
     kind: author.kind,
-    displayName: author.displayName,
+    // AS THIS INSTANCE SHOWS AND SAYS IT. The row is what the page and the
+    // model both read, so a person whose instance sent the role for want of a
+    // name is written down as "Remote Operator" once, here, rather than mapped
+    // at every surface (`sessions/remote-author.ts`).
+    displayName: presentRemoteAuthorName(author),
     peerId: input.peerId,
     ...(input.avatarRef ? { avatarRef: input.avatarRef } : {}),
   };

@@ -26,13 +26,23 @@
  * same message. The KEY is exact. The LOOKUP behind it is a scan of the last
  * megabyte of the importer's transcript rather than a uniqueness index
  * (`sessions/transcript-idempotency.ts` states that plainly about itself), so
- * "once" means once within that window. Two things on the HOSTING side keep the
- * window from mattering: a finished task is not replayed at all, and a
- * resubscribe to an unfinished one sends from the mark stored on its task row
- * rather than from the conversation's tail, so what can arrive again is this
- * task's own reply and not every earlier exchange in the conversation. Raised
- * by the independent review of chunk C part 1 (K5 and K7); the mark is the
- * durable half of K5 and it landed in part 2.
+ * "once" means once within that window. What keeps the window from mattering
+ * is on the HOSTING side: a resubscribe sends from the mark stored on its task
+ * row rather than from the conversation's tail, so what can arrive again is
+ * this task's own reply and what was sent after it, never every earlier
+ * exchange in the conversation. That holds for a FINISHED task too, which is
+ * read once from its mark and never watched: it is how a message the other
+ * side's agent sends after our request has ended is collected, so a pull of a
+ * finished task replays that task's own sends beside anything new and leans on
+ * this rule each time. (A finished task used to be answered with its state
+ * alone; a durable "carried up to" mark on the conversation is what would end
+ * the replay, and it is not built.) Raised by the independent review of chunk C
+ * part 1 (K5 and K7); the mark is the durable half of K5 and it landed in
+ * part 2.
+ *
+ * THE RESUBSCRIBE IS ASKED WHATEVER `tasks/get` SAID, a terminal state
+ * included, and that is load-bearing for the same reason: a finished task is
+ * exactly where a late send is waiting. `reconcile.test.ts` pins it.
  *
  * The ingress is where deduplication is decided, and this module goes through
  * the ingress for the same reason the live path does: deciding here would be a

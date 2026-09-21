@@ -7,7 +7,12 @@ import {
 } from "../plugins/runtime/gateway-request-scope.js";
 import { ADMIN_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import type { GatewayRequestOptions } from "./server-methods/types.js";
-import { createGatewayBoundSessionInputRuntime, deliverA2aPeerSessionInput } from "./session-input-runtime.js";
+import {
+  A2A_HOSTED_OWNER_PROVENANCE,
+  createGatewayBoundSessionInputRuntime,
+  deliverA2aHostedOwnerSessionInput,
+  deliverA2aPeerSessionInput,
+} from "./session-input-runtime.js";
 
 function requestScope(scopes: string[], role: "operator" | "node" = "operator"): PluginRuntimeGatewayRequestScope {
   return {
@@ -400,5 +405,83 @@ describe("remote peer attribution at the durable queue", () => {
       status: "queued",
     });
     expect(harness.deliver).toHaveBeenCalledWith(params);
+  });
+});
+
+/**
+ * The owner of a shared agent writes to it privately inside the chat another
+ * instance opened. The `agent` method admits that turn on the owner's block,
+ * from the queue's dispatch only, so whoever may WRITE such a row is the
+ * boundary, and it is one door.
+ */
+describe("the owner's block at the durable queue", () => {
+  const ownerDelivery = (overrides?: Partial<DeliverSessionInputParams>): DeliverSessionInputParams => ({
+    sessionKey: "agent:general:a2a:0123456789abcdef",
+    idempotencyKey: "owner-1",
+    input: {
+      kind: "user",
+      text: "privately: what did they send?",
+      inputProvenance: A2A_HOSTED_OWNER_PROVENANCE,
+    } as DeliverSessionInputParams["input"],
+    steerMode: "allow",
+    ...overrides,
+  });
+
+  it("refuses the owner's block on the plugin runtime's door", async () => {
+    const harness = createHarness();
+
+    await expect(harness.runtime.deliver(ownerDelivery())).rejects.toThrow(
+      "hosted-chat owner attribution is not authorized for this caller",
+    );
+    expect(harness.deliver).not.toHaveBeenCalled();
+  });
+
+  it("takes it on the door chat.appendMessage uses, as an ordinary delivery", async () => {
+    const harness = createHarness();
+    const params = ownerDelivery();
+
+    await expect(deliverA2aHostedOwnerSessionInput(params)).resolves.toEqual({
+      deliveryId: "ordinary-delivery",
+      status: "queued",
+    });
+    expect(harness.deliver).toHaveBeenCalledWith(params);
+  });
+
+  it("stays shut where the chat's agent is jailed, because its answer to the owner would cross", async () => {
+    const harness = createHarness();
+    const jailed = vi
+      .spyOn(await import("../agents/policy/local-resource-principal.js"), "isAgentJailed")
+      .mockReturnValue(true);
+    try {
+      await expect(deliverA2aHostedOwnerSessionInput(ownerDelivery())).rejects.toThrow(
+        "the hosted-chat owner door is shut in a chat whose agent's reply crosses",
+      );
+      expect(harness.deliver).not.toHaveBeenCalled();
+    } finally {
+      jailed.mockRestore();
+    }
+  });
+
+  it("refuses anything on that door but a person's own message into a hosted chat", async () => {
+    const harness = createHarness();
+
+    // An ordinary chat's key: only `a2a/conversation/admission.ts` mints a hosted one.
+    await expect(deliverA2aHostedOwnerSessionInput(ownerDelivery({ sessionKey: "agent:general:main" }))).rejects.toThrow(
+      "the hosted-chat owner door",
+    );
+    // A message with no block, and a peer's message.
+    for (const inputProvenance of [
+      { kind: "external_user", sourceChannel: "webchat" },
+      { kind: "remote_peer", remoteAuthor: { kind: "human", displayName: "Alice", peerId: "peer-1" } },
+    ]) {
+      await expect(
+        deliverA2aHostedOwnerSessionInput(
+          ownerDelivery({
+            input: { kind: "user", text: "hello", inputProvenance } as DeliverSessionInputParams["input"],
+          }),
+        ),
+      ).rejects.toThrow("the hosted-chat owner door");
+    }
+    expect(harness.deliver).not.toHaveBeenCalled();
   });
 });

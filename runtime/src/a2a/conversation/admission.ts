@@ -36,6 +36,7 @@ import { getA2aPublishedAgent } from "../store/publications.js";
 import { getA2aGrant } from "../store/grants.js";
 import type { A2aContext, A2aPublishedAgent } from "../store/types.js";
 import { admitA2aServerContext } from "./context-service.js";
+import { isA2aHostedSessionKeyShape } from "./hosted-turn.js";
 import type { EnsureA2aLocalChatDeps } from "./local-chat.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
 import { a2aContextKey } from "./correlation.js";
@@ -69,7 +70,8 @@ export function a2aHostedSessionKey(params: { localAgentId: string; contextKey: 
  *
  * `chat.send` asks this of every message, so the key's shape is tested before
  * the store is: only this module mints a hosted key, so any other shape is
- * answered without a query and the instance's ordinary chats pay nothing.
+ * answered without a query and the instance's ordinary chats pay nothing. The
+ * shape has ONE test, `isA2aHostedSessionKeyShape` (`hosted-turn.ts`).
  *
  * `server` is our role when the peer called us, and it is fixed for the
  * conversation's life, so this cannot confuse the hosting side's chat with an
@@ -77,8 +79,7 @@ export function a2aHostedSessionKey(params: { localAgentId: string; contextKey: 
  * agent's own id.
  */
 export function findA2aHostedConversation(sessionKey: string): A2aContext | null {
-  const parts = sessionKey.split(":");
-  if (parts[0] !== "agent" || parts[2] !== "a2a") {
+  if (!isA2aHostedSessionKeyShape(sessionKey)) {
     return null;
   }
   return (

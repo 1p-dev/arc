@@ -213,6 +213,75 @@ describe("the watcher a stream leaves behind", () => {
   });
 });
 
+/**
+ * A send the agent makes AFTER the other side's request has ended.
+ *
+ * No stream is open to carry it and none will end, so the send is the second
+ * thing that starts this watcher. THE CASE THAT BITES is the first: the same
+ * conversation, asked about as a stream that ended, owes nothing and starts
+ * nothing, which is why the send needed a cause of its own.
+ */
+describe("the watcher a late send starts", () => {
+  async function conversationWhoseRequestHasEnded(): Promise<A2aContext> {
+    const conversation = await hostedConversation(importerOrigin);
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    await recordA2aTaskState({
+      contextKey: conversation.contextKey,
+      grantId: conversation.grantId,
+      peerTaskId: "task-1",
+      state: "completed",
+    });
+    return conversation;
+  }
+
+  it("pokes when the turn settles though nothing of theirs is unfinished, which a stream that ended would not", async () => {
+    const conversation = await conversationWhoseRequestHasEnded();
+
+    // The control: asked as it always was, nothing is owed.
+    expect(watchForA2aLateReply(conversation, { watchReplies: settling("turn_settled"), sleep: noSleep })).toBeNull();
+    expect(received).toEqual([]);
+
+    await watchForA2aLateReply(conversation, { watchReplies: settling("turn_settled"), sleep: noSleep }, "late_send");
+
+    expect(received).toEqual([{ method: "POST", url: "/webhooks/late", body: "{}" }]);
+  });
+
+  it("is once per turn: a second send while the turn runs starts nothing, and both ride one poke", async () => {
+    const conversation = await conversationWhoseRequestHasEnded();
+    let turnEnds: (() => void) | undefined;
+    const turnStillRunning = async function* watch(): AsyncGenerator<A2aConversationOutput, void, undefined> {
+      await new Promise<void>((resolve) => {
+        turnEnds = resolve;
+      });
+      yield { kind: "settled", reason: "turn_settled" };
+    };
+
+    const first = watchForA2aLateReply(conversation, { watchReplies: turnStillRunning, sleep: noSleep }, "late_send");
+    expect(first).not.toBeNull();
+    expect(watchForA2aLateReply(conversation, { watchReplies: turnStillRunning, sleep: noSleep }, "late_send")).toBeNull();
+    // Nothing has been said yet: the poke waits for the turn, so every send of
+    // it is in the transcript before the importer asks.
+    expect(received).toEqual([]);
+
+    turnEnds?.();
+    await first;
+    expect(received).toHaveLength(1);
+
+    // And the NEXT turn's send is a new watcher and a new poke.
+    await watchForA2aLateReply(conversation, { watchReplies: settling("turn_settled"), sleep: noSleep }, "late_send");
+    expect(received).toHaveLength(2);
+  });
+
+  it("starts nothing when their instance gave no address", async () => {
+    const conversation = await hostedConversation(importerOrigin);
+
+    expect(
+      watchForA2aLateReply(conversation, { watchReplies: settling("turn_settled"), sleep: noSleep }, "late_send"),
+    ).toBeNull();
+    expect(received).toEqual([]);
+  });
+});
+
 describe("the poke", () => {
   it("tries three times and then stops", async () => {
     const conversation = await hostedConversation(importerOrigin);

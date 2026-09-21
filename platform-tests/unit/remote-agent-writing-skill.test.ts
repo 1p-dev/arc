@@ -7,7 +7,11 @@ import {
   A2A_PAIRING_CODE_TTL_MS,
   A2A_PAIRING_SECRET_MIN_BITS,
 } from "../../runtime/src/a2a/pairing-code.js";
-import { A2A_HOSTED_TURN_REMINDER, A2A_HOSTED_TURN_SKILL } from "../../runtime/src/a2a/conversation/hosted-turn.js";
+import {
+  A2A_HOSTED_TURN_REMINDER,
+  A2A_HOSTED_TURN_SKILL,
+  buildA2aSharedChatReminder,
+} from "../../runtime/src/a2a/conversation/hosted-turn.js";
 import * as remoteAuthor from "../../runtime/src/sessions/remote-author.js";
 
 const { VISITOR_AUTHOR_MODEL_MARKER, buildRemoteAuthorModelMarker } = remoteAuthor;
@@ -91,6 +95,15 @@ describe("the remote-agent-writing skill", () => {
     }
   });
 
+  it("says which words cross, by the two lines the runtime writes beside a message", () => {
+    const opening = (line: string) => line.slice(0, line.indexOf(":") + 1);
+    expect(opening(buildA2aSharedChatReminder("agent:advisor:a2a:0123456789abcdef"))).toBe("[Shared chat:");
+    expect(opening(A2A_HOSTED_TURN_REMINDER)).toBe("[Hosted chat:");
+    expect(skill).toContain("In a `[Shared chat: ...]` they read only what you send with the `teammate` call that line gives");
+    expect(skill).toContain("your ordinary reply stays with your operator");
+    expect(skill).toContain("in a `[Hosted chat: ...]`, your whole reply");
+  });
+
   it("keeps this instance out of what crosses, the agent's own standing notices included", () => {
     // The live leak was a memory notice and a quoted tool error, printed because
     // the agent's own AGENTS file tells it to print notices.
@@ -116,10 +129,10 @@ describe("the remote-agent-writing skill", () => {
 
   it("says the one way a file is sent back, and that a public link sends none", () => {
     // Files travel between paired installations. A hosted agent sends one by
-    // naming it as a `workspace://` link in its reply, which is the ONE local
-    // link that may cross; without the sentence the rule above would stop it.
+    // naming it as a `workspace://` link in the text that crosses, which is the
+    // ONE local link that may; without the sentence the rule above would stop it.
     expect(skill).toMatch(
-      /One local link may cross: in a reply to a connected instance, a `workspace:\/\/` link sends that file of yours/,
+      /One local link may cross: in that text to a connected instance, a `workspace:\/\/` link sends that file of yours/,
     );
     expect(skill).toMatch(/a public link sends none/);
     expect(skill).not.toMatch(/you can attach|attach it with|use the .* tool to attach/i);
@@ -134,7 +147,10 @@ describe("the remote-agent-writing skill", () => {
 
   it("stays short enough to sit in every turn of a hosted chat", () => {
     const body = skill.slice(skill.indexOf("\n---", 4));
-    expect(body.split(/\s+/).length).toBeLessThan(200);
+    // 215 and not 200 while the text has to describe TWO ways of crossing: a
+    // shared chat's explicit sends, and a jailed agent's reply. It goes back
+    // under 200 when reply capture is deleted and the second way with it.
+    expect(body.split(/\s+/).length).toBeLessThan(215);
   });
 });
 

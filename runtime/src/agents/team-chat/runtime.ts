@@ -28,6 +28,7 @@ import {
   resolveAgentChatToolContext,
   type AgentChatRuntimeOptions,
 } from "./target.js";
+import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import { findPairTeamChatThread } from "./thread-store.js";
 
@@ -172,6 +173,18 @@ export function createAgentChatRuntime(
     }
     if (remote.kind === "answered") {
       return publicResult(remote.payload);
+    }
+
+    // THE SHARING SIDE'S ARM, ABOVE THE SAME LOOKUPS FOR THE SAME REASON. In a
+    // chat another instance started, a send to the chat's OWN key is a message
+    // to whoever started it; below here that key is refused as the calling
+    // session. `kind: "local"` is every other call, in every other chat.
+    const hosted = answerHostedPeerSend({ action, args, context });
+    if (hosted.kind === "refused") {
+      return jsonResult({ status: "error", error: hosted.error });
+    }
+    if (hosted.kind === "answered") {
+      return publicResult(hosted.payload, hosted.teamChatMessages);
     }
 
     if (action === "status" && typeof args.threadId !== "string") {

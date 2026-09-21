@@ -55,6 +55,7 @@ import { sendA2aConversationMessage } from "../../a2a/conversation/outbound.js";
 import { A2A_REPLY_WINDOW_MAX_MS, A2A_REPLY_WINDOW_SEND_MS, setA2aReplyWindow } from "../../a2a/conversation/reply-window.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { getA2aContext, listA2aContextsForSession } from "../../a2a/store/contexts.js";
+import { getAgentProfile } from "../registry/profiles.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { AgentChatToolContext } from "./target.js";
@@ -114,6 +115,23 @@ const NO_LOCAL_THREAD: Record<string, (agentId: string) => string> = {
 export function namesARemoteTeammate(agentId: unknown): boolean {
   const named = typeof agentId === "string" ? agentId.trim() : "";
   return named ? resolveA2aExecution(normalizeAgentId(named)).kind !== "local" : false;
+}
+
+/**
+ * What this instance calls the sending agent: the name its owner configured,
+ * else its profile's. NEVER ITS ID, which is this instance's own: a profile
+ * with no name answers the id itself, and that is no name. The other side then
+ * reads "Remote Agent". A name the owner configured is sent as written, even
+ * one that spells the id.
+ */
+function sendingAgentName(context: AgentChatToolContext): string | undefined {
+  const agentId = context.requesterAgentId;
+  const configured = context.cfg.agents?.list?.find((entry) => entry.id === agentId)?.name?.trim();
+  if (configured) {
+    return configured;
+  }
+  const profiled = getAgentProfile(agentId)?.name?.trim();
+  return profiled && profiled !== agentId ? profiled : undefined;
 }
 
 export type RemoteTeammateDeps = {
@@ -252,6 +270,10 @@ export async function answerRemoteTeammateAction(params: {
       typeof params.args.idempotencyKey === "string" && params.args.idempotencyKey.trim()
         ? params.args.idempotencyKey.trim()
         : `teammate:${crypto.randomUUID()}`,
+    // WHO THE OTHER SIDE IS TOLD IS SPEAKING. Nothing passed this before, so
+    // every agent's message crossed under the role word "Operator", and the
+    // sharing side could not tell an agent's consult from a person's chat.
+    ...(sendingAgentName(params.context) ? { agentDisplayName: sendingAgentName(params.context) } : {}),
     // An agent is speaking, not a person, and the hop guard reads exactly this
     // to decide whether the chain may be broken: a human breaks a chain and an
     // agent does not.

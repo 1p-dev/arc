@@ -1,3 +1,4 @@
+import { a2aHostedCrossing, isA2aHostedSessionKeyShape } from "../a2a/conversation/hosted-turn.js";
 import {
   requestsSessionModelOverride,
   type CancelSessionInputParams,
@@ -131,6 +132,73 @@ function assertA2aPeerDelivery(params: DeliverSessionInputParams): void {
  */
 let a2aPeerTarget: GatewaySessionInputDeliveryTarget | null = null;
 
+/** Does this delivery claim to be the owner writing privately in a hosted chat? */
+function claimsHostedOwnerAuthorship(params: DeliverSessionInputParams): boolean {
+  return params.input.kind === "user" && params.input.inputProvenance?.localAuthor !== undefined;
+}
+
+const HOSTED_OWNER_NOT_AUTHORIZED = "hosted-chat owner attribution is not authorized for this caller.";
+
+const A2A_HOSTED_OWNER_DELIVERY_REQUIRED =
+  "the hosted-chat owner door takes a person's own message into a chat another instance opened, and nothing else.";
+
+/**
+ * The provenance of the owner's private message in a hosted chat.
+ *
+ * `external_user`, so it can neither claim nor inherit anything a peer's turn
+ * has and mints no sticky owner authority on a session a peer also writes in
+ * (`agents/session-owner-authority.ts`), and the block that names the owner.
+ */
+export const A2A_HOSTED_OWNER_PROVENANCE = {
+  kind: "external_user",
+  sourceChannel: "webchat",
+  localAuthor: { kind: "owner" },
+} as const;
+
+const A2A_HOSTED_OWNER_CAPTURE_CHAT =
+  "the hosted-chat owner door is shut in a chat whose agent's reply crosses to the other side.";
+
+let hostedOwnerDeliver: ((params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>) | null = null;
+
+/**
+ * The owner's own door onto the durable queue, in a chat another instance
+ * opened.
+ *
+ * A THIRD DOOR, FOR THE REASON THERE IS A SECOND. The hosted-chat guard in the
+ * `agent` method admits a turn that carries the owner's block, from the queue's
+ * own dispatch and from nothing else, so the boundary is whoever gets to WRITE
+ * such a row. The plugin-facing `deliver` refuses the block; this door is the
+ * one place it may be written, its one caller is `chat.appendMessage`, which a
+ * person's own browser reaches with write scope, and it carries the positive
+ * check its name implies: a person's message, the owner's provenance exactly,
+ * and a key only `a2a/conversation/admission.ts` mints.
+ *
+ * Everything else about the delivery is the ordinary door's: the same model
+ * override rule, the same run authority rule, the same queue.
+ */
+export async function deliverA2aHostedOwnerSessionInput(
+  params: DeliverSessionInputParams,
+): Promise<DeliverSessionInputResult> {
+  if (!hostedOwnerDeliver) {
+    throw new Error("Plugin runtime sessionInput is only available while the gateway is running.");
+  }
+  const provenance = params.input.kind === "user" ? params.input.inputProvenance : undefined;
+  if (
+    provenance?.kind !== "external_user" ||
+    provenance.localAuthor?.kind !== "owner" ||
+    !isA2aHostedSessionKeyShape(params.sessionKey)
+  ) {
+    throw new Error(A2A_HOSTED_OWNER_DELIVERY_REQUIRED);
+  }
+  // THE BACKSTOP BEHIND `chat.appendMessage`'s refusal in words. Where a chat
+  // still crosses by its agent's reply, the answer to the owner would be read
+  // on the other side, so this door does not open there whoever calls it.
+  if (a2aHostedCrossing(params.sessionKey) === "capture") {
+    throw new Error(A2A_HOSTED_OWNER_CAPTURE_CHAT);
+  }
+  return await hostedOwnerDeliver(params);
+}
+
 export async function deliverA2aPeerSessionInput(
   params: DeliverSessionInputParams,
 ): Promise<DeliverSessionInputResult> {
@@ -150,6 +218,21 @@ export function createGatewayBoundSessionInputRuntime(
   target: GatewaySessionInputDeliveryTarget,
 ): PluginRuntime["sessionInput"] {
   a2aPeerTarget = target;
+  /** What every local door does once it has decided the delivery may be made. */
+  const deliverBound = async (params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> => {
+    const runAuthority = resolveGatewayBoundRunAuthority(params);
+    if (runAuthority) {
+      return await target.deliverWithRunAuthority(params, runAuthority);
+    }
+    if (requestsSessionModelOverride(params.input)) {
+      if (!canCurrentRequestOverrideModel()) {
+        throw new Error("provider/model overrides are not authorized for this caller.");
+      }
+      return await target.deliverWithModelOverrideAuthorization(params);
+    }
+    return await target.deliver(params);
+  };
+  hostedOwnerDeliver = deliverBound;
   return {
     async ensureTarget(params) {
       if (!isCurrentRequestAdminOperator()) {
@@ -171,17 +254,12 @@ export function createGatewayBoundSessionInputRuntime(
       if (claimsRemotePeerAuthorship(params)) {
         throw new Error(REMOTE_PEER_NOT_AUTHORIZED);
       }
-      const runAuthority = resolveGatewayBoundRunAuthority(params);
-      if (runAuthority) {
-        return await target.deliverWithRunAuthority(params, runAuthority);
+      // And the same for the owner's block: `deliverA2aHostedOwnerSessionInput`
+      // is the door that may write it, and it is not on the plugin runtime.
+      if (claimsHostedOwnerAuthorship(params)) {
+        throw new Error(HOSTED_OWNER_NOT_AUTHORIZED);
       }
-      if (requestsSessionModelOverride(params.input)) {
-        if (!canCurrentRequestOverrideModel()) {
-          throw new Error("provider/model overrides are not authorized for this caller.");
-        }
-        return await target.deliverWithModelOverrideAuthorization(params);
-      }
-      return await target.deliver(params);
+      return await deliverBound(params);
     },
   };
 }

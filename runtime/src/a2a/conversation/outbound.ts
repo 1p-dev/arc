@@ -38,6 +38,7 @@ import { randomUUID } from "node:crypto";
 import { appendUserTranscriptMessage } from "../../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { UNNAMED_REMOTE_HUMAN_WIRE_NAME } from "../../sessions/remote-author.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { A2aImportedTarget } from "../service.js";
 import { getSelfA2aPeer } from "../store/peers.js";
@@ -85,7 +86,7 @@ const log = createSubsystemLogger("a2a-conversation");
  * -- and the label says only what is known. When the profile exchange lands,
  * this is the one line that changes.
  */
-export const A2A_LOCAL_HUMAN_FALLBACK_NAME = "Operator";
+export const A2A_LOCAL_HUMAN_FALLBACK_NAME = UNNAMED_REMOTE_HUMAN_WIRE_NAME;
 
 /**
  * Whose chat this conversation lives in, and it decides three things that have
@@ -234,6 +235,13 @@ export async function sendA2aConversationMessage(params: {
   text: string;
   idempotencyKey: string;
   provenance?: InputProvenance;
+  /**
+   * What the sending AGENT is called here, when an agent is the sender. It is
+   * the name the other side shows beside the message; absent, the wire carries
+   * the role word and the other side reads "Remote Agent". Never an agent id,
+   * which is this instance's own.
+   */
+  agentDisplayName?: string;
   clientMessageId?: string;
   projectId?: string;
   /**
@@ -397,7 +405,10 @@ export async function sendA2aConversationMessage(params: {
         },
         text: crossingText,
         ...(files ? { files } : {}),
-        author: resolveA2aOutboundAuthor(params.provenance ? { provenance: params.provenance } : {}),
+        author: resolveA2aOutboundAuthor({
+          ...(params.provenance ? { provenance: params.provenance } : {}),
+          ...(params.agentDisplayName ? { agentDisplayName: params.agentDisplayName } : {}),
+        }),
         chain: hop.chain,
         ...(replyPokeUrl ? { replyPokeUrl } : {}),
       },

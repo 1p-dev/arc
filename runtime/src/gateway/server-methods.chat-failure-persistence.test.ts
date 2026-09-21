@@ -142,6 +142,33 @@ describe("chat request rejection persistence", () => {
     );
   });
 
+  it("never persists a message refused at a hosted chat's door", async () => {
+    // Persisting it left a person's row in a chat another instance writes in,
+    // answered by nobody. The next turn there read it as a run that had died
+    // and wrote "Response interrupted" with nothing having restarted, and the
+    // agent took the row for the other instance's words. It is handed back to
+    // the composer unwritten instead: `chatFailurePersisted` is absent.
+    const respond = vi.fn();
+    const options = requestOptions(respond);
+    options.extraHandlers.agent = ({ respond: reject }) => {
+      reject(false, undefined, {
+        code: "INVALID_REQUEST",
+        message: "That conversation was started by another instance, and this way in is not open to it.",
+        details: { reason: "no_return_channel" },
+      });
+    };
+
+    await handleGatewayRequest(options);
+
+    expect(state.persist).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ details: { reason: "no_return_channel" } }),
+      undefined,
+    );
+  });
+
   it("never persists an oversized body even when an earlier failure is untyped", async () => {
     const respond = vi.fn();
     const options = requestOptions(respond);
