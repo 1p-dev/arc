@@ -17,6 +17,7 @@
  * share rather than a quiet renewal.
  */
 
+import crypto from "node:crypto";
 import type { A2aOutboundCaps } from "../outbound-fetch.js";
 import {
   A2A_CONTENT_IDLE_TIMEOUT_MS,
@@ -94,6 +95,18 @@ export const A2A_TRANSFER_REFUSALS = {
   peerUnreachable: "peer_unreachable",
   /** This connection already has its bounded transfers running. */
   transferBudgetExceeded: "transfer_budget_exceeded",
+  /**
+   * The OTHER instance says it did not get the file, and did not say why.
+   *
+   * The one token a sender needs that a receiver never produces. A receipt
+   * carries `verified: false` and a reason from this vocabulary, and both halves
+   * of "no reason" end here: a peer that sent none, and a peer that sent a word
+   * this build does not know (`wire/receipt.ts` degrades an unknown reason
+   * rather than refusing the whole receipt, because `verified: false` is the
+   * load-bearing half). Saying "it did not arrive and the other end did not say
+   * why" is the truth; inventing a cause would not be.
+   */
+  peerDidNotSay: "peer_did_not_say",
 } as const;
 
 export type A2aTransferRefusal = (typeof A2A_TRANSFER_REFUSALS)[keyof typeof A2A_TRANSFER_REFUSALS];
@@ -127,6 +140,25 @@ const RETRYABLE: ReadonlySet<string> = new Set<string>([
 
 export function isA2aTransferRefusalTerminal(refusal: string): boolean {
   return !RETRYABLE.has(refusal);
+}
+
+/**
+ * A log-safe stand-in for a content-grant id.
+ *
+ * THE ID IS A CAPABILITY, NOT A NAME. It is the whole of what a peer needs to
+ * ask for those bytes, so it does not belong in a log line, a refusal detail or
+ * a metric -- the same reason the outbound guard has the PATH redacted out of
+ * its own audit line for A2A destinations, since a content URL carries the id
+ * in its path. Twelve hex characters of its digest correlate two lines about one
+ * transfer and hand nobody anything.
+ *
+ * It lives here rather than in the downloader because BOTH sides now log about
+ * a share: the receiver while it fetches, and the sender when a receipt comes
+ * back. A second copy of this function is a second chance to write the id out
+ * in clear.
+ */
+export function a2aTransferTag(contentGrantId: string): string {
+  return crypto.createHash("sha256").update(contentGrantId).digest("hex").slice(0, 12);
 }
 
 /**
