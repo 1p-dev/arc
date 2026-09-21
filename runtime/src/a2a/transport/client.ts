@@ -398,6 +398,11 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
         author: message.author,
         contextId: message.correlation.peerContextId,
         ...(chain ? { chain } : {}),
+        // A DELIVERY FACT RIDING THE EXISTING EXCHANGE, which is the ruling's
+        // whole point: no new route, and nothing inferred from an HTTP transfer
+        // finishing. `writeEasyWireEnvelope` is the one writer of this bag, so
+        // the receipt is a MEMBER of the envelope and is versioned with it.
+        ...(message.receipt ? { receipt: message.receipt } : {}),
       }),
     });
   }

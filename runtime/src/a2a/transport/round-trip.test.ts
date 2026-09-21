@@ -31,6 +31,7 @@ import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
 import type { A2aIngressMessage, A2aIngressOutcome } from "../conversation/ingress.js";
 import type { A2aCorrelation } from "../conversation/correlation.js";
 import { A2A_MAX_CAUSAL_HOPS } from "../conversation/hop-guard.js";
+import { A2A_CONTENT_VERSION } from "../files/content-contract.js";
 import type { A2aInboundEvent, A2aTransport } from "./types.js";
 
 let harness: A2aRouteHarness;
@@ -144,6 +145,48 @@ describe("a message from this instance's client reaches this instance's route", 
     expect(arrived?.event.envelope.ok).toBe(true);
     if (arrived?.event.envelope.ok) {
       expect(arrived.event.envelope.envelope.author).toEqual({ kind: "human", displayName: "Ada" });
+    }
+  });
+
+  it("carries a receipt across as a member of the envelope, on a message with no text", async () => {
+    // THE DELIVERY FACT, OVER THE REAL SOCKET. Every unit test either side can
+    // pass while the two halves disagree about where the receipt lives: the
+    // writer puts it in the envelope's bag, the reader takes it out of one, and
+    // only a real crossing compares them. It rides an EXISTING exchange rather
+    // than a route of its own, which is the ruling, and it opens no task and
+    // takes no turn -- so the message it rides carries no text at all.
+    const result = await transport.send({
+      correlation: correlation({ messageId: "m-receipt" }),
+      text: "",
+      author: { kind: "agent", displayName: "the other instance" },
+      receipt: {
+        contentGrantId: "a2a_AAAABBBBCCCCDDDD-_",
+        sha256: "b".repeat(64),
+        verified: true,
+        contentVersion: A2A_CONTENT_VERSION,
+      },
+    });
+
+    expect(result.status).toBe("accepted");
+    const arrived = received.at(-1);
+    expect(arrived?.event.text).toBe("");
+    expect(arrived?.event.envelope.ok).toBe(true);
+    if (arrived?.event.envelope.ok) {
+      // Read out of the envelope rather than out of a second key: `easy.a2a` is
+      // the one namespace Easy writes, and a receipt under a key of its own
+      // could not be versioned with the rest of it.
+      expect(arrived.event.envelope.envelope.receipt).toEqual({
+        contentGrantId: "a2a_AAAABBBBCCCCDDDD-_",
+        sha256: "b".repeat(64),
+        verified: true,
+        contentVersion: A2A_CONTENT_VERSION,
+      });
+      // And the author still crossed, because who said a thing and what they
+      // said about a file are different facts.
+      expect(arrived.event.envelope.envelope.author).toEqual({
+        kind: "agent",
+        displayName: "the other instance",
+      });
     }
   });
 

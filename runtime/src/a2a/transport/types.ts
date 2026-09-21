@@ -36,6 +36,7 @@
 import type { A2aCorrelation } from "../conversation/correlation.js";
 import type { A2aPublicTaskState } from "../conversation/task-state.js";
 import type { A2aWireAuthor, A2aWireChain, A2aWireEnvelopeRead } from "../wire/envelope.js";
+import type { A2aWireReceipt } from "../wire/receipt.js";
 
 /**
  * A file this instance is OFFERING, as a reference and never as bytes.
@@ -100,6 +101,27 @@ export type A2aOutboundMessage = {
    * closed, and the capability is declared rather than assumed.
    */
   files?: A2aOutboundFilePart[];
+  /**
+   * What this instance is telling the other side about a file it RECEIVED.
+   *
+   * A DELIVERY FACT, NOT CONTENT, and that is the whole of its shape. The
+   * ruling (`{a80}`, 2026-09-21) is that receipt rides the EXISTING conversation
+   * exchange in the Easy envelope rather than a route of its own, and that it
+   * is never inferred from an HTTP transfer finishing: the receiver sends one
+   * only after the whole file hashed to what was pinned and was published.
+   *
+   * IT IS WHY A MESSAGE MAY CARRY NO TEXT. An empty `text` is otherwise
+   * refused, because a message with nothing left in it must not open a
+   * conversation or consume a hop -- and a receipt is exactly that message: it
+   * opens no task, takes no turn, spends no per-grant budget and no causal hop.
+   * The projection's rule is the pair of those two sentences: an empty outbound
+   * message is admitted ONLY when the envelope carries a receipt.
+   *
+   * No free text ever, so a filesystem path cannot ride it: `wire/receipt.ts`
+   * carries a token from a closed vocabulary and each chat renders its own
+   * sentence.
+   */
+  receipt?: A2aWireReceipt;
 };
 
 export type A2aTransportRefusal =
