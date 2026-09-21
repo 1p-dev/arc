@@ -30,9 +30,12 @@ import { sameFileIdentity } from "../../infra/file-identity.js";
 import { SafeOpenError, readLocalFileSafely, writeFileWithinRoot } from "../../infra/fs-safe.js";
 import { assertNoPathAliasEscape } from "../../infra/path-alias-guards.js";
 import { isNotFoundPathError } from "../../infra/path-guards.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ENGRAM_AGENT_ID } from "../../projects/types.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { resolveUserPath } from "../../utils.js";
+import { ensureAgentWorkspaces } from "../../workspaces/manager.js";
 import {
   ErrorCodes,
   errorShape,
@@ -48,6 +51,8 @@ import {
 import { listAgentsForGateway } from "../session-utils.js";
 import { CONFIG_WRITE_CONFLICT_MESSAGE } from "./config-write-conflict.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+
+const log = createSubsystemLogger("agents");
 
 const BOOTSTRAP_FILE_NAMES = [
   DEFAULT_AGENTS_FILENAME,
@@ -735,6 +740,27 @@ export const agentsHandlers: GatewayRequestHandlers = {
       // direction is to undo, not to reorder.
       await undoDirectories();
       return;
+    }
+
+    // The `workspaces` row, through the owner boot uses for every configured
+    // agent, so `getAgentWorkspaceIdSync` answers for this one now and not
+    // after the next gateway start. Until then the tool factories that read it
+    // and the A2A transfer destination saw an agent with no workspace, and
+    // files sent to it answered `destination_unavailable`.
+    //
+    // AFTER the commit, never beside the directories above: a write that loses
+    // returns before this line, so there is no row for `undoDirectories` to
+    // take back, and the owner may ADOPT a row the operator already had at this
+    // path, which no undo here could restore. Before the response, so a caller
+    // acting on `ok` finds the workspace. A failure is said and not thrown: the
+    // agent is committed, a throw would refuse a create that a retry can only
+    // answer "already exists", and boot registers what this could not.
+    try {
+      await ensureAgentWorkspaces([{ id: agentId, name: rawName, workspace: workspaceDir }]);
+    } catch (error) {
+      log.warn(
+        `agents.create: workspace registration failed for ${agentId}; the next gateway start registers it: ${textFromUnknown(error)}`,
+      );
     }
 
     respond(true, { ok: true, agentId, name: rawName, workspace: workspaceDir }, undefined);
