@@ -32,6 +32,7 @@
  */
 
 import type { ServerResponse } from "node:http";
+import { A2A_REFUSAL_HEADER } from "../../canon/wire-headers.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { A2aExchangeRefusal } from "../conversation/native-state.js";
 import type { A2aWireRefusalReason } from "../wire/envelope.js";
@@ -190,6 +191,22 @@ export function a2aRefusalBody(reason: string, extra?: { limit?: number }): stri
  * Writes the status and the body before anything closes the socket, which is
  * the defect 01's route shipped and fixed: a caller that gets an empty status
  * line cannot tell a refusal from a crash.
+ *
+ * THE TOKEN ALSO RIDES A HEADER, AND THAT IS NOT BELT AND BRACES. A refusal to
+ * a `HEAD` has no body -- HTTP says a HEAD response carries none, so Node drops
+ * the one written here -- and on the content route seven refusals share status
+ * 403: a connection grant revoked or still pending, a publication that is not
+ * ours, a share belonging to another peer, a share expired, a share revoked.
+ * Without the header a receiver confirming a file's length before it commits
+ * cannot tell "your connection was ended" from "that share was ended", which is
+ * the only part of it a person can act on. Found by chunk B's real-collaborator
+ * battery, 2026-09-21; ruled for all three A2A surfaces by `{a80}`.
+ *
+ * IT CARRIES EXACTLY WHAT THE BODY CARRIES AND NOTHING MORE, so every
+ * indistinguishability property already argued for the body holds unchanged:
+ * one token for the three causes of `unknown_content_grant`, the neutral
+ * answers on the pairing and share routes, and the operator's sentence still
+ * only in the log line. It is an ADDITION -- the body stays exactly as it was.
  */
 export function refuseA2aRequest(
   res: ServerResponse,
@@ -211,6 +228,7 @@ export function refuseA2aRequest(
   res.writeHead(params.status, {
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(body),
+    [A2A_REFUSAL_HEADER]: params.reason,
   });
   res.end(body);
 }
