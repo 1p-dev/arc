@@ -45,6 +45,7 @@
 
 import { compressMaster } from "../../branding/transcode.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { A2A_JSON_ANSWER, A2aWrongAnswerError, refuseA2aWrongAnswer } from "../answer-media-type.js";
 import {
   A2A_OUTBOUND_CAPS,
   A2aOutboundBlockedError,
@@ -139,7 +140,8 @@ async function guardedGet(params: {
   url: string;
   destination: A2aOutboundDestination;
   caps: A2aOutboundCaps;
-  accept: string;
+  /** What this call asks for, and what it will accept back. One list, both jobs. */
+  expect: readonly string[];
 }): Promise<{ ok: true; bytes: Buffer } | { ok: false; reason: A2aProfileFetchFailure; detail?: string }> {
   const fetchGuarded = createA2aGuardedFetch({
     destination: params.destination,
@@ -148,7 +150,7 @@ async function guardedGet(params: {
   });
   let response: Response;
   try {
-    response = await fetchGuarded(params.url, { method: "GET", headers: { accept: params.accept } });
+    response = await fetchGuarded(params.url, { method: "GET", headers: { accept: params.expect.join(", ") } });
   } catch (error) {
     // The guard's own refusal reads as `blocked` so the operator is told the
     // destination was not allowed rather than that the peer was down. It is
@@ -160,6 +162,20 @@ async function guardedGet(params: {
   }
   if (!response.ok) {
     return { ok: false, reason: "unreachable", detail: `HTTP ${response.status}` };
+  }
+  try {
+    // A 2xx THAT IS NOT A CARD IS NOT A BAD CARD. While the other instance is
+    // being recreated its reverse proxy answers every path with the single-page
+    // app's index under a 200, so the bytes below would parse to nothing and
+    // this call would report `malformed`: "the other instance sent a card this
+    // build cannot read", about an instance that is merely restarting. It reads
+    // as `unreachable`, which is what it is and which is the retryable class.
+    refuseA2aWrongAnswer(response, params.expect);
+  } catch (error) {
+    if (error instanceof A2aWrongAnswerError) {
+      return { ok: false, reason: "unreachable", detail: error.message };
+    }
+    throw error;
   }
   try {
     return { ok: true, bytes: Buffer.from(await response.arrayBuffer()) };
@@ -198,7 +214,7 @@ export async function fetchA2aShareProfile(
     url: a2aShareCardUrl(target),
     destination,
     caps: A2A_OUTBOUND_CAPS.card,
-    accept: "application/json",
+    expect: [A2A_JSON_ANSWER],
   });
   if (!card.ok) {
     return card;
@@ -219,7 +235,7 @@ export async function fetchA2aShareProfile(
     url: a2aSharePictureUrl(target),
     destination,
     caps: A2A_OUTBOUND_CAPS.picture,
-    accept: A2A_SHARED_AVATAR_TYPES.map((type) => type.contentType).join(", "),
+    expect: A2A_SHARED_AVATAR_TYPES.map((type) => type.contentType),
   });
   if (!picture.ok) {
     // The token never reaches the log line: the fingerprint is enough to tell
