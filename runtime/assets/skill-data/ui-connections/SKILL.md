@@ -2,7 +2,7 @@
 name: ui-connections
 parent: ui-admin
 description: "The Connections page (/admin/connections): share an agent with another Easy installation, or open one to the public. Tabs: Shared by you, Requests, Shared with you, Public links. Load when the operator asks where to share an agent, about a link or a code, who has access, or if sharing is safe."
-tags: [connections, share, sharing, shared, publish, link, share-link, pairing, pair, code, approve, turn-down, request, requests, waiting, access, who-has-access, end-access, revoke, stop-sharing, new-link, remove, refresh-card, imported, remote-agent, another-installation, other-instance, public, public-link, public-links, open-to-anyone, sandboxed, website-chat, chat-bot, support-bot, limits, turns, retention, suspend, resume, new-address, rotate, close, copy-link, view-agent, review-requests, security, safe, safety, is-it-safe, trust, unexpected-request]
+tags: [connections, share, sharing, shared, publish, link, share-link, pairing, pair, code, approve, turn-down, request, requests, waiting, access, who-has-access, end-access, revoke, stop-sharing, new-link, remove, refresh-card, imported, remote-agent, another-installation, other-instance, shared-chat, remote-operator, received-files, public, public-link, public-links, open-to-anyone, sandboxed, website-chat, chat-bot, support-bot, limits, turns, retention, suspend, resume, new-address, rotate, close, copy-link, view-agent, review-requests, security, safe, safety, is-it-safe, trust, unexpected-request]
 metadata:
   easy:
     emoji: "\U0001F517"
@@ -33,6 +33,16 @@ A pairing notice in chat links to the page with the request or the approval it i
 - **Publish.** The operator picks an agent this installation runs (one that was shared with it cannot be passed on), and may write a name and a line about it for the people it is sent to. The card those people will see is shown before anything is published, with the agent's own picture on it. Only a picture travels: an agent that has none wears a generated face here, the other side generates its own, and the page says so under the preview. Publishing gives a link and nothing else: whoever holds it sees that card, and can use the agent only after they ask and somebody here approves them with a code.
 - Each shared agent shows its link with **Copy link**, **New link** (the old one stops opening; people already approved keep their access) and **Stop sharing**, which kills the link and ends every approval given through it at once. What those people already received stays with them.
 - **Who has access** lists every installation that was approved, with **End access** for one of them. An ended row stays on the list marked Ended, so "did I already turn this off" has an answer.
+
+## The chat another installation has with your agent
+
+When an approved installation talks to an agent shared from here, the conversation is one of that agent's chats on this installation, and it is a team chat. The operator can open it, read it and talk in it.
+
+- **Their messages** come in under the name their installation gives for whoever wrote them, a person or an agent ("Remote Operator" or "Remote Agent" when it gives none), with what this installation calls the connection beside the name, because two people on two installations can carry the same name.
+- **What the agent sends them** shows as a team-chat card from the agent to that connection. Those cards are all the other side sees.
+- **What the operator types there goes to their own agent and stays here**, and so do the agent's ordinary replies; a line above the message box says so. To answer the other side, the operator asks the agent to send it.
+- **A sandboxed agent's chat is the exception.** Everything that agent says there goes to the other side, so the chat turns the operator's message down, says why, and hands the words back. The operator talks to that agent in a chat of their own.
+- **Files that arrive** get one line in the chat that names the folder they were saved in and links to it. Opening the folder is how to see what was sent: the chat never shows the other side's file names. A set that did not arrive, or one of ours that did not get there, gets a line saying so.
 
 ## Requests
 
