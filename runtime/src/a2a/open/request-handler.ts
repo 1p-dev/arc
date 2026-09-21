@@ -95,6 +95,7 @@ import { markA2aConversationLeaf } from "../conversation/reply-source.js";
 import type { A2aReplyWatchDeps } from "../conversation/reply-source.js";
 import { isTerminalA2aTaskState, type A2aPublicTaskState } from "../conversation/task-state.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
+import { rewriteA2aWorkspaceLinksForCrossing } from "../files/workspace-links-crossing.js";
 import { projectForPeer as realProjectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
 import { findA2aContext } from "../store/contexts.js";
 import { getA2aTask, markA2aTaskCancelRequested, recordA2aTaskReplyMark, touchA2aTask } from "../store/tasks.js";
@@ -614,6 +615,16 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
    * being withheld that was offered. It is deleted here, by the key's OWNER
    * (`wire/metadata-key.ts`), which is the same constant the route deletes on
    * the way in, so the two cannot drift; and the generator is untouched.
+   *
+   * NOR DOES A LINK THAT ONLY WORKS ON THIS INSTANCE (operator, 2026-09-21;
+   * `{a80}`'s ruling for this door). An agent names a file in a reply as
+   * `workspace://<id>/<path>`, which to a stranger is a workspace id and a path:
+   * internals, and a link that opens nothing. A public link never carries files,
+   * so every such link leaves as the file's plain name with `(not sent)`, by the
+   * rewrite's ONE owner (`files/workspace-links-crossing.ts`, a leaf: pure text,
+   * so this route's module graph gains nothing by it). Here and not in the
+   * generator, for the same reason as the envelope: the paired route offers the
+   * files and says which were sent, and this one never makes a set at all.
    */
   async function* framesForVisitor(params: {
     conversation: A2aContext;
@@ -659,7 +670,9 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       const json = sdk.StreamResponse.toJSON(frame) as {
         statusUpdate?: {
           taskId?: unknown;
-          status?: { message?: { taskId?: unknown; metadata?: Record<string, unknown> } };
+          status?: {
+            message?: { taskId?: unknown; metadata?: Record<string, unknown>; parts?: Array<{ text?: unknown }> };
+          };
         };
       };
       const update = json.statusUpdate;
@@ -669,6 +682,11 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       const message = update?.status?.message;
       if (message?.taskId === params.taskStoredId) {
         message.taskId = params.taskId;
+      }
+      for (const part of Array.isArray(message?.parts) ? message.parts : []) {
+        if (typeof part?.text === "string") {
+          part.text = rewriteA2aWorkspaceLinksForCrossing(part.text, () => false);
+        }
       }
       if (message?.metadata && typeof message.metadata === "object") {
         delete message.metadata[A2A_EASY_METADATA_KEY];

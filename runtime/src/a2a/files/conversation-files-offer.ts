@@ -22,7 +22,8 @@
  * `<name> (not sent)` when the file could not be offered. They are the sender's
  * own words about its own file, rewritten on the SENDING side before they
  * leave; the local transcript keeps the original text and links. ONE owner,
- * `rewriteA2aWorkspaceLinksForCrossing`, used by both directions.
+ * `rewriteA2aWorkspaceLinksForCrossing` (`workspace-links-crossing.ts`, a leaf,
+ * so a public link's door uses the same one), used by both directions.
  *
  * UNDER THE SENDING ACTOR'S OWN AUTHORITY, WITH ITS CHAT'S SESSION KEY. Every
  * file's source reference names the local actor that shared it, and
@@ -60,7 +61,6 @@ import { loadConfig } from "../../config/config.js";
 import type { TransferOffer, TransferRefusalToken } from "../../instance-transfer/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { parseWorkspaceMediaReference } from "../../workspaces/media-references.js";
 import type { A2aConversationReply } from "../conversation/reply-source.js";
 import type { A2aPublicPart } from "../projection/public.js";
 import type { A2aContext } from "../store/types.js";
@@ -68,6 +68,10 @@ import type { A2aOfferedFiles } from "../transport/reply-stream.js";
 import { getA2aInstanceTransfer } from "./instance-transfer-adapter.js";
 import { a2aSafeTransferRelativePaths } from "./transfer-relative-paths.js";
 import { encodeA2aTransferSourceRef, openA2aTransferSource } from "./transfer-storage.js";
+import { a2aWorkspaceLinkedFiles, rewriteA2aWorkspaceLinksForCrossing } from "./workspace-links-crossing.js";
+
+// The rewrite's one owner is a leaf of its own, so the public route can use it; callers here still see it.
+export { rewriteA2aWorkspaceLinksForCrossing } from "./workspace-links-crossing.js";
 
 const log = createSubsystemLogger("a2a-files");
 
@@ -166,67 +170,9 @@ export async function offerA2aConversationFiles(p: {
   return { ok: true, offer: made.offer, sent };
 }
 
-/** Every `workspace://` token in a text. What one IS is the parser's to say. */
-const WORKSPACE_REFERENCE_TOKEN = /workspace:\/\/[^\s<>()[\]"'`]+/gi;
-/** The same token as a markdown link's or image's target, with its label. */
-const WORKSPACE_REFERENCE_MARKDOWN = /!?\[([^\]\n]*)\]\(\s*(workspace:\/\/[^\s<>()[\]"'`]+)\s*\)/gi;
-
-function referenceOf(token: string): { file: A2aConversationFile; name: string; token: string } | null {
-  // Trailing punctuation belongs to the sentence, never to a path.
-  const trimmed = token.replace(/[.,;:!?]+$/, "");
-  try {
-    const parsed = parseWorkspaceMediaReference(trimmed);
-    return {
-      file: { workspaceId: parsed.workspaceIdOrSlug, path: parsed.relativePath },
-      name: parsed.fileName,
-      token: trimmed,
-    };
-  } catch {
-    // Not a reference the owner reads. It stays text and nothing else.
-    return null;
-  }
-}
-
 /** The files a text names as `workspace://` links, once each, in order, cut at the most a set may hold. */
 export function a2aFilesNamedInText(text: string): A2aConversationFile[] {
-  const files = new Map<string, A2aConversationFile>();
-  for (const token of text.match(WORKSPACE_REFERENCE_TOKEN) ?? []) {
-    const reference = referenceOf(token);
-    if (reference && !files.has(fileKey(reference.file)) && files.size < A2A_CONVERSATION_FILES_MAX) {
-      files.set(fileKey(reference.file), reference.file);
-    }
-  }
-  return [...files.values()];
-}
-
-/**
- * A text as it may CROSS: every `workspace://` link replaced by the file's plain name.
- *
- * THE ONE OWNER of the rewrite, for both directions. `wasSent` answers for the
- * file a link names; a link whose file is not in the set reads `<name> (not
- * sent)`. A markdown link or image keeps its label and loses its target, so the
- * far side never renders a dead link or a broken picture. A token the grammar's
- * owner does not read is left exactly as it was.
- */
-export function rewriteA2aWorkspaceLinksForCrossing(
-  text: string,
-  wasSent: (file: Pick<A2aConversationFile, "workspaceId" | "path">) => boolean,
-): string {
-  const shown = (reference: NonNullable<ReturnType<typeof referenceOf>>): string =>
-    wasSent(reference.file) ? reference.name : `${reference.name} (not sent)`;
-  return text
-    .replace(WORKSPACE_REFERENCE_MARKDOWN, (whole: string, label: string, token: string) => {
-      const reference = referenceOf(token);
-      if (!reference || reference.token !== token) {
-        return whole;
-      }
-      const said = label.trim();
-      return said && said !== reference.name ? `${said} (${shown(reference)})` : shown(reference);
-    })
-    .replace(WORKSPACE_REFERENCE_TOKEN, (token: string) => {
-      const reference = referenceOf(token);
-      return reference ? `${shown(reference)}${token.slice(reference.token.length)}` : token;
-    });
+  return a2aWorkspaceLinkedFiles(text, A2A_CONVERSATION_FILES_MAX);
 }
 
 /** What became of the files one text named: the set, and the text as it may cross. */

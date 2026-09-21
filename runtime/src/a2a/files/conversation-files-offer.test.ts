@@ -134,12 +134,16 @@ describe("a link that only works here", () => {
   it("becomes the file's plain name in the crossing text, in every form an agent writes one", () => {
     const text =
       "Here: workspace://ws-1/kb/report.pdf. Also [the notes](workspace://ws-1/kb/notes%20v2.md), " +
-      "![](workspace://ws-1/img/chart.png) and [chart.png](workspace://ws-1/img/chart.png)!";
+      "![](workspace://ws-1/img/chart.png), ![the shop](workspace://ws-1/img/shop.png) " +
+      "and [chart.png](workspace://ws-1/img/chart.png)!";
     expect(rewriteA2aWorkspaceLinksForCrossing(text, sent)).toBe(
-      "Here: report.pdf. Also the notes (notes v2.md), chart.png and chart.png!",
+      "Here: report.pdf. Also the notes (notes v2.md), chart.png, the shop (shop.png) and chart.png!",
     );
+    // ONE parenthesis for a link that has a label, never two; a label that is empty or only repeats the
+    // name reads as a bare link.
     expect(rewriteA2aWorkspaceLinksForCrossing(text, notSent)).toBe(
-      "Here: report.pdf (not sent). Also the notes (notes v2.md (not sent)), chart.png (not sent) and chart.png (not sent)!",
+      "Here: report.pdf (not sent). Also the notes (notes v2.md, not sent), chart.png (not sent), " +
+        "the shop (shop.png, not sent) and chart.png (not sent)!",
     );
   });
 
