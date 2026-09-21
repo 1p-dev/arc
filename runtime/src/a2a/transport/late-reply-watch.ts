@@ -23,6 +23,16 @@
  * next message ends a stream on the same conversation, which starts a watcher
  * again, and the pull that follows collects every unfinished exchange.
  *
+ * AND WHEN THE AGENT SENDS WITH NOTHING OF THEIRS UNFINISHED. A shared chat is
+ * a team chat, so the agent reaches the other side only by an explicit send,
+ * and it may send after their request has ended: its owner asking it to write
+ * to them is exactly that. No stream is open to carry such a send and none will
+ * end, so the send itself is the second thing that starts this watcher
+ * (`agents/team-chat/hosted-peer-send.ts`). ONCE PER TURN, which the one
+ * watcher per conversation already is: every send of that turn is in the
+ * transcript before the turn settles, so the one poke that follows has the
+ * importer collect them all in one pull.
+ *
  * THE POKE SAYS NOTHING. `POST {}`, unsigned, through the one guarded way out
  * with no private-network opening, three tries. The importer ignores the body
  * and pulls the reply over the signed path, so this module never decides what a
@@ -174,19 +184,40 @@ export function resetA2aLateReplyWatchersForTests(): void {
 }
 
 /**
- * A stream on this hosted conversation has just ended. If work is still owed
- * and there is somewhere to say so, stay on the chat until its turn settles.
+ * Why somebody should stay on a hosted conversation's chat.
+ *
+ *   `stream_ended`  a stream on it has just ended. Something is owed only if a
+ *                   task of theirs is still unfinished, which is asked here.
+ *   `late_send`     the agent has just sent to the other side with NOTHING of
+ *                   theirs unfinished. The send is what is owed, so no task is
+ *                   asked about; the caller has already established that none
+ *                   is open, which is why it came here at all.
+ */
+export type A2aLateReplyCause = "stream_ended" | "late_send";
+
+/**
+ * Something on this hosted conversation may be owed to the other side with no
+ * stream left to carry it. If there is somewhere to say so, stay on the chat
+ * until its turn settles, then poke.
  *
  * Returns the watcher's promise for a test, or null when none was started: the
- * conversation has no unfinished task, no address, or a watcher already.
+ * conversation has no address, a watcher already, or (for a stream that ended)
+ * no unfinished task.
  */
-export function watchForA2aLateReply(conversation: A2aContext, deps: A2aLateReplyDeps = {}): Promise<void> | null {
+export function watchForA2aLateReply(
+  conversation: A2aContext,
+  deps: A2aLateReplyDeps = {},
+  cause: A2aLateReplyCause = "stream_ended",
+): Promise<void> | null {
   const contextKey = conversation.contextKey;
   try {
     if (watching.has(contextKey) || !readA2aContextReplyPokeUrl(contextKey)) {
       return null;
     }
-    if (!listA2aTasksForContext(contextKey).some((task) => !isTerminalA2aTaskState(task.state))) {
+    if (
+      cause === "stream_ended" &&
+      !listA2aTasksForContext(contextKey).some((task) => !isTerminalA2aTaskState(task.state))
+    ) {
       return null;
     }
   } catch (error) {

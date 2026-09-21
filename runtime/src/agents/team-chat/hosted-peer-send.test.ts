@@ -25,13 +25,26 @@ vi.mock("../policy/local-resource-principal.js", async (importOriginal) => ({
   isAgentJailed: () => facts.jailed,
 }));
 
+// The host's detached watcher, doubled at its owner. The real one stays on a
+// chat for up to a day and then makes an HTTP call; what it does is
+// `late-reply-watch.test.ts`. What is asked here is whether the arm STARTS it,
+// for which conversation and for which cause.
+const lateWatch = vi.hoisted(() => ({ started: [] as Array<{ contextKey: string; cause: unknown }> }));
+vi.mock("../../a2a/transport/late-reply-watch.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../a2a/transport/late-reply-watch.js")>()),
+  watchForA2aLateReply: (conversation: { contextKey: string }, _deps: unknown, cause: unknown) => {
+    lateWatch.started.push({ contextKey: conversation.contextKey, cause });
+    return null;
+  },
+}));
+
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
 import { a2aHostedSessionKey } from "../../a2a/conversation/admission.js";
 import { a2aContextKey } from "../../a2a/conversation/correlation.js";
 import { readA2aPeerSendText } from "../../a2a/conversation/peer-send.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../../a2a/conversation/return-route.js";
 import { ensureSelfA2aPeer } from "../../a2a/service.js";
-import { markA2aContextDeleted, openA2aContext } from "../../a2a/store/contexts.js";
+import { markA2aContextDeleted, openA2aContext, recordA2aContextReplyPokeUrl } from "../../a2a/store/contexts.js";
 import { createA2aGrant } from "../../a2a/store/grants.js";
 import { upsertA2aPeer } from "../../a2a/store/peers.js";
 import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
@@ -53,6 +66,17 @@ let hostedChat: string;
 
 async function openTask(): Promise<void> {
   await touchA2aTask({ contextKey, grantId, peerTaskId: PEER_TASK });
+}
+
+/** Their request has ended: the one task this conversation has is `completed`. */
+async function endTheirRequest(): Promise<void> {
+  await openTask();
+  await recordA2aTaskState({ contextKey, grantId, peerTaskId: PEER_TASK, state: "completed" });
+}
+
+/** Their instance offered an address to be told at, as every send of theirs does when it has one. */
+async function keepTheirAddress(): Promise<void> {
+  await recordA2aContextReplyPokeUrl({ contextKey, url: "https://importer.example/webhooks/abcdefghijklmnopqrstuv" });
 }
 
 function send(args: Record<string, unknown>, requesterSessionKey = hostedChat) {
@@ -93,6 +117,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   facts.jailed = false;
+  lateWatch.started = [];
   env.dispose();
 });
 
@@ -201,21 +226,92 @@ describe("a send to the other side of a shared chat", () => {
     }
   });
 
-  it("refuses in words when the other side has nothing open, and never says accepted", async () => {
-    // No task at all, then one that has finished.
-    expect(send({})).toMatchObject({ kind: "refused", error: expect.stringContaining("no request open") });
-
-    await openTask();
-    await recordA2aTaskState({ contextKey, grantId, peerTaskId: PEER_TASK, state: "completed" });
-    expect(send({})).toMatchObject({ kind: "refused", error: expect.stringContaining("no request open") });
-  });
-
   it("refuses an empty message", async () => {
     await openTask();
 
     expect(send({ message: "  " })).toEqual({ kind: "refused", error: "message is required." });
   });
 });
+
+/**
+ * A send made AFTER the other side's request has ended, which is the ordinary
+ * case and not an edge: an owner asking their agent to write to the other side
+ * does so in a turn of their own.
+ *
+ * THE CASE THAT BITES is the refusal. With no address there is no way to tell
+ * their instance anything is waiting, so an `accepted` there is a message
+ * recorded and never collected, and nobody would ever know. Its inversion is
+ * beside it: with an address the send is taken, the agent is told what is true
+ * and no more, and the one watcher is started for it.
+ */
+describe("a send after their request has ended", () => {
+  it("is refused in words when their instance gave no address, and never says accepted", async () => {
+    // No task at all, then one that has finished.
+    expect(send({})).toMatchObject({ kind: "refused", error: expect.stringContaining("gave no address") });
+
+    await endTheirRequest();
+    expect(send({})).toMatchObject({ kind: "refused", error: expect.stringContaining("gave no address") });
+    // And nothing was started for a send that was not taken.
+    expect(lateWatch.started).toEqual([]);
+  });
+
+  it("is taken when there is an address, says what is true and promises nothing, and starts the one watcher", async () => {
+    await endTheirRequest();
+    await keepTheirAddress();
+
+    const answer = send({});
+
+    expect(answer.kind, JSON.stringify(answer)).toBe("answered");
+    if (answer.kind !== "answered") {
+      return;
+    }
+    expect(answer.payload).toMatchObject({ status: "accepted", sessionKey: hostedChat, remote: true });
+    // The same row an ordinary send records: what carries it is not this arm's.
+    expect(answer.teamChatMessages).toHaveLength(1);
+    // WHAT IS TRUE. Whether it reaches them is decided on THEIR instance, by a
+    // window this one cannot see, so the answer names the condition.
+    const told = String(answer.payload.delivery);
+    expect(told).toContain("if they are still expecting a reply");
+    expect(told).toContain("not at all if they stopped");
+    // For THIS conversation, and as a late send: the watcher's other cause asks
+    // for an unfinished task, finds none here, and would start nothing.
+    expect(lateWatch.started).toEqual([{ contextKey, cause: "late_send" }]);
+  });
+
+  it("is taken for a conversation with no task at all, once there is an address", async () => {
+    await keepTheirAddress();
+
+    expect(send({}).kind).toBe("answered");
+    expect(lateWatch.started).toHaveLength(1);
+  });
+
+  it("starts nothing while a request of theirs is open, because its stream carries the send", async () => {
+    // A poke after every ordinary exchange would arm the other instance's
+    // thirty second brake against the late send that really needs it.
+    await openTask();
+    await keepTheirAddress();
+
+    const answer = send({});
+
+    expect(answer.kind).toBe("answered");
+    expect(answer.kind === "answered" ? answer.payload.delivery : "absent").toBeUndefined();
+    expect(lateWatch.started).toEqual([]);
+  });
+
+  it("asks the watcher once per send and leaves once per turn to it", async () => {
+    // The arm holds no state. One watcher per conversation is the watcher's
+    // own rule (`late-reply-watch.test.ts`), so two sends in a turn are two
+    // asks here and one poke there.
+    await endTheirRequest();
+    await keepTheirAddress();
+
+    send({ message: "the figures moved" });
+    send({ message: "and the meeting is on Tuesday" });
+
+    expect(lateWatch.started).toHaveLength(2);
+  });
+});
+
 
 describe("through the teammate tool", () => {
   it("passes the tool's own argument rules and returns the descriptor the transcript guard persists", async () => {
