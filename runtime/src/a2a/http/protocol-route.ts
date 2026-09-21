@@ -49,17 +49,21 @@
  * authorised peer's ordinary traffic continuously wiped an attacker's counter.
  * Neither key is ever reset by a caller that did not fill it.
  *
- * AND THE PEER'S KEY IS CLEARED AT THE END, NOT AT AUTHORIZATION. The reset
- * sat immediately after the authorization, BEFORE every refusal that charges
- * the peer, so the bucket was emptied by every request that reached it and at
- * most one failure was ever in it: the check below could not refuse, and the
- * peer-side limiter was dead code even once its key worked (found by the
- * independent re-review of chunk B, R2). One success is recorded in ONE place
- * -- the last line of `vetRequest`, once every check in this list has passed
- * -- so a peer that sends a well-formed request clears its own counter and a
- * peer that sends malformed bodies or unkeyable ids accumulates until it is
- * locked out. Getting a signature verified is not the success; getting a
- * request accepted is.
+ * AND THE PEER'S KEY IS CLEARED BY AN ANSWER, NOT BY A VETTING. The reset has
+ * been in the wrong place twice. First it sat immediately after the
+ * authorization, BEFORE every refusal that charges the peer, so at most one
+ * failure was ever in the bucket (the independent re-review of chunk B, R2).
+ * Then it was the last line of `vetRequest`, which is still before the request
+ * HANDLER runs: every refusal decided in there -- an unknown context, a grant
+ * over its budget, an ingress refusal, a task that is not the caller's, an
+ * operation this instance does not offer -- cost a peer nothing, and the
+ * request that carried it had already wiped whatever the peer had accumulated.
+ * A refusal whose value to a peer is as a probe was therefore free and
+ * unbounded (the independent review of B1, E2). The counter now moves in ONE
+ * place, `settlePeerLimiter`, after the handler has answered: a refusal is
+ * charged, an accepted request clears it, and a fault of this instance's own
+ * does neither. Getting a signature verified is not the success, and nor is
+ * getting vetted; getting a request accepted is.
  *
  * WHAT AN UNPAIRED CALLER LEARNS: nothing it did not bring. The card is the
  * same bytes for an agent this instance publishes and one it does not
@@ -69,7 +73,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type AuthRateLimiter, createAuthRateLimiter } from "../../gateway/auth-rate-limit.js";
+import { type AuthRateLimiter, type RateLimitSubject, createAuthRateLimiter } from "../../gateway/auth-rate-limit.js";
 import { INLINE_USER_TURN_LIMIT_BYTES } from "../../gateway/inline-user-turn-limit.js";
 import { isKeyableSegment } from "../conversation/correlation.js";
 import { advanceA2aHopChain } from "../conversation/hop-guard.js";
@@ -83,7 +87,9 @@ import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
 import {
   A2A_CALL_STATE_KEY,
   createEasyA2aRequestHandler,
+  readA2aReceiptEffect,
   type A2aAuthorizedCall,
+  type A2aReceiptEffect,
   type A2aServerHandlerDeps,
 } from "../transport/server-handler.js";
 import { readEasyWireEnvelope, requireReadableEasyWireEnvelope } from "../wire/envelope.js";
@@ -207,7 +213,66 @@ async function handleCard(req: IncomingMessage, res: ServerResponse, agentId: st
   sendJson(res, 200, sdk.AgentCard.toJSON(buildA2aAgentCard({ endpointUrl: origin.url, requestedAgentId: agentId })));
 }
 
-type AuthorizedRequest = { call: A2aAuthorizedCall; raw: string; endpointUrl: string };
+type AuthorizedRequest = {
+  call: A2aAuthorizedCall;
+  raw: string;
+  endpointUrl: string;
+  /** The PEER's own bucket, which is the only one a vetted request can move. */
+  limiterKey: RateLimitSubject;
+};
+
+/** What one answered request does to the peer's counter. */
+export type A2aPeerLimiterVerdict = "charge" | "clear" | "leave";
+
+/**
+ * Decide it, as a pure function, so the table is testable without a socket.
+ *
+ * A REFUSAL IS ANY ERROR THE PEER IS ANSWERED WITH, not only one carrying an
+ * Easy token. `TaskNotFoundError` is the SDK's own and carries none, and it is
+ * exactly the answer a peer gets for naming a task that is not its to name --
+ * the probe B1 made indistinguishable from an id that never existed. Keying on
+ * the token alone would have made that probe the one free reset.
+ *
+ * A RECEIPT ANSWERS SUCCESS WHATEVER IT DID, because a peer must not learn from
+ * the reply whether its receipt matched anything. So the handler leaves what it
+ * did on the call's state bag (`A2A_RECEIPT_EFFECT_STATE_KEY`) for this route
+ * alone: `ignored` named nothing this instance ever offered and is charged like
+ * any other guess; `recorded` is a request accepted; `already_known` is an
+ * honest redelivery, which earns nothing and costs nothing -- clearing on it
+ * would let one genuine receipt, replayed, wipe the counter for ever.
+ *
+ * A FAULT OF OURS MOVES NOTHING. A stream that broke with no token is this
+ * instance failing, and neither charging the peer for it nor rewarding it is
+ * right.
+ */
+export function a2aPeerLimiterVerdict(params: {
+  refused: boolean;
+  faulted?: boolean;
+  receipt: A2aReceiptEffect | null;
+}): A2aPeerLimiterVerdict {
+  if (params.refused || params.receipt === "ignored") {
+    return "charge";
+  }
+  if (params.faulted || params.receipt === "already_known") {
+    return "leave";
+  }
+  return "clear";
+}
+
+/** THE ONE PLACE A VETTED PEER'S COUNTER MOVES. See the list at the top of this file. */
+function settlePeerLimiter(key: RateLimitSubject, verdict: A2aPeerLimiterVerdict): void {
+  const limiter = protocolRateLimiter();
+  if (verdict === "charge") {
+    limiter.recordFailure(key, RATE_LIMIT_SCOPE);
+  } else if (verdict === "clear") {
+    limiter.reset(key, RATE_LIMIT_SCOPE);
+  }
+}
+
+/** Is this JSON-RPC answer an error, whoever raised it? */
+function isRpcErrorAnswer(answer: unknown): boolean {
+  return typeof answer === "object" && answer !== null && (answer as { error?: unknown }).error != null;
+}
 
 /**
  * Steps 2 to 9. Returns the authorized call, or answers and returns null.
@@ -357,14 +422,14 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
     }
   }
 
-  // THE ONE SUCCESS. Every check in the list at the top of this file has
-  // passed, so this request is accepted and the peer's refusal counter is
-  // cleared -- its own and nothing else's. Resetting the address key here
-  // would hand a stranger who happens to share it a cleared counter, which is
-  // what the old code did.
-  limiter.reset(key, RATE_LIMIT_SCOPE);
-
+  // VETTED, NOT YET ACCEPTED. Nothing is cleared here: the handler below can
+  // still refuse, and a reset on this line is what made every one of its
+  // refusals free. The peer's key rides out with the call so `handleRpc` can
+  // settle it once the answer is known -- the peer's own and nothing else's,
+  // because resetting the address key would hand a stranger who happens to
+  // share it a cleared counter.
   return {
+    limiterKey: key,
     raw,
     endpointUrl: origin.url,
     call: {
@@ -398,9 +463,15 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, agentId: str
     sdk,
     card: () => buildA2aAgentCard({ endpointUrl: vetted.endpointUrl, requestedAgentId: agentId }),
   });
-  const result = await new sdk.JsonRpcTransportHandler(handler).handle(vetted.raw, callContext(sdk, vetted.call));
+  // Held in a variable so the receipt branch's marker can be read back off it.
+  const context = callContext(sdk, vetted.call);
+  const result = await new sdk.JsonRpcTransportHandler(handler).handle(vetted.raw, context);
 
   if (!(Symbol.asyncIterator in result)) {
+    settlePeerLimiter(
+      vetted.limiterKey,
+      a2aPeerLimiterVerdict({ refused: isRpcErrorAnswer(result), receipt: readA2aReceiptEffect(context) }),
+    );
     sendJson(res, 200, result);
     return;
   }
@@ -418,6 +489,11 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, agentId: str
   res.on("close", () => {
     clientGone = true;
   });
+  // How the stream ended, for the peer's counter. A stream refuses by throwing,
+  // and nearly always before its first frame: the budget, the context and the
+  // ingress are all asked before anything is yielded.
+  let refused = false;
+  let faulted = false;
   try {
     for await (const frame of result) {
       if (clientGone || res.writableEnded) {
@@ -436,7 +512,10 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, agentId: str
     // `stream_failed` told a peer that something went wrong and nothing about
     // what. It is the same token the non-streaming channel returns, so no
     // caller learns anything a `SendMessage` would not have told it.
-    const reason = readEasyRefusalToken(error) ?? "stream_failed";
+    const token = readEasyRefusalToken(error);
+    refused = token !== undefined;
+    faulted = token === undefined;
+    const reason = token ?? "stream_failed";
     logA2aRefusal({
       stage: "stream",
       reason,
@@ -447,6 +526,10 @@ async function handleRpc(req: IncomingMessage, res: ServerResponse, agentId: str
       res.write(sdk.formatSSEErrorEvent({ code: -32603, message: reason }));
     }
   }
+  settlePeerLimiter(
+    vetted.limiterKey,
+    a2aPeerLimiterVerdict({ refused, faulted, receipt: readA2aReceiptEffect(context) }),
+  );
   if (!clientGone) {
     res.end();
   }
