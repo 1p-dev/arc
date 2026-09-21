@@ -24,7 +24,8 @@ let harness: OpenTestHarness;
 const tool = createA2aConnectionsTool();
 
 async function run(args: Record<string, unknown>): Promise<string> {
-  const answer = await tool.execute(args as never);
+  // As the runner calls it: the tool call id first, the arguments second.
+  const answer = await tool.execute("call-1", args as never);
   return answer.content.map((part) => part.text).join("\n");
 }
 
@@ -63,5 +64,22 @@ describe("what `request` tells a model about an address", () => {
     // that is not a share link at all is the model's mistake, it tells it
     // nothing about the network, and it must stay readable.
     expect(await run({ action: "request", url: "not a share link" })).toContain("bad_url");
+  });
+});
+
+describe("how the runner calls this tool", () => {
+  it("takes the tool call id first and the arguments second, like every other tool", async () => {
+    // The defect this pins: declared `execute(args)`, the tool read its action
+    // off the call id and answered "Unknown action" to everything a real agent
+    // asked, while tests that passed the arguments first stayed green.
+    const listed = await tool.execute("call-2", { action: "list" } as never);
+    const words = listed.content.map((part) => part.text).join("\n");
+    expect(words).not.toContain("Unknown action");
+    expect(tool.execute.length).toBe(2);
+  });
+
+  it("still says so when the action really is unknown", async () => {
+    const answer = await tool.execute("call-3", { action: "nonsense" } as never);
+    expect(answer.content.map((part) => part.text).join("\n")).toContain("Unknown action");
   });
 });

@@ -215,7 +215,11 @@ export function createA2aConnectionsTool() {
       required: ["action"],
       additionalProperties: false,
     },
-    async execute(args: A2aManagementToolArgs) {
+    // The runner calls every tool as `execute(toolCallId, params)`. This one was
+    // declared `execute(args)`, so a real run handed it the call id, `action`
+    // read as undefined, and EVERY action answered "Unknown action" while the
+    // tests, which called it with the arguments first, stayed green.
+    async execute(_toolCallId: string, args: A2aManagementToolArgs) {
       const action: A2aManagementToolAction = args.action;
       switch (action) {
         case "list":
