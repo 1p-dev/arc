@@ -35,7 +35,13 @@ export async function offerFiles(
     return refuse("no_public_address");
   }
   const ttl = p.ttlMs ?? LIMITS.ttlMs;
-  if (!p.files.length || !Number.isSafeInteger(ttl) || ttl <= 0 || ttl > LIMITS.ttlMs) {
+  if (
+    !p.files.length ||
+    p.files.length > LIMITS.files ||
+    !Number.isSafeInteger(ttl) ||
+    ttl <= 0 ||
+    ttl > LIMITS.ttlMs
+  ) {
     return refuse("invalid_offer");
   }
   if (p.files.some((f) => !safeRelativePath(f.relativePath))) {

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { LIMITS, refuse, type TransferPurpose, type TransferRefusal } from "./contract.js";
+import { LIMITS, refuse, type TransferListQuery, type TransferPurpose, type TransferRefusal } from "./contract.js";
 import { observe } from "./observation.js";
 import { offerFiles } from "./offer.js";
 import { Partials } from "./partials.js";
@@ -27,11 +27,16 @@ function samePurpose(a: TransferPurpose, b: TransferPurpose): boolean {
   return a.kind === b.kind && a.ref === b.ref;
 }
 export function createInstanceTransfer(ports: InstanceTransferPorts, options: InstanceTransferOptions = {}) {
-  const store = new TransferStore(options.db);
+  const now = ports.now ?? Date.now;
+  const store = new TransferStore(options.db, now);
   const partials = new Partials(ports.localPeerId(), options.tempRoot);
   const receiver = new Receiver(ports, store, partials);
   const running = runningFor(store.db);
-  const now = ports.now ?? Date.now;
+  const passes = resolveGlobalSingleton<WeakMap<DatabaseSync, Promise<void>>>(
+    Symbol.for("easy.instance-transfer.touch"),
+    () => new WeakMap(),
+  );
+  let lastReap = -Infinity;
   const status = (setId: string) => {
     const row = store.get(setId);
     return row ? projectStatus(row, store.files(setId)) : null;
@@ -50,7 +55,10 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
         if (!row || row.direction !== "inbound") {
           return;
         }
-        if ((row.state === "offered" || row.state === "fetching") && row.nextAttemptAt <= now()) {
+        if (
+          (row.state === "offered" || row.state === "fetching") &&
+          (row.nextAttemptAt <= now() || row.expiresAt <= now())
+        ) {
           const interrupted = row.state === "fetching";
           const claimed = await store.change(setId, (current, files) => {
             if (current.state !== "offered" && current.state !== "fetching") {
@@ -147,21 +155,58 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
         return refuse("unavailable");
       }
     },
-    async touch(): Promise<void> {
-      for (const row of store.list()) {
-        if (row.direction === "inbound") {
-          await start(row.setId);
-        }
+    touch(): Promise<void> {
+      const existing = passes.get(store.db);
+      if (existing) {
+        return existing;
       }
-      await partials.reap(
-        now(),
-        new Set(
-          store
-            .list()
-            .filter((row) => row.direction === "inbound" && (row.state === "offered" || row.state === "fetching"))
-            .map((row) => row.setId),
-        ),
-      );
+      const pass = Promise.resolve()
+        .then(async () => {
+          const due = store.due(now());
+          for (const { row, prune } of due) {
+            if (prune && !running.has(row.setId)) {
+              for (const file of store.files(row.setId)) {
+                await partials.remove(row.setId, file.index);
+              }
+              await store.prune(row.setId, now());
+            } else if (row.direction === "inbound") {
+              await start(row.setId);
+            } else if (row.expiresAt <= now() && (row.state === "offered" || row.state === "fetching")) {
+              const changed = await store.change(row.setId, (current, files) => {
+                if (current.state !== "offered" && current.state !== "fetching") {
+                  return false;
+                }
+                current.state = "failed";
+                current.failure = "expired";
+                for (const file of files) {
+                  if (file.state !== "arrived") {
+                    file.state = "failed";
+                    file.reason = "expired";
+                  }
+                }
+              });
+              if (changed) {
+                observe(ports, store, row.setId, "failed");
+              }
+            }
+          }
+          if (now() - lastReap >= LIMITS.reapIntervalMs) {
+            await partials.reap(now(), (setId) => {
+              const row = store.get(setId);
+              return Boolean(
+                row && row.direction === "inbound" && (row.state === "offered" || row.state === "fetching"),
+              );
+            });
+            lastReap = now();
+          }
+        })
+        .finally(() => {
+          if (passes.get(store.db) === pass) {
+            passes.delete(store.db);
+          }
+        });
+      passes.set(store.db, pass);
+      return pass;
     },
     async cancel(setId: string): Promise<void> {
       const changed = await store.change(setId, (row, files) => {
@@ -192,24 +237,22 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
       observe(ports, store, setId, "failed");
     },
     async revoke(q: { peerId: string } | { purpose: TransferPurpose }): Promise<void> {
-      for (const row of store.list()) {
-        if (
-          row.direction !== "outbound" ||
-          ("peerId" in q ? row.peerId !== q.peerId : !samePurpose(row.purpose, q.purpose))
-        ) {
-          continue;
-        }
-        await store.change(row.setId, (current) => {
+      for (const row of store.query({ ...q, direction: "outbound" }, false)) {
+        const changed = await store.change(row.setId, (current) => {
+          if (current.servingRevoked) {
+            return false;
+          }
           current.servingRevoked = true;
           if (current.state !== "arrived") {
             current.state = "revoked";
           }
         });
-        if (row.state !== "arrived") {
+        if (changed && row.state !== "arrived") {
           observe(ports, store, row.setId, "failed");
         }
       }
     },
     status,
+    list: (q: TransferListQuery = {}) => store.query(q).map((row) => projectStatus(row, store.files(row.setId))),
   };
 }

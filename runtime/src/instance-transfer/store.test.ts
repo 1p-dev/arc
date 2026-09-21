@@ -70,3 +70,27 @@ it("contains a failed store while reporting a background transfer failure", () =
   ).not.toThrow();
   expect(emitted).toBe(false);
 });
+
+it("migrates legacy manifest JSON into the write-once column without losing transfer state", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    migrateEasyDb(db);
+    db.exec("ALTER TABLE instance_transfer_sets DROP COLUMN manifest");
+    const manifest = '{"v":1,"setId":"legacy","files":[]}';
+    db.prepare(`INSERT INTO instance_transfer_sets (set_id,direction,peer_id,purpose_kind,purpose_ref,state,manifest_sha256,file_count,total_bytes,data)
+      VALUES ('legacy','inbound','peer','test','test','fetching','hash',1,0,?)`).run(
+      JSON.stringify({ manifest, state: "fetching" }),
+    );
+    migrateEasyDb(db);
+    migrateEasyDb(db);
+    const saved = db.prepare("SELECT manifest,data FROM instance_transfer_sets WHERE set_id='legacy'").get() as {
+      manifest: string;
+      data: string;
+    };
+    expect(saved.manifest).toBe(manifest);
+    expect(JSON.parse(saved.data)).toMatchObject({ state: "fetching", updatedAt: expect.any(Number) });
+    expect(JSON.parse(saved.data).manifest).toBeUndefined();
+  } finally {
+    db.close();
+  }
+});

@@ -5,7 +5,7 @@ import { request, requestSignal, responseBytes, responseFailure, transferUrl } f
 import { observe } from "./observation.js";
 import type { Partials } from "./partials.js";
 import type { InstanceTransferPorts, TransferReservation } from "./ports.js";
-import type { SetRow, TransferStore } from "./store.js";
+import { projectStatus, type SetRow, type TransferStore } from "./store.js";
 import { parseManifest } from "./validation.js";
 
 export class Receiver {
@@ -63,7 +63,15 @@ export class Receiver {
           }
           current.manifest = bytes.toString("utf8");
           for (const [index, file] of manifest.files.entries()) {
-            files.push({ ...file, index, state: "pending", bytesDone: 0 });
+            files.push({
+              relativePath: file.relativePath,
+              length: file.length,
+              sha256: file.sha256,
+              mediaType: file.mediaType,
+              index,
+              state: "pending",
+              bytesDone: 0,
+            });
           }
         });
         row = this.store.get(row.setId)!;
@@ -82,22 +90,23 @@ export class Receiver {
           length: file.length,
         });
         const size = found ? file.length : await this.partials.size(row.setId, file.index, file.length);
-        await this.store.change(row.setId, (current, entries) => {
-          if (current.state === "cancelled") {
-            return false;
-          }
-          const entry = entries[file.index];
-          entry.bytesDone = size;
-          if (found) {
-            entry.state = "arrived";
-            entry.publishedRef = found.publishedRef;
-            entry.outcome = "skipped_identical";
-          }
-        });
+        file.bytesDone = size;
+        if (found) {
+          file.state = "arrived";
+          file.publishedRef = found.publishedRef;
+          file.outcome = "skipped_identical";
+        }
         if (found) {
           await this.partials.remove(row.setId, file.index);
         }
       }
+      await this.store.change(row.setId, (current, entries) => {
+        if (current.state === "cancelled") {
+          return false;
+        }
+        entries.splice(0, entries.length, ...files);
+      });
+      observe(this.ports, this.store, row.setId, "fetching");
       files = this.store.files(row.setId);
       const pending = files.filter((f) => f.state === "pending");
       if (pending.length) {
@@ -107,10 +116,11 @@ export class Receiver {
           throw new TransferError(safeReason(admitted.reason));
         }
         destinationReservation = admitted;
+        const stagingRoot = this.partials.root();
         const temp = await reserveStorage({
           demands: [
             {
-              path: this.partials.root(),
+              path: stagingRoot,
               peakBytes: pending.reduce((sum, file) => sum + file.length - file.bytesDone, 0),
               label: "transfer staging",
             },
@@ -121,7 +131,7 @@ export class Receiver {
         }
         tempReservation = temp.reservation;
         const revalidate = async () => {
-          const remaining = this.store.files(row.setId).filter((f) => f.state === "pending");
+          const remaining = pending.filter((f) => f.state === "pending");
           const partialBytes = remaining.reduce((sum, file) => sum + file.length - file.bytesDone, 0);
           const publishBytes = remaining.reduce((sum, file) => sum + file.length, 0);
           const a = await destinationReservation!.revalidate({ partialBytes, publishBytes });
@@ -129,7 +139,7 @@ export class Receiver {
             throw new TransferError("storage_refused");
           }
           const b = await tempReservation!.revalidate([
-            { path: this.partials.root(), peakBytes: partialBytes, label: "transfer staging" },
+            { path: stagingRoot, peakBytes: partialBytes, label: "transfer staging" },
           ]);
           if (!b.ok) {
             throw new TransferError("storage_refused");
@@ -148,25 +158,24 @@ export class Receiver {
                 signal,
                 revalidate,
                 checkpoint: async (bytes) => {
-                  await this.store.change(row.setId, (current, entries) => {
-                    if (current.state === "cancelled") {
-                      return false;
-                    }
-                    entries[file.index].bytesDone = bytes;
-                  });
-                  observe(this.ports, this.store, row.setId, "fetching");
+                  await this.store.checkpoint(row.setId, file.index, bytes);
+                  if (!signal.aborted) {
+                    observe(this.ports, this.store, row.setId, "fetching", () => projectStatus(row, files));
+                  }
                 },
               });
-              await this.store.change(row.setId, (_current, entries) => {
+              await this.store.changeFile(row.setId, file.index, (entry) => {
                 // Cancellation cannot undo an atomic publish already inside the consumer.
                 // Record its successful outcome even when the rest of the set was cancelled.
-                const entry = entries[file.index];
                 entry.state = "arrived";
                 entry.bytesDone = entry.length;
                 entry.publishedRef = published.publishedRef;
                 entry.outcome = "received";
                 delete entry.reason;
               });
+              file.state = "arrived";
+              file.outcome = "received";
+              delete file.reason;
               await this.partials.remove(row.setId, file.index);
             } catch (error) {
               const reason = signal.aborted
@@ -175,22 +184,32 @@ export class Receiver {
                   ? safeReason(error.reason)
                   : "interrupted";
               const terminal = !retryable(reason) || row.attempts >= LIMITS.attempts;
-              await this.store.change(row.setId, (current, entries) => {
-                if (current.state === "cancelled") {
+              await this.store.changeFile(row.setId, file.index, (entry, state) => {
+                if (state === "cancelled") {
                   return false;
                 }
-                entries[file.index].reason = reason;
+                entry.reason = reason;
+                entry.bytesDone = file.bytesDone;
                 if (terminal) {
-                  entries[file.index].state = "failed";
+                  entry.state = "failed";
                 }
               });
+              file.reason = reason;
               if (terminal) {
+                file.state = "failed";
                 await this.partials.remove(row.setId, file.index);
               }
             }
+            observe(this.ports, this.store, row.setId, "fetching");
           }
         };
-        await Promise.all(Array.from({ length: Math.min(LIMITS.concurrency, pending.length) }, worker));
+        const settled = await Promise.allSettled(
+          Array.from({ length: Math.min(LIMITS.concurrency, pending.length) }, worker),
+        );
+        const rejected = settled.find((result) => result.status === "rejected");
+        if (rejected) {
+          throw rejected.reason;
+        }
       }
       await this.store.change(row.setId, (current, entries) => {
         if (current.state === "cancelled") {
@@ -217,16 +236,24 @@ export class Receiver {
       destinationReservation?.release();
       tempReservation?.release();
       const current = this.store.get(row.setId);
-      if (current && ["arrived", "failed", "cancelled"].includes(current.state)) {
+      if (current && ["arrived", "failed"].includes(current.state)) {
         for (const file of this.store.files(row.setId)) {
           await this.partials.remove(row.setId, file.index);
         }
         observe(this.ports, this.store, row.setId, current.state === "arrived" ? "arrived" : "failed");
+      } else if (current?.state === "offered") {
+        observe(this.ports, this.store, row.setId, "retrying");
       }
     }
   }
   async receipt(row: SetRow, signal: AbortSignal): Promise<void> {
     if (row.receiptState !== "pending" || row.receiptNextAt > this.now()) {
+      return;
+    }
+    if (row.receiptAttempts >= LIMITS.attempts) {
+      await this.store.change(row.setId, (current) => {
+        current.receiptState = "stopped";
+      });
       return;
     }
     const files = this.store.files(row.setId);
@@ -271,5 +298,8 @@ export class Receiver {
           : "pending";
       current.receiptNextAt = this.now() + backoff(current.receiptAttempts);
     });
+    if (this.store.get(row.setId)?.receiptState === "pending") {
+      observe(this.ports, this.store, row.setId, "retrying");
+    }
   }
 }

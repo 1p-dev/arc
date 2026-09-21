@@ -81,7 +81,8 @@ const INSTANCE_TRANSFER_SCHEMA_VERSION = A2A_REPLY_POKE_SCHEMA_VERSION + 1;
  * copy of it in a test goes stale on the next migration and reads as a
  * regression in whatever else that commit touched.
  */
-export const EASY_DB_SCHEMA_VERSION = INSTANCE_TRANSFER_SCHEMA_VERSION;
+const INSTANCE_TRANSFER_MAINTENANCE_SCHEMA_VERSION = INSTANCE_TRANSFER_SCHEMA_VERSION + 1;
+export const EASY_DB_SCHEMA_VERSION = INSTANCE_TRANSFER_MAINTENANCE_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2079,11 +2080,27 @@ export function migrateEasyDb(db: DatabaseSync): void {
       attempts INTEGER NOT NULL DEFAULT 0,
       next_attempt_at INTEGER NOT NULL DEFAULT 0,
       receipt_state TEXT NOT NULL DEFAULT 'none',
+      manifest TEXT,
       revision INTEGER NOT NULL DEFAULT 0,
       data TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_instance_transfer_pending
       ON instance_transfer_sets(direction, state, next_attempt_at);
+    -- Old rows get a conservative retention epoch at their first upgraded boot.
+    UPDATE instance_transfer_sets SET data=json_set(data, '$.updatedAt', CAST(unixepoch('subsec') * 1000 AS INTEGER))
+      WHERE json_type(data, '$.updatedAt') IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_instance_transfer_updated
+      ON instance_transfer_sets(json_extract(data, '$.updatedAt') DESC, set_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_instance_transfer_peer
+      ON instance_transfer_sets(peer_id, json_extract(data, '$.updatedAt') DESC, set_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_instance_transfer_purpose
+      ON instance_transfer_sets(purpose_kind, purpose_ref, json_extract(data, '$.updatedAt') DESC, set_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_instance_transfer_direction
+      ON instance_transfer_sets(direction, json_extract(data, '$.updatedAt') DESC, set_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_instance_transfer_receipt_due
+      ON instance_transfer_sets(direction, receipt_state, json_extract(data, '$.receiptNextAt'));
+    CREATE INDEX IF NOT EXISTS idx_instance_transfer_expiry
+      ON instance_transfer_sets(state, json_extract(data, '$.expiresAt'));
     CREATE TABLE IF NOT EXISTS instance_transfer_files (
       set_id TEXT NOT NULL REFERENCES instance_transfer_sets(set_id) ON DELETE CASCADE,
       file_index INTEGER NOT NULL,
@@ -2225,6 +2242,12 @@ export function migrateEasyDb(db: DatabaseSync): void {
       ON a2a_content_grants(expires_at);
   `);
 
+  const transferColumns = db.prepare("PRAGMA table_info(instance_transfer_sets)").all() as Array<{ name: string }>;
+  if (!transferColumns.some((column) => column.name === "manifest")) {
+    db.exec("ALTER TABLE instance_transfer_sets ADD COLUMN manifest TEXT");
+  }
+  db.exec(`UPDATE instance_transfer_sets SET manifest=json_extract(data, '$.manifest'), data=json_remove(data, '$.manifest')
+    WHERE json_type(data, '$.manifest') IS NOT NULL`);
   ensureApiKeyStorePreviewColumn(db);
   ensureA2aPairingRequesterColumns(db);
   ensureA2aPairingCodeSaltColumn(db);

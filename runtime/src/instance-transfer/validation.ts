@@ -16,7 +16,7 @@ export function safeRelativePath(value: unknown): value is string {
   ) {
     return false;
   }
-  if (/[\p{Cc}\p{Cf}\\:<>"|?*]/u.test(value)) {
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\\:<>"|?*]/u.test(value)) {
     return false;
   }
   return value
@@ -62,6 +62,7 @@ export function parseOffer(value: unknown, allowLoopbackHttp = false): TransferO
     !SHA256.test(value.manifestSha256) ||
     !natural(value.fileCount) ||
     value.fileCount === 0 ||
+    value.fileCount > LIMITS.files ||
     !natural(value.totalBytes) ||
     typeof value.manifestUrl !== "string"
   ) {
@@ -103,12 +104,15 @@ export function parseManifest(bytes: Buffer, offer: TransferOffer): Manifest | n
       value.v !== 1 ||
       value.setId !== offer.setId ||
       !Array.isArray(value.files) ||
+      value.files.length === 0 ||
+      value.files.length > LIMITS.files ||
       value.files.length !== offer.fileCount
     ) {
       return null;
     }
     const names = new Set<string>();
     const parents = new Set<string>();
+    const files: Manifest["files"] = [];
     let total = 0;
     for (const entry of value.files) {
       if (
@@ -136,6 +140,12 @@ export function parseManifest(bytes: Buffer, offer: TransferOffer): Manifest | n
         parents.add(parent);
         parts.pop();
       }
+      files.push({
+        relativePath: entry.relativePath,
+        length: entry.length,
+        sha256: entry.sha256,
+        mediaType: entry.mediaType,
+      });
       names.add(name);
       total += entry.length;
       if (!Number.isSafeInteger(total)) {
@@ -145,7 +155,7 @@ export function parseManifest(bytes: Buffer, offer: TransferOffer): Manifest | n
     if (total !== offer.totalBytes) {
       return null;
     }
-    return value as Manifest;
+    return { v: 1, setId: offer.setId, files };
   } catch {
     return null;
   }

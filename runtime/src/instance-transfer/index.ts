@@ -8,6 +8,7 @@ export type {
   TransferRefusalToken,
   TransferEvent,
   TransferStatus,
+  TransferListQuery,
 } from "./contract.js";
 export type {
   InstanceTransferPorts,
