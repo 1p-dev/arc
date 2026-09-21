@@ -10,6 +10,7 @@ import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
 import { isAcpHarnessSession, isRemoteAgent } from "@/lib/agent-detail-policy";
 import { ExternalAudienceNotice } from "@/components/chat/ExternalAudienceNotice";
+import { SharedChatComposerNotice } from "@/components/chat/SharedChatComposerNotice";
 import { Progress } from "@/components/ui/progress";
 import {
   DropdownMenu,
@@ -1560,6 +1561,10 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                     className={cn("pt-1", compact ? "px-3.5" : "px-5")}
                   />
                 )}
+                {/* The opposite chat, the opposite sentence: in a chat another
+                    instance started, what is typed here stays with this agent.
+                    Draws nothing anywhere else. */}
+                <SharedChatComposerNotice className={cn("pt-1", compact ? "px-3.5" : "px-5")} />
                 {uploadProgress.active && (
                   <div className="px-4 pt-1 pb-2">
                     <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">

@@ -73,6 +73,9 @@ import { DEFAULT_PROJECT_ID, stampSessionProject } from "@/monitors/projects";
 import { useAgentList } from "@/monitors/hooks";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { useRemoteReplyWaiting } from "@/hooks/useRemoteReplyWaiting";
+import { useHostedChatView } from "@/hooks/useHostedChatView";
+import { HostedChatContext } from "@/components/chat/hosted-chat-context";
+import { isA2aHostedSessionKey } from "@/lib/a2a-connections";
 import {
   AGENT_AUDIO_AUTOPLAY_GROUP,
   ChatAudioPlaybackEventsContext,
@@ -444,6 +447,11 @@ export function AgentRuntimeProvider({
   const chatAgentId = parseAgentIdFromKey(effectiveKey) ?? agentName;
   const chatAgent = roster.find((agent) => agent.id === chatAgentId);
   const remoteAgent = isRemoteAgent(chatAgent);
+  // A chat another instance started with a LOCAL agent: a team chat, where the
+  // owner of this instance talks to their agent and the other side sees only
+  // what the agent sends them. The key's shape is the runtime's and is all the
+  // page has; the agent must run here, which an imported one never does.
+  const hostedChat = !remoteAgent && isA2aHostedSessionKey(effectiveKey);
   // WHERE THIS CHAT'S ATTACHMENTS ARE UPLOADED. An agent on another installation
   // has no workspace here, so a file for it goes into the DEFAULT agent's, which
   // is the one the gateway shares it from and the one a person opens to find what
@@ -546,6 +554,10 @@ export function AgentRuntimeProvider({
   const handleInlineUserTurnRejected = useCallback((text: string) => {
     rejectedDraftRestoreRef.current(text);
   }, []);
+  // The runtime's sentence for refusing the owner's message in a shared chat
+  // whose agent is sandboxed, kept with the chat it was said about so another
+  // chat never shows it.
+  const [hostedOwnerRefusal, setHostedOwnerRefusal] = useState<{ sessionKey: string; sentence: string } | null>(null);
 
   const {
     messages,
@@ -587,11 +599,13 @@ export function AgentRuntimeProvider({
     initialMessages: seedMessages,
     agentId: agentName || undefined,
     remoteAgent,
+    hostedChat,
     transformAssistantText,
     stripAssistantText,
     onToolComplete,
     onRunComplete: handleRunComplete,
     onInlineUserTurnRejected: handleInlineUserTurnRejected,
+    onHostedOwnerRefused: setHostedOwnerRefusal,
     applyQueuedSessionSettings,
   });
 
@@ -603,6 +617,13 @@ export function AgentRuntimeProvider({
   const remoteReplyWaitingFor = waitingForRemoteReply
     ? (chatAgent?.identity?.name ?? chatAgent?.name ?? chatAgentId)
     : null;
+  const hostedChatView = useHostedChatView({
+    hostedChat,
+    messages,
+    agentName: chatAgent?.identity?.name ?? chatAgent?.name ?? chatAgentId,
+    agentSandboxed: chatAgent?.sandbox === true,
+    ownerRefusal: hostedOwnerRefusal?.sessionKey === effectiveKey ? hostedOwnerRefusal.sentence : null,
+  });
 
   // The telephone calls in the loaded transcript, derived once here from the
   // full loaded list (not the windowed slice, so a call started before the
@@ -1574,6 +1595,7 @@ export function AgentRuntimeProvider({
       <ChatCompactionContext.Provider value={isCompacting}>
       <ChatAgentIsRemoteContext.Provider value={remoteAgent}>
       <ChatRemoteReplyWaitingContext.Provider value={remoteReplyWaitingFor}>
+      <HostedChatContext.Provider value={hostedChatView}>
       <ChatCompactionBannerContext.Provider value={isCompacting && !readOnly}>
       <ChatAudioAutoplayTargetsContext.Provider value={audioAutoplayTargets}>
       <ChatAudioPlaybackEventsContext.Provider value={audioPlaybackEvents}>
@@ -1585,6 +1607,7 @@ export function AgentRuntimeProvider({
       </ChatAudioPlaybackEventsContext.Provider>
       </ChatAudioAutoplayTargetsContext.Provider>
       </ChatCompactionBannerContext.Provider>
+      </HostedChatContext.Provider>
       </ChatRemoteReplyWaitingContext.Provider>
       </ChatAgentIsRemoteContext.Provider>
       </ChatCompactionContext.Provider>

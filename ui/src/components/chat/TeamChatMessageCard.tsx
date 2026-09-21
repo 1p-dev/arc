@@ -20,7 +20,14 @@ import {
   remoteAuthorPresentation,
   type UiTeamChatRemoteAuthor,
 } from "@/lib/remoteAuthorPresentation";
-import { REMOTE_AUTHOR_FALLBACK_NAME } from "@/lib/a2a-connections";
+import {
+  A2A_PEER_SEND_ROUTE_LABEL,
+  REMOTE_AUTHOR_FALLBACK_NAME,
+  REMOTE_OPERATOR_NAME,
+  isA2aPeerSendRecord,
+  peerName,
+} from "@/lib/a2a-connections";
+import { useHostedChat } from "@/components/chat/hosted-chat-context";
 import { CompactLayoutContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
 import {
   MessageCopyButton,
@@ -190,7 +197,30 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
     remotePresentation && !remotePresentation.preferLocalAgentIdentity ? null : sourceAgentId;
   // A peer's row with no readable author at all. Still remote, still not the
   // chat's own agent and never the reader: an honest name rather than a guess.
-  const unauthoredRemoteName = remotePeer && !remotePresentation ? REMOTE_AUTHOR_FALLBACK_NAME : undefined;
+  // In a chat another instance STARTED that somebody is their person, who is
+  // "Remote Operator" until a name is known. Everywhere else it stays the shared
+  // agent it always was.
+  const hosted = useHostedChat();
+  const unauthoredRemoteName =
+    remotePeer && !remotePresentation ? (hosted ? REMOTE_OPERATOR_NAME : REMOTE_AUTHOR_FALLBACK_NAME) : undefined;
+  // What THIS instance calls the connection the row came over, beside the name
+  // its author claims: two people on two instances may claim the same one. Only
+  // in a chat another instance started, and only for a peer this instance has
+  // in its list.
+  const connectionLabel =
+    hosted && resolvedRemoteAuthor ? hosted.connectionLabels.get(resolvedRemoteAuthor.peerId) : undefined;
+  const connectionLabelMark = connectionLabel ? (
+    <span className="min-w-0 truncate font-normal text-muted-foreground" data-connection-label="true">
+      {connectionLabel}
+    </span>
+  ) : null;
+  // THE AGENT'S SEND TO THE OTHER SIDE OF A SHARED CHAT. The record names this
+  // chat's agent at both ends (`isA2aPeerSendRecord`), so drawn as any other
+  // outgoing card it would read "Wanda to Wanda" over a link back into this very
+  // chat. Who it went to is the chat's own connection, by what THIS instance
+  // calls it: a name with no face and no page here, and no conversation to open.
+  const peerSend = isA2aPeerSendRecord(teamChat);
+  const peerSendRecipientName = peerSend ? (hosted?.otherSideName ?? peerName(undefined, "")) : undefined;
   const destinationAgent = agentsById.get(destinationAgentId ?? "") ?? {
     id: destinationAgentId ?? "agent",
   };
@@ -208,11 +238,11 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
     destinationAgentId ??
     "Agent";
   const destinationAvatarUrl = getAgentAvatarUrl(destinationAgent);
-  const identitySessionKey = isOutgoing ? destinationSessionKey : sourceSessionKey;
-  const path = isOutgoing ? parsedDestinationSession.path : parsedSourceSession.path;
+  const identitySessionKey = peerSend ? undefined : isOutgoing ? destinationSessionKey : sourceSessionKey;
+  const path = peerSend ? null : isOutgoing ? parsedDestinationSession.path : parsedSourceSession.path;
   const displayText = cleanTeamChatDisplayText(text);
   const threadStatus = statusNote;
-  const routeLabel = isOutgoing ? "to conversation" : "from conversation";
+  const routeLabel = peerSend ? A2A_PEER_SEND_ROUTE_LABEL : isOutgoing ? "to conversation" : "from conversation";
   const destinationAvatar = (
     <img
       src={destinationAvatarUrl}
@@ -273,7 +303,11 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             {/* Avatar and name open the AGENT's page like every other avatar;
                 the footer's "to conversation" link carries the session redirect. */}
-            {destinationAgentId ? (
+            {peerSendRecipientName ? (
+              <span className="min-w-0 truncate" data-a2a-peer-send-to="true">
+                {peerSendRecipientName}
+              </span>
+            ) : destinationAgentId ? (
               <button
                 type="button"
                 onClick={() => navigate(`/agents/${destinationAgentId}`)}
@@ -292,7 +326,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             )}
             {/* ml-1.5 tops up the row's gap-1.5 so avatar→name reads as the
                 same 12px rhythm as the main avatar→name pairing. */}
-            {destinationAgentId ? (
+            {peerSendRecipientName ? null : destinationAgentId ? (
               <button
                 type="button"
                 onClick={() => navigate(`/agents/${destinationAgentId}`)}
@@ -315,11 +349,13 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             >
               {senderDisplayName}
             </button>
+            {connectionLabelMark}
             {senderIsRemoteAgent ? <RemoteAgentBadge /> : null}
           </>
         ) : (
           <>
             <span className="truncate">{senderDisplayName}</span>
+            {connectionLabelMark}
             {senderIsRemoteAgent ? <RemoteAgentBadge /> : null}
           </>
         )}

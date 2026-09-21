@@ -6,11 +6,12 @@
 // the cheap half of the pinning; `team-chat-message-card.test.tsx` renders the
 // card that consumes it.
 
+import { readFileSync } from "node:fs";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ExternalAudienceNotice } from "@/components/chat/ExternalAudienceNotice";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
-import { externalAudienceNotice } from "@/lib/a2a-connections";
+import { A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME, REMOTE_OPERATOR_NAME, externalAudienceNotice } from "@/lib/a2a-connections";
 import {
   readTeamChatRemoteAuthor,
   remoteAuthorAvatarSubject,
@@ -98,7 +99,7 @@ describe("remoteAuthorPresentation", () => {
     expect(presentation.preferLocalAgentIdentity).toBe(true);
   });
 
-  it("draws this instance's own notice as a quiet line, never as anybody's bubble", () => {
+  it("knows this instance's own notice for what it is, never anybody's bubble", () => {
     const notice = readTeamChatRemoteAuthor({ kind: "notice", displayName: "Acme", peerId: "peer-1" });
     expect(notice).toEqual({ kind: "notice", displayName: "Acme", peerId: "peer-1", avatarRef: undefined });
     if (!notice) throw new Error("the notice block was refused");
@@ -110,6 +111,39 @@ describe("remoteAuthorPresentation", () => {
     // And only a notice is quiet.
     expect(remoteAuthorPresentation(human).quietNotice).toBe(false);
     expect(remoteAuthorPresentation(agent).quietNotice).toBe(false);
+  });
+
+  it('shows a person whose instance sent the old fallback "Operator" as "Remote Operator", under the same face', () => {
+    const unnamed = { kind: "human" as const, displayName: "Operator", peerId: "peer_1" };
+    const presentation = remoteAuthorPresentation(unnamed);
+    expect(presentation.displayName).toBe("Remote Operator");
+    // The card reads the name off the subject, so the subject says it too ...
+    expect(presentation.avatarSubject.name).toBe("Remote Operator");
+    expect(presentation.avatarSubject.identity.name).toBe("Remote Operator");
+    // ... and the face keeps the seed it always had, so it does not change under them.
+    expect(presentation.avatarSubject.id).toBe(remoteAuthorAvatarSubject(unnamed).id);
+    // A name somebody chose is theirs: a person called anything else, and an
+    // agent or a visitor called "Operator".
+    expect(remoteAuthorPresentation(human).displayName).toBe("Robin");
+    expect(remoteAuthorPresentation({ ...unnamed, kind: "agent" }).displayName).toBe("Operator");
+    expect(remoteAuthorPresentation({ ...unnamed, kind: "visitor" }).displayName).toBe("Operator");
+  });
+
+  it("holds the runtime's own two words for an unnamed person, read from their owner", () => {
+    // `runtime/src/sessions/remote-author.ts` owns both: the role word an
+    // instance sends for a person with no name, and what the receiving side
+    // shows instead. The page holds a copy of each for rows stored before the
+    // runtime presented the name itself, and it cannot import across the wire
+    // (`Dockerfile.ui` builds `ui/` alone), so the owner's source is read here.
+    // A word that moved or changed fails this test rather than showing up in a chat.
+    const source = readFileSync("../runtime/src/sessions/remote-author.ts", "utf8");
+    const wire = source.match(/export const UNNAMED_REMOTE_HUMAN_WIRE_NAME = "([^"]+)";/)?.[1];
+    const shown = source.match(/export const UNNAMED_REMOTE_HUMAN_DISPLAY_NAME = "([^"]+)";/)?.[1];
+    expect(wire).toBe(A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME);
+    expect(shown).toBe(REMOTE_OPERATOR_NAME);
+    expect(
+      remoteAuthorPresentation({ kind: "human", displayName: wire as string, peerId: "peer_1" }).displayName,
+    ).toBe(shown);
   });
 });
 

@@ -636,3 +636,168 @@ export const REMOTE_AUTHOR_FALLBACK_NAME = "Shared agent";
 export function externalAudienceNotice(agentDisplayName: string): string {
   return `Messages here are sent to the instance that shares ${agentDisplayName}, where its operator can read them.`;
 }
+
+// ---------------------------------------------------------------------------
+// A shared chat: another instance talks to an agent that runs HERE
+// ---------------------------------------------------------------------------
+//
+// A SHARED CHAT IS A TEAM CHAT (operator, 2026-09-21). The owner of this
+// instance talks to their agent in it like in any chat, and what the agent
+// says stays here. The other side sees only what the agent SENDS them with its
+// `teammate` tool, which the chat draws as the team-chat card it always had.
+// Their messages arrive as `remote_peer` rows under the name their instance
+// claims for them, with what THIS instance calls the connection beside it.
+
+/**
+ * Does this session key have the shape the runtime mints for a chat another
+ * instance started: `agent:<id>:a2a:<16 hex>` (`a2aHostedSessionKey` in
+ * `runtime/src/a2a/conversation/admission.ts`)?
+ *
+ * Only that module mints the shape, and the page's own keys are
+ * `agent:<id>:aa:<uuid>`, so the shape is the whole of what the page can know:
+ * it has no store to ask. The second half of "shared" is the caller's: the
+ * key's agent must run HERE. An importer's chat with a shared agent lives under
+ * that agent's own id and is remote, never one of these.
+ */
+const A2A_HOSTED_KEY_DIGEST = /^[0-9a-f]{16}$/;
+
+export function isA2aHostedSessionKey(sessionKey: string | null | undefined): boolean {
+  if (!sessionKey) return false;
+  const parts = sessionKey.split(":");
+  return (
+    parts.length === 4 &&
+    parts[0] === "agent" &&
+    Boolean(parts[1]) &&
+    parts[2] === "a2a" &&
+    A2A_HOSTED_KEY_DIGEST.test(parts[3])
+  );
+}
+
+/**
+ * What to call a person on another instance who has given no name.
+ *
+ * The runtime presents an unnamed person as "Remote Operator" where it converts
+ * their message (`presentRemoteAuthorName` in
+ * `runtime/src/sessions/remote-author.ts`) and stores that, so a new row needs
+ * nothing from the page. Rows stored before it did carry the wire's role word,
+ * "Operator", which is also what this instance's own person may be called, and a
+ * chat held two of them (operator, 2026-09-21: "'Remote Operator' (until we
+ * have the name)"). The old word is read as "no name given". It is the other
+ * side's constant and not a person's words, so matching it is not gating on a
+ * language.
+ */
+export const REMOTE_OPERATOR_NAME = "Remote Operator";
+export const A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME = "Operator";
+
+/**
+ * Is this team-chat record the agent's SEND to the other side of a shared chat?
+ *
+ * The runtime's rule, from `runtime/src/a2a/conversation/peer-send.ts`: an
+ * outgoing record whose sender AND recipient session are the shared chat's own
+ * key. The local teammate path refuses a send that targets the calling session
+ * before anything is recorded, so no other row can look like it. The record
+ * names this chat's agent at both ends and carries no author from the other
+ * instance, because none of the author kinds means "the other instance": who it
+ * went to is the chat's own connection (`HostedChatView.otherSideName`).
+ */
+export function isA2aPeerSendRecord(
+  record: { direction?: string; fromSessionKey?: string; toSessionKey?: string } | undefined,
+): boolean {
+  return (
+    record?.direction === "outgoing" &&
+    record.fromSessionKey === record.toSessionKey &&
+    isA2aHostedSessionKey(record.fromSessionKey)
+  );
+}
+
+/** Under a send to the other side, where a local send links the conversation it went to. */
+export const A2A_PEER_SEND_ROUTE_LABEL = "sent to the other installation";
+
+/**
+ * The peer a shared chat belongs to, read off its newest row from the other
+ * instance, or null when no loaded row carries one. One chat is one connection,
+ * so any row answers. The transfer wake counts: it is this instance's own row,
+ * and the `peerId` on it is the connection the files came over.
+ */
+export function a2aSharedChatPeerId(
+  messages: readonly { remotePeer?: { author?: { peerId?: string } } }[],
+): string | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const peerId = messages[index]?.remotePeer?.author?.peerId;
+    if (peerId) return peerId;
+  }
+  return null;
+}
+
+/** The quiet line above the composer of a shared chat. */
+export function sharedChatComposerNotice(agentDisplayName: string, otherSideName: string): string {
+  return `You are talking to ${agentDisplayName}. ${otherSideName} sees only what it sends them.`;
+}
+
+/**
+ * What the chat draws for a set of files that moved between two instances.
+ *
+ * The runtime writes one typed entry per set per state, `a2a-transfer`, with a
+ * frozen `data.a2aTransfer` (`runtime/src/a2a/files/transfer-notice.ts`). The
+ * chat draws the three a person may be waiting on, which are the three the
+ * runtime wakes an agent for: files that arrived here, files that did not, and
+ * files of ours that did not get there. The other states are progress and draw
+ * nothing, as every state did before this card existed.
+ *
+ * THE SENTENCE IS THE RUNTIME'S, as written. It is composed on this instance
+ * from a count, a size, a folder this instance chose and a token from a closed
+ * vocabulary, so nothing in it is anybody else's words, and it is what the chat
+ * already showed for these three. `data` only decides WHETHER to draw, and
+ * where the files are. A file's name on the receiving side is the other
+ * instance's words and never enters an entry: the way to see what arrived is to
+ * open the folder.
+ *
+ * THE LINK NEEDS THE WORKSPACE, WHICH ONLY THE ENTRY CAN SAY. `folder` is
+ * relative to a workspace the runtime picks by rule (the chat's project, else
+ * the chat agent's own, else the default agent's:
+ * `runtime/src/a2a/files/transfer-destination.ts`), and that rule reads state
+ * the page does not hold and that can change after the files landed. The
+ * receiver's entry carries the rule's answer as `workspaceId` beside `folder`
+ * (`withA2aTransferWorkspace`), absent when the rule had none. So the link is
+ * drawn only when the entry says `workspaceId`, and the sentence stands alone
+ * when it does not. The page never guesses a workspace.
+ */
+export const A2A_TRANSFER_ENTRY_TYPE = "a2a-transfer";
+
+export type A2aTransferCardNotice = {
+  side: "receiver" | "sender";
+  state: "arrived" | "failed";
+  /** Receiver only, and only when the entry names BOTH: where the files are. */
+  folderLink?: { workspaceId: string; folder: string };
+};
+
+function transferCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+}
+
+export function a2aTransferCardNotice(
+  system: { type: string; data?: Record<string, unknown> } | undefined,
+): A2aTransferCardNotice | null {
+  if (system?.type !== A2A_TRANSFER_ENTRY_TYPE) return null;
+  const raw = system.data?.a2aTransfer;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const row = raw as Record<string, unknown>;
+  const side = row.side;
+  const state = row.state;
+  if (side !== "receiver" && side !== "sender") return null;
+  if (state !== "arrived" && state !== "failed") return null;
+  if (side === "sender" && state !== "failed") return null;
+  // A set's entry, which counts its files. Anything else under this type is not one.
+  if (typeof row.set !== "string" || transferCount(row.filesTotal) === 0) return null;
+  // Where the runtime's own sentence says where: everything arrived, or some of it did.
+  const somethingLanded = side === "receiver" && (state === "arrived" || transferCount(row.filesDone) > 0);
+  const folder = somethingLanded && typeof row.folder === "string" ? row.folder.trim() : "";
+  const workspaceId = typeof row.workspaceId === "string" ? row.workspaceId.trim() : "";
+  return { side, state, ...(folder && workspaceId ? { folderLink: { workspaceId, folder } } : {}) };
+}
+
+/** The `workspace://` address of a folder, for the chat's one workspace-link renderer. */
+export function a2aTransferFolderHref(link: { workspaceId: string; folder: string }): string {
+  const path = link.folder.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+  return `workspace://${encodeURIComponent(link.workspaceId)}/${path}`;
+}

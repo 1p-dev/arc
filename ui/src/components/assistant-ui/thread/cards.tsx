@@ -19,7 +19,7 @@ import {
   Terminal,
   Volume2,
 } from "lucide-react";
-import { Fragment, useContext, useEffect, useMemo, useState } from "react";
+import { Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   A2aPairCard,
@@ -27,7 +27,13 @@ import {
   readA2aPairCardId,
   readA2aPairCardProfile,
 } from "@/components/chat/A2aPairCard";
-import { A2A_DELIVERY_ENTRY_TYPE, a2aDeliveryNotice } from "@/lib/a2a-connections";
+import {
+  A2A_DELIVERY_ENTRY_TYPE,
+  A2A_TRANSFER_ENTRY_TYPE,
+  a2aDeliveryNotice,
+  a2aTransferCardNotice,
+  a2aTransferFolderHref,
+} from "@/lib/a2a-connections";
 import { CompactionEpisodeCard } from "@/components/chat/CompactionEpisodeCard";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { TelephoneCallEndedCard, TelephoneCallStartedCard } from "@/components/chat/TelephoneCallCard";
@@ -1742,6 +1748,7 @@ const SystemNoticeStrip = ({
   role,
   explain,
   technical,
+  action,
 }: {
   severity: "info" | "warn" | "error";
   /** Names the FAMILY this card belongs to, not this instance -- "Easy Routing"
@@ -1759,6 +1766,8 @@ const SystemNoticeStrip = ({
   explain?: Record<string, unknown>;
   /** Machine text for the disclosure -- see WhyExplainer's `technical`. */
   technical?: string;
+  /** One way on from the notice, under its words (a folder to open). */
+  action?: ReactNode;
 }) => {
   // Same visual language as ErrorBubbleCard: flat card, amber accent edge for
   // anything that needs attention, the solid WarningSign instead of a thin
@@ -1799,6 +1808,7 @@ const SystemNoticeStrip = ({
           </div>
         )}
         <WhyExplainer data={explain} technical={technical} />
+        {action && <div className="mt-1">{action}</div>}
       </div>
     </div>
   );
@@ -2127,6 +2137,14 @@ const ModelFallbackNoticeCard = ({
   );
 };
 
+/** The folder a received set is in, drawn by the renderer every `workspace://` link in a reply goes through. */
+function A2aTransferFolderLink({ link }: { link: { workspaceId: string; folder: string } }) {
+  const { onWorkspaceOpen } = useContext(MessageCallbacksContext);
+  return (
+    <MarkdownText text={`[${link.folder}](${a2aTransferFolderHref(link)})`} onWorkspaceOpen={onWorkspaceOpen} />
+  );
+}
+
 export function SystemNoticeCard(
   { system, text, episode }: { system: SystemNoticeMeta; text: string; episode?: CompactionEpisode },
 ) {
@@ -2260,6 +2278,22 @@ export function SystemNoticeCard(
     return notice ? (
       <SystemNoticeStrip severity={notice.state === "failed" ? "warn" : "info"} text={notice.text} role="status" />
     ) : null;
+  }
+  // A set of files that arrived from another installation, or did not get
+  // where it was going. The sentence is this instance's own, as written; the
+  // folder opens through the chat's one workspace-link renderer, and only when
+  // the entry names the workspace it is in (`a2aTransferCardNotice`).
+  if (system.type === A2A_TRANSFER_ENTRY_TYPE) {
+    const notice = a2aTransferCardNotice(system);
+    if (!notice) return null;
+    return (
+      <SystemNoticeStrip
+        severity={notice.state === "failed" ? "warn" : "info"}
+        text={text}
+        role="status"
+        action={notice.folderLink ? <A2aTransferFolderLink link={notice.folderLink} /> : undefined}
+      />
+    );
   }
   if (system.type === "session-input-failed") {
     return (

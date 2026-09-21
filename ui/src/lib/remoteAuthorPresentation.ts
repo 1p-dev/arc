@@ -27,6 +27,8 @@
  * share a face.
  */
 
+import { A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME, REMOTE_OPERATOR_NAME } from "./a2a-connections";
+
 export type UiTeamChatRemoteAuthor = {
   kind: "human" | "agent" | "visitor" | "notice";
   displayName: string;
@@ -119,9 +121,10 @@ export type RemoteAuthorPresentation = {
   /**
    * True only for a `notice`: this instance's own runtime telling the chat's
    * agent about a connected instance (today, that a set of files arrived or did
-   * not). NOBODY on the other instance said it, so it is drawn as a quiet line
-   * and never as a person's or an agent's bubble, and `displayName` is the
-   * label of the instance it is ABOUT, not a speaker.
+   * not). NOBODY on the other instance said it, so it is never a person's or an
+   * agent's bubble, and `displayName` is the label of the instance it is ABOUT,
+   * not a speaker. It is the WAKE for news the typed `a2a-transfer` entry beside
+   * it tells the person, so the thread draws the entry and not this row.
    */
   quietNotice: boolean;
 };
@@ -135,9 +138,24 @@ export function remoteAuthorPresentation(author: UiTeamChatRemoteAuthor): Remote
   // the left of the chat, with the deterministic face its peer-scoped seed
   // gives it, and is never confused with an agent the operator imported.
   const remoteAgent = author.kind === "agent";
+  // A PERSON WHO GAVE NO NAME IS "REMOTE OPERATOR". The runtime stores that name
+  // itself now (`presentRemoteAuthorName`); a row stored before it did carries
+  // the wire's role word, "Operator", which is also what this instance's own
+  // person may be called, so a chat held two of them. Only a human: the runtime
+  // stores a nameless agent as "Remote Agent", and a visitor is always "Visitor".
+  const unnamedPerson =
+    author.kind === "human" &&
+    author.displayName.toLowerCase() === A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME.toLowerCase();
+  const displayName = unnamedPerson ? REMOTE_OPERATOR_NAME : author.displayName;
+  // The face keeps its seed (the peer and what it sent), so it does not change
+  // under a person when the name shown for them does. The NAME the card reads
+  // off the subject is the one shown.
+  const subject = remoteAuthorAvatarSubject(author);
   return {
-    displayName: author.displayName,
-    avatarSubject: remoteAuthorAvatarSubject(author),
+    displayName,
+    avatarSubject: unnamedPerson
+      ? { ...subject, name: displayName, identity: { ...subject.identity, name: displayName } }
+      : subject,
     remoteAgent,
     preferLocalAgentIdentity: remoteAgent,
     quietNotice: author.kind === "notice",
