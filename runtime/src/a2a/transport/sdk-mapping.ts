@@ -24,8 +24,10 @@
  * wants to read a state name out of a stored row.
  */
 
-import type { Message, Part, Task } from "@a2a-js/sdk";
+import type { Artifact, Message, Part, Task } from "@a2a-js/sdk";
 import { type A2aPublicTaskState, normalizeA2aPublicTaskState } from "../conversation/task-state.js";
+import { readA2aWireFileMetadata } from "../wire/file-metadata.js";
+import type { A2aTaskArtifact } from "./types.js";
 
 /**
  * The protobuf enum name for every state this build understands.
@@ -73,8 +75,41 @@ export function a2aSdkPartsText(parts: readonly Part[] | undefined): string {
   return pieces.join("\n\n").trim();
 }
 
-/** Every file-shaped part in a list, as the notice shape section 03 consumes. */
-export type A2aSdkFilePart = { name?: string; mediaType?: string; uri?: string; bytes?: number };
+/**
+ * Every file-shaped part in a list, as the notice shape section 03 consumes.
+ *
+ * `length` IS A COUNT AND IS NOT CALLED `bytes`, for the reason
+ * `wire/file-metadata.ts` gives at length: the field A2A spells `bytes` is
+ * base64 content, and a number of that name beside a uri is the one mapping
+ * mistake that produces an invalid file part.
+ */
+export type A2aSdkFilePart = {
+  name?: string;
+  mediaType?: string;
+  uri?: string;
+  /** Byte LENGTH: what an Easy peer declared, or what an inline part measured. */
+  length?: number;
+  sha256?: string;
+  contentVersion?: number;
+};
+
+/**
+ * Easy's own facts off a part, when the part carries them and this build reads
+ * the version they are written under.
+ *
+ * A malformed or too-new bag contributes NOTHING rather than a partial
+ * reference: the downloader requires the length, the digest and a known version
+ * together, and half of them is a reference it must refuse anyway. It refuses
+ * for having nothing rather than for having the wrong thing, which is the same
+ * decision arrived at one step earlier.
+ */
+function easyFileFacts(part: Pick<Part, "metadata">): Pick<A2aSdkFilePart, "length" | "sha256" | "contentVersion"> {
+  const read = readA2aWireFileMetadata(part.metadata);
+  if (!read.ok) {
+    return read.observedVersion === undefined ? {} : { contentVersion: read.observedVersion };
+  }
+  return { length: read.file.length, sha256: read.file.sha256, contentVersion: read.file.contentVersion };
+}
 
 export function a2aSdkFileParts(parts: readonly Part[] | undefined): A2aSdkFilePart[] {
   const files: A2aSdkFilePart[] = [];
@@ -88,6 +123,7 @@ export function a2aSdkFileParts(parts: readonly Part[] | undefined): A2aSdkFileP
         ...(part.filename ? { name: part.filename } : {}),
         ...(part.mediaType ? { mediaType: part.mediaType } : {}),
         uri: content.value,
+        ...easyFileFacts(part),
       });
       continue;
     }
@@ -100,11 +136,44 @@ export function a2aSdkFileParts(parts: readonly Part[] | undefined): A2aSdkFileP
       files.push({
         ...(part.filename ? { name: part.filename } : {}),
         ...(part.mediaType ? { mediaType: part.mediaType } : {}),
-        ...(size === undefined ? {} : { bytes: size }),
+        ...(size === undefined ? {} : { length: size }),
+        // An inline part's own metadata is still read: a peer that sent bytes
+        // AND a digest has said something checkable about them, and dropping it
+        // because the bytes came the wrong way would discard the only fact that
+        // could catch a mismatch.
+        ...easyFileFacts(part),
       });
     }
   }
   return files;
+}
+
+/**
+ * One SDK artifact as the shape a task snapshot carries.
+ *
+ * THE FIRST FILE-SHAPED PART AND NO OTHER. An artifact may hold several parts,
+ * and an Easy share is exactly one file: taking the first is what the streaming
+ * arm already does, so a polled artifact and a streamed one describe the same
+ * thing rather than two readings of it. An artifact with no file part crosses as
+ * its id and its name, which is honest -- the peer offered something this build
+ * cannot fetch.
+ */
+export function a2aSdkArtifact(artifact: Pick<Artifact, "artifactId" | "name" | "parts">): A2aTaskArtifact {
+  const file = a2aSdkFileParts(artifact.parts)[0];
+  return {
+    artifactId: artifact.artifactId,
+    ...(artifact.name ? { name: artifact.name } : {}),
+    ...(file?.uri ? { uri: file.uri } : {}),
+    ...(file?.mediaType ? { mediaType: file.mediaType } : {}),
+    ...(file?.length === undefined ? {} : { length: file.length }),
+    ...(file?.sha256 ? { sha256: file.sha256 } : {}),
+    ...(file?.contentVersion === undefined ? {} : { contentVersion: file.contentVersion }),
+  };
+}
+
+/** Every artifact a task reports, in the peer's own order. */
+export function a2aSdkTaskArtifacts(task: Pick<Task, "artifacts">): A2aTaskArtifact[] {
+  return (task.artifacts ?? []).filter((artifact) => Boolean(artifact?.artifactId)).map(a2aSdkArtifact);
 }
 
 /** A task's state, read through the SDK's own name for it. */

@@ -29,6 +29,7 @@
  */
 
 import { createSubsystemLogger, type SubsystemLogger } from "../../logging/subsystem.js";
+import type { A2aTaskArtifact } from "../transport/types.js";
 import type { A2aPublicTaskState } from "./task-state.js";
 
 /**
@@ -184,18 +185,20 @@ export type A2aTaskStateUpdate = {
  * Section 03 owns everything after this: authorisation, download, integrity,
  * storage admission and the attachment it produces. This is the notification
  * that one exists, and it carries no bytes and no local path.
+ *
+ * THE OFFER'S OWN FIELDS ARE THE TRANSPORT'S, not a second copy of them.
+ * `A2aTaskArtifact` is what the streamed frame and the polled task both produce,
+ * and a notice that restated those fields would be free to drift from the two
+ * readers that fill it -- which is precisely how a receiver ends up admitting
+ * storage against a length that came from somewhere else.
  */
 export type A2aArtifactNotice = {
   grantId: string;
   contextKey: string;
   taskKey: string;
   localSessionKey?: string;
-  artifactId: string;
-  uri?: string;
-  name?: string;
-  bytes?: number;
   atMs: number;
-};
+} & A2aTaskArtifact;
 
 /**
  * A handler may be `async`, so its failures arrive as a rejected promise.
