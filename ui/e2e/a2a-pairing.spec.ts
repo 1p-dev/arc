@@ -89,6 +89,27 @@ async function capture(page: Page, name: string): Promise<void> {
 }
 
 /**
+ * The page is tabbed, and each tab is a route. Move the way a person does, by
+ * the strip, and wait for the strip to agree before touching the tab's rows.
+ *
+ * By role and name rather than by an attribute: the strip keeps a hidden copy
+ * of every tab to measure with, which an attribute selector would also match.
+ */
+async function openTab(page: Page, name: string | RegExp): Promise<void> {
+  const tab = page.getByRole("button", { name });
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-current", "page");
+}
+
+/** Where each tab lives, for the steps that arrive by address rather than by the strip. */
+const TAB_PATHS = {
+  "shared-by-you": "/admin/connections",
+  "shared-with-you": "/admin/connections/shared-with-you",
+  requests: "/admin/connections/requests",
+  "public-links": "/admin/connections/public-links",
+} as const;
+
+/**
  * Boot the pair, in a child of our own.
  *
  * Playwright owns the browser and vitest owns the instance fixture, and neither
@@ -293,6 +314,7 @@ test.describe("two instances pair through the Connections page", () => {
     });
 
     await test.step("beta sees the card behind the link before asking for anything", async () => {
+      await openTab(beta, "Shared with you");
       await beta.getByLabel("Link they sent you").fill(shareUrl);
       await beta.getByRole("button", { name: "Look at the link" }).click();
       // THE SAME CARD, ON THE OTHER SIDE. Fetched by beta's RUNTIME through the
@@ -320,6 +342,12 @@ test.describe("two instances pair through the Connections page", () => {
 
     await test.step("alpha sees the request with the facts it needs", async () => {
       await alpha.getByRole("button", { name: "Refresh" }).click();
+      // THE STRIP SAYS SO FIRST. Alpha is still on Shared by you, where the
+      // request is not drawn, and the count on Requests is how a person there
+      // finds out that somebody is waiting.
+      await expect(alpha.getByRole("button", { name: "Requests waiting: 1" })).toBeVisible({ timeout: 30_000 });
+      await capture(alpha, "alpha-requests-count-on-the-strip");
+      await openTab(alpha, /^Requests/);
       await expect(alpha.getByText(/wants/).first()).toBeVisible({ timeout: 30_000 });
       await expect(alpha.getByText(/tries left|last try/).first()).toBeVisible();
       await capture(alpha, "alpha-request-waiting");
@@ -343,6 +371,9 @@ test.describe("two instances pair through the Connections page", () => {
       await alpha.getByLabel("Code they read out").fill(code);
       await alpha.getByRole("button", { name: "Approve" }).click();
       await expect(alpha.getByText("Nothing is waiting for you")).toBeVisible({ timeout: 60_000 });
+      // The approval is a row under Who has access, which is on the tab for
+      // what alpha shares.
+      await openTab(alpha, "Shared by you");
       await expect(alpha.getByRole("button", { name: "End access" })).toBeVisible();
       await capture(alpha, "alpha-approved");
     });
@@ -423,7 +454,9 @@ test.describe("two instances pair through the Connections page", () => {
       // gateway rather than an address on alpha's. A browser that fetched the
       // picture from alpha would be reporting to alpha every time this chat
       // rendered.
-      await beta.goto("/admin/connections", { waitUntil: "domcontentloaded" });
+      // BY ADDRESS, which is also the reload case: nothing but the path says
+      // which tab this is.
+      await beta.goto(TAB_PATHS["shared-with-you"], { waitUntil: "domcontentloaded" });
       const importedCard = beta.locator("[data-a2a-imported] [data-a2a-share-card]").first();
       await expect(importedCard).toBeVisible({ timeout: 60_000 });
       await expect(importedCard).toContainText(SHARE_NAME);
@@ -452,6 +485,35 @@ test.describe("two instances pair through the Connections page", () => {
       // screenshot is evidence of the wrong thing.
       await badge.scrollIntoViewIfNeeded();
       await capture(beta, "beta-roster-badge");
+    });
+
+    await test.step("every tab has an address that survives a reload, at desktop and phone width", async () => {
+      const desktop = alpha.viewportSize() ?? { width: 1280, height: 720 };
+      const labels: Record<keyof typeof TAB_PATHS, string | RegExp> = {
+        "shared-by-you": "Shared by you",
+        "shared-with-you": "Shared with you",
+        requests: /^Requests/,
+        "public-links": "Public links",
+      };
+      for (const [slug, tabPath] of Object.entries(TAB_PATHS) as Array<[keyof typeof TAB_PATHS, string]>) {
+        await alpha.goto(tabPath, { waitUntil: "domcontentloaded" });
+        await alpha.reload({ waitUntil: "domcontentloaded" });
+        await expect(alpha.getByRole("button", { name: labels[slug] })).toHaveAttribute("aria-current", "page", {
+          timeout: 60_000,
+        });
+        await expect(alpha.getByRole("button", { name: "Refresh" })).toBeEnabled({ timeout: 60_000 });
+        await capture(alpha, `alpha-tab-${slug}-desktop`);
+        await alpha.setViewportSize({ width: 390, height: 844 });
+        await capture(alpha, `alpha-tab-${slug}-phone`);
+        await alpha.setViewportSize(desktop);
+      }
+      // Beta's side of the same page has the rows alpha's lacks.
+      await beta.goto(TAB_PATHS["shared-with-you"], { waitUntil: "domcontentloaded" });
+      await expect(beta.locator("[data-a2a-imported]").first()).toBeVisible({ timeout: 60_000 });
+      await capture(beta, "beta-tab-shared-with-you-desktop");
+      await beta.setViewportSize({ width: 390, height: 844 });
+      await capture(beta, "beta-tab-shared-with-you-phone");
+      await beta.setViewportSize(desktop);
     });
 
     await test.step("alpha ends the access", async () => {

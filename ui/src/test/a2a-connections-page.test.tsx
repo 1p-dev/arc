@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -26,6 +26,7 @@ const h = vi.hoisted(() => {
     toastSuccess: vi.fn(),
     toastError: vi.fn(),
     toastMessage: vi.fn(),
+    scrollIntoView: vi.fn(),
   };
 });
 
@@ -173,12 +174,36 @@ function paramsFor(method: string): Record<string, unknown> | undefined {
   return call?.[1] as Record<string, unknown> | undefined;
 }
 
-function renderPage() {
+/** Where each tab lives. Spelled out rather than derived, so a slug that moves fails here. */
+const TAB = {
+  sharedByYou: "/admin/connections",
+  sharedWithYou: "/admin/connections/shared-with-you",
+  requests: "/admin/connections/requests",
+  publicLinks: "/admin/connections/public-links",
+} as const;
+
+/** The router's own idea of where the page is, for the cases that move it. */
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
+}
+
+function renderPage(path: string = TAB.sharedByYou) {
   return render(
-    <MemoryRouter initialEntries={["/admin/connections"]}>
+    <MemoryRouter initialEntries={[path]}>
       <Connections />
+      <LocationProbe />
     </MemoryRouter>,
   );
+}
+
+/**
+ * The lists are in. Refresh is disabled exactly while the first read is out, so
+ * it is the one signal every tab shares -- a row to wait for would tie each case
+ * to whichever tab that row lives on.
+ */
+async function settled() {
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
 }
 
 beforeEach(() => {
@@ -192,6 +217,10 @@ beforeEach(() => {
     return { ok: true, payload: {} };
   });
   vi.spyOn(window, "confirm").mockReturnValue(true);
+  // jsdom lays nothing out and has no scrollIntoView; the page calls it to land
+  // a linked row in view.
+  Element.prototype.scrollIntoView = h.scrollIntoView;
+  h.scrollIntoView.mockReset();
 });
 
 afterEach(() => {
@@ -207,7 +236,7 @@ describe("Connections page", () => {
   });
 
   it("shows an incoming request with the facts a person needs to decide", async () => {
-    renderPage();
+    renderPage(TAB.requests);
 
     const row = await screen.findByText(/Nordvik wants this agent/);
     const card = row.closest("li");
@@ -227,14 +256,14 @@ describe("Connections page", () => {
     expect(card).toHaveTextContent("2 tries left");
   });
 
-  it("never asks for a code to draw the page", async () => {
-    renderPage();
-    await screen.findByText(/Nordvik wants this agent/);
+  it.each(Object.entries(TAB))("never asks for a code to draw the %s tab", async (_name, path) => {
+    renderPage(path);
+    await settled();
     expect(methodsCalled()).not.toContain("a2a.pair.code");
   });
 
   it("sends the typed code through a2a.pair.approve", async () => {
-    renderPage();
+    renderPage(TAB.requests);
     await screen.findByText(/Nordvik wants this agent/);
 
     fireEvent.change(screen.getByLabelText("Code they read out"), { target: { value: "AB3K9-7QMZP" } });
@@ -245,7 +274,7 @@ describe("Connections page", () => {
   });
 
   it("lets an empty box reach the runtime, because an empty code is a wrong one", async () => {
-    renderPage();
+    renderPage(TAB.requests);
     await screen.findByText(/Nordvik wants this agent/);
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
@@ -259,7 +288,7 @@ describe("Connections page", () => {
     // than recognise a phrase and substitute copy of its own.
     const refusal = "Koden stemmer ikke. Du har to forsøk igjen.";
     answers["a2a.pair.approve"] = { ok: false, error: { code: "INVALID_REQUEST", message: refusal } };
-    renderPage();
+    renderPage(TAB.requests);
     await screen.findByText(/Nordvik wants this agent/);
 
     fireEvent.change(screen.getByLabelText("Code they read out"), { target: { value: "NOPE" } });
@@ -280,7 +309,7 @@ describe("Connections page", () => {
         details: { reason: "invalid_code" },
       },
     };
-    renderPage();
+    renderPage(TAB.requests);
     await screen.findByText(/Nordvik wants this agent/);
 
     fireEvent.change(screen.getByLabelText("Code they read out"), { target: { value: "NOPE" } });
@@ -303,8 +332,8 @@ describe("Connections page", () => {
         details: { reason: "peer_refused", detail: "HTTP 409" },
       },
     };
-    renderPage();
-    await screen.findByText(/Nordvik wants this agent/);
+    renderPage(TAB.sharedWithYou);
+    await settled();
 
     fireEvent.change(screen.getByLabelText("Link they sent you"), {
       target: { value: "https://theirs.example/a2a/pub_2" },
@@ -321,8 +350,8 @@ describe("Connections page", () => {
       ok: true,
       payload: { requestId: "req_out", code: "QF7T2-9XWLD", expiresAtMs: NOW + 240_000 },
     };
-    renderPage();
-    await screen.findByText(/Nordvik wants this agent/);
+    renderPage(TAB.sharedWithYou);
+    await settled();
     expect(methodsCalled()).not.toContain("a2a.pair.code");
 
     fireEvent.click(screen.getByRole("button", { name: "Show the code" }));
@@ -341,8 +370,8 @@ describe("Connections page", () => {
         cardUrl: "https://theirs.example/a2a/pub_2",
       },
     };
-    renderPage();
-    await screen.findByText(/Nordvik wants this agent/);
+    renderPage(TAB.sharedWithYou);
+    await settled();
 
     fireEvent.change(screen.getByLabelText("Link they sent you"), {
       target: { value: "https://theirs.example/a2a/pub_2" },
@@ -361,8 +390,8 @@ describe("Connections page", () => {
       ok: true,
       payload: { publication: OUR_PUBLICATION, shareUrl: OUR_PUBLICATION.shareUrl },
     };
-    renderPage();
-    await screen.findByText(/Nordvik wants this agent/);
+    renderPage(TAB.sharedByYou);
+    await settled();
 
     // The picker offers local agents only: a shared agent runs elsewhere and
     // this instance cannot host it.
@@ -386,8 +415,8 @@ describe("Connections page", () => {
     // The operator's ruling in one step: the sentence, then the card as the
     // other person will see it, both before anything is published.
     answers["a2a.publication.list"] = { ok: true, payload: { publications: [THEIR_PUBLICATION] } };
-    renderPage();
-    await screen.findByText(/Nordvik wants this agent/);
+    renderPage(TAB.sharedByYou);
+    await settled();
 
     // Nothing to preview until an agent is chosen.
     expect(screen.queryByText(/Anyone with the link sees this card/)).toBeNull();
@@ -429,8 +458,8 @@ describe("Connections page", () => {
       },
     };
     answers["a2a.pair.code"] = { ok: true, payload: { requestId: "req_new", code: "ABC12-34DEF", expiresAtMs: NOW + 600_000 } };
-    renderPage();
-    await screen.findByText(/Nordvik wants this agent/);
+    renderPage(TAB.sharedWithYou);
+    await settled();
 
     fireEvent.change(screen.getByLabelText("Link they sent you"), {
       target: { value: "  https://theirs.example/__a2a__/share/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  " },
@@ -454,8 +483,8 @@ describe("Connections page", () => {
 
   it("stops sharing a publication, and says how many connections that ended", async () => {
     answers["a2a.unpublish"] = { ok: true, payload: { publicationId: "pub_1", revokedGrants: 2 } };
-    renderPage();
-    await screen.findByText(/Nordvik wants this agent/);
+    renderPage(TAB.sharedByYou);
+    await settled();
 
     fireEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
 
@@ -468,8 +497,8 @@ describe("Connections page", () => {
 
   it("ends one grant through a2a.grant.revoke", async () => {
     answers["a2a.grant.revoke"] = { ok: true, payload: { grant: { ...GRANT, state: "revoked" } } };
-    renderPage();
-    await screen.findByText(/Nordvik wants this agent/);
+    renderPage(TAB.sharedByYou);
+    await settled();
 
     fireEvent.click(screen.getByRole("button", { name: "End access" }));
 
@@ -478,7 +507,7 @@ describe("Connections page", () => {
   });
 
   it("says plainly why a shared agent cannot be reached from this installation", async () => {
-    renderPage();
+    renderPage(TAB.sharedWithYou);
     const imported = await screen.findByText("Agents shared with you");
     const section = imported.closest("section");
     expect(section).not.toBeNull();
@@ -496,5 +525,130 @@ describe("Connections page", () => {
     const sentence = (section as HTMLElement).querySelector("[data-a2a-imported-unavailable]");
     expect(sentence).not.toBeNull();
     expect(sentence?.getAttribute("data-a2a-imported-unavailable")).toBe(IMPORTED.localAgentId);
+  });
+});
+
+describe("Connections page tabs", () => {
+  it("opens on Shared by you at the bare path, with the other tabs one press away", async () => {
+    renderPage(TAB.sharedByYou);
+    await settled();
+
+    expect(screen.getByRole("heading", { name: "Agents you share" })).toBeVisible();
+    // What is on another tab is not on this one: a tab that still drew the
+    // whole page underneath would pass every other case in this file.
+    expect(screen.queryByText(/Nordvik wants this agent/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Agents shared with you" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Public links" })).toBeNull();
+
+    for (const name of ["Shared by you", "Shared with you", /^Requests/, "Public links"]) {
+      expect(screen.getByRole("button", { name })).toBeVisible();
+    }
+    expect(screen.getByRole("button", { name: "Shared by you" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it.each([
+    ["shared-with-you", TAB.sharedWithYou, "Agents shared with you", "Shared with you"],
+    ["requests", TAB.requests, "Waiting for you", /^Requests/],
+    ["public-links", TAB.publicLinks, "Public links", "Public links"],
+  ] as const)("a link straight to %s lands on that tab", async (_slug, path, heading, tabName) => {
+    // The same render a reload performs: nothing but the address says which tab.
+    renderPage(path);
+    await settled();
+
+    expect(screen.getByRole("heading", { name: heading, level: 2 })).toBeVisible();
+    expect(screen.getByRole("button", { name: tabName })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("heading", { name: "Agents you share" })).toBeNull();
+  });
+
+  it("moves to a tab by its address, so Back and a reload both work", async () => {
+    renderPage(TAB.sharedByYou);
+    await settled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Shared with you" }));
+
+    expect(await screen.findByRole("heading", { name: "Agents shared with you" })).toBeVisible();
+    expect(screen.getByTestId("location")).toHaveTextContent(TAB.sharedWithYou);
+  });
+
+  it("says on the strip that somebody is waiting, from whichever tab is open", async () => {
+    renderPage(TAB.publicLinks);
+    await settled();
+
+    // One incoming request in the fixture. The outgoing one is this side's own
+    // and is not a call on anybody here.
+    const requests = screen.getByRole("button", { name: /^Requests/ });
+    expect(requests).toHaveAccessibleName("Requests waiting: 1");
+
+    fireEvent.click(requests);
+    expect(await screen.findByText(/Nordvik wants this agent/)).toBeVisible();
+  });
+
+  it("shows no count when nobody is waiting", async () => {
+    answers["a2a.pair.list"] = {
+      ok: true,
+      payload: { requests: [OUTGOING], peers: [PEER], publications: [THEIR_PUBLICATION] },
+    };
+    renderPage(TAB.sharedByYou);
+    await settled();
+
+    expect(screen.getByRole("button", { name: /^Requests/ })).toHaveAccessibleName("Requests");
+  });
+
+  it("takes a chat card's request link to the tab that holds the request", async () => {
+    // The card links to the bare page with the id and no tab, because it cannot
+    // know how the page is laid out.
+    renderPage(`/admin/connections?request=${INCOMING.requestId}`);
+
+    expect(await screen.findByText(/Nordvik wants this agent/)).toBeVisible();
+    expect(screen.getByTestId("location")).toHaveTextContent(`${TAB.requests}?request=${INCOMING.requestId}`);
+    // And on the row, not merely on its tab.
+    await waitFor(() => expect(h.scrollIntoView).toHaveBeenCalled());
+    expect(h.scrollIntoView.mock.contexts[0]).toBe(document.querySelector(`[data-a2a-request="${INCOMING.requestId}"]`));
+  });
+
+  it("takes a request this side started to Shared with you, where its code is", async () => {
+    renderPage(`/admin/connections?request=${OUTGOING.requestId}`);
+
+    expect(await screen.findByRole("button", { name: "Show the code" })).toBeVisible();
+    expect(screen.getByTestId("location")).toHaveTextContent(`${TAB.sharedWithYou}?request=${OUTGOING.requestId}`);
+  });
+
+  it("takes a grant link to the tab for the way that grant runs", async () => {
+    renderPage(`${TAB.requests}?grant=${GRANT.grantId}`);
+
+    expect(await screen.findByRole("button", { name: "End access" })).toBeVisible();
+    expect(screen.getByTestId("location")).toHaveTextContent(`${TAB.sharedByYou}?grant=${GRANT.grantId}`);
+  });
+
+  it("stays put for an id that matches nothing, and lets the person leave a highlighted tab", async () => {
+    renderPage(`${TAB.publicLinks}?request=req_gone`);
+    await settled();
+    expect(screen.getByTestId("location")).toHaveTextContent(`${TAB.publicLinks}?request=req_gone`);
+
+    cleanup();
+    renderPage(`${TAB.requests}?request=${INCOMING.requestId}`);
+    await screen.findByText(/Nordvik wants this agent/);
+    fireEvent.click(screen.getByRole("button", { name: "Public links" }));
+
+    // The highlight is dropped with the move. Carried along, it would send the
+    // person straight back to Requests and the strip would be unusable.
+    expect(await screen.findByRole("heading", { name: "Public links", level: 2 })).toBeVisible();
+    expect(screen.getByTestId("location").textContent).toBe(TAB.publicLinks);
+  });
+
+  it("puts each direction's approvals on its own tab", async () => {
+    const IMPORT_GRANT = { ...GRANT, grantId: "grant_2", direction: "import" as const, publicationId: "pub_2" };
+    answers["a2a.peer.list"] = { ok: true, payload: { peers: [PEER], grants: [GRANT, IMPORT_GRANT] } };
+
+    renderPage(TAB.sharedByYou);
+    await settled();
+    expect(document.querySelectorAll("[data-a2a-grant]")).toHaveLength(1);
+    expect(document.querySelector(`[data-a2a-grant="${GRANT.grantId}"]`)).not.toBeNull();
+
+    cleanup();
+    renderPage(TAB.sharedWithYou);
+    await settled();
+    expect(document.querySelectorAll("[data-a2a-grant]")).toHaveLength(1);
+    expect(document.querySelector(`[data-a2a-grant="${IMPORT_GRANT.grantId}"]`)).not.toBeNull();
   });
 });
