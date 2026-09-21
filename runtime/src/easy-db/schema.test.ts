@@ -30,6 +30,7 @@ describe("easy.db schema", () => {
     expect(tables).toEqual([
       { name: "a2a_content_grants" },
       { name: "a2a_contexts" },
+      { name: "a2a_file_transfers" },
       { name: "a2a_grants" },
       { name: "a2a_imported_agents" },
       { name: "a2a_open_conversations" },

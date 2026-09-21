@@ -48,12 +48,24 @@ const A2A_TASK_DELIVERY_SCHEMA_VERSION = A2A_CONTENT_GRANTS_SCHEMA_VERSION + 1;
  */
 const A2A_OPEN_NULLABLE_LIMITS_SCHEMA_VERSION = A2A_TASK_DELIVERY_SCHEMA_VERSION + 1;
 /**
+ * A file crossing between two instances becomes a row, not a promise.
+ *
+ * Section 03 chunk C. Until now a transfer lived entirely in the call that
+ * started it: a restart lost what had been offered, what was half-fetched and
+ * what had already arrived, so neither chat could be told the truth afterwards
+ * and a boot had nothing to resume from. `docs/files.md` asks for the opposite
+ * in so many words -- a durable transfer identity and outcome, notices retried
+ * and deduplicated across disconnects and restarts, and no claim that the peer
+ * has seen one until delivery is confirmed.
+ */
+const A2A_FILE_TRANSFERS_SCHEMA_VERSION = A2A_OPEN_NULLABLE_LIMITS_SCHEMA_VERSION + 1;
+/**
  * The version a boot migrates to. Exported so a test reads it rather than
  * restating it: the chain above is the one owner of this number, and a literal
  * copy of it in a test goes stale on the next migration and reads as a
  * regression in whatever else that commit touched.
  */
-export const EASY_DB_SCHEMA_VERSION = A2A_OPEN_NULLABLE_LIMITS_SCHEMA_VERSION;
+export const EASY_DB_SCHEMA_VERSION = A2A_FILE_TRANSFERS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -1996,6 +2008,80 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_a2a_tasks_context
       ON a2a_tasks(context_key, updated_at);
+
+    -- One file crossing between two instances, from the offer to the outcome.
+    --
+    -- THE ROW IS THE TRANSFER. Everything that used to live in the call that
+    -- started one is here: what was offered, where it is meant to land, how far
+    -- it got, why it stopped, and whether the other side has confirmed it. A
+    -- restart used to lose all of that, so neither chat could be told the truth
+    -- afterwards and a boot had nothing to resume.
+    --
+    -- transfer_key is <grant_id>:<content_grant_id>:<sha256>, the same three
+    -- facts the partial file is named after, and for the same reasons: the
+    -- digest is what makes a resume unable to continue into a version its bytes
+    -- do not belong to, and the CONNECTION is the fact this instance owns --
+    -- the share id is a string the PEER chose and nothing makes it unique
+    -- across connections. The receipt is idempotent on the last two, which is
+    -- the ruling's pair, and the connection only ever narrows that.
+    --
+    -- direction says whose half this row is. 'inbound' is a file this instance
+    -- is fetching; 'outbound' is one it offered and is waiting to hear about.
+    -- Both sides keep a row because both chats are told, and the outbound half
+    -- is where a receipt lands and is deduplicated.
+    --
+    -- state is the transfer's own lifecycle and is deliberately NOT the notice
+    -- vocabulary: 'offered', 'downloading', 'received', 'failed'. Whether a
+    -- chat should hear "recovered" is a fact about what it was told LAST
+    -- (notified_state), not about the file, and collapsing the two would make a
+    -- retried transfer unable to say it had recovered.
+    --
+    -- attempts and next_attempt_at are the retry bound. Nothing in chunk B
+    -- retried at all, so a retryable refusal had no ceiling and no backoff
+    -- anywhere; a sweep that asked again without either is a loop against a
+    -- peer that has already said no.
+    CREATE TABLE IF NOT EXISTS a2a_file_transfers (
+      transfer_key         TEXT PRIMARY KEY,
+      grant_id             TEXT NOT NULL,
+      context_key          TEXT NOT NULL,
+      local_session_key    TEXT NOT NULL,
+      direction            TEXT NOT NULL,
+      content_grant_id     TEXT NOT NULL,
+      sha256               TEXT NOT NULL,
+      length_bytes         INTEGER NOT NULL,
+      file_name            TEXT,
+      media_type           TEXT,
+      uri                  TEXT,
+      state                TEXT NOT NULL,
+      failure_reason       TEXT,
+      attempts             INTEGER NOT NULL DEFAULT 0,
+      next_attempt_at      INTEGER,
+      -- Where a verified file lands, under whose authority. Null on the
+      -- outbound half, which publishes nothing here.
+      destination_workspace_id TEXT,
+      destination_directory    TEXT,
+      local_actor_agent_id     TEXT,
+      published_path       TEXT,
+      -- The key this transfer's delivery notices are a SEQUENCE under, so a
+      -- boot sweep continues the same sequence instead of opening a second
+      -- conversation about one file.
+      notice_key           TEXT NOT NULL,
+      -- The last state a chat was told about, which is what makes 'recovered'
+      -- expressible: a transfer that reaches 'received' having already said
+      -- 'failed' has recovered, and one that never said anything has not.
+      notified_state       TEXT,
+      -- Set once, when a receipt for this exact (share, digest) has been sent
+      -- (inbound) or acted on (outbound). The ruling's idempotency, durable.
+      receipt_at           INTEGER,
+      created_at           INTEGER NOT NULL,
+      updated_at           INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_a2a_file_transfers_context
+      ON a2a_file_transfers(context_key, updated_at);
+
+    CREATE INDEX IF NOT EXISTS idx_a2a_file_transfers_state
+      ON a2a_file_transfers(direction, state, next_attempt_at);
 
     -- One local actor's decision to hand one peer ONE version of ONE file.
     --
