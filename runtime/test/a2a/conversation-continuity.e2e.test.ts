@@ -17,13 +17,29 @@
  * which is `docs/conversations.md`'s requirement that restarting an instance
  * does not create a new chat. So the keys are captured before the restart and
  * compared after it, and the reply has to arrive in the original chat.
+ *
+ * AN EXCHANGE HERE IS A SEND. A shared chat is a team chat (operator,
+ * 2026-09-21): the host's agent reaches the other side only by a `teammate` send
+ * to the hosted chat's own key, and its prose stays with its operator. Every
+ * exchange is `exchangeBySend`'s, and the importer-restart case is where this
+ * file shows the prose stayed: by then the conversation has been through a
+ * restart of each side, and the importer's boot sweep has pulled it.
  */
 
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { waitForProvisionedAgent } from "./easy-instance.js";
-import { waitForAssistantText, waitForResponsiveInstance } from "./harness-provider.js";
-import { hostedChatKeys, startPairedConversation, type PairedConversation } from "./paired-conversation.js";
+import { waitForResponsiveInstance } from "./harness-provider.js";
+import {
+  exchangeBySend,
+  hostedChatKeys,
+  hostedChatText,
+  importerSideText,
+  scriptHostReply,
+  startPairedConversation,
+  type PairedConversation,
+  type SentExchange,
+} from "./paired-conversation.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 
 const SUITE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -31,15 +47,13 @@ const CASE_TIMEOUT_MS = 12 * 60 * 1000;
 
 let paired: PairedConversation;
 
-async function exchange(sentinel: string): Promise<string> {
-  return await waitForAssistantText({
-    instance: paired.requester,
-    sessionKey: paired.directChatKey,
-    message: `please repeat exactly: ${sentinel}`,
-    idempotencyKey: `x-${sentinel}`,
-    contains: sentinel,
-    deadlineMs: 8 * 60 * 1000,
-  });
+/** Every exchange this file completed, in order, so a later case can speak about all of them. */
+const exchanges: SentExchange[] = [];
+
+async function exchange(label: string): Promise<SentExchange> {
+  const done = await exchangeBySend(paired, { label });
+  exchanges.push(done);
+  return done;
 }
 
 beforeAll(async () => {
@@ -64,8 +78,7 @@ describe("a conversation outlives a restart and ends with a revocation", () => {
   it(
     "keeps the same two chats when the hosting instance restarts",
     async () => {
-      const before = `before-restart-${randomUUID().slice(0, 8)}`;
-      expect(await exchange(before)).toContain(before);
+      const before = await exchange("before-restart");
 
       await paired.owner.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
       await waitForProvisionedAgent(paired.owner, { agentId: PROVISIONED_AGENT_ID });
@@ -73,9 +86,16 @@ describe("a conversation outlives a restart and ends with a revocation", () => {
       // The session store does not survive a restart on a MINIMAL instance;
       // these are full boots with a real `sessions.db`, which is why the model
       // set on the hosted chat is still there to answer with.
-      const after = `after-restart-${randomUUID().slice(0, 8)}`;
-      expect(await exchange(after)).toContain(after);
+      const after = await exchange("after-restart");
 
+      // THE SAME TWO CHATS. Both asks are in the one hosted chat, both sends are
+      // in the one chat they were asked from, and no second chat was opened.
+      const theirs = await hostedChatText(paired);
+      expect(theirs).toContain(before.ask);
+      expect(theirs).toContain(after.ask);
+      const mine = await importerSideText(paired);
+      expect(mine).toContain(before.sent);
+      expect(mine).toContain(after.sent);
       expect(await hostedChatKeys(paired.owner)).toEqual([paired.hostedChatKey]);
     },
     CASE_TIMEOUT_MS,
@@ -88,9 +108,24 @@ describe("a conversation outlives a restart and ends with a revocation", () => {
       await waitForProvisionedAgent(paired.requester, { agentId: PROVISIONED_AGENT_ID });
       await waitForResponsiveInstance(paired.requester);
 
-      const after = `after-importer-restart-${randomUUID().slice(0, 8)}`;
-      expect(await exchange(after)).toContain(after);
+      const after = await exchange("after-importer-restart");
+      const mine = await importerSideText(paired);
+      expect(mine).toContain(after.sent);
       expect(await hostedChatKeys(paired.owner)).toEqual([paired.hostedChatKey]);
+
+      // THE NEGATIVE CONTROL: PROSE DOES NOT CROSS, NOT EVEN ACROSS A RESTART.
+      // Every exchange so far ended with a line of prose from the host's agent.
+      // Each is in the host's own chat, so the absences are about words that
+      // exist, and none is on the importer: not in its chat, which is durable
+      // and which its boot sweep has just pulled into, and not in what its own
+      // models have been handed since it came back (the captures are in the
+      // process, so a restart empties them).
+      const theirs = await hostedChatText(paired);
+      expect(exchanges.length, "the control: there are exchanges to speak about").toBeGreaterThan(0);
+      for (const done of exchanges) {
+        expect(theirs, "the host's closing prose is not in its own chat").toContain(done.closing);
+        expect(mine, "the host's prose reached the importer").not.toContain(done.closing);
+      }
     },
     CASE_TIMEOUT_MS,
   );
@@ -101,9 +136,15 @@ describe("a conversation outlives a restart and ends with a revocation", () => {
       await paired.owner.rpc("a2a.grant.revoke", { grantId: paired.paired.grantId });
 
       const afterRevoke = `after-revoke-${randomUUID().slice(0, 8)}`;
+      // THE HOST IS SCRIPTED TO SEND, so "no answer" below is about a refusal.
+      // Left to itself the host's agent answers in prose, which crosses nothing,
+      // and an exchange admitted by mistake would then look exactly like one
+      // that was refused. A send crosses, so an admitted exchange is answered.
+      const neverSent = `never-sent-${randomUUID().slice(0, 8)}`;
+      await scriptHostReply(paired, { text: `The word is ${neverSent}` });
       const ack = await paired.requester.rpc<{ status?: string }>("chat.send", {
         sessionKey: paired.directChatKey,
-        message: `please repeat exactly: ${afterRevoke}`,
+        message: `please look this up: ${afterRevoke}`,
         idempotencyKey: `revoked-${afterRevoke}`,
       });
       // The send still STARTS: this instance's own grant row is untouched by a
@@ -133,11 +174,15 @@ describe("a conversation outlives a restart and ends with a revocation", () => {
         JSON.stringify(messages),
         "no delivery failure reached the chat after the grant was revoked",
       ).toContain("did not reach the other instance");
-      // And no answer arrived, because the exchange was refused. Counted on the
-      // rows rather than searched for in a serialised blob: the sentinel is in
-      // the operator's OWN row either way, so only the role tells them apart.
+      // And no answer arrived, because the exchange was refused: not the send
+      // the host was scripted to make, and nothing else that names the ask.
+      // Counted on the rows rather than searched for in a serialised blob: the
+      // ask's nonce is in the operator's OWN row either way, so only the role
+      // tells them apart.
       const answers = messages.filter(
-        (row) => row.role === "assistant" && JSON.stringify(row).includes(afterRevoke),
+        (row) =>
+          row.role === "assistant" &&
+          (JSON.stringify(row).includes(neverSent) || JSON.stringify(row).includes(afterRevoke)),
       );
       expect(answers, "the revoked exchange was answered anyway").toHaveLength(0);
 
