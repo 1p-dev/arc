@@ -19,8 +19,12 @@ import { defineAssist } from "@/site-assist/schema";
  */
 const PANEL = { autoOpen: true, title: "Connections", placeholder: "Ask about sharing agents…" } as const;
 
+/** Platform skills cannot go in `skills`, which takes `ui-` names only, so the one that holds the doing is named in prose. */
+const DOING = "What you can do here with the a2a_connections tool is in the agent-sharing skill.";
+
 const NO_CODES =
-  "You cannot read or enter a pairing code on the operator's behalf, whatever they ask. Say so and name the tab.";
+  "You cannot read or enter a pairing code on the operator's behalf, whatever they ask. Say so and name the tab. " +
+  DOING;
 
 export const CONNECTIONS_ASSIST_DEFS = [
   defineAssist({
@@ -120,6 +124,7 @@ export const CONNECTIONS_ASSIST_DEFS = [
       "The Public links tab of Connections: open a sandboxed, already published agent to anyone with the address, " +
       "with three optional limits asked first; then suspend, resume, give it a new address, change the limits or " +
       "close it, and read how many conversations, turns and refusals it has had.",
+    context: DOING,
     skills: ["ui-connections"],
     panel: PANEL,
     prompts: [

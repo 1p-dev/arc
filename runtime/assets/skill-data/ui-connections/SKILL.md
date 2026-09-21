@@ -53,7 +53,7 @@ This build mints and manages the address; the public endpoint that answers at it
 
 ## Your half
 
-- The `a2a_connections` tool lists and inspects what is on this page, publishes and unpublishes, starts a request from a link, ends an approval, removes a shared agent, and opens, updates, suspends, resumes, re-addresses and closes a public link.
+- This skill says where things are. What you can do for the operator (publish, start a request from a link, end an approval, remove a shared agent, open and manage a public link) goes through the `a2a_connections` tool, and the `agent-sharing` skill holds how.
 - No tool reads a pairing code, enters one, or finishes bringing an agent in. Those three are what prove a person on each side agreed. No tool turns a request down either. Name the tab, and wait for the operator.
 
 ## Related places
@@ -65,4 +65,4 @@ Common destinations from here, with the routes to build links from. The route is
 
 The `web-ui-pages` skill is the authority for any route not listed here. Never guess one.
 
-Coverage is partial: you explain the page and act through the `a2a_connections` tool; codes, approving a request and finishing an import are the operator's, on the page.
+Coverage is partial: you explain the page and act as the `agent-sharing` skill describes; codes, approving a request and finishing an import are the operator's, on the page.

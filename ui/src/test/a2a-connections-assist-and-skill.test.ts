@@ -84,6 +84,15 @@ describe("the ui-connections skill and the directories that lead to it", () => {
     expect(description.length).toBeLessThan(300);
   });
 
+  it("says where things are, and names the platform skill that holds what an agent can do", () => {
+    // Lane 04's `agent-sharing` sends an agent here for the page, and this skill
+    // sends it back for the doing. Either half alone leaves an agent that knows
+    // the tool and not the tab, or the tab and not the tool.
+    expect(skill).toContain("the `agent-sharing` skill");
+    expect(readFileSync("../runtime/assets/skills/agent-sharing/SKILL.md", "utf8")).toContain("ui-assistant-sitemap");
+    for (const definition of CONNECTIONS_ASSIST_DEFS) expect(definition.context).toContain("agent-sharing");
+  });
+
   it("promises no public address that answers, until the endpoint ships", () => {
     // ONE LINE TO CHANGE when the open route lands: delete the sentence this
     // finds, and this case with it.
