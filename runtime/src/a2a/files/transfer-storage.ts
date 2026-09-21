@@ -230,9 +230,6 @@ async function land(destination: string, relativePath?: string): Promise<Landing
   }
 }
 
-/** How often a reservation really measures the disk again. The component asks once per network piece. */
-export const A2A_TRANSFER_RECHECK_INTERVAL_MS = 2_000;
-
 /**
  * `admitStorage`: publication space for the WHOLE outstanding set, before any byte.
  *
@@ -242,10 +239,9 @@ export const A2A_TRANSFER_RECHECK_INTERVAL_MS = 2_000;
 export async function admitA2aTransferStorage(
   bytes: number,
   destination: string,
-  /** For a test. Production measures the real filesystem on the real clock. */
-  seams: { now?: () => number; statfs?: StatfsFn } = {},
+  /** For a test. Production measures the real filesystem. */
+  seams: { statfs?: StatfsFn } = {},
 ): Promise<TransferReservation | TransferRefusal> {
-  const now = seams.now ?? Date.now;
   const landing = await land(destination);
   if (!landing) {
     return refuse("destination_unavailable");
@@ -257,16 +253,11 @@ export async function admitA2aTransferStorage(
   if (!admitted.ok) {
     return refuse("storage_refused");
   }
-  let measuredAt = now();
   return {
     release: admitted.reservation.release,
-    // A recheck never reserves (`infra/storage-admission.ts`), and it is asked per
-    // network piece, so between two real measurements the last answer stands.
+    // A recheck never reserves (`infra/storage-admission.ts`). How often it is asked is the
+    // component's to bound (4 MiB of new data AND two seconds, its README), so every ask measures.
     revalidate: async ({ publishBytes }) => {
-      if (now() - measuredAt < A2A_TRANSFER_RECHECK_INTERVAL_MS) {
-        return { ok: true };
-      }
-      measuredAt = now();
       const again = await admitted.reservation.revalidate(demand(publishBytes));
       return again.ok ? { ok: true } : refuse("storage_refused");
     },
