@@ -350,7 +350,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "chat-catalog/session-index.ts": { store: "easy.db+orchestration.db", route: "slot" },
   "trash/chat-trash.ts": { store: "easy.db+orchestration.db", route: "sync" },
 
-  // ---- easy.db (19) ----
+  // ---- easy.db (27) ----
   "agents/session-input/store.ts": { store: "easy.db", route: "sync" },
   "chat-catalog/store.ts": { store: "easy.db", route: "slot" },
   "chat-catalog/title-cache.ts": { store: "easy.db", route: "sync" },
@@ -362,6 +362,8 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // cross-process store without the decision being taken. Taken now, and the
   // answer is the one the guard wants -- a peer's request must never stop the
   // event loop waiting on another writer's WAL lock.
+  // Section 03's content grants, on the same reasoning as the seven below.
+  "a2a/store/content-grants.ts": { store: "easy.db", route: "slot" },
   "a2a/store/contexts.ts": { store: "easy.db", route: "slot" },
   "a2a/store/grants.ts": { store: "easy.db", route: "slot" },
   "a2a/store/nonces.ts": { store: "easy.db", route: "slot" },

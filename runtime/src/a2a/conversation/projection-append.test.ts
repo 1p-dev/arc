@@ -30,6 +30,7 @@ vi.mock("../../gateway/session-utils.lookup.js", async (importOriginal) => ({
 
 import { createSessionTranscriptHeader } from "../../config/sessions.js";
 import { onSessionTranscriptUpdate, type SessionTranscriptUpdate } from "../../sessions/transcript-events.js";
+import { IDEMPOTENCY_TAIL_BYTES } from "../../sessions/transcript-idempotency.js";
 import type { A2aContext } from "../store/types.js";
 import { appendA2aProjectedReply } from "./projection-append.js";
 
@@ -125,6 +126,52 @@ describe("a remote agent's reply in its own chat", () => {
     // peer its second attempt had been delivered a second time.
     expect(retry.status).toBe("duplicate");
     expect(assistantRows()).toHaveLength(1);
+  });
+
+  // THE BOUND ON "ONCE", MEASURED RATHER THAN CLAIMED.
+  //
+  // The independent review of chunk C part 1 (K5) found three docstrings
+  // promising that a retried delivery appends once "even across a restart",
+  // with nothing anywhere testing the importer's half of it. It does hold
+  // across a restart -- the scan reads the file, not a cache -- and it does NOT
+  // hold across a megabyte, because `findIdempotentEntryInTranscriptTailSync`
+  // reads the trailing `IDEMPOTENCY_TAIL_BYTES` and that module says in its own
+  // words that it is not a uniqueness index.
+  //
+  // This case asserts the TRUE bound, including the unhappy half, because a
+  // guarantee nobody has written down is one the next reader will assume is
+  // total. What keeps the bound comfortable is on the hosting side and is
+  // tested there: a finished task replays nothing, and a resubscribe to an
+  // unfinished one sends from the mark stored on its task row rather than from
+  // the conversation's last sixty rows.
+  it("appends a SECOND time once the key has fallen out of the trailing megabyte", () => {
+    const first = appendA2aProjectedReply({
+      context: context(),
+      text: "Here is the draft you asked for.",
+      correlationKey: "grant-1:ctx-1:msg-window",
+    });
+    expect(first.status).toBe("appended");
+
+    // Push the key past the window with rows the scan has to walk over. Written
+    // straight to the file rather than through the appender: what is under test
+    // is the LOOKUP's reach, and a megabyte of real appends would be a slow way
+    // to say the same thing.
+    const filler = `${JSON.stringify({ type: "filler", pad: "x".repeat(64 * 1024) })}\n`;
+    const needed = Math.ceil(IDEMPOTENCY_TAIL_BYTES / Buffer.byteLength(filler)) + 1;
+    fs.appendFileSync(transcriptPath, filler.repeat(needed), "utf8");
+    expect(fs.statSync(transcriptPath).size).toBeGreaterThan(IDEMPOTENCY_TAIL_BYTES);
+
+    const replayed = appendA2aProjectedReply({
+      context: context(),
+      text: "Here is the draft you asked for.",
+      correlationKey: "grant-1:ctx-1:msg-window",
+    });
+
+    expect(
+      replayed.status,
+      "the dedupe reached past its own window, so the three docstrings understate it",
+    ).toBe("appended");
+    expect(assistantRows(), "the person read the same answer twice").toHaveLength(2);
   });
 
   it("appends a genuine follow-up, so the dedupe is by key and not by text", () => {

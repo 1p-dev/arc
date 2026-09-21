@@ -17,6 +17,8 @@ import * as crypto from "crypto";
 import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
+import { isA2aContentGrantId } from "../../a2a/files/content-contract.js";
+import { a2aContentHttpHandler } from "../../a2a/http/content-route.js";
 import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
 import { tryServeMountedSite, tryServeMountedSitePost } from "./host-site.js";
 
@@ -165,6 +167,17 @@ export async function serveFileHttpHandler(req: any, res: any) {
   }
   const token = decodeURIComponent(m[1] ?? "");
   const rest = m[2];
+
+  // A2A content grants share this namespace and share NOTHING else: they are
+  // authorised by the paired key's signature and a human-approved connection
+  // grant, never by the token, and their expiry never deletes a user's file.
+  // The prefix is the dispatch rule (see a2a/files/content-contract.ts), so a
+  // grant id can never fall through to the bearer-link lookup below and a
+  // bearer token can never reach a grant's bytes.
+  if (isA2aContentGrantId(token)) {
+    await a2aContentHttpHandler(req, res, token);
+    return;
+  }
 
   // host_site mounts share the /__files__ namespace (same 16-byte hex token
   // shape). Dispatch first; if the token isn't a site mount, fall through to

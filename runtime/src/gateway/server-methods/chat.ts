@@ -1009,7 +1009,14 @@ export const chatHandlers: GatewayRequestHandlers = {
     // awaited because the person's Stop must not wait on another machine.
     // `cancelA2aDirectChatTurns` reads one indexed row and returns for every
     // ordinary chat.
-    void cancelA2aDirectChatTurns({ sessionKey: rawSessionKey }).catch(() => {
+    //
+    // AND IT IS GIVEN THE SAME REQUESTER THE LOCAL RULE BELOW COMPARES. Without
+    // it this call ran before `canRequesterAbortChatRun` and asked nobody, so a
+    // second device on this instance -- refused the local abort by design --
+    // stopped every remote turn in the chat, and one RPC disagreed with itself
+    // about who owns a run. The comparison is against the device stamped on the
+    // task row at send time (K8).
+    void cancelA2aDirectChatTurns({ sessionKey: rawSessionKey, requester }).catch(() => {
       // Its own log carries the cause; a person's Stop never fails on this.
     });
 
@@ -1218,6 +1225,10 @@ export const chatHandlers: GatewayRequestHandlers = {
           kind: "external_user",
           sourceChannel: "webchat",
         },
+        // WHO IS STARTING THIS, stamped on the task so Stop can ask the same
+        // question the local abort asks. Resolved by the SAME helper the local
+        // rule uses, so a device is spelled one way on both halves of this RPC.
+        requester: resolveChatAbortRequester(client),
       });
       if (sent.status === "refused") {
         respond(

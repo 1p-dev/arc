@@ -6,6 +6,14 @@
  * model harness are other lanes'; nothing here edits them beyond the one
  * scripted-reply helper.
  *
+ * AND IT IS WHERE THE BOOT SWEEP IS PROVED. The recovery used to live entirely
+ * in a promise the send abandons, so an importer restart lost it: this file's
+ * last case now restarts BOTH instances and asserts that the exchange is closed
+ * afterwards, which only the durable task row and the boot sweep can do. It is
+ * deliberately not a unit test with a reopened database: what has to be shown
+ * is that a real process, which keeps no module memory across the restart,
+ * still finishes what it started.
+ *
  * THE CASE THAT BITES is `the host goes away mid-turn and the chat says so`.
  * Before chunk C, three separate paths ended with the person's message in the
  * chat and nothing else, for ever: a send whose response was lost, a host turn
@@ -286,17 +294,52 @@ describe("what the chat says when the other instance stops answering", () => {
       const notices = await waitForDeliveryNotice({ deadlineMs: 4 * 60 * 1000, after: before });
       expect(notices, "a dropped stream left the chat silent").not.toHaveLength(0);
 
-      // Back up, and the host's record is the assertion: ONE user row for that
-      // message. A reconciliation that resent it would have made two.
+      // THE HOST COMES BACK FIRST, AND THAT ORDER IS THE WHOLE POINT.
+      //
+      // The first version of this case asserted the no-duplicate property with
+      // the host still DOWN, which made it vacuous and the independent review
+      // of chunk C part 1 (K9) said so: reconciliation had already run against
+      // a dead socket and answered `unknown`, so a mutation that made it resend
+      // would still have produced one row, because the resend would have gone
+      // nowhere. It was labelled the load-bearing half, which made it worse
+      // than an ordinary weak assertion.
+      //
+      // So the host is live before anything is asserted, and then the IMPORTER
+      // is restarted, which is what puts a reconciliation on the wire at all:
+      // its boot sweep reads the non-terminal task off `easy.db` and chases it
+      // against an instance that can answer (K6). A resend now reaches a live
+      // socket and makes two rows.
       await paired.owner.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
       await waitForProvisionedAgent(paired.owner, { agentId: PROVISIONED_AGENT_ID });
       await waitForResponsiveInstance(paired.owner);
+
+      const beforeSweep = await deliveryNoticeCount();
+      await paired.requester.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
+      await waitForProvisionedAgent(paired.requester, { agentId: PROVISIONED_AGENT_ID });
+      await waitForResponsiveInstance(paired.requester);
+
+      // THE SWEEP'S OWN NOTICE, which is the observable that a restart no
+      // longer loses the exchange. Before the boot sweep there was no
+      // mechanism that could ever write this row, so a `pending` stood for ever
+      // and a chat that restarted mid-turn said nothing at all.
+      const settled = await waitForDeliveryNotice({ deadlineMs: 6 * 60 * 1000, after: beforeSweep });
+      expect(settled, "the importer restarted and the exchange was never closed").not.toHaveLength(0);
+      expect(
+        settled.at(-1),
+        "the sweep left the chat still only saying it is waiting",
+      ).not.toBe("has not been confirmed yet");
+
+      // AND THE HOST'S RECORD IS THE ASSERTION: one user row for that message,
+      // written while the host was live enough to have taken a second.
       const hosted = await history({ which: "owner", sessionKey: paired.hostedChatKey });
       expect(
         hosted.filter((row) => row.role === "user" && textOf([row]).includes(inFlight)),
         "the message was delivered to the host more than once",
       ).toHaveLength(1);
     },
-    CASE_TIMEOUT_MS,
+    // Longer than its siblings, and deliberately: this case now restarts BOTH
+    // instances, and a full boot on a busy box has been measured blocking its
+    // own event loop for 60 to 80 seconds before it serves anything.
+    16 * 60 * 1000,
   );
 });

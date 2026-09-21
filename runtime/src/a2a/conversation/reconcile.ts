@@ -26,9 +26,13 @@
  * same message. The KEY is exact. The LOOKUP behind it is a scan of the last
  * megabyte of the importer's transcript rather than a uniqueness index
  * (`sessions/transcript-idempotency.ts` states that plainly about itself), so
- * "once" means once within that window. A host whose reply is finished is not
- * replayed at all now, which is what keeps the window from mattering on the
- * ordinary path. Raised by the independent review of chunk C part 1 (K5).
+ * "once" means once within that window. Two things on the HOSTING side keep the
+ * window from mattering: a finished task is not replayed at all, and a
+ * resubscribe to an unfinished one sends from the mark stored on its task row
+ * rather than from the conversation's tail, so what can arrive again is this
+ * task's own reply and not every earlier exchange in the conversation. Raised
+ * by the independent review of chunk C part 1 (K5 and K7); the mark is the
+ * durable half of K5 and it landed in part 2.
  *
  * The ingress is where deduplication is decided, and this module goes through
  * the ingress for the same reason the live path does: deciding here would be a

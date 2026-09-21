@@ -48,6 +48,7 @@ import {
 import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "../../browser/paths.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/proxy-files.js";
+import { riderChatToken } from "../../infra/rider-chat-token.js";
 import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
 import { chatIsLiveInPersonsBrowser, chooseRiderBrowserNodeForChat } from "../../browser/rider-browser-choice.js";
 import type { NativeBrowserRuntimeInfo } from "../../browser/server-context.js";
@@ -533,6 +534,8 @@ async function callBrowserProxy(params: {
   body?: unknown;
   timeoutMs?: number;
   profile?: string;
+  /** Which chat is asking (`riderChatToken`), for a person's own browser. */
+  chat?: string;
 }): Promise<BrowserProxyResult> {
   const proxyTimeoutMs =
     typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)
@@ -552,6 +555,7 @@ async function callBrowserProxy(params: {
         body: params.body,
         timeoutMs: proxyTimeoutMs,
         profile: params.profile,
+        ...(params.chat ? { chat: params.chat } : {}),
       },
       idempotencyKey: crypto.randomUUID(),
     },
@@ -1315,6 +1319,9 @@ export function createBrowserTool(opts?: {
                 body: request.body,
                 timeoutMs: request.timeoutMs,
                 profile: request.profile,
+                // So the browser keeps a tab per chat: a request that names no
+                // tab is about the one THIS chat was in, or the one in front.
+                chat: riderChatToken(opts?.agentSessionKey),
               });
               const mapping = await persistProxyFiles(proxy.files);
               applyProxyPaths(proxy.result, mapping);

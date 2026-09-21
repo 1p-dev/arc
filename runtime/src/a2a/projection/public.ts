@@ -42,8 +42,39 @@
 
 import { extractAssistantText } from "../../agents/tools/sessions-helpers.js";
 import { redactSensitiveText } from "../../logging/redact.js";
+import { A2A_CONTENT_GRANT_ID_PREFIX, A2A_CONTENT_ROUTE_PREFIX } from "../files/content-contract.js";
+import { resolveA2aExpectedOrigin } from "../http/request-url.js";
+import { normalizeA2aOrigin } from "../origin.js";
 import { stripInlineDirectiveTagsForDisplay } from "../../utils/directive-tags.js";
 import { type A2aPublicTaskState, isTerminalA2aTaskState } from "../conversation/task-state.js";
+
+/**
+ * Is this a location a peer could actually fetch from us?
+ *
+ * An absolute http(s) URL whose origin is the one this instance answers for,
+ * on the content route. Anything else -- a bare path, another scheme, another
+ * host, another route -- is not a share and does not cross.
+ *
+ * An instance with NO configured public origin answers false for everything,
+ * which is the fail-closed direction: it cannot serve a content grant either,
+ * so a file reference from it could only ever be a dead link or a leak.
+ */
+export function isA2aServableContentUri(uri: string): boolean {
+  const expected = resolveA2aExpectedOrigin();
+  if (!expected) {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    return false;
+  }
+  if (normalizeA2aOrigin(parsed.origin) !== expected) {
+    return false;
+  }
+  return parsed.pathname.startsWith(`${A2A_CONTENT_ROUTE_PREFIX}/${A2A_CONTENT_GRANT_ID_PREFIX}`);
+}
 
 /** A piece of a message as a peer receives it. */
 export type A2aPublicPart =
@@ -135,16 +166,32 @@ export function projectForPeer(item: A2aProjectable): A2aPublicPart[] | null {
     }
     case "system_entry":
       return PUBLIC_SYSTEM_ENTRY_TYPES.has(item.entryType) ? [] : null;
-    case "shared_file":
-      return [
-        {
-          kind: "file",
-          name: item.name,
-          uri: item.uri,
-          ...(item.mimeType ? { mimeType: item.mimeType } : {}),
-          ...(item.bytes !== undefined ? { bytes: item.bytes } : {}),
-        },
-      ];
+    case "shared_file": {
+      // THE URI IS CHECKED HERE OR IT IS CHECKED NOWHERE. Every other arm of
+      // this allowlist sanitises what it passes; this one was an identity
+      // function over a caller-supplied string, so a `file:///home/...` path, a
+      // `workspace://` link or an internal address crossed unchanged and the
+      // only thing stopping one was whoever built the item remembering. The
+      // module's own header says nothing leaves without this function, and that
+      // has to be true of the arm that carries a location.
+      //
+      // The rule is narrow on purpose: an absolute URL on THIS instance's own
+      // content route and nothing else. A peer cannot fetch anything of ours
+      // that is not served by that route, so a reference to anywhere else is
+      // either a mistake or a leak, and both are refusals rather than
+      // best-effort repairs.
+      return isA2aServableContentUri(item.uri)
+        ? [
+            {
+              kind: "file",
+              name: item.name,
+              uri: item.uri,
+              ...(item.mimeType ? { mimeType: item.mimeType } : {}),
+              ...(item.bytes !== undefined ? { bytes: item.bytes } : {}),
+            },
+          ]
+        : null;
+    }
     case "task_state":
       // A state we could not classify is not news for a peer; telling it
       // "unknown" about its own task is noise that reads as information.
