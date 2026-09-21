@@ -34,7 +34,12 @@ export function ConnectionsPanels({
   onChanged: () => Promise<void>;
   onSelectTab: (next: ConnectionsTab) => void;
 }) {
-  const lookups = { peerById: data.peerById, publicationById: data.publicationById, onChanged };
+  const lookups = {
+    peerById: data.peerById,
+    publicationById: data.publicationById,
+    peerHostById: data.peerHostById,
+    onChanged,
+  };
   return (
     <Tabs value={tab} onValueChange={(next) => onSelectTab(next as ConnectionsTab)} className="w-full">
       <TabsContent value="sharedByYou" className="mt-0 space-y-8">

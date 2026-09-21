@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   addAttachmentCalls: [] as unknown[],
   toastErrors: [] as string[],
   chatStartedRef: { current: false } as { current: boolean },
+  agents: [] as Array<{ id: string; executionKind?: string }>,
 }));
 
 vi.mock("sonner", () => ({ toast: { error: (m: string) => state.toastErrors.push(m) } }));
@@ -69,11 +70,13 @@ vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/hooks/useSurfacePresence", () => ({ useSurfacePresence: () => undefined }));
 vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => ({ enabled: false, allProjects: false, scopeProjectId: undefined }) }));
 vi.mock("@/monitors/projects", () => ({ DEFAULT_PROJECT_ID: "default", stampSessionProject: state.stampSessionProject }));
+vi.mock("@/monitors/hooks", () => ({ useAgentList: () => state.agents }));
 
 import { AgentRuntimeProvider } from "@/components/assistant-ui/AgentRuntimeProvider";
 
 beforeEach(() => { vi.clearAllMocks(); state.runtimeOptions = null; state.setTextCalls = [];
   state.addAttachmentCalls = []; state.toastErrors = []; state.chatStartedRef = { current: false };
+  state.agents = [];
   state.sendMessage.mockResolvedValue(undefined); state.stampSessionProject.mockResolvedValue(undefined); });
 afterEach(cleanup);
 
@@ -112,5 +115,44 @@ describe("a send that fails offline keeps the message", () => {
     expect(state.toastErrors[0]).not.toBe("Failed to fetch");
     expect(state.toastErrors[0]).toMatch(/connection dropped/i);
     expect(state.toastErrors[0]).toMatch(/draft/i);
+  });
+});
+
+// A chat with an agent on another installation carries words only, until files
+// can cross. The file is refused BEFORE anything is uploaded, with one sentence,
+// and the draft comes back whole so the person can take the file out and send.
+describe("a file attached in a chat with an agent on another installation", () => {
+  it("is refused before upload, in one sentence, and the draft is handed back", async () => {
+    const { uploadChatAttachment } = await import("@/lib/chat-attachment-store");
+    state.agents = [{ id: "main", executionKind: "a2a" }];
+    render(<AgentRuntimeProvider agentName="main" sessionKey="agent:main:aa:remote"><div /></AgentRuntimeProvider>);
+    await waitFor(() => expect(state.runtimeOptions?.onNew).toBeTypeOf("function"));
+    const pdf = new File(["%PDF"], "invoice.pdf", { type: "application/pdf" });
+    await act(async () => {
+      await state.runtimeOptions?.onNew?.({
+        content: [{ type: "text", text: "here is the invoice" }],
+        attachments: [{ file: pdf, name: "invoice.pdf", contentType: "application/pdf" }],
+      });
+    });
+
+    expect(uploadChatAttachment).not.toHaveBeenCalled();
+    expect(state.sendMessage).not.toHaveBeenCalled();
+    expect(state.toastErrors).toEqual([
+      "Files cannot be sent to an agent on another installation yet. Remove the attachment and send your message on its own.",
+    ]);
+    expect(state.setTextCalls).toContain("here is the invoice");
+    expect(state.addAttachmentCalls).toHaveLength(1);
+    expect((state.addAttachmentCalls[0] as File).name).toBe("invoice.pdf");
+  });
+
+  it("control: words alone go through, in the same chat", async () => {
+    state.agents = [{ id: "main", executionKind: "a2a" }];
+    render(<AgentRuntimeProvider agentName="main" sessionKey="agent:main:aa:remote"><div /></AgentRuntimeProvider>);
+    await waitFor(() => expect(state.runtimeOptions?.onNew).toBeTypeOf("function"));
+    await act(async () => {
+      await state.runtimeOptions?.onNew?.({ content: [{ type: "text", text: "just words" }], attachments: [] });
+    });
+    expect(state.sendMessage).toHaveBeenCalledTimes(1);
+    expect(state.toastErrors).toEqual([]);
   });
 });

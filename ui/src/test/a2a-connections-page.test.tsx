@@ -77,6 +77,14 @@ const PEER = {
   createdAtMs: NOW - 86_400_000,
 };
 
+/** This installation. Every peer list carries it, and an import's grantee is it. */
+const SELF = {
+  peerId: "peer_self",
+  keyId: "key_self000000000000",
+  isSelf: true,
+  createdAtMs: NOW - 90_000_000,
+};
+
 const OUR_PUBLICATION = {
   publicationId: "pub_1",
   hostPeerId: "peer_self",
@@ -116,7 +124,8 @@ const INCOMING = {
 const OUTGOING = {
   requestId: "req_out",
   direction: "import" as const,
-  granteePeerId: "peer_1",
+  // As the runtime writes it: the grantee of a request we started is US.
+  granteePeerId: "peer_self",
   publicationId: "pub_2",
   attempts: 0,
   maxAttempts: 3,
@@ -160,7 +169,7 @@ type Answer =
 const LISTS: Record<string, unknown> = {
   "a2a.publication.list": { publications: [OUR_PUBLICATION, THEIR_PUBLICATION] },
   "a2a.pair.list": { requests: [INCOMING, OUTGOING], peers: [PEER], publications: [OUR_PUBLICATION, THEIR_PUBLICATION] },
-  "a2a.peer.list": { peers: [PEER], grants: [GRANT] },
+  "a2a.peer.list": { peers: [SELF, PEER], grants: [GRANT] },
   "a2a.imported.list": { imported: [IMPORTED], peers: [PEER], publications: [THEIR_PUBLICATION] },
 };
 
@@ -828,8 +837,14 @@ describe("Connections page tabs", () => {
   });
 
   it("puts each direction's approvals on its own tab", async () => {
-    const IMPORT_GRANT = { ...GRANT, grantId: "grant_2", direction: "import" as const, publicationId: "pub_2" };
-    answers["a2a.peer.list"] = { ok: true, payload: { peers: [PEER], grants: [GRANT, IMPORT_GRANT] } };
+    const IMPORT_GRANT = {
+      ...GRANT,
+      grantId: "grant_2",
+      direction: "import" as const,
+      granteePeerId: SELF.peerId,
+      publicationId: "pub_2",
+    };
+    answers["a2a.peer.list"] = { ok: true, payload: { peers: [SELF, PEER], grants: [GRANT, IMPORT_GRANT] } };
 
     renderPage(TAB.sharedByYou);
     await settled();
@@ -843,3 +858,89 @@ describe("Connections page tabs", () => {
     expect(document.querySelector(`[data-a2a-grant="${IMPORT_GRANT.grantId}"]`)).not.toBeNull();
   });
 });
+
+/**
+ * What another installation is called.
+ *
+ * The rows said "Instance 1a2b3c4d", and under "Access you have been given" that
+ * was THIS installation's own key: the grantee of an import is us, and the row
+ * named its grantee. The fixtures here used to give an import the other side as
+ * its grantee, which the runtime never writes, so nothing saw it.
+ */
+describe("what another installation is called", () => {
+  const UNNAMED = { ...PEER, label: undefined };
+  const THEIRS_WITH_ADDRESS = {
+    ...THEIR_PUBLICATION,
+    cardUrl: "https://theirs.example/__a2a__/agent/secret-internal-name",
+  };
+  const IMPORT_GRANT = {
+    ...GRANT,
+    grantId: "grant_2",
+    direction: "import" as const,
+    granteePeerId: SELF.peerId,
+    publicationId: "pub_2",
+  };
+
+  function listsWith(peer: typeof UNNAMED | typeof PEER, incoming: Record<string, unknown> = INCOMING) {
+    answers["a2a.publication.list"] = { ok: true, payload: { publications: [OUR_PUBLICATION, THEIRS_WITH_ADDRESS] } };
+    answers["a2a.pair.list"] = {
+      ok: true,
+      payload: { requests: [incoming, OUTGOING], peers: [peer], publications: [OUR_PUBLICATION, THEIRS_WITH_ADDRESS] },
+    };
+    answers["a2a.peer.list"] = { ok: true, payload: { peers: [SELF, peer], grants: [GRANT, IMPORT_GRANT] } };
+    answers["a2a.imported.list"] = {
+      ok: true,
+      payload: { imported: [IMPORTED], peers: [peer], publications: [THEIRS_WITH_ADDRESS] },
+    };
+  }
+
+  // THE ONE THAT BITES.
+  it("names the agent's host under access we were given, never this installation itself", async () => {
+    listsWith(UNNAMED);
+    renderPage(TAB.sharedWithYou);
+    await settled();
+
+    const grant = document.querySelector(`[data-a2a-grant="${IMPORT_GRANT.grantId}"]`);
+    expect(grant).toHaveTextContent("theirs.example");
+    expect(grant).toHaveTextContent("key_abcdef012345");
+    expect(document.body).not.toHaveTextContent("key_self");
+    // The asking row and the shared agent's row say the same name.
+    expect(document.querySelector(`[data-a2a-request="${OUTGOING.requestId}"]`)).toHaveTextContent("on theirs.example");
+    expect(document.querySelector(`[data-a2a-imported="${IMPORTED.localAgentId}"]`)).toHaveTextContent("theirs.example");
+    // Only the host: the path names the owner's private id for their agent.
+    expect(document.body.innerHTML).not.toContain("secret-internal-name");
+  });
+
+  it("prefers the name somebody gave it", async () => {
+    listsWith(PEER);
+    renderPage(TAB.sharedWithYou);
+    await settled();
+    expect(document.querySelector(`[data-a2a-grant="${IMPORT_GRANT.grantId}"]`)).toHaveTextContent("Nordvik");
+  });
+
+  it("calls an installation that is asking by the host in its request", async () => {
+    // A different installation from the one that shares with us, so the only
+    // address known for it is the one in its own request.
+    const asking = { ...UNNAMED, peerId: "peer_3", keyId: "key_1a2b3c4d5e6f7080" };
+    listsWith(UNNAMED, { ...INCOMING, granteePeerId: asking.peerId, returnOrigin: "https://asking.example/ignored" });
+    answers["a2a.peer.list"] = { ok: true, payload: { peers: [SELF, UNNAMED, asking], grants: [] } };
+    renderPage(TAB.requests);
+    await settled();
+    expect(await screen.findByText("asking.example wants this agent")).toBeVisible();
+  });
+
+  it("falls back to the start of its key when no name and no address are known", async () => {
+    // An installation we approved that shares nothing with us: its request is
+    // answered and gone, and the approval row carries no address.
+    listsWith(UNNAMED);
+    const approved = { ...UNNAMED, peerId: "peer_2", keyId: "key_9f8e7d6c5b4a3210" };
+    const theirGrant = { ...GRANT, grantId: "grant_3", granteePeerId: approved.peerId };
+    answers["a2a.peer.list"] = { ok: true, payload: { peers: [SELF, UNNAMED, approved], grants: [theirGrant] } };
+    renderPage(TAB.sharedByYou);
+    await settled();
+    expect(document.querySelector(`[data-a2a-grant="${theirGrant.grantId}"]`)).toHaveTextContent(
+      "Installation key_9f8e",
+    );
+  });
+});
+

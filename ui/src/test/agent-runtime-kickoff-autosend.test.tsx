@@ -120,6 +120,8 @@ vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/hooks/useSurfacePresence", () => ({ useSurfacePresence: () => undefined }));
 vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => state.project }));
+// The provider asks the roster whether the chat's agent runs elsewhere.
+vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [] }));
 vi.mock("@/monitors/projects", () => ({
   DEFAULT_PROJECT_ID: "default",
   stampSessionProject: state.stampSessionProject,

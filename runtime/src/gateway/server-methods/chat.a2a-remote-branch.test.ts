@@ -15,12 +15,29 @@ import type { GatewayRequestContext } from "./types.js";
  * imported id centrally and `chat.send` answered "unknown agent id" for an agent
  * the roster plainly shows, which sends an operator looking for a registration
  * that is there.
+ *
+ * The last block is the branch TAKEN, with a transport bound, which is the only
+ * state a browser's send reaches. `chat.stop-remote-half.test.ts` could not see
+ * the stop case there: its chat is a local agent's, which never takes this
+ * branch. That door still matters, for a local agent whose teammate is remote.
  */
 
 const dispatchSpy = vi.hoisted(() => vi.fn());
+const sendSpy = vi.hoisted(() => vi.fn());
+const cancelSpy = vi.hoisted(() => vi.fn());
+/** What the session record holds beyond its id, movable for the one case that reads it. */
+const sessionRecord = vi.hoisted(() => ({ extra: {} as Record<string, unknown> }));
 
 vi.mock("../../auto-reply/dispatch.js", () => ({
   dispatchInboundMessage: dispatchSpy,
+}));
+
+vi.mock("../../a2a/conversation/outbound.js", () => ({
+  sendA2aConversationMessage: sendSpy,
+}));
+
+vi.mock("../../a2a/conversation/cancel.js", () => ({
+  cancelA2aDirectChatTurns: cancelSpy,
 }));
 
 vi.mock("../session-utils.js", async (importOriginal) => {
@@ -30,13 +47,17 @@ vi.mock("../session-utils.js", async (importOriginal) => {
     loadSessionEntry: (rawKey: string) => ({
       cfg: { session: { mainKey: "main" } },
       storePath: "/tmp/does-not-matter/sessions.json",
-      entry: { sessionId: "session-a2a-branch", sessionFile: "/tmp/does-not-matter/session.jsonl" },
+      entry: {
+        sessionId: "session-a2a-branch",
+        sessionFile: "/tmp/does-not-matter/session.jsonl",
+        ...sessionRecord.extra,
+      },
       canonicalKey: rawKey,
     }),
   };
 });
 
-const { chatHandlers } = await import("./chat.js");
+const { chatHandlers, resolveChatActivitySnapshot } = await import("./chat.js");
 const { createA2aTestEnvironment, createA2aTestKeys } = await import("../../a2a/a2a.test-helpers.js");
 const { ensureSelfA2aPeer } = await import("../../a2a/service.js");
 const { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } = await import("../../a2a/store/grants.js");
@@ -45,6 +66,7 @@ const { upsertA2aPublishedAgent } = await import("../../a2a/store/publications.j
 const { openA2aContext } = await import("../../a2a/store/contexts.js");
 const { a2aHostedSessionKey } = await import("../../a2a/conversation/admission.js");
 const { A2A_LOCAL_ONLY_RETURN_ROUTE } = await import("../../a2a/conversation/return-route.js");
+const { setA2aTransport } = await import("../../a2a/transport/types.js");
 
 type A2aTestEnvironment = ReturnType<typeof createA2aTestEnvironment>;
 
@@ -64,17 +86,32 @@ function createContext(): GatewayRequestContext {
     removeChatRun: vi.fn(),
     dedupe: new Map(),
     registerToolEventRecipient: vi.fn(),
+    loadGatewayModelCatalog: async () => [],
     logGateway: { warn: vi.fn(), debug: vi.fn(), info: vi.fn() },
   } as unknown as GatewayRequestContext;
 }
 
-async function sendTo(sessionKey: string) {
+/** The browser, and something that is not: only the first keeps an outbox to acknowledge. */
+const BROWSER = {
+  connId: "conn-1",
+  connect: { client: { id: "easy-control-ui" }, device: { id: "device-1" }, scopes: ["operator.write"] },
+};
+const NOT_A_BROWSER = { ...BROWSER, connect: { ...BROWSER.connect, client: { id: "cli" } } };
+
+async function sendTo(
+  sessionKey: string,
+  options?: { message?: string; idempotencyKey?: string; client?: typeof BROWSER },
+) {
   const respond = vi.fn();
   await chatHandlers["chat.send"]({
-    params: { sessionKey, message: "are the numbers ready?", idempotencyKey: `send-${Math.random()}` },
+    params: {
+      sessionKey,
+      message: options?.message ?? "are the numbers ready?",
+      idempotencyKey: options?.idempotencyKey ?? `send-${Math.random()}`,
+    },
     respond: respond as never,
     req: { type: "req", id: "1", method: "chat.send" },
-    client: null,
+    client: (options?.client ?? null) as never,
     isWebchatConnect: () => false,
     context: createContext(),
   });
@@ -101,10 +138,16 @@ async function setUpImport() {
 
 beforeEach(() => {
   dispatchSpy.mockReset();
+  sessionRecord.extra = {};
+  sendSpy.mockReset();
+  sendSpy.mockResolvedValue({ status: "started", context: { contextKey: "ctx-1" } });
+  cancelSpy.mockReset();
+  cancelSpy.mockResolvedValue({ requested: 0, settled: 0, unreachable: 0, notYours: 0 });
   env = createA2aTestEnvironment("a2a-chat-branch-");
 });
 
 afterEach(() => {
+  setA2aTransport(null);
   env.dispose();
 });
 
@@ -181,5 +224,59 @@ describe("chat.send and an imported agent", () => {
     const error = respond.mock.calls[0]?.[2] as { details?: { reason?: string } } | undefined;
     expect(error?.details?.reason).toBe("grant_revoked");
     expect(dispatchSpy).not.toHaveBeenCalled();
+  });
+
+  /**
+   * THE BRANCH TAKEN. A transport is bound, so the agent resolves `remote` and
+   * the message goes to `sendA2aConversationMessage`, mocked here because what
+   * is pinned is what this handler hands it and what it answers.
+   */
+  describe("with a transport bound", () => {
+    const REMOTE_CHAT = "agent:acme-researcher:main";
+
+    beforeEach(async () => {
+      await setUpImport();
+      setA2aTransport({} as never);
+    });
+
+    it("gives the browser's row its client id, so the browser can retire its own copy", async () => {
+      const respond = await sendTo(REMOTE_CHAT, { idempotencyKey: "row-1", client: BROWSER });
+      expect(sendSpy).toHaveBeenCalledTimes(1);
+      expect(sendSpy.mock.calls[0]?.[0]).toMatchObject({ idempotencyKey: "row-1", clientMessageId: "row-1" });
+      expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ status: "started", contextKey: "ctx-1" }));
+    });
+
+    it("gives no client id to a caller that keeps no outbox", async () => {
+      await sendTo(REMOTE_CHAT, { idempotencyKey: "row-2", client: NOT_A_BROWSER });
+      expect(sendSpy).toHaveBeenCalledTimes(1);
+      expect(sendSpy.mock.calls[0]?.[0]).not.toHaveProperty("clientMessageId");
+    });
+
+    it("stops the turn on the other instance when stop is typed, and sends the peer nothing", async () => {
+      const respond = await sendTo(REMOTE_CHAT, { message: "/stop", client: BROWSER });
+      expect(cancelSpy).toHaveBeenCalledTimes(1);
+      expect(cancelSpy.mock.calls[0]?.[0]).toMatchObject({
+        sessionKey: REMOTE_CHAT,
+        requester: { connId: "conn-1", deviceId: "device-1" },
+      });
+      expect(sendSpy).not.toHaveBeenCalled();
+      expect(respond).toHaveBeenCalledWith(true, { ok: true, aborted: false, runIds: [] });
+    });
+
+    it("tells the chat until when a reply is still expected, and null when none is", async () => {
+      // Stop leaves nothing in the transcript and nothing fires when the window
+      // passes, so this is the only way the chat learns it has stopped waiting.
+      expect((await resolveChatActivitySnapshot(REMOTE_CHAT, createContext())).a2aRepliesAllowedUntil).toBeNull();
+      sessionRecord.extra = { a2aRepliesAllowedUntil: 1_790_000_000_000 };
+      expect((await resolveChatActivitySnapshot(REMOTE_CHAT, createContext())).a2aRepliesAllowedUntil).toBe(
+        1_790_000_000_000,
+      );
+    });
+
+    it("control: an ordinary sentence cancels nothing", async () => {
+      await sendTo(REMOTE_CHAT, { client: BROWSER });
+      expect(cancelSpy).not.toHaveBeenCalled();
+      expect(sendSpy).toHaveBeenCalledTimes(1);
+    });
   });
 });

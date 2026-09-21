@@ -10,13 +10,14 @@ import {
 } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
-import type {
-  A2aGrantRow,
-  A2aImportedAgentRow,
-  A2aOpenPublicationRow,
-  A2aPairingRequestRow,
-  A2aPeerRow,
-  A2aPublicationRow,
+import {
+  peerHosts,
+  type A2aGrantRow,
+  type A2aImportedAgentRow,
+  type A2aOpenPublicationRow,
+  type A2aPairingRequestRow,
+  type A2aPeerRow,
+  type A2aPublicationRow,
 } from "@/lib/a2a-connections";
 
 /**
@@ -46,6 +47,8 @@ export type ConnectionsData = {
   open: A2aOpenPublicationRow[];
   peerById: Map<string, A2aPeerRow>;
   publicationById: Map<string, A2aPublicationRow>;
+  /** Where each installation answers, for a name better than the start of its key. */
+  peerHostById: Map<string, string>;
 };
 
 export type ConnectionsState = {
@@ -71,6 +74,7 @@ const EMPTY: ConnectionsData = {
   open: [],
   peerById: new Map(),
   publicationById: new Map(),
+  peerHostById: new Map(),
 };
 
 /** A peer asking for access should appear without the operator reloading. */
@@ -78,7 +82,7 @@ const REFRESH_INTERVAL_MS = 15_000;
 
 export function useConnections(): ConnectionsState {
   const gateway = useGateway();
-  const [raw, setRaw] = useState<Omit<ConnectionsData, "peerById" | "publicationById">>(EMPTY);
+  const [raw, setRaw] = useState<Omit<ConnectionsData, "peerById" | "publicationById" | "peerHostById">>(EMPTY);
   const [peerRows, setPeerRows] = useState<A2aPeerRow[]>([]);
   const [publicationRows, setPublicationRows] = useState<A2aPublicationRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -132,6 +136,7 @@ export function useConnections(): ConnectionsState {
       ...raw,
       peerById: new Map(peerRows.map((peer) => [peer.peerId, peer])),
       publicationById: new Map(publicationRows.map((row) => [row.publicationId, row])),
+      peerHostById: peerHosts(publicationRows, raw.requests),
     }),
     [raw, peerRows, publicationRows],
   );

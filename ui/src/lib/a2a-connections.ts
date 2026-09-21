@@ -352,14 +352,75 @@ export type A2aImportedRefreshResult = { localAgentId: string; card: A2aShareCar
 // ---------------------------------------------------------------------------
 
 /**
- * What to call a peer. `keyId` rides along wherever the label does, shortened,
- * because a label is the operator's nickname for the other instance and two of
- * them may read the same; the key is what actually distinguishes them.
+ * What to call another installation: the best name this one truthfully has.
+ *
+ * A name somebody gave it, then the host it answers at, and only then the start
+ * of its key. Nothing on the pairing wire carries an installation's own name,
+ * so there is none to prefer, and the name on a share card is the AGENT's and
+ * says nothing about who runs it. `keyId` still rides along wherever this does,
+ * shortened, because two installations may be given the same name and one host
+ * may change hands; the key is what actually distinguishes them.
  */
-export function peerName(peer: A2aPeerRow | undefined, peerId: string): string {
+export function peerName(peer: A2aPeerRow | undefined, peerId: string, host?: string): string {
   const label = peer?.label?.trim();
   if (label) return label;
-  return peer ? `Instance ${peer.keyId.slice(0, 8)}` : `Instance ${peerId.slice(0, 8)}`;
+  if (host) return host;
+  const id = peer?.keyId ?? peerId;
+  return id ? `Installation ${id.slice(0, 8)}` : "Another installation";
+}
+
+/** The host an address answers at, and nothing after it. Undefined when it will not parse. */
+function hostOf(address: string | undefined): string | undefined {
+  if (!address) return undefined;
+  try {
+    return new URL(address).host || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Where each known installation answers, from what the lists already carry.
+ *
+ * Two facts and no new one. An installation that HOSTS an agent shared with us
+ * is known by that agent's protocol address, of which only the host is read:
+ * the path names the owner's private id for their agent. One that is ASKING for
+ * ours is known by the reply address in its signed request. An installation we
+ * have already approved is in neither once its request is answered, because the
+ * approval row the page receives does not carry the address the runtime keeps
+ * for it, so it falls back to its key.
+ */
+export function peerHosts(
+  publications: readonly A2aPublicationRow[],
+  requests: readonly A2aPairingRequestRow[],
+): Map<string, string> {
+  const hosts = new Map<string, string>();
+  for (const publication of publications) {
+    const host = publication.isLocal ? undefined : hostOf(publication.cardUrl);
+    if (host) hosts.set(publication.hostPeerId, host);
+  }
+  for (const request of requests) {
+    const host = request.direction === "export" ? hostOf(request.returnOrigin) : undefined;
+    if (host && !hosts.has(request.granteePeerId)) hosts.set(request.granteePeerId, host);
+  }
+  return hosts;
+}
+
+/**
+ * The installation a request or an approval is ABOUT, which is not always its
+ * grantee.
+ *
+ * The grantee of an `export` is the other installation. The grantee of an
+ * `import` is THIS one, because the approval is ours to use, so a row that named
+ * its grantee was naming ourselves: "Instance 1a2b3c4d" under "Access you have
+ * been given" was this installation's own key. The other side of an import is
+ * whoever hosts the agent.
+ */
+export function counterpartPeerId(
+  row: { direction: A2aGrantDirection; granteePeerId: string },
+  publication: A2aPublicationRow | undefined,
+): string {
+  return row.direction === "export" ? row.granteePeerId : (publication?.hostPeerId ?? "");
 }
 
 export function shortKeyId(keyId: string): string {
@@ -477,6 +538,52 @@ export const REMOTE_AGENT_HOSTED_CONTROLS = [
 
 export const REMOTE_AGENT_CONTROL_REASON =
   "This agent runs on the instance that shared it. Its model, effort, tools, files and memory are set there.";
+
+/**
+ * What the chat says about a message that will not be answered.
+ *
+ * The runtime writes one typed entry, `a2a-delivery-failed`, and says which of
+ * two things happened in `data.a2aDelivery`: `failed` (the message did not get
+ * there, or the other installation ended the exchange without an answer) and
+ * `unknown` (nothing could be established). The entry's own text carries the
+ * runtime's detail, which can be a socket error or a token, so the chat never
+ * shows it: the sentence is chosen from the state, in a person's words.
+ *
+ * Transcripts written before 2026-09-21 also hold `pending` and `recovered`.
+ * Both bracketed a slow answer with a notice about nothing, so they read as
+ * nothing here, as does any state this build has not heard of.
+ */
+export const A2A_DELIVERY_ENTRY_TYPE = "a2a-delivery-failed";
+
+const A2A_DELIVERY_NOTICE_SENTENCES = {
+  failed: "That message did not go through to the other installation.",
+  unknown: "Easy could not confirm that message reached the other installation.",
+} as const;
+
+export type A2aDeliveryNoticeState = keyof typeof A2A_DELIVERY_NOTICE_SENTENCES;
+
+export function a2aDeliveryNotice(
+  system: { type: string; data?: Record<string, unknown> } | undefined,
+): { state: A2aDeliveryNoticeState; text: string } | null {
+  if (system?.type !== A2A_DELIVERY_ENTRY_TYPE) return null;
+  const state = system.data?.a2aDelivery;
+  if (state !== "failed" && state !== "unknown") return null;
+  return { state, text: A2A_DELIVERY_NOTICE_SENTENCES[state] };
+}
+
+/** What the thread says while a chat waits for an agent on another installation. */
+export function remoteReplyWaitingWords(agentDisplayName: string): string {
+  return `Waiting for ${agentDisplayName}`;
+}
+
+/**
+ * What the composer says when a file is attached in a chat with a shared agent.
+ *
+ * Its media controls are not drawn there, so this is for a file that was pasted
+ * or dropped in. It says what to do, because the draft is handed back intact.
+ */
+export const REMOTE_AGENT_NO_ATTACHMENTS =
+  "Files cannot be sent to an agent on another installation yet. Remove the attachment and send your message on its own.";
 
 /**
  * What to call a message from another instance whose authorship will not read.

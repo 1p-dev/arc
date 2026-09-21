@@ -143,6 +143,12 @@ export interface UseChatSyncOptions {
   pollIntervalMs?: number;
   /** Agent ID for the runtime request. */
   agentId?: string;
+  /**
+   * This chat's agent runs on another instance (`isRemoteAgent`, asked by the
+   * caller). Its messages go through `chat.send`, which owns that branch in the
+   * gateway, and no local run is started for them.
+   */
+  remoteAgent?: boolean;
   /** Optional streaming text transform (e.g. strip artifact blocks). May have side effects -- only called from event handlers, never during render. */
   transformAssistantText?: TransformAssistantText;
   /** Pure text-only transform for server history messages. Called inside useMemo (render phase) so it MUST NOT trigger state updates. Falls back to transformAssistantText when not provided. */
@@ -377,6 +383,12 @@ export interface UseChatSyncResult {
   sessionRouteThinking: Record<string, string> | null;
   /** Session fast-mode override from the server, if set. */
   sessionFastMode: boolean | null;
+  /**
+   * Until when this chat still expects a reply from another instance, as the
+   * runtime holds it; null when it expects none. A send opens it, Stop closes
+   * it, and nothing fires when it passes, so a reader compares it with now.
+   */
+  a2aRepliesAllowedUntil: number | null;
   /** Transient fallback in effect: the selected model could not answer and
    *  runs are landing on `active`. Null when selection and runtime agree. */
   sessionModelFallback: SessionModelFallback | null;
@@ -520,6 +532,8 @@ interface FetchHistoryResult {
   routeThinking: Record<string, string> | null;
   /** Session fast-mode override, if set. */
   fastMode: boolean | null;
+  /** Until when a reply from another instance is still expected; null when none is. */
+  a2aRepliesAllowedUntil: number | null;
   /** Transient fallback notice ("selected X, running on Y"); null when none. */
   modelFallback: SessionModelFallback | null;
   /** Server-side marker that the current turn is between tools_load and its automatic follow-up. */
@@ -1030,11 +1044,17 @@ type ChatActivityPayload = {
   thinkingLevelSource?: string;
   routeThinking?: Record<string, string> | null;
   fastMode?: boolean;
+  a2aRepliesAllowedUntil?: unknown;
   modelFallback?: unknown;
   autoContinuationPending?: unknown;
   sessionActivity?: unknown;
   activity?: unknown;
 };
+
+/** The reply window off a session payload: a positive timestamp, or null. */
+function readA2aRepliesAllowedUntil(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
 
 function historyResultFromPage(
   pagePayload: HistoryPagePayload,
@@ -1065,6 +1085,7 @@ function historyResultFromPage(
   const thinkingLevelSource = typeof act?.thinkingLevelSource === "string" ? act.thinkingLevelSource : null;
   const routeThinking = normalizeRouteThinking(act?.routeThinking);
   const fastMode = typeof act?.fastMode === "boolean" ? act.fastMode : null;
+  const a2aRepliesAllowedUntil = readA2aRepliesAllowedUntil(act?.a2aRepliesAllowedUntil);
   const modelFallback = normalizeModelFallback(act?.modelFallback);
   const autoContinuationPending = normalizeAutoContinuationPending(act?.autoContinuationPending);
   const sessionActivity = normalizeSessionActivity(act?.sessionActivity ?? act?.activity);
@@ -1081,6 +1102,7 @@ function historyResultFromPage(
     thinkingLevelSource,
     routeThinking,
     fastMode,
+    a2aRepliesAllowedUntil,
     modelFallback,
     autoContinuationPending,
     sessionActivity,
@@ -1160,6 +1182,7 @@ async function fetchOpenedHistory(
       thinkingLevelSource: null,
       routeThinking: null,
       fastMode: null,
+      a2aRepliesAllowedUntil: null,
       modelFallback: null,
       autoContinuationPending: null,
       sessionActivity: null,
@@ -1230,6 +1253,7 @@ async function fetchHistoryLegacy(
       thinkingLevelSource: null,
       routeThinking: null,
       fastMode: null,
+      a2aRepliesAllowedUntil: null,
       modelFallback: null,
       autoContinuationPending: null,
       sessionActivity: null,
@@ -1292,6 +1316,9 @@ async function fetchHistoryLegacy(
     thinkingLevelSource,
     routeThinking,
     fastMode,
+    a2aRepliesAllowedUntil: readA2aRepliesAllowedUntil(
+      (payload as { a2aRepliesAllowedUntil?: unknown }).a2aRepliesAllowedUntil,
+    ),
     // Legacy chat.history predates the fallback notice field.
     modelFallback: null,
     autoContinuationPending,
@@ -2588,6 +2615,8 @@ export function useChatSync(
   onRunCompleteRef.current = options?.onRunComplete;
   const onInlineUserTurnRejectedRef = useRef(options?.onInlineUserTurnRejected);
   onInlineUserTurnRejectedRef.current = options?.onInlineUserTurnRejected;
+  const remoteAgentRef = useRef(options?.remoteAgent === true);
+  remoteAgentRef.current = options?.remoteAgent === true;
   const applyQueuedSessionSettings = options?.applyQueuedSessionSettings;
 
   // Mount-time seed: SessionContext's messages when it owns this session (the
@@ -2685,6 +2714,7 @@ export function useChatSync(
   const [sessionThinkingLevelSource, setSessionThinkingLevelSource] = useState<string | null>(null);
   const [sessionRouteThinking, setSessionRouteThinking] = useState<Record<string, string> | null>(null);
   const [sessionFastMode, setSessionFastMode] = useState<boolean | null>(null);
+  const [a2aRepliesAllowedUntil, setA2aRepliesAllowedUntil] = useState<number | null>(null);
   const [sessionModelFallback, setSessionModelFallback] = useState<SessionModelFallback | null>(
     null,
   );
@@ -3006,11 +3036,11 @@ export function useChatSync(
     return true;
   }, [setQueuePaused, syncPendingSends]);
 
-  const restoreUnpersistedSend = useCallback((pending: PendingSend, error?: unknown) => {
+  const restoreUnpersistedSend = useCallback((pending: PendingSend, error?: unknown, issue?: string) => {
     // A permanent rejection (e.g. the runtime's "unknown agent id") stays on
     // the row: a toast alone leaves "Message not sent. Kept in queue." with an
     // endlessly failing retry and no visible reason (#477).
-    const permanentIssue = permanentSendRejectionIssue(error);
+    const permanentIssue = issue ?? permanentSendRejectionIssue(error);
     const restored = {
       ...pending,
       status: undefined,
@@ -3539,6 +3569,7 @@ export function useChatSync(
       setSessionThinkingLevelSource(result.thinkingLevelSource);
       setSessionRouteThinking(result.routeThinking);
       setSessionFastMode(result.fastMode);
+      setA2aRepliesAllowedUntil(result.a2aRepliesAllowedUntil);
       setSessionModelFallback(result.modelFallback);
 
       // --- Server-authoritative activity detection ---
@@ -5747,6 +5778,52 @@ export function useChatSync(
     ) ?? null;
   }, [gateway, options?.agentId, syncPendingSends]);
 
+  // The reply window as the runtime holds it now. A send opens it, and the
+  // window is what says this chat is waiting, so it is read back rather than
+  // the runtime's day restated here. A failed read costs nothing: the next open
+  // or full sync carries it.
+  const refreshA2aReplyWindow = useCallback(async (key: string) => {
+    try {
+      const res = await gateway.request("chat.activity", { sessionKey: key });
+      if (!res.ok || key !== sessionKeyRef.current) return;
+      setA2aRepliesAllowedUntil(readA2aRepliesAllowedUntil(
+        (res.payload as { a2aRepliesAllowedUntil?: unknown } | undefined)?.a2aRepliesAllowedUntil,
+      ));
+    } catch {
+      // See above.
+    }
+  }, [gateway]);
+
+  // A chat whose agent runs on another instance. The `agent` method refuses an
+  // imported agent outright and `chat.send` owns that branch in the gateway, so
+  // there is no local run to start, stream or end. The outbox row is left as an
+  // idle send leaves it: the gateway writes the person's durable row, carrying
+  // this row's id, before anything leaves, and that row is the acknowledgement.
+  // The reply arrives as a pushed transcript row, like any words written
+  // outside a run. The one accepted answer with no row behind it is a typed
+  // stop, which the gateway acts on and writes nothing for.
+  const sendToRemoteAgent = useCallback(async (pending: PendingSend) => {
+    try {
+      const res = await gateway.request("chat.send", {
+        sessionKey: pending.sessionKey,
+        message: pending.text,
+        idempotencyKey: pending.id,
+      });
+      if (!res.ok) {
+        restoreUnpersistedSend(pending, res.error, stringifyRunError(res.error, "") || undefined);
+        return;
+      }
+      if ((res.payload as { status?: string } | undefined)?.status !== "started") {
+        syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id));
+        return;
+      }
+      void syncTranscriptDelta("remote-send-accepted");
+      void refreshA2aReplyWindow(pending.sessionKey);
+    } catch (error) {
+      restoreUnpersistedSend(pending, error);
+    }
+  }, [gateway, refreshA2aReplyWindow, restoreUnpersistedSend, syncPendingSends, syncTranscriptDelta]);
+
   const performSendMessageNow = useCallback(async (pending: PendingSend) => {
     // Send to the ORIGIN session, never the live one (#119). If the user
     // switched chats between dequeue and this call, re-home the item to its
@@ -5778,13 +5855,19 @@ export function useChatSync(
         runId: pending.id,
         data: {
           clientId: pending.id,
-          transport: durableReferenceSend ? "session-input" : "agent",
+          transport: remoteAgentRef.current ? "chat.send" : durableReferenceSend ? "session-input" : "agent",
           messageChars: pending.text.length,
           attachmentCount: pending.attachments?.length ?? 0,
         },
       },
       `text=${pending.text.length} attachments=${pending.attachments?.length ?? 0}`,
     );
+
+    // Above the command branch: a remote chat has no local command layer.
+    if (remoteAgentRef.current) {
+      await sendToRemoteAgent(pending);
+      return;
+    }
 
     if (pending.text.trimStart().startsWith("/") && !durableReferenceSend) {
       await sendSlashCommand(pending);
@@ -5977,6 +6060,7 @@ export function useChatSync(
     restoreUnpersistedSend,
     setIsRunning,
     sendSlashCommand,
+    sendToRemoteAgent,
     syncPendingSends,
     syncTranscriptDelta,
   ]);
@@ -5990,6 +6074,11 @@ export function useChatSync(
     clearAutoContinuationPending("cancel-run", key);
     setIsRunning(false);
     activeRunIdRef.current = null;
+    // Stop closes the reply window in the runtime and writes nothing into the
+    // chat. Cleared here and not read back: `chat.abort` answers before that
+    // write is sure to have landed, and a read that raced it would bring the
+    // waiting line back.
+    if (remoteAgentRef.current) setA2aRepliesAllowedUntil(null);
     // Bump generation so any in-flight fetches from the old run are ignored
     streamGenRef.current += 1;
     const gen = streamGenRef.current;
@@ -7323,6 +7412,7 @@ export function useChatSync(
     sessionThinkingLevelSource,
     sessionRouteThinking,
     sessionFastMode,
+    a2aRepliesAllowedUntil,
     sessionModelFallback,
     hasMoreOlder,
     loadOlder,

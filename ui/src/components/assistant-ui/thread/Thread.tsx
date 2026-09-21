@@ -22,13 +22,15 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurface } from "@/hooks/use-surface";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { ThreadRibbonBand } from "./RibbonBand";
-import { useMessageWindow, useChatComposer, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useChatAgentIsRemote, useMessageWindow, useChatComposer, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { RemoteReplyWaitingLine } from "@/components/chat/RemoteReplyWaitingLine";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
 import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, HomeQuickActionsSlotContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
   CurrentReplyContext,
   OutboardAvatarsContext,
   hasOutboardAvatarRoom,
+  offeredTranscriptActions,
 } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
@@ -653,6 +655,7 @@ const Thread = ({
   );
   // threadRevealed comes from useThreadReveal below (after its inputs exist).
 
+  const agentIsRemote = useChatAgentIsRemote();
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
   // when they actually do -- avoiding message component remounts.
@@ -663,12 +666,12 @@ const Thread = ({
       onPreviewUrlOpen,
       onImagePreviewOpen,
       onArtifactView,
-      onForkAtMessage: readOnly ? undefined : onForkAtMessage,
-      onDeleteMessage: readOnly ? undefined : onDeleteMessage,
-      onRewindToMessage: readOnly ? undefined : onRewindToMessage,
-      onReplayMessage: readOnly ? undefined : onReplayMessage,
+      ...offeredTranscriptActions(
+        { onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage },
+        { readOnly: !!readOnly, remoteAgent: agentIsRemote },
+      ),
     }),
-    [onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen, onImagePreviewOpen, onArtifactView, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage, readOnly],
+    [onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen, onImagePreviewOpen, onArtifactView, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage, readOnly, agentIsRemote],
   );
 
   // Track whether the thread is empty (no messages) for centered layout.
@@ -1292,6 +1295,7 @@ const Thread = ({
             SystemMessage,
           }}
         />
+        <RemoteReplyWaitingLine />
         {/* The free-floating compaction banner lived here until 2026-09-16.
             It was the last of the three loose chips: it owned the "a compaction
             is running" moment on its own, could not say who asked or what came

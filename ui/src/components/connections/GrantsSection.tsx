@@ -8,6 +8,7 @@ import { useConfirmDialog } from "@/components/connections/useConfirmDialog";
 import { a2aGrantRevoke } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import {
+  counterpartPeerId,
   grantStateWords,
   peerName,
   publicationName,
@@ -59,12 +60,14 @@ export function GrantsSection({
   grants,
   peerById,
   publicationById,
+  peerHostById,
   onChanged,
 }: {
   direction: A2aGrantDirection;
   grants: A2aGrantRow[];
   peerById: Map<string, A2aPeerRow>;
   publicationById: Map<string, A2aPublicationRow>;
+  peerHostById: Map<string, string>;
   onChanged: () => Promise<void>;
 }) {
   const gateway = useGateway();
@@ -84,8 +87,16 @@ export function GrantsSection({
     [grants, direction],
   );
 
+  // The OTHER installation, which for access we were given is the agent's host
+  // and not the row's grantee (that is us).
+  const otherSide = (row: A2aGrantRow) => {
+    const peerId = counterpartPeerId(row, publicationById.get(row.publicationId));
+    const peer = peerById.get(peerId);
+    return { peer, name: peerName(peer, peerId, peerHostById.get(peerId)) };
+  };
+
   const revoke = async (row: A2aGrantRow) => {
-    const who = peerName(peerById.get(row.granteePeerId), row.granteePeerId);
+    const who = otherSide(row).name;
     const what = publicationName(publicationById.get(row.publicationId), row.publicationId);
     const go = await confirm({
       title: row.direction === "export" ? `End ${who}'s access to ${what}?` : `End your access to ${what} on ${who}?`,
@@ -116,7 +127,7 @@ export function GrantsSection({
       ) : (
         <ul className="space-y-2">
           {rows.map((row) => {
-            const peer = peerById.get(row.granteePeerId);
+            const { peer, name } = otherSide(row);
             const ended = row.state === "revoked";
             return (
               <li
@@ -132,7 +143,7 @@ export function GrantsSection({
                     {publicationName(publicationById.get(row.publicationId), row.publicationId)}
                   </p>
                   <p className="truncate text-[11px] text-muted-foreground">
-                    {peerName(peer, row.granteePeerId)}
+                    {name}
                     {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
                   </p>
                   {/* The state only. Which way it runs is the heading's to say,

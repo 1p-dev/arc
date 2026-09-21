@@ -124,3 +124,27 @@ export interface MessageCallbacks {
 }
 
 export const MessageCallbacksContext = createContext<MessageCallbacks>({});
+
+type TranscriptActions = Pick<
+  MessageCallbacks,
+  "onForkAtMessage" | "onDeleteMessage" | "onRewindToMessage" | "onReplayMessage"
+>;
+
+/**
+ * Which of the four transcript actions a chat offers. A message hides an action
+ * whose callback is absent, so this is the one place they are withheld.
+ *
+ * A read-only transcript offers none. A chat with an agent on another
+ * installation keeps fork and delete, which are honest local operations, and
+ * loses rewind, try again and edit-and-resend: they are not broken, they are
+ * untrue. They change only this side while the other installation keeps its
+ * memory, and the resend crosses as the same words again in a new turn.
+ */
+export function offeredTranscriptActions(
+  actions: TranscriptActions,
+  chat: { readOnly: boolean; remoteAgent: boolean },
+): TranscriptActions {
+  if (chat.readOnly) return {};
+  if (!chat.remoteAgent) return actions;
+  return { onForkAtMessage: actions.onForkAtMessage, onDeleteMessage: actions.onDeleteMessage };
+}
