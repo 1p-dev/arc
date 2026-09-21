@@ -20,10 +20,10 @@ import {
  *
  * And a promise about something unbuilt is worse than silence: an agent that
  * promises an operator something nothing does has spent the operator's
- * credibility, not ours. Teammate use of a shared agent is not built, and files
- * between instances are not user-facing. Each is asserted to still be
- * disclaimed, so when one lands the line that comes out is named here rather
- * than found by somebody reading the whole file.
+ * credibility, not ours. What is unbuilt is asserted to still be disclaimed, so
+ * when one lands the line that comes out is named here rather than found by
+ * somebody reading the whole file. Files between instances HAVE landed: their
+ * disclaimer is asserted gone and what the skill says of them is pinned.
  */
 
 const root = join(__dirname, "../..");
@@ -126,14 +126,20 @@ describe("the agent-sharing skill", () => {
     expect(skill).toMatch(/every visitor shares one bucket/i);
   });
 
-  it("still says the three unbuilt things are unbuilt", () => {
+  it("still says the two unbuilt things are unbuilt, and says how files travel", () => {
     // Each becomes one deletion when it lands, and the list shrinks rather than
     // rotting into a record of things that were true once.
     // Consulting one with `teammate` IS built (`delegate` owns how), so the
     // sentence says what is not: job tasks and subagents.
     expect(skill).toMatch(/cannot take job tasks or be started as a subagent/i);
     expect(skill).toMatch(/consult it with `teammate` by its `agentId`/);
-    expect(skill).toMatch(/Sending files to or from a shared agent is not something an operator can use yet/i);
+    // Files landed, so their disclaimer came out and what is true went in.
+    expect(skill).not.toMatch(/Sending files to or from a shared agent is not something/i);
+    expect(skill).toMatch(/^## Files$/m);
+    expect(skill).toMatch(/under `inbox\/<8 characters>\/`/);
+    expect(skill).toMatch(/names a file of its own workspace in its reply as a `workspace:\/\/` link/);
+    expect(skill).toMatch(/lands in the inbox of the DEFAULT agent/);
+    expect(skill).toMatch(/A public link carries no files/);
     expect(skill).toMatch(/no way to change a shared agent's model, tools, workspace or memory/i);
   });
 

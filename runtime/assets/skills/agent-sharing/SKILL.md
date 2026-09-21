@@ -78,12 +78,22 @@ A visitor who meets a limit, or sends too fast, gets an ordinary message saying 
 
 What the link is, what the code proves and does not, what the other side can reach, how to end it, a request nobody expected: the answer is written for a person in the `ui-connections` skill, under "Is this safe?". Load it and answer from there, in their words.
 
+## Files
+
+Files travel both ways inside a chat between a person and a shared agent, beside the message and never inside it.
+
+- **To the shared agent.** The person attaches files or a folder in that chat like in any other. They land in the shared agent's own workspace under `inbox/<8 characters>/`, one folder per message, relative paths kept. When they have all arrived and been verified, that agent is woken by a notice from its own installation that gives the count, the size and the folder. The notice never carries file names: list the folder.
+- **Back from the shared agent.** It names a file of its own workspace in its reply as a `workspace://` link. The file travels, the reader sees the plain file name where the link was, and it lands in the inbox of the DEFAULT agent on the person's installation, because the shared agent has no workspace there. A file that could not be sent reads `name (not sent)`.
+- **Both chats say what happened**, in a line beneath the message: offered, being fetched, arrived, or failed with a reason. "Arrived" on the sending side means the other installation confirmed it, so trust that line over a guess.
+- **A public link carries no files**, in either direction. A file the agent names there reaches the visitor as `name (not sent)`.
+
+A large set keeps going across a restart of either installation. A revoked connection stops a transfer that is under way.
+
 ## What is not built
 
 Say these are not available rather than improvising around them:
 
 - A shared agent cannot take job tasks or be started as a subagent. You can chat with it directly, or consult it with `teammate` by its `agentId` (the `delegate` skill says how).
-- Sending files to or from a shared agent is not something an operator can use yet.
 - There is no way to change a shared agent's model, tools, workspace or memory from here. Those belong to the installation that hosts it.
 
 ## The page

@@ -25,7 +25,6 @@ import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a.test-h
 import { ensureA2aLocalChat } from "../conversation/local-chat.js";
 import { a2aTransferSetTag, A2A_TRANSFER_INBOX_FOLDER } from "./transfer-destination.js";
 import {
-  A2A_TRANSFER_RECHECK_INTERVAL_MS,
   a2aTransferArrivedRefs,
   admitA2aTransferStorage,
   decodeA2aTransferPublishedRef,
@@ -279,11 +278,9 @@ describe("space for a set", () => {
   it("notices a disk that filled up under a running transfer, without reserving again", async () => {
     const destination = encodeA2aTransferDestination({ sessionKey: await chatOf(HOST_AGENT), setId: SET_ID });
     let free = 5e11;
-    let clock = 1_000_000;
     let measurements = 0;
     const before = [...deviceKeys()].map(storageOutstandingBytes);
     const reservation = await admitA2aTransferStorage(4_000_000, destination, {
-      now: () => clock,
       statfs: async () => {
         measurements += 1;
         return { totalBytes: 1e12, freeBytes: free };
@@ -294,10 +291,7 @@ describe("space for a set", () => {
     }
     const admittedWith = measurements;
     free = 1e6;
-    // Asked once per network piece: inside the interval the last answer stands and the disk is not measured.
-    expect(await reservation.revalidate({ partialBytes: 1, publishBytes: 4_000_000 })).toEqual({ ok: true });
-    expect(measurements).toBe(admittedWith);
-    clock += A2A_TRANSFER_RECHECK_INTERVAL_MS;
+    // Every ask measures: how often it is asked is the component's to bound, never this port's.
     expect(await reservation.revalidate({ partialBytes: 1, publishBytes: 4_000_000 })).toEqual({
       ok: false,
       reason: "storage_refused",

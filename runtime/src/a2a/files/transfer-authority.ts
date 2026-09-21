@@ -153,7 +153,7 @@ export async function verifyA2aTransferRequest(
     method: (req.method ?? "GET").toUpperCase(),
     url: arrived.url,
     headers: req.headers,
-    // A GET carries none, and the profile still binds it (`http/content-route.ts`).
+    // A GET carries none, and the profile still binds it.
     body: body ?? "",
     expectedOrigin: arrived.origin,
   });

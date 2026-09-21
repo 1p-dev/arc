@@ -88,47 +88,6 @@ describe("the public projection", () => {
     expect(projectForPeer({ kind: "task_state", state: "completed" })).toEqual([{ kind: "text", text: "completed" }]);
   });
 
-  it("passes a shared file reference through when it is one this instance can serve", () => {
-    const uri = `${PUBLIC_ORIGIN}/__files__/a2a_abcdef/q3.csv`;
-    expect(projectForPeer({ kind: "shared_file", name: "q3.csv", uri, bytes: 12 })).toEqual([
-      { kind: "file", name: "q3.csv", uri, bytes: 12 },
-    ]);
-  });
-
-  it("REFUSES a shared file reference that is not on this instance's content route", () => {
-    // The arm was an identity function over a caller-supplied string while
-    // every other arm sanitised what it passed, so a local path or an internal
-    // address crossed unchanged and the only thing stopping one was whoever
-    // built the item remembering. This module's header says nothing leaves
-    // without it; that has to be true of the arm that carries a LOCATION.
-    for (const uri of [
-      "file:///home/someone/private/salaries.csv",
-      "workspace://main/notes/private.md",
-      "/__files__/a2a_abcdef/q3.csv",
-      "http://169.254.169.254/latest/meta-data/",
-      "https://somewhere-else.example/__files__/a2a_abcdef/q3.csv",
-      `${PUBLIC_ORIGIN}/__jobs__/workspace-file?path=/etc/passwd`,
-      `${PUBLIC_ORIGIN}/__files__/deadbeefdeadbeefdeadbeefdeadbeef/qr.png`,
-      "not a url at all",
-    ]) {
-      expect(projectForPeer({ kind: "shared_file", name: "q3.csv", uri, bytes: 12 })).toBeNull();
-    }
-  });
-
-  it("refuses every shared file reference when this instance has no public origin", () => {
-    // Fail closed: an instance that cannot be addressed cannot serve a content
-    // grant either, so a reference from it is a dead link or a leak.
-    delete process.env.EASY_GATEWAY_PUBLIC_URL;
-    expect(
-      projectForPeer({
-        kind: "shared_file",
-        name: "q3.csv",
-        uri: `${PUBLIC_ORIGIN}/__files__/a2a_abcdef/q3.csv`,
-        bytes: 12,
-      }),
-    ).toBeNull();
-  });
-
   it("carries a string a local actor chose to send, sanitised the same way", () => {
     // The arm exists so the OUTBOUND side goes through this allowlist rather
     // than around it: the operator's own words in a direct chat with an
