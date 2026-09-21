@@ -22,8 +22,10 @@
  *     a turn of their own. The send starts the host's watcher, the poke waits
  *     for THAT turn to end, the importer asks after its newest (finished)
  *     exchange, and the host answers it with what was sent since. It lands
- *     once, as the agent's message, and a second one inside the importer's
- *     thirty second brake arrives too.
+ *     once, as the agent's message. A second one, sent the moment the first
+ *     poke is seen, has its poke turned away by the importer's thirty second
+ *     brake and arrives by the ONE pull the importer owes it; a run on a box too
+ *     slow for the brake to matter fails by name.
  *  5. An address on ANOTHER ORIGIN is refused by the host, and the one it held
  *     is cleared, while the message is still taken. LAST, because it ends pokes.
  *
@@ -211,6 +213,11 @@ const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
  */
 function importerLogged(fragment: string): boolean {
   return fs.readFileSync(paired.requester.logPath, "utf8").includes(fragment);
+}
+
+/** How many times the importer's gateway has written this line so far. For "it happened SINCE". */
+function importerLoggedTimes(fragment: string): number {
+  return fs.readFileSync(paired.requester.logPath, "utf8").split(fragment).length - 1;
 }
 
 /**
@@ -594,11 +601,16 @@ describe("a reply that outlives the host's watch", () => {
       const pokesBefore = pokesReceived();
 
       // The send comes FIRST and the turn is then held open, so that "the poke
-      // waited for the turn" has something to be true about.
+      // waited for the turn" has something to be true about. Both of the
+      // coordinator's wakes are scripted now, so that nothing has to be put
+      // between the two sends: the second is a race against a brake.
       await putHarnessScenario({
         origin: paired.requesterHarness.origin,
         key: coordinatorKey,
-        steps: [{ type: "text", text: `${wokeOne}: they wrote to us` }],
+        steps: [
+          { type: "text", text: `${wokeOne}: they wrote to us` },
+          { type: "text", text: `${wokeTwo}: and again` },
+        ],
       });
       await scriptHostTurn([hostSend(`My operator asked me to tell you: ${lateOne}`), hostHold("teammate"), { type: "text", text: `Done. ${closingOne}` }]);
       await ownerWrites(`please tell the other side the figures moved. ${ownersWords}`);
@@ -624,8 +636,20 @@ describe("a reply that outlives the host's watch", () => {
       });
       expect(await hostChat(), "the poke fired while the owner's turn was still running").toContain(closingOne);
 
-      // IT ARRIVES, ONCE, AS THE AGENT'S MESSAGE: a peer's row whose author the
-      // importer derived from the grant, which is what its page shows.
+      // A SECOND ONE, AT ONCE, AND BEFORE ANYTHING ELSE IS WAITED FOR. The first
+      // poke started the importer's pull, which armed its thirty second brake.
+      // The host's second watcher pokes a few seconds after this quick turn
+      // ends, so that poke lands INSIDE the brake: it is answered 200 and turned
+      // away, the host never tries again, and the importer owes it one pull when
+      // the interval has passed. Waiting for the first send's arrival or wake
+      // here would spend the interval and leave the brake untested.
+      const turnedAwayBefore = importerLoggedTimes("evt=a2a_reply_poke_owed reason=");
+      const owedPullsBefore = importerLoggedTimes(`evt=a2a_reply_poke_owed_pull context=${contextKey} outcome=pulled`);
+      await scriptHostTurn([hostSend(`One more thing: ${lateTwo}`), { type: "text", text: `Done. ${closingTwo}` }]);
+      await ownerWrites(`and tell them the meeting is on Tuesday. ${ownersWords}`);
+
+      // THE FIRST ARRIVES, ONCE, AS THE AGENT'S MESSAGE: a peer's row whose
+      // author the importer derived from the grant, which is what its page shows.
       const arrivedOne = await until({
         what: "the late send arrived at the importer",
         deadlineMs: 4 * 60 * 1000,
@@ -642,17 +666,7 @@ describe("a reply that outlives the host's watch", () => {
         read: async () => textOf(await coordinatorHistory()).includes(wokeOne),
       });
 
-      // A SECOND ONE, AT ONCE. Its poke lands inside the importer's thirty
-      // second brake, is answered 200 and turned away, and the host never tries
-      // again: the importer owes it one pull when the interval has passed.
-      await putHarnessScenario({
-        origin: paired.requesterHarness.origin,
-        key: coordinatorKey,
-        steps: [{ type: "text", text: `${wokeTwo}: and again` }],
-      });
-      await scriptHostTurn([hostSend(`One more thing: ${lateTwo}`), { type: "text", text: `Done. ${closingTwo}` }]);
-      await ownerWrites(`and tell them the meeting is on Tuesday. ${ownersWords}`);
-
+      // AND THE SECOND ARRIVES TOO.
       const arrivedTwo = await until({
         what: "the second late send arrived at the importer",
         deadlineMs: 5 * 60 * 1000,
@@ -663,15 +677,32 @@ describe("a reply that outlives the host's watch", () => {
       });
       expect(arrivedTwo).toHaveLength(1);
       expect(pokesReceived()).toBe(pokesBefore + 2);
-      // WHICH ROAD THE SECOND ONE TOOK IS SAID, NOT ASSUMED. On an ordinary box
-      // its poke is braked and the pull is the owed one; on a box slow enough
-      // for the interval to pass first it is an ordinary pull. Either way it
-      // arrived; when it WAS braked, the owed pull is what brought it.
-      const braked = importerLogged("evt=a2a_reply_poke_owed reason=too_soon") || importerLogged("evt=a2a_reply_poke_owed reason=pull_in_flight");
-      console.info(`TCLATE_E2E_SECOND_LATE_SEND_ROAD=${braked ? "owed_pull" : "ordinary_pull"}`);
-      if (braked) {
-        expect(importerLogged(`evt=a2a_reply_poke_owed_pull context=${contextKey} outcome=pulled`)).toBe(true);
-      }
+      // BY THE OWED PULL, AND THAT IS ASSERTED, NOT ASSUMED. The first version of
+      // this case required the owed pull's line only IF the poke had been braked,
+      // and printed which road it took; this suite runs silent and a passing run
+      // removes the instances' logs, so it passed without saying anything. A
+      // second send that arrived by an ORDINARY pull, because the box was slow
+      // enough for the interval to pass first, proves nothing about the brake,
+      // so such a run fails here, by name, rather than passing.
+      // SINCE the second send was made: a line an earlier case had written would
+      // satisfy a presence check for the wrong reason.
+      expect(
+        importerLoggedTimes("evt=a2a_reply_poke_owed reason="),
+        "the second poke was not turned away by the brake (the interval had passed), so this run proves nothing about the owed pull",
+      ).toBe(turnedAwayBefore + 1);
+      expect(
+        importerLoggedTimes(`evt=a2a_reply_poke_owed_pull context=${contextKey} outcome=pulled`),
+        "a braked poke was owed a pull that never ran",
+      ).toBe(owedPullsBefore + 1);
+      // And the second send reached the coordinator's model, woken or queued.
+      await until({
+        what: "the second late send reached the coordinator's model",
+        deadlineMs: 4 * 60 * 1000,
+        read: async () =>
+          (await readHarnessRequests({ origin: paired.requesterHarness.origin, key: coordinatorKey })).some((capture) =>
+            JSON.stringify(capture.body ?? {}).includes(lateTwo),
+          ),
+      });
 
       // EXACTLY ONCE EACH, though every one of these pulls replays what the
       // finished task already delivered beside what is new.
