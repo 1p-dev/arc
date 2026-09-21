@@ -196,9 +196,36 @@ describe("the outbound policy", () => {
   });
 
   it("never opens link-local or a metadata endpoint, although a person typed it", () => {
-    for (const host of ["http://169.254.169.254", "http://169.254.1.1", "http://[fe80::1]"]) {
+    for (const host of [
+      "http://169.254.169.254",
+      "http://169.254.1.1",
+      "http://[fe80::1]",
+      // THE IPv6 TWIN, and the one a range test cannot catch: `fd00:ec2::254`
+      // is the AWS instance metadata endpoint and it classifies as
+      // `uniqueLocal`, the same range a home IPv6 LAN lives in. Refusing the
+      // range would break `http://[fd00::1]` two cases above, which a person
+      // legitimately pairs over; refusing the one address costs nobody.
+      // Found by the independent review.
+      "http://[fd00:ec2::254]",
+      // Every spelling folds to the same canonical string before the check.
+      "http://[FD00:0EC2:0000:0000:0000:0000:0000:0254]",
+      "http://[fd00:ec2:0:0:0:0:0:254]",
+      // Covered by their ranges rather than by name, asserted so a future
+      // edit to the range set cannot quietly open one of them.
+      "http://100.100.100.200",
+      "http://192.0.0.192",
+      "http://metadata.google.internal",
+    ]) {
       expect(a2aOutboundFetchPolicy({ origin: host, personApprovedOrigin: true }).allowedHostnames, host).toBeUndefined();
     }
+  });
+
+  it("still opens an ordinary unique-local address, which is where a home IPv6 LAN is", () => {
+    // The control for the line above: the fix must be one address, not the
+    // range it sits in.
+    expect(
+      a2aOutboundFetchPolicy({ origin: "http://[fd00::1]", personApprovedOrigin: true }).allowedHostnames,
+    ).toEqual(["[fd00::1]"]);
   });
 
   it("pins nothing for an origin it cannot parse", () => {

@@ -315,16 +315,26 @@ export function createA2aConnectionsTool() {
               personApprovedOrigin: false,
             }),
           });
-          if (!result.ok && result.reason === "destination_not_allowed") {
-            return text(
-              "That link points at an address on this machine's own network, and a link you were given is not enough to make this instance call one. " +
-                "Ask the operator to paste it on the Connections page if it is genuinely another Easy instance on this network.",
-            );
-          }
+          // ONE ANSWER FOR BOTH, AND NO DETAIL, and the separation was the
+          // whole defect rather than the wording.
+          //
+          // `destination_not_allowed` means the guard refused the address;
+          // `peer_refused` carries a connection failure, whose detail can be
+          // `connect ECONNREFUSED <ip>:<port>`. Distinct answers make this
+          // tool a DNS oracle a steered agent can walk name by name -- one bit
+          // a call, no socket opened, so none of the "refused before a socket"
+          // work applies to it -- which is precisely the property
+          // `outbound-fetch.ts` promises a caller does not get. The person at
+          // the Connections page reads a different surface and keeps the
+          // sentence that tells them what to do (`server-methods/a2a.ts`).
+          // Found by the independent review.
+          const opaque = !result.ok && (result.reason === "destination_not_allowed" || result.reason === "peer_refused");
           return text(
             result.ok
               ? `Asked for access. ${A2A_TOOL_HUMAN_ONLY_REFUSAL} The pairing is ${result.request.requestId}; they need to read the code out to the other person, who enters it on their side.`
-              : `Could not ask: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`,
+              : opaque
+                ? "This instance would not make that call. If it is genuinely another Easy instance, ask the operator to paste the link on the Connections page."
+                : `Could not ask: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`,
           );
         }
 

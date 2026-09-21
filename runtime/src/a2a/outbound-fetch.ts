@@ -113,6 +113,22 @@ export type A2aOutboundDestination = {
    * does not go through 127.0.0.1. A public NAME that merely resolves to a
    * private address is refused either way, which is the case that matters,
    * because that is DNS rebinding and nobody typed it.
+   *
+   * TWO THINGS A FUTURE CALLER MUST READ BEFORE IT PASSES `true`.
+   *
+   * `publication.cardUrl` earns it because it is written in exactly one place
+   * (`pairing/outgoing.ts`) from the origin this instance's own person pasted,
+   * and the pairing route forces that origin to equal the host's configured
+   * public one. So `upsertA2aPublishedAgent` must NEVER be handed a `cardUrl`
+   * that came from a peer; the moment it is, that `true` is wrong.
+   *
+   * And `a2aGrantReturnOrigin` (`store/grants.ts`) has no production reader
+   * yet. It holds the address the OTHER instance put in its signed pairing
+   * body. When the proactive return arm lands it must pass `false`: the SAS
+   * transcript means a peer could not have swapped that address in flight,
+   * and "the peer could not swap it" is not "a person typed it" --
+   * `http://10.0.0.7:8080` in a peer's pairing body would otherwise be a
+   * literal this instance opens.
    */
   personApprovedOrigin: boolean;
 };
@@ -160,9 +176,29 @@ export const A2A_OUTBOUND_CAPS: {
   pairing: A2aOutboundCaps;
   unary: A2aOutboundCaps;
   stream: A2aOutboundCaps;
+  card: A2aOutboundCaps;
+  picture: A2aOutboundCaps;
 } = {
   pairing: { totalMs: 10_000, maxBytes: 64 * 1024 },
   unary: { totalMs: 30_000, maxBytes: 1024 * 1024 },
+  /**
+   * The share card, from `{card}`'s lane and kept with its reasoning.
+   *
+   * A card is a name, a sentence and a boolean; sixteen kilobytes is two
+   * orders of magnitude more than one needs and small enough that a hostile
+   * peer cannot spend this instance's memory with it. Five seconds because a
+   * person is watching a paste step and a slow peer should produce a neutral
+   * card quickly rather than a spinner -- which is why this is shorter than a
+   * pairing call, where a timeout is the pairing not starting.
+   */
+  card: { totalMs: 5_000, maxBytes: 16 * 1024 },
+  /**
+   * And its picture. Half a megabyte is generous for a face the publishing
+   * side has already bounded to 250 pixels, and it is the cap that holds when
+   * the other side is NOT Easy. Ten seconds because an image is bigger than a
+   * card and nobody is staring at the network while it lands.
+   */
+  picture: { totalMs: 10_000, maxBytes: 512 * 1024 },
   stream: {
     totalMs: 12 * 60_000,
     idleMs: 11 * 60_000,
@@ -199,6 +235,28 @@ const UNMATCHABLE_HOSTNAME = "no such host";
 const PERSON_OPENABLE_RANGES = new Set(["loopback", "private", "uniqueLocal"]);
 
 /**
+ * Addresses no range test can be trusted to exclude, refused to EVERYONE.
+ *
+ * THE RULE WAS RIGHT AND THE RANGE SET DID NOT IMPLEMENT IT. "Nobody pairs
+ * with a metadata endpoint, and its whole value to an attacker is that it
+ * answers without credentials" is true in both families, but
+ * `fd00:ec2::254` -- the IPv6 instance metadata endpoint, the exact twin of
+ * the 169.254.169.254 refused just above -- classifies as `uniqueLocal`,
+ * which is also where a home IPv6 LAN lives (`fd00::/8`). Refusing the whole
+ * range would break a person pairing over their own LAN; refusing the one
+ * address costs nobody anything. Found by the independent review.
+ *
+ * The other well-known endpoints need no entry and it is worth writing down
+ * why, measured on this box with the repository's own `ipaddr.js`:
+ * `169.254.169.254` and `fe80::a9fe:a9fe` are `linkLocal`, `100.100.100.200`
+ * (Alibaba) is `carrierGradeNat`, `192.0.0.192` (Oracle) is `reserved`, and
+ * `metadata.google.internal` is a blocked hostname -- none of those ranges is
+ * openable. Entries here are compared after `normalizeIpAddress`, so every
+ * spelling of the same address folds onto one string.
+ */
+const NEVER_OPENABLE_ADDRESSES = new Set(["fd00:ec2::254"]);
+
+/**
  * Is this literal one a person may open the private network for?
  *
  * CANONICAL PARSE, NOT THE REFUSAL CLASSIFIER. `normalizeIpAddress` answers
@@ -216,6 +274,11 @@ function isOpenableLiteral(hostname: string): boolean {
   }
   const canonical = normalizeIpAddress(hostname);
   if (!canonical) {
+    return false;
+  }
+  // The named exclusions come FIRST, because a range test cannot express
+  // "this one address inside an otherwise ordinary range".
+  if (NEVER_OPENABLE_ADDRESSES.has(canonical)) {
     return false;
   }
   const parsed = parseCanonicalIpAddress(canonical);
@@ -499,6 +562,14 @@ export function createA2aGuardedFetch(params: {
         ...(signal ? { signal } : {}),
         ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
         auditContext: params.auditContext ?? "a2a-outbound",
+        // THE ORIGIN ALONE, NEVER THE PATH. A share URL carries the share
+        // token in its path, and that token is documented as a secret where it
+        // is minted ("never logged, never a filename"); the guard's audit line
+        // wrote origin plus pathname, so a blocked preview or a blocked
+        // refresh put it in the runtime log. The origin is what an operator
+        // needs from that line, and it is the whole of what the destination
+        // rules act on. Found by the independent review.
+        auditTarget: pinned,
       });
     } catch (error) {
       throw asOutboundFailure(error);
