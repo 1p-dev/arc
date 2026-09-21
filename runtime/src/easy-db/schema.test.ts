@@ -485,6 +485,42 @@ describe("easy.db schema", () => {
     db.close();
   });
 
+  it("adds the reply poke address to an existing conversation table and keeps its rows", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    // The real migration, then what version 51 added taken away again, so the
+    // starting point is what a version 50 instance really has on disk.
+    migrateEasyDb(db);
+    db.exec("ALTER TABLE a2a_contexts DROP COLUMN reply_poke_url");
+    db.prepare(
+      `INSERT INTO a2a_contexts
+         (context_key, grant_id, role, peer_context_id, local_session_key, local_agent_id,
+          return_route_json, state, created_at, updated_at)
+       VALUES ('g1:ctx', 'g1', 'server', 'ctx', 'agent:general:a2a:one', 'general', '{}', 'active', 1, 1)`,
+    ).run();
+    db.prepare("UPDATE easy_meta SET value = '50' WHERE key = 'schema_version'").run();
+
+    migrateEasyDb(db);
+
+    expect(db.prepare("PRAGMA table_info(a2a_contexts)").all()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "reply_poke_url", notnull: 0, dflt_value: null })]),
+    );
+    expect(db.prepare("SELECT context_key, reply_poke_url FROM a2a_contexts").all()).toEqual([
+      { context_key: "g1:ctx", reply_poke_url: null },
+    ]);
+    expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
+      value: String(EASY_DB_SCHEMA_VERSION),
+    });
+    // And a second boot changes nothing: the column add is asked, not assumed.
+    migrateEasyDb(db);
+    expect(
+      (db.prepare("PRAGMA table_info(a2a_contexts)").all() as Array<{ name: string }>).filter(
+        (column) => column.name === "reply_poke_url",
+      ),
+    ).toHaveLength(1);
+    db.close();
+  });
+
   it("adds the archived flag to an existing chat catalogue", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");

@@ -170,7 +170,7 @@ export function createAgentChatRuntime(
     if (remote.kind === "refused") {
       return jsonResult({ status: "error", error: remote.error });
     }
-    if (remote.kind === "sent") {
+    if (remote.kind === "answered") {
       return publicResult(remote.payload);
     }
 

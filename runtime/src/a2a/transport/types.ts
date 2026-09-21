@@ -122,6 +122,13 @@ export type A2aOutboundMessage = {
    * sentence.
    */
   receipt?: A2aWireReceipt;
+  /**
+   * Where the host may say "a reply is ready" once this send's stream has
+   * ended (`conversation/reply-poke.ts`). Rides A2A's own
+   * `configuration.taskPushNotificationConfig`, not the Easy envelope, and
+   * carries no token: the address is the credential. Never logged.
+   */
+  replyPokeUrl?: string;
 };
 
 export type A2aTransportRefusal =

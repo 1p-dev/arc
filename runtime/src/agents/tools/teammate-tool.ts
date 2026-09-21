@@ -6,13 +6,13 @@ import { jsonResult, textResult } from "./common.js";
 import type { AnyAgentTool } from "./common.js";
 
 const TeammateToolSchema = Type.Object({
-  action: Type.Union([Type.Literal("start"), Type.Literal("send")]),
+  action: Type.Union([Type.Literal("start"), Type.Literal("send"), Type.Literal("wait")]),
   agentId: Type.Optional(
     Type.String({
       minLength: 1,
       maxLength: 64,
       description:
-        "Target agent for action=start. A new chat session is created. An agent that runs on a connected instance is named by agentId for action=send as well, because it has no session or label on this one; its answer arrives in this chat.",
+        "Target agent for action=start. A new chat session is created. An agent that runs on a connected instance is named by agentId for action=send and action=wait as well, because it has no session or label on this one; its answer arrives in this chat.",
     }),
   ),
   sessionKey: Type.Optional(
@@ -44,11 +44,21 @@ const TeammateToolSchema = Type.Object({
         "action=start only. Optional. One sentence saying what this chat is for, shown under the title. Under 200 characters.",
     }),
   ),
-  message: Type.String({
-    minLength: 1,
-    description:
-      "The message to deliver. For action=start, do not put a callback or return sessionKey in this text: the gateway attaches the authoritative sender route separately.",
-  }),
+  message: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description:
+        "The message to deliver. Required for action=start and action=send. For action=start, do not put a callback or return sessionKey in this text: the gateway attaches the authoritative sender route separately.",
+    }),
+  ),
+  hours: Type.Optional(
+    Type.Number({
+      minimum: 0,
+      maximum: 168,
+      description:
+        "action=wait only. How many hours from now a late answer from the agent on a connected instance may still arrive in this chat. Up to 168; 0 stops waiting. Omitted means 24.",
+    }),
+  ),
   replyTo: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       maxItems: 50,
@@ -89,11 +99,17 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     label: "Teammate",
     name: "teammate",
     description:
-      "Send a message to another agent session. Use action=start with agentId to create a chat, or action=send with an exact sessionKey or unique label. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the current causal chain. The tool call and send are visible in chat, so do not narrate, repeat, or announce an accepted send. ACP harness targets relay their final answer here. The returned replyId and optional replyTo are cosmetic correlation only.",
+      "Send a message to another agent session. Use action=start with agentId to create a chat, or action=send with an exact sessionKey or unique label. Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the current causal chain. The tool call and send are visible in chat, so do not narrate, repeat, or announce an accepted send. ACP harness targets relay their final answer here. The returned replyId and optional replyTo are cosmetic correlation only. An agent that runs on a connected instance answers in this chat and may take a long time: each send lets its answer arrive for 24 hours, and action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you when it comes.",
     parameters: TeammateToolSchema,
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const input = args as Record<string, unknown>;
       const action = input.action;
+      if ((action === "start" || action === "send") && !(typeof input.message === "string" && input.message.trim())) {
+        // The schema lets `message` be absent because `wait` has none. The two
+        // actions that deliver one still require it, here rather than in the
+        // schema, and before anything is looked up or created.
+        return jsonResult({ status: "error", error: `message is required for ${action}.` });
+      }
       if (action === "start") {
         if (typeof input.agentId !== "string" || !input.agentId.trim()) {
           return jsonResult({ status: "error", error: "agentId is required for start." });
@@ -118,6 +134,15 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
               "start does not accept label. start returns the new sessionKey; name that session with action=set-label, or target an existing labelled session with action=send plus label.",
           });
         }
+      } else if (action === "wait" && !namesARemoteTeammate(input.agentId)) {
+        // ONLY FOR AN AGENT ON ANOTHER INSTANCE. The runtime also has a wait for
+        // a local run, which blocks, and this tool has never offered it: a local
+        // teammate's reply wakes the sender, so there is nothing to wait on.
+        return jsonResult({
+          status: "error",
+          error:
+            "wait is for an agent that runs on a connected instance, named by agentId. A local teammate's reply wakes you without it.",
+        });
       } else if (action === "send" && !namesARemoteTeammate(input.agentId)) {
         // THE REMOTE TEAMMATE IS THE ONE TARGET THESE RULES CANNOT DESCRIBE,
         // and they ran above the arm that handles it.
@@ -172,6 +197,8 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // It also decides how the conversation is continued: `agentId` for a
         // remote one, the returned `sessionKey` for a local one.
         ...(details.remote === true ? { remote: true, agentId: details.agentId } : {}),
+        // action=wait for a remote agent: when the wait ends, or null once closed.
+        ...(details.repliesAllowedUntil !== undefined ? { repliesAllowedUntil: details.repliesAllowedUntil } : {}),
       };
       const teamChatMessages = Array.isArray(details.teamChatMessages) ? details.teamChatMessages : [];
       return textResult(JSON.stringify(payload, null, 2), {

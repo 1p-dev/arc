@@ -105,7 +105,7 @@ function outstandingA2aExchanges(): Array<{ context: A2aContext; task: A2aTask }
 }
 
 /** The publication's display name, so a notice names the agent a person knows. */
-function publishedAgentNameFor(grantId: string): string {
+export function a2aPublishedAgentNameForGrant(grantId: string): string {
   const grant = getA2aGrant(grantId);
   const publication = grant ? getA2aPublishedAgent(grant.publicationId) : null;
   return publication?.displayName ?? publication?.hostAgentId ?? "the other instance";
@@ -174,7 +174,7 @@ export async function sweepA2aPendingExchanges(deps?: A2aBootSweepDeps): Promise
         // path uses, for the same reason.
         messageId: `sweep:${task.peerTaskId}`,
         transport,
-        publishedAgentName: publishedAgentNameFor(context.grantId),
+        publishedAgentName: a2aPublishedAgentNameForGrant(context.grantId),
         now,
       });
       note({

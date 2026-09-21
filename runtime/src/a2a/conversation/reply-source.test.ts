@@ -38,7 +38,10 @@ import {
   appendAssistantTranscriptMessage,
   appendUserTranscriptMessage,
 } from "../../gateway/server-methods/chat-transcript-append.js";
+import { A2A_TWO_INSTANCE_TEST_ENV } from "../two-instance-test-mode.js";
 import {
+  A2A_REPLY_WATCH_DEADLINE_MS,
+  a2aReplyWatchDeadlineMs,
   markA2aConversationLeaf,
   readA2aConversationReplies,
   watchA2aConversationReplies,
@@ -296,5 +299,26 @@ describe("what the conversation's agent has said", () => {
     const read = readA2aConversationReplies({ localSessionKey: SESSION_KEY });
     expect(read.ok).toBe(false);
     expect(read.ok ? null : read.reason).toBe("session_missing");
+  });
+});
+
+describe("the watch deadline a two-instance test may lower", () => {
+  const lowered = { [A2A_TWO_INSTANCE_TEST_ENV]: "40000" };
+
+  it("is ignored on an instance with no test harness provider", () => {
+    expect(a2aReplyWatchDeadlineMs(lowered)).toBe(A2A_REPLY_WATCH_DEADLINE_MS);
+    expect(a2aReplyWatchDeadlineMs({ ...lowered, EASY_TEST_HARNESS_PROVIDER: "0" })).toBe(A2A_REPLY_WATCH_DEADLINE_MS);
+  });
+
+  it("is honoured in two-instance test mode, and can only lower the number", () => {
+    // The control: the same variable, read, under the one condition that reads it.
+    expect(a2aReplyWatchDeadlineMs({ ...lowered, EASY_TEST_HARNESS_PROVIDER: "1" })).toBe(40_000);
+    // Set to something that is not a smaller number, the mode is on and the
+    // deadline is what it always was.
+    for (const value of ["0", "-5", "soon", String(A2A_REPLY_WATCH_DEADLINE_MS * 10)]) {
+      expect(
+        a2aReplyWatchDeadlineMs({ [A2A_TWO_INSTANCE_TEST_ENV]: value, EASY_TEST_HARNESS_PROVIDER: "1" }),
+      ).toBe(A2A_REPLY_WATCH_DEADLINE_MS);
+    }
   });
 });

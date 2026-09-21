@@ -12,7 +12,7 @@ const config = {
 } as EasyConfig;
 
 describe("teammate tool", () => {
-  it("exposes only start and send", () => {
+  it("exposes start, send and the wait that is only for an agent on a connected instance", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const schema = tool.parameters as {
       properties?: {
@@ -23,7 +23,9 @@ describe("teammate tool", () => {
     };
 
     expect(tool.name).toBe("teammate");
-    expect(schema.properties?.action?.anyOf?.map((entry) => entry.const)).toEqual(["start", "send"]);
+    expect(schema.properties?.action?.anyOf?.map((entry) => entry.const)).toEqual(["start", "send", "wait"]);
+    expect(schema.properties).toHaveProperty("hours");
+    expect(tool.description).toContain("wait returns at once and never blocks");
     expect(schema.properties).toHaveProperty("replyTo");
     expect(tool.description).not.toContain("never copy a callback or return sessionKey");
     expect(tool.description).toContain("active target is interrupted or steered");
@@ -78,6 +80,17 @@ describe("teammate tool", () => {
         error: expect.stringContaining("send does not accept agentId."),
       },
     });
+  });
+
+  it("still requires a message for start and send, now that the schema lets wait omit it", async () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+
+    await expect(
+      tool.execute("start-no-message", { action: "start", agentId: "researcher", title: "Test job" }),
+    ).resolves.toMatchObject({ details: { status: "error", error: "message is required for start." } });
+    await expect(
+      tool.execute("send-no-message", { action: "send", sessionKey: "agent:researcher:main", message: "   " }),
+    ).resolves.toMatchObject({ details: { status: "error", error: "message is required for send." } });
   });
 
   it("advertises label targeting for send", () => {

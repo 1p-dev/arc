@@ -25,10 +25,13 @@
  * allowlist to be about (`answerReceipt`).
  *
  * WHAT IS REFUSED RATHER THAN BUILT. `listTasks`, the four push-notification
- * configuration methods and the extended agent card. None of them is advertised
- * on the card, and advertising what is not built is a promise a peer acts on.
- * They refuse with the SDK's unsupported-operation error rather than answering
- * emptily, because an empty list reads as "you have no tasks".
+ * configuration methods and the extended agent card. They refuse with the SDK's
+ * unsupported-operation error rather than answering emptily, because an empty
+ * list reads as "you have no tasks". The card DOES advertise push
+ * notifications, in the one form this instance keeps: the address rides each
+ * send (`configuration.taskPushNotificationConfig`) and the latest is kept on
+ * the conversation, so there is no separate configuration to set, get, list or
+ * delete (`late-reply-watch.ts`).
  *
  * WHAT ONE GRANT MAY SPEND. A human approved this peer to talk to an agent,
  * which is not approval to spend the host's model budget, storage and open
@@ -69,6 +72,7 @@ import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import { acceptA2aFileReceipt } from "../files/receipt-inbound.js";
 import { markA2aConversationLeaf } from "../conversation/reply-source.js";
 import type { A2aReplyWatchDeps } from "../conversation/reply-source.js";
+import { keepA2aReplyPokeUrl, watchForA2aLateReply } from "./late-reply-watch.js";
 import { streamA2aConversationReplies, type A2aReplyWatcher } from "./reply-stream.js";
 import { projectForPeer as realProjectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
 import { findA2aContext } from "../store/contexts.js";
@@ -232,6 +236,9 @@ export const A2A_REFUSING_HANDLER_METHODS = [
   "listTaskPushNotificationConfigs",
   "deleteTaskPushNotificationConfig",
 ] as const;
+
+/** Why the four configuration methods refuse while the card advertises push. */
+const PUSH_CONFIG_RIDES_THE_SEND = "the push notification address rides each send; there is no separate configuration";
 
 export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequestHandler {
   const sdk = deps.sdk;
@@ -503,6 +510,17 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
         now,
       });
     }
+    // WHERE TO SAY "A REPLY IS READY" IF THIS TURN OUTLIVES ITS STREAM. After
+    // the ingress has accepted, so a refused message leaves nothing behind, and
+    // on every accepted send, so the column always says what the latest one
+    // said. An address off the grant's approved origin is refused in there and
+    // the message is still taken.
+    await keepA2aReplyPokeUrl({
+      conversation,
+      grantId: call.grantId,
+      offered: params.configuration?.taskPushNotificationConfig?.url,
+      now,
+    });
     return {
       task: taskFor({ peerTaskId, peerContextId: conversation.peerContextId, state: taskStateOf(call.grantId, peerTaskId) }),
       conversation,
@@ -571,6 +589,9 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
           });
         } finally {
           slot.release();
+          // The stream is over, by settling, by the watch deadline or by the
+          // peer going away. If the turn is not, somebody stays on it.
+          void watchForA2aLateReply(conversation);
         }
       })();
     },
@@ -741,6 +762,8 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
           });
         } finally {
           slot.release();
+          // A pull that ended with the turn still running is watched again.
+          void watchForA2aLateReply(conversation);
         }
       })();
     },
@@ -750,19 +773,19 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     },
 
     async createTaskPushNotificationConfig() {
-      throw refuse("push_notifications_unsupported", "push_config", "the card does not advertise push notifications");
+      throw refuse("push_notifications_unsupported", "push_config", PUSH_CONFIG_RIDES_THE_SEND);
     },
 
     async getTaskPushNotificationConfig() {
-      throw refuse("push_notifications_unsupported", "push_config", "the card does not advertise push notifications");
+      throw refuse("push_notifications_unsupported", "push_config", PUSH_CONFIG_RIDES_THE_SEND);
     },
 
     async listTaskPushNotificationConfigs() {
-      throw refuse("push_notifications_unsupported", "push_config", "the card does not advertise push notifications");
+      throw refuse("push_notifications_unsupported", "push_config", PUSH_CONFIG_RIDES_THE_SEND);
     },
 
     async deleteTaskPushNotificationConfig() {
-      throw refuse("push_notifications_unsupported", "push_config", "the card does not advertise push notifications");
+      throw refuse("push_notifications_unsupported", "push_config", PUSH_CONFIG_RIDES_THE_SEND);
     },
   };
 

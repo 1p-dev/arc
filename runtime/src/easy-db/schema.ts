@@ -60,12 +60,21 @@ const A2A_OPEN_NULLABLE_LIMITS_SCHEMA_VERSION = A2A_TASK_DELIVERY_SCHEMA_VERSION
  */
 const A2A_FILE_TRANSFERS_SCHEMA_VERSION = A2A_OPEN_NULLABLE_LIMITS_SCHEMA_VERSION + 1;
 /**
+ * Where a host tells an importer that a late reply is ready.
+ *
+ * A hosted turn may outlive the stream the importer held open for it. The
+ * importer hands over a webhook address with each send (A2A's standard push
+ * notification field), and the host keeps the latest one on the conversation so
+ * the poke still has somewhere to go after the stream has ended.
+ */
+const A2A_REPLY_POKE_SCHEMA_VERSION = A2A_FILE_TRANSFERS_SCHEMA_VERSION + 1;
+/**
  * The version a boot migrates to. Exported so a test reads it rather than
  * restating it: the chain above is the one owner of this number, and a literal
  * copy of it in a test goes stale on the next migration and reads as a
  * regression in whatever else that commit touched.
  */
-export const EASY_DB_SCHEMA_VERSION = A2A_FILE_TRANSFERS_SCHEMA_VERSION;
+export const EASY_DB_SCHEMA_VERSION = A2A_REPLY_POKE_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -774,6 +783,20 @@ function ensureA2aContextChainColumns(db: DatabaseSync): void {
   }
   if (!columns.some((column) => column.name === "chain_hop")) {
     db.exec("ALTER TABLE a2a_contexts ADD COLUMN chain_hop INTEGER");
+  }
+}
+
+/**
+ * The address a poke about this conversation goes to. Server-role rows only.
+ *
+ * A SECRET, because the path is the importer's whole authentication: read and
+ * written through `store/contexts.ts`'s two dedicated functions and never part
+ * of the conversation object, so it cannot ride into a log line with one.
+ */
+function ensureA2aContextReplyPokeColumn(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_contexts)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "reply_poke_url")) {
+    db.exec("ALTER TABLE a2a_contexts ADD COLUMN reply_poke_url TEXT");
   }
 }
 
@@ -1983,6 +2006,9 @@ export function migrateEasyDb(db: DatabaseSync): void {
       -- breaking the chain both look like.
       chain_id          TEXT,
       chain_hop         INTEGER,
+      -- Server role only: where the importer asked to be poked when a reply is
+      -- ready after its stream has ended. See ensureA2aContextReplyPokeColumn.
+      reply_poke_url    TEXT,
       return_route_json TEXT NOT NULL CHECK (json_valid(return_route_json)),
       state             TEXT NOT NULL CHECK (state IN ('active', 'revoked', 'deleted')),
       created_at        INTEGER NOT NULL,
@@ -2164,6 +2190,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureA2aPublicationProjectColumn(db);
   ensureA2aPairingSasColumns(db);
   ensureA2aContextChainColumns(db);
+  ensureA2aContextReplyPokeColumn(db);
   ensureA2aGrantReturnOriginColumn(db);
   ensureA2aShareProfileColumns(db);
   ensureA2aOpenPublications(db);

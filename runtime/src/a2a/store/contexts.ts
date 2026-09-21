@@ -279,3 +279,45 @@ export async function resetA2aContextChain(contextKey: string, now: () => number
       .run(at, contextKey),
   );
 }
+
+/**
+ * Where the importer asked to be poked about this hosted conversation, or null.
+ *
+ * ITS OWN READ, NOT A FIELD ON `A2aContext`. The path is the importer's whole
+ * authentication for the poke, so the address is kept off the object every
+ * conversation caller holds and logs from. One reader, one writer.
+ */
+export function readA2aContextReplyPokeUrl(contextKey: string): string | null {
+  const row = db().prepare("SELECT reply_poke_url FROM a2a_contexts WHERE context_key = ? AND state = 'active'").get(contextKey) as
+    | { reply_poke_url?: unknown }
+    | undefined;
+  return typeof row?.reply_poke_url === "string" && row.reply_poke_url ? row.reply_poke_url : null;
+}
+
+/**
+ * Keep the address the latest send carried, or clear it.
+ *
+ * THE LATEST WINS AND NULL CLEARS, so every accepted send leaves the column
+ * saying what that send said: an importer whose public address moved heals on
+ * its next message, and one that stopped offering an address is not poked at
+ * the old one.
+ */
+export async function recordA2aContextReplyPokeUrl(params: {
+  contextKey: string;
+  url: string | null;
+  now?: () => number;
+}): Promise<void> {
+  const at = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_contexts
+            SET reply_poke_url = ?, updated_at = ?
+          WHERE context_key = ?
+            AND role = 'server'
+            AND COALESCE(reply_poke_url, '') <> COALESCE(?, '')`,
+      )
+      .run(params.url, at, params.contextKey, params.url),
+  );
+}
+

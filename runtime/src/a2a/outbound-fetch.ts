@@ -122,13 +122,12 @@ export type A2aOutboundDestination = {
    * public one. So `upsertA2aPublishedAgent` must NEVER be handed a `cardUrl`
    * that came from a peer; the moment it is, that `true` is wrong.
    *
-   * And `a2aGrantReturnOrigin` (`store/grants.ts`) has no production reader
-   * yet. It holds the address the OTHER instance put in its signed pairing
-   * body. When the proactive return arm lands it must pass `false`: the SAS
-   * transcript means a peer could not have swapped that address in flight,
-   * and "the peer could not swap it" is not "a person typed it" --
-   * `http://10.0.0.7:8080` in a peer's pairing body would otherwise be a
-   * literal this instance opens.
+   * And `a2aGrantReturnOrigin` (`store/grants.ts`) holds the address the OTHER
+   * instance put in its signed pairing body. Its one reader, the late-reply
+   * poke (`transport/late-reply-watch.ts`), passes `false`: the SAS transcript
+   * means a peer could not have swapped that address in flight, and "the peer
+   * could not swap it" is not "a person typed it" -- `http://10.0.0.7:8080` in
+   * a peer's pairing body would otherwise be a literal this instance opens.
    */
   personApprovedOrigin: boolean;
 };
@@ -178,6 +177,7 @@ export const A2A_OUTBOUND_CAPS: {
   stream: A2aOutboundCaps;
   card: A2aOutboundCaps;
   picture: A2aOutboundCaps;
+  poke: A2aOutboundCaps;
 } = {
   pairing: { totalMs: 10_000, maxBytes: 64 * 1024 },
   unary: { totalMs: 30_000, maxBytes: 1024 * 1024 },
@@ -199,6 +199,13 @@ export const A2A_OUTBOUND_CAPS: {
    * card and nobody is staring at the network while it lands.
    */
   picture: { totalMs: 10_000, maxBytes: 512 * 1024 },
+  /**
+   * "A reply is ready" (`transport/late-reply-watch.ts`). An empty POST whose
+   * answer is a few bytes nobody reads, to a webhook route that answers before
+   * any work starts. Ten seconds is the pairing call's number for the same
+   * reason: the other instance is a gateway that may be busy, not slow.
+   */
+  poke: { totalMs: 10_000, maxBytes: 16 * 1024 },
   stream: {
     totalMs: 12 * 60_000,
     idleMs: 11 * 60_000,

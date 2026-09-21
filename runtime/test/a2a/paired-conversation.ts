@@ -145,6 +145,14 @@ export async function startPairedConversation(options: {
    * chat's transcript, and its provider captures.
    */
   capture?: boolean;
+  /**
+   * Extra environment for the OWNER's process, beside what the fixture sets.
+   *
+   * For a scenario that needs the hosting instance started differently, which
+   * cannot be done afterwards: the late-reply journey lowers the host's reply
+   * watch deadline this way. The fixture's own variables win.
+   */
+  ownerEnv?: Record<string, string>;
 }): Promise<PairedConversation> {
   const [ownerName, requesterName] = options.names ?? ["owner", "requester"];
   const capture = options.capture ?? false;
@@ -162,7 +170,11 @@ export async function startPairedConversation(options: {
       // The owner answers for the PROXY's origin, because that is the address
       // the share link carries and therefore the authority every signature
       // covers.
-      env: ({ httpUrl }) => ({ EASY_GATEWAY_PUBLIC_URL: capture ? proxy.url : httpUrl, ...ownerHarness.env }),
+      env: ({ httpUrl }) => ({
+        ...options.ownerEnv,
+        EASY_GATEWAY_PUBLIC_URL: capture ? proxy.url : httpUrl,
+        ...ownerHarness.env,
+      }),
     }),
     startEasyInstance({
       name: requesterName,
