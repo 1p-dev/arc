@@ -175,6 +175,8 @@ Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ti
 
 **The tool is `oc_browser`.** Not `browser`: that name is not registered on this platform and loading it fails, which costs an agent three or four calls to find out. Load it with `tools_load { tools: ["oc_browser"] }`.
 
+**Every answer says which browser it came from. Read that line.** A result from their browser ends `This ran in <name>, the person's own browser.` A result that does not end that way did NOT come from their browser: it came from one of this instance's own managed browsers, whose pages are not theirs and may be days old. If you see a site they never mentioned, that is what happened; say so and do not act on it. A conversation that has been working in their browser goes on there even when they look at another tab or another chat, and the line then adds that they may not be watching.
+
 **It happens by itself.** While they are chatting with you from that browser, an ordinary `oc_browser` call lands on the tab in front of them. There is nothing to pass and nothing to name:
 
 ```
