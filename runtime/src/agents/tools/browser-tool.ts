@@ -623,7 +623,9 @@ function sayWhichBrowser(result: AgentToolResult<unknown>, where: RanIn): AgentT
     ...(where.label ? [`This ran in ${where.label}, the person's own browser.`] : []),
     ...(where.note ? [where.note] : []),
   ];
-  if (lines.length === 0) return result;
+  if (lines.length === 0) {
+    return result;
+  }
   const details =
     result.details && typeof result.details === "object" && !Array.isArray(result.details)
       ? {
