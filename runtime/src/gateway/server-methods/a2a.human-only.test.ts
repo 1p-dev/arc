@@ -1,5 +1,10 @@
 /**
- * The two methods only a person may call, and the one place that says so.
+ * The methods only a person may call, and the one place that says so.
+ *
+ * ENTERING a pairing code (`a2a.pair.approve`) and the open confirmation
+ * click. Showing the code of a request this instance made and finishing an
+ * import left the list on the operator's ruling of 2026-09-21, and the last
+ * case here pins that they are no longer stopped at this gate.
  *
  * `A2A_HUMAN_ONLY_RPC_METHODS` says it exists so the tool, the handlers and
  * their tests compare against one list. It had no production caller until
@@ -66,9 +71,20 @@ describe("the human-only pairing methods", () => {
 
   it("gates exactly the methods the contract names", () => {
     // A management method must NOT be gated: an agent may prepare and revoke a
-    // connection under its operator's authority, and only the code and the
-    // confirmation are a person's.
+    // connection under its operator's authority, and only entering a code is a
+    // person's.
     const { respond } = callWithMode(A2A_RPC_METHODS.peerList, GATEWAY_CLIENT_MODES.CLI);
     expect(refusalOf(respond).reason).not.toBe("human_confirmation_required");
+  });
+
+  it("gates entering a code, and no longer showing one or finishing an import", () => {
+    expect(A2A_HUMAN_ONLY_RPC_METHODS).toContain(A2A_RPC_METHODS.pairApprove);
+    for (const method of [A2A_RPC_METHODS.pairCode, A2A_RPC_METHODS.pairClaim]) {
+      expect(A2A_HUMAN_ONLY_RPC_METHODS).not.toContain(method);
+    }
+    // `pairCode` is synchronous, so its answer is already in: a request that
+    // does not exist, from the function, not a refusal from the gate.
+    const { respond } = callWithMode(A2A_RPC_METHODS.pairCode, GATEWAY_CLIENT_MODES.CLI);
+    expect(refusalOf(respond).reason).toBe("unknown_request");
   });
 });

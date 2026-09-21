@@ -48,15 +48,15 @@ export const A2A_RPC = {
 } as const;
 
 /**
- * The three a model may never call. Here so the page can assert it owns them,
- * and so a reader of this file learns the rule from the data rather than a
- * comment somewhere else.
+ * What a model may never call. Here so the page can assert it owns them, and so
+ * a reader of this file learns the rule from the data rather than a comment
+ * somewhere else.
  *
- * `pairClaim` is the third and the newest. Finishing an import is a person
- * saying the other person accepted the code they read out, which is the second
- * half of a comparison that used to happen only on the owner's side. `pairPoll`
- * is NOT on this list and must not be: it reports the peer's answer and imports
- * nothing, which is why the page may run it on a beat.
+ * ENTERING a pairing code (`pairApprove`) is the whole of the pairing half, on
+ * the operator's ruling of 2026-09-21: an agent runs the rest, showing the code
+ * of a request its own installation made and finishing the import included.
+ * The runtime's `a2a/contract.ts` records what that gave up. The page keeps
+ * calling `pairCode` and `pairClaim` for the person who prefers to do it here.
  */
 /**
  * And `openConfirm`, which is the confirm CLICK and not a capability.
@@ -69,12 +69,7 @@ export const A2A_RPC = {
  * set `a2a.open.requireConfirmation`, and the whole of what that operator asked
  * for is a click an agent cannot press.
  */
-export const A2A_HUMAN_ONLY_RPC: readonly string[] = [
-  A2A_RPC.pairCode,
-  A2A_RPC.pairApprove,
-  A2A_RPC.pairClaim,
-  A2A_RPC.openConfirm,
-];
+export const A2A_HUMAN_ONLY_RPC: readonly string[] = [A2A_RPC.pairApprove, A2A_RPC.openConfirm];
 
 export const A2A_GRANT_STATES = ["pending", "active", "revoked"] as const;
 export type A2aGrantState = (typeof A2A_GRANT_STATES)[number];

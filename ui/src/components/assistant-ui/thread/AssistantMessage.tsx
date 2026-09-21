@@ -15,6 +15,8 @@ import {
 } from "@/components/chat/TeamChatMessageCard";
 import type { MessageState } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
+import { A2aCopyBoxCard } from "@/components/chat/A2aCopyBoxCard";
+import { a2aCopyBoxesFromToolResult, type A2aToolCopyBox } from "@/lib/a2a-copy-box";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { SubagentInlineTranscript } from "@/components/chat/SubagentInline";
@@ -78,6 +80,8 @@ type Segment =
   | { kind: "user-prompt"; key: string; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean }
   | { kind: "console"; key: string; command: string; result: unknown; isRunning: boolean }
   | { kind: "team-reply"; key: string; sessionKey: string; reply: string }
+  /** A link, code or address the connections tool handed the person to copy. */
+  | { kind: "a2a-copy"; key: string; box: A2aToolCopyBox }
   | { kind: "subagent"; key: string; sessionKey: string; agentId?: string; isRunning: boolean };
 
 /**
@@ -249,6 +253,12 @@ function useMessageSegments(message: MessageState) {
           reply: reply.reply,
         });
       }
+      // A share link, a pairing code or a public address goes in a copy box
+      // beside the step that produced it, from the typed line in the tool's
+      // answer and never from the prose around it.
+      a2aCopyBoxesFromToolResult(part.toolName, part.result).forEach((box, index) => {
+        push({ kind: "a2a-copy", key: `a2a-copy:${key}:${index}`, box });
+      });
     }
   }
 
@@ -504,6 +514,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
     }
     if (seg.kind === "team-reply") {
       return <TeamChatMessageCard embedded sourceSessionKey={seg.sessionKey} text={seg.reply} />;
+    }
+    if (seg.kind === "a2a-copy") {
+      return <A2aCopyBoxCard box={seg.box} />;
     }
     if (seg.kind === "subagent") {
       if (!showSubagentsInline) return null;

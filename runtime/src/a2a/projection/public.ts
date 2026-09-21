@@ -17,7 +17,10 @@
  * raw tool calls and results, same; EVERY typed system entry, because they are
  * internal records and one of them, `team-chat-guidance`, is this instance's
  * private instructions to its own agent; inline directive markup, because it is
- * local framing a peer would read as content; and secret-shaped literals,
+ * local framing a peer would read as content; `[*]` progress-note lines, for
+ * the same reason (here they go to the chat's progress line, and over there
+ * there is no such line, so a note would arrive as a stray sentence in the
+ * middle of the answer; operator, 2026-09-21); and secret-shaped literals,
  * because content crossing out of an INSTANCE deserves at least the redaction
  * that content crossing out of a session already gets.
  *
@@ -45,6 +48,7 @@ import { redactSensitiveText } from "../../logging/redact.js";
 import { A2A_CONTENT_GRANT_ID_PREFIX, A2A_CONTENT_ROUTE_PREFIX } from "../files/content-contract.js";
 import { resolveA2aExpectedOrigin } from "../http/request-url.js";
 import { normalizeA2aOrigin } from "../origin.js";
+import { stripProgressNoteLines } from "../../shared/text/progress-notes.js";
 import { stripInlineDirectiveTagsForDisplay } from "../../utils/directive-tags.js";
 import { type A2aPublicTaskState, isTerminalA2aTaskState } from "../conversation/task-state.js";
 
@@ -132,13 +136,75 @@ const PUBLIC_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set<string>();
  */
 const REDACTION_NOTICE = "[Notice: sensitive content was redacted before it left this instance.]";
 
-function cleanOutboundText(raw: string): string | null {
-  const trimmed = stripInlineDirectiveTagsForDisplay(raw).text.trim();
+/**
+ * One sanitiser for both arms that carry words, and for BOTH routes: the paired
+ * handler and the public-link handler hand the same `projectForPeer` to the one
+ * reply stream, so there is no second place a note could leave by.
+ *
+ * Text that comes to nothing is null, which every caller reads as "send
+ * nothing": the row is skipped and the task settles without a message, never
+ * with an empty one. Nothing here writes: the local transcript keeps its notes,
+ * and the local chat keeps drawing them on its progress line.
+ *
+ * `notes` says whether this text may still hold `[*]` progress-note lines. A
+ * local actor's message is one string and is stripped here. An assistant row is
+ * stripped BLOCK BY BLOCK before it gets here (`withoutProgressNotes`), and
+ * must not be stripped again: see there for what a second pass would cost.
+ */
+function cleanOutboundText(raw: string, options: { notes: "strip" | "already_stripped" }): string | null {
+  const untagged = stripInlineDirectiveTagsForDisplay(raw).text;
+  const trimmed = (options.notes === "strip" ? stripProgressNoteLines(untagged) : untagged).trim();
   if (!trimmed) {
     return null;
   }
   const redacted = redactSensitiveText(trimmed);
   return redacted === trimmed ? trimmed : `${redacted}\n\n${REDACTION_NOTICE}`;
+}
+
+/**
+ * An assistant row with the progress notes taken out of each text block.
+ *
+ * BLOCK BY BLOCK, AND BEFORE THE ROW IS READ, because of how it is read:
+ * `extractAssistantText` joins a row's text blocks with NOTHING between them.
+ * A row of two blocks, `[*] Reading the file` and `The file has three
+ * sections.`, reads back as the one line `[*] Reading the fileThe file has
+ * three sections.`, and a strip applied to that would take the whole answer out
+ * with the note. A block is the unit the model wrote a line in, and it is the
+ * unit the local chat splits notes out of (`splitProgressNotes` runs per part),
+ * so this is also where the two agree.
+ *
+ * The direction of every doubt here is to let a note cross rather than lose a
+ * word of the answer. A note that only becomes the start of a line after the
+ * reader has removed a thinking tag in front of it crosses as text.
+ *
+ * A COPY. The row that was passed in is the local transcript's and is returned
+ * untouched, as the same object, when it holds no note.
+ */
+function withoutProgressNotes(message: unknown): unknown {
+  if (!message || typeof message !== "object") {
+    return message;
+  }
+  const content = (message as { content?: unknown }).content;
+  if (!Array.isArray(content)) {
+    return message;
+  }
+  let changed = false;
+  const blocks = content.map((block: unknown) => {
+    if (!block || typeof block !== "object") {
+      return block;
+    }
+    const { type, text } = block as { type?: unknown; text?: unknown };
+    if (type !== "text" || typeof text !== "string") {
+      return block;
+    }
+    const stripped = stripProgressNoteLines(text);
+    if (stripped === text) {
+      return block;
+    }
+    changed = true;
+    return { ...block, text: stripped };
+  });
+  return changed ? { ...message, content: blocks } : message;
 }
 
 /**
@@ -153,15 +219,15 @@ export function projectForPeer(item: A2aProjectable): A2aPublicPart[] | null {
     case "transcript_message": {
       // Not a role check of our own: `extractAssistantText` IS the role check,
       // and it returns undefined for a user, tool or system row.
-      const said = extractAssistantText(item.message);
+      const said = extractAssistantText(withoutProgressNotes(item.message));
       if (!said) {
         return null;
       }
-      const text = cleanOutboundText(said);
+      const text = cleanOutboundText(said, { notes: "already_stripped" });
       return text ? [{ kind: "text", text }] : null;
     }
     case "local_message": {
-      const text = cleanOutboundText(item.text);
+      const text = cleanOutboundText(item.text, { notes: "strip" });
       return text ? [{ kind: "text", text }] : null;
     }
     case "system_entry":

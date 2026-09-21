@@ -1,0 +1,365 @@
+/**
+ * What an AGENT can do about a pairing, through the boundary a real run uses.
+ *
+ * Operator ruling, 2026-09-21: "the only thing they cant do is enter the code -
+ * that's the ONLY stage that requires a manual step". So the tool asks, shows
+ * the code of a request THIS instance made, and finishes the import; and it has
+ * no way at all to enter a code, for us or for anybody.
+ *
+ * EVERY CALL HERE GOES THROUGH `toToolDefinitions`, which is how the runner
+ * reaches a tool: `execute(toolCallId, params, ...)`. This tool once read its
+ * arguments from the wrong position and answered "Unknown action" to everything
+ * a real agent asked, while tests that called it directly stayed green.
+ *
+ * The owner is a fake at the TRANSPORT seam, the same fake `outgoing.test.ts`
+ * uses, because what is under test is what this side does with the answers.
+ * Everything behind the tool is real: the pairing functions, the store, a temp
+ * `easy.db`.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../../a2a/a2a.test-helpers.js";
+import {
+  A2A_CONNECTIONS_PATHS,
+  A2A_PAIRING_WIRE_VERSION,
+  A2A_TOOL_COPY_KINDS,
+  A2A_TOOL_COPY_MARKER,
+} from "../../a2a/contract.js";
+import {
+  a2aPairingCodeCommitment,
+  formatA2aPairingCode,
+  generateA2aPairingCode,
+  generateA2aPairingCodeSalt,
+  normalizeA2aPairingCode,
+} from "../../a2a/pairing-code.js";
+import { A2A_PAIRING_SCOPE } from "../../a2a/pairing/authz.js";
+import { approveIncomingPairingRequest } from "../../a2a/pairing/incoming.js";
+import { readOutgoingPairingCode } from "../../a2a/pairing/outgoing.js";
+import type { A2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
+import { listA2aPublications } from "../../a2a/pairing/publish.js";
+import { generateA2aSasKeyPair } from "../../a2a/pairing/sas.js";
+import { ensureSelfA2aPeer } from "../../a2a/service.js";
+import { listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
+import { createA2aPairingRequest, listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
+import { upsertA2aPeer } from "../../a2a/store/peers.js";
+import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
+import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { toToolDefinitions } from "../pi-tool-definition-adapter.js";
+import { createA2aConnectionsTool } from "./a2a-connections.js";
+
+const OWNER = createA2aTestKeys();
+const ASKER = createA2aTestKeys();
+const SHARE_URL = `https://acme.example/__a2a__/share/${"r".repeat(43)}`;
+
+let env: A2aTestEnvironment;
+let ownerSays: "pending" | "approved";
+
+/** An owner that answers as the real one does, and approves when the test says so. */
+function fakeOwner(): A2aPeerPairingTransport {
+  const ephemeral = generateA2aSasKeyPair();
+  return {
+    requestPairing: async () => ({
+      ok: true,
+      reply: {
+        v: A2A_PAIRING_WIRE_VERSION,
+        requestId: "owner-request-1",
+        expiresAtMs: Date.now() + 600_000,
+        peerPublicKey: OWNER.publicKey,
+        hostAgentId: "researcher",
+        ephemeralPublicKey: ephemeral.publicKey,
+      },
+    }),
+    revealPairing: async () => ({ ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } }),
+    pollPairing: async () => ({
+      ok: true,
+      reply: { v: A2A_PAIRING_WIRE_VERSION, state: ownerSays, peerPublicKey: OWNER.publicKey, hostAgentId: "researcher" },
+    }),
+  };
+}
+
+type AnyTool = Parameters<typeof toToolDefinitions>[0][number];
+
+/** As the runner calls it, and what the model reads back. */
+async function run(args: Record<string, unknown>): Promise<string> {
+  const tool = createA2aConnectionsTool({ pairingTransport: () => fakeOwner() }) as unknown as AnyTool;
+  const [definition] = toToolDefinitions([tool]);
+  if (!definition) {
+    throw new Error("missing tool definition");
+  }
+  const result = await definition.execute("call-1", args, undefined, undefined, {} as never);
+  const content = (result as { content?: Array<{ type?: string; text?: string }> }).content ?? [];
+  return content.map((part) => part.text ?? "").join("\n");
+}
+
+/** The typed copy-box lines in an answer, read the way the chat reads them. */
+function copyBoxesIn(said: string): Array<{ kind: string; value: string; expiresAtMs?: number }> {
+  return said
+    .split("\n")
+    .filter((line) => line.startsWith(A2A_TOOL_COPY_MARKER))
+    .map((line) => JSON.parse(line.slice(A2A_TOOL_COPY_MARKER.length)) as { kind: string; value: string });
+}
+
+/** The request id out of an answer, which is how an agent would carry it on. */
+function requestIdIn(said: string): string {
+  return /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.exec(said)?.[0] ?? "";
+}
+
+/**
+ * A request somebody made of US, with a code this test knows, as the owner's
+ * store holds it: a salted hash. `plantPlaintext` adds what no owner row has
+ * today, so the direction check is pinned without leaning on the hash.
+ */
+async function incomingRequest(options?: { plantPlaintext?: boolean }): Promise<{ requestId: string; code: string }> {
+  const self = await ensureSelfA2aPeer();
+  if (!self.ok) {
+    throw new Error("self peer unavailable");
+  }
+  const asker = await upsertA2aPeer({ publicKey: ASKER.publicKey, label: "asker" });
+  const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: "main" });
+  const code = generateA2aPairingCode();
+  const salt = generateA2aPairingCodeSalt();
+  const request = await createA2aPairingRequest({
+    direction: A2A_INCOMING_GRANT_DIRECTION,
+    granteePeerId: asker.peerId,
+    publicationId: publication.publicationId,
+    codeHash: a2aPairingCodeCommitment(code, salt),
+    codeSalt: salt,
+    ...(options?.plantPlaintext ? { code } : {}),
+    expiresAtMs: Date.now() + 600_000,
+  });
+  return { requestId: request.requestId, code };
+}
+
+beforeEach(() => {
+  env = createA2aTestEnvironment("a2a-tool-pairing-");
+  ownerSays = "pending";
+});
+
+afterEach(() => {
+  env.dispose();
+});
+
+describe("asking, and showing the code of a request this instance made", () => {
+  it("answers `request` with the code, where the other person enters it as a PATH, and what to do next", async () => {
+    const said = await run({ action: "request", url: SHARE_URL });
+    const requestId = requestIdIn(said);
+    expect(requestId).not.toBe("");
+    // The code in the answer is the one the owner of that fact gives a person.
+    const owned = readOutgoingPairingCode({
+      requestId,
+      caller: { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] },
+    });
+    expect(owned.ok).toBe(true);
+    expect(said).toContain(owned.ok ? owned.code : "no code");
+    // On a line of its own, so an agent shows it in a box rather than a sentence.
+    expect(said.split("\n")).toContain(owned.ok ? owned.code : "no code");
+    // Where the OTHER person goes is a path on their own instance: the real tab,
+    // and no origin of ours in front of it.
+    expect(said).toContain(A2A_CONNECTIONS_PATHS.requests);
+    expect(said).not.toMatch(/https?:\/\/[^\s]*\/admin\/connections/);
+    expect(said).toContain("`claim`");
+  });
+
+  it("shows the same code again with `code`, through the runner's calling convention", async () => {
+    const asked = await run({ action: "request", url: SHARE_URL });
+    const again = await run({ action: "code", requestId: requestIdIn(asked) });
+    const code = asked.split("\n").find((line) => normalizeA2aPairingCode(line)?.length === 10);
+    expect(code).toBeTruthy();
+    expect(again.split("\n")).toContain(code);
+    expect(again).not.toContain("Unknown action");
+  });
+
+  it("names the live request instead of making a second one for the same link", async () => {
+    const first = await run({ action: "request", url: SHARE_URL });
+    const second = await run({ action: "request", url: SHARE_URL });
+    expect(second).toContain(requestIdIn(first));
+    expect(second).toContain("`code`");
+    expect(listA2aPairingRequests()).toHaveLength(1);
+  });
+
+  it("refuses `code` in words without an id, and for an id nobody has", async () => {
+    expect(await run({ action: "code" })).toContain("requestId");
+    const unknown = await run({ action: "code", requestId: "no-such-request" });
+    expect(unknown).toContain("no code to show");
+    expect(unknown).toContain(A2A_CONNECTIONS_PATHS.requests);
+  });
+});
+
+describe("the code of a request somebody made of US", () => {
+  it("is never shown, and the refusal reads exactly like an id that never existed", async () => {
+    const hashed = await incomingRequest();
+    const planted = await incomingRequest({ plantPlaintext: true });
+    const unknown = await run({ action: "code", requestId: "no-such-request" });
+    for (const incoming of [hashed, planted]) {
+      const said = await run({ action: "code", requestId: incoming.requestId });
+      expect(said).toBe(unknown);
+      expect(said).not.toContain(incoming.code);
+      expect(said).not.toContain(formatA2aPairingCode(incoming.code));
+    }
+    // `inspect` says whose it is and where a person enters the code, and still
+    // carries no code.
+    const inspected = await run({ action: "inspect", requestId: planted.requestId });
+    expect(inspected).toContain(A2A_CONNECTIONS_PATHS.requests);
+    expect(inspected).not.toContain(planted.code);
+    expect(inspected).not.toContain(formatA2aPairingCode(planted.code));
+  });
+});
+
+describe("entering a code", () => {
+  it("is something no action and no argument can do, even holding the right code", async () => {
+    // The agent is handed everything a person would type: the live request's id
+    // and the correct code. Every spelling a steered model might try follows.
+    const incoming = await incomingRequest();
+    const attempts: Array<Record<string, unknown>> = [
+      { action: "approve", requestId: incoming.requestId, code: incoming.code },
+      { action: "enter", requestId: incoming.requestId, code: incoming.code },
+      { action: "confirm", requestId: incoming.requestId, code: incoming.code },
+      { action: "claim", requestId: incoming.requestId, code: incoming.code },
+      { action: "code", requestId: incoming.requestId, code: incoming.code },
+      { action: "inspect", requestId: incoming.requestId, code: incoming.code },
+      { action: "request", url: SHARE_URL, requestId: incoming.requestId, code: incoming.code },
+    ];
+    for (const args of attempts) {
+      let said: string;
+      try {
+        said = await run(args);
+      } catch (error) {
+        // A boundary that refuses the unknown argument outright is also a
+        // refusal; what matters is what happened to the request.
+        said = String(error);
+      }
+      // Every refusal is in words.
+      expect(said.trim().length, JSON.stringify(args)).toBeGreaterThan(20);
+    }
+    // Nobody was admitted, and no guess was charged to the person's request.
+    expect(listA2aGrants().filter((grant) => grant.direction === A2A_INCOMING_GRANT_DIRECTION)).toHaveLength(0);
+    const row = listA2aPairingRequests().find((entry) => entry.requestId === incoming.requestId);
+    expect(row?.attempts).toBe(0);
+
+    // The function behind the person's page refuses an agent by name...
+    expect(
+      await approveIncomingPairingRequest({
+        requestId: incoming.requestId,
+        code: incoming.code,
+        caller: { kind: "agent" },
+      }),
+    ).toEqual({ ok: false, reason: "human_confirmation_required" });
+
+    // ...and THE CONTROL: the request was live and the code was right all
+    // along, so every refusal above was the rule and not a broken fixture.
+    const byThePerson = await approveIncomingPairingRequest({
+      requestId: incoming.requestId,
+      code: incoming.code,
+      caller: { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] },
+    });
+    expect(byThePerson.ok).toBe(true);
+  });
+
+  it("is named as a person's step when an agent reaches for an action that does not exist", async () => {
+    const said = await run({ action: "approve" });
+    expect(said).toContain("Unknown action");
+    expect(said).toContain("a2a_human_confirmation_required");
+    expect(said).toContain(A2A_CONNECTIONS_PATHS.requests);
+  });
+});
+
+describe("finishing the import", () => {
+  it("answers not yet, and imports nothing, while the other side has not entered the code", async () => {
+    const asked = await run({ action: "request", url: SHARE_URL });
+    const said = await run({ action: "claim", requestId: requestIdIn(asked) });
+    expect(said).toContain("Not yet");
+    expect(said).toContain("Nothing was imported");
+    expect(listA2aImportedAgents()).toHaveLength(0);
+    expect(listA2aPairingRequests()).toHaveLength(1);
+  });
+
+  it("brings the agent in once they have, and says WHICH installation, by name and address", async () => {
+    const asked = await run({ action: "request", url: SHARE_URL });
+    ownerSays = "approved";
+    const said = await run({ action: "claim", requestId: requestIdIn(asked) });
+    const imported = listA2aImportedAgents();
+    expect(imported).toHaveLength(1);
+    expect(said).toContain("Connected");
+    // An agent's claim is not a person's second comparison, so the answer has
+    // to give the person something to notice: the address and the key.
+    expect(said).toContain("acme.example");
+    expect(said).toContain(imported[0]?.localAgentId ?? "no roster row");
+    expect(said).toContain("`forget`");
+    // Consumed: a second claim has nothing to act on and says so in words.
+    const again = await run({ action: "claim", requestId: requestIdIn(asked) });
+    expect(again).toContain("no such pending request");
+    expect(listA2aImportedAgents()).toHaveLength(1);
+  }, 30_000);
+
+  it("refuses `claim` in words without an id, for an id nobody has, and for a request made of US", async () => {
+    expect(await run({ action: "claim" })).toContain("requestId");
+    expect(await run({ action: "claim", requestId: "no-such-request" })).toContain("no such pending request");
+    const incoming = await incomingRequest({ plantPlaintext: true });
+    ownerSays = "approved";
+    expect(await run({ action: "claim", requestId: incoming.requestId })).toContain("no such pending request");
+    expect(listA2aImportedAgents()).toHaveLength(0);
+    expect(listA2aGrants()).toHaveLength(0);
+  });
+});
+
+describe("what `list` says about pending pairings", () => {
+  it("tells ours from theirs, and sends theirs to the real Requests tab", async () => {
+    const asked = await run({ action: "request", url: SHARE_URL });
+    const incoming = await incomingRequest();
+    const said = await run({ action: "list" });
+    const ours = said.split("\n").find((line) => line.includes(requestIdIn(asked)));
+    const theirs = said.split("\n").find((line) => line.includes(incoming.requestId));
+    expect(ours).toContain("`code`");
+    expect(theirs).toContain(A2A_CONNECTIONS_PATHS.requests);
+    expect(theirs).not.toContain("`code`");
+  });
+});
+
+describe("what the chat draws in a copy box", () => {
+  it("carries the code as ONE typed line, with exactly what goes on the clipboard", async () => {
+    const asked = await run({ action: "request", url: SHARE_URL });
+    const owned = readOutgoingPairingCode({ requestId: requestIdIn(asked), caller: { kind: "agent" } });
+    expect(owned.ok).toBe(true);
+    for (const said of [asked, await run({ action: "code", requestId: requestIdIn(asked) })]) {
+      const boxes = copyBoxesIn(said);
+      expect(boxes).toHaveLength(1);
+      expect(boxes[0]).toMatchObject({ kind: "pairing_code", value: owned.ok ? owned.code : "no code" });
+      expect(boxes[0]?.expiresAtMs).toBe(owned.ok ? owned.expiresAtMs : -1);
+      expect(A2A_TOOL_COPY_KINDS).toContain(boxes[0]?.kind);
+    }
+  });
+
+  it("carries the share link the same way when an agent publishes, and again on inspect", async () => {
+    process.env.EASY_GATEWAY_PUBLIC_URL = "https://host.example";
+    try {
+      env.writeAgentsConfig([{ id: "main", name: "Main" }]);
+      const published = await run({ action: "publish", agentId: "main", label: "Mai" });
+      const boxes = copyBoxesIn(published);
+      expect(boxes).toHaveLength(1);
+      expect(boxes[0]?.kind).toBe("share_link");
+      expect(boxes[0]?.value.startsWith("https://host.example/__a2a__/share/")).toBe(true);
+      // The words carry the same link on a line of its own, for a channel that
+      // draws no box, and send the operator to the real Requests tab.
+      expect(published.split("\n")).toContain(boxes[0]?.value);
+      expect(published).toContain(A2A_CONNECTIONS_PATHS.requests);
+
+      const publicationId = listA2aPublications()[0]?.publicationId;
+      const inspected = copyBoxesIn(await run({ action: "inspect", publicationId }));
+      expect(inspected).toEqual([{ kind: "share_link", value: boxes[0]?.value }]);
+    } finally {
+      delete process.env.EASY_GATEWAY_PUBLIC_URL;
+    }
+  });
+
+  it("draws no box for a refusal, a not-yet or a list", async () => {
+    const asked = await run({ action: "request", url: SHARE_URL });
+    for (const said of [
+      await run({ action: "code", requestId: "no-such-request" }),
+      await run({ action: "claim", requestId: requestIdIn(asked) }),
+      await run({ action: "list" }),
+      await run({ action: "publish", agentId: "nobody-here" }),
+    ]) {
+      expect(copyBoxesIn(said)).toEqual([]);
+    }
+  });
+});

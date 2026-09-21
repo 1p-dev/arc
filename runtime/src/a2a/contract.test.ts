@@ -15,16 +15,18 @@ import { SYSTEM_ENTRY_TYPE_VALUES } from "../sessions/system-entry.js";
  * The contract a separate UI lane builds against, pinned before either side
  * exists.
  *
- * The case that BITES is `no schema outside the two human-only calls mentions a
- * code`: it walks every registered A2A schema looking for the field, so a later
- * hand that adds `code` to a list result -- to save the UI a round trip, which
- * is exactly how it would happen -- turns this red instead of quietly putting a
- * pairing secret in a response a tool can read and a log can keep.
+ * The case that BITES is `no schema outside the code result and the approve
+ * params mentions a code`: it walks every registered A2A schema looking for the
+ * field, so a later hand that adds `code` to a list result -- to save the UI a
+ * round trip, which is exactly how it would happen -- turns this red instead of
+ * quietly putting a pairing code in a response a log can keep.
  *
- * The second is `the management tool has no action that touches a code`. That
- * property lives in the ARGUMENT UNION rather than in a handler check, because
- * an action that does not exist cannot be reached by a model that has been
- * argued into trying.
+ * The second is `the management tool has no action that enters a code, and no
+ * argument that carries one`. That property lives in the ARGUMENT UNION and the
+ * PARAMETER SCHEMA rather than in a handler check, because an action that does
+ * not exist cannot be reached by a model that has been argued into trying. An
+ * agent may SHOW the code of a request this instance made and may finish the
+ * import (operator ruling, 2026-09-21); entering a code is the one thing left.
  */
 
 /** Every A2A schema the protocol registry knows, by name. */
@@ -82,7 +84,7 @@ describe("the A2A operator surface", () => {
   });
 
   // THE ONE THAT BITES.
-  it("mentions a code in no schema outside the two human-only calls", () => {
+  it("mentions a code in no schema outside the code result and the approve params", () => {
     const allowed = new Set(["A2aPairCodeParams", "A2aPairCodeResult", "A2aPairApproveParams"]);
     for (const [name, schema] of a2aSchemas()) {
       if (allowed.has(name)) {
@@ -95,7 +97,7 @@ describe("the A2A operator surface", () => {
   });
 
   it("carries a code in exactly one result and exactly one params", () => {
-    // One way out (the person reads it) and one way in (the person types it).
+    // One way out (a request THIS instance made) and one way in (a person types it).
     const withCode = a2aSchemas()
       .filter(([, schema]) => propertyNames(schema).has("code"))
       .map(([name]) => name)
@@ -112,17 +114,15 @@ describe("the A2A operator surface", () => {
   });
 
   it("marks the calls only a person may make, and no others", () => {
-    // Three of them are the pairing code and the two confirmations. The other
-    // four are open publications, under the rule the contract states beside the
-    // list: anything that ADMITS the public or RAISES what it may spend is a
-    // person's, and anything that narrows or ends access is management.
-    expect([...A2A_HUMAN_ONLY_RPC_METHODS].toSorted()).toEqual([
-      "a2a.open.confirm",
-      "a2a.pair.approve",
-      "a2a.pair.claim",
-      "a2a.pair.code",
-    ]);
+    // ENTERING a code, and the open confirmation click. Operator ruling,
+    // 2026-09-21: "the only thing they cant do is enter the code - that's the
+    // ONLY stage that requires a manual step".
+    expect([...A2A_HUMAN_ONLY_RPC_METHODS].toSorted()).toEqual(["a2a.open.confirm", "a2a.pair.approve"]);
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairApprove)).toBe(true);
+    // Showing the code of a request this instance made, and finishing the
+    // import, left the list with that ruling.
+    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairCode)).toBe(false);
+    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairClaim)).toBe(false);
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairList)).toBe(false);
     // OPENING A PUBLIC LINK IS NOT A PERSON'S ANY MORE (operator ruling,
     // 2026-09-20): "the sandboxed public share must not need approval".
@@ -139,11 +139,9 @@ describe("the A2A operator surface", () => {
   // The pair of them, stated together, because the whole defect was that ONE
   // call both reported and imported.
   it("keeps reporting the peer's answer separate from acting on it", () => {
-    // The page runs this on a beat, so it must never be a person's act...
+    // The page runs this on a beat, so it must never be a person's act, and
+    // its result cannot carry a roster row: it is not an import.
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairPoll)).toBe(false);
-    // ...and finishing the import must always be one.
-    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairClaim)).toBe(true);
-    // The poll's result cannot carry a roster row: it is not an import.
     const poll = ProtocolSchemas.A2aPairPollResult as { properties?: Record<string, unknown> };
     expect(Object.keys(poll.properties ?? {})).toEqual(["state"]);
   });
@@ -161,17 +159,23 @@ describe("the management tool", () => {
   });
 
   // THE SECOND ONE THAT BITES.
-  it("has no action that touches a code, and none that finishes an import", () => {
+  it("has no action that enters a code, and no argument that carries one", () => {
     for (const action of A2A_MANAGEMENT_TOOL_ACTIONS) {
-      expect(action).not.toMatch(/code|approve|confirm|claim|finish/i);
+      expect(action).not.toMatch(/approve|confirm|enter|accept|reject/i);
     }
     expect([...A2A_MANAGEMENT_TOOL_ACTIONS].toSorted()).toEqual([
+      // FINISHES an import this instance asked for, once the other side has
+      // entered the code. It asks their instance again and imports nothing on
+      // `pending`.
+      "claim",
+      // SHOWS the code of a request THIS instance made. Never an incoming
+      // one's, whose row holds a hash.
+      "code",
       "forget",
       "inspect",
       "list",
       // OPENS an open publication, in one step and with no approval (operator
-      // ruling, 2026-09-20). There is still no action that reads or confirms a
-      // PAIRING code, which the regex above is what enforces.
+      // ruling, 2026-09-20).
       "open",
       // The five open verbs, prefixed so a model cannot `close` a public link
       // meaning to `revoke` a grant or `unpublish` a publication: three
@@ -186,6 +190,17 @@ describe("the management tool", () => {
       "revoke",
       "unpublish",
     ]);
+    // The schema a model is shown has nowhere to put a code, and refuses what
+    // it does not name. A `code` ARGUMENT is how an `approve` would arrive if
+    // somebody added one, so it is the argument that is pinned absent.
+    const parameters = createA2aConnectionsTool().parameters;
+    expect(parameters.additionalProperties).toBe(false);
+    const names = Object.keys(parameters.properties);
+    expect(names).toContain("requestId");
+    for (const name of names) {
+      expect(name, `${name} looks like a way to hand the tool a code`).not.toMatch(/code|sas|secret|pin\b/i);
+    }
+    expect(parameters.properties.action.enum).toEqual([...A2A_MANAGEMENT_TOOL_ACTIONS]);
   });
 });
 

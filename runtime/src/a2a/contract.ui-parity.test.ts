@@ -16,8 +16,13 @@ import { A2A_GRANT_DIRECTIONS, A2A_GRANT_STATES } from "../canon/a2a-grant-state
 import {
   A2A_HUMAN_ONLY_RPC_METHODS,
   A2A_IMPORT_UNAVAILABLE_REASONS,
+  A2A_MANAGEMENT_TOOL_NAME,
   A2A_OPERATOR_REFUSAL_REASONS,
   A2A_RPC_METHODS,
+  A2A_TOOL_COPY_KINDS,
+  A2A_TOOL_COPY_MARKER,
+  a2aToolCopyBoxLine,
+  type A2aToolCopyBox,
 } from "./contract.js";
 import { A2A_DISPLAY_NAME_MAX_CHARS, A2A_SHARE_DESCRIPTION_MAX_CHARS } from "./peer-text.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "./profile/share-profile.js";
@@ -38,6 +43,13 @@ type UiConnections = {
 
 type UiRefusals = { a2aRefusalSentence: (message: string) => string };
 
+type UiCopyBox = {
+  A2A_TOOL_NAME: string;
+  A2A_TOOL_COPY_MARKER: string;
+  A2A_TOOL_COPY_KINDS: readonly string[];
+  a2aCopyBoxesFromToolResult: (toolName: string, result: unknown) => A2aToolCopyBox[];
+};
+
 /**
  * Refusals the page cannot say yet.
  *
@@ -48,10 +60,12 @@ const NOT_YET_IN_THE_UI = new Set<string>([]);
 
 let connections: UiConnections;
 let refusals: UiRefusals;
+let copyBox: UiCopyBox;
 
 beforeAll(async () => {
   connections = (await import(/* @vite-ignore */ path.join(uiLib, "a2a-connections.ts"))) as UiConnections;
   refusals = (await import(/* @vite-ignore */ path.join(uiLib, "a2a-refusals.ts"))) as UiRefusals;
+  copyBox = (await import(/* @vite-ignore */ path.join(uiLib, "a2a-copy-box.ts"))) as UiCopyBox;
 });
 
 describe("the A2A contract and the UI copy agree", () => {
@@ -124,5 +138,19 @@ describe("the A2A contract and the UI copy agree", () => {
     }
     // And says nothing when there is nothing to explain.
     expect(connections.importedUnavailableReason({ dispatchable: true })).toBeNull();
+  });
+
+  it("agrees on the line the chat draws as a copy box, and the chat reads the line this side writes", () => {
+    expect(copyBox.A2A_TOOL_NAME).toBe(A2A_MANAGEMENT_TOOL_NAME);
+    expect(copyBox.A2A_TOOL_COPY_MARKER).toBe(A2A_TOOL_COPY_MARKER);
+    expect([...copyBox.A2A_TOOL_COPY_KINDS]).toEqual([...A2A_TOOL_COPY_KINDS]);
+    // Not two constants compared: a line WRITTEN by the runtime's owner, READ
+    // by the ui's reader, for every kind, as history hands it over (the text
+    // blocks joined by newlines).
+    for (const kind of A2A_TOOL_COPY_KINDS) {
+      const box: A2aToolCopyBox = { kind, value: `value-for-${kind}`, expiresAtMs: 1_790_000_000_000 };
+      const result = `Words for the model.\n${a2aToolCopyBoxLine(box)}`;
+      expect(copyBox.a2aCopyBoxesFromToolResult(A2A_MANAGEMENT_TOOL_NAME, result)).toEqual([box]);
+    }
   });
 });
