@@ -1,3 +1,4 @@
+import type { Stats } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
@@ -80,24 +81,44 @@ function resolveWatchPaths(workspaceDir: string, config?: EasyConfig): string[] 
   return paths;
 }
 
-function toWatchGlobRoot(raw: string): string {
-  // Chokidar treats globs as POSIX-ish patterns. Normalize Windows separators
-  // so `*` works consistently across platforms.
-  return raw.replaceAll("\\", "/").replace(/\/+$/, "");
+/**
+ * The skill roots to watch, as DIRECTORIES.
+ *
+ * This used to hand chokidar two glob patterns per root, `<root>/SKILL.md` and
+ * `<root>/*​/SKILL.md`. Chokidar removed glob support in v4 and the runtime is
+ * on 5, so those targets matched nothing: measured against the installed
+ * chokidar, `getWatched()` came back `{}` and editing a skill produced zero
+ * events. The watcher had been mute for as long as the dependency had been
+ * current, and the only test asserted the target STRINGS through a mock, so
+ * nothing noticed (#751).
+ *
+ * Directories plus `depth: 1` reach exactly what the globs meant to: a
+ * `SKILL.md` in the root itself, and one in each immediate child. Measured on
+ * a real tree, this watches 5 directories where an unbounded recursive watch
+ * of the same tree watches 6 and also fires for companion files and anything
+ * buried below, which on a tenant's 160+ skill directories is the difference
+ * that matters.
+ */
+function resolveWatchTargets(workspaceDir: string, config?: EasyConfig): string[] {
+  const roots = resolveWatchPaths(workspaceDir, config).map((root) => path.resolve(root));
+  return Array.from(new Set(roots)).toSorted();
 }
 
-function resolveWatchTargets(workspaceDir: string, config?: EasyConfig): string[] {
-  // Skills are defined by SKILL.md; watch only those files to avoid traversing
-  // or watching unrelated large trees (e.g. datasets) that can exhaust FDs.
-  const targets = new Set<string>();
-  for (const root of resolveWatchPaths(workspaceDir, config)) {
-    const globRoot = toWatchGlobRoot(root);
-    // Some configs point directly at a skill folder.
-    targets.add(`${globRoot}/SKILL.md`);
-    // Standard layout: <skillsRoot>/<skillName>/SKILL.md
-    targets.add(`${globRoot}/*/SKILL.md`);
+/**
+ * What the watcher declines to look at.
+ *
+ * Only ever ignores something it KNOWS is a file. `stats` is undefined on the
+ * first pass, so a predicate that answers from the path alone ignores the ROOT
+ * itself -- it is a directory whose basename is not `SKILL.md` -- and the
+ * watcher then sees nothing at all. That is not hypothetical: it is what the
+ * first draft of this fix did, and the probe caught it because the replacement
+ * was measured rather than assumed.
+ */
+export function skillsWatchIgnored(targetPath: string, stats?: Stats): boolean {
+  if (DEFAULT_SKILLS_WATCH_IGNORED.some((pattern) => pattern.test(targetPath))) {
+    return true;
   }
-  return Array.from(targets).toSorted();
+  return Boolean(stats?.isFile()) && path.basename(targetPath) !== "SKILL.md";
 }
 
 export function registerSkillsChangeListener(listener: (event: SkillsChangeEvent) => void) {
@@ -211,18 +232,28 @@ export function ensureSkillsWatcher(params: { workspaceDir: string; config?: Eas
 
   const watcher = chokidar.watch(watchTargets, {
     ignoreInitial: true,
+    // `<root>/SKILL.md` and `<root>/<skill>/SKILL.md`, and nothing deeper. A
+    // skill's companion files, its `node_modules` and any dataset it ships are
+    // never watched, which is what keeps a tenant's 160+ skill directories on
+    // a network volume affordable.
+    depth: 1,
     awaitWriteFinish: {
       stabilityThreshold: debounceMs,
       pollInterval: 100,
     },
-    // Avoid FD exhaustion on macOS when a workspace contains huge trees.
-    // This watcher only needs to react to SKILL.md changes.
-    ignored: DEFAULT_SKILLS_WATCH_IGNORED,
+    ignored: skillsWatchIgnored,
   });
 
   const state: SkillsWatchState = { watcher, pathsKey, debounceMs };
 
   const schedule = (changedPath?: string) => {
+    // Watching directories means directory-shaped events arrive too. A new
+    // skill folder shows up as its own event AND as the `add` of the
+    // `SKILL.md` inside it, so keying on the file loses nothing and keeps a
+    // companion-file write from invalidating every snapshot on the instance.
+    if (changedPath && path.basename(changedPath) !== "SKILL.md") {
+      return;
+    }
     state.pendingPath = changedPath ?? state.pendingPath;
     // A debounce window coalesces many events into one bump, so the burst is
     // workspace-local only if EVERY path in it was; one shared-dir or unknown

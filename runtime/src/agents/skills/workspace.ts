@@ -530,12 +530,15 @@ function loadSkillEntries(
       return cached.skills;
     }
     // A root that is not there is never memoised (#751). Nothing invalidates
-    // this cache when a missing DIRECTORY appears -- the epoch is bumped by the
-    // catalogue's sweep, by remote-node events and by `skills_refresh`, none of
-    // which watches for a root being created -- so the empty array cached on
-    // the first miss was held for the life of the process. On the tenant that
-    // reported this, the listing kept answering `skills: []` after the root was
-    // corrected underneath it, and only a restart cleared it.
+    // this cache when a missing DIRECTORY appears: the epoch is bumped by the
+    // skills watcher, by the catalogue's sweep, by remote-node events and by
+    // `skills_refresh`, and none of them fires for a root being created -- the
+    // watcher least of all, since chokidar 5 given a path that does not exist
+    // yet produces nothing when it later does (measured, not assumed). So the
+    // empty array cached on the first miss was held for the life of the
+    // process. On the tenant that reported this, the listing kept answering
+    // `skills: []` after the root was corrected underneath it, and only a
+    // restart cleared it. This check is what covers that case, not the watcher.
     //
     // Asked BEFORE the walk as well as after, and memoised only when both say
     // yes. Checked afterwards alone, a root created DURING the walk is memoised
