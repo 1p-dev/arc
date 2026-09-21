@@ -28,10 +28,12 @@ const { VISITOR_AUTHOR_MODEL_MARKER, buildRemoteAuthorModelMarker } = remoteAuth
  * nothing fails.
  *
  * "Is this safe?" restates two numbers, and promises that a wrong link cannot
- * complete. That promise was refused here by name until pairing wire 4 was
- * built (`planning/a2a-agent-sharing/docs/pairing-security.md`); it is pinned
- * now beside what makes it true, so a change that takes the proof away finds
- * the sentence it has to take back.
+ * complete UNLESS THE CODE IS GIVEN TO THE LINK'S SIDE, and no more than that.
+ * The promise was refused here by name until pairing wire 4 was built
+ * (`planning/a2a-agent-sharing/docs/pairing-security.md`); it is pinned now
+ * beside what makes it true, so a change that takes the proof away finds the
+ * sentence it has to take back. Its condition is pinned with it, because an
+ * agent may read the code and the same document says what that costs.
  */
 
 const root = join(__dirname, "../..");
