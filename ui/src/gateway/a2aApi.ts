@@ -1,5 +1,5 @@
 /**
- * The sixteen agent-sharing calls, as one client surface.
+ * The agent-sharing calls, as one client surface.
  *
  * Thin on purpose: every method is one `gateway.request` with the contract's
  * name and the contract's shape, so the page composes screens and this file
@@ -21,6 +21,12 @@ import {
   type A2aGrantRevokeResult,
   type A2aImportedListResult,
   type A2aImportedRemoveResult,
+  type A2aOpenCloseResult,
+  type A2aOpenConfirmResult,
+  type A2aOpenCreateResult,
+  type A2aOpenListResult,
+  type A2aOpenPublicationRow,
+  type A2aOpenRotateResult,
   type A2aPairApproveResult,
   type A2aPairClaimResult,
   type A2aPairPollResult,
@@ -185,4 +191,109 @@ export function a2aImportedRemove(
   localAgentId: string,
 ): Promise<A2aImportedRemoveResult> {
   return call<A2aImportedRemoveResult>(gateway, A2A_RPC.importedRemove, { localAgentId });
+}
+
+// ---------------------------------------------------------------------------
+// Public links: the second admission class
+// ---------------------------------------------------------------------------
+
+/**
+ * Open a published sandboxed agent to anyone, and get the address back once.
+ *
+ * ONE CALL, and the address is in its result. Opening needs no approval on the
+ * operator's ruling of 2026-09-20, so `opened` is true and `url` is present on
+ * every instance but one: an instance that set `a2a.open.requireConfirmation`
+ * gets a pending row and no address, and a person clicks `a2aOpenConfirm`.
+ *
+ * The three limits are sent only when the operator asked for them. An omitted
+ * one is left off, and an explicit null is the same thing said deliberately,
+ * which is what the page sends when somebody clears a box they had filled in.
+ */
+export function a2aOpenCreate(
+  gateway: GatewayClient,
+  params: {
+    publicationId: string;
+    dailyAllowance?: number | null;
+    turnsPerConversation?: number | null;
+    retentionDays?: number | null;
+    originAllowlist?: string[];
+    visitorNotice?: string;
+  },
+): Promise<A2aOpenCreateResult> {
+  return call<A2aOpenCreateResult>(gateway, A2A_RPC.openCreate, params);
+}
+
+/**
+ * The click, on an instance that asked for one.
+ *
+ * `expectedUpdatedAtMs` is the `updatedAtMs` the page read, and it is required:
+ * changing a pending proposal's terms is management authority, so between the
+ * card being drawn and the person clicking it an agent could have moved the
+ * allowance, the retention and the notice. If the row moved, the call is
+ * refused and the page reads it again rather than confirming something else.
+ */
+export function a2aOpenConfirm(
+  gateway: GatewayClient,
+  params: { publicationId: string; expectedUpdatedAtMs: number },
+): Promise<A2aOpenConfirmResult> {
+  return call<A2aOpenConfirmResult>(gateway, A2A_RPC.openConfirm, params);
+}
+
+export function a2aOpenList(gateway: GatewayClient): Promise<A2aOpenListResult> {
+  return call<A2aOpenListResult>(gateway, A2A_RPC.openList);
+}
+
+/**
+ * Change the terms of a link that is already live, without rotating it.
+ *
+ * Here because the alternative is not "leave it alone": an operator who opened
+ * with no daily allowance and then wants one would otherwise have to close and
+ * re-open, which mints a new address and breaks every website already carrying
+ * the old one. Every field is optional and an absent one is left alone, so the
+ * page sends the three the form holds and nothing else.
+ */
+export function a2aOpenUpdate(
+  gateway: GatewayClient,
+  params: {
+    publicationId: string;
+    settings: {
+      dailyAllowance?: number | null;
+      turnsPerConversation?: number | null;
+      retentionDays?: number | null;
+    };
+  },
+): Promise<{ open: A2aOpenPublicationRow }> {
+  return call<{ open: A2aOpenPublicationRow }>(gateway, A2A_RPC.openUpdate, params);
+}
+
+/** Stop admitting, keep the conversations. Undoable, which is why it is a state. */
+export function a2aOpenSuspend(
+  gateway: GatewayClient,
+  publicationId: string,
+): Promise<{ open: A2aOpenPublicationRow }> {
+  return call<{ open: A2aOpenPublicationRow }>(gateway, A2A_RPC.openSuspend, { publicationId });
+}
+
+/** Admit again, after the runtime asks the sandbox question afresh. */
+export function a2aOpenResume(
+  gateway: GatewayClient,
+  publicationId: string,
+): Promise<{ open: A2aOpenPublicationRow }> {
+  return call<{ open: A2aOpenPublicationRow }>(gateway, A2A_RPC.openResume, { publicationId });
+}
+
+/** A new address. The old one stops working and its conversations end. */
+export function a2aOpenRotate(
+  gateway: GatewayClient,
+  publicationId: string,
+): Promise<A2aOpenRotateResult> {
+  return call<A2aOpenRotateResult>(gateway, A2A_RPC.openRotate, { publicationId });
+}
+
+/** End it for good: the grant is revoked terminally and the row goes. */
+export function a2aOpenClose(
+  gateway: GatewayClient,
+  publicationId: string,
+): Promise<A2aOpenCloseResult> {
+  return call<A2aOpenCloseResult>(gateway, A2A_RPC.openClose, { publicationId });
 }

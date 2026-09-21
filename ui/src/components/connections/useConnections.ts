@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   a2aImportedList,
+  a2aOpenList,
   a2aPairList,
   a2aPeerList,
   a2aPublicationList,
@@ -12,6 +13,7 @@ import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import type {
   A2aGrantRow,
   A2aImportedAgentRow,
+  A2aOpenPublicationRow,
   A2aPairingRequestRow,
   A2aPeerRow,
   A2aPublicationRow,
@@ -20,8 +22,8 @@ import type {
 /**
  * Everything the Connections page shows, read in one pass.
  *
- * Four list calls rather than one, because the runtime's surface is four lists
- * and inventing a fifth combined call to save a round trip would put a shape in
+ * Five list calls rather than one, because the runtime's surface is five lists
+ * and inventing a sixth combined call to save a round trip would put a shape in
  * the gateway that only this page wants. They are read together and folded here
  * so the sections below take rows and lookups, not a client.
  *
@@ -40,6 +42,8 @@ export type ConnectionsData = {
   peers: A2aPeerRow[];
   grants: A2aGrantRow[];
   imported: A2aImportedAgentRow[];
+  /** Publications anybody may talk to. Never carries an address, only `hasLink`. */
+  open: A2aOpenPublicationRow[];
   peerById: Map<string, A2aPeerRow>;
   publicationById: Map<string, A2aPublicationRow>;
 };
@@ -58,6 +62,7 @@ const EMPTY: ConnectionsData = {
   peers: [],
   grants: [],
   imported: [],
+  open: [],
   peerById: new Map(),
   publicationById: new Map(),
 };
@@ -77,11 +82,12 @@ export function useConnections(): ConnectionsState {
     async (options?: { quiet?: boolean }) => {
       if (!options?.quiet) setLoading(true);
       try {
-        const [publications, pairs, peers, imported] = await Promise.all([
+        const [publications, pairs, peers, imported, open] = await Promise.all([
           a2aPublicationList(gateway),
           a2aPairList(gateway),
           a2aPeerList(gateway),
           a2aImportedList(gateway),
+          a2aOpenList(gateway),
         ]);
         setRaw({
           publications: publications.publications ?? [],
@@ -89,6 +95,7 @@ export function useConnections(): ConnectionsState {
           peers: peers.peers ?? [],
           grants: peers.grants ?? [],
           imported: imported.imported ?? [],
+          open: open.open ?? [],
         });
         setPeerRows([...(peers.peers ?? []), ...(pairs.peers ?? []), ...(imported.peers ?? [])]);
         setPublicationRows([
