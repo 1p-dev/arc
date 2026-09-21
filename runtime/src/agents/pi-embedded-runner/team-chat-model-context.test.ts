@@ -410,3 +410,48 @@ describe("attributing a remote peer's turn", () => {
     expect(annotateIncomingTeamChatMessagesForModel(messages)).toBe(messages);
   });
 });
+
+/**
+ * The owner of the agent writes to it privately in a chat another instance
+ * opened. Every other voice in that chat is marked "not the operator here"; the
+ * owner's row reached the model bare between them and was read as the other
+ * person's. The block on the row is what is read, never the session.
+ */
+describe("the owner's private message in a hosted chat", () => {
+  const OWNER_MARKER =
+    "[Private: message from the owner of this instance, the operator here. The other side of this conversation does not see this message or your reply to it.]";
+
+  function ownerTurn(text: string): AgentMessage {
+    return {
+      role: "user",
+      content: [{ type: "text", text }],
+      provenance: { kind: "external_user", sourceChannel: "webchat", localAuthor: { kind: "owner" } },
+    } as unknown as AgentMessage;
+  }
+
+  it("is marked as the operator's, privately, beside a peer's message marked as not", () => {
+    const annotated = annotateIncomingTeamChatMessagesForModel([
+      peerTurn("what is the status?", REMOTE_HUMAN),
+      ownerTurn("show me the file please"),
+    ]);
+
+    expect(firstText(annotated[0])).toBe(`${REMOTE_HUMAN_MARKER}\n\nwhat is the status?`);
+    expect(firstText(annotated[1])).toBe(`${OWNER_MARKER}\n\nshow me the file please`);
+    // Never twice: the provider copy is rebuilt on every request of a run.
+    expect(firstText(annotateIncomingTeamChatMessagesForModel(annotated)[1])).toBe(
+      `${OWNER_MARKER}\n\nshow me the file please`,
+    );
+  });
+
+  it("leaves a person's message in an ordinary chat exactly as it was", () => {
+    const ordinary = {
+      role: "user",
+      content: [{ type: "text", text: "hello" }],
+      provenance: { kind: "external_user", sourceChannel: "webchat" },
+    } as unknown as AgentMessage;
+    const messages = [ordinary];
+
+    // The same array back: nothing was allocated for a payload with no such row.
+    expect(annotateIncomingTeamChatMessagesForModel(messages)).toBe(messages);
+  });
+});

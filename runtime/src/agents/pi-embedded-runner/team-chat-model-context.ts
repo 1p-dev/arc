@@ -1,6 +1,10 @@
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
-import { readRemotePeerAuthor } from "../../sessions/input-provenance.js";
-import { buildRemoteAuthorModelMarker, REMOTE_AUTHOR_MARKER_LINE } from "../../sessions/remote-author.js";
+import { isHostedOwnerInputProvenance, readRemotePeerAuthor } from "../../sessions/input-provenance.js";
+import {
+  buildRemoteAuthorModelMarker,
+  OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
+  REMOTE_AUTHOR_MARKER_LINE,
+} from "../../sessions/remote-author.js";
 import { buildTeamChatModelMarker, normalizeTeamChatRecord, type TeamChatRecord } from "../../sessions/team-chat.js";
 
 /**
@@ -109,7 +113,10 @@ export function annotateIncomingTeamChatMessagesForModel(messages: AgentMessage[
     // run, so a payload with neither a teammate turn nor a peer's message in it
     // has to cost that and nothing more.
     const provenance = message.provenance as Record<string, unknown> | undefined;
-    if (message.role !== "user" || (!message.teamChat && provenance?.kind !== "remote_peer")) {
+    if (
+      message.role !== "user" ||
+      (!message.teamChat && provenance?.kind !== "remote_peer" && provenance?.localAuthor === undefined)
+    ) {
       continue;
     }
     if (provenance?.kind === "internal_system") {
@@ -120,11 +127,17 @@ export function annotateIncomingTeamChatMessagesForModel(messages: AgentMessage[
     // this instance's handle for the conversation rather than the speaker.
     const remoteAuthor = readRemotePeerAuthor(provenance);
     const record = remoteAuthor ? undefined : ownIncomingTeamChatRecord(message);
+    // And the one voice in such a chat that IS the operator here: the owner,
+    // writing privately in a chat another instance opened. Without a line of
+    // its own it reaches the model bare, between two messages that each say
+    // "not the operator here", and was read as the other person's.
     const marker = remoteAuthor
       ? buildRemoteAuthorModelMarker(remoteAuthor)
       : record
         ? buildTeamChatModelMarker(record)
-        : undefined;
+        : isHostedOwnerInputProvenance(provenance)
+          ? OWNER_PRIVATE_AUTHOR_MODEL_MARKER
+          : undefined;
     if (!marker) {
       continue;
     }
