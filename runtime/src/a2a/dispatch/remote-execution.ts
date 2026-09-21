@@ -93,7 +93,7 @@ export function describeA2aExecutionRefusal(reason: A2aExchangeRefusal, agentId:
     case "direct_chat_only":
       return `"${agentId}" runs on another instance and only a chat with it can reach it. This way in is not available yet.`;
     case "no_return_channel":
-      return "That conversation was started by another instance, and nothing written here reaches it yet. This instance can answer what they send.";
+      return "That conversation was started by another instance, and this way in is not open to it. Write to your agent privately from the chat itself; the other instance does not see that.";
     case "unmapped":
       return `"${agentId}" is registered as a remote agent with no connection behind it. Remove it or pair again.`;
     case "unknown_grant":

@@ -17,10 +17,14 @@
  * readers want the narrow answer to "we do not know who this was": the public
  * link's tool list, and the rules for writing to another instance.
  *
- * The per-turn cost for every other chat on the instance is one substring test.
- * The shape is `a2aHostedSessionKey`'s (`admission.ts`), used only to skip the
- * query, never to decide anything: `open/turn.test.ts` pins that a key that
- * function mints passes it.
+ * The per-turn cost for every other chat on the instance is one string split.
+ * The shape is `a2aHostedSessionKey`'s (`admission.ts`), tested by the ONE shape
+ * predicate below and used only to skip the query, never to decide anything:
+ * `open/turn.test.ts` pins that a key that function mints passes it. The STORE
+ * half stays each reader's own, and differs from the door's
+ * (`findA2aHostedConversation`) on purpose: the door wants an ACTIVE
+ * conversation and refuses when in doubt, this one answers "hosted" when in
+ * doubt, and merging the two would make one of them wrong.
  */
 
 import { listA2aContextsForSession } from "../store/contexts.js";
@@ -28,6 +32,19 @@ import type { A2aContext } from "../store/types.js";
 
 /** `context` is null when the chat is shaped like a hosted one and the store would not read. */
 export type A2aHostedTurn = { context: A2aContext | null };
+
+/**
+ * Is this the key of a chat another instance opened?
+ *
+ * THE SHAPE, NOT THE STORE. Only `admission.ts` mints `agent:<id>:a2a:<digest>`,
+ * so an ordinary chat pays a string split and nothing else. A hosted key whose
+ * conversation has ended answers true; every reader that decides something asks
+ * the store as well.
+ */
+export function isA2aHostedSessionKeyShape(sessionKey: string): boolean {
+  const parts = sessionKey.split(":");
+  return parts[0] === "agent" && parts[2] === "a2a" && Boolean(parts[3]);
+}
 
 /**
  * The skill a hosted chat carries. A reply there leaves this instance whatever
@@ -53,7 +70,7 @@ export const A2A_HOSTED_TURN_SKILL = "remote-agent-writing";
 export const A2A_HOSTED_TURN_REMINDER = `[Hosted chat: your reply to a guest's message leaves this instance; the ${A2A_HOSTED_TURN_SKILL} rules in your prompt apply]`;
 
 export function resolveA2aHostedTurn(sessionKey: string | null | undefined): A2aHostedTurn | null {
-  if (!sessionKey?.includes(":a2a:")) {
+  if (!sessionKey || !isA2aHostedSessionKeyShape(sessionKey)) {
     return null;
   }
   try {

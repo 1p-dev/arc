@@ -74,6 +74,35 @@ export type TeamChatRemoteAuthor = {
 };
 
 /**
+ * A FIFTH VOICE, AND IT IS NOT REMOTE AT ALL: the owner of this instance,
+ * writing privately to their own agent inside a chat another instance opened.
+ *
+ * It lives here because this module owns who-said-this in a chat that holds
+ * more than one voice, and the owner's is the one the other four are told apart
+ * FROM. It is a block of its own and not a fifth `kind` above, because
+ * everything about a `TeamChatRemoteAuthor` is somebody else's: a peer id, a
+ * name the other instance supplied, a `remote_peer` door with a peer's lack of
+ * authority. The owner has none of those. The block carries nothing but its
+ * kind, so there is nothing in it a caller could write a name into.
+ *
+ * WHO MAY SET IT. One door: `gateway/session-input-runtime.ts`
+ * `deliverA2aHostedOwnerSessionInput`, whose one caller is
+ * `chat.appendMessage` in a hosted chat. The `agent` method refuses it from any
+ * connection that is not the durable queue's own dispatch, exactly as it
+ * refuses a `remoteAuthor`, and it is the fact the hosted-chat door admits the
+ * owner's turn on (`gateway/server-methods/agent.ts`).
+ */
+export type HostedChatLocalAuthor = { kind: "owner" };
+
+/** A stored or received local author block, or undefined. */
+export function normalizeHostedChatLocalAuthor(value: unknown): HostedChatLocalAuthor | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  return (value as { kind?: unknown }).kind === "owner" ? { kind: "owner" } : undefined;
+}
+
+/**
  * What a stranger on a public link is called, and it is not negotiable.
  *
  * A visitor supplies no name and is never asked for one: the open endpoint
