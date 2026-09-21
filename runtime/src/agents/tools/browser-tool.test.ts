@@ -977,6 +977,17 @@ describe("browser tool snapshot maxChars", () => {
     expect(browserClientMocks.browserStatus).not.toHaveBeenCalled();
   });
 
+  /** The `browser.proxy` invoke the tool sent, as the gateway was handed it.
+   *  The mock is declared with no arguments, so its calls are read as unknown. */
+  function sentBrowserProxy(): { params: Record<string, unknown> } {
+    const calls = gatewayMocks.callGatewayTool.mock.calls as unknown as unknown[][];
+    const sent = calls
+      .map((call) => call[2] as { command?: string; params?: Record<string, unknown> } | undefined)
+      .find((body) => body?.command === "browser.proxy");
+    expect(sent, "a browser.proxy invoke was sent").toBeDefined();
+    return { params: sent?.params ?? {} };
+  }
+
   // A person's browser keeps a tab per chat, and can only do that if it is
   // told which chat is asking (operator, 2026-09-21: a new chat clicked in the
   // tab the last chat was working in).
@@ -986,9 +997,7 @@ describe("browser tool snapshot maxChars", () => {
       action: "status",
       target: "node",
     });
-    const sent = gatewayMocks.callGatewayTool.mock.calls.find(
-      (call) => (call[2] as { command?: string })?.command === "browser.proxy",
-    )?.[2] as { params: { chat?: string } };
+    const sent = sentBrowserProxy();
     expect(sent.params.chat).toMatch(/^[0-9a-f]{16}$/);
     expect(JSON.stringify(sent.params)).not.toContain("agent:main");
   });
@@ -996,9 +1005,7 @@ describe("browser tool snapshot maxChars", () => {
   it("sends no chat for a call with no chat behind it", async () => {
     mockSingleBrowserProxyNode();
     await createBrowserTool().execute?.("call-1", { action: "status", target: "node" });
-    const sent = gatewayMocks.callGatewayTool.mock.calls.find(
-      (call) => (call[2] as { command?: string })?.command === "browser.proxy",
-    )?.[2] as { params: Record<string, unknown> };
+    const sent = sentBrowserProxy();
     expect(Object.hasOwn(sent.params, "chat")).toBe(false);
   });
 
