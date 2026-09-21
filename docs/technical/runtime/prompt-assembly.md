@@ -42,7 +42,7 @@ The runtime fires `before_prompt_build` twice per turn, and one callback handles
 | Instruction hierarchy | terminal | the three instruction files |
 | Bootstrap files under `## <filename>` | terminal | workspace files enabled in prompt config |
 | `## Agent workspace` | terminal | this agent's workspace path |
-| `[Active surfaces: ...]`, the per-computer Easy Rider lines, conversation mode, the loop-break warning | model tail, after the cache breakpoint (never a system block, since 2026-09-11) | surface presence, the node registry and voice modes |
+| `[Active surfaces: ...]`, the per-computer Easy Rider lines, conversation mode, a hosted chat's one-line reminder that the reply leaves this instance, the loop-break warning | model tail, after the cache breakpoint (never a system block, since 2026-09-11) | surface presence, the node registry, voice modes, and whether somebody on another instance started the chat (`a2a/conversation/hosted-turn.ts`, which also force-loads `remote-agent-writing` for that chat) |
 | `## Runtime` | terminal | agent name and id, workspace, source, channel, timezone |
 | `appendText` | terminal | prompt config |
 | `## Agent Skills` | terminal | skills in `<workspace>/skills/` |

@@ -49,6 +49,7 @@ const state = vi.hoisted(() => ({
   toolsets: [] as Array<{ id: string; tools: string[]; description: string }>,
   speakBack: false,
   conversationMode: undefined as string | undefined,
+  hostedTurn: undefined as string | undefined,
   sandboxed: new Set<string>(),
   agentEntryFiles: {} as Record<string, unknown>,
   preloadSkills: {} as Record<string, string[]>,
@@ -224,6 +225,11 @@ vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) 
   ...(await importOriginal<typeof import("../../runtime/src/voice/conversation-modes.js")>()),
   shouldUseSpeakBackMode: () => state.speakBack,
   buildConversationModeContext: () => state.conversationMode,
+}));
+
+vi.mock("../../runtime/src/a2a/conversation/hosted-turn.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/a2a/conversation/hosted-turn.js")>()),
+  buildA2aHostedTurnContext: () => state.hostedTurn,
 }));
 
 vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
@@ -805,6 +811,7 @@ beforeEach(() => {
   state.toolsets = [];
   state.speakBack = false;
   state.conversationMode = undefined;
+  state.hostedTurn = undefined;
   state.sandboxed = new Set(["jailbot", "jailbot-file"]);
   state.agentEntryFiles = {};
   state.preloadSkills = {};
@@ -917,6 +924,31 @@ describe("custom mode: every section, in order, byte for byte", () => {
     } finally {
       setRiderPromptNodeSource(null);
     }
+  });
+
+  it("puts a hosted chat's reminder on the tail, after the conversation mode, for an ordinary agent and a jailed one", async () => {
+    // Which chats are hosted, and the line itself, are proved over the real
+    // store beside `a2a/conversation/hosted-turn.ts`. This is the wiring: the
+    // line rides the model-bound tail, next to the message being answered, and
+    // neither cached half carries it. Both builders of the tail are asked,
+    // because content added to one return path silently drops on the others.
+    const HOSTED = "[Hosted chat: a fixture of the reminder]";
+    fullFixture();
+    state.hostedTurn = HOSTED;
+    const ordinary = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(ordinary.appendTrailingModelContext).toBe(
+      ["[Active surfaces: webchat, site-assist]", state.conversationMode, HOSTED, LOOP_WARNING].join("\n\n"),
+    );
+    expect(`${ordinary.systemPrompt}\n\n${ordinary.appendFinalSystemContext}`).not.toContain(HOSTED);
+
+    const jailed = await installHandler().handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:hosted"));
+    expect(jailed.appendTrailingModelContext).toContain(HOSTED);
+    expect(`${jailed.systemPrompt}\n\n${jailed.appendFinalSystemContext}`).not.toContain(HOSTED);
+
+    // THE CONTROL: no line for a chat that is not hosted.
+    state.hostedTurn = undefined;
+    const own = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(own.appendTrailingModelContext ?? "").not.toContain("[Hosted chat");
   });
 
   it("resolves the injected skills once each, in the documented order, with the session context", async () => {

@@ -48,7 +48,7 @@ Boundary examples:
 - Make or change a document FILE — PDF work → `pdf`; PowerPoint, PPTX, slides, or decks → `presentations`; collaborative prose still being written in chat → `editing-documents`.
 - Asked to create, change or retire an AGENT / bot: only main does that. Say so and point the operator at main. To explain what a sandboxed / customer-facing agent is or can do → `agent-sandboxed-explain`.
 - Share an agent with another company or installation, give someone access to one of ours, connect to an agent they sent a link to, pair two instances, put an agent on a website, or stop sharing → `agent-sharing`. Entering a pairing code is a person's, always; the rest you can do.
-- Writing to another installation: a `teammate` result says `remote: true`, or the message you are answering is marked `[Connected instance: ...]` or `[Public link: ...]` → `remote-agent-writing` before you write. What you write in the reply crosses, local links and narration included.
+- Writing to an agent on another installation: a `teammate` result says `remote: true` → `remote-agent-writing` before you write to it. Your `message` crosses whole, local links and narration included.
 - Create or change a TEAM of agents, add / move / remove an agent from a team → `team-management`. Just reading "who works for whom" / the org chart → `team-skill` (load by name; if it doesn't exist, offer `team-management` to set teams up).
 - Give an agent a TOOL — author / wrap / connect a capability as a custom tool, rotate a tool key, "the bot can't use its tool", install a CLI, MCP → `tools-router`.
 - Remember / recall something, or set up / query / assign a memory space (multiple memory systems exist) → `memory-router`.

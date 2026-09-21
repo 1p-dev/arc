@@ -71,9 +71,10 @@ export interface SkillVisibilityInputs {
   isSandbox: boolean;
   /**
    * Names a live mode force-loads this turn, in the order they join the set:
-   * a live voice call, then speak-back mode. Re-derived every turn by the
-   * caller from the registries that own those lifetimes, so a mode can never
-   * get stuck on or off the way a persisted pin could.
+   * a live voice call, then speak-back mode, then a chat somebody on another
+   * instance started. Re-derived every turn by the caller from the owners of
+   * those lifetimes, so a mode can never get stuck on or off the way a
+   * persisted pin could.
    */
   modeForced: string[];
   /** The global search index. */
