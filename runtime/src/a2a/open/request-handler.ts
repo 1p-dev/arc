@@ -98,6 +98,7 @@ import {
   a2aSdkTaskStateName,
 } from "../transport/sdk-mapping.js";
 import type { A2aSdk } from "../transport/sdk-load.js";
+import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
 import type { A2aOpenPublication } from "./types.js";
 import {
   a2aOpenVisitorIdHandle,
@@ -479,6 +480,15 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
    * EXACT MATCH, NOT A BLIND OVERWRITE. A field is rewritten only when it holds
    * the digest this request resolved, so a frame about anything else passes
    * through untouched rather than being stamped with this visitor's id.
+   *
+   * AND THE EASY ENVELOPE DOES NOT LEAVE BY THIS DOOR (`{a80}`, ruling of
+   * 2026-09-21). The shared generator writes one on every reply, for a paired
+   * peer that reads it. A stranger's client has no use for it and it names
+   * internals: the causal chain's id and hop, and the agent's published name as
+   * an "author". The open card does not advertise the extension, so nothing is
+   * being withheld that was offered. It is deleted here, by the key's OWNER
+   * (`wire/metadata-key.ts`), which is the same constant the route deletes on
+   * the way in, so the two cannot drift; and the generator is untouched.
    */
   async function* framesForVisitor(params: {
     conversation: A2aContext;
@@ -505,7 +515,10 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
     });
     for await (const frame of frames) {
       const json = sdk.StreamResponse.toJSON(frame) as {
-        statusUpdate?: { taskId?: unknown; status?: { message?: { taskId?: unknown } } };
+        statusUpdate?: {
+          taskId?: unknown;
+          status?: { message?: { taskId?: unknown; metadata?: Record<string, unknown> } };
+        };
       };
       const update = json.statusUpdate;
       if (update?.taskId === params.taskStoredId) {
@@ -514,6 +527,14 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       const message = update?.status?.message;
       if (message?.taskId === params.taskStoredId) {
         message.taskId = params.taskId;
+      }
+      if (message?.metadata && typeof message.metadata === "object") {
+        delete message.metadata[A2A_EASY_METADATA_KEY];
+        if (Object.keys(message.metadata).length === 0) {
+          // An empty bag is not a fact worth sending, and leaving `{}` behind
+          // would tell a careful reader that something had been removed.
+          delete message.metadata;
+        }
       }
       yield sdk.StreamResponse.fromJSON(json);
     }

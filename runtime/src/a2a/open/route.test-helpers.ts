@@ -8,7 +8,12 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { a2aOpenHttpHandler } from "../http/open-route.js";
+import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
+import { receiveA2aPeerMessage } from "../conversation/ingress.js";
+import type { A2aConversationOutput } from "../conversation/reply-source.js";
+import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
+import { a2aOpenHttpHandler, configureA2aOpenRoute } from "../http/open-route.js";
+import { openA2aContext } from "../store/contexts.js";
 
 /** A response that records what a handler wrote, with nothing doubled. */
 export type Captured = { status: number; headers: Record<string, unknown>; body: string; ended: boolean };
@@ -95,4 +100,56 @@ export function fieldOf<T>(frames: ReadonlyArray<Record<string, unknown>>, index
     throw new Error(`frame ${index} of ${frames.length} has no "${key}": ${JSON.stringify(frames[index])}`);
   }
   return value as T;
+}
+
+/** What a lit route's two doubles recorded and will say next. */
+export type LitOpenRoute = {
+  /** Every turn the REAL ingress handed the session-input queue. */
+  delivered: DeliverSessionInputParams[];
+  /** What the scripted transcript yields on the NEXT stream. Assign to change it. */
+  script: A2aConversationOutput[];
+};
+
+let litSessions = 0;
+
+/**
+ * Light the open exchange for one test, the way the gateway will on the day it
+ * is lit, with the two edges of the process doubled and NOTHING between them.
+ *
+ * The session-input queue would start a model turn and the transcript watcher
+ * would wait for one, so those two are doubles. The ingress, the reply stream,
+ * the projection, every store writer and the SDK's framing are production code.
+ * `admitContext` writes a REAL row: a context that merely looks like one is how
+ * a guard ends up tested against a conversation the store has never heard of.
+ *
+ * The caller owns `resetA2aOpenRouteForTests()` in its `afterEach`.
+ */
+export function lightOpenRouteForTest(): LitOpenRoute {
+  const lit: LitOpenRoute = { delivered: [], script: [{ kind: "settled", reason: "turn_settled" }] };
+  configureA2aOpenRoute({
+    admitContext: async ({ call: admitted, peerContextId }) =>
+      await openA2aContext({
+        grantId: admitted.grantId,
+        role: "server",
+        peerContextId,
+        localSessionKey: `agent:${admitted.localAgentId}:a2a:lit-${(litSessions += 1)}`,
+        localAgentId: admitted.localAgentId,
+        returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+      }),
+    receiveMessage: (inbound, deps) =>
+      receiveA2aPeerMessage(inbound, {
+        ...deps,
+        deliverSessionInput: async (params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> => {
+          lit.delivered.push(params);
+          return { deliveryId: `delivery-${lit.delivered.length}`, status: "queued" };
+        },
+      }),
+    watchReplies: async function* scripted() {
+      for (const output of lit.script) {
+        yield output;
+      }
+    },
+    markLeaf: () => "entry-0",
+  });
+  return lit;
 }

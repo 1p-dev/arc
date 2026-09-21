@@ -15,38 +15,20 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
-import type { A2aConversationOutput } from "../conversation/reply-source.js";
-import { receiveA2aPeerMessage } from "../conversation/ingress.js";
-import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { A2A_CONTENT_VERSION } from "../files/content-contract.js";
-import { configureA2aOpenRoute, resetA2aOpenRouteForTests } from "../http/open-route.js";
-import { openA2aContext } from "../store/contexts.js";
+import { resetA2aOpenRouteForTests } from "../http/open-route.js";
 import { db } from "../store/rows.js";
 import { writeEasyWireEnvelope } from "../wire/envelope.js";
 import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
 import { A2A_OPEN_UNKNOWN_MESSAGE } from "./request-handler.js";
-import { call, fieldOf } from "./route.test-helpers.js";
+import { call, fieldOf, lightOpenRouteForTest, type LitOpenRoute } from "./route.test-helpers.js";
 import { A2A_OPEN_GRANTEE_PEER_ID, A2A_OPEN_ROUTE_PREFIX } from "./types.js";
 import { mintA2aOpenTaskId, storedA2aOpenVisitorId } from "./visitor-ids.js";
 
 let harness: OpenTestHarness;
 let link: OpenedLink;
-let delivered: DeliverSessionInputParams[];
-let script: A2aConversationOutput[];
-let sessions = 0;
-
-async function deliverDouble(params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> {
-  delivered.push(params);
-  return { deliveryId: `delivery-${delivered.length}`, status: "queued" };
-}
-
-async function* scriptedReplies(): AsyncGenerator<A2aConversationOutput, void, undefined> {
-  for (const output of script) {
-    yield output;
-  }
-}
+let lit: LitOpenRoute;
 
 /** A well-formed lower-case SHA-256, which is all the receipt reader asks of one. */
 const CONTENT_TEST_SHA256 = "ab".repeat(32);
@@ -100,22 +82,7 @@ beforeEach(async () => {
   harness = await startOpenTestHarness({ prefix: "a2a-open-exchange-" });
   process.env.EASY_GATEWAY_PUBLIC_URL = "https://acme.example";
   link = await openTheLink(harness);
-  delivered = [];
-  script = [{ kind: "settled", reason: "turn_settled" }];
-  configureA2aOpenRoute({
-    admitContext: async ({ call: admitted, peerContextId }) =>
-      await openA2aContext({
-        grantId: admitted.grantId,
-        role: "server",
-        peerContextId,
-        localSessionKey: `agent:${admitted.localAgentId}:a2a:exchange-${(sessions += 1)}`,
-        localAgentId: admitted.localAgentId,
-        returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
-      }),
-    receiveMessage: (inbound, deps) => receiveA2aPeerMessage(inbound, { ...deps, deliverSessionInput: deliverDouble }),
-    watchReplies: scriptedReplies,
-    markLeaf: () => "entry-0",
-  });
+  lit = lightOpenRouteForTest();
 });
 
 afterEach(() => {
@@ -158,11 +125,11 @@ describe("a stranger's complete Easy envelope changes nothing", () => {
     const task = taskOf(answer);
     expect(task.contextId).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
-    expect(delivered).toHaveLength(1);
-    const input = delivered[0]?.input;
+    expect(lit.delivered).toHaveLength(1);
+    const input = lit.delivered[0]?.input;
     const provenance = input?.kind === "user" ? input.inputProvenance : undefined;
     expect(provenance?.remoteAuthor).toEqual(buildVisitorRemoteAuthor({ peerId: A2A_OPEN_GRANTEE_PEER_ID }));
-    const queued = JSON.stringify(delivered[0]);
+    const queued = JSON.stringify(lit.delivered[0]);
     expect(queued).not.toContain("The Owner");
     expect(queued).not.toContain("chain-the-stranger-chose");
     expect(queued).not.toContain("share-the-stranger-named");
@@ -176,7 +143,7 @@ describe("a stranger's complete Easy envelope changes nothing", () => {
 
 describe("the stream, over the route", () => {
   it("sends every frame with the visitor's ids, with CORS, and leaves only digests behind", async () => {
-    script = [
+    lit.script = [
       { kind: "reply", reply: { entryId: "entry-1", parts: [{ kind: "text", text: "Yes, within five days." }] } },
       { kind: "settled", reason: "turn_settled", rowsRead: 1, projected: 1 },
     ];
