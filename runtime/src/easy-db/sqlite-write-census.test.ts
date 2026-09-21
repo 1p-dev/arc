@@ -378,6 +378,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // refusal on a public endpoint is a denial-of-service surface and a timing
   // distinguisher that tells a stranger their token is real.
   "a2a/open/store.ts": { store: "easy.db", route: "slot" },
+  "instance-transfer/store.ts": { store: "easy.db", route: "slot" },
   "easy-db/database.ts": { store: "easy.db", route: "slot" },
   "easy-db/schema.ts": { store: "easy.db", route: "sync" },
   "engram/store.ts": { store: "easy.db", route: "sync" },

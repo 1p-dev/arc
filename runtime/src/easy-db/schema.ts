@@ -59,13 +59,14 @@ const A2A_OPEN_NULLABLE_LIMITS_SCHEMA_VERSION = A2A_TASK_DELIVERY_SCHEMA_VERSION
  * has seen one until delivery is confirmed.
  */
 const A2A_FILE_TRANSFERS_SCHEMA_VERSION = A2A_OPEN_NULLABLE_LIMITS_SCHEMA_VERSION + 1;
+const INSTANCE_TRANSFER_SCHEMA_VERSION = A2A_FILE_TRANSFERS_SCHEMA_VERSION + 1;
 /**
  * The version a boot migrates to. Exported so a test reads it rather than
  * restating it: the chain above is the one owner of this number, and a literal
  * copy of it in a test goes stale on the next migration and reads as a
  * regression in whatever else that commit touched.
  */
-export const EASY_DB_SCHEMA_VERSION = A2A_FILE_TRANSFERS_SCHEMA_VERSION;
+export const EASY_DB_SCHEMA_VERSION = INSTANCE_TRANSFER_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2029,6 +2030,38 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_a2a_tasks_context
       ON a2a_tasks(context_key, updated_at);
+
+    -- Standalone inter-instance sets and their durable per-entry outcomes.
+    CREATE TABLE IF NOT EXISTS instance_transfer_sets (
+      set_id TEXT PRIMARY KEY,
+      direction TEXT NOT NULL,
+      peer_id TEXT NOT NULL,
+      purpose_kind TEXT NOT NULL,
+      purpose_ref TEXT NOT NULL,
+      state TEXT NOT NULL,
+      manifest_sha256 TEXT NOT NULL,
+      file_count INTEGER NOT NULL,
+      total_bytes INTEGER NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_attempt_at INTEGER NOT NULL DEFAULT 0,
+      receipt_state TEXT NOT NULL DEFAULT 'none',
+      revision INTEGER NOT NULL DEFAULT 0,
+      data TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_instance_transfer_pending
+      ON instance_transfer_sets(direction, state, next_attempt_at);
+    CREATE TABLE IF NOT EXISTS instance_transfer_files (
+      set_id TEXT NOT NULL REFERENCES instance_transfer_sets(set_id) ON DELETE CASCADE,
+      file_index INTEGER NOT NULL,
+      relative_path TEXT NOT NULL,
+      length INTEGER NOT NULL,
+      sha256 TEXT NOT NULL,
+      state TEXT NOT NULL,
+      bytes_done INTEGER NOT NULL DEFAULT 0,
+      failure_token TEXT,
+      data TEXT NOT NULL,
+      PRIMARY KEY(set_id, file_index)
+    );
 
     -- One file crossing between two instances, from the offer to the outcome.
     --
