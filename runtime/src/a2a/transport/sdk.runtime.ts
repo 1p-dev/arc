@@ -44,5 +44,17 @@ export {
   taskStateToJSON,
 } from "@a2a-js/sdk";
 export { ClientFactory, DefaultAgentCardResolver, JsonRpcTransportFactory } from "@a2a-js/sdk/client";
-export { A2AError, RequestMalformedError, TaskNotFoundError, UnsupportedOperationError } from "@a2a-js/sdk/errors";
-export { JsonRpcTransportHandler, ServerCallContext } from "@a2a-js/sdk/server";
+export {
+  A2AError,
+  // The OPEN endpoint's answer to the four push-config operations. A2A section
+  // 3.3.4 names this error for a card that does not advertise push, and a stock
+  // client is what that endpoint is for. The paired handler refuses the same
+  // four in Easy's own words, to a peer that reads them.
+  PushNotificationNotSupportedError,
+  RequestMalformedError,
+  TaskNotFoundError,
+  UnsupportedOperationError,
+} from "@a2a-js/sdk/errors";
+// `UnauthenticatedUser` is what the OPEN route puts in the call context where
+// the paired route puts the peer: nobody authenticated, and none was asked for.
+export { JsonRpcTransportHandler, ServerCallContext, UnauthenticatedUser } from "@a2a-js/sdk/server";

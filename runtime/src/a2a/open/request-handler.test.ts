@@ -1,0 +1,429 @@
+/**
+ * The open request handler, over the REAL store, the REAL ingress and the REAL
+ * reply stream.
+ *
+ * WHAT IS DOUBLED, AND WHY ONLY THAT. Two seams, both at the edge of this
+ * process rather than inside the thing under test: the durable session-input
+ * queue (`deliverSessionInput`), which would otherwise start a model turn, and
+ * the transcript watcher (`watchReplies`), which would otherwise wait for one.
+ * Everything between them is production code: `receiveA2aPeerMessage`,
+ * `streamA2aConversationReplies`, every store writer, the projection and the
+ * SDK's own types.
+ *
+ * THE REPLY STREAM IS DELIBERATELY NOT DOUBLED, because it is where this
+ * handler's one real defect lived. It was written handing the generator the
+ * visitor's PLAINTEXT task id, on the reading that the generator used it for
+ * frames alone. The generator also keys the store with it when it settles the
+ * task, by an upsert, so nothing threw: a second row appeared holding both of a
+ * visitor's live secrets in the clear, and the true row stayed `working` for
+ * ever. A doubled generator passes that. The rows do not.
+ *
+ * `admitContext` writes a REAL row (`openA2aContext`), never an object that
+ * looks like one: a fabricated context is how a guard ends up tested against a
+ * conversation the store has never heard of.
+ */
+
+import type { SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
+import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
+import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
+import type { A2aConversationOutput } from "../conversation/reply-source.js";
+import { receiveA2aPeerMessage } from "../conversation/ingress.js";
+import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
+import { openA2aContext } from "../store/contexts.js";
+import { db } from "../store/rows.js";
+import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
+import { buildA2aOpenCard } from "./card.js";
+import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
+import { fieldOf } from "./route.test-helpers.js";
+import {
+  A2A_OPEN_CALL_STATE_KEY,
+  A2A_OPEN_PROJECTING_METHODS,
+  A2A_OPEN_REFUSING_METHODS,
+  A2A_OPEN_UNKNOWN_MESSAGE,
+  createA2aOpenRequestHandler,
+  type A2aOpenAuthorizedCall,
+} from "./request-handler.js";
+import { getA2aOpenPublication } from "./store.js";
+import { A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
+import { mintA2aOpenTaskId, mintA2aOpenVisitorId, storedA2aOpenVisitorId } from "./visitor-ids.js";
+
+let sdk: A2aSdk;
+let harness: OpenTestHarness;
+let link: OpenedLink;
+let delivered: DeliverSessionInputParams[];
+let stopped: string[];
+/** What the scripted transcript says next. Reset per test. */
+let script: A2aConversationOutput[];
+
+async function deliverDouble(params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> {
+  delivered.push(params);
+  return { deliveryId: `delivery-${delivered.length}`, status: "queued" };
+}
+
+async function* scriptedReplies(): AsyncGenerator<A2aConversationOutput, void, undefined> {
+  for (const output of script) {
+    yield output;
+  }
+}
+
+function callFor(grantId: string): A2aOpenAuthorizedCall {
+  const open = getA2aOpenPublication(harness.publicationId);
+  if (!open) {
+    throw new Error("the harness opened no publication");
+  }
+  return {
+    grantId,
+    localAgentId: harness.agentId,
+    publishedAgentName: "Shop assistant",
+    author: buildVisitorRemoteAuthor({ peerId: A2A_OPEN_GRANTEE_PEER_ID }),
+    open,
+  };
+}
+
+function contextFor(call: A2aOpenAuthorizedCall): ServerCallContext {
+  return new sdk.ServerCallContext({
+    user: new sdk.UnauthenticatedUser(),
+    requestedVersion: "1.0",
+    state: new Map<string, unknown>([[A2A_OPEN_CALL_STATE_KEY, call]]),
+  });
+}
+
+let sessions = 0;
+
+function handler(): A2ARequestHandler {
+  return createA2aOpenRequestHandler({
+    sdk,
+    card: () => buildA2aOpenCard({ endpointUrl: "https://acme.example/__a2a__/open/x" }),
+    // A REAL ROW, under the digest the handler minted.
+    admitContext: async ({ call, peerContextId }) =>
+      await openA2aContext({
+        grantId: call.grantId,
+        role: "server",
+        peerContextId,
+        localSessionKey: `agent:${call.localAgentId}:a2a:test-${(sessions += 1)}`,
+        localAgentId: call.localAgentId,
+        returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+      }),
+    // THE REAL INGRESS, with the queue as its only double.
+    receiveMessage: (message, deps) =>
+      receiveA2aPeerMessage(message, { ...deps, deliverSessionInput: deliverDouble }),
+    watchReplies: scriptedReplies,
+    markLeaf: () => "entry-0",
+    stopLocalTurn: (localSessionKey) => {
+      stopped.push(localSessionKey);
+      return true;
+    },
+  });
+}
+
+function send(fields: { contextId?: string; taskId?: string; metadata?: Record<string, unknown> }): SendMessageRequest {
+  return sdk.SendMessageRequest.fromJSON({
+    message: {
+      messageId: `m-${Math.random().toString(36).slice(2)}`,
+      role: "ROLE_USER",
+      parts: [{ text: "do you ship to Spain?" }],
+      ...fields,
+    },
+  });
+}
+
+async function sendAsTask(request: SendMessageRequest, grantId = link.grantId): Promise<Task> {
+  return (await handler().sendMessage(request, contextFor(callFor(grantId)))) as Task;
+}
+
+/** Every column of every conversation and task row, as one string to search. */
+function everythingStored(): string {
+  const contexts = db().prepare("SELECT * FROM a2a_contexts").all();
+  const tasks = db().prepare("SELECT * FROM a2a_tasks").all();
+  return JSON.stringify({ contexts, tasks });
+}
+
+const countOf = (table: "a2a_contexts" | "a2a_tasks"): number =>
+  (db().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+/** What a caller is told, reduced to everything a caller could compare. */
+async function refusalOf(attempt: () => Promise<unknown>): Promise<{ name: string; message: string; code: unknown }> {
+  try {
+    await attempt();
+  } catch (error) {
+    const mapped = sdk.JsonRpcTransportHandler.mapToJSONRPCError(error) as { code: unknown; message: string };
+    return { name: (error as Error).constructor.name, message: mapped.message, code: mapped.code };
+  }
+  throw new Error("expected a refusal and the call was answered");
+}
+
+async function drain(frames: AsyncGenerator<StreamResponse, void, undefined>): Promise<Array<Record<string, unknown>>> {
+  const out: Array<Record<string, unknown>> = [];
+  for await (const frame of frames) {
+    out.push(sdk.StreamResponse.toJSON(frame) as Record<string, unknown>);
+  }
+  return out;
+}
+
+beforeEach(async () => {
+  sdk = await loadA2aSdk();
+  harness = await startOpenTestHarness({ prefix: "a2a-open-handler-" });
+  link = await openTheLink(harness);
+  delivered = [];
+  stopped = [];
+  script = [{ kind: "settled", reason: "turn_settled" }];
+});
+
+afterEach(() => {
+  harness.dispose();
+});
+
+describe("every member of the SDK's handler is classified", () => {
+  it("answers or refuses each one, and lists none twice and none not at all", () => {
+    const members = Object.keys(handler()).toSorted();
+    const classified = [...A2A_OPEN_PROJECTING_METHODS, ...A2A_OPEN_REFUSING_METHODS, "getAgentCard"].toSorted();
+    expect(members).toEqual(classified);
+    expect(new Set(classified).size).toBe(classified.length);
+  });
+
+  it("refuses the four push operations with the error A2A names for a card that does not advertise push", async () => {
+    const context = contextFor(callFor(link.grantId));
+    const h = handler();
+    for (const attempt of [
+      () => h.createTaskPushNotificationConfig({} as never, context),
+      () => h.getTaskPushNotificationConfig({} as never, context),
+      () => h.listTaskPushNotificationConfigs({} as never, context),
+      () => h.deleteTaskPushNotificationConfig({} as never, context),
+    ]) {
+      await expect(attempt()).rejects.toBeInstanceOf(sdk.PushNotificationNotSupportedError);
+    }
+    await expect(h.listTasks({} as never, context)).rejects.toBeInstanceOf(sdk.UnsupportedOperationError);
+  });
+});
+
+describe("the ids are minted here, and the rows keep only their digests", () => {
+  it("answers a first message with ids the row does not hold", async () => {
+    const task = await sendAsTask(send({}));
+
+    expect(task.contextId).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // The task id carries its conversation: `<conversation secret>.<task secret>`.
+    expect(task.id.startsWith(`${task.contextId}.`)).toBe(true);
+    const taskSecret = task.id.slice(task.contextId.length + 1);
+
+    const stored = everythingStored();
+    // THE POSITIVE CONTROL FIRST: the search finds what IS there, so the three
+    // absences below are not a search over nothing.
+    expect(stored).toContain(storedA2aOpenVisitorId(task.contextId));
+    expect(stored).toContain(storedA2aOpenVisitorId(taskSecret));
+    expect(stored).not.toContain(task.contextId);
+    expect(stored).not.toContain(taskSecret);
+    expect(stored).not.toContain(task.id);
+    expect(countOf("a2a_contexts")).toBe(1);
+    expect(countOf("a2a_tasks")).toBe(1);
+  });
+
+  it("continues a conversation on the id it issued: a new task without a task id, the same task with one", async () => {
+    const first = await sendAsTask(send({}));
+    const second = await sendAsTask(send({ contextId: first.contextId }));
+    expect(second.contextId).toBe(first.contextId);
+    expect(second.id).not.toBe(first.id);
+
+    const again = await sendAsTask(send({ contextId: first.contextId, taskId: first.id }));
+    expect(again.id).toBe(first.id);
+    expect(countOf("a2a_contexts")).toBe(1);
+    expect(countOf("a2a_tasks")).toBe(2);
+    expect(delivered).toHaveLength(3);
+  });
+});
+
+describe("one refusal, for every cause, and a refusal creates nothing", () => {
+  it("refuses a caller-chosen contextId on a first message exactly as it refuses one that is merely unknown", async () => {
+    const before = everythingStored();
+    const chosen = await refusalOf(() => sendAsTask(send({ contextId: "1" })));
+    // Well-formed, 256 bits, and never issued: the unknown-id control.
+    const unknown = await refusalOf(() => sendAsTask(send({ contextId: mintA2aOpenVisitorId().id })));
+
+    expect(chosen).toEqual(unknown);
+    expect(unknown.name).toBe("TaskNotFoundError");
+    expect(unknown.message).toBe(A2A_OPEN_UNKNOWN_MESSAGE);
+    // NEVER ADOPTED: A2A 3.4.1, and the isolation, both.
+    expect(everythingStored()).toBe(before);
+    expect(delivered).toHaveLength(0);
+  });
+
+  it("never lets a task id alone open anything", async () => {
+    const real = await sendAsTask(send({}));
+    const before = everythingStored();
+    const refused = await refusalOf(() => sendAsTask(send({ taskId: real.id })));
+    expect(refused.message).toBe(A2A_OPEN_UNKNOWN_MESSAGE);
+    expect(everythingStored()).toBe(before);
+  });
+
+  it("refuses visitor A's conversation paired with visitor B's task, identically to a task that never existed", async () => {
+    const a = await sendAsTask(send({}));
+    const b = await sendAsTask(send({}));
+    const before = everythingStored();
+    const deliveredBefore = delivered.length;
+
+    // B's real task id, whole, beside A's conversation.
+    const foreign = await refusalOf(() => sendAsTask(send({ contextId: a.contextId, taskId: b.id })));
+    // B's task SECRET re-joined to A's conversation half: passes the structural
+    // pair check, so it is the ROW's own conversation that has to refuse it.
+    const bSecret = b.id.slice(b.contextId.length + 1);
+    const grafted = await refusalOf(() =>
+      sendAsTask(send({ contextId: a.contextId, taskId: `${a.contextId}.${bSecret}` })),
+    );
+    // THE CONTROL: a well-formed task in A's conversation that was never issued.
+    const unknown = await refusalOf(() =>
+      sendAsTask(send({ contextId: a.contextId, taskId: mintA2aOpenTaskId(a.contextId).id })),
+    );
+
+    expect(foreign).toEqual(unknown);
+    expect(grafted).toEqual(unknown);
+    expect(everythingStored()).toBe(before);
+    expect(delivered).toHaveLength(deliveredBefore);
+    // AND THE CONTROL'S CONTROL: the same handler does answer A its own pair, so
+    // none of the above passed against a handler that refuses everybody.
+    expect((await sendAsTask(send({ contextId: a.contextId, taskId: a.id }))).id).toBe(a.id);
+  });
+
+  it("refuses a stored DIGEST presented as an id, so a database read is not a hijack kit", async () => {
+    const real = await sendAsTask(send({}));
+    const digest = storedA2aOpenVisitorId(real.contextId);
+    const refused = await refusalOf(() => sendAsTask(send({ contextId: digest ?? "" })));
+    const unknown = await refusalOf(() => sendAsTask(send({ contextId: mintA2aOpenVisitorId().id })));
+    expect(refused).toEqual(unknown);
+  });
+});
+
+describe("who said it is decided by the server, whatever the body says", () => {
+  it("delivers a visitor even when the handler is handed a complete Easy envelope the route failed to strip", async () => {
+    // THE ROUTE'S STRIP, MUTATED AWAY AND RUN AS A CASE: this is the body the
+    // route deletes, handed to the handler anyway.
+    await sendAsTask(
+      send({
+        metadata: {
+          "easy.a2a": {
+            v: 1,
+            author: { kind: "human", displayName: "Acme Support" },
+            chain: { id: "chain-the-stranger-chose", hop: 1 },
+          },
+        },
+      }),
+    );
+    const input = delivered[0]?.input;
+    const provenance = input?.kind === "user" ? input.inputProvenance : undefined;
+    expect(provenance?.kind).toBe("remote_peer");
+    expect(provenance?.remoteAuthor).toEqual(buildVisitorRemoteAuthor({ peerId: A2A_OPEN_GRANTEE_PEER_ID }));
+    expect(JSON.stringify(delivered[0])).not.toContain("Acme Support");
+    expect(JSON.stringify(delivered[0])).not.toContain("chain-the-stranger-chose");
+  });
+});
+
+describe("the stream carries the visitor's ids and the store never does", () => {
+  const replyThenSettle = (): A2aConversationOutput[] => [
+    { kind: "reply", reply: { entryId: "entry-1", parts: [{ kind: "text", text: "Yes, within five days." }] } },
+    { kind: "settled", reason: "turn_settled", rowsRead: 1, projected: 1 },
+  ];
+
+  it("settles the ONE task row, by its digest, and writes no plaintext anywhere", async () => {
+    script = replyThenSettle();
+    const frames = await drain(handler().sendMessageStream(send({}), contextFor(callFor(link.grantId))));
+
+    const first = fieldOf<{ id: string; contextId: string }>(frames, 0, "task");
+    const taskSecret = first.id.slice(first.contextId.length + 1);
+    const taskDigest = storedA2aOpenVisitorId(taskSecret) ?? "";
+    const contextDigest = storedA2aOpenVisitorId(first.contextId) ?? "";
+
+    // EVERY FRAME NAMES THE TASK AND THE CONVERSATION AS THE VISITOR HOLDS THEM.
+    expect(frames).toHaveLength(3);
+    for (const frame of frames.slice(1)) {
+      const update = frame.statusUpdate as { taskId: string; contextId: string };
+      expect(update.taskId).toBe(first.id);
+      expect(update.contextId).toBe(first.contextId);
+    }
+    const reply = fieldOf<{ status: { message: { taskId: string; contextId: string } } }>(frames, 1, "statusUpdate")
+      .status.message;
+    expect(reply.taskId).toBe(first.id);
+    expect(reply.contextId).toBe(first.contextId);
+    // And no frame leaks the stored form of either.
+    expect(JSON.stringify(frames)).not.toContain(taskDigest);
+    expect(JSON.stringify(frames)).not.toContain(contextDigest);
+
+    // THE ROWS, which is where the defect was. One task, keyed by its digest,
+    // and FINISHED: handed the plaintext, the settle upsert missed this row,
+    // inserted a second one holding both secrets, and left this one `working`.
+    const tasks = db().prepare("SELECT peer_task_id, state FROM a2a_tasks").all() as Array<{
+      peer_task_id: string;
+      state: string;
+    }>;
+    expect(tasks).toEqual([{ peer_task_id: taskDigest, state: "completed" }]);
+    const stored = everythingStored();
+    expect(stored).toContain(taskDigest);
+    expect(stored).not.toContain(taskSecret);
+    expect(stored).not.toContain(first.contextId);
+
+    // So the visitor can read the task it was given, and it has settled.
+    const read = await handler().getTask({ tenant: "", id: first.id }, contextFor(callFor(link.grantId)));
+    expect(read.id).toBe(first.id);
+    expect(read.contextId).toBe(first.contextId);
+    expect(read.status?.state).toBe(sdk.TaskState.TASK_STATE_COMPLETED);
+  });
+
+  it("resubscribes on the presented id, settles the same ONE row, and answers a finished task with one frame", async () => {
+    const task = await sendAsTask(send({}));
+    script = replyThenSettle();
+
+    const live = await drain(handler().resubscribe({ tenant: "", id: task.id }, contextFor(callFor(link.grantId))));
+    const resumed = fieldOf<{ id: string; contextId: string }>(live, 0, "task");
+    expect(resumed.id).toBe(task.id);
+    expect(resumed.contextId).toBe(task.contextId);
+    expect(live.slice(1).map((frame) => (frame.statusUpdate as { taskId: string }).taskId)).toEqual([task.id, task.id]);
+    expect(countOf("a2a_tasks")).toBe(1);
+    expect(everythingStored()).not.toContain(task.contextId);
+
+    const finished = await drain(handler().resubscribe({ tenant: "", id: task.id }, contextFor(callFor(link.grantId))));
+    expect(finished).toHaveLength(1);
+    expect(fieldOf<{ status: { state: string } }>(finished, 0, "task").status.state).toBe("TASK_STATE_COMPLETED");
+  });
+});
+
+describe("cancel", () => {
+  it("stops the turn in THAT visitor's chat once, and stops nothing for a task that has finished", async () => {
+    const task = await sendAsTask(send({}));
+    const context = contextFor(callFor(link.grantId));
+
+    const cancelled = await handler().cancelTask({ tenant: "", id: task.id, metadata: undefined }, context);
+    expect(cancelled.id).toBe(task.id);
+    expect(cancelled.contextId).toBe(task.contextId);
+    expect(stopped).toHaveLength(1);
+    const row = db().prepare("SELECT cancel_requested_at FROM a2a_tasks").get() as { cancel_requested_at: number | null };
+    expect(row.cancel_requested_at).not.toBeNull();
+
+    // Finish it, then cancel again: the hook is per SESSION, so a second stop
+    // would abort whatever that visitor asked next.
+    script = [{ kind: "settled", reason: "turn_settled" }];
+    await drain(handler().resubscribe({ tenant: "", id: task.id }, context));
+    await handler().cancelTask({ tenant: "", id: task.id, metadata: undefined }, context);
+    expect(stopped).toHaveLength(1);
+  });
+
+  it("refuses an id that never existed exactly as it refuses one whose halves were swapped", async () => {
+    const a = await sendAsTask(send({}));
+    const b = await sendAsTask(send({}));
+    const context = contextFor(callFor(link.grantId));
+    const bSecret = b.id.slice(b.contextId.length + 1);
+    const operations: Array<(id: string) => Promise<unknown>> = [
+      (id) => handler().getTask({ tenant: "", id }, context),
+      (id) => handler().cancelTask({ tenant: "", id, metadata: undefined }, context),
+      (id) => drain(handler().resubscribe({ tenant: "", id }, context)),
+    ];
+    for (const operation of operations) {
+      const grafted = await refusalOf(() => operation(`${a.contextId}.${bSecret}`));
+      const unknown = await refusalOf(() => operation(mintA2aOpenTaskId(a.contextId).id));
+      const malformed = await refusalOf(() => operation("1"));
+      expect(grafted).toEqual(unknown);
+      expect(malformed).toEqual(unknown);
+      expect(unknown.message).toBe(A2A_OPEN_UNKNOWN_MESSAGE);
+    }
+    expect(stopped).toHaveLength(0);
+  });
+});
