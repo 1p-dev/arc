@@ -77,8 +77,19 @@ export const A2A_TRANSFER_REFUSALS = {
   hashMismatch: "hash_mismatch",
   /** The verified file could not be written where it was meant to go. */
   destinationUnavailable: "destination_unavailable",
-  /** The stream stopped: a socket, a deadline, a cap, a cancellation. */
+  /** The stream stopped: a socket, a deadline, a cap. */
   transferInterrupted: "transfer_interrupted",
+  /**
+   * SOMEBODY HERE STOPPED IT, which is not a fault and not the peer's doing.
+   *
+   * An `AbortError` used to fall through to `peer_unreachable`, so a person's
+   * own cancellation was reported as the other instance being unreachable and
+   * invited a retry against an instance that was answering perfectly well. The
+   * two are told apart by asking THIS side's signal: the guard merges a caller's
+   * signal with its own deadline, so an abort with an un-aborted caller signal is
+   * a timeout and keeps saying so.
+   */
+  transferCancelled: "transfer_cancelled",
   /** No answer at all. */
   peerUnreachable: "peer_unreachable",
   /** This connection already has its bounded transfers running. */
@@ -100,6 +111,11 @@ const RETRYABLE: ReadonlySet<string> = new Set<string>([
   A2A_TRANSFER_REFUSALS.peerUnreachable,
   A2A_TRANSFER_REFUSALS.transferInterrupted,
   A2A_TRANSFER_REFUSALS.transferBudgetExceeded,
+  // A cancellation is a decision somebody took here, so the share is untouched
+  // and the partial is kept: whoever stopped it may start it again, and the
+  // bytes already on disk are what makes that cheap. Terminal would destroy
+  // them, which is the one thing a cancellation must not cost.
+  A2A_TRANSFER_REFUSALS.transferCancelled,
   // A peer mid-redeploy, whose proxy is answering for a route that is not up
   // yet. Asking again in a minute is exactly the right thing to do.
   A2A_TRANSFER_REFUSALS.notTheContentRoute,
