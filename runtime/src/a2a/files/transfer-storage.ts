@@ -180,6 +180,11 @@ async function land(destination: string, relativePath?: string): Promise<Landing
   }
   const path = relativePath === undefined ? target.folder : `${target.folder}/${relativePath}`;
   try {
+    // `manage` AND NOT `use`, although no test can tell them apart today: `use` is the READ requirement, and
+    // inside a registered Memory root it is literally read access, so it would publish a peer's file under a tree
+    // the writer may only read; it cannot be seen to bite because every destination the one owner can return
+    // (a project's default workspace, whose link the store forces to `manage`, or an agent's own) has a writer
+    // that holds both, so do not "simplify" it.
     const resolved = await resolveAccessibleRef(
       target.workspaceId,
       undefined,
