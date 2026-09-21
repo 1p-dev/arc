@@ -560,22 +560,21 @@ describe("the instance's own peer row", () => {
 });
 
 /**
- * THE RETURN ARM: the host of an agent we IMPORTED, calling us back.
+ * A host cannot call back about an agent we imported.
  *
- * `docs/conversations.md` specified this and it was never built. Answers inside
- * a task come back on our own outbound exchange; a proactive message from the
- * hosting side -- its person speaking later, its agent following up after a
- * task ended -- needs the host to call US, and there was no way to authorise it.
- *
- * Every case here is a way a peer that is authenticated, and may even hold a
- * grant of its own, must still be refused.
+ * There was once an arm here that would have let it, for proactive messages
+ * from the hosting side. It never went live and was removed: a late reply is
+ * fetched by the importer, over its own outbound exchange, after a contentless
+ * poke (`conversation/reply-poke.ts`). What is left to pin is that the removal
+ * left no door: the genuine host of a live import, naming a conversation that
+ * really exists, is answered exactly as a stranger naming an agent nobody
+ * published.
  */
 describe("a host calling back about an agent we imported", () => {
   const IMPORTED_LOCAL_ID = "acme-researcher";
   const RETURN_URL = `https://host.example/a2a/${IMPORTED_LOCAL_ID}`;
 
-  /** The importing side: their agent is on our roster under a local id. */
-  async function setUpImportGrant(options?: { activate?: boolean }) {
+  it("is refused as an unknown publication, even as the genuine host of a live conversation", async () => {
     const self = await selfPeer();
     const host = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
     const publication = await upsertA2aPublishedAgent({
@@ -587,167 +586,37 @@ describe("a host calling back about an agent we imported", () => {
       direction: "import",
       granteePeerId: self.peerId,
       publicationId: publication.publicationId,
-      state: options?.activate === false ? "pending" : "active",
+      state: "active",
       returnOrigin: "https://host.example",
     });
     await registerA2aImportedAgent({ localAgentId: IMPORTED_LOCAL_ID, grantId: grant.grantId });
     writeAgentsConfig([{ id: IMPORTED_LOCAL_ID, runtime: { type: "a2a" } }]);
-    return { self, host, publication, grant };
-  }
+    await openA2aContext({
+      grantId: grant.grantId,
+      role: "client",
+      peerContextId: "their-context-1",
+      localSessionKey: "agent:acme-researcher:main",
+      localAgentId: IMPORTED_LOCAL_ID,
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+    });
 
-  async function callBackAs(
-    signer: { keyId: string; privateKeyPem: string },
-    options?: { peerContextId?: string },
-  ) {
     const headers = await signA2aRequest({
       method: "POST",
       url: RETURN_URL,
-      body: BODY,
-      keyId: signer.keyId,
-      privateKeyPem: signer.privateKeyPem,
-    });
-    return await authorizeA2aRequest({
-      method: "POST",
-      url: RETURN_URL,
-      headers,
-      body: BODY,
-      targetAgentId: IMPORTED_LOCAL_ID,
-      expectedOrigin: EXPECTED_ORIGIN,
-      ...(options?.peerContextId !== undefined ? { peerContextId: options.peerContextId } : {}),
-    });
-  }
-
-  it("admits the host into a conversation that already exists", async () => {
-    const { grant, host } = await setUpImportGrant();
-    await openA2aContext({
-      grantId: grant.grantId,
-      role: "client",
-      peerContextId: "their-context-1",
-      localSessionKey: "agent:acme-researcher:main",
-      localAgentId: IMPORTED_LOCAL_ID,
-      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
-    });
-
-    const result = await callBackAs(REMOTE, { peerContextId: "their-context-1" });
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    // The direction is on the result so a caller cannot mistake one arm for the
-    // other, and the conversation comes back with it: a caller holding this has
-    // a chat, not a permission to start one.
-    expect(result.authorized.direction).toBe("import");
-    expect(result.authorized.peer.peerId).toBe(host.peerId);
-    expect(result.authorized.localAgentId).toBe(IMPORTED_LOCAL_ID);
-    expect(result.authorized.context?.peerContextId).toBe("their-context-1");
-    expect(result.authorized.grant.grantId).toBe(grant.grantId);
-  });
-
-  it("refuses a call that names no conversation, because a host may not open one", async () => {
-    await setUpImportGrant();
-    // Opening is a LOCAL act: a person or a local agent here decides to talk to
-    // an imported agent. A peer that could start one would be putting an
-    // unasked-for chat in somebody's list.
-    expect(await callBackAs(REMOTE)).toMatchObject({ ok: false, reason: "cannot_open_context", status: 403 });
-  });
-
-  it("refuses a conversation that does not exist", async () => {
-    await setUpImportGrant();
-    expect(await callBackAs(REMOTE, { peerContextId: "never-existed" })).toMatchObject({
-      ok: false,
-      reason: "unknown_context",
-    });
-  });
-
-  it("refuses another grant's conversation", async () => {
-    const { host } = await setUpImportGrant();
-    // A second import from the SAME host, with its own grant and its own chat.
-    const other = await upsertA2aPublishedAgent({ hostPeerId: host.peerId, hostAgentId: "planner" });
-    const otherGrant = await createA2aGrant({
-      direction: "import",
-      granteePeerId: (await selfPeer()).peerId,
-      publicationId: other.publicationId,
-      state: "active",
-    });
-    await openA2aContext({
-      grantId: otherGrant.grantId,
-      role: "client",
-      peerContextId: "planner-context",
-      localSessionKey: "agent:acme-planner:main",
-      localAgentId: "acme-planner",
-      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
-    });
-
-    // Holding one conversation is not holding another. The same answer as an id
-    // that never existed, so a host cannot enumerate what an importer holds.
-    expect(await callBackAs(REMOTE, { peerContextId: "planner-context" })).toMatchObject({
-      ok: false,
-      reason: "unknown_context",
-    });
-  });
-
-  it("refuses a peer that is not the host of that publication", async () => {
-    const { grant } = await setUpImportGrant();
-    await openA2aContext({
-      grantId: grant.grantId,
-      role: "client",
-      peerContextId: "their-context-1",
-      localSessionKey: "agent:acme-researcher:main",
-      localAgentId: IMPORTED_LOCAL_ID,
-      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
-    });
-    await upsertA2aPeer({ publicKey: OTHER_PEER.publicKey, label: "someone else" });
-
-    // Authenticated, known, and a complete stranger to this publication. Without
-    // the host check any peer could speak into any imported conversation just by
-    // naming its local agent id.
-    expect(await callBackAs(OTHER_PEER, { peerContextId: "their-context-1" })).toMatchObject({
-      ok: false,
-      reason: "unknown_publication",
-    });
-  });
-
-  it("refuses the host once the import grant has been revoked", async () => {
-    const { grant } = await setUpImportGrant();
-    await openA2aContext({
-      grantId: grant.grantId,
-      role: "client",
-      peerContextId: "their-context-1",
-      localSessionKey: "agent:acme-researcher:main",
-      localAgentId: IMPORTED_LOCAL_ID,
-      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
-    });
-    await revokeA2aGrant(grant.grantId);
-
-    // Revocation is terminal in this direction too: a person here ended it, so
-    // the host may not keep speaking into the conversation it opened.
-    expect(await callBackAs(REMOTE, { peerContextId: "their-context-1" })).toMatchObject({
-      ok: false,
-      reason: "grant_revoked",
-    });
-  });
-
-  it("gives a peer no way to tell an imported id from an unknown one", async () => {
-    await setUpImportGrant();
-    // The refusal for an id this instance neither publishes nor imports is the
-    // same as for one it imports from somebody else.
-    const headers = await signA2aRequest({
-      method: "POST",
-      url: `https://host.example/a2a/no-such-agent`,
       body: BODY,
       keyId: REMOTE.keyId,
       privateKeyPem: REMOTE.privateKeyPem,
     });
     const result = await authorizeA2aRequest({
       method: "POST",
-      url: `https://host.example/a2a/no-such-agent`,
+      url: RETURN_URL,
       headers,
       body: BODY,
-      targetAgentId: "no-such-agent",
+      targetAgentId: IMPORTED_LOCAL_ID,
       expectedOrigin: EXPECTED_ORIGIN,
-      peerContextId: "anything",
     });
-    expect(result).toMatchObject({ ok: false, reason: "unknown_publication" });
+
+    expect(result).toMatchObject({ ok: false, reason: "unknown_publication", status: 403 });
   });
 });
 

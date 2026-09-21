@@ -32,19 +32,16 @@ export function countOpenA2aConversations(grantId: string): number {
  * hole rather than a tidiness point. A task row is not necessarily hosted: the
  * importer writes one for its OWN client-role conversation under the IMPORT
  * grant (`conversation/outbound.ts`), with the host's chosen task id and the
- * operator's own chat as `localSessionKey`. And `authorizeReturnToOurImport` is
- * exactly the arm that hands a host calling back that import grant. Without
- * this check, a host could name the importer's own task id and reach two things
+ * operator's own chat as `localSessionKey`. Were a caller ever handed that
+ * import grant, it could name the importer's own task id and reach two things
  * it must never reach: `cancelTask` would abort the run in the OPERATOR's chat,
  * and `resubscribe` would stream that chat's tail back through the projection.
  *
- * It is latent at the time of writing for one reason and one only:
- * `authorizeA2aRequest` has a single caller (`http/protocol-route.ts`) and it
- * passes no `peerContextId`, so the return arm always denies
- * `cannot_open_context`. Section 02 chunk C part 2 is the lane that threads a
- * context id to that call, which is the moment this stops being latent, and it
- * owes a sweep of every other host-side operation reachable with an
- * import-direction grant. Found by the independent review of part 1 (K2).
+ * A FAIL-CLOSED BELT TODAY. `authorizeA2aRequest` authorises only incoming
+ * grants, so no caller holds an import grant on this surface. The arm that
+ * would have handed one over (a host calling back) was removed; the check stays
+ * because it costs one comparison and the harm it guards is total. Found by the
+ * independent review of part 1 (K2).
  */
 export function findA2aConversationForTask(contextKey: string): A2aContext | null {
   const context = getA2aContext(contextKey);
