@@ -2,18 +2,19 @@
  * The answer a share token this instance does not know gives, and why it has to
  * be remembered rather than minted.
  *
- * `pair/request` answers a stranger the same five fields whether or not the
+ * `pair/request` answers a stranger the same four fields whether or not the
  * token they presented names anything. It started as an EXISTENCE ORACLE on
  * agent ids: a 409 for an unpublished id and a 200 for a published one told
  * anybody, one probe per guessable word, exactly which agents an instance
  * publishes. The shape matched after the first fix. The BEHAVIOUR did not, and
  * that was a second oracle nobody had looked for: a real publication DEDUPS, so
- * the same signed body sent twice comes back with the same `requestId`, the
- * same `expiresAtMs` and the same `ephemeralPublicKey`, while a decoy minted
- * fresh values every time. Two identical probes, well inside the rate limit,
- * and three stable values meant published. Measured by the independent review
- * of the key binding: `publishedRequestIdStable true / decoyRequestIdStable
- * false`, and the same for the expiry and the contribution.
+ * the same signed body sent twice comes back with the same `requestId` and the
+ * same `expiresAtMs`, while a decoy minted fresh values every time. Two
+ * identical probes, well inside the rate limit, and stable values meant
+ * published. Measured by the independent review of the key binding:
+ * `publishedRequestIdStable true / decoyRequestIdStable false`, and the same
+ * for the expiry. (Wire 3's reply also carried an ephemeral key, which went
+ * with the short authenticated string under pairing wire 4.)
  *
  * THE ORACLE IT ORIGINALLY CLOSED IS LARGELY GONE, and this stays anyway. A
  * request is addressed by a 256-bit share token now, so there is nothing left
@@ -41,14 +42,12 @@
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { A2A_PAIRING_CODE_TTL_MS } from "../pairing-code.js";
-import { generateA2aSasKeyPair } from "../pairing/sas.js";
 import { a2aShareTokenFingerprint } from "../share-token.js";
 
 /** What the reply to `pair/request` carries beyond the caller's own agent id. */
 export type A2aPairingDecoy = {
   requestId: string;
   expiresAtMs: number;
-  ephemeralPublicKey: string;
   /**
    * An agent id for an agent that does not exist.
    *
@@ -125,7 +124,6 @@ export function a2aPairingDecoyFor(params: {
   const minted: A2aPairingDecoy = {
     requestId: randomUUID(),
     expiresAtMs: at + A2A_PAIRING_CODE_TTL_MS,
-    ephemeralPublicKey: generateA2aSasKeyPair().publicKey,
     hostAgentId: mintDecoyAgentId(),
   };
   decoys.delete(key);

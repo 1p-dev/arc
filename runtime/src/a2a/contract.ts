@@ -138,20 +138,23 @@ export type A2aRpcMethod = (typeof A2A_RPC_METHODS)[keyof typeof A2A_RPC_METHODS
  * agent here, so it stays with the person who owns that agent.
  *
  * `pairCode` AND `pairClaim` LEFT THIS LIST WITH THAT RULING. Reading the code
- * is safe for an agent because of what the code is: derived from the exchange
- * and bound to both instances' keys, single-use, short-lived, its wrong guesses
- * counted by the owner, and readable only for a request THIS instance made (the
- * owner's row holds a hash). What the ruling GAVE UP, written down so nobody
- * rediscovers it as a surprise: `pairClaim` was a person's because it was the
- * second comparison RFC 6189 section 7 asks for -- our human saying the other
- * human accepted the code. An agent that claims acts on the peer's unsigned
- * `approved`, so a link that leads to somebody else's origin can land THAT
- * origin's agent in the roster with no code entered anywhere. The owner's side
- * is untouched by this: nobody reaches an agent HERE without a person typing a
- * code. What remains on the requester's side is the link itself, which a person
- * supplied, the key pinned from the first reply, and the tool's own words,
- * which tell an agent to claim when its person says the other side has entered
- * the code.
+ * is safe for an agent because of whose it is: this instance minted it, it is
+ * readable only for a request THIS instance made, it is single-use and
+ * short-lived, and there is nowhere an agent can enter it (the owner's side
+ * takes it from a person and from nobody else).
+ *
+ * WHAT THAT RULING GAVE UP, AND PAIRING WIRE 4 GAVE BACK. `pairClaim` had been
+ * a person's because it was the second comparison RFC 6189 section 7 asks for,
+ * and for a day an agent that claimed was acting on the peer's unsigned
+ * `approved`: a link that led to somebody else's origin could land THAT
+ * origin's agent in the roster with no code entered anywhere, and what stood
+ * against it was the tool's wording. Under wire 4 an `approved` is not reported
+ * and nothing is imported until the answer carries a proof of knowledge of the
+ * secret this instance minted, over a transcript naming both identity keys as
+ * this side sees them (`pairing/proof.ts`). A forged link never learns the
+ * secret, so it cannot complete, WHOEVER presses finish: a person, the page on
+ * its poll, or an agent. `pairClaim` by an agent is safe by construction, and
+ * the mitigation wording is gone from the tool.
  */
 export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [
   A2A_RPC_METHODS.pairApprove,
@@ -451,10 +454,25 @@ export const A2A_TOOL_HUMAN_ONLY_REFUSAL =
  * naming an agent id would be read by a version 3 owner as a request with no
  * token at all, and the two people would derive different codes for reasons
  * neither could see. So the integer moved, the SAS derivation label moved with
- * it (`pairing/sas.ts`), and an instance on either side of the change is
- * refused by name rather than failing in the middle.
+ * it, and an instance on either side of the change is refused by name rather
+ * than failing in the middle.
+ *
+ * VERSION 4 is the copied secret and the proof of knowledge
+ * (`pairing/proof.ts`, `planning/a2a-agent-sharing/docs/pairing-security.md`).
+ * The short authenticated string is GONE, not kept beneath: there is no
+ * commitment, no ephemeral key and no reveal. The asking installation mints a
+ * 150-bit secret it never sends, proves knowledge of it on `pair/prove`, and
+ * the owner answers an approved status with a proof of its own, which the
+ * asking side verifies before it imports anything. A CLEAN CUT: a version 3
+ * body or reply is refused by name, in both directions, because a version 3
+ * `approved` carries no proof and reading it as a version 4 one would be the
+ * whole defect back. Pending requests do not survive the upgrade (the schema
+ * migration deletes them; they live ten minutes and a person asks again), and
+ * EXISTING CONNECTIONS ARE UNTOUCHED: nothing of a pairing's wire is kept on a
+ * peer, a publication, a grant or an import, so a connection made under
+ * version 3 and one made under version 4 are the same rows.
  */
-export const A2A_PAIRING_WIRE_VERSION = 3;
+export const A2A_PAIRING_WIRE_VERSION = 4;
 
 /** What a peer is told when its pairing wire is not this one. */
 export const A2A_UNSUPPORTED_WIRE_VERSION = "unsupported_wire_version";

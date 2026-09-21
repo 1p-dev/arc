@@ -92,7 +92,12 @@ describe("the A2A operator surface", () => {
       }
       const properties = propertyNames(schema);
       expect(properties.has("code"), `${name} must not carry a code`).toBe(false);
-      expect(properties.has("codeHash"), `${name} must not carry a code commitment`).toBe(false);
+      // Nor anything made FROM one. Under pairing wire 4 the code is a secret
+      // and the two proofs are MACs under it: neither belongs to a page or a
+      // tool, and a schema that named one would be a row that leaked it.
+      for (const derived of ["secret", "proof", "requesterProof", "ownerProof"]) {
+        expect(properties.has(derived), `${name} must not carry a ${derived}`).toBe(false);
+      }
     }
   });
 

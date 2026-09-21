@@ -1,38 +1,39 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
-import { A2A_PAIRING_CODE_MAX_ATTEMPTS, a2aPairingCodeCommitment } from "../pairing-code.js";
+import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
+import {
+  A2A_PAIRING_CODE_MAX_ATTEMPTS,
+  formatA2aPairingSecret,
+  generateA2aPairingSecret,
+} from "../pairing-code.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { findLiveA2aGrant, listA2aGrants } from "../store/grants.js";
 import { getA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
-import { deriveA2aPeerKeyId } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
 import {
-  a2aSasCommitment,
-  deriveA2aSasCode,
-  generateA2aSasKeyPair,
-  type A2aSasKeyPair,
-} from "./sas.js";
-import {
   approveIncomingPairingRequest,
+  recordIncomingPairingProof,
   recordIncomingPairingRequest,
-  recordIncomingPairingReveal,
   rejectIncomingPairingRequest,
 } from "./incoming.js";
+import { a2aPairingProof, a2aPairingProofMatches } from "./proof.js";
 
 /**
  * The owner's half of a pairing, end to end against the real store.
  *
- * The case that BITES is `refuses an agent that has the operator's scopes`: a
- * tool runs on its session's authority, and a session an operator drove carries
- * operator scopes, so scope alone does not separate a person from a model. If
- * that separation goes, the code stops meaning anything -- its whole purpose is
- * that a human on each side agrees out of band, and an agent that can submit
- * one has removed the only step that is not automatic.
+ * TWO CASES BITE. `refuses an agent that has the operator's scopes`: a tool
+ * runs on its session's authority, and a session an operator drove carries
+ * operator scopes, so scope alone does not separate a person from a model, and
+ * entering the code is the one step of a pairing that is always a person's.
+ * And `refuses the friend's correct secret on a row somebody else made`: the
+ * secret is only ever as good as the proof it is checked against, and a request
+ * from any installation but the friend's carries a proof over other keys.
  *
- * The pins around it are the four ways a code fails (wrong, malformed, expired,
- * tried too often), the two simultaneous opposite-direction requests that must
- * not confirm one another, and the peer that asks twice.
+ * The pins around them are the ways a code fails (wrong, malformed, expired,
+ * tried too often, entered before any proof arrived, entered twice), the two
+ * simultaneous opposite-direction requests that must not confirm one another,
+ * and the peer that asks twice.
  */
 
 const REMOTE = createA2aTestKeys();
@@ -42,11 +43,6 @@ const HOST_AGENT = "researcher";
 // characters. Fixed rather than minted so a failure reads the same twice.
 const SHARE_TOKEN = "a".repeat(43);
 const OTHER_SHARE_TOKEN = "b".repeat(43);
-/** One salt for the fixture: the salt's job is precomputation, not per-test variety. */
-const SALT = "fixture-salt";
-/** The requester's contribution, as one fixture: a test is one exchange. */
-const REQUESTER_EPHEMERAL = generateA2aSasKeyPair();
-
 const HUMAN: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
 const HUMAN_READ_ONLY: A2aPairingCaller = { kind: "human", role: "operator", scopes: ["operator.read"] };
 /** A tool call, on a session an operator drove: it holds the scopes and is still not a person. */
@@ -72,67 +68,69 @@ afterEach(() => {
   env.dispose();
 });
 
-/**
- * One request, as the route makes it. The code does not exist yet: both sides
- * derive it once the requester has revealed, which `reveal` below does.
- */
-async function raise(overrides?: { publicKey?: string; shareToken?: string; ephemeral?: A2aSasKeyPair }) {
+/** One request, as the route makes it. */
+async function raise(overrides?: { publicKey?: string; shareToken?: string; returnOrigin?: string }) {
   return await recordIncomingPairingRequest({
     requesterPublicKey: overrides?.publicKey ?? REMOTE.publicKey,
     requesterLabel: "acme",
     shareToken: overrides?.shareToken ?? SHARE_TOKEN,
-    codeSalt: SALT,
-    sasCommitment: a2aSasCommitment((overrides?.ephemeral ?? REQUESTER_EPHEMERAL).publicKey),
+    ...(overrides?.returnOrigin ? { returnOrigin: overrides.returnOrigin } : {}),
   });
 }
 
 /**
- * The requester's reveal, and the code the two sides now share.
+ * What the ASKING installation does next: mint a secret, prove it holds it,
+ * and keep the secret for its person to copy out.
  *
- * Derived here the way the REQUESTER derives it -- from its own private key and
- * the owner's public one -- so the test is checking that the owner reached the
- * same string by the other route, which is the whole claim of the scheme.
+ * The proof is made here the way the REQUESTER makes it -- from what the
+ * owner's reply told it -- so the test is checking that the owner rebuilds the
+ * same transcript from its own rows, which is the whole claim of the scheme.
+ * `seen` is what a middle would change on the way.
  */
-async function reveal(
+async function prove(
   raised: Awaited<ReturnType<typeof raise>>,
-  overrides?: { publicKey?: string; ephemeral?: A2aSasKeyPair; now?: () => number },
+  overrides?: {
+    publicKey?: string;
+    secret?: string;
+    now?: () => number;
+    seen?: { ownerPublicKey?: string; hostAgentId?: string; returnOrigin?: string };
+  },
 ): Promise<string> {
   if (!raised.ok) {
     throw new Error("the request was refused");
-  }
-  const ephemeral = overrides?.ephemeral ?? REQUESTER_EPHEMERAL;
-  const publicKey = overrides?.publicKey ?? REMOTE.publicKey;
-  const accepted = await recordIncomingPairingReveal({
-    requesterPublicKey: publicKey,
-    requestId: raised.request.requestId,
-    shareToken: raised.publication.shareToken ?? "",
-    ephemeralPublicKey: ephemeral.publicKey,
-    // The reveal happens while the request is alive: a case that drives the
-    // clock forward has to reveal on the EARLY one, or it is testing expiry
-    // twice and the approval not at all.
-    ...(overrides?.now ? { now: overrides.now } : {}),
-  });
-  if (!accepted.ok) {
-    throw new Error(`the reveal was refused: ${accepted.reason}`);
   }
   const self = await ensureSelfA2aPeer();
   if (!self.ok) {
     throw new Error("self peer unavailable");
   }
-  return deriveA2aSasCode({
-    // This helper stands in for the REQUESTER: it holds the ephemeral the
-    // reveal above sent, and the owner's contribution came back to it.
-    role: "requester",
-    privateKeyPem: ephemeral.privateKeyPem,
-    peerEphemeralPublicKey: raised.ephemeralPublicKey,
-    requesterKeyId: deriveA2aPeerKeyId(publicKey),
-    ownerKeyId: self.peer.keyId,
-    shareToken: raised.publication.shareToken ?? "",
-    hostAgentId: raised.publication.hostAgentId,
-    returnOrigin: raised.request.returnOrigin ?? "",
+  const secret = overrides?.secret ?? generateA2aPairingSecret();
+  const publicKey = overrides?.publicKey ?? REMOTE.publicKey;
+  const accepted = await recordIncomingPairingProof({
+    requesterPublicKey: publicKey,
     requestId: raised.request.requestId,
-    salt: SALT,
+    shareToken: raised.publication.shareToken ?? "",
+    proof: a2aPairingProof({
+      secret,
+      transcript: {
+        role: "requester",
+        wireVersion: A2A_PAIRING_WIRE_VERSION,
+        requesterPublicKey: publicKey,
+        ownerPublicKey: overrides?.seen?.ownerPublicKey ?? self.peer.publicKey,
+        requestId: raised.request.requestId,
+        shareToken: raised.publication.shareToken ?? "",
+        hostAgentId: overrides?.seen?.hostAgentId ?? raised.publication.hostAgentId,
+        returnOrigin: overrides?.seen?.returnOrigin ?? raised.request.returnOrigin ?? "",
+      },
+    }),
+    // The proof lands while the request is alive: a case that drives the clock
+    // forward has to prove on the EARLY one, or it is testing expiry twice and
+    // the approval not at all.
+    ...(overrides?.now ? { now: overrides.now } : {}),
   });
+  if (!accepted.ok) {
+    throw new Error(`the proof was refused: ${accepted.reason}`);
+  }
+  return secret;
 }
 
 describe("recording a request", () => {
@@ -148,42 +146,69 @@ describe("recording a request", () => {
     expect(listA2aGrants()).toEqual([]);
   });
 
-  it("stores a commitment and a contribution, and no code at all", async () => {
+  it("keeps the asking side's proof, and never the secret in any form", async () => {
     const raised = await raise();
     if (!raised.ok) {
       throw new Error("the request was refused");
     }
-    // Before the reveal there is no code on either side: it is derived from
-    // both contributions, so the owner cannot hold one yet.
-    expect(raised.request.codeHash).toBe("");
+    // Before the proof there is nothing to check a secret against.
+    expect(raised.request.requesterProof).toBeUndefined();
     expect(raised.request.holdsCode).toBe(false);
-    expect(raised.request.sasCommitment).toBe(a2aSasCommitment(REQUESTER_EPHEMERAL.publicKey));
-    expect(raised.ephemeralPublicKey).toBeTruthy();
 
-    const code = await reveal(raised);
-    const settled = getA2aPairingRequest(raised.request.requestId);
-    // And afterwards it holds a SALTED HASH of the code it derived, never the
-    // code: its person types what the other person reads out.
-    expect(settled?.codeHash).toBe(a2aPairingCodeCommitment(code, SALT));
-    expect(settled?.codeHash).not.toContain(code);
-    expect(settled?.holdsCode).toBe(false);
-    // The ephemeral key is gone with the exchange that needed it.
-    expect(settled?.sasPrivateKeyPem).toBeUndefined();
+    const secret = await prove(raised);
+    const kept = getA2aPairingRequest(raised.request.requestId);
+    // A MAC, and nothing the secret can be read back out of: the row is not
+    // worth stealing, and that is why the secret has to be long.
+    expect(kept?.requesterProof).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(kept?.holdsCode).toBe(false);
+    expect(kept?.ownerProof).toBeUndefined();
+    expect(JSON.stringify(kept)).not.toContain(secret);
+    // The WHOLE ROW, as SQLite holds it, and not only the fields the type names.
+    const { db } = await import("../store/rows.js");
+    const raw = db().prepare("SELECT * FROM a2a_pairing_requests WHERE request_id = ?").get(raised.request.requestId);
+    expect(JSON.stringify(raw)).not.toContain(secret);
+    expect(JSON.stringify(raw)).not.toContain(formatA2aPairingSecret(secret));
   });
 
-  it("refuses a reveal that is not what was committed to", async () => {
-    // The commit step, doing its job: a second party that could reveal any key
-    // after seeing this side's contribution could grind the code.
+  it("keeps the LATEST proof, so a lost reply is not a ten-minute deadlock", async () => {
+    // The asking side mints a fresh secret on every attempt and shows its person
+    // only the last one. Wire 3 kept the FIRST commitment, and a retry after a
+    // dropped reply was refused for the whole life of the request (D5).
     const raised = await raise();
-    if (!raised.ok) {
-      throw new Error("the request was refused");
+    await prove(raised);
+    const second = await prove(raised);
+    const requestId = raised.ok ? raised.request.requestId : "";
+    expect((await approveIncomingPairingRequest({ requestId, code: second, caller: HUMAN })).ok).toBe(true);
+  });
+
+  it("refuses a proof that is not the shape of one, before it reads any row", async () => {
+    const raised = await raise();
+    const requestId = raised.ok ? raised.request.requestId : "";
+    for (const proof of ["", "short", "A".repeat(44), `${"A".repeat(42)}!`]) {
+      for (const id of [requestId, "never-existed"]) {
+        expect(
+          await recordIncomingPairingProof({
+            requesterPublicKey: REMOTE.publicKey,
+            requestId: id,
+            shareToken: SHARE_TOKEN,
+            proof,
+          }),
+        ).toEqual({ ok: false, reason: "bad_proof" });
+      }
     }
-    await expect(reveal(raised, { ephemeral: generateA2aSasKeyPair() })).rejects.toThrow(/bad_reveal/);
+  });
+
+  it("takes a proof only from the peer the request is bound to", async () => {
+    // The row is bound to the key that SIGNED the request. Anybody else naming
+    // its id reads exactly what an id that never existed reads.
+    const raised = await raise();
+    await expect(prove(raised, { publicKey: OTHER.publicKey })).rejects.toThrow(/unknown_request/);
+    expect(getA2aPairingRequest(raised.ok ? raised.request.requestId : "")?.requesterProof).toBeUndefined();
   });
 
   it("returns the same request when a peer asks twice", async () => {
-    // Two pending requests for one triple would mean two codes, and a person
-    // approving the older one after the peer moved on.
+    // Two pending requests for one triple would be two rows for one person to
+    // choose between, and only one of them holds the live proof.
     const first = await raise();
     const again = await raise();
     expect(first.ok && again.ok && again.request.requestId).toBe(first.ok ? first.request.requestId : "");
@@ -205,21 +230,32 @@ describe("recording a request", () => {
     expect(listA2aPairingRequests()).toEqual([]);
   });
 
-  it("refuses a reveal that names a publication the request did not", async () => {
-    // The token is in the SIGNED reveal body and was declared, type-checked and
-    // then never read. It cannot be wrong without the request id also being
-    // wrong today, which is exactly why the comparison is cheap: it makes an
-    // assumption a reader would make anyway actually true.
+  it("refuses a proof that names a publication the request did not", async () => {
+    // The token is in the SIGNED body. It cannot be wrong without the request
+    // id also being wrong today, which is exactly why the comparison is cheap:
+    // it makes an assumption a reader would make anyway actually true.
     const raised = await raise();
     if (!raised.ok) {
       throw new Error("the request was refused");
     }
     expect(
-      await recordIncomingPairingReveal({
+      await recordIncomingPairingProof({
         requesterPublicKey: REMOTE.publicKey,
         requestId: raised.request.requestId,
         shareToken: OTHER_SHARE_TOKEN,
-        ephemeralPublicKey: REQUESTER_EPHEMERAL.publicKey,
+        proof: a2aPairingProof({
+          secret: generateA2aPairingSecret(),
+          transcript: {
+            role: "requester",
+            wireVersion: A2A_PAIRING_WIRE_VERSION,
+            requesterPublicKey: REMOTE.publicKey,
+            ownerPublicKey: REMOTE.publicKey,
+            requestId: raised.request.requestId,
+            shareToken: OTHER_SHARE_TOKEN,
+            hostAgentId: HOST_AGENT,
+            returnOrigin: "",
+          },
+        }),
       }),
     ).toEqual({ ok: false, reason: "unknown_request" });
   });
@@ -253,7 +289,7 @@ describe("recording a request", () => {
 
   it("refuses a peer that already has a live grant", async () => {
     const raised = await raise();
-    const code = await reveal(raised);
+    const code = await prove(raised);
     const approved = await approveIncomingPairingRequest({
       requestId: listA2aPairingRequests()[0].requestId,
       code,
@@ -261,36 +297,203 @@ describe("recording a request", () => {
     });
     expect(approved.ok).toBe(true);
     // A second ask from a peer that already has access has nothing to approve.
-    expect(await raise({ ephemeral: generateA2aSasKeyPair() })).toEqual({
-      ok: false,
-      reason: "already_granted",
-    });
+    expect(await raise()).toEqual({ ok: false, reason: "already_granted" });
+  });
+
+  it("gives a fresh request, not the spent one, to a peer whose grant was revoked a moment after approval", async () => {
+    // An approved request keeps its row for the asking side to fetch the proof
+    // from. It is not a pending request and must not be handed out as one.
+    const raised = await raise();
+    const code = await prove(raised);
+    const requestId = raised.ok ? raised.request.requestId : "";
+    const approved = await approveIncomingPairingRequest({ requestId, code, caller: HUMAN });
+    if (!approved.ok) {
+      throw new Error("the approval was refused");
+    }
+    const { revokeA2aGrant } = await import("../store/grants.js");
+    await revokeA2aGrant(approved.grant.grantId);
+    const again = await raise();
+    expect(again.ok && again.created).toBe(true);
+    expect(again.ok && again.request.requestId).not.toBe(requestId);
   });
 });
 
 describe("approving a request", () => {
+  /** A code nobody minted, in the right shape. */
+  const WRONG = "Z".repeat(30);
+
   async function pending() {
     const raised = await raise();
-    const code = await reveal(raised);
+    const code = await prove(raised);
     if (!raised.ok) {
       throw new Error(`could not raise a request: ${raised.reason}`);
     }
     return { code, requestId: raised.request.requestId };
   }
 
-  it("grants on the right code, typed the way a person types it", async () => {
+  it("grants on the right code, pasted the way it arrives through a chat", async () => {
     const { code, requestId } = await pending();
-    // Lower case, hyphenated, and with a zero heard as the letter O.
-    const asTyped = `${code.slice(0, 5)}-${code.slice(5)}`.toLowerCase().replaceAll("0", "o");
-    const result = await approveIncomingPairingRequest({ requestId, code: asTyped, caller: HUMAN });
+    // As shown, then lower-cased, wrapped over two lines, and with a zero read
+    // as the letter O.
+    const asPasted = formatA2aPairingSecret(code).toLowerCase().replaceAll("0", "o").replace("-", "\n");
+    const result = await approveIncomingPairingRequest({ requestId, code: asPasted, caller: HUMAN });
     expect(result.ok).toBe(true);
     if (!result.ok) {
       return;
     }
     expect(result.grant).toMatchObject({ direction: "export", state: "active" });
-    // The code is single-use: the request is gone.
-    expect(getA2aPairingRequest(requestId)).toBeNull();
+    // The code is single-use. The row stays, CONSUMED, for one reader: the
+    // status route, which hands our proof to the asking side. To every list it
+    // is a request that is over.
+    expect(listA2aPairingRequests()).toEqual([]);
+    expect(getA2aPairingRequest(requestId)?.ownerProof).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
+
+  it("answers an approval with a proof of its own, which the asking side can verify", async () => {
+    // The other half of the design: `approved` is worth nothing to the asking
+    // side without this, and it verifies it as the REQUESTER sees the pairing.
+    const raised = await raise({ returnOrigin: "https://asking.example" });
+    const code = await prove(raised);
+    const self = await ensureSelfA2aPeer();
+    if (!raised.ok || !self.ok) {
+      throw new Error("fixture");
+    }
+    expect((await approveIncomingPairingRequest({ requestId: raised.request.requestId, code, caller: HUMAN })).ok).toBe(
+      true,
+    );
+    const asRequesterSeesIt = {
+      wireVersion: A2A_PAIRING_WIRE_VERSION,
+      requesterPublicKey: REMOTE.publicKey,
+      ownerPublicKey: self.peer.publicKey,
+      requestId: raised.request.requestId,
+      shareToken: SHARE_TOKEN,
+      hostAgentId: HOST_AGENT,
+      returnOrigin: "https://asking.example",
+    };
+    const ownerProof = getA2aPairingRequest(raised.request.requestId)?.ownerProof;
+    expect(
+      a2aPairingProofMatches({ secret: code, transcript: { role: "owner", ...asRequesterSeesIt }, proof: ownerProof }),
+    ).toBe(true);
+    // And it is NOT the asking side's own proof handed back.
+    expect(ownerProof).not.toBe(getA2aPairingRequest(raised.request.requestId)?.requesterProof);
+  });
+
+  // THE OTHER ONE THAT BITES.
+  it("refuses the friend's correct secret on a row somebody else made", async () => {
+    // THE RACE. An attacker who holds the link asks too, under its own key,
+    // hoping the friend enters the secret on the wrong row. It cannot make a
+    // proof under a secret it does not have, so it sends one under a secret of
+    // its own. The friend's correct secret fails against it like a typo:
+    // counted, no grant, and the friend's real row is untouched.
+    const friend = await raise();
+    const secret = await prove(friend);
+    const attacker = await raise({ publicKey: OTHER.publicKey });
+    await prove(attacker, { publicKey: OTHER.publicKey });
+    const attackerRequestId = attacker.ok ? attacker.request.requestId : "";
+
+    expect(await approveIncomingPairingRequest({ requestId: attackerRequestId, code: secret, caller: HUMAN })).toEqual({
+      ok: false,
+      reason: "invalid_code",
+    });
+    expect(getA2aPairingRequest(attackerRequestId)?.attempts).toBe(1);
+    expect(listA2aGrants()).toEqual([]);
+    // Control: on the friend's own row the same secret grants, to the friend.
+    const approved = await approveIncomingPairingRequest({
+      requestId: friend.ok ? friend.request.requestId : "",
+      code: secret,
+      caller: HUMAN,
+    });
+    expect(approved.ok && approved.peer.keyId).toBe(REMOTE.keyId);
+    expect(listA2aGrants()).toHaveLength(1);
+  });
+
+  it("refuses the friend's correct secret when the attacker REPLAYS the friend's own proof on its row", async () => {
+    // The attacker saw the friend's proof cross the wire and sends the same
+    // bytes under its own request. The owner rebuilds the transcript from the
+    // key that signed THIS request and from THIS request's id, so it is a MAC
+    // over something else.
+    const friend = await raise();
+    const secret = await prove(friend);
+    const friendsProof = getA2aPairingRequest(friend.ok ? friend.request.requestId : "")?.requesterProof ?? "";
+    const attacker = await raise({ publicKey: OTHER.publicKey });
+    const attackerRequestId = attacker.ok ? attacker.request.requestId : "";
+    expect(
+      await recordIncomingPairingProof({
+        requesterPublicKey: OTHER.publicKey,
+        requestId: attackerRequestId,
+        shareToken: SHARE_TOKEN,
+        proof: friendsProof,
+      }),
+    ).toEqual({ ok: true });
+    expect(await approveIncomingPairingRequest({ requestId: attackerRequestId, code: secret, caller: HUMAN })).toEqual({
+      ok: false,
+      reason: "invalid_code",
+    });
+    expect(listA2aGrants()).toEqual([]);
+  });
+
+  it("refuses the correct secret when what the asking side SAW is not what this side holds", async () => {
+    // A middle on a genuine link. Each of these is one thing it changed on the
+    // way to the asking side, which then proved over what it was shown.
+    for (const seen of [
+      { ownerPublicKey: OTHER.publicKey },
+      { hostAgentId: "admin-bot" },
+      { returnOrigin: "https://elsewhere.example" },
+    ]) {
+      const raised = await raise({ returnOrigin: "https://asking.example" });
+      const secret = await prove(raised, { seen });
+      const requestId = raised.ok ? raised.request.requestId : "";
+      expect(await approveIncomingPairingRequest({ requestId, code: secret, caller: HUMAN }), JSON.stringify(seen)).toEqual(
+        { ok: false, reason: "invalid_code" },
+      );
+      expect(listA2aGrants()).toEqual([]);
+      await rejectIncomingPairingRequest({ requestId, caller: HUMAN });
+    }
+  });
+
+  it("cannot be approved by any code before a proof has arrived, and says so as a wrong code", async () => {
+    const raised = await raise();
+    const requestId = raised.ok ? raised.request.requestId : "";
+    expect(
+      await approveIncomingPairingRequest({ requestId, code: generateA2aPairingSecret(), caller: HUMAN }),
+    ).toEqual({ ok: false, reason: "invalid_code" });
+    expect(getA2aPairingRequest(requestId)?.attempts).toBe(1);
+  });
+
+  it("refuses a replayed approval: the right code a second time finds nothing to approve", async () => {
+    const { code, requestId } = await pending();
+    expect((await approveIncomingPairingRequest({ requestId, code, caller: HUMAN })).ok).toBe(true);
+    const proofBefore = getA2aPairingRequest(requestId)?.ownerProof;
+    expect(await approveIncomingPairingRequest({ requestId, code, caller: HUMAN })).toEqual({
+      ok: false,
+      reason: "unknown_request",
+    });
+    // Nor can anything rewrite either proof on a consumed row, or reject it.
+    await expect(prove(await raiseAgainst(requestId))).rejects.toThrow(/unknown_request/);
+    expect(await rejectIncomingPairingRequest({ requestId, caller: HUMAN })).toEqual({
+      ok: false,
+      reason: "unknown_request",
+    });
+    expect(getA2aPairingRequest(requestId)?.ownerProof).toBe(proofBefore);
+    expect(listA2aGrants()).toHaveLength(1);
+  });
+
+  /** The shape `prove` takes, aimed at a request that already exists. */
+  async function raiseAgainst(requestId: string): Promise<Awaited<ReturnType<typeof raise>>> {
+    const request = getA2aPairingRequest(requestId);
+    const self = await ensureSelfA2aPeer();
+    if (!request || !self.ok) {
+      throw new Error("fixture");
+    }
+    const { getA2aPublishedAgent } = await import("../store/publications.js");
+    const { getA2aPeer } = await import("../store/peers.js");
+    const publication = getA2aPublishedAgent(request.publicationId);
+    const peer = getA2aPeer(request.granteePeerId);
+    if (!publication || !peer) {
+      throw new Error("fixture");
+    }
+    return { ok: true, request, peer, publication, created: false };
+  }
 
   // THE ONE THAT BITES.
   it("refuses an agent that has the operator's scopes", async () => {
@@ -319,7 +522,7 @@ describe("approving a request", () => {
 
   it("refuses a wrong code and keeps the request (regression pin: wrong code)", async () => {
     const { requestId } = await pending();
-    expect(await approveIncomingPairingRequest({ requestId, code: "ZZZZZZZZZZ", caller: HUMAN })).toEqual({
+    expect(await approveIncomingPairingRequest({ requestId, code: WRONG, caller: HUMAN })).toEqual({
       ok: false,
       reason: "invalid_code",
     });
@@ -340,12 +543,12 @@ describe("approving a request", () => {
   it("burns the request on the last attempt (regression pin: over-attempted)", async () => {
     const { code, requestId } = await pending();
     for (let attempt = 1; attempt < A2A_PAIRING_CODE_MAX_ATTEMPTS; attempt += 1) {
-      expect(await approveIncomingPairingRequest({ requestId, code: "ZZZZZZZZZZ", caller: HUMAN })).toEqual({
+      expect(await approveIncomingPairingRequest({ requestId, code: WRONG, caller: HUMAN })).toEqual({
         ok: false,
         reason: "invalid_code",
       });
     }
-    expect(await approveIncomingPairingRequest({ requestId, code: "ZZZZZZZZZZ", caller: HUMAN })).toEqual({
+    expect(await approveIncomingPairingRequest({ requestId, code: WRONG, caller: HUMAN })).toEqual({
       ok: false,
       reason: "too_many_attempts",
     });
@@ -362,12 +565,10 @@ describe("approving a request", () => {
     const raised = await recordIncomingPairingRequest({
       requesterPublicKey: REMOTE.publicKey,
       shareToken: SHARE_TOKEN,
-      codeSalt: SALT,
-      sasCommitment: a2aSasCommitment(REQUESTER_EPHEMERAL.publicKey),
       now: () => now,
     });
     expect(raised.ok).toBe(true);
-    const code = await reveal(raised, { now: () => now });
+    const code = await prove(raised, { now: () => now });
     const later = () => now + 60 * 60 * 1000;
     expect(
       await approveIncomingPairingRequest({
@@ -395,12 +596,8 @@ describe("approving a request", () => {
       shareToken: OTHER_SHARE_TOKEN,
     });
     const first = await pending();
-    const second = await recordIncomingPairingRequest({
-      requesterPublicKey: OTHER.publicKey,
-      shareToken: OTHER_SHARE_TOKEN,
-      codeSalt: SALT,
-      sasCommitment: a2aSasCommitment(REQUESTER_EPHEMERAL.publicKey),
-    });
+    const second = await raise({ publicKey: OTHER.publicKey, shareToken: OTHER_SHARE_TOKEN });
+    await prove(second, { publicKey: OTHER.publicKey });
     expect(second.ok).toBe(true);
     expect(
       await approveIncomingPairingRequest({
@@ -425,8 +622,6 @@ describe("approving a request", () => {
       direction: "import",
       granteePeerId: self.peer.peerId,
       publicationId: "their-publication",
-      codeHash: a2aPairingCodeCommitment(code, SALT),
-      codeSalt: SALT,
       code,
       expiresAtMs: Date.now() + 600_000,
     });
@@ -445,7 +640,7 @@ describe("approving a request", () => {
 describe("rejecting a request", () => {
   it("drops it, and takes the same authority as approving", async () => {
     const raised = await raise();
-    await reveal(raised);
+    await prove(raised);
     const requestId = raised.ok ? raised.request.requestId : "";
     expect(await rejectIncomingPairingRequest({ requestId, caller: AGENT })).toMatchObject({ ok: false });
     expect(getA2aPairingRequest(requestId)).not.toBeNull();

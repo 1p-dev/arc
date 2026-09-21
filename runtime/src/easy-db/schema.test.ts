@@ -521,6 +521,134 @@ describe("easy.db schema", () => {
     db.close();
   });
 
+  it("ends every pairing request in flight at the move to pairing wire 4, once, and touches no connection", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    // The real migration, then what pairing wire 4 added taken away again, so
+    // the starting point is what a wire 3 instance really has on disk: a
+    // pending request holding a derived code, beside a connection that works.
+    migrateEasyDb(db);
+    db.exec("ALTER TABLE a2a_pairing_requests DROP COLUMN requester_proof");
+    db.exec("ALTER TABLE a2a_pairing_requests DROP COLUMN owner_proof");
+    const insertRequest = (requestId: string): void => {
+      db.prepare(
+        `INSERT INTO a2a_pairing_requests
+           (request_id, direction, grantee_peer_id, publication_id, code_hash, attempts, created_at, expires_at)
+         VALUES (?, 'export', 'peer-1', 'pub-1', 'a-wire-3-code-hash', 0, 1, 9999999999999)`,
+      ).run(requestId);
+    };
+    insertRequest("wire-3-request");
+    db.prepare(
+      `INSERT INTO a2a_peers (peer_id, key_id, public_key, is_self, created_at, updated_at)
+       VALUES ('peer-1', 'key-1', 'public-key-1', 0, 1, 1)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO a2a_grants (grant_id, direction, grantee_peer_id, publication_id, state, created_at, updated_at)
+       VALUES ('wire-3-grant', 'export', 'peer-1', 'pub-1', 'active', 1, 1)`,
+    ).run();
+    const before = {
+      peers: db.prepare("SELECT * FROM a2a_peers").all(),
+      grants: db.prepare("SELECT * FROM a2a_grants").all(),
+    };
+
+    migrateEasyDb(db);
+
+    // The request is gone: it holds no proof, so under wire 4 it could be
+    // neither approved nor claimed, and a person simply asks again.
+    expect(db.prepare("SELECT request_id FROM a2a_pairing_requests").all()).toEqual([]);
+    // EXISTING CONNECTIONS ARE UNTOUCHED, byte for byte.
+    expect(db.prepare("SELECT * FROM a2a_peers").all()).toEqual(before.peers);
+    expect(db.prepare("SELECT * FROM a2a_grants").all()).toEqual(before.grants);
+    for (const column of ["requester_proof", "owner_proof"]) {
+      expect(db.prepare("PRAGMA table_info(a2a_pairing_requests)").all()).toEqual(
+        expect.arrayContaining([expect.objectContaining({ name: column, notnull: 0, dflt_value: null })]),
+      );
+    }
+
+    // ONCE. A request made after the move is a wire 4 one, and the next boot
+    // must not take it away.
+    insertRequest("wire-4-request");
+    migrateEasyDb(db);
+    expect(db.prepare("SELECT request_id FROM a2a_pairing_requests").all()).toEqual([
+      { request_id: "wire-4-request" },
+    ]);
+    db.close();
+  });
+
+  it("ends the wire 3 requests even when the boot that began it died part way", () => {
+    // "Once" is decided by a column being absent, so a boot that added the
+    // column and died before the delete would never delete. The adds and the
+    // delete are one transaction: whichever statement the process dies at, the
+    // database is left as it was, and the next boot does the whole of it.
+    const { DatabaseSync } = requireNodeSqlite();
+    const PROOF_MIGRATION = [
+      "DELETE FROM a2a_pairing_requests",
+      "ADD COLUMN requester_proof",
+      "ADD COLUMN owner_proof",
+      "COMMIT",
+    ];
+    for (let dieAt = 0; dieAt < PROOF_MIGRATION.length; dieAt += 1) {
+      const db = new DatabaseSync(":memory:");
+      migrateEasyDb(db);
+      db.exec("ALTER TABLE a2a_pairing_requests DROP COLUMN requester_proof");
+      db.exec("ALTER TABLE a2a_pairing_requests DROP COLUMN owner_proof");
+      db.prepare(
+        `INSERT INTO a2a_pairing_requests
+           (request_id, direction, grantee_peer_id, publication_id, code_hash, attempts, created_at, expires_at)
+         VALUES ('wire-3-request', 'export', 'peer-1', 'pub-1', 'a-wire-3-code-hash', 0, 1, 9999999999999)`,
+      ).run();
+
+      // A database that dies at the chosen statement of THIS migration: counted
+      // from its DELETE, so another helper's COMMIT earlier in the boot is not it.
+      let reached = -1;
+      let killed = false;
+      const afterTheKill: string[] = [];
+      const dying = new Proxy(db, {
+        get(target, property) {
+          if (property === "exec") {
+            return (sql: string): void => {
+              if (killed) {
+                afterTheKill.push(sql);
+              } else if (reached >= 0 || sql.includes(PROOF_MIGRATION[0])) {
+                reached += 1;
+                if (!sql.includes(PROOF_MIGRATION[reached] ?? "nothing follows the commit")) {
+                  throw new Error(`statement ${reached} of the migration was ${sql}`);
+                }
+                if (reached === dieAt) {
+                  killed = true;
+                  throw new Error(`killed at ${PROOF_MIGRATION[dieAt]}`);
+                }
+              }
+              target.exec(sql);
+            };
+          }
+          const value = Reflect.get(target, property) as unknown;
+          return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+        },
+      });
+      expect(() => migrateEasyDb(dying), PROOF_MIGRATION[dieAt]).toThrow(/killed at/);
+      // What a dying process leaves to SQLite's journal, the throw leaves to this.
+      expect(afterTheKill).toEqual(["ROLLBACK"]);
+
+      // Nothing half-done: the request is still there AND the column that
+      // decides "once" is still absent, so the next boot will do it all.
+      const columns = (): string[] =>
+        (db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>).map(
+          (column) => column.name,
+        );
+      expect(columns(), PROOF_MIGRATION[dieAt]).not.toContain("requester_proof");
+      expect(columns(), PROOF_MIGRATION[dieAt]).not.toContain("owner_proof");
+      expect(db.prepare("SELECT request_id FROM a2a_pairing_requests").all(), PROOF_MIGRATION[dieAt]).toEqual([
+        { request_id: "wire-3-request" },
+      ]);
+
+      migrateEasyDb(db);
+      expect(db.prepare("SELECT request_id FROM a2a_pairing_requests").all(), PROOF_MIGRATION[dieAt]).toEqual([]);
+      expect(columns()).toEqual(expect.arrayContaining(["requester_proof", "owner_proof"]));
+      db.close();
+    }
+  });
+
   it("adds the archived flag to an existing chat catalogue", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");

@@ -2,11 +2,14 @@
  * Pairing-request rows: the pending thing a human is about to approve.
  *
  * Both sides of a pairing keep a row here and they hold different things. The
- * OWNER's row (direction `export`) holds only the SHA-256 of the code, so a
- * proxy that logged the request body learned nothing that lets it approve
- * anything. The REQUESTER's row (direction `import`) holds the code itself,
- * because its human has to read it out, and the id the owner assigned, because
- * that is what it quotes when it asks whether a human has approved yet.
+ * REQUESTER's row (direction `import`) holds the SECRET its own person copies
+ * out to the other person, and the id the owner assigned, because that is what
+ * it quotes when it asks whether a human has approved yet. The OWNER's row
+ * (direction `export`) never holds the secret in any form: it holds the asking
+ * side's PROOF of knowledge of it, and after approval its own
+ * (`../pairing/proof.ts`). A proxy that logged a body, or anything that read
+ * this table, learned a MAC under a 150-bit key and nothing it can approve
+ * anything with.
  *
  * A row is bound to the exact peer, publication and direction, which is what
  * stops two simultaneous opposite-direction requests confirming one another.
@@ -38,7 +41,18 @@ export function getA2aPairingRequest(requestId: string, now: () => number = Date
   return request && request.expiresAtMs > now() ? request : null;
 }
 
-/** Every live request, oldest first. Expired rows are left out, not shown as expired. */
+/**
+ * Every PENDING request, oldest first. Expired rows are left out, not shown as
+ * expired.
+ *
+ * AND SO ARE CONSUMED ONES. Under pairing wire 4 an approved request keeps its
+ * row until it expires, holding the owner's proof for the asking side to fetch.
+ * That row has exactly one reader, the status route, which reads it by id
+ * (`getA2aPairingRequest`). To everything that lists -- the Requests tab, the
+ * tool, the dedup of a repeated request -- it is a request that is over, and
+ * leaving that to each caller to remember is how a spent request ends up on a
+ * page with a box to type a code into.
+ */
 export function listA2aPairingRequests(filter?: {
   direction?: A2aGrantDirection;
   now?: () => number;
@@ -47,7 +61,7 @@ export function listA2aPairingRequests(filter?: {
   const rows = db().prepare("SELECT * FROM a2a_pairing_requests ORDER BY created_at ASC").all() as Row[];
   return rows.flatMap((row) => {
     const request = rowToPairingRequest(row);
-    if (!request || request.expiresAtMs <= at) {
+    if (!request || request.expiresAtMs <= at || request.ownerProof) {
       return [];
     }
     return filter?.direction && request.direction !== filter.direction ? [] : [request];
@@ -58,16 +72,9 @@ export async function createA2aPairingRequest(params: {
   direction: A2aGrantDirection;
   granteePeerId: string;
   publicationId: string;
-  codeHash: string;
-  /** The salt the commitment was computed with, and the derivation's HKDF salt. */
-  codeSalt?: string;
-  /** The requester's commitment, on the owner's row. */
-  sasCommitment?: string;
-  /** This side's ephemeral private key, cleared once the code is derived. */
-  sasPrivateKeyPem?: string;
   /** The REQUESTING side's return address, from the signed request body. */
   returnOrigin?: string;
-  /** Requesting side only: the code its human reads out. */
+  /** Requesting side only: the secret its own person copies out. */
   code?: string;
   /** Requesting side only: the id the owner assigned. */
   remoteRequestId?: string;
@@ -79,20 +86,18 @@ export async function createA2aPairingRequest(params: {
   await runEasyDbWrite(() =>
     db()
       .prepare(
+        // `code_hash` is a wire 3 column, NOT NULL and unused: see
+        // `ensureA2aPairingProofColumns` in `easy-db/schema.ts`.
         `INSERT INTO a2a_pairing_requests
-           (request_id, direction, grantee_peer_id, publication_id, code_hash, code_salt,
-            sas_commitment, sas_private, return_origin, code, remote_request_id, attempts, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+           (request_id, direction, grantee_peer_id, publication_id, code_hash,
+            return_origin, code, remote_request_id, attempts, created_at, expires_at)
+         VALUES (?, ?, ?, ?, '', ?, ?, ?, 0, ?, ?)`,
       )
       .run(
         requestId,
         params.direction,
         params.granteePeerId,
         params.publicationId,
-        params.codeHash,
-        params.codeSalt ?? null,
-        params.sasCommitment ?? null,
-        params.sasPrivateKeyPem ?? null,
         params.returnOrigin ?? null,
         params.code ?? null,
         params.remoteRequestId ?? null,
@@ -105,10 +110,6 @@ export async function createA2aPairingRequest(params: {
     direction: params.direction,
     granteePeerId: params.granteePeerId,
     publicationId: params.publicationId,
-    codeHash: params.codeHash,
-    ...(params.codeSalt ? { codeSalt: params.codeSalt } : {}),
-    ...(params.sasCommitment ? { sasCommitment: params.sasCommitment } : {}),
-    ...(params.sasPrivateKeyPem ? { sasPrivateKeyPem: params.sasPrivateKeyPem } : {}),
     ...(params.returnOrigin ? { returnOrigin: params.returnOrigin } : {}),
     holdsCode: Boolean(params.code),
     remoteRequestId: params.remoteRequestId,
@@ -122,10 +123,11 @@ export async function createA2aPairingRequest(params: {
  * THE ONE READ THAT RETURNS THE CODE.
  *
  * Every other read answers `holdsCode` and nothing more. This exists so the
- * secret has exactly one door, and `readOutgoingPairingCode` -- the human-only
- * call -- is the only thing on the other side of it. Before this the plaintext
- * was on the row type, so three call sites had to remember to strip it and
- * nothing stopped a fourth.
+ * secret has exactly one door, and what is on the other side of it is
+ * `pairing/outgoing.ts` alone: the reader that shows it to this side's own
+ * person, and the check of the owner's proof. Before this the plaintext was on
+ * the row type, so three call sites had to remember to strip it and nothing
+ * stopped a fourth.
  */
 export function readA2aPairingRequestCode(requestId: string, now: () => number = Date.now): string | null {
   const request = getA2aPairingRequest(requestId, now);
@@ -139,24 +141,46 @@ export function readA2aPairingRequestCode(requestId: string, now: () => number =
 }
 
 /**
- * Write the derived code onto a request and drop the ephemeral key with it.
+ * OWNER SIDE: keep the asking installation's proof on its pending request.
  *
- * The requester stores the plaintext, because its person has to read it out;
- * the owner stores the salted hash, because its person types it and the row
- * must not be worth stealing. Both clear `sas_private`: the exchange is over
- * and the key has no life beyond it.
+ * THE LATEST ONE WINS, until approval. Only the key the row is bound to can
+ * reach this (the route checks the signature and the peer before it calls), so
+ * nobody else can write it; and the asking side mints a fresh secret on every
+ * attempt, so the proof that matters is the one for the secret its person is
+ * looking at now. Wire 3 kept the FIRST commitment instead, which is what made
+ * a lost reply a ten-minute deadlock (the key-binding review's D5).
+ *
+ * False when there is nothing to write to: no such row, or one an approval has
+ * already consumed. An approved row's proofs are never rewritten.
  */
-export async function settleA2aSasDerivation(params: {
+export async function recordA2aPairingRequesterProof(params: {
   requestId: string;
-  codeHash: string;
-  /** Requester side only. */
-  code?: string;
-}): Promise<void> {
-  await runEasyDbWrite(() =>
+  proof: string;
+}): Promise<boolean> {
+  const result = await runEasyDbWrite(() =>
     db()
-      .prepare("UPDATE a2a_pairing_requests SET code_hash = ?, code = ?, sas_private = NULL WHERE request_id = ?")
-      .run(params.codeHash, params.code ?? null, params.requestId),
+      .prepare("UPDATE a2a_pairing_requests SET requester_proof = ? WHERE request_id = ? AND owner_proof IS NULL")
+      .run(params.proof, params.requestId),
   );
+  return Number((result as { changes?: number } | undefined)?.changes ?? 0) === 1;
+}
+
+/**
+ * OWNER SIDE: consume a request by writing this installation's own proof.
+ *
+ * ONE GUARDED STATEMENT IS THE CONSUMPTION. `owner_proof IS NULL` is in the
+ * WHERE, so of two approvals racing on one row exactly one changes it, and a
+ * replayed approval changes nothing. The row is not deleted, because the
+ * asking side has still to fetch this proof; it is never approvable again, and
+ * it goes at its expiry.
+ */
+export async function consumeA2aPairingRequest(params: { requestId: string; ownerProof: string }): Promise<boolean> {
+  const result = await runEasyDbWrite(() =>
+    db()
+      .prepare("UPDATE a2a_pairing_requests SET owner_proof = ? WHERE request_id = ? AND owner_proof IS NULL")
+      .run(params.ownerProof, params.requestId),
+  );
+  return Number((result as { changes?: number } | undefined)?.changes ?? 0) === 1;
 }
 
 export async function deleteA2aPairingRequest(requestId: string): Promise<void> {
