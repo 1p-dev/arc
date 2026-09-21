@@ -18,6 +18,7 @@ export type TransferReservation = {
 export type InstanceTransferPorts = {
   localPeerId(): string;
   verifyRequest(req: IncomingMessage, body: Buffer | null): Promise<{ ok: true; peerId: string } | { ok: false }>;
+  /** Throw TransferFetchRefusal for a terminal local policy refusal; other throws remain retryable. */
   signedFetch(peerId: string, url: string, init: TransferFetchInit): Promise<Response>;
   publicBaseUrl(): string | null;
   mayServe(q: { peerId: string; setId: string; purpose: TransferPurpose }): Promise<boolean>;
@@ -37,4 +38,8 @@ export type InstanceTransferPorts = {
   onEvent(e: TransferEvent): void | Promise<void>;
   now?: () => number;
 };
-export type InstanceTransferOptions = { db?: DatabaseSync; tempRoot?: string; allowLoopbackHttp?: boolean };
+export type InstanceTransferOptions = {
+  db?: DatabaseSync;
+  tempRoot?: string;
+  allowLoopbackHttp?: boolean;
+};
