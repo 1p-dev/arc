@@ -54,7 +54,64 @@ export interface ToolVisibilityTurnInputs {
    * can never widen the jail.
    */
   sandboxFloor?: { persistedAllow: string[]; deny: string[] };
+  /**
+   * Present when this session is a conversation on a PUBLIC LINK
+   * (`a2a/open/turn.ts`): the person typing is anybody on the internet. The
+   * jailed kernel is then clamped to `OPEN_TURN_TOOLS`, plus the withheld
+   * names when the publication's switch restores them.
+   */
+  openTurn?: { restoreWithheldTools: boolean };
 }
+
+/**
+ * What a turn on a public link may use: the read and search half of the jail
+ * floor, and the owner's own `sandbox_` tools by their prefix.
+ *
+ * AN ALLOW-LIST, NOT A DENY-LIST. The floor is a list other people add to, so
+ * a tool added to it later is ABSENT from a public link until somebody puts it
+ * here on purpose. `open-turn-tools.test.ts` pins that this list and the one
+ * below together are exactly `SANDBOX_BUILTINS`, so a floor addition reddens
+ * that file and gets a decision rather than a default.
+ */
+export const OPEN_TURN_TOOLS: readonly string[] = [
+  "read",
+  "summarise_file",
+  "oc_context_usage",
+  "sandbox_search",
+  "sandbox_skills_load",
+  "sandbox_memory_search",
+  "sandbox_search_get_file",
+];
+
+/**
+ * On the floor and WITHHELD from a public link, each for its own reason
+ * (`planning/a2a-agent-sharing/docs/open-publications.md`): `timer` schedules
+ * paid turns no limit can see, `operator_notify` is a stranger's push to the
+ * operator, `user_prompt` has no renderer on the other end, `suggestion_record`
+ * is the write half of a read-back through the owner, `call_say` speaks on the
+ * owner's phone line, and the other two are out because they are not in. One
+ * per-publication switch restores all seven together.
+ */
+export const OPEN_TURN_WITHHELD_TOOLS: readonly string[] = [
+  "timer",
+  "todo",
+  "user_prompt",
+  "operator_notify",
+  "onboarding_complete",
+  "suggestion_record",
+  "call_say",
+];
+
+/**
+ * The allow list of an open turn whose agent has LEFT THE JAIL: one name that
+ * is no tool's.
+ *
+ * NOT AN EMPTY LIST, and that is the trap this constant exists to name. At the
+ * attempt site an EMPTY allow list means "no filter from the visibility
+ * decider", so answering `[]` here would hand a stranger's turn every tool an
+ * unjailed agent has. A list naming nothing real filters every tool out.
+ */
+export const OPEN_TURN_NOT_SANDBOXED_ALLOW: readonly string[] = ["@open:agent_not_sandboxed"];
 
 /**
  * What the turn's MODEL contributes to the decision, which the gather cannot:
@@ -109,10 +166,11 @@ function decideTurn(
     senderIsOwner: options?.senderIsOwner,
   });
   const forceLoadedNames = visibility.forceLoaded.map((tool) => tool.name);
-  const kernel =
-    !inputs.isSandbox || !inputs.sandboxFloor
-      ? forceLoadedNames
-      : resolveJailedTurnAllowList(inputs.sandboxFloor, forceLoadedNames);
+  const sandboxFloor = inputs.isSandbox ? inputs.sandboxFloor : undefined;
+  const floorKernel = sandboxFloor ? resolveJailedTurnAllowList(sandboxFloor, forceLoadedNames) : forceLoadedNames;
+  const kernel = inputs.openTurn
+    ? resolveOpenTurnAllowList(inputs.openTurn, sandboxFloor ? floorKernel : null)
+    : floorKernel;
   const deferred = visibility.deferred.map((tool) => tool.name);
   // ONE dispatch surface, on every model: what policy permits of the kernel
   // plus what the session has loaded. The rendering below decides how those
@@ -120,11 +178,16 @@ function decideTurn(
   // revealed by a `tool_reference`); it does not decide what may be called.
   // A jailed agent is the exception the design already names: its floor IS its
   // surface, so the clamp above is final and nothing is unioned back on.
+  // An open turn is the same exception whether or not its agent is still
+  // jailed: what it may dispatch is its clamped kernel and nothing a session
+  // has loaded.
   const dispatchable =
-    inputs.isSandbox && inputs.sandboxFloor
+    sandboxFloor || inputs.openTurn
       ? kernel
       : Array.from(new Set([...kernel, ...visibility.sessionLoaded.map((tool) => tool.name)]));
-  if (deferred.length === 0) {
+  // An open turn declares no universe either, jailed or not: a declared tool
+  // is a tool a stranger's turn has been shown.
+  if (deferred.length === 0 || inputs.openTurn) {
     return { kernel, dispatchable, plan: INERT_RUN_TOOL_PLAN };
   }
   return {
@@ -213,6 +276,28 @@ export function resolveTurnToolDispatch(
 ): { kernel: string[]; dispatchable: string[] } {
   const decided = decideTurn(inputs, options);
   return { kernel: decided.kernel, dispatchable: decided.dispatchable };
+}
+
+/**
+ * The jailed kernel, clamped for a public link. `jailedKernel` is null when
+ * the agent is no longer jailed, and that turn gets no tool at all.
+ *
+ * A clamp and never a source: a name is kept only if the jail already allowed
+ * it, so this can narrow the jail and cannot widen it. The order is the jailed
+ * kernel's own, which is the prompt-prefix-cache contract.
+ */
+function resolveOpenTurnAllowList(
+  openTurn: NonNullable<ToolVisibilityTurnInputs["openTurn"]>,
+  jailedKernel: string[] | null,
+): string[] {
+  if (!jailedKernel) {
+    return [...OPEN_TURN_NOT_SANDBOXED_ALLOW];
+  }
+  const allowed = new Set([...OPEN_TURN_TOOLS, ...(openTurn.restoreWithheldTools ? OPEN_TURN_WITHHELD_TOOLS : [])]);
+  const kernel = jailedKernel.filter((name) => allowed.has(name) || name.startsWith("sandbox_"));
+  // A jail whose own list leaves an open turn nothing must not become "no
+  // filter" either: the same empty-list trap, from the other side.
+  return kernel.length > 0 ? kernel : [...OPEN_TURN_NOT_SANDBOXED_ALLOW];
 }
 
 function resolveJailedTurnAllowList(
