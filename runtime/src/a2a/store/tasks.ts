@@ -303,24 +303,3 @@ export async function recordA2aTaskReplyMark(params: {
   );
   return getA2aTask(params.taskKey);
 }
-
-/**
- * Bind a task to the local job task it is doing the work for.
- *
- * Section 05's seam, here rather than there because the column belongs to this
- * row. Idempotent and write-once: re-binding a task to a second job would let a
- * lost acknowledgement be reconciled against the wrong claim.
- */
-export async function bindA2aTaskToLocalJob(params: {
-  taskKey: string;
-  localJobId: string;
-  now?: () => number;
-}): Promise<A2aTask | null> {
-  const at = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
-    db()
-      .prepare("UPDATE a2a_tasks SET local_job_id = ?, updated_at = ? WHERE task_key = ? AND local_job_id IS NULL")
-      .run(params.localJobId, at, params.taskKey),
-  );
-  return getA2aTask(params.taskKey);
-}

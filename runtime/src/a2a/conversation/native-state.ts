@@ -163,8 +163,6 @@ export type A2aTaskStateUpdate = {
   state: A2aPublicTaskState;
   /** True once we have asked the peer to cancel, whatever it has answered. */
   cancelRequested: boolean;
-  /** Section 05 reads this to reconcile against its own claim. */
-  localJobId?: string;
   /**
    * How many conversational messages this instance sent the peer for this task.
    *

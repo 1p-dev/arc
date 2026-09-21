@@ -202,8 +202,6 @@ export type A2aTask = {
   cancelRequestedAtMs?: number;
   /** Ordering high-water mark, for dedup on a resubscribe. */
   lastSeq?: number;
-  /** Section 05's bridge to a local claimed job task. */
-  localJobId?: string;
   /**
    * CLIENT ROLE. The key this exchange's delivery notices are written under, so
    * a boot sweep continues the sequence the live send started rather than
