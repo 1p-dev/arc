@@ -1,0 +1,179 @@
+/**
+ * A teammate message to an agent that runs on another instance.
+ *
+ * WHAT A TEAM THREAD IS WHEN ONE END RUNS ELSEWHERE, which is the question this
+ * answers and the reason it is not simply another call site. Everything after
+ * `resolveAgentChatTarget` addresses a LOCAL target session -- the project
+ * check, a durable thread row keyed on a `targetSessionKey`, the run mark, the
+ * delivery -- and an imported agent has none of them. So the remote arm does
+ * not build a local thread for a remote end: a teammate conversation with an
+ * imported agent IS the `a2a_contexts` client row a direct chat already opens,
+ * and `sendA2aConversationMessage` already finds or opens exactly that, writes
+ * the requester's turn, takes the hop and feeds every frame to the ingress.
+ *
+ * THE ONE THING THAT DIFFERS FROM A DIRECT CHAT is whose chat the conversation
+ * lives in, and it is one argument: `chat: { kind: "local_agent" }`. The
+ * conversation row then names the SENDING agent, so the ingress reads the
+ * peer's answer as input and wakes it once -- which is what a teammate reply
+ * does locally -- rather than projecting it as a remote agent's own output.
+ * `conversation/outbound.ts` carries the three couplings that follow from it.
+ *
+ * WHAT IT COSTS, DECIDED DELIBERATELY. A remote teammate exchange has NO
+ * `threadId`, because a thread row is keyed on a local target session key and
+ * inventing one would be a second owner of the conversation's identity. Three
+ * consequences, each refused in words rather than half-answered:
+ *
+ *   - `status` and `open` have no thread to report on;
+ *   - `wait` has no local run to wait for, because the run is on the other
+ *     instance and its answer arrives in the chat when it is ready;
+ *   - `set-label` has no local session here to name.
+ *
+ * AND NO `TeamChatRecord` IS EMITTED, for the same reason: that record requires
+ * a `threadId` (`sessions/team-chat.ts`), so the rendered teammate card a local
+ * send produces has nothing to key on here. The sending agent's own tool call
+ * and its result are in its context, so what it sent is not lost to the model;
+ * what is missing is the card, and the conversation's own chat is where the
+ * exchange is visible. Section 04 owns that completion.
+ *
+ * REUSE. `resolveA2aExecution` and `describeA2aExecutionRefusal` (the one
+ * resolver that owns "does this agent run here", the same one the direct-chat
+ * dispatch branch and `checkAgentChatTargetAccess` ask), `sendA2aConversationMessage`
+ * and `a2aHopsRemaining` (chunk C part 1), `getA2aContext` (the store),
+ * `TEAM_CHAT_MAX_CAUSAL_HOPS` (the one bound, shared with the local arm). New
+ * mechanism count: zero.
+ */
+
+import crypto from "node:crypto";
+import { a2aHopsRemaining } from "../../a2a/conversation/hop-guard.js";
+import { sendA2aConversationMessage } from "../../a2a/conversation/outbound.js";
+import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
+import { getA2aContext } from "../../a2a/store/contexts.js";
+import { normalizeAgentId } from "../../routing/session-key.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
+import type { AgentChatToolContext } from "./target.js";
+
+/**
+ * What the tool should do with this call.
+ *
+ * `local` means this is not a remote target at all and the ordinary path
+ * continues untouched, which is what every existing teammate call gets.
+ */
+export type RemoteTeammateAnswer =
+  | { kind: "local" }
+  | { kind: "refused"; error: string }
+  | { kind: "sent"; payload: Record<string, unknown> };
+
+/** The actions that mean something for a conversation with no local thread. */
+const REMOTE_TEAMMATE_ACTIONS = new Set(["start", "send"]);
+
+/**
+ * Why an action that needs a thread cannot have one here.
+ *
+ * Each sentence says what is true and what to do instead, because "not
+ * supported" sends an agent looking for a switch to turn on. They are NOT the
+ * `direct_chat_only` sentence: that one says this way in is not available yet,
+ * and once the send below works it would be false.
+ */
+const NO_LOCAL_THREAD: Record<string, (agentId: string) => string> = {
+  status: (agentId) =>
+    `"${agentId}" runs on another instance, so this conversation has no local thread to report on. Send it a message and its answer arrives in this chat.`,
+  open: (agentId) =>
+    `"${agentId}" runs on another instance, so there is no local thread to open. action=send starts the conversation and continues it.`,
+  wait: (agentId) =>
+    `"${agentId}" runs on another instance, so there is no local run to wait for. Its answer arrives in this chat when it is ready.`,
+  "set-label": (agentId) =>
+    `"${agentId}" runs on another instance, so there is no local session here to name.`,
+  post: (agentId) =>
+    `"${agentId}" runs on another instance, which has no queue of this instance's to post into. Use action=send.`,
+};
+
+export type RemoteTeammateDeps = {
+  send?: typeof sendA2aConversationMessage;
+  readContext?: typeof getA2aContext;
+};
+
+/**
+ * Answer a teammate call whose target runs on another instance.
+ *
+ * ONLY THE `agentId` FORM CAN NAME ONE, and that is a fact about the other
+ * forms rather than a shortcut: a `sessionKey`, a `label` and a `threadId` all
+ * address a local session, and an imported agent has none, so they cannot
+ * resolve to one. They keep their existing answer through
+ * `checkAgentChatTargetAccess`, which asks the same resolver.
+ */
+export async function answerRemoteTeammateAction(params: {
+  action: string;
+  args: Record<string, unknown>;
+  context: AgentChatToolContext;
+  deps?: RemoteTeammateDeps;
+}): Promise<RemoteTeammateAnswer> {
+  const named = typeof params.args.agentId === "string" ? params.args.agentId.trim() : "";
+  if (!named) {
+    return { kind: "local" };
+  }
+  const agentId = normalizeAgentId(named);
+  const decision = resolveA2aExecution(agentId);
+  if (decision.kind === "local") {
+    return { kind: "local" };
+  }
+  if (decision.kind === "refused") {
+    // The connection's real reason, not this module's: a revoked grant and an
+    // unreachable peer are different things to an operator, and the resolver
+    // is where that vocabulary lives.
+    return { kind: "refused", error: describeA2aExecutionRefusal(decision.reason, agentId) };
+  }
+  if (!REMOTE_TEAMMATE_ACTIONS.has(params.action)) {
+    const sentence = NO_LOCAL_THREAD[params.action];
+    return {
+      kind: "refused",
+      error: sentence
+        ? sentence(agentId)
+        : `"${agentId}" runs on another instance, and action=${params.action} needs a local thread it does not have.`,
+    };
+  }
+  const message = typeof params.args.message === "string" ? params.args.message.trim() : "";
+  if (!message) {
+    return { kind: "refused", error: "message is required." };
+  }
+
+  const send = params.deps?.send ?? sendA2aConversationMessage;
+  const readContext = params.deps?.readContext ?? getA2aContext;
+  const result = await send({
+    // THE SENDING AGENT'S OWN CHAT, which is what makes the answer come back to
+    // it as input rather than being projected into a chat it is not watching.
+    sessionKey: params.context.requesterSessionKey,
+    chat: { kind: "local_agent", localAgentId: params.context.requesterAgentId },
+    target: decision.target,
+    transport: decision.transport,
+    text: message,
+    idempotencyKey:
+      typeof params.args.idempotencyKey === "string" && params.args.idempotencyKey.trim()
+        ? params.args.idempotencyKey.trim()
+        : `teammate:${crypto.randomUUID()}`,
+    // An agent is speaking, not a person, and the hop guard reads exactly this
+    // to decide whether the chain may be broken: a human breaks a chain and an
+    // agent does not.
+    provenance: { kind: "inter_session", sourceSessionKey: params.context.requesterSessionKey, sourceTool: "teammate" },
+  });
+  if (result.status === "refused") {
+    return { kind: "refused", error: describeA2aExecutionRefusal(result.reason, agentId) };
+  }
+
+  // READ BACK, NOT CARRIED. The send advances the conversation's durable chain
+  // after the row was resolved, so the context object in hand is one hop stale
+  // and answering from it would tell the model it has a hop it has just spent.
+  const chain = readContext(result.context.contextKey)?.chain ?? result.context.chain;
+  return {
+    kind: "sent",
+    payload: {
+      status: "accepted",
+      agentId,
+      // The same two fields the local arm answers with, from the conversation's
+      // own durable count rather than a second counter.
+      hopsRemaining: a2aHopsRemaining(chain),
+      maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
+      sessionKey: params.context.requesterSessionKey,
+      remote: true,
+    },
+  };
+}

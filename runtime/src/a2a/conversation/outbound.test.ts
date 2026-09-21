@@ -561,8 +561,10 @@ describe("whose chat the conversation lives in", () => {
     expect(context?.localAgentId, "a teammate conversation did not name the sending agent").toBe(COORDINATOR);
     expect(context?.role).toBe("client");
     // An agent's own transcript must not gain a USER row for words it SENT:
-    // that reads as somebody having prompted it. The tool records the outgoing
-    // teammate message, the way the local arm already does.
+    // that reads as somebody having prompted it. No teamChat record stands in
+    // for it either, and that is a consequence rather than an omission: that
+    // record requires a `threadId` and a remote conversation deliberately has
+    // none (`team-chat/remote-teammate.ts`).
     expect(transcriptOf(COORDINATOR_CHAT), "the sending agent was prompted with its own words").not.toContain(
       "a question from one agent to another",
     );
