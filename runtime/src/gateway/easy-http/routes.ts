@@ -38,6 +38,7 @@ import { admitA2aHostedContext } from "../../a2a/conversation/admission.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { installA2aReplyPokeCallback } from "../../a2a/conversation/reply-poke.js";
+import { installA2aInstanceTransfer } from "../../a2a/files/instance-transfer-adapter.js";
 import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
 import { jobsHttpHandler } from "./handler.js";
@@ -233,6 +234,13 @@ export function installEasyHttpRoutes(): void {
   // visitor's first message opens a hosted chat, and a visitor's cancel stops
   // the turn in it. `a2a/open/route.test.ts` pins that this is the ONE caller.
   configureA2aOpenRoute({ admitContext: admitA2aHostedContext, stopLocalTurn });
+  // File transfer between two instances. This builds the instance transfer
+  // component with A2A's ports and hands its handler to the `/__files__/xfer_`
+  // dispatch in `agents/tools/serve-file.ts`, which answers a retryable 503
+  // until then. It returns at once: the component needs this instance's own
+  // peer id at construction, and that is an async read this function must not
+  // wait for. Idempotent like its neighbours, for the same in-process restart.
+  installA2aInstanceTransfer();
 
   const oauthCallbackHandler = async (req: any, res: any) => {
     const parsedUrl = new URL(req.url ?? "/", "http://localhost");
