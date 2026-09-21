@@ -11,6 +11,7 @@ import {
   listA2aPairingRequests,
   pruneExpiredA2aPairingRequests,
 } from "./pairing-requests.js";
+import { db } from "./rows.js";
 
 /**
  * Pending pairing requests.
@@ -36,6 +37,22 @@ const BASE = {
   publicationId: "pub-1",
 } as const;
 
+/**
+ * An ASKING row as this build writes one: no publication, and what the link's
+ * installation claimed instead. The owner's rows above keep `BASE`.
+ */
+const ASKING = {
+  granteePeerId: "self",
+  publicationId: "",
+  direction: "import",
+  claimed: {
+    origin: "https://acme.example",
+    shareToken: "r".repeat(43),
+    hostAgentId: "researcher",
+    peerPublicKey: "their-public-key",
+  },
+} as const;
+
 describe("pairing requests", () => {
   it("binds a request to its exact peer, publication and direction", async () => {
     const request = await createA2aPairingRequest({
@@ -54,11 +71,7 @@ describe("pairing requests", () => {
   it("keeps two opposite-direction requests as two rows", async () => {
     // Two instances asking each other at the same moment. Neither request can
     // stand in for the other, because direction is part of what the code binds.
-    const outgoing = await createA2aPairingRequest({
-      ...BASE,
-      direction: "import",
-      expiresAtMs: Date.now() + 60_000,
-    });
+    const outgoing = await createA2aPairingRequest({ ...ASKING, expiresAtMs: Date.now() + 60_000 });
     const incoming = await createA2aPairingRequest({
       ...BASE,
       direction: "export",
@@ -70,8 +83,7 @@ describe("pairing requests", () => {
 
   it("carries the code and the remote id only on the requesting side", async () => {
     const outgoing = await createA2aPairingRequest({
-      ...BASE,
-      direction: "import",
+      ...ASKING,
       code: "ABCDE12345",
       remoteRequestId: "their-id",
       expiresAtMs: Date.now() + 60_000,
@@ -90,6 +102,48 @@ describe("pairing requests", () => {
     expect(getA2aPairingRequest(incoming.requestId)?.holdsCode).toBe(false);
     expect(readA2aPairingRequestCode(incoming.requestId)).toBeNull();
     expect(getA2aPairingRequest(incoming.requestId)?.remoteRequestId).toBeUndefined();
+  });
+
+  it("keeps what a link's installation claimed on the asking row, and nothing of the kind on the owner's", async () => {
+    const outgoing = await createA2aPairingRequest({
+      ...ASKING,
+      claimed: { ...ASKING.claimed, label: "Acme" },
+      expiresAtMs: Date.now() + 60_000,
+    });
+    const incoming = await createA2aPairingRequest({ ...BASE, direction: "export", expiresAtMs: Date.now() + 60_000 });
+    expect(getA2aPairingRequest(outgoing.requestId)).toMatchObject({
+      publicationId: "",
+      claimed: { ...ASKING.claimed, label: "Acme" },
+    });
+    expect(getA2aPairingRequest(incoming.requestId)?.claimed).toBeUndefined();
+  });
+
+  it("reads an asking row from the build before as no request at all, until the pruner takes it", async () => {
+    // That build named a publication row and kept no claims, so there is
+    // nowhere to poll this row and nothing to prove it from. It must not sit on
+    // a page with a code beside it: not listed, no code, and gone at its expiry.
+    const now = 1_000_000;
+    const before = await createA2aPairingRequest({
+      ...BASE,
+      direction: "import",
+      code: "ABCDE12345",
+      remoteRequestId: "their-id",
+      expiresAtMs: now + 10,
+      now: () => now,
+    });
+    expect(db().prepare("SELECT request_id FROM a2a_pairing_requests").all()).toEqual([
+      { request_id: before.requestId },
+    ]);
+    expect(getA2aPairingRequest(before.requestId, () => now)).toBeNull();
+    expect(listA2aPairingRequests({ now: () => now })).toEqual([]);
+    expect(readA2aPairingRequestCode(before.requestId, () => now)).toBeNull();
+    // HALF of what a link claimed is the same answer as none of it.
+    db().prepare("UPDATE a2a_pairing_requests SET claimed_origin = 'https://acme.example' WHERE request_id = ?").run(
+      before.requestId,
+    );
+    expect(getA2aPairingRequest(before.requestId, () => now)).toBeNull();
+    expect(await pruneExpiredA2aPairingRequests(() => now + 1_000)).toMatchObject({ requests: 1 });
+    expect(db().prepare("SELECT request_id FROM a2a_pairing_requests").all()).toEqual([]);
   });
 
   // THE ONE THAT BITES.

@@ -27,6 +27,16 @@ import {
   type A2aShareCard as A2aShareCardData,
 } from "@/lib/a2a-connections";
 
+/** The host of an origin the runtime sent, or undefined when it will not parse. */
+function hostOfOrigin(origin: string | undefined): string | undefined {
+  if (!origin) return undefined;
+  try {
+    return new URL(origin).host || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** While a code is on screen, ask the other side whether it has been accepted. */
 const STATUS_POLL_MS = 5_000;
 
@@ -276,8 +286,10 @@ export function RequestAccessSection({
       ) : (
         <ul className="space-y-2">
           {outgoing.map((row) => {
-            // The installation that was ASKED, which is the agent's host: the
-            // grantee of a request we started is this installation itself.
+            // The installation that was ASKED. A request we started names no
+            // publication and no peer until the other side has proved itself,
+            // so what the row can say is where the link led and which key
+            // answered there, both from the request's own row.
             const publication = publicationById.get(row.publicationId);
             const hostPeerId = counterpartPeerId(row, publication);
             const peer = peerById.get(hostPeerId);
@@ -286,10 +298,10 @@ export function RequestAccessSection({
               key={row.requestId}
               row={row}
               peer={peer}
-              hostName={peerName(peer, hostPeerId, peerHostById.get(hostPeerId))}
+              hostName={peerName(peer, hostPeerId, peerHostById.get(hostPeerId) ?? hostOfOrigin(row.askedOrigin))}
               publication={publication}
               now={now}
-              askedUrl={askedUrls[row.requestId]}
+              askedUrl={askedUrls[row.requestId] ?? row.askedOrigin}
               shown={codes[row.requestId]}
               warning={warnings[row.requestId]}
               busy={busyId === row.requestId}

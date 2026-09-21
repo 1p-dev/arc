@@ -528,6 +528,47 @@ function ensureA2aPairingProofColumns(db: DatabaseSync): void {
 }
 
 /**
+ * The ASKING side's row holds what the link's installation claimed, unproved.
+ *
+ * The reply to a pairing request is a plain JSON body, so the key and the agent
+ * id in it are whatever answered the link chose to say, and both are things a
+ * stranger can hold. They used to be resolved to a peer row and upserted into a
+ * publication row at once, before any proof, which let a forged link that named
+ * a friend's key and agent rewrite the address and the share token of the
+ * connection that already existed (the independent review of pairing wire 4
+ * proved it). So they wait HERE, on the request's own row, with the origin and
+ * the token the person pasted and the label they typed, and the peer row, the
+ * publication row and the import are written by the claim that has verified the
+ * owner's proof and by nothing earlier (`a2a/pairing/outgoing.ts`).
+ *
+ * `publication_id` is NOT NULL and an asking row no longer has one, so it is
+ * written as the empty string, as `code_hash` has been since wire 4. The owner's
+ * row is unchanged: its publication is this installation's own and was never
+ * taken on anybody's word.
+ *
+ * COLUMNS ONLY, AND NO ROW IS TOUCHED. An asking row made by the build before
+ * names a publication row and holds none of these, so this build can neither
+ * poll it nor prove from it. It is not deleted here: the row mapper reads an
+ * asking row without its claims as no request at all (`a2a/store/rows.ts`), so
+ * it is not listed, shows no code and answers `unknown_request`, and it goes at
+ * its expiry ten minutes on like any other. A person asks again.
+ */
+function ensureA2aPairingClaimedColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>;
+  for (const name of [
+    "claimed_origin",
+    "claimed_share_token",
+    "claimed_host_agent_id",
+    "claimed_peer_public_key",
+    "claimed_label",
+  ]) {
+    if (!columns.some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE a2a_pairing_requests ADD COLUMN ${name} TEXT`);
+    }
+  }
+}
+
+/**
  * Where a peer may call this instance back, recorded on the grant.
  *
  * On the GRANT and not on the peer: a peer can hold several grants and a return
@@ -2321,6 +2362,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureA2aPublicationProjectColumn(db);
   ensureA2aPairingSasColumns(db);
   ensureA2aPairingProofColumns(db);
+  ensureA2aPairingClaimedColumns(db);
   ensureA2aContextChainColumns(db);
   ensureA2aContextReplyPokeColumn(db);
   ensureA2aGrantReturnOriginColumn(db);

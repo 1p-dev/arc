@@ -138,9 +138,14 @@ const INCOMING = {
 const OUTGOING = {
   requestId: "req_out",
   direction: "import" as const,
-  // As the runtime writes it: the grantee of a request we started is US.
+  // As the runtime writes it: the grantee of a request we started is US, and
+  // it names NO publication. Nothing the other side said about itself is a row
+  // until it has proved it holds the code, so the request carries where the
+  // link led and the key that answered there, and that is all.
   granteePeerId: "peer_self",
-  publicationId: "pub_2",
+  publicationId: "",
+  askedOrigin: "https://theirs.example",
+  askedKeyId: "f00dfeedf00dfeedf00dfeed",
   attempts: 0,
   maxAttempts: 3,
   createdAtMs: NOW - 30_000,
@@ -540,12 +545,7 @@ describe("Connections page", () => {
   it("asks for access from a pasted link", async () => {
     answers["a2a.pair.request"] = {
       ok: true,
-      payload: {
-        request: OUTGOING,
-        peer: PEER,
-        publication: THEIR_PUBLICATION,
-        cardUrl: "https://theirs.example/a2a/pub_2",
-      },
+      payload: { request: OUTGOING, cardUrl: "https://theirs.example" },
     };
     renderPage(TAB.sharedWithYou);
     await settled();
@@ -682,12 +682,7 @@ describe("Connections page", () => {
     };
     answers["a2a.pair.request"] = {
       ok: true,
-      payload: {
-        request: { ...OUTGOING, requestId: "req_new" },
-        peer: PEER,
-        publication: THEIR_PUBLICATION,
-        cardUrl: "https://theirs.example/__a2a__/share/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      },
+      payload: { request: { ...OUTGOING, requestId: "req_new" }, cardUrl: "https://theirs.example" },
     };
     answers["a2a.pair.code"] = { ok: true, payload: { requestId: "req_new", code: "ABC12-34DEF", expiresAtMs: NOW + 600_000 } };
     renderPage(TAB.sharedWithYou);
@@ -778,15 +773,19 @@ describe("Connections page", () => {
   });
 
   it("shows where a request went as the installation only, never the path behind it", async () => {
-    // The address the runtime echoes is the other side's protocol endpoint, and
-    // its path names the OWNER's private id for their agent. The share link
-    // names no agent on purpose, so the row must not either.
+    // The share link names no agent on purpose, so the row must not either. It
+    // says where the link led and which key answered there, from the REQUEST'S
+    // own row: a request we made names no publication and no peer, because
+    // nothing the other side said about itself is written until it is proved.
     listsWithCardUrl();
     renderPage(TAB.sharedWithYou);
     await settled();
 
     const where = document.querySelector(`[data-a2a-request-origin="${OUTGOING.requestId}"]`);
     expect(where?.textContent).toBe("https://theirs.example");
+    const row = document.querySelector(`[data-a2a-request="${OUTGOING.requestId}"]`) as HTMLElement;
+    expect(row).toHaveTextContent("on theirs.example");
+    expect(row).toHaveTextContent("f00dfeedf00dfeed");
     expect(document.body).not.toHaveTextContent("secret-internal-name");
     expect(document.body.innerHTML).not.toContain("secret-internal-name");
   });

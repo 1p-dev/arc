@@ -18,12 +18,13 @@ import { resetA2aPairingDecoysForTests } from "./pairing-decoy.js";
 import { a2aHttpHandler, resetA2aPairingRateLimitForTests } from "./pairing-route.js";
 import { signA2aRequest } from "../request-auth.js";
 import { ensureSelfA2aPeer } from "../service.js";
-import { createA2aGrant } from "../store/grants.js";
+import { createA2aGrant, listA2aGrants } from "../store/grants.js";
 import { listA2aPeers, upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
+import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
 import { mintA2aShareToken } from "../share-token.js";
-import { generateA2aPairingSecret } from "../pairing-code.js";
+import { A2A_PAIRING_CODE_MAX_ATTEMPTS, generateA2aPairingSecret } from "../pairing-code.js";
 import { A2A_PAIRING_SCOPE } from "../pairing/authz.js";
 import { approveIncomingPairingRequest } from "../pairing/incoming.js";
 import { a2aPairingProof, a2aPairingProofMatches, type A2aPairingProofTranscript } from "../pairing/proof.js";
@@ -325,6 +326,156 @@ describe("POST /__a2a__/pair/status", () => {
   });
 });
 
+describe("the honest asker's poll, and what the limiter still charges", () => {
+  // The Connections page asks `pair/status` every five seconds while a code is
+  // on screen. Every pairing call used to be charged on arrival, ten a minute,
+  // so an HONEST asker spent its allowance on the request, the prove and eight
+  // beats, and the ninth, about forty seconds in and long before a friend had
+  // typed anything, was 429: the row said the other instance had refused, for a
+  // pairing nobody had got wrong (the independent review of wire 4 measured
+  // `200 x8, 429 x4`). A status call that is signed, well formed and about the
+  // caller's OWN request is not an attempt at anything.
+  async function beat(keys: Keys, requestId: string, shareToken: string) {
+    return await post("/__a2a__/pair/status", keys, { publicKey: keys.publicKey, requestId, shareToken });
+  }
+
+  it("answers twelve beats in a row, after a request and a prove, without refusing one", async () => {
+    const asker = createA2aTestKeys();
+    const researcher = await publish("researcher", "Rae");
+    const token = researcher.shareToken ?? "";
+    const asked = await ask(asker, token);
+    expect(asked.proved.body).toMatchObject({ state: "waiting" });
+
+    const beats: number[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      const reply = await beat(asker, asked.requestId, token);
+      beats.push(reply.status);
+      expect(reply.body).toMatchObject({ state: "pending", hostAgentId: "researcher" });
+    }
+    expect(beats).toEqual(Array.from({ length: 12 }, () => 200));
+  });
+
+  it("answers the approved beats as freely, with the owner's proof on each", async () => {
+    const asker = createA2aTestKeys();
+    const researcher = await publish("researcher", "Rae");
+    const token = researcher.shareToken ?? "";
+    const asked = await ask(asker, token);
+    expect((await enter(asked.requestId, asked.secret)).ok).toBe(true);
+
+    for (let index = 0; index < 12; index += 1) {
+      const reply = await beat(asker, asked.requestId, token);
+      expect(reply.status).toBe(200);
+      expect(reply.body.state).toBe("approved");
+      expect(typeof reply.body.proof).toBe("string");
+    }
+  });
+
+  it("still charges a status call that is NOT about the caller's own request, and locks that address out", async () => {
+    // The exemption is one exit wide. A peer with a row of its own that asks
+    // about ids it does not own is probing, and is counted as before.
+    const asker = createA2aTestKeys();
+    const researcher = await publish("researcher", "Rae");
+    const token = researcher.shareToken ?? "";
+    await ask(asker, token);
+
+    const statuses: number[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      const reply = await beat(asker, `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, token);
+      statuses.push(reply.status);
+      if (reply.status === 200) {
+        expect(reply.body.state).toBe("unknown");
+      }
+    }
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThan(0);
+  });
+
+  it("still charges a status call it REFUSES, so a caller that cannot sign is locked out", async () => {
+    // Nothing is charged on a status call's arrival, so each refusal has to
+    // charge for itself or a stranger gets an unmetered signature oracle. Here
+    // the body presents one key and the signature is another's.
+    const asker = createA2aTestKeys();
+    const other = createA2aTestKeys();
+    const researcher = await publish("researcher", "Rae");
+    const statuses: number[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      const reply = await post("/__a2a__/pair/status", asker, {
+        publicKey: other.publicKey,
+        requestId: "00000000-0000-4000-8000-000000000000",
+        shareToken: researcher.shareToken,
+      });
+      statuses.push(reply.status);
+    }
+    expect(statuses[0]).toBe(401);
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThan(0);
+  });
+
+  it("still charges every prove on arrival, accepted or not, so a caller that only ever proves is locked out", async () => {
+    const asker = createA2aTestKeys();
+    const researcher = await publish("researcher", "Rae");
+    const token = researcher.shareToken ?? "";
+    const asked = await ask(asker, token);
+    const statuses: number[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      const reply = await post("/__a2a__/pair/prove", asker, {
+        publicKey: asker.publicKey,
+        requestId: asked.requestId,
+        shareToken: token,
+        proof: a2aPairingProof({ secret: asked.secret, transcript: { role: "requester", ...asked.seen } }),
+      });
+      statuses.push(reply.status);
+    }
+    expect(statuses[0]).toBe(200);
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThan(0);
+  });
+
+  it("still charges every request on arrival, so a caller that only ever asks is locked out", async () => {
+    const asker = createA2aTestKeys();
+    const researcher = await publish("researcher", "Rae");
+    const statuses: number[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      const reply = await post("/__a2a__/pair/request", asker, {
+        publicKey: asker.publicKey,
+        shareToken: researcher.shareToken,
+      });
+      statuses.push(reply.status);
+    }
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThan(0);
+  });
+
+  it("resets nothing: wrong codes between honest beats are still counted, and the last one ends the request", async () => {
+    // The counts that protect the secret are not this limiter's and an honest
+    // beat must not touch them: a wrong code is counted on the owner's row and
+    // the row is burned on the last. (The asking side's count of unproved
+    // `approved` answers is pinned where it lives, in `pairing/outgoing.test.ts`
+    // and `pairing/outgoing.forged-link.test.ts`.)
+    const asker = createA2aTestKeys();
+    const researcher = await publish("researcher", "Rae");
+    const token = researcher.shareToken ?? "";
+    const asked = await ask(asker, token);
+    const wrong = generateA2aPairingSecret();
+
+    for (let attempt = 1; attempt <= A2A_PAIRING_CODE_MAX_ATTEMPTS; attempt += 1) {
+      expect((await beat(asker, asked.requestId, token)).status).toBe(200);
+      // The last wrong code is said differently, because it is the one that
+      // ends the request: the owner's person is told they have used them all.
+      expect(await enter(asked.requestId, wrong)).toMatchObject({
+        ok: false,
+        reason: attempt < A2A_PAIRING_CODE_MAX_ATTEMPTS ? "invalid_code" : "too_many_attempts",
+      });
+      const row = getA2aPairingRequest(asked.requestId);
+      if (attempt < A2A_PAIRING_CODE_MAX_ATTEMPTS) {
+        expect(row?.attempts).toBe(attempt);
+      } else {
+        expect(row).toBeNull();
+      }
+    }
+    // The RIGHT code is too late now, and the beat reads as any gone request.
+    expect((await enter(asked.requestId, asked.secret)).ok).toBe(false);
+    expect((await beat(asker, asked.requestId, token)).body.state).toBe("unknown");
+    expect(listA2aGrants({ direction: A2A_INCOMING_GRANT_DIRECTION })).toHaveLength(0);
+  });
+});
+
 describe("POST /__a2a__/pair/request", () => {
   it("does not say whether a share token names anything", async () => {
     const researcher = await publish("researcher", "Rae");
@@ -618,6 +769,80 @@ describe("POST /__a2a__/pair/prove", () => {
   });
 });
 
+describe("what the friend's correct code is bound to, over the real route", () => {
+  // Adopted from the independent review of wire 4. Dropping the requester's key
+  // or the share token from the proof's input left every BEHAVIOUR test green:
+  // only `pairing/proof.test.ts`, which compares MACs, noticed. These two say
+  // what each field is for in terms a person would recognise, against the real
+  // owner half behind a real socket.
+  it("is refused on a request a MIDDLE re-signed under its own key, and granted on the asker's own", async () => {
+    const researcher = await publish("researcher", "Rae");
+    const token = researcher.shareToken ?? "";
+    const asker = createA2aTestKeys();
+    const middle = createA2aTestKeys();
+    const secret = generateA2aPairingSecret();
+
+    // The middle cannot sign as the asker, so the owner's row is the MIDDLE's.
+    // Everything else it relays untouched, both ways, including the asker's
+    // proof, which was made over the pairing as the ASKER sees it: its own key.
+    const viaMiddle = await post("/__a2a__/pair/request", middle, { publicKey: middle.publicKey, shareToken: token });
+    const asAskerSeesIt: Omit<A2aPairingProofTranscript, "role"> = {
+      wireVersion: A2A_PAIRING_WIRE_VERSION,
+      requesterPublicKey: asker.publicKey,
+      ownerPublicKey: String(viaMiddle.body.peerPublicKey),
+      requestId: String(viaMiddle.body.requestId),
+      shareToken: token,
+      hostAgentId: String(viaMiddle.body.hostAgentId),
+      returnOrigin: "",
+    };
+    const relayed = await post("/__a2a__/pair/prove", middle, {
+      publicKey: middle.publicKey,
+      requestId: asAskerSeesIt.requestId,
+      shareToken: token,
+      proof: a2aPairingProof({ secret, transcript: { role: "requester", ...asAskerSeesIt } }),
+    });
+    expect(relayed.body).toMatchObject({ state: "waiting" });
+
+    // The friend enters the RIGHT code, on the only row there is.
+    expect(await enter(asAskerSeesIt.requestId, secret)).toMatchObject({ ok: false, reason: "invalid_code" });
+    expect(getA2aPairingRequest(asAskerSeesIt.requestId)?.attempts).toBe(1);
+    expect(listA2aGrants({ direction: A2A_INCOMING_GRANT_DIRECTION })).toHaveLength(0);
+
+    // THE CONTROL: the asker itself, the same code, the same everything but who signed.
+    const direct = await post("/__a2a__/pair/request", asker, { publicKey: asker.publicKey, shareToken: token });
+    await post("/__a2a__/pair/prove", asker, {
+      publicKey: asker.publicKey,
+      requestId: String(direct.body.requestId),
+      shareToken: token,
+      proof: a2aPairingProof({
+        secret,
+        transcript: { role: "requester", ...asAskerSeesIt, requestId: String(direct.body.requestId) },
+      }),
+    });
+    expect((await enter(String(direct.body.requestId), secret)).ok).toBe(true);
+    expect(listA2aGrants({ direction: A2A_INCOMING_GRANT_DIRECTION })).toHaveLength(1);
+  });
+
+  it("is refused once the link it was asked under has been rotated", async () => {
+    // Rotating the link is how an owner stops honouring one that was forwarded
+    // somewhere it should not have been. A request already made under the old
+    // one must stop with it, however right the code.
+    const researcher = await publish("researcher", "Rae");
+    const asker = createA2aTestKeys();
+    const asked = await ask(asker, researcher.shareToken ?? "");
+    expect(asked.proved.body).toMatchObject({ state: "waiting" });
+
+    await upsertA2aPublishedAgent({
+      hostPeerId: researcher.hostPeerId,
+      hostAgentId: "researcher",
+      shareToken: mintA2aShareToken(),
+    });
+
+    expect((await enter(asked.requestId, asked.secret)).ok).toBe(false);
+    expect(listA2aGrants({ direction: A2A_INCOMING_GRANT_DIRECTION })).toHaveLength(0);
+  });
+});
+
 describe("the owner's proof, on an approved status answer", () => {
   it("is there once a person has entered the code, and verifies as the ASKING side sees the pairing", async () => {
     const researcher = await publish("researcher", "Rae");
@@ -692,5 +917,43 @@ describe("the owner's proof, on an approved status answer", () => {
     expect(wrongAgent.body.state).toBe("unknown");
     expect(wrongAgent.body.proof).toBeUndefined();
     expect(JSON.stringify([asOther.body, wrongAgent.body])).not.toContain(String(ours));
+  });
+
+  it("is not handed to a peer approved for TWO agents that quotes one request under the other's link", async () => {
+    // The case above never decides on the publication binding: that caller
+    // holds no grant on the second agent, so the grant check answers first.
+    // Here ONE peer is approved for both, so the grant check passes and only
+    // the binding of a request's row to the publication its token names stands
+    // between the caller and a proof made for another agent. Found unpinned by
+    // the independent review of wire 4.
+    const researcher = await publish("researcher", "Rae");
+    const secretary = await publish("secretary");
+    const keys = createA2aTestKeys();
+    const forResearcher = await ask(keys, researcher.shareToken ?? "");
+    expect((await enter(forResearcher.requestId, forResearcher.secret)).ok).toBe(true);
+    const forSecretary = await ask(keys, secretary.shareToken ?? "");
+    expect((await enter(forSecretary.requestId, forSecretary.secret)).ok).toBe(true);
+    const researcherProof = getA2aPairingRequest(forResearcher.requestId)?.ownerProof;
+    expect(researcherProof).toBeTruthy();
+
+    const crossed = await post("/__a2a__/pair/status", keys, {
+      publicKey: keys.publicKey,
+      requestId: forResearcher.requestId,
+      shareToken: secretary.shareToken,
+    });
+
+    // Approved, truthfully, for the agent the TOKEN names, and no proof at all:
+    // the request it quoted is not a request for that agent.
+    expect(crossed.body).toMatchObject({ state: "approved", hostAgentId: "secretary" });
+    expect(crossed.body.proof).toBeUndefined();
+    expect(JSON.stringify(crossed.body)).not.toContain(String(researcherProof));
+
+    // THE CONTROL: quoted under its own link, the same request carries it.
+    const straight = await post("/__a2a__/pair/status", keys, {
+      publicKey: keys.publicKey,
+      requestId: forResearcher.requestId,
+      shareToken: researcher.shareToken,
+    });
+    expect(straight.body.proof).toBe(researcherProof);
   });
 });

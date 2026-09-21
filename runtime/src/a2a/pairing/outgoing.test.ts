@@ -181,9 +181,29 @@ describe("what the requester does with a reply it cannot trust", () => {
     // that the endpoint is built from the pasted ORIGIN and the answered id,
     // never from anything else the peer sent. A reply that LIES about the id is
     // caught by the proofs, below.
-    const started = await start(honestOwner({ hostAgentId: "admin-bot" }).transport);
-    expect(started.publication.cardUrl).toBe("https://acme.example/__a2a__/agent/admin-bot");
-    expect(started.publication.shareToken).toBe(SHARE_TOKEN);
+    //
+    // AND IT IS A ROW ONLY ONCE IT IS PROVED. Until then the id, the origin and
+    // the token are facts on the request and name no publication
+    // (`outgoing.forged-link.test.ts` holds that line).
+    const owner = honestOwner({ hostAgentId: "admin-bot" });
+    const started = await start(owner.transport);
+    expect(started.request.publicationId).toBe("");
+    expect(started.request.claimed).toMatchObject({
+      origin: "https://acme.example",
+      shareToken: SHARE_TOKEN,
+      hostAgentId: "admin-bot",
+      peerPublicKey: OWNER.publicKey,
+    });
+    expect(owner.enter(shownCode(started.request.requestId))).toBe(true);
+    const claimed = await claimOutgoingPairingRequest({
+      requestId: started.request.requestId,
+      caller: HUMAN,
+      transport: owner.transport,
+    });
+    expect(claimed).toMatchObject({
+      ok: true,
+      publication: { cardUrl: "https://acme.example/__a2a__/agent/admin-bot", shareToken: SHARE_TOKEN },
+    });
   });
 });
 
@@ -398,6 +418,42 @@ describe("the code an agent may read", () => {
       ok: false,
       reason: "unknown_request",
     });
+  });
+});
+
+describe("an asking request the build before made", () => {
+  it("shows no code and cannot be polled or claimed, for a person or an agent", async () => {
+    // It named a publication row and kept none of what the link claimed. There
+    // is nowhere to ask about it and nothing to prove it from, so every door
+    // answers as for an id that never existed (`store/pairing-requests.test.ts`
+    // holds the row's side of this, and its pruning).
+    const self = await ensureSelfA2aPeer();
+    if (!self.ok) {
+      throw new Error("self peer unavailable");
+    }
+    const before = await createA2aPairingRequest({
+      direction: "import",
+      granteePeerId: self.peer.peerId,
+      publicationId: "a-publication-row-that-build-wrote",
+      code: generateA2aPairingSecret(),
+      remoteRequestId: "owner-request-1",
+      expiresAtMs: Date.now() + 600_000,
+    });
+    const owner = honestOwner();
+    for (const caller of [HUMAN, AGENT]) {
+      expect(readOutgoingPairingCode({ requestId: before.requestId, caller })).toEqual({
+        ok: false,
+        reason: "unknown_request",
+      });
+      expect(await pollOutgoingPairingRequest({ requestId: before.requestId, caller, transport: owner.transport })).toEqual(
+        { ok: false, reason: "unknown_request" },
+      );
+      expect(await claimOutgoingPairingRequest({ requestId: before.requestId, caller, transport: owner.transport })).toEqual(
+        { ok: false, reason: "unknown_request" },
+      );
+    }
+    expect(listA2aPairingRequests()).toEqual([]);
+    expect(listA2aImportedAgents()).toEqual([]);
   });
 });
 

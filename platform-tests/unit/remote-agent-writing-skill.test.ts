@@ -28,10 +28,12 @@ const { VISITOR_AUTHOR_MODEL_MARKER, buildRemoteAuthorModelMarker } = remoteAuth
  * nothing fails.
  *
  * "Is this safe?" restates two numbers, and promises that a wrong link cannot
- * complete. That promise was refused here by name until pairing wire 4 was
- * built (`planning/a2a-agent-sharing/docs/pairing-security.md`); it is pinned
- * now beside what makes it true, so a change that takes the proof away finds
- * the sentence it has to take back.
+ * complete UNLESS THE CODE IS GIVEN TO THE LINK'S SIDE, and no more than that.
+ * The promise was refused here by name until pairing wire 4 was built
+ * (`planning/a2a-agent-sharing/docs/pairing-security.md`); it is pinned now
+ * beside what makes it true, so a change that takes the proof away finds the
+ * sentence it has to take back. Its condition is pinned with it, because an
+ * agent may read the code and the same document says what that costs.
  */
 
 const root = join(__dirname, "../..");
@@ -157,20 +159,46 @@ describe("what an agent answers when somebody asks whether sharing is safe", () 
     expect(section).toMatch(/an address, not a key/);
     expect(section).toMatch(/only a person can enter it/);
     expect(section).toMatch(/know each other by their keys/);
-    expect(section).toMatch(/cannot open files, memory, tools or other agents here/);
+    // What the other side reaches is ONE AGENT, and that agent acts as itself.
+    // A guest's turns carry no tool block, so the section may not say the other side cannot use tools
+    // here. It says what is true and what to do about it.
+    expect(section).toMatch(/no way into this installation's files, memory or other agents except through what that agent does for them/);
+    expect(section).toMatch(/sandbox one you would not/);
+    // And what IS mechanism, older than this round: a peer's turn is never the
+    // owner's (`resolveSessionOwnerAuthority` answers not-owner for a remote
+    // peer before it looks at anything else, and only a connection can mint
+    // the session's owner stamp).
+    expect(section).toMatch(/A guest can ask the agent anything it would do for a stranger, and cannot act as you/);
+    expect(existsSync(join(root, "runtime/src/agents/session-owner-authority.ts"))).toBe(true);
+    expect(section).not.toMatch(/cannot open files, memory, tools or other agents here/);
     expect(section).toMatch(/What was already sent stays where it went/);
     expect(section).toMatch(/A request nobody expected/);
     expect(section).toMatch(/no request reached them/);
   });
 
-  it("promises that a wrong link cannot complete, which pairing wire 4 built", () => {
+  it("promises that a wrong link cannot complete UNLESS the code is given to its side, and no more than that", () => {
     // Until wire 4 a wrong link COULD complete on the asking side, and this pin
     // refused the promise by name. The proof of knowledge makes it true: the
     // asking side imports nothing until the owner has proved it holds a secret
     // that was never sent to it (`runtime/src/a2a/pairing/proof.ts`,
     // `outgoing.ts`). The section says so, and says what is still the two
     // people's part. The old sentences are refused, because both are false now.
-    expect(section).toMatch(/A wrong link cannot complete/);
+    //
+    // AND IT SAYS THE CONDITION. The independent review of wire 4 showed the
+    // limit: an agent may read the code, and an agent talked into sending it to
+    // the link's side completes a pairing with it. So the promise is never made
+    // bare: every sentence that makes it carries "unless the code is given to
+    // the link's side", and the section says who gives it to nobody (a person
+    // on the page) and what an agent that handles it needs (its rules, or a
+    // sandbox).
+    const promises = [...section.matchAll(/wrong link cannot complete[^.]*\./g)].map((found) => found[0]);
+    expect(promises.length).toBeGreaterThan(0);
+    for (const promise of promises) {
+      expect(promise).toMatch(/unless the code is given to the link's side/);
+    }
+    expect(section).toMatch(/gives it to nobody but the friend they send it to/);
+    expect(section).toMatch(/An agent that handles the code can be talked into giving it away/);
+    expect(section).not.toMatch(/because only they hold the code/);
     expect(section).toMatch(/is never sent to the other one/);
     expect(section).toMatch(/nothing is added on the asking side/);
     expect(section).toMatch(/whoever enters it is who gets connected/);
