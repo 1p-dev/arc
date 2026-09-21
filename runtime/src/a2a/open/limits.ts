@@ -22,6 +22,7 @@
 
 import {
   A2A_OPEN_BUSINESS_LIMITS,
+  A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS,
   isA2aOpenBusinessLimit,
   type A2aOpenCaps,
   type A2aOpenBusinessLimit,
@@ -101,18 +102,19 @@ export function describeA2aOpenBusinessLimits(caps: A2aOpenCaps): A2aOpenProtect
  * The one sentence that says what is always true, whatever the operator chose.
  *
  * Kept beside the summary so a surface cannot show the "off" list without it
- * and leave a reader thinking the link has no protection at all. The guards
- * named here are the ones the ruling puts outside the operator's yes-or-no:
- * they are adjustable, not removable.
+ * and leave a reader thinking the link has no protection at all.
+ *
+ * IT NAMES WHAT IS ENFORCED AND NOTHING ELSE. It used to list six guards, from
+ * the numbers on the row, while nothing read five of them: a sentence an
+ * operator would have relied on and that no code stood behind. The one guard
+ * that exists is per client address (`flood-guard.ts`). When another is built
+ * it joins this sentence in the same commit.
  */
 export function describeA2aOpenAlwaysOnGuards(caps: A2aOpenCaps): string {
   return (
     `Flood protection is always on and is not affected by any of that: ` +
-    `${caps.turnsPerMinutePerConversation} turns a minute in one conversation, ` +
-    `${caps.turnsPerMinute} a minute across the link, ` +
-    `${caps.newConversationsPerHourPerAddress} new conversations an hour from one address, ` +
-    `${caps.concurrentConversations} conversations and ${caps.concurrentStreams} replies in flight at once, ` +
-    `and ${caps.roundTripCeiling} model round trips inside a single turn.`
+    `from one network address, ${A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS} messages a minute ` +
+    `and ${caps.concurrentStreamsPerAddress} replies open at once.`
   );
 }
 

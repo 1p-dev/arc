@@ -171,6 +171,26 @@ describe("through the real tools phase to the turn's own list", () => {
     }
   });
 
+  it("gives a visitor's turn no tool at all when the tools phase itself FAILS, and leaves an ordinary chat as it was", async () => {
+    // `ctx` is read inside the phase's `try`, so a missing one is a failure of
+    // the phase and not of this test's setup. The phase used to answer `{}` to
+    // any failure, which at the attempt site means NO FILTER: the whole jail
+    // floor, timer and operator_notify included, for a stranger's turn.
+    const failing = async (sessionKey: string) =>
+      (await buildToolsPhaseResult({
+        agentId: harness.agentId,
+        sessionKey,
+        runtimeConfig: {},
+        ctx: undefined,
+      })) as { toolVisibilityInputs?: unknown; tools?: { allow?: string[] } };
+
+    const visitor = await failing(await hostedChat(link.grantId));
+    expect(visitor.toolVisibilityInputs).toBeUndefined();
+    expect(visitor.tools?.allow).toEqual([...OPEN_TURN_NOT_SANDBOXED_ALLOW]);
+    // THE CONTROL: the same failure on an ordinary chat is what it always was.
+    expect(await failing(`agent:${harness.agentId}:main`)).toEqual({});
+  });
+
   it("gives a visitor's turn no tool at all once the agent has left the jail (asked again where the turn starts)", async () => {
     const chat = await hostedChat(link.grantId);
     harness.unjail();

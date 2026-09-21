@@ -91,7 +91,7 @@ export const A2A_OPEN_ROUTE_REFUSALS = {
   methodNotAllowed: "method_not_allowed",
   bodyTooLarge: "body_too_large",
   malformedBody: "malformed_body",
-  /** The exchange surface is not built on this branch yet. */
+  /** This process never configured the exchange: no native side to deliver to. */
   notImplemented: "not_implemented",
 } as const;
 
@@ -305,19 +305,18 @@ export type A2aOpenRouteDeps = Omit<A2aOpenHandlerDeps, "sdk" | "card"> & {
 };
 
 /**
- * NULL MEANS THE EXCHANGE IS DARK, and null is what production leaves it.
+ * NULL MEANS THIS PROCESS CANNOT DELIVER, and POST then refuses in its own
+ * words rather than half-admitting.
  *
- * "Dark" means no input reaches the code, so the switch is not a flag a request
- * can move and not a config value an operator can set by accident: it is
- * whether the gateway called `configureA2aOpenRoute` at all, and until the
- * commit that lights the endpoint NOTHING outside a test does.
- * `open/route.test.ts` pins that by reading the tree for callers, because a
- * test that merely found POST refusing would pass just as happily against a
- * route somebody had wired and forgotten.
+ * The gateway sets it once, where it registers the route
+ * (`gateway/easy-http/routes.ts`), with the two native halves the exchange
+ * needs: opening a visitor's chat and stopping a turn in it. It is not a flag a
+ * request can move and not a config value: `open/route.test.ts` pins, by
+ * reading the tree, that the gateway's registration is the ONE caller.
  */
 let exchangeDeps: A2aOpenRouteDeps | null = null;
 
-/** Light the exchange. The paired route's `configureA2aProtocolRoute`, for this path. */
+/** The paired route's `configureA2aProtocolRoute`, for this path. */
 export function configureA2aOpenRoute(deps: A2aOpenRouteDeps): void {
   exchangeDeps = deps;
 }
@@ -344,14 +343,12 @@ function openCallContext(sdk: A2aSdk, call: A2aOpenAuthorizedCall): InstanceType
 }
 
 /**
- * The exchange. DARK until `configureA2aOpenRoute` is called, and then it is
- * the SDK's JSON-RPC framing over this route's own request handler.
+ * The exchange: the SDK's JSON-RPC framing over this route's own request
+ * handler, once the gateway has configured the native side.
  *
- * Merged dark deliberately (`planning/a2a-agent-sharing/ORCHESTRATOR.md`: "a
- * surface that is not built refuses in its own words rather than falling back
- * to a local path, and the refusal is pinned"). The admission and the strip run
- * on BOTH branches, in the same order, so lighting the exchange changes what
- * happens after them and nothing about who gets that far.
+ * The admission and the strip run BEFORE the configured check, in the same
+ * order on both branches, so a process that cannot deliver still decides who
+ * gets that far exactly as one that can.
  */
 async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
   const read = await readA2aRequestBody(req, A2A_OPEN_MAX_RPC_BODY_BYTES);
@@ -383,10 +380,9 @@ async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: s
     refuseOpen(res, 400, A2A_OPEN_ROUTE_REFUSALS.malformedBody, "parse");
     return;
   }
-  // STRIPPED BEFORE THE DARK CHECK, so both branches run it and the order a
-  // stranger's body is handled in does not change on the day this is lit. What
-  // the SDK is handed below is this OBJECT, which this module produced, and
-  // never the bytes the caller sent.
+  // STRIPPED BEFORE THE CONFIGURED CHECK, so both branches run it. What the SDK
+  // is handed below is this OBJECT, which this module produced, and never the
+  // bytes the caller sent.
   const body = stripEasyEnvelopeFromOpenBody(parsed);
   if (!exchangeDeps) {
     refuseOpen(res, 501, A2A_OPEN_ROUTE_REFUSALS.notImplemented, "not_built");
@@ -444,12 +440,49 @@ async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: s
     sendJson(res, 200, result, "application/json; charset=utf-8");
     return;
   }
+  // A STREAM THAT IS REFUSED NEVER BECOMES ONE. The SDK's v1 transport does not
+  // catch what a streaming handler throws, and every refusal this surface has
+  // (an unknown id, another visitor's, an ended link's) is thrown on the FIRST
+  // frame. So the first frame is taken before the status line is written, and a
+  // throw there is answered as the plain JSON-RPC error the non-streaming arm
+  // returns: same status, same body. That is what the SDK's own server does,
+  // and it is the only shape its own client can read: a bare error object on an
+  // open event stream reads to it as "response ID mismatch", which a stock
+  // client journey found and no in-process test could have.
+  const requestId = (body as { id?: unknown }).id ?? null;
+  const errorAnswer = (error: unknown): { jsonrpc: "2.0"; id: unknown; error: unknown } => {
+    // A deliberate `A2AError` is told as itself. Anything else is a fault in
+    // this process: the caller is told one fixed word, and the log gets the
+    // error's NAME and never its message, because a message assembled somewhere
+    // below this line is the one string on this route nobody here can vouch for.
+    const deliberate = error instanceof sdk.A2AError;
+    logOpenRefusal({
+      stage: "open_stream",
+      reason: deliberate ? "refused" : "stream_failed",
+      token,
+      detail: deliberate ? error.message : error instanceof Error ? error.name : "unknown",
+    });
+    return {
+      jsonrpc: "2.0",
+      id: requestId,
+      error: deliberate ? sdk.JsonRpcTransportHandler.mapToJSONRPCError(error) : { code: -32603, message: "stream_failed" },
+    };
+  };
+  const frames = result[Symbol.asyncIterator]();
+  let first: IteratorResult<unknown>;
+  try {
+    first = await frames.next();
+  } catch (error) {
+    sendJson(res, 200, errorAnswer(error), "application/json; charset=utf-8");
+    return;
+  }
+
   // The SDK owns the SSE header set; CORS rides beside it, because the caller
   // is a browser and a stream it cannot read is a stream it did not get.
   res.writeHead(200, { ...sdk.SSE_HEADERS, ...corsHeaders() });
   // A CLIENT THAT WENT AWAY IS A CLOSE, NOT AN `end()`: the paired route's own
-  // finding. Breaking out of the `for await` returns the generator, which stops
-  // the transcript poll a stranger would otherwise hold open for nothing.
+  // finding. Returning the iterator stops the transcript poll a stranger would
+  // otherwise hold open for nothing, and frees the address's stream slot.
   let clientGone = false;
   res.on("close", () => {
     clientGone = true;
@@ -463,38 +496,24 @@ async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: s
   }, keepAliveMs);
   keepAlive.unref();
   try {
-    for await (const frame of result) {
+    for (let next = first; !next.done; next = await frames.next()) {
       if (clientGone || res.writableEnded) {
         break;
       }
-      res.write(sdk.formatSSEEvent(frame));
+      res.write(sdk.formatSSEEvent(next.value));
     }
   } catch (error) {
-    // The SDK's v1 transport does not catch what a streaming handler throws, so
-    // EVERY refusal on `SendStreamingMessage` and `SubscribeToTask` arrives
-    // here, after the status line has gone. A deliberate `A2AError` is told to
-    // the caller as the SAME JSON-RPC error the non-streaming arm would have
-    // returned, so a refusal reads alike on both and a stock client sees the
-    // code it knows. Anything else is a fault in this process: the caller is
-    // told one fixed word, and the log gets the error's NAME and never its
-    // message, because a message assembled somewhere below this line is the one
-    // string on this route whose contents nobody here can vouch for.
-    const deliberate = error instanceof sdk.A2AError;
-    logOpenRefusal({
-      stage: "open_stream",
-      reason: deliberate ? "refused" : "stream_failed",
-      token,
-      detail: deliberate ? error.message : error instanceof Error ? error.name : "unknown",
-    });
+    // MID-STREAM, after the status line has gone: the same JSON-RPC error, in
+    // its envelope with the request's id, as the stream's last event.
+    const answer = errorAnswer(error);
     if (!clientGone && !res.writableEnded) {
-      res.write(
-        sdk.formatSSEErrorEvent(
-          deliberate ? sdk.JsonRpcTransportHandler.mapToJSONRPCError(error) : { code: -32603, message: "stream_failed" },
-        ),
-      );
+      res.write(sdk.formatSSEErrorEvent(answer));
     }
   } finally {
     clearInterval(keepAlive);
+    // However the loop ended. A generator that is never returned keeps its
+    // transcript watch, and its stream slot, until it times out by itself.
+    await frames.return?.(undefined);
   }
   if (!clientGone) {
     res.end();

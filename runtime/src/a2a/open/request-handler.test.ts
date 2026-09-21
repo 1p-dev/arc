@@ -138,11 +138,23 @@ async function sendAsTask(request: SendMessageRequest, grantId = link.grantId): 
   return (await handler().sendMessage(request, contextFor(callFor(grantId)))) as Task;
 }
 
-/** Every column of every conversation and task row, as one string to search. */
+/**
+ * Every column of every conversation and task row, AND WHAT HAS BEEN SPENT, as
+ * one string to search and to compare.
+ *
+ * The counts are here because of a mutation that stayed green: with the
+ * handler's own check of a task's conversation removed, the INGRESS still
+ * refused the message, in the same words, so every answer matched. But it
+ * refused BELOW the acceptance point, after a turn had been counted. A refusal
+ * that spends is the defect this surface exists to not have, so "a refusal
+ * creates nothing" compares the counters too.
+ */
 function everythingStored(): string {
   const contexts = db().prepare("SELECT * FROM a2a_contexts").all();
   const tasks = db().prepare("SELECT * FROM a2a_tasks").all();
-  return JSON.stringify({ contexts, tasks });
+  const counted = db().prepare("SELECT context_key, turns_used FROM a2a_open_conversations ORDER BY context_key").all();
+  const spent = db().prepare("SELECT counter_turns_used, counter_conversations FROM a2a_open_publications").all();
+  return JSON.stringify({ contexts, tasks, counted, spent });
 }
 
 const countOf = (table: "a2a_contexts" | "a2a_tasks"): number =>

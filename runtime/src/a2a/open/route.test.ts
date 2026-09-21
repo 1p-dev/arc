@@ -158,14 +158,14 @@ describe("the Easy envelope, which is refused rather than unrequired", () => {
   });
 });
 
-describe("the exchange, which is not built on this branch", () => {
-  // DARK MEANS NO INPUT REACHES THE CODE, so this reads the TREE and not a
-  // response. The route dispatches to its handler only once
-  // `configureA2aOpenRoute` has been called, and the case below that finds POST
-  // refusing would pass just as happily against a gateway that had wired it and
-  // a test that forgot to. The commit that lights the endpoint inverts this
-  // case in the same diff, on purpose and in view of a reviewer.
-  it("is configured by NOTHING outside a test, which is what keeps production dark", () => {
+describe("who lights the exchange, and what an unlit process answers", () => {
+  // THE ENDPOINT IS LIT, by one line in the gateway's route registration. This
+  // case was "is configured by NOTHING outside a test" while the endpoint was
+  // dark, and it was inverted in the commit that lit it, on purpose and in
+  // view of a reviewer. It reads the TREE and not a response, so a second
+  // caller (another process lighting a stranger's door, or a flag that does it
+  // conditionally somewhere else) reddens this rather than going unnoticed.
+  it("is configured by the gateway's route registration and by nothing else", () => {
     const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
     const callers: string[] = [];
     let scanned = 0;
@@ -189,14 +189,14 @@ describe("the exchange, which is not built on this branch", () => {
     };
     walk(src);
     // THE POSITIVE CONTROL: the walk read the tree, and it can see the name,
-    // because the one module that DEFINES the function matches the pattern.
+    // because the module that DEFINES the function matches the pattern too.
     expect(scanned).toBeGreaterThan(1000);
-    expect(callers).toEqual(["a2a/http/open-route.ts"]);
+    expect(callers.toSorted()).toEqual(["a2a/http/open-route.ts", "gateway/easy-http/routes.ts"]);
   });
 
-  it("refuses a real token's POST in its own words rather than falling through", async () => {
-    // Merged dark: a surface that is not built refuses in its own words, and
-    // the refusal is pinned so nobody reads the gap as working.
+  it("refuses a real token's POST in its own words in a process that never configured the exchange", async () => {
+    // This file never calls `configureA2aOpenRoute`, which is a process with no
+    // native side to deliver to. It refuses rather than half-admitting.
     const { token } = await openTheLink(harness);
     const answer = await call({
       method: "POST",
@@ -208,9 +208,8 @@ describe("the exchange, which is not built on this branch", () => {
   });
 
   it("refuses an unknown token BEFORE that, with the one admission token", async () => {
-    // The ordering matters: admission is decided on this branch already, so the
-    // increment that wires the handler inherits a route where a token that
-    // names nothing never reaches it.
+    // The ordering matters: admission comes first, so a token that names
+    // nothing never reaches the handler, configured or not.
     const answer = await call({
       method: "POST",
       url: `${A2A_OPEN_ROUTE_PREFIX}/${"z".repeat(43)}`,

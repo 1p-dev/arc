@@ -35,9 +35,7 @@ import {
   type AuthRateLimiter,
   type RateLimitSubject,
 } from "../../gateway/auth-rate-limit.js";
-
-/** Accepted sends a minute from one address. An office is one address. */
-export const A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS = 60;
+import { A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS } from "./types.js";
 
 const SCOPE = "a2a-open-send";
 const WINDOW_MS = 60_000;

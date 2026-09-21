@@ -22,8 +22,10 @@
  * a public endpoint, which is a denial-of-service surface rather than a counter.
  * Nothing authorises anything on this number.
  *
- * Chunk C owns the interval and the reset: the counters are documented as
- * window-scoped and nothing resets them yet.
+ * WHEN IT IS WRITTEN: when somebody asks to see it. `a2a.open.list` flushes
+ * before it reads, so the page is true whenever it is looked at and no timer
+ * runs for a number nobody is reading. The refusal count is a running total;
+ * only the turn and conversation counters are scoped to the allowance window.
  */
 
 import { addA2aOpenPublicationRefusals } from "./store.js";

@@ -49,6 +49,13 @@ export type EasyInstanceOptions = {
    * on without paying a second boot to learn it.
    */
   env?: InstanceEnv;
+  /**
+   * Extra top-level keys for the instance's config file, written beside the
+   * fixture's own before the first boot. For what no RPC can set up without a
+   * restart or a real machine: an agent registered as sandboxed, for one. The
+   * fixture's own keys (`gateway`, `hooks`, `logging`) win.
+   */
+  config?: Record<string, unknown>;
   startTimeoutMs?: number;
 };
 
@@ -100,7 +107,7 @@ export async function startEasyInstance(options: EasyInstanceOptions): Promise<E
   const gatewayToken = `gateway-${name}-${randomUUID()}`;
   const hookToken = `hook-${name}-${randomUUID()}`;
   const roots = await createInstanceRoots({ name, port, boot: options.boot, extraEnv: options.env });
-  await writeInstanceConfig({ roots, port, gatewayToken, hookToken });
+  await writeInstanceConfig({ roots, port, gatewayToken, hookToken, extra: options.config });
 
   const stdout: string[] = [];
   const stderr: string[] = [];

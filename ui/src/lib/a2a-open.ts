@@ -79,19 +79,17 @@ export function describeA2aOpenBusinessLimits(caps: A2aOpenBusinessCaps): A2aOpe
 /**
  * The one sentence that says what is always true, whatever the operator chose.
  *
- * Only renderable once a link exists, because the numbers are the runtime's and
- * arrive on the row. Before that the form says the guards are on without
- * inventing their sizes: a page that carried its own copy of nine thresholds
- * would be a second owner of numbers another lane is still sizing.
+ * It names the ONE guard the runtime enforces, per network address, and nothing
+ * the runtime does not. The messages-a-minute number is the runtime's constant
+ * (`A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS`), copied here because the UI cannot
+ * import it; `limits.ui-parity.test.ts` compares the two sentences whole, so
+ * the copy cannot drift.
  */
 export function describeA2aOpenAlwaysOnGuards(caps: A2aOpenCaps): string {
   return (
     `Flood protection is always on and is not affected by any of that: ` +
-    `${caps.turnsPerMinutePerConversation} turns a minute in one conversation, ` +
-    `${caps.turnsPerMinute} a minute across the link, ` +
-    `${caps.newConversationsPerHourPerAddress} new conversations an hour from one address, ` +
-    `${caps.concurrentConversations} conversations and ${caps.concurrentStreams} replies in flight at once, ` +
-    `and ${caps.roundTripCeiling} model round trips inside a single turn.`
+    `from one network address, 60 messages a minute ` +
+    `and ${caps.concurrentStreamsPerAddress} replies open at once.`
   );
 }
 
@@ -104,7 +102,7 @@ export function describeA2aOpenAlwaysOnGuards(caps: A2aOpenCaps): string {
  * before they choose rather than after.
  */
 export const A2A_OPEN_GUARDS_BEFORE_OPENING =
-  "Flood, concurrency and runaway protection is always on and is not something you turn off here. " +
+  "Flood protection is always on and is not something you turn off here. " +
   "Its exact sizes appear on the link once it exists.";
 
 /**
