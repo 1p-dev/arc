@@ -75,6 +75,17 @@ export type StorageDemand = {
   path: string;
   /** The most additional bytes this demand will hold on that filesystem. */
   peakBytes: number;
+  /**
+   * What to call this demand in a refusal, when the path may not be said.
+   *
+   * A REFUSAL TRAVELS FURTHER THAN THE CALLER THINKS. This one becomes an A2A
+   * transfer's `storage_refused` reason, which `docs/files.md` requires to reach
+   * BOTH chats -- so a detail naming `/home/<someone>/...` crosses to another
+   * instance, and that document forbids exactly that ("not private filesystem
+   * paths or unrelated storage details"). Callers that handle a person's paths
+   * pass a label; the path is never put in a detail either way.
+   */
+  label?: string;
 };
 
 export type StorageAdmissionRefusal =
@@ -117,7 +128,17 @@ export type StorageAdmissionResult =
   | { ok: true; reservation: StorageReservation }
   | { ok: false; reason: StorageAdmissionRefusal; detail: string };
 
-type Group = { key: string; probePath: string; peakBytes: number };
+type Group = { key: string; probePath: string; peakBytes: number; label: string };
+
+/**
+ * What a refusal calls a destination.
+ *
+ * The caller's label when it gave one, and otherwise the word "the
+ * destination" -- never the path. See `StorageDemand.label`.
+ */
+function describe(demand: Pick<StorageDemand, "label">): string {
+  return demand.label ?? "the destination";
+}
 
 /** Bytes promised on each filesystem and not yet written. Keyed by device. */
 const outstandingByDevice = new Map<string, number>();
@@ -171,11 +192,11 @@ async function groupByFilesystem(
   const groups = new Map<string, Group>();
   for (const demand of demands) {
     if (!Number.isSafeInteger(demand.peakBytes) || demand.peakBytes < 0) {
-      return { ok: false, reason: "unknown_size", detail: `${demand.path} declared no usable size` };
+      return { ok: false, reason: "unknown_size", detail: `${describe(demand)} declared no usable size` };
     }
     const directory = await nearestExistingDirectory(demand.path);
     if (!directory) {
-      return { ok: false, reason: "capacity_unreadable", detail: `no existing parent of ${demand.path}` };
+      return { ok: false, reason: "capacity_unreadable", detail: `${describe(demand)} has no existing parent` };
     }
     let key: string;
     try {
@@ -185,13 +206,13 @@ async function groupByFilesystem(
       // refuses work that would have fitted; under-counting overfills a disk.
       key = stat.dev ? String(stat.dev) : directory;
     } catch {
-      return { ok: false, reason: "capacity_unreadable", detail: `${directory} could not be measured` };
+      return { ok: false, reason: "capacity_unreadable", detail: `${describe(demand)} could not be measured` };
     }
     const existing = groups.get(key);
     if (existing) {
       existing.peakBytes += demand.peakBytes;
     } else {
-      groups.set(key, { key, probePath: directory, peakBytes: demand.peakBytes });
+      groups.set(key, { key, probePath: directory, peakBytes: demand.peakBytes, label: describe(demand) });
     }
   }
   return { ok: true, groups: Array.from(groups.values()) };
@@ -239,7 +260,7 @@ async function evaluate(
       return {
         ok: false,
         reason: "capacity_unreadable",
-        detail: `the filesystem holding ${group.probePath} could not be measured`,
+        detail: `the filesystem holding ${group.label} could not be measured`,
       };
     }
     const held = (outstandingByDevice.get(group.key) ?? 0) - (excludeReserved.get(group.key) ?? 0);
@@ -250,7 +271,7 @@ async function evaluate(
         ok: false,
         reason: "insufficient_space",
         detail:
-          `${group.peakBytes} bytes needed on ${sample.label}; ` +
+          `${group.peakBytes} bytes needed for ${group.label}; ` +
           `${sample.freeBytes} free, ${Math.max(held, 0)} already promised, ` +
           `${Math.round(margin)} must stay free`,
       };

@@ -30,7 +30,7 @@ afterEach(async () => {
 });
 
 function demand(name: string, peakBytes: number): StorageDemand {
-  return { path: path.join(root, name), peakBytes };
+  return { path: path.join(root, name), peakBytes, label: name };
 }
 
 describe("admitting a write against a filesystem", () => {
@@ -155,6 +155,46 @@ describe("a write that lands on two paths", () => {
     expect(together).toMatchObject({ ok: false, reason: "insufficient_space" });
     const alone = await reserveStorage({ demands: [demand("partial.part", 9 * GIB)], statfs });
     expect(alone.ok).toBe(true);
+  });
+});
+
+describe("what a refusal is allowed to say", () => {
+  it("never names the path, because the refusal reaches the other instance", async () => {
+    // `docs/files.md` forbids a private filesystem path crossing with a failure
+    // reason, and this detail becomes an A2A transfer's `storage_refused` in
+    // BOTH chats. Asserted as the ABSENCE of the root rather than as one
+    // expected sentence, so a reworded detail that reintroduced the path would
+    // still fail.
+    const refused = await reserveStorage({
+      demands: [demand("secret-project.bin", 2 * GIB)],
+      statfs: fixedStatfs(10 * GIB, 3 * GIB),
+    });
+    expect(refused.ok).toBe(false);
+    const detail = refused.ok ? "" : refused.detail;
+    expect(detail).not.toContain(root);
+    expect(detail).toContain("secret-project.bin");
+  });
+
+  it("says the destination when the caller gave no label, rather than the path", async () => {
+    const refused = await reserveStorage({
+      demands: [{ path: path.join(root, "unlabelled.bin"), peakBytes: 2 * GIB }],
+      statfs: fixedStatfs(10 * GIB, 3 * GIB),
+    });
+    expect(refused.ok).toBe(false);
+    const detail = refused.ok ? "" : refused.detail;
+    expect(detail).not.toContain(root);
+    expect(detail).toContain("the destination");
+  });
+
+  it("keeps the path out of an unreadable-capacity refusal too", async () => {
+    const refused = await reserveStorage({
+      demands: [demand("nowhere.bin", 1024)],
+      statfs: async () => {
+        throw new Error("statfs is not available here");
+      },
+    });
+    expect(refused.ok).toBe(false);
+    expect(refused.ok ? "" : refused.detail).not.toContain(root);
   });
 });
 
