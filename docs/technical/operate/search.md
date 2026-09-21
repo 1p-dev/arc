@@ -91,7 +91,8 @@ Expected result: after a restart, the Fold tools stop answering `fold_not_config
 | `SEARCH_INDEXER_GATEWAY_API_KEY_FILE` | the mounted credential file | see below |
 | `SEARCH_INDEXER_GATEWAY_HEALTH_URL` | `http://gateway:18789/health` | optional, and it changes the start sequence |
 | `SEARCH_INDEXER_OPENCLAW_CONFIG_PATH` | the runtime's config file | agents and skills are read from it |
-| `SEARCH_INDEXER_OPENCLAW_STATE_DIR` | the runtime's state directory | skills live under `<state dir>/skills` |
+| `SEARCH_INDEXER_OPENCLAW_STATE_DIR` | the runtime's state directory | sessions and agent state |
+| `SEARCH_INDEXER_OPENCLAW_CONFIG_HOME` | the runtime's config home | skills live under `<config home>/skills`, NOT under the state dir |
 | `SEARCH_INDEXER_PLUGIN_DB_PATH` | `orchestration.db` | jobs, tasks and workspace scopes |
 | `SEARCH_INDEXER_WORKSPACE_BASE_PATH` | the workspace root | crawled for file documents |
 | `SEARCH_INDEXER_HOME_DIR` | the runtime user's home | a further skill root, `<home>/.agents/skills` |

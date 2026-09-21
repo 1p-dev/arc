@@ -998,6 +998,8 @@ function createFixture(options: { catalogPageSize?: number; historyPageSize?: nu
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "search-indexer-gateway-"));
   tempDirs.add(root);
   const stateDir = path.join(root, "state");
+  // Skills live under the CONFIG HOME, not the state dir (#751).
+  const configHome = path.join(root, "config-home");
   fs.mkdirSync(path.join(stateDir, "skills"), { recursive: true });
   const configPath = path.join(root, "openclaw.json");
   fs.writeFileSync(configPath, "{}");
@@ -1014,6 +1016,7 @@ function createFixture(options: { catalogPageSize?: number; historyPageSize?: nu
     sessionPaceMs: 0,
     easyConfigPath: configPath,
     easyStateDir: stateDir,
+    easyConfigHome: configHome,
     pluginDbPath: path.join(root, "missing-plugin.db"),
     workspaceBasePath: path.join(root, "workspaces"),
     homeDir: path.join(root, "home"),

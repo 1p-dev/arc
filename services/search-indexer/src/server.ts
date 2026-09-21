@@ -538,6 +538,7 @@ export function createServer(params: {
       const skillDocs = readEasySkillDocuments({
         configPath: params.config.easyConfigPath,
         stateDir: params.config.easyStateDir,
+        configHome: params.config.easyConfigHome,
         homeDir: params.config.homeDir,
       });
       for (const [scopeKey, docs] of groupByScope(skillDocs)) {
@@ -996,6 +997,7 @@ export function createServer(params: {
             documents = readEasySkillDocuments({
               configPath: params.config.easyConfigPath,
               stateDir: params.config.easyStateDir,
+              configHome: params.config.easyConfigHome,
               homeDir: params.config.homeDir,
             });
             normalizeDocumentsInPlace(documents);

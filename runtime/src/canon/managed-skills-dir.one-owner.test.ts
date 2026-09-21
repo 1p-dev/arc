@@ -345,3 +345,49 @@ describe("what the resolver answers", () => {
     );
   });
 });
+
+/**
+ * The search indexer is a separate service with its own build, so it cannot
+ * import this canon. It therefore carries a COPY of the config-home rule, and a
+ * copy with nothing pinning it is how #751 lived in that service for its whole
+ * life while the runtime half was being fixed. Source-pinned here, the way
+ * `config-path.test.ts` pins the container preflight.
+ */
+describe("the search indexer's copy of the config-home rule", () => {
+  const source = fs.readFileSync(
+    fileURLToPath(new URL("../../../services/search-indexer/src/config.ts", import.meta.url)),
+    "utf8",
+  );
+  const skills = fs.readFileSync(
+    fileURLToPath(new URL("../../../services/search-indexer/src/sources/easy.ts", import.meta.url)),
+    "utf8",
+  );
+
+  it("reads a config home of its own rather than deriving one from the state dir", () => {
+    expect(source).toContain("SEARCH_INDEXER_OPENCLAW_CONFIG_HOME");
+    expect(source).toContain("easyConfigHome");
+  });
+
+  it("mirrors this canon's preference order, Easy first then the OpenClaw spelling", () => {
+    const order = [source.indexOf('".easy"'), source.indexOf('".openclaw"')];
+    expect(order[0], "the Easy spelling is not tried at all").toBeGreaterThan(-1);
+    expect(order[1], "the legacy spelling is not tried at all").toBeGreaterThan(-1);
+    expect(order[0], "the legacy spelling is preferred over the Easy one").toBeLessThan(order[1]);
+  });
+
+  it("takes the MANAGED skills root from the config home, never the state dir", () => {
+    expect(skills).toContain('path.join(params.configHome, "skills")');
+    // The #751 line itself. It indexed nothing on every container tenant.
+    expect(skills).not.toContain('path.join(params.stateDir, "skills")');
+  });
+
+  it("is told that root by the deploy, next to the mount that provides it", () => {
+    const compose = fs.readFileSync(
+      fileURLToPath(new URL("../../../ops/deploy/docker-compose.yml", import.meta.url)),
+      "utf8",
+    );
+    expect(compose).toContain("SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: /openclaw");
+    // The mount that used to prop up the wrong root, and was empty on a tenant.
+    expect(compose).not.toContain("/state/skills:ro");
+  });
+});

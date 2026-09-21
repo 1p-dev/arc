@@ -24,10 +24,16 @@ export function readEasyAgentDocuments(params: {
 export function readEasySkillDocuments(params: {
   configPath: string;
   stateDir: string;
+  configHome: string;
   homeDir?: string;
 }): SearchDocument[] {
   const config = loadEasyConfig(params.configPath);
-  return readSkillDocuments({ config, stateDir: params.stateDir, homeDir: params.homeDir });
+  return readSkillDocuments({
+    config,
+    stateDir: params.stateDir,
+    configHome: params.configHome,
+    homeDir: params.homeDir,
+  });
 }
 
 function readAgentDocuments(params: {
@@ -69,6 +75,7 @@ function readAgentDocuments(params: {
 function readSkillDocuments(params: {
   config: EasyConfigLite;
   stateDir: string;
+  configHome: string;
   homeDir?: string;
 }): SearchDocument[] {
   const docs: SearchDocument[] = [];
@@ -122,10 +129,17 @@ function readSkillDocuments(params: {
 function resolveSkillRoots(params: {
   config: EasyConfigLite;
   stateDir: string;
+  configHome: string;
   homeDir?: string;
 }): string[] {
   const roots = new Set<string>();
-  roots.add(path.join(params.stateDir, "skills"));
+  // The CONFIG HOME, not the state dir. skills-sync writes the managed tree
+  // through the runtime's config-home resolver, and on every container deploy
+  // the state dir is a different directory that holds no skills at all -- so
+  // this line used to index nothing on a tenant and the platform's search
+  // could not find a single shipped skill (#751). Custom skills survived only
+  // because they arrive through the `extraDirs` branch below.
+  roots.add(path.join(params.configHome, "skills"));
 
   for (const agentId of resolveAgentIds(params.config)) {
     const workspaceDir = resolveAgentWorkspaceDir({
