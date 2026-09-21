@@ -1,10 +1,5 @@
 import * as nodePath from "path";
-import {
-  easyConfigHomePath,
-  resolveEasyConfigPath,
-  resolveEasyManagedSkillsDir,
-  resolveEasyStateDir,
-} from "../../canon/paths.js";
+import { resolveEasyConfigPath, resolveEasyManagedSkillsDir, resolveEasyStateDir } from "../../canon/paths.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
 import { buildRiderNodeContext } from "../../infra/rider-node-prompt.js";
@@ -70,7 +65,6 @@ import { buildToolsPhaseResult } from "./tools-phase.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "./tools-sections.js";
 
 // The seam names the plugin bound, kept as local aliases so the body below reads verbatim.
-const configHomePath = easyConfigHomePath;
 const getConfigPath = resolveEasyConfigPath;
 const getStateDir = resolveEasyStateDir;
 const getBuildInfo = getEasyBuildInfo;
