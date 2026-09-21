@@ -160,25 +160,10 @@ export default function Connections() {
   const selectTab = (next: ConnectionsTab) => navigate(routeFor(next));
   const changed = () => reload({ quiet: true });
 
+  // No actions in the strip: it reserves their width before it counts tabs, and
+  // on this page that folded Requests away behind "more".
   const stickyHeader = (
-    <ResponsiveTabHeader
-      actions={(
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 text-xs"
-          disabled={loading}
-          onClick={() => void reload()}
-        >
-          {loading ? (
-            <Loader2 className="animate-spin" aria-hidden="true" />
-          ) : (
-            <RefreshCw aria-hidden="true" />
-          )}
-          Refresh
-        </Button>
-      )}
-    >
+    <ResponsiveTabHeader>
       {CONNECTIONS_TABS.map((value) => (
         <ResponsiveTab
           key={value}
@@ -205,18 +190,54 @@ export default function Connections() {
           title={CONNECTIONS_TAB_LABELS[tab]}
           titleAction={<AssistExplainButton prompt={TAB_HEADERS[tab].prompt} title="Help with connections" />}
           description={TAB_HEADERS[tab].description}
+          actions={(
+            <Button variant="outline" size="sm" className="h-8 text-xs" disabled={loading} onClick={() => void reload()}>
+              {loading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
+              Refresh
+            </Button>
+          )}
         />
       )}
     >
-      <div className="w-full space-y-6" data-assist-surface={`Admin › Connections › ${CONNECTIONS_TAB_LABELS[tab]}`}>
+      <div className="w-full" data-assist-surface={`Admin › Connections › ${CONNECTIONS_TAB_LABELS[tab]}`}>
         {error ? (
           <div
             role="alert"
-            className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+            className="mb-6 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
           >
             {error}
           </div>
         ) : null}
+
+        {/* SOMEBODY IS WAITING, said on every tab but the one that shows them.
+            The count on the strip is the quick signal; this is the one that
+            cannot be folded away, because the strip moves tabs that do not fit
+            into a popover and a request runs out while it sits unseen. The
+            region is here before it has anything to say, so a request that
+            arrives on the fifteen-second read is announced. Margins rather than
+            a spaced stack, so the empty region takes no room. */}
+        <div role="status">
+          {incomingCount > 0 && tab !== "requests" ? (
+            <div
+              className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border border-l-4 border-l-amber-400 bg-card p-3 dark:border-l-amber-500"
+              data-connections-waiting={incomingCount}
+            >
+              <p className="text-sm text-foreground">
+                {incomingCount === 1
+                  ? "1 request is waiting for you."
+                  : `${incomingCount} requests are waiting for you.`}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-11 shrink-0 text-xs sm:h-8"
+                onClick={() => selectTab("requests")}
+              >
+                Review requests
+              </Button>
+            </div>
+          ) : null}
+        </div>
 
         <Tabs value={tab} onValueChange={(next) => selectTab(next as ConnectionsTab)} className="w-full">
           <TabsContent value="sharedByYou" className="mt-0 space-y-8">

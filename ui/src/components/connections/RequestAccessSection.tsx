@@ -246,7 +246,7 @@ export function RequestAccessSection({
   return (
     <ConnectionsSection
       title="Agents you have asked for"
-      description="Paste a link someone sent you. Easy gives you a short code to read out to them. They enter it on their side, tell you it was accepted, and you finish it here -- the code only means something if both of you check it."
+      description="Paste a link someone sent you. Easy gives you a short code to read out to them. They enter it on their side, tell you it was accepted, and you finish it here. The code only means something if both of you check it."
     >
       {/* The URL gets its own line. Three controls abreast collapsed it to
           about fifty pixels once the assist panel was open, which is the
@@ -276,6 +276,7 @@ export function RequestAccessSection({
           ) : preview ? (
             <ShareCard
               card={preview.card}
+              direction="import"
               compact
               footnote="Asking sends them a request. Nothing happens until somebody there approves it with a code you read out."
             />
@@ -334,6 +335,7 @@ export function RequestAccessSection({
               >
                 <ShareCard
                   card={publicationCard(publication)}
+                  direction="import"
                   compact
                   className="border-0 bg-transparent p-0"
                   footnote={
@@ -375,7 +377,7 @@ export function RequestAccessSection({
                           comparing rather than watch a spinner. */}
                       <p className="mt-2 text-[11px] text-muted-foreground">
                         Stay on the call. Ask them: did a request from you arrive, and did this code go in? If they
-                        say there is no request waiting on their side, stop here and do not finish it -- you are not
+                        say there is no request waiting on their side, stop here and do not finish it. You are not
                         talking to their installation.
                       </p>
                     </div>

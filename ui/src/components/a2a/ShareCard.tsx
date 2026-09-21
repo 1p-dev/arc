@@ -1,6 +1,10 @@
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
-import { A2A_NEUTRAL_SHARE_NAME, type A2aShareCard as A2aShareCardData } from "@/lib/a2a-connections";
+import {
+  A2A_NEUTRAL_SHARE_NAME,
+  type A2aGrantDirection,
+  type A2aShareCard as A2aShareCardData,
+} from "@/lib/a2a-connections";
 import { cn } from "@/lib/utils";
 
 /**
@@ -28,6 +32,17 @@ import { cn } from "@/lib/utils";
  */
 export function ShareCard({
   card,
+  /**
+   * Which way the share runs, from this installation's side.
+   *
+   * THE BADGE IS A CLAIM ABOUT WHOSE AGENT THIS IS, so it is drawn for an
+   * import and for nothing else. The card used to wear "Shared with you"
+   * everywhere, which on the owner's own list of what they share, and on the
+   * request somebody sends them for it, told a person their own agent belonged
+   * to somebody else. A caller that cannot say which way the share runs gets no
+   * badge: a missing mark is an omission, a wrong one is a false statement.
+   */
+  direction,
   /** A line under the card, for whatever the surface needs to say about it. */
   footnote,
   /** Actions for this card: "Ask for access", "Approve", and so on. */
@@ -37,6 +52,7 @@ export function ShareCard({
   className,
 }: {
   card: A2aShareCardData;
+  direction?: A2aGrantDirection;
   footnote?: React.ReactNode;
   actions?: React.ReactNode;
   compact?: boolean;
@@ -80,7 +96,7 @@ export function ShareCard({
               because selecting it by its prose is what left a step waiting on a
               sentence somebody had deleted. Using the component gives both the
               attribute and the one wording. */}
-          <RemoteAgentBadge />
+          {direction === "import" ? <RemoteAgentBadge /> : null}
         </div>
         {card.description ? (
           <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-muted-foreground">{card.description}</p>

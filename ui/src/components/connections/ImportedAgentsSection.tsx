@@ -97,6 +97,7 @@ export function ImportedAgentsSection({
                     deleted rather than changed. */}
                 <ShareCard
                   card={publicationCard(publicationById.get(row.publicationId))}
+                  direction="import"
                   footnote={
                     <>
                       {peerName(peer, row.peerId)}

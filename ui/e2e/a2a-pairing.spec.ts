@@ -88,18 +88,35 @@ async function capture(page: Page, name: string): Promise<void> {
   });
 }
 
+type TabLabel = "Shared by you" | "Requests" | "Shared with you" | "Public links";
+
 /**
  * The page is tabbed, and each tab is a route. Move the way a person does, by
- * the strip, and wait for the strip to agree before touching the tab's rows.
+ * the strip, and wait for the header to name the tab before touching its rows.
+ *
+ * THE STRIP FOLDS WHAT DOES NOT FIT into a "More tabs" popover, and with the
+ * Admin menu and the assist panel open it does not all fit at this width. So a
+ * tab that is not on the strip is looked for behind that button, which is what
+ * a person does.
  *
  * By role and name rather than by an attribute: the strip keeps a hidden copy
  * of every tab to measure with, which an attribute selector would also match.
+ * By the start of the name, because Requests carries its count in it.
  */
-async function openTab(page: Page, name: string | RegExp): Promise<void> {
-  const tab = page.getByRole("button", { name });
+async function openTab(page: Page, label: TabLabel): Promise<void> {
+  const tab = page.getByRole("button", { name: new RegExp(`^${label}`) });
+  if (!(await tab.isVisible())) await page.getByRole("button", { name: "More tabs" }).click();
   await tab.click();
-  await expect(tab).toHaveAttribute("aria-current", "page");
+  await expectTab(page, label);
 }
+
+/** The header names the open tab, whatever the strip has had to fold away. */
+async function expectTab(page: Page, label: TabLabel): Promise<void> {
+  await expect(page.getByRole("heading", { level: 1, name: label })).toBeVisible({ timeout: 60_000 });
+}
+
+/** The phone the mobile project is pinned to (`playwright.config.ts`), so these shots compare with its. */
+const PHONE = { width: 430, height: 932 };
 
 /** Where each tab lives, for the steps that arrive by address rather than by the strip. */
 const TAB_PATHS = {
@@ -342,12 +359,17 @@ test.describe("two instances pair through the Connections page", () => {
 
     await test.step("alpha sees the request with the facts it needs", async () => {
       await alpha.getByRole("button", { name: "Refresh" }).click();
-      // THE STRIP SAYS SO FIRST. Alpha is still on Shared by you, where the
-      // request is not drawn, and the count on Requests is how a person there
-      // finds out that somebody is waiting.
-      await expect(alpha.getByRole("button", { name: "Requests waiting: 1" })).toBeVisible({ timeout: 30_000 });
-      await capture(alpha, "alpha-requests-count-on-the-strip");
-      await openTab(alpha, /^Requests/);
+      // ALPHA IS TOLD WHERE IT IS. It is still on Shared by you, where the
+      // request is not drawn. The notice is the affordance that cannot be folded
+      // away; the count on the strip is the quick one, and Requests is second in
+      // the strip so that it is still there at this width.
+      await expect(alpha.locator("[data-connections-waiting]")).toContainText("1 request is waiting", {
+        timeout: 30_000,
+      });
+      await expect(alpha.getByRole("button", { name: "Requests waiting: 1" })).toBeVisible();
+      await capture(alpha, "alpha-request-waiting-notice");
+      await alpha.getByRole("button", { name: "Review requests" }).click();
+      await expectTab(alpha, "Requests");
       await expect(alpha.getByText(/wants/).first()).toBeVisible({ timeout: 30_000 });
       await expect(alpha.getByText(/tries left|last try/).first()).toBeVisible();
       await capture(alpha, "alpha-request-waiting");
@@ -489,21 +511,19 @@ test.describe("two instances pair through the Connections page", () => {
 
     await test.step("every tab has an address that survives a reload, at desktop and phone width", async () => {
       const desktop = alpha.viewportSize() ?? { width: 1280, height: 720 };
-      const labels: Record<keyof typeof TAB_PATHS, string | RegExp> = {
+      const labels: Record<keyof typeof TAB_PATHS, TabLabel> = {
         "shared-by-you": "Shared by you",
         "shared-with-you": "Shared with you",
-        requests: /^Requests/,
+        requests: "Requests",
         "public-links": "Public links",
       };
       for (const [slug, tabPath] of Object.entries(TAB_PATHS) as Array<[keyof typeof TAB_PATHS, string]>) {
         await alpha.goto(tabPath, { waitUntil: "domcontentloaded" });
         await alpha.reload({ waitUntil: "domcontentloaded" });
-        await expect(alpha.getByRole("button", { name: labels[slug] })).toHaveAttribute("aria-current", "page", {
-          timeout: 60_000,
-        });
+        await expectTab(alpha, labels[slug]);
         await expect(alpha.getByRole("button", { name: "Refresh" })).toBeEnabled({ timeout: 60_000 });
         await capture(alpha, `alpha-tab-${slug}-desktop`);
-        await alpha.setViewportSize({ width: 390, height: 844 });
+        await alpha.setViewportSize(PHONE);
         await capture(alpha, `alpha-tab-${slug}-phone`);
         await alpha.setViewportSize(desktop);
       }
@@ -511,7 +531,7 @@ test.describe("two instances pair through the Connections page", () => {
       await beta.goto(TAB_PATHS["shared-with-you"], { waitUntil: "domcontentloaded" });
       await expect(beta.locator("[data-a2a-imported]").first()).toBeVisible({ timeout: 60_000 });
       await capture(beta, "beta-tab-shared-with-you-desktop");
-      await beta.setViewportSize({ width: 390, height: 844 });
+      await beta.setViewportSize(PHONE);
       await capture(beta, "beta-tab-shared-with-you-phone");
       await beta.setViewportSize(desktop);
     });

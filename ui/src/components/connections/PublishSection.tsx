@@ -189,7 +189,7 @@ export function PublishSection({
               the agent, see your other agents, or learn anything else about this installation until you approve
               them with a code.
             </p>
-            <ShareCard card={preview} compact />
+            <ShareCard card={preview} direction="export" compact />
           </div>
         ) : null}
 
@@ -221,6 +221,7 @@ export function PublishSection({
             <li key={row.publicationId} data-a2a-publication={row.publicationId}>
               <ShareCard
                 card={publicationCard(row)}
+                direction="export"
                 footnote={
                   row.shareUrl ? (
                     <ShareLink url={row.shareUrl} label="Link" />

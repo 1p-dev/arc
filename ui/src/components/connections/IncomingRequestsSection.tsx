@@ -138,7 +138,7 @@ function IncomingRequestRow({
       {/* WHAT THEY WILL GET, as the card they were shown when they opened the
           link. The same component the publish preview drew, so an operator
           approving somebody is looking at what that person is looking at. */}
-      <ShareCard card={publicationCard(publication)} compact className="mt-1.5" />
+      <ShareCard card={publicationCard(publication)} direction="export" compact className="mt-1.5" />
       <p className="mt-1.5 text-[11px] text-muted-foreground">
         {peer ? `${shortKeyId(peer.keyId)} · ` : ""}
         {directionWords(row.direction).sentence}

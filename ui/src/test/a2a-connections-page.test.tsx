@@ -594,6 +594,53 @@ describe("Connections page tabs", () => {
     expect(screen.getByRole("button", { name: /^Requests/ })).toHaveAccessibleName("Requests");
   });
 
+  it("says somebody is waiting on every other tab, one press from the request", async () => {
+    // The strip folds tabs that do not fit into a popover, and this page is
+    // narrow in the ordinary case, so the count alone can be out of sight.
+    renderPage(TAB.sharedWithYou);
+    await settled();
+
+    const notice = document.querySelector("[data-connections-waiting]");
+    expect(notice).toHaveTextContent("1 request is waiting for you.");
+    expect(notice?.closest("[role=status]")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Review requests" }));
+    expect(await screen.findByText(/Nordvik wants this agent/)).toBeVisible();
+    expect(screen.getByTestId("location").textContent).toBe(TAB.requests);
+    // On the tab that shows them it would only repeat the rows under it.
+    expect(document.querySelector("[data-connections-waiting]")).toBeNull();
+  });
+
+  it("says nothing of the kind when nobody is waiting", async () => {
+    answers["a2a.pair.list"] = {
+      ok: true,
+      payload: { requests: [OUTGOING], peers: [PEER], publications: [THEIR_PUBLICATION] },
+    };
+    renderPage(TAB.sharedByYou);
+    await settled();
+    expect(document.querySelector("[data-connections-waiting]")).toBeNull();
+  });
+
+  it("never marks an agent this installation shares as shared with it", async () => {
+    renderPage(TAB.sharedByYou);
+    await settled();
+    const ours = document.querySelector(`[data-a2a-publication="${OUR_PUBLICATION.publicationId}"]`);
+    expect(ours).toHaveTextContent("Researcher");
+    expect(ours?.querySelector("[data-remote-agent-badge]")).toBeNull();
+
+    cleanup();
+    renderPage(TAB.requests);
+    const request = (await screen.findByText(/Nordvik wants this agent/)).closest("li");
+    expect(request?.querySelector("[data-a2a-share-card]")).not.toBeNull();
+    expect(request?.querySelector("[data-remote-agent-badge]")).toBeNull();
+
+    // The positive control: the same card on an agent that WAS shared with us.
+    cleanup();
+    renderPage(TAB.sharedWithYou);
+    await settled();
+    expect(document.querySelector("[data-a2a-imported] [data-remote-agent-badge]")).not.toBeNull();
+  });
+
   it("takes a chat card's request link to the tab that holds the request", async () => {
     // The card links to the bare page with the id and no tab, because it cannot
     // know how the page is laid out.

@@ -17,10 +17,18 @@ export type ConnectionsTab = "sharedByYou" | "sharedWithYou" | "requests" | "pub
 
 export const CONNECTIONS_BASE_PATH = "/admin/connections";
 
+/**
+ * In strip order. Requests is second, straight after the tab whose agents the
+ * requests are for, and not last: the shared strip folds whatever does not fit
+ * into a "more" popover from the right, and this page is narrow in the ordinary
+ * case because it opens the assist panel by itself. At 1280 pixels that leaves
+ * room for two or three tabs, and the one tab that carries a count must not be
+ * the one that gets folded away.
+ */
 export const CONNECTIONS_TABS: readonly ConnectionsTab[] = [
   "sharedByYou",
-  "sharedWithYou",
   "requests",
+  "sharedWithYou",
   "publicLinks",
 ];
 

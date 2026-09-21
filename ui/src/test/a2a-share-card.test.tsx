@@ -65,12 +65,25 @@ describe("the share card", () => {
     expect(screen.getByText(/could not read the details/)).toBeInTheDocument();
   });
 
-  it("says where the agent runs, in words rather than in a colour", () => {
-    render(<ShareCard card={{ displayName: "Rae", fetched: true }} />);
+  it("says an agent was shared with you, in words rather than in a colour, on an import only", () => {
+    render(<ShareCard card={{ displayName: "Rae", fetched: true }} direction="import" />);
     // A badge that is only a tint says nothing to a screen reader and nothing
-    // in forced colours.
-    expect(screen.getByText("Runs elsewhere")).toBeInTheDocument();
+    // in forced colours. The roster's own badge, so one fact has one wording.
+    expect(screen.getByText("Shared with you")).toBeInTheDocument();
+    expect(document.querySelector("[data-remote-agent-badge]")).not.toBeNull();
   });
+
+  it.each([["export" as const], [undefined]])(
+    "never says so about an agent this installation shares (direction %s)",
+    (direction) => {
+      // The identity half. The card drew the badge everywhere, so the owner's own
+      // list told them their agent was somebody else's. An unknown direction gets
+      // no badge either: a missing mark is an omission, a wrong one is false.
+      render(<ShareCard card={{ displayName: "Rae", fetched: true }} direction={direction} />);
+      expect(screen.getByText("Rae")).toBeInTheDocument();
+      expect(document.querySelector("[data-remote-agent-badge]")).toBeNull();
+    },
+  );
 
   it("turns a publication row into a card without inventing anything", () => {
     const row = {

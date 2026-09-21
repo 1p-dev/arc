@@ -29,7 +29,7 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
   // both, in that order, because the first is far more likely and the second is
   // the one worth knowing.
   invalid_code:
-    "That code does not match. Check it with them and try again -- and if it keeps not matching, stop: somebody may be in the middle.",
+    "That code does not match. Check it with them and try again. If it keeps not matching, stop: somebody may be in the middle.",
   too_many_attempts: "Too many wrong codes, so the request has been dropped. Ask them to start again.",
   already_granted: "They already have access to this agent.",
   already_requested: "You have already asked for this one.",
