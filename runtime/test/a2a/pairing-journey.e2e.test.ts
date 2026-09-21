@@ -1,324 +1,443 @@
 /**
- * Two instances pair, and one of them ends it.
+ * Two instances pair under pairing wire 4, and a link that leads anywhere else
+ * cannot complete.
  *
- * Author: lane `{01}` (section 01, A2A identity and pairing). The harness --
- * `easy-instance.ts`, `startEasyInstancePair` -- is lane `{07}`'s and is used
- * here unchanged.
+ * Author: lane `{01}` (section 01, A2A identity and pairing), rewritten for wire
+ * 4 by lane `{wire4b}`. The harness is lane `{07}`'s and the paired setup is
+ * `paired-conversation.ts`, both used here unchanged.
  *
- * This is the acceptance line for section 01 read literally: "two isolated
- * runtimes can perform actual human pairing and revocation and yield an
- * authorized imported dispatch target". Everything below goes through real
- * processes, real HTTP between them, real RFC 9421 signatures and the operator
- * RPCs a person's UI would call. Nothing is stubbed; the only thing standing in
- * for a human is the test reading the code out of one instance and typing it
- * into the other, which is exactly what the two people do.
+ * THE ONE PAIRED FILE FOR WIRE 4. Everything below goes through real processes,
+ * real HTTP between them, real RFC 9421 signatures and the operator RPCs the
+ * Connections page calls. The only things standing in for people are the test
+ * copying a code out of one instance and pasting it into the other, which is
+ * exactly what the two people do. Four claims, in the order they run:
  *
- * WHY `boot: "full"`. The minimal boot sets `VITEST=1` in the child, and the
- * runtime answers `:memory:` for `easy.db` under that flag, so every A2A row
- * would live and die inside one process. It also skips about forty side
- * systems, and the A2A HTTP route is installed by the core registrations among
- * them. Full boot costs a great deal more time and is the honest choice here.
+ * 1. A GENUINE PAIRING COMPLETES through the page's RPCs. It is the setup's
+ *    (`pairInstances`, the shared helper every other paired scenario uses, so
+ *    this run is also that helper's proof under wire 4), and a message crosses.
+ * 2. A FORGED LINK CANNOT COMPLETE AND THE ASKING SIDE IMPORTS NOTHING. The
+ *    link leads to a third listener that takes the request and the asking
+ *    side's proof exactly as an owner would, never learns the code (our person
+ *    sends that to their friend, not to the link), and answers `approved`
+ *    anyway: with no proof, with a made-up one, and with the asking side's own
+ *    proof handed back. Every one is refused and counted, the fifth ends the
+ *    request, and nothing the listener was sent contains the code.
+ * 3. A WRONG CODE IS REFUSED AND COUNTED on the owner's side, and grants
+ *    nothing.
+ * 4. AN EXISTING CONNECTION STILL CHATS AFTER THE MIGRATION. Both instances are
+ *    stopped, their pairing tables are put back into the wire 3 shape (the two
+ *    proof columns dropped, with the live requests of step 3 still in them),
+ *    and both boot again, which runs the one-time migration for real: the
+ *    requests in flight are gone, the grant and the import are untouched, and a
+ *    message crosses the connection made in step 1. Then the same link is
+ *    asked again and completes on the migrated table, with the code pasted
+ *    untidily, which is the ONE decoder's forgiveness end to end.
  *
- * WHAT IS NOT PROVEN HERE. That a message crosses: `dispatchable` is asserted
- * true because section 02 chunk B landed the adapter, and what that claim is
- * worth is proven in `conversation-round-trip.e2e.test.ts`, which is the file
- * the flip landed with. The revocation case proves the grant is gone by making
- * the signed request a real peer would make, before and after, and reading both
- * answers -- on the OWNER's side. The requester's own roster does not learn of
- * it, because nothing in section 01 tells it; that is asserted too, as the
- * limitation it is, and it is why its row still says dispatchable until it
- * tries.
+ * WHAT STEP 4 IS NOT. The connection it keeps was made by THIS build, not by a
+ * wire 3 build: there is no wire 3 build to boot here. What is put back is the
+ * table the migration keys on, and the grant tables wire 4 never touches are as
+ * a wire 3 pairing would have left them, row for row.
+ *
+ * NOT HERE, AND WHERE IT IS. A replayed approval, the secret never reaching a
+ * log, and every refusal's mutation proof are pinned at unit level
+ * (`src/a2a/pairing/outgoing.test.ts`, `secret-never-logged.test.ts`). The
+ * agent tool's half is `src/agents/tools/a2a-connections.pairing.test.ts`,
+ * through the runner's real calling convention.
  */
 
-import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { A2A_PAIRING_WIRE_VERSION } from "../../src/a2a/contract.js";
-import { normalizeA2aPairingCode } from "../../src/a2a/pairing-code.js";
-import { signA2aRequest } from "../../src/a2a/request-auth.js";
-import { startEasyInstancePair, waitForProvisionedAgent, type EasyInstancePair } from "./easy-instance.js";
-import { personRpc, stopPersonClient } from "./person-client.js";
+import {
+  A2A_PAIRING_CODE_MAX_ATTEMPTS,
+  A2A_PAIRING_SECRET_LENGTH,
+  formatA2aPairingSecret,
+  generateA2aPairingSecret,
+  normalizeA2aPairingSecret,
+} from "../../src/a2a/pairing-code.js";
+import { publicKeyRawBase64UrlFromPem } from "../../src/infra/device-identity.js";
+import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import type { EasyInstance } from "./easy-instance.js";
+import {
+  HARNESS_RESPONSES_MODEL,
+  readHarnessRequests,
+  waitForAssistantText,
+  waitForResponsiveInstance,
+} from "./harness-provider.js";
+import { startPairedConversation, type PairedConversation } from "./paired-conversation.js";
+import {
+  approvePairing,
+  claimPairing,
+  findOwnerPairingRequest,
+  publishAgent,
+  readPairingCode,
+  requestPairing,
+  stopPeople,
+  PROVISIONED_AGENT_ID,
+} from "./pairing-steps.js";
+import { personRpc } from "./person-client.js";
 
-/** Two full boots plus a pairing. Generous, and still bounded. */
-const SUITE_TIMEOUT_MS = 10 * 60 * 1000;
+/** Two full boots, a pairing, and later two more boots. Generous, and still bounded. */
+const SUITE_TIMEOUT_MS = 25 * 60 * 1000;
 
-type PublishResult = { publication: { publicationId: string; hostAgentId: string }; shareUrl: string };
-type RequestResult = { request: { requestId: string } };
-type CodeResult = { code: string };
-type ClaimResult = { state: string; imported?: { localAgentId: string; grantId: string; dispatchable: boolean } };
 type ImportedList = { imported: Array<{ localAgentId: string; dispatchable: boolean; reason?: string }> };
-type PairList = { requests: Array<{ requestId: string; direction: string; holdsCode: boolean }> };
-type ApproveResult = { grant: { grantId: string; state: string; direction: string } };
+type PairList = {
+  requests: Array<{ requestId: string; direction: string; holdsCode: boolean; attempts: number; publicationId: string }>;
+};
+type PeerList = { grants: Array<{ grantId: string; state: string; direction: string }> };
+type Roster = { agents: Array<{ id: string; name?: string; executionKind?: string }> };
 
-let pair: EasyInstancePair;
+let paired: PairedConversation;
 
 beforeAll(async () => {
-  pair = await startEasyInstancePair({
-    boot: "full",
-    startTimeoutMs: SUITE_TIMEOUT_MS,
-    // ALPHA has to know the address BETA will reach it at, because the
-    // signature covers `@authority` and the receiving side refuses anything it
-    // does not answer for. The port is only known once one has been taken and a
-    // child's environment is fixed at spawn, which is what the callback is for.
-    // BETA is given it too rather than being special-cased: it only sends in
-    // this journey, and an instance that knows its own address is the ordinary
-    // arrangement.
-    env: ({ httpUrl }) => ({ EASY_GATEWAY_PUBLIC_URL: httpUrl }),
-  });
-  // `/healthz`, which the fixture waits for, comes up well before provisioning
-  // has written the default agents, and `main` is not one of them: it is the
-  // default-id fallback that `listAgentIds` answers while the list is empty.
-  await Promise.all([
-    waitForProvisionedAgent(pair.alpha, { agentId: PROVISIONED_AGENT_ID }),
-    waitForProvisionedAgent(pair.beta, { agentId: PROVISIONED_AGENT_ID }),
-  ]);
+  paired = await startPairedConversation({ timeoutMs: SUITE_TIMEOUT_MS, names: ["wire4-owner", "wire4-requester"] });
 }, SUITE_TIMEOUT_MS);
 
-/** An agent a full boot really registers, unlike `main`. */
-const PROVISIONED_AGENT_ID = "general";
-
-afterAll(async () => {
-  // The people's clients first: a socket still open when the gateway dies lands
-  // an RST on a `ws` instance that has dropped its error handler.
-  await Promise.allSettled([stopPersonClient(pair.alpha), stopPersonClient(pair.beta)]);
-  // Then the pair's own stop, not one instance and then the other: it stops
-  // both even when the first throws, and a full-boot gateway left behind holds
-  // a port and most of a gigabyte.
-  await pair?.stop();
+// A failing case keeps both temp homes: why a peer was refused lives in the
+// receiving instance's gateway log and nowhere else.
+let anyCaseFailed = false;
+afterEach((ctx) => {
+  if (ctx.task.result?.state === "fail") {
+    anyCaseFailed = true;
+  }
 });
 
-describe("two instances pair through their people", () => {
+afterAll(async () => {
+  await forged?.stop();
+  await paired?.stop({ keepHome: anyCaseFailed });
+});
+
+/** One message across the connection step 1 made, answered by a model on the other instance. */
+async function messageCrosses(tag: string): Promise<void> {
+  const sentinel = `${tag}-${randomUUID().slice(0, 8)}`;
+  const answer = await waitForAssistantText({
+    instance: paired.requester,
+    sessionKey: paired.directChatKey,
+    message: `please repeat exactly: ${sentinel}`,
+    idempotencyKey: `wire4-${sentinel}`,
+    contains: sentinel,
+    deadlineMs: 8 * 60 * 1000,
+    describeFailure: async () => {
+      const captures = await readHarnessRequests({ origin: paired.ownerHarness.origin, key: "all" }).catch(() => []);
+      return `owner harness saw ${captures.length} provider requests`;
+    },
+  });
+  expect(answer).toContain(sentinel);
+  // It reached the HOST's chat, so the answer is the other instance's and not
+  // an echo made on this one.
+  const theirs = await paired.owner.rpc<{ messages?: unknown[] }>("chat.history", {
+    sessionKey: paired.hostedChatKey,
+    limit: 100,
+  });
+  expect(JSON.stringify(theirs.messages ?? [])).toContain(sentinel);
+}
+
+/** The a2a agents in an instance's roster: what "imported" finally means to a person. */
+async function importedRosterIds(instance: EasyInstance): Promise<string[]> {
+  const roster = await instance.rpc<Roster>("agents.list", {});
+  return roster.agents.filter((agent) => agent.executionKind === "a2a").map((agent) => agent.id);
+}
+
+// ---------------------------------------------------------------------------
+// The forged link: a listener that is not the friend's installation
+// ---------------------------------------------------------------------------
+
+type ForgedOwner = {
+  shareUrl: string;
+  shareToken: string;
+  /** Every body it was sent, as text, so the test can look for what must never be in one. */
+  bodies: Array<{ path: string; text: string }>;
+  /** How the next `approved` is spelt. */
+  spelling: "no_proof" | "made_up" | "reflected";
+  stop: () => Promise<void>;
+};
+
+let forged: ForgedOwner | undefined;
+
+/**
+ * What answers a link that does not lead to the friend: it speaks the pairing
+ * wire faithfully, has its own key, and says `approved` without the code,
+ * because it was never given the code and nothing it was sent contains it.
+ */
+async function startForgedOwner(): Promise<ForgedOwner> {
+  const { publicKey } = generateKeyPairSync("ed25519");
+  const peerPublicKey = publicKeyRawBase64UrlFromPem(publicKey.export({ type: "spki", format: "pem" }).toString());
+  const shareToken = randomBytes(32).toString("base64url");
+  const requestId = randomUUID();
+  const state: Pick<ForgedOwner, "bodies" | "spelling"> = { bodies: [], spelling: "no_proof" };
+  let lastRequesterProof: string | undefined;
+
+  const server: Server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      const text = Buffer.concat(chunks).toString("utf8");
+      const route = request.url ?? "";
+      state.bodies.push({ path: route, text });
+      const answer = (body: Record<string, unknown>): void => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ v: A2A_PAIRING_WIRE_VERSION, ...body }));
+      };
+      if (route.endsWith("/pair/request")) {
+        answer({ requestId, expiresAtMs: Date.now() + 600_000, peerPublicKey, hostAgentId: PROVISIONED_AGENT_ID });
+        return;
+      }
+      if (route.endsWith("/pair/prove")) {
+        lastRequesterProof = (JSON.parse(text) as { proof?: string }).proof;
+        answer({ state: "waiting" });
+        return;
+      }
+      if (route.endsWith("/pair/status")) {
+        const proof =
+          state.spelling === "made_up"
+            ? randomBytes(32).toString("base64url")
+            : state.spelling === "reflected"
+              ? lastRequesterProof
+              : undefined;
+        answer({ state: "approved", peerPublicKey, hostAgentId: PROVISIONED_AGENT_ID, ...(proof ? { proof } : {}) });
+        return;
+      }
+      response.writeHead(404, { "content-type": "application/json" });
+      response.end("{}");
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return Object.assign(state, {
+    shareToken,
+    shareUrl: `http://127.0.0.1:${port}/__a2a__/share/${shareToken}`,
+    stop: async () => {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The migration, replayed on a real instance's database
+// ---------------------------------------------------------------------------
+
+const PROOF_COLUMNS = ["requester_proof", "owner_proof"] as const;
+
+function pairingTable(instance: EasyInstance): { columns: string[]; rows: number } {
+  const { DatabaseSync } = requireNodeSqlite();
+  const db = new DatabaseSync(path.join(instance.stateDir, "easy.db"), { readOnly: true });
+  try {
+    const columns = (db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>).map(
+      (column) => column.name,
+    );
+    const rows = (db.prepare("SELECT COUNT(*) AS n FROM a2a_pairing_requests").get() as { n: number }).n;
+    return { columns, rows };
+  } finally {
+    db.close();
+  }
+}
+
+/** Back to the shape a wire 3 build left: no proof columns, whatever rows are there kept. */
+function rewindToWire3Shape(instance: EasyInstance): void {
+  const { DatabaseSync } = requireNodeSqlite();
+  const db = new DatabaseSync(path.join(instance.stateDir, "easy.db"));
+  try {
+    for (const column of PROOF_COLUMNS) {
+      db.exec(`ALTER TABLE a2a_pairing_requests DROP COLUMN ${column}`);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+describe("two instances pair under pairing wire 4", () => {
   it(
-    "publishes, pairs on a spoken code, registers an import, and revokes",
+    "completes a genuine pairing through the page's RPCs, and a message crosses",
     async () => {
-      const { alpha, beta } = pair;
-
-      // --- ALPHA publishes one of its agents -------------------------------
-      const published = await alpha.rpc<PublishResult>("a2a.publish", {
-        agentId: PROVISIONED_AGENT_ID,
-        // A name with no trace of the agent id in it, so the assertion below
-        // that the card leaks nothing internal means something. An operator is
-        // of course free to use the id as the share name; that would be their
-        // disclosure and not this instance's.
-        displayName: "Alpha's helper",
+      const { owner, requester } = paired;
+      // The setup paired them: publish, request, code, approve, claim, each the
+      // RPC the page makes. What that left behind, on both sides:
+      expect(paired.paired.importedAgentId).toBeTruthy();
+      expect(paired.paired.dispatchable, paired.paired.reason).toBe(true);
+      const grants = await owner.rpc<PeerList>("a2a.peer.list", {});
+      expect(grants.grants.find((grant) => grant.grantId === paired.paired.grantId)).toMatchObject({
+        state: "active",
+        direction: "export",
       });
-      // THE LINK CARRIES A TOKEN, NOT THE AGENT ID. An id is a guessable word,
-      // which is why the card at the protocol endpoint is deliberately blank;
-      // the share link is unguessable, so the card behind it can carry the
-      // profile its operator authored.
-      expect(published.shareUrl).toContain("/__a2a__/share/");
-      expect(published.shareUrl).not.toContain(PROVISIONED_AGENT_ID);
-      expect(published.publication.hostAgentId).toBe(PROVISIONED_AGENT_ID);
-      const shareToken = published.shareUrl.split("/__a2a__/share/")[1] ?? "";
-      expect(shareToken).toHaveLength(43);
-
-      // The card behind that link, as the person it was sent to sees it: the
-      // name its operator wrote for the share, and nothing about the agent.
-      const card = (await (await fetch(published.shareUrl)).json()) as Record<string, unknown>;
-      expect(card).toMatchObject({ displayName: "Alpha's helper" });
-      expect(JSON.stringify(card)).not.toContain(PROVISIONED_AGENT_ID);
-
-      // The link is not a one-off. An operator who reloads the page asks the
-      // list for it, and a public URL grants nothing, so there is nothing to
-      // withhold; it is derived from the origin and the token rather than
-      // stored. `cardUrl` is the PROTOCOL endpoint beside it, which is where
-      // JSON-RPC goes once there is a grant.
-      const publications = await alpha.rpc<{
-        publications: Array<{ isLocal: boolean; cardUrl?: string; shareUrl?: string }>;
-      }>("a2a.publication.list", {});
-      const ours = publications.publications.find((publication) => publication.isLocal);
-      expect(ours?.shareUrl).toBe(published.shareUrl);
-      expect(ours?.cardUrl).toContain(`/__a2a__/agent/${PROVISIONED_AGENT_ID}`);
-
-      // Publishing grants nothing. Nobody has access to it yet.
-      const beforePairing = await alpha.rpc<{ grants: unknown[] }>("a2a.peer.list", {});
-      expect(beforePairing.grants).toEqual([]);
-
-      // Control, and it earns its place: when BETA cannot reach ALPHA the only
-      // question worth asking first is whether ALPHA is listening at all, and a
-      // gateway that restarts itself mid-test answers this one with a connect
-      // refusal from a process that was healthy a second ago. 400 is the route
-      // refusing an unsigned body, which is a reply, which is all this asks.
-      const probe = await fetch(`${alpha.httpUrl}/__a2a__/pair/request`, { method: "POST", body: "{}" });
-      expect([400, 401, 405, 413].includes(probe.status), `probe got ${probe.status}`).toBe(true);
-
-      // --- BETA asks, from the URL a person pasted -------------------------
-      // AS THE PERSON, because that is what a paste is: the outbound guard
-      // reaches a literal loopback address only for a person-driven
-      // connection, and these two instances pair over 127.0.0.1.
-      const requested = await personRpc<RequestResult>(beta, "a2a.pair.request", {
-        url: published.shareUrl,
-        label: "alpha",
-      });
-      expect(requested.request.requestId).toBeTruthy();
-
-      // Still nothing granted on either side: a request is not an approval.
-      expect((await alpha.rpc<{ grants: unknown[] }>("a2a.peer.list", {})).grants).toEqual([]);
-      expect((await beta.rpc<ImportedList>("a2a.imported.list", {})).imported).toEqual([]);
-
-      // --- BETA's person reads the code out --------------------------------
-      // As the PERSON, not as the fixture's operator client: the two
-      // human-only methods refuse a connection that declares itself
-      // automation, and a test standing in for two people says which it is.
-      const code = await personRpc<CodeResult>(beta, "a2a.pair.code", {
-        requestId: requested.request.requestId,
-      });
-      expect(normalizeA2aPairingCode(code.code)).toBeTruthy();
-
-      // The code is on BETA's row and never on ALPHA's: the owner holds only a
-      // commitment to it, which is what makes the spoken exchange meaningful.
-      const alphaPending = await alpha.rpc<PairList>("a2a.pair.list", {});
-      expect(alphaPending.requests).toHaveLength(1);
-      expect(alphaPending.requests[0].direction).toBe("export");
-      expect(alphaPending.requests[0].holdsCode).toBe(false);
-      const betaPending = await beta.rpc<PairList>("a2a.pair.list", {});
-      expect(betaPending.requests[0].holdsCode).toBe(true);
-
-      // A wrong code costs an attempt and grants nothing.
-      await expect(
-        personRpc(alpha, "a2a.pair.approve", {
-          requestId: alphaPending.requests[0].requestId,
-          code: "ZZZZZ-ZZZZZ",
-        }),
-      ).rejects.toThrow(/invalid_code/);
-      expect((await alpha.rpc<{ grants: unknown[] }>("a2a.peer.list", {})).grants).toEqual([]);
-
-      // --- ALPHA's person types it in --------------------------------------
-      const approved = await personRpc<ApproveResult>(alpha, "a2a.pair.approve", {
-        requestId: alphaPending.requests[0].requestId,
-        code: code.code,
-      });
-      expect(approved.grant).toMatchObject({ direction: "export", state: "active" });
-
-      // --- BETA'S PERSON CONFIRMS, and gets a roster row -------------------
-      //
-      // AS THE PERSON, like reading the code out and typing it in. The
-      // independent review of the key binding found that this side used to
-      // claim by itself on an unsigned "approved", which left the spoken code
-      // protecting only the owner; `a2a.pair.claim` is the third human-only
-      // call now, so it goes through the person's client and the fixture's
-      // cli-mode one is refused here exactly as it is for the code and the
-      // approval.
-      const claimed = await personRpc<ClaimResult>(beta, "a2a.pair.claim", {
-        requestId: requested.request.requestId,
-      });
-      expect(claimed.state).toBe("approved");
-      expect(claimed.imported?.localAgentId).toBeTruthy();
-
-      const imported = await beta.rpc<ImportedList>("a2a.imported.list", {});
-      expect(imported.imported).toHaveLength(1);
-      // Registered, rostered AND dispatchable, since section 02 chunk B landed
-      // the adapter: the grant is the authority and the build can carry a turn.
-      // What that claim is worth is proven in `conversation-round-trip.e2e.test.ts`,
-      // which is the file the flip landed with.
-      expect(imported.imported[0].dispatchable).toBe(true);
-      expect(imported.imported[0].reason).toBeUndefined();
-
-      // It really is in the canonical registration, as an `a2a` agent -- and it
-      // is registered under the name ALPHA AUTHORED FOR THE SHARE, not under
-      // alpha's own id for it. That distinction was a live defect: the profile
-      // refresh used to run after the registration, so the roster carried the
-      // other operator's internal name, and only this assertion could see it
-      // (the Connections card reads the publication row, which was updated).
-      const roster = await beta.rpc<{ agents: Array<{ id: string; name?: string; executionKind?: string }> }>(
-        "agents.list",
-        {},
-      );
-      const row = roster.agents.find((agent) => agent.id === claimed.imported?.localAgentId);
+      expect((await requester.rpc<ImportedList>("a2a.imported.list", {})).imported).toHaveLength(1);
+      // In the roster under the name the owner AUTHORED for the share.
+      const roster = await requester.rpc<Roster>("agents.list", {});
+      const row = roster.agents.find((agent) => agent.id === paired.paired.importedAgentId);
       expect(row?.executionKind).toBe("a2a");
-      expect(row?.name).toBe("Alpha's helper");
-      expect(row?.name).not.toContain(PROVISIONED_AGENT_ID);
+      expect(row?.name).toBe("Owner general");
 
-      // The claim consumes the request, so a second one is refused -- and the
-      // part that matters is what it does NOT do: a double click on a page that
-      // stayed open produces no second roster row.
+      // Nothing is left waiting on either page, and the finished request cannot
+      // be finished again: a double press makes no second roster row.
+      expect((await owner.rpc<PairList>("a2a.pair.list", {})).requests).toEqual([]);
+      expect((await requester.rpc<PairList>("a2a.pair.list", {})).requests).toEqual([]);
       await expect(
-        personRpc(beta, "a2a.pair.claim", { requestId: requested.request.requestId }),
+        personRpc(requester, "a2a.pair.claim", { requestId: paired.paired.requestId }),
       ).rejects.toThrow(/unknown_request/);
-      expect((await beta.rpc<ImportedList>("a2a.imported.list", {})).imported).toHaveLength(1);
+      expect(await importedRosterIds(requester)).toEqual([paired.paired.importedAgentId]);
 
-      // --- ALPHA revokes, and BETA's next signed request is refused --------
-      // The control first: the same signed call, made before the revocation,
-      // is answered. Without it a refusal afterwards proves nothing.
-      const before = await signedPairingStatus({
-        alphaHttpUrl: alpha.httpUrl,
-        beta,
-        requestId: requested.request.requestId,
-        shareToken,
-      });
-      expect(before.state).toBe("approved");
+      // The wire 4 table, which step 4 takes away and the boot puts back.
+      expect(pairingTable(owner).columns).toEqual(expect.arrayContaining([...PROOF_COLUMNS]));
 
-      await alpha.rpc("a2a.grant.revoke", { grantId: approved.grant.grantId });
+      await messageCrosses("before");
+    },
+    SUITE_TIMEOUT_MS,
+  );
 
-      const refusal = await signedPairingStatus({
-        alphaHttpUrl: alpha.httpUrl,
-        beta,
-        requestId: requested.request.requestId,
-        shareToken,
-      });
-      // The peer is still authenticated -- its key is unchanged, and the call is
-      // answered rather than rejected -- and it gets `unknown`, which is what a
-      // revoked grant looks like from outside: the owner does not distinguish
-      // revoked from expired from never-there.
-      expect(refusal.state).toBe("unknown");
+  it(
+    "cannot complete a forged link, and the asking side imports nothing",
+    async () => {
+      const { requester } = paired;
+      forged = await startForgedOwner();
+      const importedBefore = (await requester.rpc<ImportedList>("a2a.imported.list", {})).imported;
+      const rosterBefore = await importedRosterIds(requester);
 
-      // ALPHA's own view is the unambiguous one, and it is an operator's view.
-      const alphaGrants = await alpha.rpc<{ grants: Array<{ grantId: string; state: string }> }>("a2a.peer.list", {});
-      expect(alphaGrants.grants.find((grant) => grant.grantId === approved.grant.grantId)?.state).toBe("revoked");
+      // The person pastes the link they were given. It looks like any other.
+      const requestId = await requestPairing({ requester, shareUrl: forged.shareUrl, label: "not my friend" });
+      const code = await readPairingCode({ requester, requestId });
+      const secret = normalizeA2aPairingSecret(code);
+      expect(secret).toHaveLength(A2A_PAIRING_SECRET_LENGTH);
+      expect(code).toBe(formatA2aPairingSecret(secret ?? ""));
 
-      // BETA's roster row survives and STILL SAYS DISPATCHABLE. That is the
-      // truth this instance holds: nothing in section 01 tells a requester that
-      // an owner ended a grant, so its own grant row is still active, and a row
-      // that said `grant_revoked` here would be reporting a fact it has not
-      // been told. It learns on its next exchange, which is where the refusal
-      // belongs and where `conversation-continuity.e2e.test.ts` asserts it
-      // reaches the person who was typing.
-      const afterRevoke = await beta.rpc<ImportedList>("a2a.imported.list", {});
-      expect(afterRevoke.imported).toHaveLength(1);
-      expect(afterRevoke.imported[0].dispatchable).toBe(true);
+      // CONTROL: the listener really was asked and really was sent a proof, so
+      // the refusals below are about what it answered and not a dead socket.
+      expect(
+        forged.bodies.filter((body) => body.path.includes("/pair/")).map((body) => body.path.replace(/^.*\/pair\//, "")),
+      ).toEqual(["request", "prove"]);
+
+      const spellings: Array<ForgedOwner["spelling"]> = ["no_proof", "made_up", "reflected", "no_proof"];
+      for (const [index, spelling] of spellings.entries()) {
+        forged.spelling = spelling;
+        // The page's beat and the page's finish, alternately: both refuse.
+        const method = index % 2 === 0 ? "a2a.pair.poll" : "a2a.pair.claim";
+        await expect(personRpc(requester, method, { requestId }), `${spelling} over ${method}`).rejects.toThrow(
+          /peer_unproven/,
+        );
+        // Counted on OUR row, which is what ends a link that keeps lying.
+        const row = (await requester.rpc<PairList>("a2a.pair.list", {})).requests.find(
+          (entry) => entry.requestId === requestId,
+        );
+        expect(row?.attempts, spelling).toBe(index + 1);
+        expect((await requester.rpc<ImportedList>("a2a.imported.list", {})).imported).toEqual(importedBefore);
+      }
+      expect(spellings.length).toBe(A2A_PAIRING_CODE_MAX_ATTEMPTS - 1);
+
+      // The last one ends the request. A person starts again, with a real link.
+      await expect(personRpc(requester, "a2a.pair.claim", { requestId })).rejects.toThrow(/peer_unproven_ended/);
+      expect((await requester.rpc<PairList>("a2a.pair.list", {})).requests).toEqual([]);
+      await expect(personRpc(requester, "a2a.pair.claim", { requestId })).rejects.toThrow(/unknown_request/);
+
+      // NOTHING was imported: not a roster row, not an import, not a grant.
+      expect((await requester.rpc<ImportedList>("a2a.imported.list", {})).imported).toEqual(importedBefore);
+      expect(await importedRosterIds(requester)).toEqual(rosterBefore);
+
+      // And the code never went to whatever answered the link, in any form it
+      // was shown in. The share token is the control: the bodies are readable.
+      const sent = forged.bodies.map((body) => body.text).join("\n");
+      expect(sent).toContain(forged.shareToken);
+      expect(sent).not.toContain(code);
+      expect(sent.toUpperCase()).not.toContain(secret ?? "no secret");
+    },
+    SUITE_TIMEOUT_MS,
+  );
+
+  it(
+    "refuses and counts a wrong code, keeps the connection through the migration, and pairs again on the migrated table",
+    async () => {
+      // THE OTHER WAY ROUND, because each side has one provisioned agent and
+      // the first direction is taken: the requester of step 1 owns this one.
+      const owner = paired.requester;
+      const requester = paired.owner;
+      const published = await publishAgent({ owner, displayName: "Requester general" });
+      const firstRequestId = await requestPairing({ requester, shareUrl: published.shareUrl, label: "reverse" });
+      const firstCode = await readPairingCode({ requester, requestId: firstRequestId });
+      const ownerRequestId = await findOwnerPairingRequest({ owner, publicationId: published.publicationId });
+
+      // --- a wrong code: well formed, and not the one -----------------------
+      const wrong = formatA2aPairingSecret(generateA2aPairingSecret());
+      expect(wrong).not.toBe(firstCode);
+      const exportGrants = async (): Promise<number> =>
+        (await owner.rpc<PeerList>("a2a.peer.list", {})).grants.filter((grant) => grant.direction === "export").length;
+      expect(await exportGrants()).toBe(0);
+      await expect(
+        personRpc(owner, "a2a.pair.approve", { requestId: ownerRequestId, code: wrong }),
+      ).rejects.toThrow(/invalid_code/);
+      const counted = (await owner.rpc<PairList>("a2a.pair.list", { direction: "export" })).requests.find(
+        (entry) => entry.requestId === ownerRequestId,
+      );
+      expect(counted?.attempts).toBe(1);
+      expect(counted?.holdsCode).toBe(false);
+      expect(await exportGrants()).toBe(0);
+      // The asking side is told nothing by it: still pending, nothing imported.
+      expect((await personRpc<{ state: string }>(requester, "a2a.pair.poll", { requestId: firstRequestId })).state).toBe(
+        "pending",
+      );
+
+      // --- the migration, with those two requests in flight -----------------
+      expect(pairingTable(owner).rows).toBeGreaterThan(0);
+      expect(pairingTable(requester).rows).toBeGreaterThan(0);
+      await stopPeople(paired.owner, paired.requester);
+      await Promise.all([paired.owner.stop({ keepHome: true }), paired.requester.stop({ keepHome: true })]);
+      for (const instance of [paired.owner, paired.requester]) {
+        rewindToWire3Shape(instance);
+        const rewound = pairingTable(instance);
+        expect(rewound.columns).not.toEqual(expect.arrayContaining([PROOF_COLUMNS[0]]));
+        expect(rewound.columns).not.toEqual(expect.arrayContaining([PROOF_COLUMNS[1]]));
+        expect(rewound.rows, "the requests in flight are what the migration has to end").toBeGreaterThan(0);
+      }
+      await Promise.all([
+        paired.owner.restart({ startTimeoutMs: SUITE_TIMEOUT_MS }),
+        paired.requester.restart({ startTimeoutMs: SUITE_TIMEOUT_MS }),
+      ]);
+      await Promise.all([waitForResponsiveInstance(paired.owner), waitForResponsiveInstance(paired.requester)]);
+      // The host's chat is pointed at the harness model again. A session
+      // setting lost in a restart is not what this case is about, and it would
+      // read here as a connection that stopped chatting.
+      await paired.owner.rpc("sessions.patch", { key: paired.hostedChatKey, model: HARNESS_RESPONSES_MODEL });
+
+      for (const instance of [paired.owner, paired.requester]) {
+        const migrated = pairingTable(instance);
+        expect(migrated.columns).toEqual(expect.arrayContaining([...PROOF_COLUMNS]));
+        // Every request in flight ended, once, with the column adds.
+        expect(migrated.rows).toBe(0);
+        expect((await instance.rpc<PairList>("a2a.pair.list", {})).requests).toEqual([]);
+      }
+      // The connection of step 1 is untouched: the grant, the import, the row.
+      const grants = await paired.owner.rpc<PeerList>("a2a.peer.list", {});
+      expect(grants.grants.find((grant) => grant.grantId === paired.paired.grantId)?.state).toBe("active");
+      const imported = await paired.requester.rpc<ImportedList>("a2a.imported.list", {});
+      expect(imported.imported).toHaveLength(1);
+      expect(imported.imported[0]).toMatchObject({ localAgentId: paired.paired.importedAgentId, dispatchable: true });
+      // AND IT STILL CHATS.
+      await messageCrosses("after");
+
+      // --- the same link again, on the migrated table ------------------------
+      // The old request went with the migration, so its code is dead...
+      await expect(
+        personRpc(requester, "a2a.pair.claim", { requestId: firstRequestId }),
+      ).rejects.toThrow(/unknown_request/);
+      // ...and a person asks again, as the page would tell them to.
+      const requestId = await requestPairing({ requester, shareUrl: published.shareUrl, label: "reverse" });
+      const code = await readPairingCode({ requester, requestId });
+      expect(code).not.toBe(firstCode);
+      const again = await findOwnerPairingRequest({ owner, publicationId: published.publicationId });
+      // PASTED UNTIDILY: lower case, spaces for hyphens, padding at both ends.
+      // The page sends exactly this; the ONE decoder forgives it.
+      const untidy = `  ${code.toLowerCase().replaceAll("-", "  ")} `;
+      expect(untidy).not.toBe(code);
+      const grantId = await approvePairing({ owner, ownerRequestId: again, code: untidy });
+      expect(grantId).toBeTruthy();
+      // The page's beat sees a PROVED yes, and the claim imports.
+      expect((await personRpc<{ state: string }>(requester, "a2a.pair.poll", { requestId })).state).toBe("approved");
+      const claimed = await claimPairing({ requester, requestId });
+      expect(claimed.dispatchable, claimed.reason).toBe(true);
+      expect(await importedRosterIds(requester)).toEqual([claimed.importedAgentId]);
     },
     SUITE_TIMEOUT_MS,
   );
 });
-
-/**
- * The signed status call a peer makes, built here rather than through BETA's
- * RPC so the assertion is about ALPHA's route and not about BETA's client.
- *
- * It reads BETA's own identity file, which is the same key BETA signed the
- * pairing with, so this is the real peer speaking and not a stand-in.
- */
-async function signedPairingStatus(params: {
-  alphaHttpUrl: string;
-  beta: EasyInstancePair["beta"];
-  requestId: string;
-  shareToken: string;
-}): Promise<{ state: string }> {
-  const { readFileSync } = await import("node:fs");
-  const { join } = await import("node:path");
-  const identity = JSON.parse(
-    readFileSync(join(params.beta.stateDir, "a2a", "identity.json"), "utf8"),
-  ) as { publicKeyPem: string; privateKeyPem: string; keyId: string };
-  const { publicKeyRawBase64UrlFromPem } = await import("../../src/infra/device-identity.js");
-  const publicKey = publicKeyRawBase64UrlFromPem(identity.publicKeyPem);
-
-  const url = `${params.alphaHttpUrl}/__a2a__/pair/status`;
-  const body = JSON.stringify({
-    v: A2A_PAIRING_WIRE_VERSION,
-    publicKey,
-    requestId: params.requestId,
-    // The answer is about ONE publication, and the caller names it with the
-    // token it was given rather than with one of the owner's internal ids.
-    shareToken: params.shareToken,
-  });
-  const headers = await signA2aRequest({
-    method: "POST",
-    url,
-    body,
-    keyId: identity.keyId,
-    privateKeyPem: identity.privateKeyPem,
-    nonce: randomUUID(),
-  });
-  const response = await fetch(url, { method: "POST", headers, body });
-  expect(response.ok, `status call refused: ${response.status} ${await response.clone().text()}`).toBe(true);
-  return (await response.json()) as { state: string };
-}

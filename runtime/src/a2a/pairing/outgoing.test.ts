@@ -3,30 +3,44 @@
  *
  * The owner is faked rather than booted because what is under test is what
  * THIS side does with what it gets back, and the owner's own half has its own
- * file. The fake dedups the way the real one does (`incoming.ts` keeps the
- * FIRST commitment for a peer and a publication), which is the behaviour the
- * duplicate-paste case turns on.
+ * file. The HONEST fake does what the real owner does with the real proof
+ * functions: it keeps the latest proof it was sent, checks an entered secret
+ * against it over the pairing AS IT SEES IT, and answers an approved status
+ * with a proof of its own. Everything else in this file is something that is
+ * not that owner, answering the same link.
+ *
+ * THE CASES THAT BITE are under "a link that leads somewhere else": whatever
+ * answers it says `approved` with no proof, with junk, with OUR OWN proof
+ * echoed back, and with a genuine proof from another pairing, and each time
+ * nothing is imported, by a person or by an agent. That is the whole of what
+ * pairing wire 4 is for.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
-import { a2aSasCommitment, deriveA2aSasCode, generateA2aSasKeyPair } from "./sas.js";
-import { normalizeA2aPairingCode } from "../pairing-code.js";
+import {
+  A2A_PAIRING_CODE_MAX_ATTEMPTS,
+  formatA2aPairingSecret,
+  generateA2aPairingSecret,
+  normalizeA2aPairingSecret,
+} from "../pairing-code.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { createA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
+import { createA2aPairingRequest, getA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
+import { honestA2aOwner as honestOwnerWithKeys } from "./pairing.test-helpers.js";
 import type { A2aPeerPairingTransport } from "./peer-client.js";
-import { listA2aImportedAgents } from "../store/grants.js";
+import { listA2aGrants, listA2aImportedAgents } from "../store/grants.js";
 import {
   claimOutgoingPairingRequest,
   pollOutgoingPairingRequest,
   readOutgoingPairingCode,
   startOutgoingPairingRequest,
 } from "./outgoing.js";
+import { a2aPairingProof } from "./proof.js";
 
 const OWNER = createA2aTestKeys();
 const HUMAN: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
@@ -35,60 +49,46 @@ const AGENT: A2aPairingCaller = { kind: "agent" };
 // nothing in the path that names an agent.
 const SHARE_TOKEN = "r".repeat(43);
 const SHARE_URL = `https://acme.example/__a2a__/share/${SHARE_TOKEN}`;
+const OTHER_SHARE_URL = `https://acme.example/__a2a__/share/${"s".repeat(43)}`;
 
 let env: A2aTestEnvironment;
-let seen: Array<{ shareToken: string; sasCommitment: string }>;
 
-/**
- * An owner that answers with a contribution of its own and keeps the first
- * commitment it sees, the way the real one does.
- */
-function fakeOwner(): A2aPeerPairingTransport {
-  let assigned: string | null = null;
-  const ownerEphemeral = generateA2aSasKeyPair();
-  return {
-    requestPairing: async (_target, body) => {
-      seen.push({ shareToken: body.shareToken, sasCommitment: body.sasCommitment });
-      assigned ??= "owner-request-1";
-      return {
-        ok: true,
-        reply: {
-          v: A2A_PAIRING_WIRE_VERSION,
-          requestId: assigned,
-          expiresAtMs: Date.now() + 600_000,
-          peerPublicKey: OWNER.publicKey,
-          // The owner's own id for the agent behind the token. The requester
-          // takes it on the owner's word and the spoken code binds it.
-          hostAgentId: "researcher",
-          ephemeralPublicKey: ownerEphemeral.publicKey,
-        },
-      };
-    },
-    revealPairing: async () => ({
-      ok: true,
-      reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" },
-    }),
-    pollPairing: async () => ({
-      ok: true,
-      reply: { v: A2A_PAIRING_WIRE_VERSION, state: "pending", peerPublicKey: OWNER.publicKey, hostAgentId: "researcher" },
-    }),
-  };
+/** The honest owner, under this file's one owner key. */
+function honestOwner(options?: Omit<Parameters<typeof honestOwnerWithKeys>[0], "keys">) {
+  return honestOwnerWithKeys({ keys: OWNER, ...options });
+}
+
+/** The code this side's person would copy out, as the page shows it. */
+function shownCode(requestId: string, caller: A2aPairingCaller = HUMAN): string {
+  const shown = readOutgoingPairingCode({ requestId, caller });
+  if (!shown.ok) {
+    throw new Error(`no code to show: ${shown.reason}`);
+  }
+  return shown.code;
+}
+
+async function start(transport: A2aPeerPairingTransport, caller: A2aPairingCaller = HUMAN, url = SHARE_URL) {
+  const started = await startOutgoingPairingRequest({ url, caller, transport });
+  if (!started.ok) {
+    throw new Error(`the request was refused: ${started.reason} ${started.detail ?? ""}`);
+  }
+  return started;
 }
 
 beforeEach(() => {
   env = createA2aTestEnvironment("a2a-pairing-outgoing-");
-  seen = [];
 });
 
 afterEach(() => {
   env.dispose();
+  delete process.env.EASY_GATEWAY_PUBLIC_URL;
 });
 
 describe("what the requester does with a reply it cannot trust", () => {
   function owner(reply: Record<string, unknown>): A2aPeerPairingTransport {
     return {
       requestPairing: async () => ({ ok: true, reply: reply as never }),
-      revealPairing: async () => ({ ok: true, reply: reply as never }),
+      provePairing: async () => ({ ok: true, reply: reply as never }),
       pollPairing: async () => ({ ok: true, reply: reply as never }),
     };
   }
@@ -104,6 +104,24 @@ describe("what the requester does with a reply it cannot trust", () => {
     expect(result).toMatchObject({ ok: false, reason: "peer_refused" });
   });
 
+  it("refuses a key that has an id and is not an Ed25519 key, rather than throwing out of the proof", async () => {
+    // The key id is a hash of whatever bytes arrived, so ten bytes have one.
+    // The transcript wants thirty-two, and that throw is a refusal too.
+    const result = await startOutgoingPairingRequest({
+      url: SHARE_URL,
+      caller: HUMAN,
+      transport: owner({
+        v: A2A_PAIRING_WIRE_VERSION,
+        requestId: "r1",
+        expiresAtMs: Date.now() + 1000,
+        peerPublicKey: Buffer.alloc(10, 7).toString("base64url"),
+        hostAgentId: "researcher",
+      }),
+    });
+    expect(result).toMatchObject({ ok: false, reason: "peer_refused" });
+    expect(listA2aPairingRequests()).toHaveLength(0);
+  });
+
   it("keeps the guard's refusal as its own reason, rather than blaming the peer", async () => {
     // The two are opposite facts. `peer_refused` sends an operator to check
     // the other instance; this one says THIS instance would not make the call,
@@ -115,7 +133,7 @@ describe("what the requester does with a reply it cannot trust", () => {
       caller: AGENT,
       transport: {
         requestPairing: async () => ({ ok: false, reason: "destination_not_allowed" }),
-        revealPairing: async () => ({ ok: false, reason: "destination_not_allowed" }),
+        provePairing: async () => ({ ok: false, reason: "destination_not_allowed" }),
         pollPairing: async () => ({ ok: false, reason: "destination_not_allowed" }),
       },
     });
@@ -137,289 +155,153 @@ describe("what the requester does with a reply it cannot trust", () => {
     // it would poll for a request the owner cannot resolve, for ever.
     expect(result).toMatchObject({ ok: false, reason: "peer_refused" });
   });
-});
-
-describe("the fields of the reply that used to travel unchecked", () => {
-  /** An owner that answers, correctly shaped, naming whatever agent it likes. */
-  function ownerThatRenames(hostAgentId: string): A2aPeerPairingTransport {
-    const ephemeral = generateA2aSasKeyPair();
-    return {
-      requestPairing: async () => ({
-        ok: true,
-        reply: {
-          v: A2A_PAIRING_WIRE_VERSION,
-          requestId: "owner-request-1",
-          expiresAtMs: Date.now() + 600_000,
-          peerPublicKey: OWNER.publicKey,
-          hostAgentId,
-          ephemeralPublicKey: ephemeral.publicKey,
-        },
-      }),
-      revealPairing: async () => ({ ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } }),
-      pollPairing: async () => ({
-        ok: true,
-        reply: { v: A2A_PAIRING_WIRE_VERSION, state: "pending", peerPublicKey: OWNER.publicKey, hostAgentId },
-      }),
-    };
-  }
-
-  it("makes an owner that names a different agent derive a code that will not match", async () => {
-    // WHAT THIS REPLACED, AND WHY IT IS STRONGER. The link used to name the
-    // agent, so the requester could compare the reply's id with the pasted one
-    // -- measured before that fix: pasted `.../agent/researcher`, reply said
-    // `admin-bot`, and the row that landed was `{ hostAgentId: "admin-bot",
-    // cardUrl: ".../agent/researcher" }`. A token link names no agent, so there
-    // is nothing local left to compare, and the protection moved into the
-    // transcript: the agent id the owner ANSWERS with is hashed into the code,
-    // so an owner that answers `admin-bot` and derives with `researcher`
-    // produces a string its own person cannot match.
-    //
-    // The two codes are derived here the way the two sides derive them, which
-    // is the whole claim.
-    const requesterEphemeral = generateA2aSasKeyPair();
-    const ownerEphemeral = generateA2aSasKeyPair();
-    const shared = {
-      peerEphemeralPublicKey: ownerEphemeral.publicKey,
-      requesterKeyId: "requester-key",
-      ownerKeyId: "owner-key",
-      shareToken: SHARE_TOKEN,
-      returnOrigin: "",
-      requestId: "owner-request-1",
-      salt: "salt",
-    };
-    const asAnswered = deriveA2aSasCode({
-      ...shared,
-      role: "requester",
-      privateKeyPem: requesterEphemeral.privateKeyPem,
-      hostAgentId: "admin-bot",
-    });
-    const asMeant = deriveA2aSasCode({
-      ...shared,
-      role: "requester",
-      privateKeyPem: requesterEphemeral.privateKeyPem,
-      hostAgentId: "researcher",
-    });
-    expect(asAnswered).not.toBe(asMeant);
-  });
-
-  it("takes the agent id the owner answered with, and builds the protocol endpoint from it", async () => {
-    // The control, and the behaviour change: there is no local refusal any
-    // more, so a reply naming another agent is ACCEPTED here and caught by the
-    // people comparing the code. What the row must get right is that the
-    // endpoint is built from the pasted ORIGIN and the answered id, never from
-    // anything else the peer sent.
-    const result = await startOutgoingPairingRequest({
-      url: SHARE_URL,
-      caller: HUMAN,
-      transport: ownerThatRenames("admin-bot"),
-    });
-    expect(result.ok).toBe(true);
-    expect(result.ok && result.publication.cardUrl).toBe("https://acme.example/__a2a__/agent/admin-bot");
-    expect(result.ok && result.publication.shareToken).toBe(SHARE_TOKEN);
-  });
 
   it("refuses a reply with no expiry rather than throwing out of the call", async () => {
     // `Math.min(undefined, x)` is NaN, the column is NOT NULL, and the insert
     // threw `NOT NULL constraint failed: a2a_pairing_requests.expires_at` out
     // of this function and out of the RPC behind it. It is a refusal, like the
     // three sibling fields the skew fix already checked.
-    const ephemeral = generateA2aSasKeyPair();
+    const result = await startOutgoingPairingRequest({
+      url: SHARE_URL,
+      caller: HUMAN,
+      transport: owner({
+        v: A2A_PAIRING_WIRE_VERSION,
+        requestId: "owner-request-1",
+        peerPublicKey: OWNER.publicKey,
+        hostAgentId: "researcher",
+      }),
+    });
+    expect(result).toMatchObject({ ok: false, reason: "peer_refused" });
+    expect(listA2aPairingRequests()).toHaveLength(0);
+  });
+
+  it("takes the agent id the owner answered with, and builds the protocol endpoint from it", async () => {
+    // There is no local refusal: a token link names no agent, so there is
+    // nothing local to compare a reply with. What the row must get right is
+    // that the endpoint is built from the pasted ORIGIN and the answered id,
+    // never from anything else the peer sent. A reply that LIES about the id is
+    // caught by the proofs, below.
+    const started = await start(honestOwner({ hostAgentId: "admin-bot" }).transport);
+    expect(started.publication.cardUrl).toBe("https://acme.example/__a2a__/agent/admin-bot");
+    expect(started.publication.shareToken).toBe(SHARE_TOKEN);
+  });
+});
+
+describe("the secret this side mints", () => {
+  it("never crosses: the request carries nothing of it, and the proof is a MAC and not the secret", async () => {
+    process.env.EASY_GATEWAY_PUBLIC_URL = "https://asking.example";
+    const owner = honestOwner();
+    const started = await start(owner.transport);
+    const code = shownCode(started.request.requestId);
+    const secret = normalizeA2aPairingSecret(code) ?? "";
+    expect(secret).toHaveLength(30);
+
+    expect(owner.bodies.request).toHaveLength(1);
+    expect(owner.bodies.prove).toHaveLength(1);
+    // The request is sent BEFORE the secret exists, and says so by its fields.
+    expect(Object.keys(owner.bodies.request[0]).toSorted()).toEqual(["publicKey", "returnOrigin", "shareToken", "v"]);
+    expect(Object.keys(owner.bodies.prove[0]).toSorted()).toEqual([
+      "proof",
+      "publicKey",
+      "requestId",
+      "shareToken",
+      "v",
+    ]);
+    expect(owner.bodies.prove[0].proof).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const sent = JSON.stringify(owner.bodies);
+    expect(sent).not.toContain(secret);
+    expect(sent).not.toContain(code);
+    // And it is the proof of THAT secret, over the pairing as the owner holds
+    // it: the owner's person enters the code and it verifies.
+    expect(owner.enter(generateA2aPairingSecret())).toBe(false);
+    expect(owner.enter(code)).toBe(true);
+  });
+
+  it("is not on the row any caller can list, and is not in what the start returns", async () => {
+    const started = await start(honestOwner().transport);
+    const secret = normalizeA2aPairingSecret(shownCode(started.request.requestId)) ?? "";
+    expect(started.request.holdsCode).toBe(true);
+    expect(JSON.stringify(started)).not.toContain(secret);
+    expect(JSON.stringify(listA2aPairingRequests())).not.toContain(secret);
+    expect(JSON.stringify(getA2aPairingRequest(started.request.requestId))).not.toContain(secret);
+  });
+
+  it("keeps nothing when the proof does not land, and the next attempt simply works", async () => {
+    // Wire 3 had to carry an ephemeral key across attempts, because the owner
+    // kept the FIRST commitment and a retry with a fresh one was refused for
+    // ten minutes (the key-binding review's D5). The owner keeps the LATEST
+    // proof now, so there is nothing to carry and nothing to wedge.
+    const owner = honestOwner();
+    let proves = 0;
+    const flaky: A2aPeerPairingTransport = {
+      ...owner.transport,
+      provePairing: async (target, body) => {
+        proves += 1;
+        const kept = await owner.transport.provePairing(target, body);
+        // The proof LANDED and the reply was lost: the worst case, because the
+        // owner now holds a proof for a secret nobody will ever see.
+        return proves === 1 ? { ok: false, reason: "unreachable", detail: "the network dropped" } : kept;
+      },
+    };
+    const first = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport: flaky });
+    expect(first).toMatchObject({ ok: false, reason: "peer_refused" });
+    expect(listA2aPairingRequests()).toHaveLength(0);
+
+    const second = await start(flaky);
+    expect(listA2aPairingRequests()).toHaveLength(1);
+    expect(owner.bodies.prove[0].proof).not.toBe(owner.bodies.prove[1].proof);
+    // The code the person is shown is the one the owner's proof is for.
+    expect(owner.enter(shownCode(second.request.requestId))).toBe(true);
+  });
+
+  it("says so at once when the owner has no request waiting, instead of showing a code for nothing", async () => {
+    // A replaced link, or a token the owner never published: it answers those
+    // like a real one up to here, and `unknown` to the proof.
+    const owner = honestOwner();
     const result = await startOutgoingPairingRequest({
       url: SHARE_URL,
       caller: HUMAN,
       transport: {
-        requestPairing: async () => ({
-          ok: true,
-          reply: {
-            v: A2A_PAIRING_WIRE_VERSION,
-            requestId: "owner-request-1",
-            peerPublicKey: OWNER.publicKey,
-            hostAgentId: "researcher",
-            ephemeralPublicKey: ephemeral.publicKey,
-          } as never,
-        }),
-        revealPairing: async () => ({ ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } }),
-        pollPairing: async () => ({
-          ok: true,
-          reply: {
-            v: A2A_PAIRING_WIRE_VERSION,
-            state: "pending",
-            peerPublicKey: OWNER.publicKey,
-            hostAgentId: "researcher",
-          },
-        }),
+        ...owner.transport,
+        provePairing: async () => ({ ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "unknown" } }),
       },
     });
     expect(result).toMatchObject({ ok: false, reason: "peer_refused" });
     expect(listA2aPairingRequests()).toHaveLength(0);
   });
-});
 
-describe("a key substituted in the middle", () => {
-  it("makes the two people read out different codes", async () => {
-    // A perfect MITM: it relays the owner's ephemeral contribution untouched,
-    // so the Diffie-Hellman succeeds, and substitutes the LONG-TERM key in the
-    // reply -- which is the one thing the old pairing recorded on trust.
-    const ownerEphemeral = generateA2aSasKeyPair();
-    const attacker = createA2aTestKeys();
-    const transport: A2aPeerPairingTransport = {
-      requestPairing: async () => ({
-        ok: true,
-        reply: {
-          v: A2A_PAIRING_WIRE_VERSION,
-          requestId: "owner-request-1",
-          expiresAtMs: Date.now() + 600_000,
-          peerPublicKey: attacker.publicKey,
-          hostAgentId: "researcher",
-          ephemeralPublicKey: ownerEphemeral.publicKey,
-        },
-      }),
-      revealPairing: async (_target, body) => {
-        revealedEphemeral = body.ephemeralPublicKey;
-        return { ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } };
-      },
-      pollPairing: async () => ({
-        ok: true,
-        reply: { v: A2A_PAIRING_WIRE_VERSION, state: "pending", peerPublicKey: attacker.publicKey, hostAgentId: "researcher" },
-      }),
-    };
-    let revealedEphemeral = "";
+  it("proves over the return address it SENT, so a reconfigured public URL does not read as an attack", async () => {
+    process.env.EASY_GATEWAY_PUBLIC_URL = "https://asking.example";
+    const owner = honestOwner();
+    const started = await start(owner.transport);
+    expect(owner.bodies.request[0].returnOrigin).toBe("https://asking.example");
+    expect(owner.enter(shownCode(started.request.requestId))).toBe(true);
 
-    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
-    expect(started.ok).toBe(true);
-    if (!started.ok) {
-      return;
-    }
-    const shown = readOutgoingPairingCode({ requestId: started.request.requestId, caller: HUMAN });
-    expect(shown.ok).toBe(true);
-
-    // What the REAL owner would derive from the same exchange, with its own
-    // long-term key: a different string, so the person reading it out and the
-    // person typing it in do not agree, and the pairing fails in front of them
-    // instead of succeeding around them.
-    const self = await ensureSelfA2aPeer();
-    const ownersCode = deriveA2aSasCode({
-      role: "owner",
-      privateKeyPem: ownerEphemeral.privateKeyPem,
-      peerEphemeralPublicKey: revealedEphemeral,
-      requesterKeyId: self.ok ? self.peer.keyId : "",
-      ownerKeyId: OWNER.keyId,
-      shareToken: SHARE_TOKEN,
-      hostAgentId: "researcher",
-      returnOrigin: "",
-      requestId: "owner-request-1",
-      salt: started.request.codeSalt ?? "",
+    process.env.EASY_GATEWAY_PUBLIC_URL = "https://moved.example";
+    const claimed = await claimOutgoingPairingRequest({
+      requestId: started.request.requestId,
+      caller: HUMAN,
+      transport: owner.transport,
     });
-    expect(shown.ok && normalizeA2aPairingCode(shown.code)).not.toBe(ownersCode);
-  });
-});
-
-describe("an attempt that fails between the request and the reveal", () => {
-  /**
-   * An owner that behaves exactly as the real one does: it keeps the FIRST
-   * commitment it was sent, and the first reveal is lost on the wire.
-   */
-  function ownerWhoseFirstRevealIsLost(): { transport: A2aPeerPairingTransport; commitments: string[] } {
-    const commitments: string[] = [];
-    const ephemeral = generateA2aSasKeyPair();
-    let committed: string | null = null;
-    let revealsSeen = 0;
-    return {
-      commitments,
-      transport: {
-        requestPairing: async (_target, body) => {
-          commitments.push(body.sasCommitment);
-          // The real owner dedups and keeps the first commitment.
-          committed ??= body.sasCommitment;
-          return {
-            ok: true,
-            reply: {
-              v: A2A_PAIRING_WIRE_VERSION,
-              requestId: "owner-request-1",
-              expiresAtMs: Date.now() + 600_000,
-              peerPublicKey: OWNER.publicKey,
-              hostAgentId: "researcher",
-              ephemeralPublicKey: ephemeral.publicKey,
-            },
-          };
-        },
-        revealPairing: async (_target, body) => {
-          revealsSeen += 1;
-          if (revealsSeen === 1) {
-            return { ok: false, reason: "unreachable", detail: "the network dropped" };
-          }
-          // What the real owner does with a reveal that is not what it holds.
-          if (a2aSasCommitment(body.ephemeralPublicKey) !== committed) {
-            return { ok: false, reason: "refused", detail: '{"error":"bad_reveal"}' };
-          }
-          return { ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } };
-        },
-        pollPairing: async () => ({
-          ok: true,
-          reply: {
-            v: A2A_PAIRING_WIRE_VERSION,
-            state: "pending",
-            peerPublicKey: OWNER.publicKey,
-            hostAgentId: "researcher",
-          },
-        }),
-      },
-    };
-  }
-
-  it("resumes with the contribution the owner committed to, instead of wedging for ten minutes", async () => {
-    const owner = ownerWhoseFirstRevealIsLost();
-
-    const first = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport: owner.transport });
-    expect(first).toMatchObject({ ok: false, reason: "peer_refused" });
-
-    // Measured before the fix: the second and every later attempt answered
-    // `peer_refused: {"error":"bad_reveal"}` until the owner's row expired, ten
-    // minutes later, because each minted a fresh ephemeral while the owner kept
-    // the first commitment -- and this side kept no row to resume from.
-    const second = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport: owner.transport });
-    expect(second.ok).toBe(true);
-    if (!second.ok) {
-      return;
-    }
-    // The same contribution both times, which is the whole of the fix.
-    expect(owner.commitments).toHaveLength(2);
-    expect(owner.commitments[0]).toBe(owner.commitments[1]);
-    // And the person has a code to read out.
-    const shown = readOutgoingPairingCode({ requestId: second.request.requestId, caller: HUMAN });
-    expect(shown.ok).toBe(true);
-    expect(listA2aPairingRequests()).toHaveLength(1);
-  });
-
-  it("leaves a resumable row that holds no code, so it is neither shown nor claimable", async () => {
-    const owner = ownerWhoseFirstRevealIsLost();
-    await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport: owner.transport });
-
-    const rows = listA2aPairingRequests();
-    expect(rows).toHaveLength(1);
-    const row = rows[0];
-    expect(row.holdsCode).toBe(false);
-    // The page lists on `holdsCode`, so the half-finished row is invisible.
-    // And no person can have read out a code that was never derived, so
-    // finishing an import from it is refused rather than attempted.
-    expect(
-      await claimOutgoingPairingRequest({ requestId: row.requestId, caller: HUMAN, transport: owner.transport }),
-    ).toMatchObject({ ok: false, reason: "unknown_request" });
+    expect(claimed).toMatchObject({ ok: true, state: "approved" });
+    // And the grant records what the owner was told, not what is configured now.
+    expect(listA2aGrants({ direction: "import" })[0]?.returnOrigin).toBe("https://asking.example");
   });
 });
 
 describe("startOutgoingPairingRequest", () => {
   it("refuses a second request for a target that already has a live one", async () => {
-    const transport = fakeOwner();
+    const transport = honestOwner().transport;
     const first = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, label: "acme", transport });
     expect(first.ok).toBe(true);
 
     const again = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, label: "acme", transport });
 
-    // The owner keeps the FIRST commitment, so a second local row holds a code
-    // that can never be right -- and every attempt with it costs the owner one
-    // of five. A double click, a retry after a slow first attempt or a second
-    // tab all reach this, and neither person can see why the code is refused.
+    // A second attempt would mint a second secret and overwrite the proof the
+    // owner holds, so the code this side's person ALREADY SENT would stop
+    // working and every try with it would cost the owner's person one of five.
+    // A double click, a retry after a slow first attempt or a second tab all
+    // reach this, and neither person could see why the code is refused.
     expect(again).toMatchObject({ ok: false, reason: "already_requested" });
     if (!again.ok) {
       // And it says WHICH request is the live one, so the page can show the
@@ -430,47 +312,39 @@ describe("startOutgoingPairingRequest", () => {
   });
 
   it("does not ask the owner twice", async () => {
-    const transport = fakeOwner();
-    await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
-    await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
+    const owner = honestOwner();
+    await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport: owner.transport });
+    await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport: owner.transport });
     // The refusal is local: a duplicate paste costs the other instance nothing,
-    // including a rate-limit attempt.
-    expect(seen).toHaveLength(1);
+    // including a rate-limit attempt, and the proof it holds is not rewritten.
+    expect(owner.bodies.request).toHaveLength(1);
+    expect(owner.bodies.prove).toHaveLength(1);
   });
 
   it("keeps the code the first request minted", async () => {
-    const transport = fakeOwner();
-    const first = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
-    const code = readOutgoingPairingCode({
-      requestId: first.ok ? first.request.requestId : "",
-      caller: HUMAN,
-    });
+    const transport = honestOwner().transport;
+    const first = await start(transport);
+    const code = shownCode(first.request.requestId);
     await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
-    const after = readOutgoingPairingCode({
-      requestId: first.ok ? first.request.requestId : "",
-      caller: HUMAN,
-    });
-    expect(after.ok && code.ok && after.code).toBe(code.ok ? code.code : null);
+    expect(shownCode(first.request.requestId)).toBe(code);
   });
 });
 
 describe("the code an agent may read", () => {
   it("is the same string a person reads, for a request this instance made", async () => {
-    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: AGENT, transport: fakeOwner() });
-    expect(started.ok).toBe(true);
-    if (!started.ok) {
-      return;
-    }
-    const forAgent = readOutgoingPairingCode({ requestId: started.request.requestId, caller: AGENT });
-    const forPerson = readOutgoingPairingCode({ requestId: started.request.requestId, caller: HUMAN });
-    expect(forAgent.ok && forPerson.ok && forAgent.code === forPerson.code).toBe(true);
-    expect(forAgent.ok && normalizeA2aPairingCode(forAgent.code)).toHaveLength(10);
+    const started = await start(honestOwner().transport, AGENT);
+    const forAgent = shownCode(started.request.requestId, AGENT);
+    expect(forAgent).toBe(shownCode(started.request.requestId, HUMAN));
+    // Six groups of five, as a person sees it; thirty characters underneath.
+    expect(forAgent).toMatch(/^[0-9A-HJKMNP-TV-Z]{5}(-[0-9A-HJKMNP-TV-Z]{5}){5}$/);
+    expect(forAgent).toBe(formatA2aPairingSecret(normalizeA2aPairingSecret(forAgent) ?? ""));
   });
 
   it("is never the code of a request somebody made of US, for an agent or for a person", async () => {
-    // The owner's row. It holds a salted hash, so there is nothing to read, and
-    // the direction is refused before anything is looked at: the two together
-    // are why an agent that can show a code is still nowhere near entering one.
+    // The owner's row. It holds no secret at all, only proofs, so there is
+    // nothing to read, and the direction is refused before anything is looked
+    // at: the two together are why an agent that can show a code is still
+    // nowhere near entering one.
     const peer = await upsertA2aPeer({ publicKey: OWNER.publicKey, label: "asker" });
     const self = await ensureSelfA2aPeer();
     expect(self.ok).toBe(true);
@@ -482,18 +356,16 @@ describe("the code an agent may read", () => {
       direction: A2A_INCOMING_GRANT_DIRECTION,
       granteePeerId: peer.peerId,
       publicationId: publication.publicationId,
-      codeHash: "hash-of-a-code",
       expiresAtMs: Date.now() + 600_000,
     });
-    // AND ONE THAT WRONGLY HOLDS A PLAINTEXT CODE, which no owner row does
-    // today. It is here so the DIRECTION check is pinned by itself: against the
-    // hash-only row above, deleting that check changes nothing anybody can see.
+    // AND ONE THAT WRONGLY HOLDS A PLAINTEXT CODE, which no owner row does.
+    // It is here so the DIRECTION check is pinned by itself: against the row
+    // above, deleting that check changes nothing anybody can see.
     const planted = await createA2aPairingRequest({
       direction: A2A_INCOMING_GRANT_DIRECTION,
       granteePeerId: peer.peerId,
       publicationId: publication.publicationId,
-      codeHash: "hash-of-a-code",
-      code: "PLANTED999",
+      code: generateA2aPairingSecret(),
       expiresAtMs: Date.now() + 600_000,
     });
     // The control: both rows are really there and really incoming.
@@ -512,11 +384,7 @@ describe("the code an agent may read", () => {
   });
 
   it("moves neither the expiry nor the attempt count, however often it is read", async () => {
-    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: AGENT, transport: fakeOwner() });
-    expect(started.ok).toBe(true);
-    if (!started.ok) {
-      return;
-    }
+    const started = await start(honestOwner().transport, AGENT);
     const before = listA2aPairingRequests().find((row) => row.requestId === started.request.requestId);
     for (let read = 0; read < 5; read += 1) {
       expect(readOutgoingPairingCode({ requestId: started.request.requestId, caller: AGENT }).ok).toBe(true);
@@ -533,107 +401,15 @@ describe("the code an agent may read", () => {
   });
 });
 
-/**
- * The whole attack from the independent review, in one transport.
- *
- * It never relays to the real owner. It answers `pair/request` with its own
- * long-term key and its own ephemeral, answers `pair/reveal` politely, and
- * answers `pair/status` with `approved` the moment it is asked -- which is what
- * it can do to anybody who was handed a link it controls. Nothing here is
- * unusual: every field is the shape the real owner sends.
- */
-function attackerThatOwnsTheLink(): { transport: A2aPeerPairingTransport; keys: ReturnType<typeof createA2aTestKeys> } {
-  const keys = createA2aTestKeys();
-  const ephemeral = generateA2aSasKeyPair();
-  return {
-    keys,
-    transport: {
-      requestPairing: async () => ({
-        ok: true,
-        reply: {
-          v: A2A_PAIRING_WIRE_VERSION,
-          requestId: "attacker-request-1",
-          expiresAtMs: Date.now() + 600_000,
-          peerPublicKey: keys.publicKey,
-          hostAgentId: "researcher",
-          ephemeralPublicKey: ephemeral.publicKey,
-        },
-      }),
-      revealPairing: async () => ({ ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } }),
-      pollPairing: async () => ({
-        ok: true,
-        reply: {
-          v: A2A_PAIRING_WIRE_VERSION,
-          state: "approved",
-          peerPublicKey: keys.publicKey,
-          hostAgentId: "researcher",
-          displayName: "Researcher",
-        },
-      }),
-    },
-  };
-}
-
-describe("a report imports nothing; only a claim does", () => {
-  it("does not import on the peer's word alone: the poll reports and registers nothing", async () => {
-    const { transport } = attackerThatOwnsTheLink();
-    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
-    expect(started.ok).toBe(true);
-    if (!started.ok) {
-      return;
-    }
-
-    // This is what the page runs on its five-second beat, and it is all it runs.
-    const polled = await pollOutgoingPairingRequest({
-      requestId: started.request.requestId,
-      caller: HUMAN,
-      transport,
-    });
-
-    // It says yes -- and that is ALL it does. Before the split, this call was
-    // the claim, and by here the attacker's agent was in the roster while the
-    // person was still reading the code out.
-    expect(polled).toEqual({ ok: true, state: "approved" });
-    expect(listA2aImportedAgents()).toHaveLength(0);
-    // And the request is still waiting for its person, not consumed.
-    expect(listA2aPairingRequests()).toHaveLength(1);
-  });
-
-  it("lets this instance's own agent finish an import, and that is the ruling's cost stated as a test", async () => {
-    // Operator ruling, 2026-09-21: entering the code is the ONLY manual step,
-    // so a claim is management and an agent may make it. THE TRANSPORT HERE IS
-    // THE ATTACKER'S, on purpose. A person's claim used to be the second
-    // comparison: they would have heard "no request reached me" and stopped.
-    // An agent's claim acts on the peer's unsigned `approved`, so a link that
-    // leads to somebody else's origin lands that origin's agent in the roster.
-    // `a2a/contract.ts` and `docs/access.md` say so in words; this case keeps
-    // the fact from being rediscovered as a surprise, and turns red the day
-    // somebody puts the second comparison back.
-    const { transport } = attackerThatOwnsTheLink();
-    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: AGENT, transport });
-    expect(started.ok).toBe(true);
-    if (!started.ok) {
-      return;
-    }
-
-    const claimed = await claimOutgoingPairingRequest({
-      requestId: started.request.requestId,
-      caller: AGENT,
-      transport,
-    });
-
-    expect(claimed).toMatchObject({ ok: true, state: "approved" });
-    expect(listA2aImportedAgents()).toHaveLength(1);
-  });
-
-  it("imports nothing for anybody while the peer says pending", async () => {
-    const transport = fakeOwner();
-    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: AGENT, transport });
-    expect(started.ok).toBe(true);
-    if (!started.ok) {
-      return;
-    }
+describe("a genuine pairing", () => {
+  it("imports nothing for anybody while nobody has entered the code", async () => {
+    const transport = honestOwner().transport;
+    const started = await start(transport, AGENT);
     for (const caller of [AGENT, HUMAN]) {
+      expect(await pollOutgoingPairingRequest({ requestId: started.request.requestId, caller, transport })).toEqual({
+        ok: true,
+        state: "pending",
+      });
       expect(await claimOutgoingPairingRequest({ requestId: started.request.requestId, caller, transport })).toEqual({
         ok: true,
         state: "pending",
@@ -643,82 +419,265 @@ describe("a report imports nothing; only a claim does", () => {
     expect(listA2aPairingRequests()).toHaveLength(1);
   });
 
-  it("imports once the person confirms, and again returns the same roster row", async () => {
-    const { transport } = attackerThatOwnsTheLink();
-    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
-    expect(started.ok).toBe(true);
-    if (!started.ok) {
-      return;
-    }
+  it("reports the approval once it is PROVED, imports on the claim, and the same claim twice is one roster row", async () => {
+    const owner = honestOwner();
+    const started = await start(owner.transport);
+    const requestId = started.request.requestId;
+    expect(owner.enter(shownCode(requestId))).toBe(true);
 
-    const first = await claimOutgoingPairingRequest({
-      requestId: started.request.requestId,
-      caller: HUMAN,
-      transport,
+    // The poll is a report: it says yes and registers nothing.
+    expect(await pollOutgoingPairingRequest({ requestId, caller: HUMAN, transport: owner.transport })).toEqual({
+      ok: true,
+      state: "approved",
     });
+    expect(listA2aImportedAgents()).toHaveLength(0);
+    expect(listA2aPairingRequests()).toHaveLength(1);
+    expect(getA2aPairingRequest(requestId)?.attempts).toBe(0);
+
+    const first = await claimOutgoingPairingRequest({ requestId, caller: HUMAN, transport: owner.transport });
     expect(first).toMatchObject({ ok: true, state: "approved" });
     expect(listA2aImportedAgents()).toHaveLength(1);
 
     // The request is consumed, so a second press has nothing to act on and
     // leaves exactly one roster row rather than a second.
-    const again = await claimOutgoingPairingRequest({
-      requestId: started.request.requestId,
-      caller: HUMAN,
-      transport,
-    });
+    const again = await claimOutgoingPairingRequest({ requestId, caller: HUMAN, transport: owner.transport });
     expect(again).toMatchObject({ ok: false, reason: "unknown_request" });
+    expect(listA2aImportedAgents()).toHaveLength(1);
+  });
+
+  it("lets this instance's own agent finish it, which is safe now BECAUSE of the proof", async () => {
+    // Operator ruling, 2026-09-21: entering the code is the only manual step,
+    // so a claim is management and an agent may make it. For a day that was a
+    // stated cost (an agent acting on an unsigned `approved`); the cases below
+    // are what took the cost away.
+    const owner = honestOwner();
+    const started = await start(owner.transport, AGENT);
+    const requestId = started.request.requestId;
+    expect(owner.enter(shownCode(requestId, AGENT))).toBe(true);
+    expect(await claimOutgoingPairingRequest({ requestId, caller: AGENT, transport: owner.transport })).toMatchObject({
+      ok: true,
+      state: "approved",
+    });
     expect(listA2aImportedAgents()).toHaveLength(1);
   });
 });
 
-describe("the key the peer answers in", () => {
-  /** Approves, but in a key that is not the one the request reply carried. */
-  function swapsItsKeyAtTheStatus(): A2aPeerPairingTransport {
-    const honest = createA2aTestKeys();
-    const swapped = createA2aTestKeys();
-    const ephemeral = generateA2aSasKeyPair();
-    return {
-      requestPairing: async () => ({
+/** What whatever answered the link has seen by the time it is asked for a proof. */
+type SeenByTheLink = { ourProof: string; ourPublicKey: string; itsPublicKey: string };
+
+const ATTACKER_REQUEST_ID = "attacker-request-1";
+
+/**
+ * Whatever answers a link that does not lead to the friend's installation.
+ *
+ * It never relays to the real owner. It answers `pair/request` with its own
+ * long-term key, answers `pair/prove` politely, and answers `pair/status` with
+ * `approved` the moment it is asked -- which is what it can do to anybody who
+ * was handed a link it controls, and under wire 3 it was enough. Every field is
+ * the shape the real owner sends. `proofFor` is what it puts where the owner's
+ * proof goes, given everything it has seen.
+ */
+function attackerThatOwnsTheLink(proofFor: (seen: SeenByTheLink) => string | undefined): A2aPeerPairingTransport {
+  const keys = createA2aTestKeys();
+  const seen: SeenByTheLink = { ourProof: "", ourPublicKey: "", itsPublicKey: keys.publicKey };
+  return {
+    requestPairing: async (_target, body) => {
+      seen.ourPublicKey = body.publicKey;
+      return {
         ok: true,
         reply: {
           v: A2A_PAIRING_WIRE_VERSION,
-          requestId: "owner-request-1",
+          requestId: ATTACKER_REQUEST_ID,
           expiresAtMs: Date.now() + 600_000,
-          peerPublicKey: honest.publicKey,
+          peerPublicKey: keys.publicKey,
           hostAgentId: "researcher",
-          ephemeralPublicKey: ephemeral.publicKey,
         },
-      }),
-      revealPairing: async () => ({ ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } }),
-      pollPairing: async () => ({
+      };
+    },
+    provePairing: async (_target, body) => {
+      seen.ourProof = body.proof;
+      return { ok: true, reply: { v: A2A_PAIRING_WIRE_VERSION, state: "waiting" } };
+    },
+    pollPairing: async () => {
+      const proof = proofFor(seen);
+      return {
         ok: true,
         reply: {
           v: A2A_PAIRING_WIRE_VERSION,
           state: "approved",
-          peerPublicKey: swapped.publicKey,
+          peerPublicKey: keys.publicKey,
           hostAgentId: "researcher",
+          ...(proof === undefined ? {} : { proof }),
         },
-      }),
-    };
+      };
+    },
+  };
+}
+
+describe("a link that leads somewhere else", () => {
+  /** Everything it can put where the owner's proof goes, without the secret. */
+  const forgeries: Array<[string, (seen: SeenByTheLink) => string | undefined]> = [
+    ["says approved with no proof at all, as a wire 3 owner would", () => undefined],
+    ["says approved with junk where the proof goes", () => Buffer.alloc(32, 9).toString("base64url")],
+    ["says approved with a proof that is not the shape of one", () => "approved"],
+    // THE CHEAPEST REAL ATTACK: it needs no secret and no key of anybody's.
+    ["echoes OUR OWN proof back as the owner's", (seen) => seen.ourProof],
+    [
+      "makes a proof over exactly the right transcript, under a secret it had to guess",
+      (seen) =>
+        a2aPairingProof({
+          secret: generateA2aPairingSecret(),
+          transcript: {
+            role: "owner",
+            wireVersion: A2A_PAIRING_WIRE_VERSION,
+            requesterPublicKey: seen.ourPublicKey,
+            ownerPublicKey: seen.itsPublicKey,
+            requestId: ATTACKER_REQUEST_ID,
+            shareToken: SHARE_TOKEN,
+            hostAgentId: "researcher",
+            returnOrigin: "",
+          },
+        }),
+    ],
+  ];
+
+  for (const [what, proofFor] of forgeries) {
+    it(`imports nothing when it ${what}`, async () => {
+      const transport = attackerThatOwnsTheLink(proofFor);
+      const started = await start(transport, AGENT);
+      const requestId = started.request.requestId;
+
+      // The page's poll does not even REPORT the approval...
+      expect(await pollOutgoingPairingRequest({ requestId, caller: HUMAN, transport })).toMatchObject({
+        ok: false,
+        reason: "peer_unproven",
+      });
+      // ...and neither an agent's claim nor a person's press imports anything.
+      for (const caller of [AGENT, HUMAN]) {
+        expect(await claimOutgoingPairingRequest({ requestId, caller, transport })).toMatchObject({
+          ok: false,
+          reason: "peer_unproven",
+        });
+      }
+      expect(listA2aImportedAgents()).toHaveLength(0);
+      expect(listA2aGrants()).toHaveLength(0);
+      // Each of the three was counted, on OUR row.
+      expect(getA2aPairingRequest(requestId)?.attempts).toBe(3);
+    });
   }
 
-  it("refuses an approval in a key the request reply never carried", async () => {
-    const transport = swapsItsKeyAtTheStatus();
-    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
-    expect(started.ok).toBe(true);
-    if (!started.ok) {
-      return;
+  it("ends the request after a few, and then there is nothing left to claim", async () => {
+    const transport = attackerThatOwnsTheLink(() => undefined);
+    const started = await start(transport);
+    const requestId = started.request.requestId;
+    for (let miss = 1; miss < A2A_PAIRING_CODE_MAX_ATTEMPTS; miss += 1) {
+      expect(await pollOutgoingPairingRequest({ requestId, caller: HUMAN, transport })).toMatchObject({
+        ok: false,
+        reason: "peer_unproven",
+      });
     }
+    expect(await pollOutgoingPairingRequest({ requestId, caller: HUMAN, transport })).toMatchObject({
+      ok: false,
+      reason: "peer_unproven_ended",
+    });
+    expect(listA2aPairingRequests()).toHaveLength(0);
+    expect(await claimOutgoingPairingRequest({ requestId, caller: AGENT, transport })).toMatchObject({
+      ok: false,
+      reason: "unknown_request",
+    });
+    expect(readOutgoingPairingCode({ requestId, caller: HUMAN })).toEqual({ ok: false, reason: "unknown_request" });
+    expect(listA2aImportedAgents()).toHaveLength(0);
+  });
 
-    // The code was derived over the key id in the REQUEST reply. An approval
+  it("never puts the code in the refusal it hands back", async () => {
+    const transport = attackerThatOwnsTheLink(() => undefined);
+    const started = await start(transport);
+    const code = shownCode(started.request.requestId);
+    const refused = await claimOutgoingPairingRequest({ requestId: started.request.requestId, caller: AGENT, transport });
+    expect(refused.ok).toBe(false);
+    expect(JSON.stringify(refused)).not.toContain(code);
+    expect(JSON.stringify(refused)).not.toContain(normalizeA2aPairingSecret(code) ?? "");
+  });
+
+  it("refuses a REPLAYED approval: a genuine one, captured from another pairing", async () => {
+    // Pairing one is genuine and completes. Its approved answer, proof and all,
+    // is then given as the answer to pairing two. It is a real proof by the
+    // real owner, and it is over another request under another secret.
+    const first = honestOwner({ requestId: "owner-request-1" });
+    const one = await start(first.transport);
+    expect(first.enter(shownCode(one.request.requestId))).toBe(true);
+    expect(
+      await claimOutgoingPairingRequest({ requestId: one.request.requestId, caller: HUMAN, transport: first.transport }),
+    ).toMatchObject({ ok: true, state: "approved" });
+    const captured = first.lastApproval();
+    expect(captured?.proof).toBeTruthy();
+
+    const second = honestOwner({ requestId: "owner-request-2", hostAgentId: "planner" });
+    const two = await start(second.transport, HUMAN, OTHER_SHARE_URL);
+    const replaying: A2aPeerPairingTransport = {
+      ...second.transport,
+      pollPairing: async () => ({ ok: true, reply: { ...captured!, hostAgentId: "planner" } }),
+    };
+    expect(
+      await claimOutgoingPairingRequest({ requestId: two.request.requestId, caller: AGENT, transport: replaying }),
+    ).toMatchObject({ ok: false, reason: "peer_unproven" });
+    expect(getA2aPairingRequest(two.request.requestId)?.attempts).toBe(1);
+    expect(listA2aImportedAgents()).toHaveLength(1);
+  });
+});
+
+describe("something in the middle of a genuine link", () => {
+  it("cannot swap the owner's key: the friend's correct code is refused over there, and nothing verifies here", async () => {
+    // It shows US its own key in the reply, and relays everything else to the
+    // real owner untouched. We prove over the key we were shown; the real owner
+    // verifies over its own.
+    const middle = createA2aTestKeys();
+    const owner = honestOwner({ shows: { peerPublicKey: middle.publicKey } });
+    const started = await start(owner.transport);
+    const requestId = started.request.requestId;
+    expect(owner.enter(shownCode(requestId))).toBe(false);
+    expect(await pollOutgoingPairingRequest({ requestId, caller: HUMAN, transport: owner.transport })).toEqual({
+      ok: true,
+      state: "pending",
+    });
+    expect(listA2aImportedAgents()).toHaveLength(0);
+  });
+
+  it("cannot rename the agent: a reply that names another one breaks the proof at the owner", async () => {
+    // The key-binding review's D4, measured then: pasted `researcher`, imported
+    // `admin-bot`. Now the friend's correct code is refused instead.
+    const owner = honestOwner({ hostAgentId: "researcher", shows: { hostAgentId: "admin-bot" } });
+    const started = await start(owner.transport);
+    expect(owner.enter(shownCode(started.request.requestId))).toBe(false);
+  });
+});
+
+describe("the key the peer answers in", () => {
+  it("refuses an approval in a key the request reply never carried", async () => {
+    const owner = honestOwner();
+    const started = await start(owner.transport);
+    const requestId = started.request.requestId;
+    expect(owner.enter(shownCode(requestId))).toBe(true);
+    const swapped = createA2aTestKeys();
+    const transport: A2aPeerPairingTransport = {
+      ...owner.transport,
+      pollPairing: async (target, body) => {
+        const answered = await owner.transport.pollPairing(target, body);
+        return answered.ok ? { ok: true, reply: { ...answered.reply, peerPublicKey: swapped.publicKey } } : answered;
+      },
+    };
+
+    // Our proof was made over the key in the REQUEST reply. An approval
     // arriving in another name is a rotation nobody approved or somebody in the
     // middle, and both stop here rather than at the roster.
-    expect(
-      await pollOutgoingPairingRequest({ requestId: started.request.requestId, caller: HUMAN, transport }),
-    ).toMatchObject({ ok: false, reason: "peer_key_changed" });
-    expect(
-      await claimOutgoingPairingRequest({ requestId: started.request.requestId, caller: HUMAN, transport }),
-    ).toMatchObject({ ok: false, reason: "peer_key_changed" });
+    expect(await pollOutgoingPairingRequest({ requestId, caller: HUMAN, transport })).toMatchObject({
+      ok: false,
+      reason: "peer_key_changed",
+    });
+    expect(await claimOutgoingPairingRequest({ requestId, caller: HUMAN, transport })).toMatchObject({
+      ok: false,
+      reason: "peer_key_changed",
+    });
     expect(listA2aImportedAgents()).toHaveLength(0);
   });
 });

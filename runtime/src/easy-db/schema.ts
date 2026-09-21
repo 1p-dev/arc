@@ -82,7 +82,13 @@ const INSTANCE_TRANSFER_SCHEMA_VERSION = A2A_REPLY_POKE_SCHEMA_VERSION + 1;
  * regression in whatever else that commit touched.
  */
 const INSTANCE_TRANSFER_MAINTENANCE_SCHEMA_VERSION = INSTANCE_TRANSFER_SCHEMA_VERSION + 1;
-export const EASY_DB_SCHEMA_VERSION = INSTANCE_TRANSFER_MAINTENANCE_SCHEMA_VERSION;
+/**
+ * Pairing wire 4: the two proofs of knowledge a pending request carries
+ * (`ensureA2aPairingProofColumns`), and the one-time end of every request that
+ * was in flight under wire 3. Chained off whatever came last, never a literal.
+ */
+const A2A_PAIRING_PROOF_SCHEMA_VERSION = INSTANCE_TRANSFER_MAINTENANCE_SCHEMA_VERSION + 1;
+export const EASY_DB_SCHEMA_VERSION = A2A_PAIRING_PROOF_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -457,6 +463,67 @@ function ensureA2aPairingSasColumns(db: DatabaseSync): void {
   }
   if (!columns.some((column) => column.name === "sas_private")) {
     db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN sas_private TEXT");
+  }
+}
+
+/**
+ * Pairing wire 4: a pending request carries PROOFS, and no longer a code.
+ *
+ * `requester_proof` is on the OWNER's row: the asking installation's MAC under
+ * the secret its person copied out, stored until the owner's person enters that
+ * secret and it is checked against this. `owner_proof` is on the same row and
+ * is written by the approval that consumed it: the owner's own MAC, which the
+ * asking side fetches with its next status call and verifies before it imports
+ * anything (`a2a/pairing/proof.ts`). Neither is a secret worth stealing: each
+ * is a MAC over a public transcript under a 150-bit key that is never stored
+ * on this side at all.
+ *
+ * THE FOUR WIRE 3 COLUMNS STAY, NULLABLE AND UNUSED: `code_hash` (NOT NULL, so
+ * it is written as an empty string), `code_salt`, `sas_commitment` and
+ * `sas_private`. Nothing reads them. Dropping a column is a table rebuild in
+ * SQLite for no gain, and the asking side's `code` column is still in use: it
+ * holds the secret its own person copies out.
+ *
+ * THE DELETE RUNS ONCE, WITH THE COLUMN ADDS, IN ONE TRANSACTION. Every row in
+ * the table at that moment is a wire 3 request: it holds a derived code and no
+ * proof, so under wire 4 it can be neither approved nor claimed. They live ten
+ * minutes; a person asks again. "Once" is decided by the first column being
+ * absent, so the delete and the add that ends that condition must not be
+ * separable: a process that died after the ALTER and before the DELETE would
+ * never delete, and would leave requests nobody can finish on a page with a box
+ * to type into. SQLite's DDL is transactional, so either all of it happened or
+ * none of it did, and a boot after a crash does the whole of it again. The
+ * DELETE is first inside the transaction as well, which costs nothing and keeps
+ * the order right for a reader who takes the transaction away. Not nested: the
+ * runner calls this outside any transaction, as it calls
+ * `ensureA2aOpenPublications`, whose shape this follows.
+ *
+ * Grants, peers, publications and imports are not touched by this migration or
+ * by wire 4 at all.
+ */
+function ensureA2aPairingProofColumns(db: DatabaseSync): void {
+  const has = (name: string): boolean =>
+    (db.prepare("PRAGMA table_info(a2a_pairing_requests)").all() as Array<{ name: string }>).some(
+      (column) => column.name === name,
+    );
+  if (!has("requester_proof")) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec("DELETE FROM a2a_pairing_requests");
+      db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN requester_proof TEXT");
+      if (!has("owner_proof")) {
+        db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN owner_proof TEXT");
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  // Cannot be reached with the first column present and this one absent, since
+  // they are added together. Asked anyway, like every column in this file.
+  if (!has("owner_proof")) {
+    db.exec("ALTER TABLE a2a_pairing_requests ADD COLUMN owner_proof TEXT");
   }
 }
 
@@ -2253,6 +2320,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureA2aPairingCodeSaltColumn(db);
   ensureA2aPublicationProjectColumn(db);
   ensureA2aPairingSasColumns(db);
+  ensureA2aPairingProofColumns(db);
   ensureA2aContextChainColumns(db);
   ensureA2aContextReplyPokeColumn(db);
   ensureA2aGrantReturnOriginColumn(db);

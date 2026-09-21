@@ -56,12 +56,12 @@ const TAB_HEADERS: Record<ConnectionsTab, { description: string; prompt: string 
   sharedWithYou: {
     description: "Agents other people have shared with this installation, and the links you have asked about.",
     prompt:
-      "Someone sent me a link to one of their agents. Explain what happens when I paste it on the Connections page, why there is a code to read out, and where the agent ends up.",
+      "Someone sent me a link to one of their agents. Explain what happens when I paste it on the Connections page, why there is a code to send them, and where the agent ends up.",
   },
   requests: {
     description: "People who have asked to use one of your agents and are waiting for you.",
     prompt:
-      "Explain the requests on the Connections page: how I check who is asking, why I have to enter a code they read out, and what turning one down does.",
+      "Explain the requests on the Connections page: how I check who is asking, why I have to enter a code they send me, and what turning one down does.",
   },
   publicLinks: {
     description: "A sandboxed agent anyone can talk to, with no pairing and no approval.",

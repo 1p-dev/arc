@@ -2,17 +2,19 @@
  * Talking to the other instance during a pairing, and the wire shapes both
  * sides agree on.
  *
- * Two calls and no more. `request` hands the owner our public key and a
- * COMMITMENT to the code our human will read out; `status` asks whether a
- * person over there has approved yet. Neither carries a code, and the owner
- * never sends us one -- it only ever says yes or not yet.
+ * Three calls and no more. `request` hands the owner our public key and names
+ * the share; `prove` hands it our PROOF that we hold the secret our person is
+ * about to copy to theirs; `status` asks whether a person over there has
+ * entered it yet, and an `approved` answer carries the owner's proof in return.
+ * None of them carries the secret in any form, and the owner never sends us one.
  *
  * SELF-CERTIFYING, DELIBERATELY. At first contact neither side knows the
  * other's key, so each presents its key in the body and signs the request with
  * it, and the receiver checks that the key id in the signature matches the key
  * in the body. That proves possession of the key being presented, which is all
  * it can prove and all it needs to: it says nothing about WHO holds it. The
- * human code is what turns a proved key into an identity somebody vouched for.
+ * copied secret is what turns a proved key into the key of the installation
+ * somebody's friend really runs (`proof.ts`).
  *
  * The transport is an interface so the pairing logic can be driven without a
  * server. The HTTP one signs with the RFC 9421 profile through the shared
@@ -64,8 +66,8 @@ export function a2aPairingStatusUrl(origin: string): string {
   return `${origin}${A2A_HTTP_ROUTE_PREFIX}/pair/status`;
 }
 
-export function a2aPairingRevealUrl(origin: string): string {
-  return `${origin}${A2A_HTTP_ROUTE_PREFIX}/pair/reveal`;
+export function a2aPairingProveUrl(origin: string): string {
+  return `${origin}${A2A_HTTP_ROUTE_PREFIX}/pair/prove`;
 }
 
 /** The URL an operator sends to the other person. */
@@ -177,21 +179,15 @@ export type A2aPairingRequestBody = A2aPairingWireEnvelope & {
   /**
    * THE SHARE TOKEN, exactly as the requester's person pasted it.
    *
-   * It replaced `hostAgentId` when the share link stopped naming the agent, and
-   * that is why the pairing wire moved to version 3: this field is signed and
-   * it is in the transcript the spoken code is derived from, so an old
-   * requester's body means something different from a new one's and the two
-   * must not be read as the same request.
+   * It replaced `hostAgentId` when the share link stopped naming the agent
+   * (pairing wire 3). It is signed here and its hash is in the transcript both
+   * proofs are over, so two people agreeing on a secret are agreeing about the
+   * same publication.
    *
    * The owner resolves it to a publication. An unknown or rotated token is
    * answered by the decoy, exactly as an unpublished agent id used to be.
    */
   shareToken: string;
-  /**
-   * The exchange's salt, and the HKDF salt the code is derived with. Not a
-   * secret: it is here so one table of hashes cannot cover every pairing.
-   */
-  codeSalt: string;
   /**
    * WHERE THIS INSTANCE CAN BE CALLED BACK, as `https://host[:port]`.
    *
@@ -205,10 +201,10 @@ export type A2aPairingRequestBody = A2aPairingWireEnvelope & {
    * the existing mapped chat ... disclosed in the same human approval") and it
    * was never built.
    *
-   * It is in the SIGNED request body and in the key-binding transcript, so it
-   * cannot be swapped in flight: an address substituted between the two
-   * instances changes the code one side derives and the two people read out
-   * strings that do not match.
+   * It is in the SIGNED request body and in the transcript both proofs are
+   * over, so it cannot be swapped in flight: an address substituted between the
+   * two instances makes the owner rebuild a transcript the asking side never
+   * proved over, and the friend's correct secret is refused.
    *
    * ABSENT IS A REAL ANSWER, not a failure. An instance with no configured
    * public URL cannot be called back, and it can still hold a conversation,
@@ -217,15 +213,12 @@ export type A2aPairingRequestBody = A2aPairingWireEnvelope & {
    */
   returnOrigin?: string;
   /**
-   * A COMMITMENT TO AN EPHEMERAL KEY, not to a code.
-   *
-   * The requester no longer picks the code: both sides derive it from the
-   * exchange, so what crosses here first is a hash of this side's contribution,
-   * and the reveal comes after the owner has chosen its own. Without that
-   * order the second party could grind its contribution until the code suited
-   * it -- see `sas.ts`, and ZRTP and `m.sas.v1` before it.
+   * NOTHING DERIVED FROM THE SECRET IS HERE. The asking side's proof needs the
+   * owner's request id and the owner's key as this side sees it, which are in
+   * the reply to this call, so it travels on the next one (`pair/prove`). The
+   * commitment, the salt and the ephemeral key of wires 2 and 3 are gone with
+   * the short authenticated string.
    */
-  sasCommitment: string;
 };
 
 export type A2aPairingRequestReply = A2aPairingWireEnvelope & {
@@ -234,10 +227,10 @@ export type A2aPairingRequestReply = A2aPairingWireEnvelope & {
   expiresAtMs: number;
   /**
    * The owner's own public key, AS IT PRESENTED IT. The reply is plain JSON and
-   * is not signed, so this proves nothing on its own: what proves it is the
-   * owner's next signed request, which fails closed against the row we record
-   * here. `outgoing.ts` says the same at length, and section 01's handoff
-   * carries it as a named limitation.
+   * is not signed, so this proves nothing on its own. What proves it is the
+   * owner's PROOF on an approved status reply: a MAC under the secret our
+   * person copied to theirs, over a transcript naming exactly this key. Whatever
+   * substituted it cannot make that MAC, and nothing is imported without it.
    */
   peerPublicKey: string;
   /**
@@ -245,20 +238,19 @@ export type A2aPairingRequestReply = A2aPairingWireEnvelope & {
    *
    * Taken on the requester's side without a local check, because there is
    * nothing local to check it against any more -- and it does not need one: it
-   * is in the transcript, so an owner that answers with one id and derives with
-   * another produces a code that does not match what its own person reads out.
-   * The requester builds the PROTOCOL endpoint from it and the pasted origin.
+   * is in the transcript, so a reply that names another agent makes the two
+   * sides prove over different transcripts and the friend's correct secret is
+   * refused. The requester builds the PROTOCOL endpoint from it and the pasted
+   * origin.
    */
   hostAgentId: string;
-  /** The owner's ephemeral X25519 public key, raw base64url. Half the transcript. */
-  ephemeralPublicKey: string;
   /**
    * NO DISPLAY NAME, DELIBERATELY. This reply is the one an unapproved stranger
    * can obtain, so every field in it is a field an unauthenticated caller
-   * learns. An agent this instance does not publish answers with exactly these
+   * learns. A token this instance does not know answers with exactly these
    * four, so a probe cannot tell a real publication from a decoy; a name would
-   * be the tell. The owner sends the display name in the STATUS reply once a
-   * person has approved, and the requester takes it then.
+   * be the tell. The name, the description and the picture come from the share
+   * card, which the requester fetches once the pairing is proved.
    */
 };
 
@@ -290,6 +282,17 @@ export type A2aPairingStatusReply = A2aPairingWireEnvelope & {
   peerPublicKey: string;
   hostAgentId: string;
   /**
+   * THE OWNER'S PROOF OF KNOWLEDGE, with `approved` and only then.
+   *
+   * What makes `approved` mean anything. The asking side verifies it with the
+   * secret it minted, over the pairing as IT sees it, before it so much as
+   * reports the approval; an `approved` without one, or with one that does not
+   * verify, is refused and counted and imports nothing. Absent on an approval
+   * whose pending row has expired: the grant is real, and a requester that has
+   * not fetched the proof by then pairs again.
+   */
+  proof?: string;
+  /**
    * NO DISPLAY NAME ANY MORE, AND ONE OWNER INSTEAD OF TWO. It used to arrive
    * here, on the one reply an approved peer could get it from. The share card
    * at `/__a2a__/share/<token>` is now the single place a name, a description
@@ -300,19 +303,25 @@ export type A2aPairingStatusReply = A2aPairingWireEnvelope & {
    */
 };
 
-/** The requester's contribution, once the owner's is in hand. */
-export type A2aPairingRevealBody = A2aPairingWireEnvelope & {
+/**
+ * The asking side's proof of knowledge, once the owner's reply is in hand.
+ *
+ * A separate call because the transcript it is over names the owner's request
+ * id and the owner's key as this side sees it, and both arrive in the reply to
+ * `pair/request`.
+ */
+export type A2aPairingProveBody = A2aPairingWireEnvelope & {
   publicKey: string;
   /** The owner's id for this request. */
   requestId: string;
   /** The share token this exchange is for, as pasted. */
   shareToken: string;
-  /** The key the commitment in the request was over. */
-  ephemeralPublicKey: string;
+  /** `proof.ts`: HMAC-SHA256 under the copied secret, base64url. Never the secret. */
+  proof: string;
 };
 
-export type A2aPairingRevealReply = A2aPairingWireEnvelope & {
-  /** `waiting` once both contributions are in and a person has to act. */
+export type A2aPairingProveReply = A2aPairingWireEnvelope & {
+  /** `waiting` once the proof is kept and a person has to act. */
   state: "waiting" | "unknown";
 };
 
@@ -346,10 +355,10 @@ export type A2aPeerPairingTransport = {
     target: A2aPeerTarget,
     body: A2aPairingRequestBody,
   ): Promise<A2aPeerCallResult<A2aPairingRequestReply>>;
-  revealPairing(
+  provePairing(
     target: A2aPeerTarget,
-    body: A2aPairingRevealBody,
-  ): Promise<A2aPeerCallResult<A2aPairingRevealReply>>;
+    body: A2aPairingProveBody,
+  ): Promise<A2aPeerCallResult<A2aPairingProveReply>>;
   pollPairing(target: A2aPeerTarget, body: A2aPairingStatusBody): Promise<A2aPeerCallResult<A2aPairingStatusReply>>;
 };
 
@@ -486,10 +495,10 @@ export function createHttpA2aPeerPairingTransport(params: {
         url: a2aPairingRequestUrl(target.origin),
         body: { ...body, v: A2A_PAIRING_WIRE_VERSION },
       }),
-    revealPairing: async (target, body) =>
-      await postSigned<A2aPairingRevealReply>({
+    provePairing: async (target, body) =>
+      await postSigned<A2aPairingProveReply>({
         fetchImpl: signedFetchFor(target),
-        url: a2aPairingRevealUrl(target.origin),
+        url: a2aPairingProveUrl(target.origin),
         body: { ...body, v: A2A_PAIRING_WIRE_VERSION },
       }),
     pollPairing: async (target, body) =>

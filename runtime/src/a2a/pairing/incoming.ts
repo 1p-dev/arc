@@ -2,12 +2,14 @@
  * The OWNER's half of a pairing: a peer asked to use one of our published
  * agents, and a person decides.
  *
- * The shape is `docs/access.md` steps 2 to 4. The requester's runtime sends a
- * signed request carrying its public key and a COMMITMENT to a code -- never
- * the code, so a proxy that logged the request body learned nothing that lets
- * it approve anything. We record a pending request bound to that exact peer,
- * that exact publication and that direction. A person on the other end reads
- * the code out; a person here types it in; only then is there a grant.
+ * The shape is `docs/access.md` steps 2 to 4 under pairing wire 4. The
+ * requester's runtime sends a signed request carrying its public key, and then
+ * its PROOF that it holds a secret its person is copying to ours
+ * (`proof.ts`). The secret itself never reaches this installation over the
+ * wire in any form. We record a pending request bound to that exact peer, that
+ * exact publication and that direction. A person here enters the secret their
+ * friend sent them; it is checked against the stored proof there and then; and
+ * only a match makes a grant.
  *
  * Three things this module refuses, and each is a rule from that document:
  *
@@ -15,47 +17,47 @@
  *     the self-sharing case the product supports, and those are two instances
  *     with two keys; a single instance importing its own publication is a loop
  *     with nothing on the other end of it.
- *   - Confirmation by anything that is not a person. An agent may prepare,
- *     list and manage, and its scopes do not matter here: the code exists so
- *     that a human on each side agrees out of band, and a tool that can read
- *     or submit one has removed the only step that is not automatic.
- *   - A code that is wrong, late or tried too often, all of them
- *     indistinguishable from each other and from a request that never existed.
+ *   - Entering the secret by anything that is not a person. An agent may
+ *     prepare, list and manage, and its scopes do not matter here: entering it
+ *     is the act that admits another installation to an agent of ours, and it
+ *     is the one step of a pairing that is always a person's.
+ *   - A secret that is wrong, late or tried too often. Wrong includes RIGHT BUT
+ *     ENTERED ON THE WRONG ROW: a request from anybody but the friend's own
+ *     installation carries a proof over different keys, so the friend's correct
+ *     secret fails against it exactly as a typo does, is counted, and grants
+ *     nothing.
  *
  * Recording a peer row is NOT an approval. The row exists so the request can
- * name the key it came from; nothing is granted until a person types the code.
+ * name the key it came from; nothing is granted until a person enters the
+ * secret.
  */
 
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import {
-  a2aSasCommitmentMatches,
-  a2aSasPublicKeyFromPrivate,
-  deriveA2aSasCode,
-  generateA2aSasKeyPair,
-} from "./sas.js";
-import {
-  A2A_PAIRING_CODE_MAX_ATTEMPTS,
-  A2A_PAIRING_CODE_TTL_MS,
-  a2aPairingCodeCommitment,
-  a2aPairingCodeMatches,
-  normalizeA2aPairingCode,
-} from "../pairing-code.js";
+import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
+import { A2A_PAIRING_CODE_MAX_ATTEMPTS, A2A_PAIRING_CODE_TTL_MS } from "../pairing-code.js";
 import { normalizeA2aOrigin } from "../origin.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant, findLiveA2aGrant } from "../store/grants.js";
 import {
   chargeFailedA2aPairingAttempt,
+  consumeA2aPairingRequest,
   createA2aPairingRequest,
   deleteA2aPairingRequest,
   getA2aPairingRequest,
-  settleA2aSasDerivation,
   listA2aPairingRequests,
+  recordA2aPairingRequesterProof,
 } from "../store/pairing-requests.js";
 import { deriveA2aPeerKeyId, getA2aPeer, getA2aPeerByKeyId, upsertA2aPeer } from "../store/peers.js";
 import { findA2aPublishedAgentByShareToken, getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aGrant, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../store/types.js";
 import { authorizeA2aPairingConfirmation, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
+import {
+  a2aPairingProof,
+  a2aPairingProofMatches,
+  isA2aPairingProofShape,
+  type A2aPairingProofTranscript,
+} from "./proof.js";
 
 export type A2aIncomingRequestFailure =
   /** The key is unreadable, so there is nothing to bind the request to. */
@@ -76,8 +78,6 @@ export type A2aIncomingRequestResult =
       peer: A2aPeer;
       publication: A2aPublishedAgent;
       created: boolean;
-      /** This instance's ephemeral public key for the exchange. */
-      ephemeralPublicKey: string;
     }
   | { ok: false; reason: A2aIncomingRequestFailure; detail?: string };
 
@@ -94,11 +94,6 @@ export type RecordIncomingPairingRequestInput = {
    * `unknown_publication`, which the route answers with the decoy.
    */
   shareToken: string;
-  /** The requester's S256 commitment to the code its human will read out. */
-  /** The requester's commitment to its ephemeral key. Checked at the reveal. */
-  sasCommitment: string;
-  /** The exchange's salt: the HKDF salt both sides derive the code with. */
-  codeSalt: string;
   /**
    * WHERE THE REQUESTER MAY BE CALLED BACK, from the signed request body.
    *
@@ -118,8 +113,12 @@ export type RecordIncomingPairingRequestInput = {
  *
  * Deduplicating: a peer that retries, or whose first attempt was lost, gets the
  * request it already has rather than a second one. Two pending requests for the
- * same triple would mean two codes, and a person approving the older one after
- * the peer moved on.
+ * same triple would be two rows for one person to choose between, and only one
+ * of them holds the proof for the secret they were sent.
+ *
+ * NOTHING HERE IS A CONTRIBUTION TO A CODE ANY MORE. Wire 3 minted an ephemeral
+ * key at this point; under wire 4 the owner contributes its request id and its
+ * identity key, both of which the asking side's proof names.
  */
 export async function recordIncomingPairingRequest(
   input: RecordIncomingPairingRequestInput,
@@ -167,36 +166,26 @@ export async function recordIncomingPairingRequest(
     return { ok: false, reason: "already_granted" };
   }
 
-  const pending = listA2aPairingRequests({ direction: A2A_INCOMING_GRANT_DIRECTION, now }).find(
-    (candidate) => candidate.granteePeerId === peer.peerId && candidate.publicationId === publication.publicationId,
+  // PENDING ones only, which is what the list answers: an approved request
+  // keeps its row until it expires so the asking side can fetch the owner's
+  // proof, and if that grant is revoked inside those ten minutes and the peer
+  // asks again, it must get a fresh request and not the spent one.
+  const waiting = listA2aPairingRequests({ direction: A2A_INCOMING_GRANT_DIRECTION, now }).filter(
+    (candidate) => candidate.granteePeerId === peer.peerId,
   );
+  const pending = waiting.find((candidate) => candidate.publicationId === publication.publicationId);
   if (pending) {
-    // A retried request gets the row it already has, and with it the
-    // contribution this side already made: a second ephemeral would derive a
-    // code the requester never sees.
-    return {
-      ok: true,
-      request: pending,
-      peer,
-      publication,
-      created: false,
-      ephemeralPublicKey: sasPublicKeyOf(pending),
-    };
+    // A retried request gets the row it already has, and its request id with
+    // it. The proof on it is rewritten by the `pair/prove` that follows.
+    return { ok: true, request: pending, peer, publication, created: false };
   }
 
   // Is this peer already waiting for something? The card is coalesced on that,
   // not on the request: one peer asking after five agents is one thing an
   // operator has to deal with, and five cards is the notification target the
   // independent review measured.
-  const alreadyWaiting = listA2aPairingRequests({ direction: A2A_INCOMING_GRANT_DIRECTION, now }).some(
-    (candidate) => candidate.granteePeerId === peer.peerId,
-  );
+  const alreadyWaiting = waiting.length > 0;
 
-  // OUR HALF OF THE EXCHANGE. The requester committed to its contribution
-  // before it saw this one, which is what stops either side steering the code
-  // (`sas.ts`). The private key lives on the row until the reveal derives the
-  // code, and goes with it.
-  const ephemeral = generateA2aSasKeyPair();
   // Normalised on the way in, once, so the transcript and the grant carry the
   // same bytes and a peer cannot make two spellings of one address.
   const returnOrigin = normalizeA2aOrigin(input.returnOrigin);
@@ -204,11 +193,6 @@ export async function recordIncomingPairingRequest(
     direction: A2A_INCOMING_GRANT_DIRECTION,
     granteePeerId: peer.peerId,
     publicationId: publication.publicationId,
-    // No code yet: it does not exist until both contributions are in.
-    codeHash: "",
-    codeSalt: input.codeSalt,
-    sasCommitment: input.sasCommitment,
-    sasPrivateKeyPem: ephemeral.privateKeyPem,
     ...(returnOrigin ? { returnOrigin } : {}),
     expiresAtMs: now() + A2A_PAIRING_CODE_TTL_MS,
     now,
@@ -222,42 +206,36 @@ export async function recordIncomingPairingRequest(
       direction: "export",
     });
   }
-  return { ok: true, request, peer, publication, created: true, ephemeralPublicKey: ephemeral.publicKey };
+  return { ok: true, request, peer, publication, created: true };
 }
 
 /**
- * The requester's contribution, checked against what it committed to, and the
- * code derived from the two.
+ * The asking installation's proof of knowledge, kept for the person to check a
+ * secret against.
  *
- * THE COMMITMENT CHECK IS THE PROTOCOL. A reveal that does not match what was
- * committed to is a second party trying to choose the code after seeing this
- * side's contribution, which is exactly what the commit step exists to stop.
+ * NOTHING IS VERIFIED HERE, AND NOTHING CAN BE. This installation does not hold
+ * the secret and never will until its own person enters it; what arrives is a
+ * MAC, and the only thing to do with a MAC whose key you do not have is keep
+ * it. Verification is `approveIncomingPairingRequest`'s.
  *
- * The owner keeps the SALTED HASH of the derived code, not the code: its person
- * types what the other person reads out, and a row worth stealing would undo
- * the point of the exchange.
+ * Who may write it is the whole of the check: the signed caller has to be the
+ * peer the row is bound to, naming the publication the row is for. The latest
+ * proof wins until an approval consumes the row
+ * (`recordA2aPairingRequesterProof` says why).
  */
-export async function recordIncomingPairingReveal(input: {
+export async function recordIncomingPairingProof(input: {
   requesterPublicKey: string;
   requestId: string;
-  /**
-   * The share token the reveal was signed with.
-   *
-   * CHECKED, NOT DECORATIVE. It is in the signed body, and it was declared and
-   * type-checked by the route and then never passed here -- so a field a reader
-   * would reasonably assume was verified was not. It cannot currently be wrong
-   * without the request id also being wrong, because the id resolves the row;
-   * that is precisely why it costs one comparison to make the assumption true
-   * rather than leaving the next reader to discover it is not.
-   */
+  /** The share token the call was signed with. Checked against the row's publication. */
   shareToken: string;
-  ephemeralPublicKey: string;
+  proof: string;
   now?: () => number;
-}): Promise<{ ok: true } | { ok: false; reason: "unknown_request" | "bad_reveal" | "identity_unavailable" }> {
+}): Promise<{ ok: true } | { ok: false; reason: "unknown_request" | "bad_proof" }> {
   const now = input.now ?? Date.now;
-  const self = await ensureSelfA2aPeer(now);
-  if (!self.ok) {
-    return { ok: false, reason: "identity_unavailable" };
+  // The SHAPE first, before any row is read, so the answer to a malformed proof
+  // says nothing about which requests exist.
+  if (!isA2aPairingProofShape(input.proof)) {
+    return { ok: false, reason: "bad_proof" };
   }
   let requesterKeyId: string;
   try {
@@ -272,63 +250,49 @@ export async function recordIncomingPairingReveal(input: {
     !request ||
     request.direction !== A2A_INCOMING_GRANT_DIRECTION ||
     request.granteePeerId !== peer.peerId ||
-    !request.sasPrivateKeyPem ||
-    !request.sasCommitment
+    request.ownerProof
   ) {
     // An id that never existed, one that expired, one for another peer and one
-    // already revealed all read the same from outside.
+    // already approved all read the same from outside.
     return { ok: false, reason: "unknown_request" };
   }
-  if (!a2aSasCommitmentMatches(input.ephemeralPublicKey, request.sasCommitment)) {
-    return { ok: false, reason: "bad_reveal" };
-  }
-
-  // The agent this request is for, from OUR publication row rather than from
-  // anything the caller sent: the requester puts the id its person pasted into
-  // the transcript, and the two only agree when they are the same agent.
+  // The proof names the same publication the request named, or it is not a
+  // proof for this exchange. It reads the same as an id that never existed.
   const publication = getA2aPublishedAgent(request.publicationId);
-  if (!publication) {
+  if (!publication?.shareToken || publication.shareToken !== input.shareToken) {
     return { ok: false, reason: "unknown_request" };
   }
-  // The reveal names the same publication the request named, or it is not a
-  // reveal for this exchange. It reads the same as an id that never existed.
-  if (!publication.shareToken || publication.shareToken !== input.shareToken) {
-    return { ok: false, reason: "unknown_request" };
-  }
-
-  let code: string;
-  try {
-    code = deriveA2aSasCode({
-      role: "owner",
-      privateKeyPem: request.sasPrivateKeyPem,
-      peerEphemeralPublicKey: input.ephemeralPublicKey,
-      requesterKeyId,
-      ownerKeyId: self.peer.keyId,
-      // Both terms of what the token names: the token the requester's person
-      // pasted, and our own id for the agent behind it. From OUR row in both
-      // cases -- a reveal cannot restate either, because they are terms the
-      // code already covers.
-      shareToken: publication.shareToken ?? "",
-      hostAgentId: publication.hostAgentId,
-      // From OUR row, which took it from the signed request body. A reveal
-      // cannot restate it: the address is a term the code already covers.
-      returnOrigin: request.returnOrigin ?? "",
-      requestId: request.requestId,
-      salt: request.codeSalt ?? "",
-    });
-  } catch {
-    return { ok: false, reason: "bad_reveal" };
-  }
-  await settleA2aSasDerivation({
-    requestId: request.requestId,
-    codeHash: a2aPairingCodeCommitment(code, request.codeSalt ?? ""),
-  });
-  return { ok: true };
+  const kept = await recordA2aPairingRequesterProof({ requestId: request.requestId, proof: input.proof });
+  return kept ? { ok: true } : { ok: false, reason: "unknown_request" };
 }
 
-/** The ephemeral public key behind a row's stored private one. */
-function sasPublicKeyOf(request: A2aPairingRequest): string {
-  return request.sasPrivateKeyPem ? a2aSasPublicKeyFromPrivate(request.sasPrivateKeyPem) : "";
+/**
+ * The pairing as THIS installation sees it, for both proofs.
+ *
+ * EVERY FIELD IS OURS. The asking key is the one on the peer row the request is
+ * bound to, which the route took from the SIGNATURE; the owner key is our own;
+ * the token, the agent id and the request id are from our rows; the return
+ * address is what the signed request carried. Nothing a caller could restate
+ * after the fact is in here, which is the point: whatever differs between this
+ * and what the asking side proved over is exactly what somebody changed.
+ */
+function transcriptAsOwnerSeesIt(params: {
+  role: A2aPairingProofTranscript["role"];
+  request: A2aPairingRequest;
+  requester: A2aPeer;
+  self: A2aPeer;
+  publication: A2aPublishedAgent;
+}): A2aPairingProofTranscript {
+  return {
+    role: params.role,
+    wireVersion: A2A_PAIRING_WIRE_VERSION,
+    requesterPublicKey: params.requester.publicKey,
+    ownerPublicKey: params.self.publicKey,
+    requestId: params.request.requestId,
+    shareToken: params.publication.shareToken ?? "",
+    hostAgentId: params.publication.hostAgentId,
+    returnOrigin: params.request.returnOrigin ?? "",
+  };
 }
 
 export type A2aApprovalFailure =
@@ -338,7 +302,8 @@ export type A2aApprovalFailure =
   | "missing_scope"
   /**
    * No such live request. Deliberately the same answer for an id that never
-   * existed, one that expired and one whose attempts ran out.
+   * existed, one that expired, one whose attempts ran out and one that has
+   * already been approved.
    */
   | "unknown_request"
   /** Wrong code, and the request survives with one fewer attempt. */
@@ -346,36 +311,41 @@ export type A2aApprovalFailure =
   /** Wrong code, and that was the last attempt: the request is gone. */
   | "too_many_attempts"
   /** Something granted it between the read and the write. */
-  | "already_granted";
+  | "already_granted"
+  | "identity_unavailable";
 
 export type A2aApprovalResult =
   | { ok: true; grant: A2aGrant; peer: A2aPeer; publication: A2aPublishedAgent }
   | { ok: false; reason: A2aApprovalFailure; scope?: string };
 
 /**
- * Approve a pending request by typing the code the other person read out.
+ * Approve a pending request by entering the secret the other person sent.
  *
- * THE CODE IS DERIVED, NOT TYPED-AT. Both sides computed the same short string
- * from the exchange (`sas.ts`), so what a person does here is COMPARE: the
- * typed code is checked against the one this instance derived. A mismatch is
- * therefore a mistyped code or an interception, and no longer only the first.
+ * THE SECRET IS VERIFIED, HERE AND NOW, AGAINST THE ASKING SIDE'S PROOF. This
+ * installation has never seen it before this call and does not keep it after:
+ * it derives the MAC key from what was entered, rebuilds the transcript AS IT
+ * SEES THE PAIRING, and compares with the proof on the row. A match means the
+ * installation that signed this request holds the secret our person was sent,
+ * and saw the same keys, agent, request and return address we did. Anything
+ * else is a wrong code: a typo, a secret meant for another request, or the
+ * right secret on a row that somebody other than the friend's installation
+ * made. All three cost an attempt and grant nothing.
  *
  * WHAT THE REFUSALS DO AND DO NOT HIDE. An expired request, one whose attempts
- * ran out and one that never existed are all `unknown_request`: expiry deletes
- * the row and the last wrong code burns it, so absence is the only state any
- * of them has. What is NOT hidden is live-but-wrong: a wrong code on a real
- * request answers `invalid_code` and on a made-up id `unknown_request`, so the
- * two are distinguishable. That is deliberate -- it is the difference between
- * "you typed it wrong, try again" and "that request is gone, start over", and
- * an operator needs both -- and it is safe here because the caller is already
- * an authenticated person who can list their own requests, and the ids are v4
- * UUIDs. The docstring used to claim otherwise; the independent review of
- * chunks B and C measured the difference.
+ * ran out, one already approved and one that never existed are all
+ * `unknown_request`. What is NOT hidden is live-but-wrong: a wrong code on a
+ * real request answers `invalid_code` and on a made-up id `unknown_request`.
+ * That is deliberate -- it is the difference between "check what you pasted"
+ * and "that request is gone, start over", and an operator needs both -- and it
+ * is safe here because the caller is already an authenticated person who can
+ * list their own requests, and the ids are v4 UUIDs.
  *
- * Two orderings below are load-bearing. The authorization check runs BEFORE
+ * Three orderings below are load-bearing. The authorization check runs BEFORE
  * the attempt is charged, so a model cannot burn a pending request by guessing
- * at it; and the request is consumed before the grant is created, so a retry
- * cannot grant twice.
+ * at it. The request is consumed before the grant is created, by one guarded
+ * statement, so a retry or a replay cannot grant twice. And our own proof is
+ * made BEFORE the consumption and written BY it, so there is no moment at which
+ * a request is spent and the asking side has nothing to fetch.
  */
 export async function approveIncomingPairingRequest(input: {
   requestId: string;
@@ -393,14 +363,31 @@ export async function approveIncomingPairingRequest(input: {
   }
 
   const request = getA2aPairingRequest(input.requestId, now);
-  if (!request || request.direction !== A2A_INCOMING_GRANT_DIRECTION) {
+  // `ownerProof` is a request an approval has already consumed. It is kept only
+  // for the asking side to fetch, and reads here as if it were gone.
+  if (!request || request.direction !== A2A_INCOMING_GRANT_DIRECTION || request.ownerProof) {
     return { ok: false, reason: "unknown_request" };
   }
+  const publication = getA2aPublishedAgent(request.publicationId);
+  const peer = getA2aPeer(request.granteePeerId);
+  if (!publication || !peer) {
+    return { ok: false, reason: "unknown_request" };
+  }
+  const self = await ensureSelfA2aPeer(now);
+  if (!self.ok) {
+    return { ok: false, reason: "identity_unavailable" };
+  }
 
-  const typed = normalizeA2aPairingCode(input.code);
-  // A malformed code still costs an attempt. Charging only for well-formed
+  // A malformed code, a wrong one and a request whose proof never arrived all
+  // cost an attempt and all read the same. Charging only for well-formed
   // guesses would tell a caller which of its guesses were even the right shape.
-  if (!typed || !a2aPairingCodeMatches(typed, request.codeSalt ?? "", request.codeHash)) {
+  const seen = { request, requester: peer, self: self.peer, publication };
+  const proved = a2aPairingProofMatches({
+    secret: input.code,
+    transcript: transcriptAsOwnerSeesIt({ role: "requester", ...seen }),
+    proof: request.requesterProof,
+  });
+  if (!proved) {
     const outcome = await chargeFailedA2aPairingAttempt({
       request,
       maxAttempts: A2A_PAIRING_CODE_MAX_ATTEMPTS,
@@ -408,16 +395,21 @@ export async function approveIncomingPairingRequest(input: {
     return { ok: false, reason: outcome === "burned" ? "too_many_attempts" : "invalid_code" };
   }
 
-  // Consume the request BEFORE granting: a code is single-use, and a crash
-  // between the two must not leave a code that still works against a grant
-  // that already exists.
-  await deleteA2aPairingRequest(request.requestId);
+  // OUR OWN PROOF, under the same secret, over the same pairing, in our role.
+  // It is the only thing that will let the asking side import.
+  const ownerProof = a2aPairingProof({
+    secret: input.code,
+    transcript: transcriptAsOwnerSeesIt({ role: "owner", ...seen }),
+  });
 
-  const publication = getA2aPublishedAgent(request.publicationId);
-  const peer = getA2aPeer(request.granteePeerId);
-  if (!publication || !peer) {
+  // Consume the request BEFORE granting: a secret is single-use, and a crash
+  // between the two must not leave a request that still approves against a
+  // grant that already exists. False means another approval got there first.
+  const consumed = await consumeA2aPairingRequest({ requestId: request.requestId, ownerProof });
+  if (!consumed) {
     return { ok: false, reason: "unknown_request" };
   }
+
   if (
     findLiveA2aGrant({
       direction: A2A_INCOMING_GRANT_DIRECTION,
@@ -434,10 +426,10 @@ export async function approveIncomingPairingRequest(input: {
     publicationId: publication.publicationId,
     state: "active",
     // THE ADDRESS THE PERSON JUST APPROVED. It was in the signed request, it
-    // was in the code they compared, and the page told them approving lets this
-    // instance send later messages back to it. Written here, once; there is no
-    // updater, because a value that could change afterwards would be a
-    // conversation redirected past the approval that allowed it.
+    // is in the transcript both proofs are over, and the page showed it to them
+    // before they entered anything. Written here, once; there is no updater,
+    // because a value that could change afterwards would be a conversation
+    // redirected past the approval that allowed it.
     ...(request.returnOrigin ? { returnOrigin: request.returnOrigin } : {}),
     now,
   });
@@ -467,7 +459,10 @@ export async function rejectIncomingPairingRequest(input: {
       : { ok: false, reason: "unknown_request" };
   }
   const request = getA2aPairingRequest(input.requestId, now);
-  if (!request || request.direction !== A2A_INCOMING_GRANT_DIRECTION) {
+  // An approved row is not a pending one: rejecting it would take the owner's
+  // proof away from a requester that was approved a moment ago, and revoking
+  // the grant is how an approval is undone.
+  if (!request || request.direction !== A2A_INCOMING_GRANT_DIRECTION || request.ownerProof) {
     return { ok: false, reason: "unknown_request" };
   }
   await deleteA2aPairingRequest(request.requestId);

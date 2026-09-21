@@ -3,8 +3,8 @@
  *
  * The handlers answer with the service's own `reason` -- `invalid_code`,
  * `peer_refused`, `no_origin` -- which is a machine token and not a sentence in
- * anybody's language. Someone standing at the approve box with a code being
- * read out to them cannot act on `invalid_code`.
+ * anybody's language. Someone standing at the approve box with a code they
+ * were sent cannot act on `invalid_code`.
  *
  * So the words are here, keyed on the TOKEN. That is the distinction the
  * "never gate on English" rule turns on: this keys on runtime state, which is
@@ -24,12 +24,14 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
   missing_scope: "Your sign-in does not allow this. Ask whoever runs this installation.",
   unknown_request:
     "That request is not waiting any more. It may have been answered, run out of time, or used up its tries.",
-  // The code is DERIVED from the exchange now, not chosen by the other side, so
-  // a mismatch is a mistyped code or somebody in the middle. The sentence says
-  // both, in that order, because the first is far more likely and the second is
-  // the one worth knowing.
+  // The code is a secret the ASKING installation minted (pairing wire 4), and
+  // this side checks it against a proof that installation sent. So a mismatch
+  // is a code that lost a piece on the way, a code for a different request, or
+  // a request that is not from the person who sent the code. In that order,
+  // because the first is far more likely and the last is the one worth knowing.
   invalid_code:
-    "That code does not match. Check it with them and try again. If it keeps not matching, stop: somebody may be in the middle.",
+    "That code does not match this request. Paste the whole code again, and check it is for this request and not another. " +
+    "If it keeps not matching, stop and turn the request down: it may not be from the person who sent you the code, or somebody may be in the middle.",
   too_many_attempts: "Too many wrong codes, so the request has been dropped. Ask them to start again.",
   already_granted: "They already have access to this agent.",
   already_requested: "You have already asked for this one.",
@@ -41,6 +43,14 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
   peer_key_changed:
     "The other installation is answering in a different name from the one it started with. Stop here and tell them: " +
     "do not finish this. Start again once you have spoken.",
+  // The refusal pairing wire 4 exists to make. A mistyped code cannot cause it:
+  // that dies on the owner's side, which then never says approved.
+  peer_unproven:
+    "Whatever answered that link said it had approved, and could not prove it holds the code you sent. Nothing was added. " +
+    "The link did not lead to the installation your code was entered on, or somebody is in the middle. Stop, and get the link again from that person directly.",
+  peer_unproven_ended:
+    "Whatever answered that link kept saying it had approved without proving it holds the code you sent, so the request has been dropped. Nothing was added. " +
+    "Get the link again from that person directly before you ask again.",
   unreachable: "Could not reach the other installation.",
   refused: "The other installation refused.",
   malformed_reply: "The other installation answered with something Easy could not read.",

@@ -73,7 +73,7 @@ export function AskForAccessForm({
           <ShareCard
             card={preview}
             compact
-            footnote="Asking sends them a request. Nothing happens until somebody there approves it with a code you read out."
+            footnote="Asking sends them a request. Nothing happens until somebody there approves it with a code you send them."
           />
         ) : null}
       </div>

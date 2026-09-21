@@ -74,7 +74,7 @@ export const CONNECTIONS_ASSIST_DEFS = [
     summary:
       "The Requests tab of Connections: people who opened a link and asked to use one of this installation's " +
       "agents. Each row says who is asking, shows the card they saw, how long their code lasts and the tries left. " +
-      "The operator types the code the other person reads out and approves, or turns the request down.",
+      "The operator pastes the code the other person sent them and approves, or turns the request down.",
     context: NO_CODES,
     skills: ["ui-connections"],
     panel: PANEL,
@@ -100,7 +100,8 @@ export const CONNECTIONS_ASSIST_DEFS = [
     },
     summary:
       "The Shared with you tab of Connections: paste a link somebody sent, see the card behind it before asking, " +
-      "read out the code, finish once the other person says it was accepted, and manage the agents that arrived: " +
+      "copy the code and send it to the other person, who pastes it in on their side; the agent then arrives by " +
+      "itself. Also manage the agents that arrived: " +
       "view, refresh the card, remove, or end the access.",
     context: NO_CODES,
     skills: ["ui-connections"],
@@ -111,7 +112,7 @@ export const CONNECTIONS_ASSIST_DEFS = [
         label: "Someone sent me a link",
         prompt:
           "Someone sent me a link to one of their agents. What happens when I paste it here, why is there a code to " +
-          "read out, and where does the agent end up?",
+          "send them, and where does the agent end up?",
       },
     ],
   }),

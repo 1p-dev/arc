@@ -194,7 +194,6 @@ describe("runDbMaintenance", () => {
       direction: A2A_OUTGOING_GRANT_DIRECTION,
       granteePeerId: prober.peerId,
       publicationId: "publication-nobody-approved",
-      codeHash: "",
       expiresAtMs: Date.now() - 1,
     });
     expect(listA2aPeers()).toHaveLength(1);
@@ -215,7 +214,6 @@ describe("runDbMaintenance", () => {
       direction: A2A_OUTGOING_GRANT_DIRECTION,
       granteePeerId: asking.peerId,
       publicationId: "publication-still-waiting",
-      codeHash: "",
       expiresAtMs: Date.now() + 600_000,
     });
 
