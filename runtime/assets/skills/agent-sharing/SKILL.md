@@ -18,7 +18,7 @@ Your tool is `a2a_connections`. Actions: `list`, `inspect`, `publish`, `unpublis
 
 You run the whole of a share except that. Each side does one thing by hand: one person gives their agent (or their page) the link, and the person who OWNS the shared agent enters the code on their own Connections page, under Requests (`/admin/connections/requests`). The tool has no action and no argument that enters a code, for us or for anybody, and the refusal says so.
 
-The link and the code each go to the person **alone in a code block**, which the chat draws as a box with a copy button. Never inside a sentence.
+In the Easy chat the person sees the link, and the code, in a copy box beside the step that produced it, so you need not repeat either. On another channel, or when you do repeat one, put it **alone in a code block**, never inside a sentence: a value copied out of a sentence takes the full stop with it.
 
 ## Offering one of ours
 
