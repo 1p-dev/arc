@@ -4,7 +4,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
 import { cancelA2aDirectChatTurns } from "../../a2a/conversation/cancel.js";
 import { resetA2aChainsForLocalTurn } from "../../a2a/conversation/local-actor.js";
-import { sendA2aDirectChatMessage } from "../../a2a/conversation/outbound.js";
+import { sendA2aConversationMessage } from "../../a2a/conversation/outbound.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import type { AbortReason } from "../../agents/abort-reason.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
@@ -1215,7 +1215,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, remoteText.error));
         return;
       }
-      const sent = await sendA2aDirectChatMessage({
+      const sent = await sendA2aConversationMessage({
         sessionKey,
         target: a2aExecution.target,
         transport: a2aExecution.transport,
