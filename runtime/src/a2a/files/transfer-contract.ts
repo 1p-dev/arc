@@ -130,6 +130,66 @@ export function isA2aTransferRefusalTerminal(refusal: string): boolean {
 }
 
 /**
+ * How long this instance waits before trying one transfer again, and when it
+ * stops trying.
+ *
+ * R8 IS WHAT THIS CLOSES. The review of the receiver recorded that a retryable
+ * answer had no bound anywhere -- no backoff, no ceiling, no read of
+ * `Retry-After` -- and said chunk C owns it: "cap attempts per (share, digest),
+ * honour `Retry-After`, and back off, before anything retries at all". These
+ * are the numbers, and the row's `attempts` and `next_attempt_at` are where
+ * they are kept, so the bound survives a restart rather than living in whatever
+ * loop happened to be running.
+ *
+ * ONE COUNT OVER BOTH HALVES OF A TRANSFER, deliberately. A download retry and
+ * a receipt retry are both this instance asking the SAME peer about the SAME
+ * file, so a peer that is down should exhaust one budget and not two. The one
+ * place the count is cleared is a transfer reaching `received`: the download can
+ * never be claimed again from that state, and a transfer that actually arrived
+ * deserves a full budget for telling the other chat so.
+ *
+ * FOUR WAITS AND THEN STOP. A minute covers a restart, an hour covers a
+ * redeploy, and past that the share's own twelve-hour TTL is closing in and a
+ * peer that has not answered in over an hour is not going to be fixed by asking
+ * again. Stopping is a real answer: the row keeps its state and its reason, and
+ * both chats have already been told what is known.
+ */
+export const A2A_TRANSFER_RETRY_BACKOFF_MS: readonly number[] = [60_000, 300_000, 900_000, 3_600_000];
+
+/** Including the attempt that has just failed. */
+export const A2A_TRANSFER_MAX_ATTEMPTS = A2A_TRANSFER_RETRY_BACKOFF_MS.length + 1;
+
+/**
+ * When a transfer that has just failed may be tried again, or null for never.
+ *
+ * `attempts` COUNTS THE ONE THAT JUST FAILED, which is what the row holds after
+ * the store has been told about it. So the first failure waits the first
+ * interval, and the attempt after the last interval is the one that stops.
+ */
+export function a2aTransferNextAttemptAt(params: { attempts: number; now: number }): number | null {
+  const wait = A2A_TRANSFER_RETRY_BACKOFF_MS[params.attempts - 1];
+  return wait === undefined ? null : params.now + wait;
+}
+
+/**
+ * Whether a transfer may be tried now, from what its row says.
+ *
+ * Asked by every arm that could start one, so the bound holds whichever of them
+ * is running: a boot sweep that asked only "is this row unfinished" would retry
+ * a dead peer once per boot for ever, which is the unbounded loop R8 names.
+ */
+export function a2aTransferMayBeAttempted(params: {
+  attempts: number;
+  nextAttemptAtMs?: number;
+  now: number;
+}): boolean {
+  if (params.attempts >= A2A_TRANSFER_MAX_ATTEMPTS) {
+    return false;
+  }
+  return params.nextAttemptAtMs === undefined || params.nextAttemptAtMs <= params.now;
+}
+
+/**
  * The slowest link this instance will keep a transfer open for.
  *
  * It is the sender's own number read backwards: the route allows one hour for
