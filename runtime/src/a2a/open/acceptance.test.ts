@@ -25,15 +25,11 @@ import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
-import { openA2aContext } from "../store/contexts.js";
+import { markA2aContextsRevoked, openA2aContext } from "../store/contexts.js";
 import { db } from "../store/rows.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
 import { buildA2aOpenCard } from "./card.js";
-import {
-  A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS,
-  a2aOpenFloodGuardFor,
-  resetA2aOpenFloodGuardForTests,
-} from "./flood-guard.js";
+import { a2aOpenFloodGuardFor, resetA2aOpenFloodGuardForTests } from "./flood-guard.js";
 import { A2A_OPEN_VISITOR_REFUSALS } from "./limits.js";
 import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
 import { pendingA2aOpenRefusals, resetA2aOpenRefusalTallyForTests } from "./refusal-tally.js";
@@ -44,8 +40,11 @@ import {
   type A2aOpenAuthorizedCall,
 } from "./request-handler.js";
 import { A2A_OPEN_ALLOWANCE_WINDOW_MS, getA2aOpenPublication, updateA2aOpenPublicationSettings } from "./store.js";
-import type { A2aOpenProposal } from "./types.js";
-import { A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
+import {
+  A2A_OPEN_GRANTEE_PEER_ID,
+  A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS,
+  type A2aOpenProposal,
+} from "./types.js";
 import { mintA2aOpenTaskId, mintA2aOpenVisitorId } from "./visitor-ids.js";
 
 const HOME = "203.0.113.7";
@@ -372,6 +371,26 @@ describe("the always-on flood guard, per client address", () => {
     for await (const _frame of again) {
       // Drained.
     }
+  });
+});
+
+describe("a conversation that has ended", () => {
+  it("is refused with the one word BEFORE anything is spent, not by the ingress after a turn was counted", async () => {
+    // The ingress refuses an ended conversation too, in the same words, so the
+    // ANSWER cannot tell the two apart. What can is what was spent: the ingress
+    // sits below the acceptance point. Found by a mutation that stayed green.
+    await open();
+    const first = await accepted();
+    await markA2aContextsRevoked(link.grantId);
+    const before = { turns: turnsOf(), used: getA2aOpenPublication(harness.publicationId)?.counters.turnsUsed };
+
+    await expect(send({ contextId: first.contextId })).rejects.toThrow(A2A_OPEN_UNKNOWN_MESSAGE);
+    await expect(send({ contextId: first.contextId, taskId: first.id })).rejects.toThrow(A2A_OPEN_UNKNOWN_MESSAGE);
+
+    expect({ turns: turnsOf(), used: getA2aOpenPublication(harness.publicationId)?.counters.turnsUsed }).toEqual(
+      before,
+    );
+    expect(delivered).toHaveLength(1);
   });
 });
 

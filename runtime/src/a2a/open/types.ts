@@ -362,6 +362,15 @@ export const A2A_OPEN_CAP_MAXIMA: Readonly<Record<keyof A2aOpenCaps, number>> = 
 };
 
 /**
+ * Accepted messages a minute from one client address: the one always-on flood
+ * guard that is ENFORCED today (`flood-guard.ts`), beside the per-address
+ * stream cap on the row. An office is one address, so it is generous; a person
+ * typing never meets it. A constant and not a column: there is one limiter for
+ * the instance and it takes one number.
+ */
+export const A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS = 60;
+
+/**
  * How many open turns may execute at once, for the whole instance.
  *
  * NOT A PER-PUBLICATION FACT, and it was one. A global lane has ONE static

@@ -112,13 +112,16 @@ export type LitOpenRoute = {
   thinking?: Promise<void>;
   /** Every chat a cancel asked the native side to stop the turn in. */
   stopped: string[];
+  /** Thrown by the transcript watcher, which is a fault in this process mid-stream. */
+  fault?: Error;
 };
 
 let litSessions = 0;
 
 /**
- * Light the open exchange for one test, the way the gateway will on the day it
- * is lit, with the two edges of the process doubled and NOTHING between them.
+ * Light the open exchange for one test, the way the gateway does where it
+ * registers the route, with the two edges of the process doubled and NOTHING
+ * between them.
  *
  * The session-input queue would start a model turn and the transcript watcher
  * would wait for one, so those two are doubles. The ingress, the reply stream,
@@ -150,6 +153,9 @@ export function lightOpenRouteForTest(options?: { keepAliveMs?: number }): LitOp
       }),
     watchReplies: async function* scripted() {
       await lit.thinking;
+      if (lit.fault) {
+        throw lit.fault;
+      }
       for (const output of lit.script) {
         yield output;
       }

@@ -93,12 +93,6 @@ describe("the ui-connections skill and the directories that lead to it", () => {
     for (const definition of CONNECTIONS_ASSIST_DEFS) expect(definition.context).toContain("agent-sharing");
   });
 
-  it("promises no public address that answers, until the endpoint ships", () => {
-    // ONE LINE TO CHANGE when the open route lands: delete the sentence this
-    // finds, and this case with it.
-    expect(skill).toMatch(/the public endpoint that answers at it ships separately/);
-  });
-
   it.each([
     ["the sitemap", SITEMAP],
     ["the Admin router", ADMIN_ROUTER],

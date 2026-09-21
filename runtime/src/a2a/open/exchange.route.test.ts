@@ -1,13 +1,11 @@
 /**
- * The open exchange over the REAL route and the REAL store, lit for this file
- * alone.
+ * The open exchange over the REAL route and the REAL store.
  *
- * PRODUCTION IS DARK and `route.test.ts` pins that by reading the tree. This
- * file calls `configureA2aOpenRoute` itself, which is the one thing the gateway
- * does not do yet, and resets it after every case. So what runs here is the
- * route a stranger will reach on the day it is lit: the admission by token
- * hash, the strip, the SDK's own JSON-RPC framing, this route's request handler,
- * the real ingress, the real reply stream and every store writer.
+ * This file calls `configureA2aOpenRoute` itself, as the gateway does where it
+ * registers the route, and resets it after every case. So what runs here is
+ * the route a stranger reaches: the admission by token hash, the strip, the
+ * SDK's own JSON-RPC framing, this route's request handler, the real ingress,
+ * the real reply stream and every store writer.
  *
  * DOUBLED: the durable session-input queue and the transcript watcher, the two
  * edges of the process, exactly as in `request-handler.test.ts`.
@@ -255,19 +253,40 @@ describe("the stream, over the route", () => {
     expect(answer.body).toBe(settledBody);
   });
 
-  it("tells a refused STREAM the same JSON-RPC error a refused call gets", async () => {
+  it("answers a refused STREAM exactly as it answers a refused call: no event stream is ever opened", async () => {
+    // FOUND BY THE STOCK CLIENT, not by reading. This route used to open the
+    // event stream first and then write a bare `{"code","message"}` as an
+    // `event: error`. The SDK's own client reads every event as a JSON-RPC
+    // response and reported "response ID mismatch", so a refused visitor saw a
+    // protocol fault instead of "no such task". The SDK's own server takes the
+    // first frame BEFORE the status line and answers a throw there as plain
+    // JSON, and so does this.
     const opened = taskOf(await rpc("SendMessage", message()));
     const neverIssued = mintA2aOpenTaskId(opened.contextId).id;
 
-    const plain = JSON.parse((await rpc("GetTask", { id: neverIssued })).body) as { error: { code: number; message: string } };
-    const streamed = sseEvents((await rpc("SubscribeToTask", { id: neverIssued })).body);
+    const plain = await rpc("GetTask", { id: neverIssued });
+    expect((JSON.parse(plain.body) as { error: { message: string } }).error.message).toBe(A2A_OPEN_UNKNOWN_MESSAGE);
+    for (const refused of [
+      await rpc("SubscribeToTask", { id: neverIssued }),
+      await rpc("SendStreamingMessage", message({ contextId: opened.contextId, taskId: neverIssued })),
+    ]) {
+      expect(refused.status).toBe(plain.status);
+      expect(refused.headers["content-type"]).toBe(plain.headers["content-type"]);
+      expect(refused.body).toBe(plain.body);
+    }
+  });
 
-    expect(plain.error.message).toBe(A2A_OPEN_UNKNOWN_MESSAGE);
-    expect(streamed).toHaveLength(1);
-    const error = (streamed[0]?.error ?? streamed[0]) as { code: number; message: string };
-    expect({ code: error.code, message: error.message }).toEqual({
-      code: plain.error.code,
-      message: plain.error.message,
-    });
+  it("ends a stream that FAULTS part-way with a JSON-RPC error in its envelope, and none of the fault's own words", async () => {
+    lit.fault = new Error("ENOENT: /data/state/transcripts/secret-path.jsonl");
+    const answer = await rpc("SendStreamingMessage", message());
+
+    // The task frame went out, so the stream is open and the error is its last event.
+    expect(String(answer.headers["content-type"])).toContain("text/event-stream");
+    const events = sseEvents(answer.body);
+    expect(events).toHaveLength(2);
+    expect(fieldOf<{ task: unknown }>(events, 0, "result").task).toBeTruthy();
+    // IN THE ENVELOPE, WITH THE REQUEST'S ID: the shape the SDK's client reads.
+    expect(events[1]).toEqual({ jsonrpc: "2.0", id: 7, error: { code: -32603, message: "stream_failed" } });
+    expect(answer.body).not.toContain("secret-path");
   });
 });
