@@ -29,6 +29,7 @@ import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../sto
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import type { A2aOutboundMessage, A2aTransport } from "../transport/types.js";
+import { resetA2aBootSweepForTests, scheduleA2aPendingExchangeSweep, sweepA2aPendingExchanges } from "./boot-sweep.js";
 import { cancelA2aDirectChatTurns } from "./cancel.js";
 import { sendA2aConversationMessage } from "./outbound.js";
 import type { reconcileA2aExchange } from "./reconcile.js";
@@ -201,7 +202,7 @@ describe("a poke", () => {
     expect(answered.outcome).toBe("pulled");
     // The pull names the task this instance already had and its own id. Nothing
     // from the body reached it: the handler is never given one to read.
-    expect(pulled).toEqual([{ peerTaskId: "peer-task-1", messageId: "poke:peer-task-1" }]);
+    expect(pulled).toEqual([{ peerTaskId: "peer-task-1", messageId: "pull:peer-task-1" }]);
   });
 
   it("reaches the handler through the webhook system's own dispatch, by the one static callback", async () => {
@@ -315,3 +316,92 @@ describe("addresses whose conversation has ended", () => {
     expect(listSubscriptions({ eventType: "webhook.fired" })).toHaveLength(0);
   });
 });
+
+/**
+ * The poke an importer missed while it was down.
+ *
+ * THE CASE THAT BITES is the second: a sweep that pulled whatever was unfinished
+ * would chase, on every boot and for ever, exchanges nobody is waiting on. The
+ * window is what bounds it, and it is the SAME window and the same pull a poke
+ * meets, which is why these cases live beside the poke's.
+ */
+describe("the boot sweep", () => {
+  const sweepDeps = () => ({ transport: unfinishedTransport(), reconcile: recordingReconcile, now });
+
+  it("pulls a conversation this instance was still waiting on, through the poke's own pull", async () => {
+    const target = await setUpImport();
+    await sendAndLeaveUnfinished(target);
+    // Nothing in this process is holding the exchange any more: the in-memory
+    // brakes are what a restart forgets, and the rows are what it keeps.
+    resetA2aReplyPokesForTests();
+
+    const summary = await sweepA2aPendingExchanges(sweepDeps());
+
+    expect(summary).toEqual({ found: 1, pulled: 1, skipped: 0, deferred: 0 });
+    expect(pulled).toEqual([{ peerTaskId: "peer-task-1", messageId: "pull:peer-task-1" }]);
+  });
+
+  it("leaves alone an exchange whose reply window has closed, however unfinished it is", async () => {
+    const target = await setUpImport();
+    await sendAndLeaveUnfinished(target);
+    clock += A2A_REPLY_WINDOW_SEND_MS;
+
+    expect(await sweepA2aPendingExchanges(sweepDeps())).toEqual({ found: 1, pulled: 0, skipped: 1, deferred: 0 });
+    expect(pulled).toEqual([]);
+  });
+
+  it("finds nothing on a revoked connection, and writes nothing into any chat", async () => {
+    const target = await setUpImport();
+    await sendAndLeaveUnfinished(target);
+    await revokeA2aGrant(target.grant.grantId);
+
+    expect(await sweepA2aPendingExchanges(sweepDeps())).toEqual({ found: 0, pulled: 0, skipped: 0, deferred: 0 });
+    expect(pulled).toEqual([]);
+  });
+
+  it("stops at its cap and says how many it left", async () => {
+    const target = await setUpImport();
+    await sendAndLeaveUnfinished(target);
+
+    expect(await sweepA2aPendingExchanges({ ...sweepDeps(), maxConversations: 0 })).toEqual({
+      found: 1,
+      pulled: 0,
+      skipped: 0,
+      deferred: 1,
+    });
+  });
+
+  it("survives a pull that throws, because a boot must not fail over a peer", async () => {
+    const target = await setUpImport();
+    await sendAndLeaveUnfinished(target);
+
+    const summary = await sweepA2aPendingExchanges({
+      ...sweepDeps(),
+      reconcile: async () => {
+        throw new Error("socket hung up");
+      },
+    });
+
+    expect(summary).toMatchObject({ found: 1, pulled: 1 });
+  });
+
+  it("runs once per boot, and only after the boot window has cleared", async () => {
+    const target = await setUpImport();
+    await sendAndLeaveUnfinished(target);
+    resetA2aBootSweepForTests();
+    let open: (() => void) | undefined;
+    const waitForBootWindow = () =>
+      new Promise<void>((resolve) => {
+        open = resolve;
+      });
+
+    scheduleA2aPendingExchangeSweep({ ...sweepDeps(), waitForBootWindow });
+    scheduleA2aPendingExchangeSweep({ ...sweepDeps(), waitForBootWindow });
+    await Promise.resolve();
+    expect(pulled, "the sweep ran inside the boot window").toEqual([]);
+
+    open?.();
+    await expect.poll(() => pulled.length).toBe(1);
+  });
+});
+

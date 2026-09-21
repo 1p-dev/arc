@@ -49,10 +49,11 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveA2aExpectedOrigin } from "../http/request-url.js";
 import { normalizeA2aOrigin } from "../origin.js";
 import { getA2aContext } from "../store/contexts.js";
+import { getA2aGrant } from "../store/grants.js";
+import { getA2aPublishedAgent } from "../store/publications.js";
 import { listA2aTasksForContext } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 import { getA2aTransport, type A2aTransport } from "../transport/types.js";
-import { a2aPublishedAgentNameForGrant } from "./boot-sweep.js";
 import { reconcileA2aExchange } from "./reconcile.js";
 import { isA2aReplyWindowOpen } from "./reply-window.js";
 import { isTerminalA2aTaskState } from "./task-state.js";
@@ -143,6 +144,13 @@ export type A2aReplyPokeDeps = {
   now?: () => number;
 };
 
+/** The publication's display name, so whatever the pull says names the agent a person knows. */
+function publishedAgentNameFor(grantId: string): string {
+  const grant = getA2aGrant(grantId);
+  const publication = grant ? getA2aPublishedAgent(grant.publicationId) : null;
+  return publication?.displayName ?? publication?.hostAgentId ?? "the other instance";
+}
+
 /** What became of one poke. For the log and for a test; the caller is told nothing. */
 export type A2aReplyPokeOutcome =
   | "unknown_address"
@@ -179,11 +187,11 @@ async function pull(context: A2aContext, transport: A2aTransport, deps: A2aReply
     const reconciled = await reconcile({
       context,
       peerTaskId: task.peerTaskId,
-      // The poke's own id, so it is never mistaken for one of the
+      // The pull's own id, so it is never mistaken for one of the
       // conversation's messages in a log or a dedupe.
-      messageId: `poke:${task.peerTaskId}`,
+      messageId: `pull:${task.peerTaskId}`,
       transport,
-      publishedAgentName: a2aPublishedAgentNameForGrant(context.grantId),
+      publishedAgentName: publishedAgentNameFor(context.grantId),
       ...(deps.now ? { now: deps.now } : {}),
     });
     log.info(`evt=a2a_reply_poke_pulled context=${context.contextKey} task=${task.peerTaskId} state=${reconciled.state}`);
@@ -192,22 +200,19 @@ async function pull(context: A2aContext, transport: A2aTransport, deps: A2aReply
 }
 
 /**
- * One poke. Answers what it did; `settled` resolves when any pull it started
- * has ended, which only a test waits on.
+ * Pull one conversation's late replies, if every brake allows it.
  *
- * THE BODY IS NEVER READ. `args` is taken for the address alone.
+ * THE ONE PULL PATH. A poke comes here, and so does the boot sweep
+ * (`boot-sweep.ts`), which is the poke an importer missed while it was down.
+ * Both meet the same four questions in the same order. `settled` resolves when
+ * any pull that was started has ended, which only a test and the sweep wait on.
  */
-export function handleA2aReplyPoke(
-  args: Pick<ConsumerCallbackArgs, "trigger">,
+export function pullA2aLateReplies(
+  context: A2aContext,
   deps: A2aReplyPokeDeps = {},
 ): { outcome: A2aReplyPokeOutcome; settled: Promise<void> } {
   const done = Promise.resolve();
   const now = deps.now ?? Date.now;
-  const name = typeof args.trigger.name === "string" ? args.trigger.name : "";
-  const context = name ? conversationForPoke(name) : null;
-  if (!context) {
-    return { outcome: "unknown_address", settled: done };
-  }
   if (context.state !== "active") {
     // Revoked or deleted since the address was minted. It stops answering now.
     unregisterSubscriptionsByOwnerTag(ownerTag(context.contextKey));
@@ -244,6 +249,18 @@ export function handleA2aReplyPoke(
       state.running = false;
     });
   return { outcome: "pulled", settled };
+}
+
+/**
+ * One poke. THE BODY IS NEVER READ: `args` is taken for the address alone.
+ */
+export function handleA2aReplyPoke(
+  args: Pick<ConsumerCallbackArgs, "trigger">,
+  deps: A2aReplyPokeDeps = {},
+): { outcome: A2aReplyPokeOutcome; settled: Promise<void> } {
+  const name = typeof args.trigger.name === "string" ? args.trigger.name : "";
+  const context = name ? conversationForPoke(name) : null;
+  return context ? pullA2aLateReplies(context, deps) : { outcome: "unknown_address", settled: Promise.resolve() };
 }
 
 /**
