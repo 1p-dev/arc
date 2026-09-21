@@ -11,6 +11,7 @@ import { useConfirmDialog } from "@/components/connections/useConfirmDialog";
 import { a2aImportedRemove } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import {
+  importedLocalAgent,
   importedUnavailableReason,
   peerName,
   publicationCard,
@@ -19,6 +20,7 @@ import {
   type A2aPeerRow,
   type A2aPublicationRow,
 } from "@/lib/a2a-connections";
+import { useAgentList } from "@/monitors/hooks";
 
 /**
  * Agents other instances have shared with us, as rows on this page.
@@ -54,6 +56,7 @@ export function ImportedAgentsSection({
   onChanged: () => Promise<void>;
 }) {
   const gateway = useGateway();
+  const roster = useAgentList();
   const heading = useRef<HTMLHeadingElement>(null);
   const { confirm, dialog } = useConfirmDialog();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -106,6 +109,11 @@ export function ImportedAgentsSection({
                     person saw before they asked, so what they approved and what
                     they got are visibly the same thing.
 
+                    THE FACE IS THE ROSTER ROW'S, which carries that imported
+                    picture, so this row and the agent list cannot disagree:
+                    with no picture imported, both fall back to the one face
+                    generated from the local agent id.
+
                     The unavailable sentence keeps `{roster}`'s attribute: "this
                     agent is usable" is a fact the browser journey asserts, and
                     the sentence is the wrong handle for it -- the spec pinned
@@ -114,6 +122,7 @@ export function ImportedAgentsSection({
                     deleted rather than changed. */}
                 <ShareCard
                   card={publicationCard(publicationById.get(row.publicationId))}
+                  agent={importedLocalAgent(row, roster)}
                   direction="import"
                   footnote={
                     <>

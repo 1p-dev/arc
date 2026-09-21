@@ -12,11 +12,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { a2aPublish, a2aUnpublish } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import {
   A2A_NEUTRAL_SHARE_NAME,
   A2A_SHARE_DESCRIPTION_MAX_CHARS,
   A2A_SHARE_NAME_MAX_CHARS,
+  ownPublicationAgent,
   publicationCard,
   publicationName,
   type A2aPublicationRow,
@@ -88,18 +88,24 @@ export function PublishSection({
         : null;
 
   /**
-   * The card exactly as the other person will see it, from what is on screen.
+   * The card as the other person will see it, from what is on screen.
    *
    * The PICTURE is the chosen agent's own, which is the ruling's default face
    * for a share, and the preview is where an operator finds that out -- before
-   * a link exists rather than after they have sent one.
+   * a link exists rather than after they have sent one. It is drawn from the
+   * agent itself (`agent={chosen}` below), so the face here is the one this
+   * agent wears everywhere else on this installation.
    */
   const preview: A2aShareCardData = {
     displayName: displayName.trim() || chosen?.name?.trim() || A2A_NEUTRAL_SHARE_NAME,
     ...(description.trim() ? { description: description.trim() } : {}),
-    ...(chosen ? { avatarPath: localAvatarPath(getAgentAvatarUrl(chosen)) } : {}),
     fetched: true,
   };
+  // ONLY A PICTURE FILE TRAVELS. An agent with no picture of its own wears a
+  // generated face here, which this installation does not send: the other side
+  // generates its own. Said, because the sentence above the preview promises
+  // "the picture" and for this agent that would not be true.
+  const chosenHasNoPicture = Boolean(chosen) && !chosen?.identity?.avatarUrl;
 
   const publish = async (options?: { row?: A2aPublicationRow; newLink?: boolean }) => {
     const target = options?.row?.hostAgentId ?? agentId;
@@ -231,7 +237,13 @@ export function PublishSection({
               the agent, see your other agents, or learn anything else about this installation until you approve
               them with a code.
             </p>
-            <ShareCard card={preview} direction="export" compact />
+            <ShareCard card={preview} agent={chosen} direction="export" compact />
+            {chosenHasNoPicture ? (
+              <p className="text-[11px] text-muted-foreground" data-a2a-publish-no-picture="true">
+                This agent has no picture of its own, so they see a generated face rather than this one. Give the agent
+                a picture on its own page if you want it on the card.
+              </p>
+            ) : null}
           </div>
         ) : null}
 
@@ -261,8 +273,13 @@ export function PublishSection({
         <ul className="space-y-2">
           {ours.map((row) => (
             <li key={row.publicationId} data-a2a-publication={row.publicationId}>
+              {/* OUR agent, so its own face: the one the roster, the picker
+                  and the chat draw for it. Looked up in the roster, with the
+                  bare id while the roster has not answered, which falls back
+                  to the same generated face as everywhere else. */}
               <ShareCard
                 card={publicationCard(row)}
+                agent={ownPublicationAgent(row, roster)}
                 direction="export"
                 footnote={
                   row.shareUrl ? (
@@ -299,27 +316,4 @@ export function PublishSection({
       {dialog}
     </ConnectionsSection>
   );
-}
-
-/**
- * The chosen agent's own face, only when it is a path this installation serves.
- *
- * `getAgentAvatarUrl` falls back to a generated face on a remote service for an
- * agent with no uploaded picture, and putting that in the preview would promise
- * the other side a face this installation is not going to send them. The card
- * draws its own fallback from the name instead, which is what they will get.
- */
-function localAvatarPath(url: string): string | undefined {
-  if (url.startsWith("/") && !url.startsWith("//")) {
-    return url;
-  }
-  // An absolute URL at this instance's own gateway is still ours: the roster
-  // prefixes a stored path with the gateway base when the UI is served from a
-  // different origin in development.
-  try {
-    const parsed = new URL(url, window.location.origin);
-    return parsed.pathname.startsWith("/__avatars__") ? `${parsed.pathname}${parsed.search}` : undefined;
-  } catch {
-    return undefined;
-  }
 }

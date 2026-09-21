@@ -15,6 +15,7 @@ import { useNow } from "@/hooks/useNow";
 import {
   attemptsLeftWords,
   directionWords,
+  ownPublicationAgent,
   peerName,
   publicationCard,
   publicationName,
@@ -24,6 +25,7 @@ import {
   type A2aPublicationRow,
 } from "@/lib/a2a-connections";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
+import { useAgentList } from "@/monitors/hooks";
 
 /**
  * Requests waiting on a person here: the approve half of pairing.
@@ -113,6 +115,7 @@ function IncomingRequestRow({
   onAnswered: () => Promise<void>;
 }) {
   const gateway = useGateway();
+  const roster = useAgentList();
   const now = useNow(15_000).getTime();
   const inputId = useId();
   const errorId = useId();
@@ -169,8 +172,15 @@ function IncomingRequestRow({
       <p className="text-sm font-medium text-foreground">{who} wants this agent</p>
       {/* WHAT THEY WILL GET, as the card they were shown when they opened the
           link. The same component the publish preview drew, so an operator
-          approving somebody is looking at what that person is looking at. */}
-      <ShareCard card={publicationCard(publication)} direction="export" compact className="mt-1.5" />
+          approving somebody is looking at what that person is looking at.
+          The agent they are asking for is OURS, so it wears its own face. */}
+      <ShareCard
+        card={publicationCard(publication)}
+        agent={ownPublicationAgent(publication, roster)}
+        direction="export"
+        compact
+        className="mt-1.5"
+      />
       <p className="mt-1.5 text-[11px] text-muted-foreground">
         {peer ? `${shortKeyId(peer.keyId)} · ` : ""}
         {directionWords(row.direction).sentence}

@@ -16,8 +16,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => {
   const request = vi.fn();
-  return { request, gateway: { request }, toastSuccess: vi.fn(), toastError: vi.fn() };
+  return {
+    request,
+    gateway: { request },
+    toastSuccess: vi.fn(),
+    toastError: vi.fn(),
+    rosterRefresh: vi.fn(async () => undefined),
+  };
 });
+
+// The roster monitor, which owns `agents.list`. Doubled rather than started:
+// what is pinned here is that the button asks it, not what it then fetches.
+vi.mock("@/monitors/instances", () => ({
+  agentsMonitor: { refresh: h.rosterRefresh },
+}));
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => h.gateway,
@@ -36,6 +48,8 @@ beforeEach(() => {
   h.request.mockReset();
   h.toastSuccess.mockReset();
   h.toastError.mockReset();
+  h.rosterRefresh.mockReset();
+  h.rosterRefresh.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -94,6 +108,49 @@ describe("refreshing a shared agent's card", () => {
 
     await waitFor(() => expect(h.toastError).toHaveBeenCalledWith(refusal));
     expect(h.toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("reads the roster again once the refresh has landed, because the face lives there", async () => {
+    // A changed picture is a new file under the same key, and the only thing
+    // that tells a browser so is the `?v=` stamp on the roster row's avatar
+    // path. The runtime announces a roster change only when the NAME changed,
+    // so without this a new picture stayed behind the old, immutable address.
+    const order: string[] = [];
+    h.request.mockImplementation(async () => {
+      order.push("refresh");
+      return { ok: true, payload: { localAgentId: LOCAL_ID, card: { displayName: "Planner", fetched: true } } };
+    });
+    h.rosterRefresh.mockImplementation(async () => {
+      order.push("roster");
+    });
+    const onRefreshed = vi.fn(() => order.push("told"));
+    render(<ImportedProfileRefresh localAgentId={LOCAL_ID} onRefreshed={onRefreshed} />);
+    fireEvent.click(screen.getByRole("button", { name: /Refresh card/ }));
+
+    await waitFor(() => expect(onRefreshed).toHaveBeenCalled());
+    // The roster is current BEFORE the surface is told, so a list that redraws
+    // on that call already has the new stamp to draw with.
+    expect(order).toEqual(["refresh", "roster", "told"]);
+  });
+
+  it("does not read the roster for a refresh the runtime refused", async () => {
+    h.request.mockResolvedValue({ ok: false, error: { code: "invalid_request", message: "no" } });
+    press();
+
+    await waitFor(() => expect(h.toastError).toHaveBeenCalled());
+    expect(h.rosterRefresh).not.toHaveBeenCalled();
+  });
+
+  it("does not turn a refresh that landed into a failure because the roster read failed", async () => {
+    h.request.mockResolvedValue({
+      ok: true,
+      payload: { localAgentId: LOCAL_ID, card: { displayName: "Planner", fetched: true } },
+    });
+    h.rosterRefresh.mockRejectedValue(new Error("agents.list failed"));
+    press();
+
+    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalled());
+    expect(h.toastError).not.toHaveBeenCalled();
   });
 
   it("cannot be pressed twice while one is in flight", async () => {

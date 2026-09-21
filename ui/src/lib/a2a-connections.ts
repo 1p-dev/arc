@@ -454,6 +454,34 @@ export function publicationCard(publication: A2aPublicationRow | undefined): A2a
 }
 
 /**
+ * The agent on THIS instance behind a publication of OURS, for its face.
+ *
+ * Only for one of ours. A peer's `hostAgentId` is their private word for their
+ * agent: it names nothing here, and an id that happened to match a local
+ * agent's would put that agent's face on a stranger's card.
+ *
+ * The roster row when the roster has it, and the bare id when it has not
+ * answered yet or the agent has since gone: `{ id }` is what every other
+ * surface hands `lib/agentAvatar.ts` in that case, so the generated face is the
+ * same one.
+ */
+export function ownPublicationAgent<T extends { id: string }>(
+  publication: A2aPublicationRow | undefined,
+  roster: readonly T[],
+): T | { id: string } | undefined {
+  if (!publication?.isLocal) return undefined;
+  return roster.find((agent) => agent.id === publication.hostAgentId) ?? { id: publication.hostAgentId };
+}
+
+/** The same, for an import: the roster row this instance minted for it. */
+export function importedLocalAgent<T extends { id: string }>(
+  row: Pick<A2aImportedAgentRow, "localAgentId">,
+  roster: readonly T[],
+): T | { id: string } {
+  return roster.find((agent) => agent.id === row.localAgentId) ?? { id: row.localAgentId };
+}
+
+/**
  * How long the two profile fields may be, mirrored from the runtime.
  *
  * Copied deliberately, like the rest of this file: the UI cannot import across

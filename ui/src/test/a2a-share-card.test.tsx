@@ -6,7 +6,14 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { ShareCard } from "@/components/a2a/ShareCard";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
-import { A2A_NEUTRAL_SHARE_NAME, publicationCard, type A2aPublicationRow } from "@/lib/a2a-connections";
+import {
+  A2A_NEUTRAL_SHARE_NAME,
+  importedLocalAgent,
+  ownPublicationAgent,
+  publicationCard,
+  type A2aPublicationRow,
+} from "@/lib/a2a-connections";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 
 /**
  * The one card, and the rule that keeps it safe to render.
@@ -110,6 +117,114 @@ describe("the share card", () => {
       fetched: true,
     });
     expect(publicationCard(undefined)).toEqual({ displayName: A2A_NEUTRAL_SHARE_NAME, fetched: true });
+  });
+});
+
+/**
+ * Whose face a card wears.
+ *
+ * The operator's report of 2026-09-21: the Connections cards did not show the
+ * agents' own pictures. A card about one of OUR agents drew a face generated
+ * from the share's name, so the same agent wore one face in the roster and
+ * another on the page that shares it; a card about an import with no picture
+ * did the same. The rule now has one owner: a card about an agent this
+ * instance has asks `lib/agentAvatar.ts` about THAT agent.
+ */
+describe("whose face the share card draws", () => {
+  const face = () => screen.getByRole("presentation", { hidden: true }).getAttribute("src");
+
+  it("draws one of our agents with its own picture, which no share card carries", () => {
+    const agent = { id: "researcher", name: "Researcher", identity: { avatarUrl: "/__avatars__/researcher?v=k1" } };
+    render(<ShareCard card={{ displayName: "Rae", fetched: true }} agent={agent} direction="export" />);
+    expect(face()).toBe("/__avatars__/researcher?v=k1");
+    // The one owner's answer, whatever that is: the card does not have its own.
+    expect(face()).toBe(getAgentAvatarUrl(agent));
+  });
+
+  it("gives an agent with no picture the face every other surface gives it, not one made from the share's name", () => {
+    const agent = { id: "researcher", name: "Researcher" };
+    render(<ShareCard card={{ displayName: "Rae", fetched: true }} agent={agent} direction="export" />);
+    const own = face();
+    expect(own).toBe(getAgentAvatarUrl(agent));
+    // The roster falls back to a bare `{ id }` when it has no row, and that is
+    // the same face too: one seed, the agent's id on this instance.
+    expect(own).toBe(getAgentAvatarUrl({ id: "researcher" }));
+
+    // A control: the same card with no agent really is a different face, so the
+    // assertions above are about the agent and not about the fallback service.
+    cleanup();
+    render(<ShareCard card={{ displayName: "Rae", fetched: true }} direction="export" />);
+    expect(face()).not.toBe(own);
+  });
+
+  it("draws an import from its roster row, and from the card while the roster has not answered", () => {
+    const rosterPath = "/__avatars__/shared/a2a%3Apeer_1%3Aplanner?v=new";
+    const roster = [{ id: "a2a:peer_1:planner", name: "Planner", identity: { avatarUrl: rosterPath } }];
+    const row = { localAgentId: "a2a:peer_1:planner" };
+
+    render(
+      <ShareCard
+        card={{ displayName: "Planner", avatarPath: LOCAL_PATH, fetched: true }}
+        agent={importedLocalAgent(row, roster)}
+        direction="import"
+      />,
+    );
+    // The roster's, stamp and all: a refreshed picture is a new `?v=`, and the
+    // roster is what every other surface reads it from.
+    expect(face()).toBe(rosterPath);
+
+    cleanup();
+    render(
+      <ShareCard
+        card={{ displayName: "Planner", avatarPath: LOCAL_PATH, fetched: true }}
+        agent={importedLocalAgent(row, [])}
+        direction="import"
+      />,
+    );
+    expect(face()).toBe(LOCAL_PATH);
+
+    // No picture anywhere: the roster's generated face, not the name's.
+    cleanup();
+    render(
+      <ShareCard card={{ displayName: "Planner", fetched: true }} agent={importedLocalAgent(row, [])} direction="import" />,
+    );
+    expect(face()).toBe(getAgentAvatarUrl({ id: "a2a:peer_1:planner" }));
+  });
+
+  it("will not put an absolute address into an img because a roster row carried one", () => {
+    // `getAgentAvatarUrl` passes an absolute URL straight through. A roster
+    // row's path is one this runtime built, and this is the check that keeps
+    // the card same-origin if that ever stops being true.
+    for (const hostile of ["https://tracker.example/pixel.png", "//tracker.example/pixel.png"]) {
+      cleanup();
+      render(
+        <ShareCard
+          card={{ displayName: "Planner", fetched: true }}
+          agent={{ id: "a2a:peer_1:planner", identity: { avatarUrl: hostile } }}
+          direction="import"
+        />,
+      );
+      expect(face(), hostile).not.toContain("tracker.example");
+    }
+  });
+
+  it("never looks a peer's agent up in our roster by the peer's own id for it", () => {
+    const theirs = {
+      publicationId: "pub-2",
+      hostPeerId: "peer-1",
+      // Their private word for their agent, which happens to be an id of ours.
+      hostAgentId: "researcher",
+      isLocal: false,
+      createdAtMs: 1,
+    } satisfies A2aPublicationRow;
+    const roster = [{ id: "researcher", identity: { avatarUrl: "/__avatars__/researcher?v=k1" } }];
+    expect(ownPublicationAgent(theirs, roster)).toBeUndefined();
+    expect(ownPublicationAgent(undefined, roster)).toBeUndefined();
+
+    // Ours: the roster row, or the bare id while the roster has not answered.
+    const ours = { ...theirs, isLocal: true };
+    expect(ownPublicationAgent(ours, roster)).toBe(roster[0]);
+    expect(ownPublicationAgent(ours, [])).toEqual({ id: "researcher" });
   });
 });
 

@@ -23,6 +23,9 @@ const h = vi.hoisted(() => {
   return {
     request,
     gateway: { request },
+    // Set in `beforeEach`, so one case can give an agent no picture.
+    roster: [] as Array<Record<string, unknown>>,
+    rosterRefresh: vi.fn(async () => undefined),
     toastSuccess: vi.fn(),
     toastError: vi.fn(),
     toastMessage: vi.fn(),
@@ -48,12 +51,22 @@ vi.mock("sonner", () => ({
 // was classified with. The third row is the case that has no answer yet -- the
 // gateway could not classify the id, or a health ping built the row -- and it
 // is here because the publish picker used to read "not a2a" as "ours".
+//
+// The two described rows carry the avatar path the gateway builds for them:
+// the agent's own file for one of ours, and the picture this installation
+// imported and keeps for one that was shared with it.
+const RESEARCHER_FACE = "/__avatars__/researcher?v=k1";
+const PLANNER_FACE = "/__avatars__/shared/a2a%3Apeer_1%3Aplanner?v=k2";
+
 vi.mock("@/monitors/hooks", () => ({
-  useAgentList: () => [
-    { id: "researcher", name: "Researcher", isDefault: false, sessions: { count: 0 }, executionKind: "embedded" },
-    { id: "a2a:peer_1:planner", name: "Planner", isDefault: false, sessions: { count: 0 }, executionKind: "a2a" },
-    { id: "undescribed", name: "Undescribed", isDefault: false, sessions: { count: 0 } },
-  ],
+  useAgentList: () => h.roster,
+}));
+
+// The refresh control reads the roster again once a refresh lands, because the
+// roster is where the face lives.
+vi.mock("@/monitors/instances", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/monitors/instances")>()),
+  agentsMonitor: { refresh: h.rosterRefresh },
 }));
 
 // The picker's popover, rendered inline: the house pattern for driving a Radix
@@ -65,6 +78,7 @@ vi.mock("@/components/ui/popover", () => ({
 }));
 
 import Connections from "@/pages/Connections";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { ADMIN_NAV } from "@/components/nav/nav-tree";
 
 const NOW = Date.now();
@@ -234,6 +248,26 @@ beforeEach(() => {
   h.request.mockReset();
   h.toastSuccess.mockReset();
   h.toastError.mockReset();
+  h.rosterRefresh.mockClear();
+  h.roster = [
+    {
+      id: "researcher",
+      name: "Researcher",
+      isDefault: false,
+      sessions: { count: 0 },
+      executionKind: "embedded",
+      identity: { avatarUrl: RESEARCHER_FACE },
+    },
+    {
+      id: "a2a:peer_1:planner",
+      name: "Planner",
+      isDefault: false,
+      sessions: { count: 0 },
+      executionKind: "a2a",
+      identity: { avatarUrl: PLANNER_FACE },
+    },
+    { id: "undescribed", name: "Undescribed", isDefault: false, sessions: { count: 0 } },
+  ];
   answers = {};
   h.request.mockImplementation(async (method: string) => {
     if (answers[method]) return answers[method];
@@ -460,8 +494,62 @@ describe("Connections page", () => {
     expect(preview).not.toBeNull();
     expect(preview).toHaveTextContent("Rae");
     expect(preview).toHaveTextContent("Reads long documents.");
+    // The agent's own face, whatever the card is going to call it.
+    expect(preview?.querySelector("img")).toHaveAttribute("src", RESEARCHER_FACE);
+    // It has a picture, so the promise of "the picture" needs no caveat.
+    expect(document.querySelector("[data-a2a-publish-no-picture]")).toBeNull();
     // Nothing has been published by looking at the preview.
     expect(methodsCalled()).not.toContain("a2a.publish");
+  });
+
+  it("says so when the agent has no picture to send, and still draws the face it wears here", async () => {
+    // Only a picture FILE travels. An agent with none wears a generated face on
+    // this installation, and the other side generates its own, so "the picture
+    // above" would be a promise nobody keeps.
+    h.roster = h.roster.map((agent) => (agent.id === "researcher" ? { ...agent, identity: undefined } : agent));
+    answers["a2a.publication.list"] = { ok: true, payload: { publications: [THEIR_PUBLICATION] } };
+    renderPage(TAB.sharedByYou);
+    await settled();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Researcher/ }));
+    fireEvent.change(screen.getByLabelText(/^Name they see/), { target: { value: "Rae" } });
+
+    const sentence = screen.getByText(/Anyone with the link sees this card/);
+    const preview = sentence.parentElement?.querySelector("[data-a2a-share-card]");
+    // Seeded on the AGENT, so it is the face the picker beside it draws, and
+    // not one made from the name typed into the box.
+    expect(preview?.querySelector("img")?.getAttribute("src")).toBe(getAgentAvatarUrl({ id: "researcher" }));
+    expect(document.querySelector("[data-a2a-publish-no-picture]")).toHaveTextContent(/no picture of its own/);
+  });
+
+  it("draws each agent with the face the rest of the product gives it", async () => {
+    // The operator's report of 2026-09-21. One of OURS wore a face generated
+    // from the share's name on the page that shares it, because no picture is
+    // ever sent for a local publication and the card had nobody else to ask.
+    renderPage(TAB.sharedByYou);
+    await settled();
+    const ours = document.querySelector(`[data-a2a-publication="${OUR_PUBLICATION.publicationId}"]`);
+    expect(ours?.querySelector("img")).toHaveAttribute("src", RESEARCHER_FACE);
+
+    // The request somebody sent for it is about the same agent.
+    cleanup();
+    renderPage(TAB.requests);
+    const request = (await screen.findByText(/Nordvik wants this agent/)).closest("li");
+    expect(request?.querySelector("[data-a2a-share-card] img")).toHaveAttribute("src", RESEARCHER_FACE);
+
+    // An import wears the roster's copy of its imported picture, stamp and all,
+    // although the publication row in this fixture carries no path of its own.
+    cleanup();
+    renderPage(TAB.sharedWithYou);
+    await settled();
+    const imported = document.querySelector(`[data-a2a-imported="${IMPORTED.localAgentId}"]`);
+    expect(imported?.querySelector("[data-a2a-share-card] img")).toHaveAttribute("src", PLANNER_FACE);
+
+    // A request still waiting has no agent here yet, so it has nobody to ask
+    // and keeps the face made from the name. A control for the three above.
+    const waiting = document.querySelector(`[data-a2a-request="${OUTGOING.requestId}"] img`);
+    expect(waiting?.getAttribute("src")).not.toBe(PLANNER_FACE);
+    expect(waiting?.getAttribute("src")).toContain("a2a-share");
   });
 
   it("shows the card behind a pasted link before it asks anybody for anything", async () => {
@@ -608,6 +696,8 @@ describe("Connections page", () => {
     await waitFor(() =>
       expect(methodsCalled().filter((method) => method === "a2a.imported.list").length).toBeGreaterThan(readsBefore),
     );
+    // And the roster, which is where the row's face comes from.
+    expect(h.rosterRefresh).toHaveBeenCalledTimes(1);
     expect(paramsFor("a2a.imported.refresh")).toEqual({ localAgentId: IMPORTED.localAgentId });
   });
 
