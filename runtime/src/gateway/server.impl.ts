@@ -3,6 +3,7 @@ import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { scheduleDurableWakeReload } from "../agents/durable-wake-ledger.js";
+import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";
@@ -2033,6 +2034,15 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       // quiet event loop before it opens a turn, and then paces what it sends.
       // Nothing here blocks boot.
       scheduleDurableWakeReload();
+      // The same discipline, for the A2A exchanges this instance was waiting on
+      // when it stopped. Their recovery used to live only in a promise the send
+      // abandons, so a restart left a chat saying "not confirmed yet" for ever,
+      // or -- during the host's turn, which is the commoner window -- saying
+      // nothing at all. Scheduled here rather than where the route is
+      // registered because THIS is the hook that knows a boot is a boot and
+      // that a minimal test gateway is not one; the sweep reads
+      // `getA2aTransport()` itself and reports honestly when nothing is bound.
+      scheduleA2aPendingExchangeSweep();
     }
   }
   if (!minimalTestGateway) {

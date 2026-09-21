@@ -117,6 +117,54 @@ describe("the CDP relay's gateway side", () => {
     ).toHaveLength(1);
   });
 
+  it("tells the browser which chat is asking, as a token and never as the session key", async () => {
+    const node = fakeNodeInvoke();
+    await ensureCdpRelayEndpointForNode({
+      nodeId: "node-1",
+      label: "Brave on Windows",
+      invoke: node.invoke,
+      ownerSessionKey: "agent:main:chat:one",
+    });
+    const attach = node.calls.find((call) => call.params.action === "attach");
+    expect(attach?.params.chat).toMatch(/^[0-9a-f]{16}$/);
+    expect(JSON.stringify(attach?.params)).not.toContain("agent:main");
+  });
+
+  // The operator's run of 2026-09-21: a new chat, a new tab, "click any link",
+  // and the click landed in the tab the last chat was working in -- because
+  // the attachment is to one tab and was handed over as it stood.
+  it("lets the browser go and attaches afresh when another chat begins working in it", async () => {
+    const node = fakeNodeInvoke();
+    const first = await ensureCdpRelayEndpointForNode({
+      nodeId: "node-1",
+      label: "Brave on Windows",
+      invoke: node.invoke,
+      ownerSessionKey: "agent:main:chat:one",
+    });
+    // The same chat again is the same attachment.
+    expect(
+      await ensureCdpRelayEndpointForNode({
+        nodeId: "node-1",
+        label: "Brave on Windows",
+        invoke: node.invoke,
+        ownerSessionKey: "agent:main:chat:one",
+      }),
+    ).toBe(first);
+
+    const second = await ensureCdpRelayEndpointForNode({
+      nodeId: "node-1",
+      label: "Brave on Windows",
+      invoke: node.invoke,
+      ownerSessionKey: "agent:main:chat:two",
+    });
+    expect(second).not.toBe(first);
+    expect(first.closed).toBe(true);
+    const attaches = node.calls.filter((call) => call.params.action === "attach");
+    expect(attaches).toHaveLength(2);
+    expect(attaches[0]?.params.chat).not.toBe(attaches[1]?.params.chat);
+    expect(node.calls.some((call) => call.params.action === "detach")).toBe(true);
+  });
+
   it("carries the extension's refusal up with its own code", async () => {
     const node = fakeNodeInvoke({
       attachError: { code: "RIDER_MODE_REFUSED", message: "choose Change things on this browser" },

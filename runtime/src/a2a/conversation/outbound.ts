@@ -41,12 +41,13 @@ import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { A2aImportedTarget } from "../service.js";
 import { getSelfA2aPeer } from "../store/peers.js";
-import { touchA2aTask } from "../store/tasks.js";
+import { stampA2aTaskOrigin, touchA2aTask } from "../store/tasks.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
 import type { A2aContext } from "../store/types.js";
 import { projectForPeer } from "../projection/public.js";
 import type { A2aSendResult, A2aTransport } from "../transport/types.js";
 import type { A2aWireAuthor } from "../wire/envelope.js";
+import { a2aTaskKey } from "./correlation.js";
 import { openA2aClientContext } from "./context-service.js";
 import { noteA2aDeliveryState } from "./delivery-state.js";
 import { ensureA2aImportedChat } from "./local-chat.js";
@@ -180,6 +181,18 @@ export async function sendA2aDirectChatMessage(params: {
   provenance?: InputProvenance;
   clientMessageId?: string;
   projectId?: string;
+  /**
+   * WHO PRESSED SEND, stamped on the task so Stop can ask the same question the
+   * local rule asks.
+   *
+   * The local abort compares against the run's owner
+   * (`canRequesterAbortChatRun`), and a remote turn has no local run, so
+   * without this the remote half of Stop had nothing to compare and was wider
+   * than the local half inside one RPC. Absent for a send that has no
+   * connection behind it, which the cancel side treats the way the local rule
+   * treats a run with no owner recorded.
+   */
+  requester?: { deviceId?: string; connId?: string };
   deps?: A2aOutboundDeps;
 }): Promise<A2aOutboundSendResult> {
   const deps = params.deps ?? {};
@@ -250,6 +263,8 @@ export async function sendA2aDirectChatMessage(params: {
   // Declared before the stream starts: the callback below chains onto it, and a
   // frame can arrive before the call that created the stream has returned.
   let pending: Promise<void> = Promise.resolve();
+  // Stamped once per send, on the first frame that names a task. See below.
+  let stamped = false;
   const settled = params.transport
     .stream(
       {
@@ -276,6 +291,24 @@ export async function sendA2aDirectChatMessage(params: {
             receive,
             now,
           });
+          // THE ROW EXISTS FROM HERE, SO THIS IS WHERE IT LEARNS WHOSE IT IS.
+          // The peer's first frame names the task and `absorbA2aInboundEvent`
+          // has just written the row for it. Stamping at the end of the send
+          // instead would leave the window this is FOR -- a restart during the
+          // host's turn -- with a row and nothing to say about it: the delivery
+          // notices are a sequence keyed on the message, so a boot sweep with
+          // no key has a task it cannot talk about (K6). The requester rides
+          // along because it belongs to the same message (K8).
+          if (!stamped && event.kind === "task_status") {
+            stamped = true;
+            await stampA2aTaskOrigin({
+              taskKey: a2aTaskKey(context.grantId, event.peerTaskId),
+              sendIdempotencyKey: params.idempotencyKey,
+              ...(params.requester?.deviceId ? { requesterDeviceId: params.requester.deviceId } : {}),
+              ...(params.requester?.connId ? { requesterConnId: params.requester.connId } : {}),
+              now,
+            });
+          }
         });
       },
     )
@@ -295,6 +328,16 @@ export async function sendA2aDirectChatMessage(params: {
           grantId: context.grantId,
           peerTaskId: result.peerTaskId,
           initialState: "working",
+          now,
+        });
+        // The same stamp, for the send whose stream named a task without ever
+        // yielding a status frame. Write-once in the store, so the frame path
+        // above and this one cannot disagree about whose exchange it is.
+        await stampA2aTaskOrigin({
+          taskKey: a2aTaskKey(context.grantId, result.peerTaskId),
+          sendIdempotencyKey: params.idempotencyKey,
+          ...(params.requester?.deviceId ? { requesterDeviceId: params.requester.deviceId } : {}),
+          ...(params.requester?.connId ? { requesterConnId: params.requester.connId } : {}),
           now,
         });
       }
