@@ -1955,6 +1955,20 @@ export function migrateEasyDb(db: DatabaseSync): void {
     -- project. Later output reads it rather than an agent's mutable last-used
     -- channel, which is how a rebound channel stops silently redirecting work
     -- that is already under way.
+    --
+    -- peer_context_id HOLDS TWO DIFFERENT THINGS AND THE GRANT SAYS WHICH.
+    -- Under a paired grant it is the peer's own context id in the clear, which
+    -- is correct: the peer chose it, sends it on every request, and it is a
+    -- name rather than a secret. Under an OPEN grant (grantee_peer_id is the
+    -- reserved literal for a public link) it is the SHA-256 hex of an id this
+    -- instance minted, because there the id IS the capability -- one grant is
+    -- shared by every visitor of that link, so the id is the only thing telling
+    -- two strangers apart, and a backup or a support dump holding it in the
+    -- clear would be a hijack kit for every live conversation. The plaintext is
+    -- never stored: it exists in the request being served and its answer. See
+    -- a2a/open/visitor-ids.ts. The two forms never meet, because every lookup
+    -- carries the grant, and a 64-character hex digest is a keyable segment by
+    -- the existing grammar, so no migration and no second column.
     CREATE TABLE IF NOT EXISTS a2a_contexts (
       context_key       TEXT PRIMARY KEY,
       grant_id          TEXT NOT NULL,
@@ -1992,6 +2006,13 @@ export function migrateEasyDb(db: DatabaseSync): void {
     --
     -- last_seq is the ordering high-water mark a resubscribe dedups against.
     -- local_job_id is section 05's bridge and stays NULL until it lands.
+    --
+    -- peer_task_id holds the same two things peer_context_id does, for the same
+    -- reason and by the same rule: the peer's own task id in the clear under a
+    -- paired grant, and the SHA-256 hex of a server-minted id under an open
+    -- one. A2A section 3.4.2 makes task ids server-generated anyway, so on the
+    -- open route there is no caller spelling to keep. See
+    -- a2a/open/visitor-ids.ts.
     CREATE TABLE IF NOT EXISTS a2a_tasks (
       task_key            TEXT PRIMARY KEY,
       context_key         TEXT NOT NULL,
