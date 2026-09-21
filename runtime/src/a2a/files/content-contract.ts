@@ -54,6 +54,15 @@ export const A2A_CONTENT_GRANT_ID_PREFIX = "a2a_";
 /** The route those ids live under. One owner, so the projection can check a uri against it. */
 export const A2A_CONTENT_ROUTE_PREFIX = "/__files__";
 
+/**
+ * The query key naming the published agent a file request is addressed to.
+ *
+ * HERE, BECAUSE BOTH SIDES SPELL IT: the route reads it and the sending side
+ * writes it into every content uri it offers. It lived in the route, which made
+ * the side that BUILDS a uri import the module that SERVES one.
+ */
+export const A2A_CONTENT_AGENT_QUERY = "agent";
+
 /** Random bytes behind the prefix. 256 bits, so the id is never a guess. */
 export const A2A_CONTENT_GRANT_ID_BYTES = 32;
 
