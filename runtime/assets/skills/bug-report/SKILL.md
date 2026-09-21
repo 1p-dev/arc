@@ -36,7 +36,7 @@ If the boundary, report type or safe level of detail is unclear, load `bug-repor
 
 ## Update gate for fault reports
 
-Once the scope gate confirms a possible Easy fault, make the operator's confirmation that their installation is current the first reporting step. Unless they have already confirmed it, ask them to open their Admin panel, usually at **https://my.host.example.com**, and check whether an Easy update is available. Explain that the support team can only support faults on the latest version offered there because Easy changes quickly. You cannot tell what the latest Easy version is from the running component version, memory or release notes.
+Once the scope gate confirms a possible Easy fault, make the operator's confirmation that their installation is current the first reporting step. Unless they have already confirmed it, ask them to open their Admin panel, usually at **https://my.host.example.com/updates**, and check whether an Easy update is available. Explain that the support team can only support faults on the latest version offered there because Easy changes quickly. You cannot tell what the latest Easy version is from the running component version, memory or release notes.
 
 Ask the operator to confirm one of these outcomes: the Admin panel offers no update; they installed the offered update and the fault still occurs after retrying the failing action; or an offered update cannot be completed. An inability to update is itself worthy of a support report. In that case, continue the workflow but report the update failure as the fault, with the original problem only as brief context. Do not submit the original fault while an offered update remains unapplied. This gate does not apply to feature requests.
 
