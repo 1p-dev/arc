@@ -1,3 +1,4 @@
+import type { AgentExecutionKind } from "../canon/agent-execution-kind.js";
 import type {
   ContextProjectRelation as ResolverContextProjectRelation,
   ContextSourceProvenance,
@@ -32,6 +33,15 @@ export type ContextConnectionAgentItem = {
   membership: "direct" | "inherited" | "available";
   membershipMutable: boolean;
   sandboxed: boolean;
+  /**
+   * What executes this agent's turns. Absent when the entry names a kind this
+   * build cannot read, which is undescribed rather than local.
+   *
+   * Here because the one thing a person may change about an imported agent is
+   * which projects it belongs to, and a picker that cannot tell an import from
+   * one of ours lets them file somebody else's agent thinking it is theirs.
+   */
+  executionKind?: AgentExecutionKind;
 };
 
 export type ContextConnectionMemoryAccess = {

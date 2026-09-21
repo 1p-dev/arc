@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import type { AgentExecutionKind } from "../canon/agent-execution-kind.js";
 import { sourceKindManageableAsProjectConnection } from "../knowledge/context-source-resolver.js";
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
 import {
@@ -56,6 +57,13 @@ export type ConnectionAgentRecord = {
   id: string;
   name: string;
   description: string | null;
+  /**
+   * What executes this agent's turns, as the canon resolved it from its entry.
+   *
+   * Absent when the entry names a kind this build cannot read. A reader must
+   * not take the absence as "runs here": undescribed is a third answer.
+   */
+  executionKind?: AgentExecutionKind;
 };
 export type ConnectionMemoryRecord = {
   id: string;
@@ -549,6 +557,7 @@ export function createContextConnectionsService(
               membership: state.membership,
               membershipMutable: state.mutable,
               sandboxed: await deps.isAgentJailed(agent.id),
+              ...(agent.executionKind ? { executionKind: agent.executionKind } : {}),
             };
           }),
       );

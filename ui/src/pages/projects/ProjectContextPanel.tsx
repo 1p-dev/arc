@@ -31,6 +31,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
+import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
+import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -737,6 +739,12 @@ function ConnectionPicker({
                           Sandboxed
                         </Badge>
                       ) : null}
+                      {/* Membership is the ONE thing a person may change about
+                          an agent another installation shares (operator ruling,
+                          2026-09-20: the local receiver puts it wherever it
+                          likes), so this picker is exactly where they need to
+                          be able to tell one apart from an agent of ours. */}
+                      {item.entityType === "agent" && isRemoteAgent(item) ? <RemoteAgentBadge /> : null}
                     </span>
                     {itemDescription ? (
                       <span className="mt-0.5 block truncate text-xs text-muted-foreground">

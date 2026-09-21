@@ -2,7 +2,11 @@ import { Link } from "react-router-dom";
 import { CheckCircle, KeyRound, ShieldOff } from "lucide-react";
 
 import { ShareCard } from "@/components/a2a/ShareCard";
-import type { A2aShareCard as A2aShareCardData } from "@/lib/a2a-connections";
+import {
+  A2A_GRANT_DIRECTIONS,
+  type A2aGrantDirection,
+  type A2aShareCard as A2aShareCardData,
+} from "@/lib/a2a-connections";
 import { cn } from "@/lib/utils";
 
 /**
@@ -34,6 +38,7 @@ export function A2aPairCard({
   requestId,
   grantId,
   profile,
+  direction,
 }: {
   kind: A2aPairCardKind;
   text: string;
@@ -41,6 +46,16 @@ export function A2aPairCard({
   grantId?: string;
   /** The shared agent, when the entry carried one. Safe facts only. */
   profile?: A2aShareCardData;
+  /**
+   * Which way the share runs, from this installation's side.
+   *
+   * Passed straight to the card, which draws "Shared with you" for an import
+   * and for nothing else. "Someone wants to pair" is a notice about OUR agent,
+   * so a badge there would tell a person their own agent belongs to somebody
+   * else. An older entry carries no direction and gets no badge: a missing mark
+   * is an omission, a wrong one is a false statement.
+   */
+  direction?: A2aGrantDirection;
 }) {
   const target = requestId
     ? `/admin/connections?request=${encodeURIComponent(requestId)}`
@@ -71,7 +86,7 @@ export function A2aPairCard({
         {/* The same card every other surface draws, so the agent a notice is
             about looks the same in a chat as it does on the Connections page.
             Absent on an older entry, which renders as it always did. */}
-        {profile ? <ShareCard card={profile} compact className="mt-1.5" /> : null}
+        {profile ? <ShareCard card={profile} direction={direction} compact className="mt-1.5" /> : null}
         {text ? <div className="mt-0.5 whitespace-pre-wrap break-words text-muted-foreground">{text}</div> : null}
         <Link
           to={target}
@@ -103,6 +118,23 @@ export function readA2aPairCardProfile(data: Record<string, unknown> | undefined
       ? row.avatarPath
       : undefined;
   return { displayName, ...(avatarPath ? { avatarPath } : {}), fetched: true };
+}
+
+/**
+ * Read which way the share runs out of a card's `data`, defensively.
+ *
+ * Checked against the vocabulary rather than trusted as a string: the value is
+ * stored data, and this one decides whether a person is told an agent is
+ * somebody else's. An entry written before the notices carried a direction
+ * answers undefined, which draws no badge at all.
+ */
+export function readA2aPairCardDirection(
+  data: Record<string, unknown> | undefined,
+): A2aGrantDirection | undefined {
+  const value = data?.direction;
+  return typeof value === "string" && (A2A_GRANT_DIRECTIONS as readonly string[]).includes(value)
+    ? (value as A2aGrantDirection)
+    : undefined;
 }
 
 /** Read one id out of a card's `data`, defensively: it is wire data. */

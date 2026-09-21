@@ -159,3 +159,46 @@ export async function registerImportedAgent(params: {
   emitAgentsUpdated({ action: "a2a_import_registered", agentId: localAgentId });
   return { registration, created: true };
 }
+
+/**
+ * Put a refreshed share name onto the roster entry an import already has.
+ *
+ * WHY IT IS HERE AND NOT IN THE PROFILE SERVICE. `importedAgentName` is the one
+ * rule for what an imported agent is called, and the config write beside it is
+ * the one way an imported entry is written. A refresh that wrote the entry its
+ * own way would be a second owner of both, and the two would differ the first
+ * time somebody changed one.
+ *
+ * WHAT IT DELIBERATELY DOES NOT DO. It never touches the local agent id: that
+ * is minted once, from the name the pairing arrived with, and recomputing it
+ * would strand every session, assignment and project membership keyed on it.
+ * A rename on the other side changes what this instance CALLS the agent and
+ * nothing about which agent it is.
+ *
+ * It is also not called when a refresh could not reach the peer. That decision
+ * belongs to the caller and is the reason this takes a publication rather than
+ * a fetch result: the publication handed in is one a fetch just updated, so an
+ * empty display name here means the other operator cleared their card, and the
+ * neutral name replacing a real one is then the truth rather than a fallback.
+ */
+export async function renameImportedAgentEntry(params: {
+  localAgentId: string;
+  publication: A2aPublishedAgent;
+}): Promise<{ renamed: boolean }> {
+  const agentId = normalizeAgentId(params.localAgentId);
+  const next = importedAgentName(params.publication);
+  const entry = listAgentEntries(loadConfig()).find((row) => normalizeAgentId(row.id) === agentId);
+  // No entry means no import to rename, and an unchanged name means a config
+  // write for nothing -- which on a tree several sessions are editing is a
+  // concurrency check that can fail for no benefit.
+  if (!entry || entry.name === next) {
+    return { renamed: false };
+  }
+  const baseline = await readConfigFileSnapshotForWrite({ writerLabel: WRITER_LABEL });
+  await writeConfigFile(applyAgentConfig(loadConfig(), { agentId, name: next }), baseline.writeOptions);
+  // The roster just changed, through the one publisher every other agent
+  // mutation uses, so an open page refetches instead of showing the old name
+  // until somebody reloads.
+  emitAgentsUpdated({ action: "a2a_import_refreshed", agentId });
+  return { renamed: true };
+}

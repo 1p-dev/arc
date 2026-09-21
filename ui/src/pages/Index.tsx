@@ -17,7 +17,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { useAgentsMonitor, useSessionGroup } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
-import { agentSupportsComposerMedia, canChatWithAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession } from "@/lib/agent-detail-policy";
+import { agentSupportsComposerMedia, canChatWithAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession, isRemoteAgent } from "@/lib/agent-detail-policy";
+import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { passthroughModelLabel } from "@/lib/passthrough-model-label";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
@@ -254,6 +255,11 @@ function AgentSelector({
             <img src={getAgentAvatarUrl(agent)} onError={handleAvatarError(agent)} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0" />
             <div className={cn("min-w-0 flex-1 text-[11px] leading-snug line-clamp-2", isSelected ? "text-white/70" : "text-muted-foreground")}>
               <span className={cn("text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>{aName}</span>
+              {/* Where a person chooses who to talk to, so where it matters
+                  most that an agent running on somebody else's installation is
+                  not picked by mistake. Inline and `align-middle`, the way the
+                  shared `AgentPicker` marks the same fact. */}
+              {isRemoteAgent(agent) && <><RemoteAgentBadge className="align-middle" />{" "}</>}
               {isSelected && (
                 <span className="inline-block align-middle mx-1.5 w-1.5 h-1.5 rounded-full bg-white" />
               )}
@@ -452,6 +458,7 @@ function AgentPickerPanel({
                 <img src={getAgentAvatarUrl(agent)} onError={handleAvatarError(agent)} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0" />
                 <div className={cn("min-w-0 flex-1 text-[11px] leading-snug line-clamp-2", isSelected ? "text-white/70" : "text-muted-foreground")}>
                   <span className={cn("text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>{aName}</span>
+                  {isRemoteAgent(agent) && <><RemoteAgentBadge className="align-middle" />{" "}</>}
                   {isSelected && (
                     <span className="inline-block align-middle mx-1.5 w-1.5 h-1.5 rounded-full bg-white" />
                   )}

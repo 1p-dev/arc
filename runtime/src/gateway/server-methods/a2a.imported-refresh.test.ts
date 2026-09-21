@@ -28,6 +28,9 @@ import { mintA2aShareToken } from "../../a2a/share-token.js";
 import { createA2aGrant } from "../../a2a/store/grants.js";
 import { getA2aPeer, upsertA2aPeer } from "../../a2a/store/peers.js";
 import { getA2aPublishedAgent, upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
+import { listAgentEntries } from "../../commands/agents.config.js";
+import { loadConfig } from "../../config/config.js";
+import { A2A_NEUTRAL_SHARE_NAME } from "../../a2a/profile/share-profile.js";
 import { clearConfigCache } from "../../config/io.js";
 import { GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import { a2aHandlers } from "./a2a.js";
@@ -177,5 +180,69 @@ describe("a2a.imported.refresh", () => {
     const listed = resultOf(await call(A2A_RPC_METHODS.importedList, {}));
     const publications = (listed.result?.publications ?? []) as Array<{ displayName?: string }>;
     expect(publications.some((row) => row.displayName === "Rae Dalton")).toBe(true);
+  });
+});
+
+/**
+ * The roster's own name for an imported agent, after a refresh.
+ *
+ * THE ROW IS NOT THE ROSTER, and this is the half that used to be missing.
+ * `refreshProfileOnto` updates the publication row, which the Connections page
+ * reads; the roster reads the agent's config entry, written once at
+ * registration. Without the rename a refresh changed the face everywhere and
+ * the name nowhere, which is the defect `register-imported.ts` says this button
+ * exists to fix.
+ */
+describe("what a refresh does to the roster", () => {
+  it("renames the entry when the other side has renamed its agent", async () => {
+    const localAgentId = await importAnAgent();
+    expect(listAgentEntries(loadConfig()).find((row) => row.id === localAgentId)?.name).toBe("Rae");
+
+    card = { v: 1, displayName: "Rae Dalton", picture: false };
+    await call(A2A_RPC_METHODS.importedRefresh, { localAgentId });
+    clearConfigCache();
+
+    const entry = listAgentEntries(loadConfig()).find((row) => row.id === localAgentId);
+    expect(entry?.name).toBe("Rae Dalton");
+    // THE ID IS MINTED ONCE. A rename over there changes what we call the
+    // agent, never which agent it is: recomputing the id would strand every
+    // session, assignment and project membership keyed on it.
+    expect(localAgentId).toContain("rae");
+    expect(localAgentId).not.toContain("dalton");
+    // And it is still an import, not something the rename turned local.
+    expect(entry?.runtime?.type).toBe("a2a");
+  });
+
+  it("changes nothing when the other installation will not answer", async () => {
+    const localAgentId = await importAnAgent();
+    reachable = false;
+
+    await call(A2A_RPC_METHODS.importedRefresh, { localAgentId });
+    clearConfigCache();
+
+    // Somebody else's box being switched off must not rewrite what the operator
+    // approved, and the neutral name must never arrive that way.
+    expect(listAgentEntries(loadConfig()).find((row) => row.id === localAgentId)?.name).toBe("Rae");
+  });
+
+  it("never lets the neutral name replace a real one, because an empty card does not read", async () => {
+    const localAgentId = await importAnAgent();
+
+    // MEASURED, NOT ASSUMED, and it came out stronger than expected.
+    // `readA2aShareCardBody` refuses a card whose display name is empty, so
+    // there is no "the other side cleared their name" answer to act on: the
+    // fetch reports failure and the rename is declined. The neutral name can
+    // therefore only ever arrive at registration, where it is the honest
+    // fallback for a peer that could not be read, and never over a name an
+    // operator has already approved.
+    card = { v: 1, displayName: "", picture: false };
+    const answer = resultOf(await call(A2A_RPC_METHODS.importedRefresh, { localAgentId }));
+    clearConfigCache();
+
+    expect(answer.result?.card).toMatchObject({ fetched: false });
+    const entry = listAgentEntries(loadConfig()).find((row) => row.id === localAgentId);
+    expect(entry?.name).toBe("Rae");
+    expect(entry?.name).not.toBe(A2A_NEUTRAL_SHARE_NAME);
+    expect(entry?.name).not.toContain("internal-research-bot");
   });
 });

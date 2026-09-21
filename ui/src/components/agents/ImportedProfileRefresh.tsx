@@ -24,9 +24,20 @@ import { useGateway } from "@/gateway/hooks";
 export function ImportedProfileRefresh({
   localAgentId,
   className,
+  onRefreshed,
 }: {
   localAgentId: string;
   className?: string;
+  /**
+   * Told when a refresh has landed, so a surface holding its own copy of the
+   * rows can read them again at once.
+   *
+   * A list on a fifteen-second beat would otherwise show the old card for most
+   * of a minute after somebody pressed the button, which reads as the button
+   * having done nothing. Called on the reachable and the unreachable case
+   * alike: the second one still moves the row's own state.
+   */
+  onRefreshed?: () => void;
 }) {
   const gateway = useGateway();
   const [busy, setBusy] = useState(false);
@@ -40,6 +51,7 @@ export function ImportedProfileRefresh({
           ? `Up to date. They call it ${result.card.displayName}.`
           : "Could not reach the installation that shares this agent, so what you see is what it last sent.",
       );
+      onRefreshed?.();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {

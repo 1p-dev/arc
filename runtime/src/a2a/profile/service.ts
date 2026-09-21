@@ -26,6 +26,7 @@
 import { normalizeA2aOrigin } from "../origin.js";
 import { A2A_PAIRING_CODE_TTL_MS } from "../pairing-code.js";
 import { parseA2aShareUrl, type A2aPeerTarget } from "../pairing/peer-client.js";
+import { renameImportedAgentEntry } from "../pairing/register-imported.js";
 import { a2aShareTokenFingerprint } from "../share-token.js";
 import { getA2aGrant, listA2aImportedAgents } from "../store/grants.js";
 import { getA2aPublishedAgent, upsertA2aPublishedAgent } from "../store/publications.js";
@@ -146,7 +147,20 @@ export async function refreshImportedA2aProfile(input: { localAgentId: string })
   if (!publication) {
     return { ok: false, reason: "unknown_publication" };
   }
-  return await refreshProfileOnto({ avatarKey: row.localAgentId, publication });
+  const refreshed = await refreshProfileOnto({ avatarKey: row.localAgentId, publication });
+  // THE ROW IS NOT THE ROSTER. The publication row above is what the
+  // Connections page reads and what this refresh updated; the roster reads the
+  // agent's config entry, written once at registration, and without this a
+  // refresh changed the face everywhere and the NAME nowhere. That is the
+  // defect `register-imported.ts` says this button exists to fix.
+  //
+  // Only on a card that actually arrived. An unreachable peer returns the card
+  // the row already had, and renaming on that would let somebody else's box
+  // being switched off rewrite what the operator approved.
+  if (refreshed.ok && refreshed.card.fetched) {
+    await renameImportedAgentEntry({ localAgentId: row.localAgentId, publication: refreshed.publication });
+  }
+  return refreshed;
 }
 
 /**

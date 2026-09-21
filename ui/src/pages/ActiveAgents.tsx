@@ -15,6 +15,8 @@ import { type ActiveAgentConversation, type QueueResources, type TurnQueueInfo, 
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { relativeTime } from "@/lib/relativeTime";
 import { useAgentList } from "@/monitors/hooks";
+import { isRemoteAgent } from "@/lib/agent-detail-policy";
+import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME, type Project } from "@/monitors/projects";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -129,8 +131,14 @@ function ActiveConversationCard({
               </span>
             </div>
             <div className="min-w-0 pt-0.5">
-              <div className="truncate text-base font-semibold text-foreground group-hover:text-brand-icon">
-                {agentName}
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <div className="truncate text-base font-semibold text-foreground group-hover:text-brand-icon">
+                  {agentName}
+                </div>
+                {/* A running conversation on this page may be running on
+                    somebody else's installation. Whoever is deciding whether to
+                    stop one should be able to see which. */}
+                {isRemoteAgent(agent) && <RemoteAgentBadge />}
               </div>
               <div className="mt-1 truncate text-xs text-muted-foreground">
                 {agent?.profile?.description || agent?.profile?.domain || conversation.agentId}
