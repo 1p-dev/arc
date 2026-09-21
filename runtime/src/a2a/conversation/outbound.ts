@@ -218,7 +218,7 @@ async function conversationFor(params: {
  * request leaves is reported into the chat, because that is where they are
  * looking.
  */
-export async function sendA2aDirectChatMessage(params: {
+export async function sendA2aConversationMessage(params: {
   sessionKey: string;
   target: A2aImportedTarget;
   transport: A2aTransport;

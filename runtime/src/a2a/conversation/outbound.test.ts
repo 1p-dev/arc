@@ -29,7 +29,7 @@ import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { getA2aContext, listA2aContextsForSession, recordA2aContextChain } from "../store/contexts.js";
 import { A2A_MAX_CAUSAL_HOPS } from "./hop-guard.js";
 import type { A2aOutboundMessage, A2aSendResult, A2aTransport } from "../transport/types.js";
-import { sendA2aDirectChatMessage, type A2aOutboundDeps } from "./outbound.js";
+import { sendA2aConversationMessage, type A2aOutboundDeps } from "./outbound.js";
 
 const REMOTE = createA2aTestKeys();
 const LOCAL_AGENT = "acme-researcher";
@@ -165,7 +165,7 @@ async function send(params: {
   const waited = new Promise<void>((resolve) => {
     resolveSettled = resolve;
   });
-  const result = await sendA2aDirectChatMessage({
+  const result = await sendA2aConversationMessage({
     sessionKey: CHAT,
     target: params.target,
     transport: params.transport ?? recordingTransport(),
@@ -547,7 +547,7 @@ describe("whose chat the conversation lives in", () => {
 
   it("names the LOCAL sender for a teammate conversation, and writes no turn in its own chat", async () => {
     const target = await setUpImport();
-    await sendA2aDirectChatMessage({
+    await sendA2aConversationMessage({
       sessionKey: COORDINATOR_CHAT,
       target,
       transport: recordingTransport(),
@@ -572,7 +572,7 @@ describe("whose chat the conversation lives in", () => {
     // Without this the case above would pass against an arm that refused
     // everything before it reached the transport.
     const target = await setUpImport();
-    await sendA2aDirectChatMessage({
+    await sendA2aConversationMessage({
       sessionKey: COORDINATOR_CHAT,
       target,
       transport: recordingTransport(),
