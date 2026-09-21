@@ -5,6 +5,7 @@ import { A2A_REMOTE_DISPATCH_AVAILABLE } from "./contract.js";
 import { loadA2aInstanceIdentity, resolveA2aIdentityPath, rotateA2aInstanceIdentity } from "./identity.js";
 import { signA2aRequest } from "./request-auth.js";
 import {
+  authenticateA2aPeerRequest,
   authorizeA2aRequest,
   ensureSelfA2aPeer,
   lookupA2aGrantForTarget,
@@ -340,6 +341,117 @@ describe("authorizeA2aRequest", () => {
     // The gateway restarts. An in-memory nonce set would reopen the window here.
     env.restart();
     expect(await replay()).toMatchObject({ ok: false, reason: "replayed_nonce" });
+  });
+});
+
+/**
+ * The authentication half, called ON ITS OWN, which is how a file transfer
+ * calls it (`files/transfer-authority.ts`).
+ *
+ * WHY IT EXISTS. `authorizeA2aRequest` asks for an agent WE published, and a
+ * host fetching a set of files from an importer is a paired peer that uses no
+ * publication of the importer's. So the first case is the reason: a paired peer
+ * is ADMITTED here with no publication and no grant anywhere in the store, and
+ * `authorizeA2aRequest` refuses the very same request. Admission says who is
+ * calling and never that they may; the transfer asks that separately.
+ *
+ * Each refusal below was SEEN RED against a mutation of its own statement in
+ * `authenticateA2aPeerRequest` (the lane record has the battery).
+ */
+describe("authenticateA2aPeerRequest", () => {
+  const FILE_URL = `${EXPECTED_ORIGIN}/__files__/xfer_${"a".repeat(64)}/manifest`;
+
+  async function authenticateAs(
+    signer: { keyId: string; privateKeyPem: string },
+    overrides?: { url?: string; signedAtMs?: number },
+  ) {
+    const url = overrides?.url ?? FILE_URL;
+    const headers = await signA2aRequest({
+      method: "GET",
+      url,
+      body: "",
+      keyId: signer.keyId,
+      privateKeyPem: signer.privateKeyPem,
+      ...(overrides?.signedAtMs === undefined ? {} : { now: () => overrides.signedAtMs as number }),
+    });
+    return await authenticateA2aPeerRequest({ method: "GET", url, headers, body: "", expectedOrigin: EXPECTED_ORIGIN });
+  }
+
+  it("admits a paired peer that uses no publication of ours", async () => {
+    await selfPeer();
+    const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
+    const result = await authenticateAs(REMOTE);
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.authenticated.peer.peerId).toBe(peer.peerId);
+    expect(result.authenticated.signature.keyId).toBe(REMOTE.keyId);
+    // The positive control: nothing is published, so the conversation door
+    // refuses the same signer. The admission above owes nothing to a grant.
+    expect(await callAs(REMOTE)).toEqual({ ok: false, reason: "unknown_publication", status: 403 });
+  });
+
+  it("refuses this instance's own key", async () => {
+    await selfPeer();
+    const identity = loadA2aInstanceIdentity();
+    if (!identity.ok) {
+      throw new Error("identity unavailable");
+    }
+    expect(
+      await authenticateAs({ keyId: identity.identity.keyId, privateKeyPem: identity.identity.privateKeyPem }),
+    ).toEqual({ ok: false, reason: "self_peer", status: 403 });
+  });
+
+  it("refuses a key no pairing ever stored", async () => {
+    await selfPeer();
+    await upsertA2aPeer({ publicKey: REMOTE.publicKey });
+    expect(await authenticateAs(OTHER_PEER)).toEqual({ ok: false, reason: "unknown_peer", status: 401 });
+  });
+
+  it("refuses a signature that is no longer fresh", async () => {
+    await selfPeer();
+    await upsertA2aPeer({ publicKey: REMOTE.publicKey });
+    expect(await authenticateAs(REMOTE, { signedAtMs: Date.now() - 60 * 60_000 })).toEqual({
+      ok: false,
+      reason: "stale_signature",
+      status: 401,
+    });
+  });
+
+  it("refuses the same signed request a second time", async () => {
+    await selfPeer();
+    await upsertA2aPeer({ publicKey: REMOTE.publicKey });
+    const headers = await signA2aRequest({
+      method: "GET",
+      url: FILE_URL,
+      body: "",
+      keyId: REMOTE.keyId,
+      privateKeyPem: REMOTE.privateKeyPem,
+    });
+    const once = async () =>
+      await authenticateA2aPeerRequest({
+        method: "GET",
+        url: FILE_URL,
+        headers,
+        body: "",
+        expectedOrigin: EXPECTED_ORIGIN,
+      });
+    expect((await once()).ok).toBe(true);
+    expect(await once()).toEqual({ ok: false, reason: "replayed_nonce", status: 401 });
+  });
+
+  it("refuses a request a paired peer signed for another origin", async () => {
+    await selfPeer();
+    await upsertA2aPeer({ publicKey: REMOTE.publicKey });
+    // Correctly signed, by a paired peer, for the address it names: only the
+    // comparison with the origin THIS instance answers for can refuse it.
+    const elsewhere = `https://elsewhere.example/__files__/xfer_${"a".repeat(64)}/manifest`;
+    expect(await authenticateAs(REMOTE, { url: elsewhere })).toMatchObject({
+      ok: false,
+      reason: "wrong_origin",
+      status: 401,
+    });
   });
 });
 
