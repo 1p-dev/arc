@@ -13,6 +13,7 @@ describe("resolveGlobalLane", () => {
     expect(resolveGlobalLane(undefined)).toBe(CommandLane.Main);
     expect(resolveGlobalLane("  ")).toBe(CommandLane.Main);
     expect(resolveGlobalLane(CommandLane.Subagent)).toBe(CommandLane.Subagent);
+    expect(resolveGlobalLane(CommandLane.Open)).toBe(CommandLane.Open);
   });
 });
 
@@ -34,6 +35,13 @@ describe("turnClassForGlobalLane (#223)", () => {
     expect(turnClassForGlobalLane(CommandLane.Subagent)).toBe("background");
     expect(turnClassForGlobalLane(CommandLane.Engram)).toBe("background");
     expect(turnClassForGlobalLane(CommandLane.Cron)).toBe("background");
+  });
+
+  it("treats a public link's visitors as background, so the reserved interactive slots stay the operator's", () => {
+    // An exempt (null) visitor lane would run outside the budget altogether,
+    // and an interactive one would let strangers spend the operator's reserve.
+    expect(turnClassForGlobalLane(CommandLane.Open)).toBe("background");
+    expect(turnClassForRun(CommandLane.Open, resolveGlobalLane(CommandLane.Open))).toBe("background");
   });
 
   it("exempts the nested lane and any dynamic lane", () => {

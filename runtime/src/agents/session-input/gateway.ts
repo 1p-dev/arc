@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { resolveA2aOpenTurn } from "../../a2a/open/turn.js";
 import { resolveSessionFilePath } from "../../config/sessions.js";
 import { getEasyDb } from "../../easy-db/database.js";
 import {
@@ -24,6 +25,7 @@ import {
   prepareWorkspaceAttachmentInput,
 } from "../../media-understanding/workspace-attachment-preprocessor.js";
 import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/types.js";
+import { CommandLane } from "../../process/lanes.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
@@ -497,6 +499,8 @@ export function createGatewaySessionInputDeliveryService(params: {
           ...(delivery?.groupChannel ? { groupChannel: delivery.groupChannel } : {}),
           ...(delivery?.groupSpace ? { groupSpace: delivery.groupSpace } : {}),
           ...(engramAdmission ? { lane: "engram" } : {}),
+          // A public link's visitor: `main` is FIFO and is the operator's own chat.
+          ...(!engramAdmission && resolveA2aOpenTurn(item.sessionKey) ? { lane: CommandLane.Open } : {}),
           // Separate the agent run ID from both public queue identities.
           idempotencyKey: runDispatchId,
           clientMessageId: item.idempotencyKey,

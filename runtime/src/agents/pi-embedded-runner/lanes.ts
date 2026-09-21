@@ -52,6 +52,8 @@ export function turnClassForGlobalLane(lane: string): TurnClass | null {
     case CommandLane.Subagent:
     case CommandLane.Engram:
     case CommandLane.Cron:
+    // A public link's visitors: the reserved interactive slots stay the operator's.
+    case CommandLane.Open:
       return "background";
     default:
       return null;

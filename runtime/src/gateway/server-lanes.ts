@@ -1,3 +1,4 @@
+import { A2A_OPEN_DEFAULT_LANE_WIDTH } from "../a2a/open/types.js";
 import {
   DEFAULT_CRON_MAX_CONCURRENT,
   DEFAULT_ENGRAM_MAX_CONCURRENT,
@@ -42,7 +43,7 @@ export function resetCpuLimitCacheForTests(): void {
 }
 
 /**
- * Apply every concurrency cap in one pass (#223): the four global lane
+ * Apply every concurrency cap in one pass (#223): the five global lane
  * widths and the global turn budget. Called at boot and again on config hot
  * reload, so the knobs (`agents.defaults.maxConcurrent[Turns]`, `subagents.
  * maxConcurrent`, `cron.maxConcurrentRuns`) apply without a restart. The
@@ -56,6 +57,8 @@ export function applyGatewayLaneConcurrency(cfg: ReturnType<typeof loadConfig>) 
   // Keep the execution lane wide enough for that cap instead of silently
   // serialising the default pair of runs at the lower queue layer.
   setCommandLaneConcurrency(CommandLane.Engram, DEFAULT_ENGRAM_MAX_CONCURRENT);
+  // A public link's visitors queue against one another, never on `main`.
+  setCommandLaneConcurrency(CommandLane.Open, A2A_OPEN_DEFAULT_LANE_WIDTH);
 
   const cpuLimit = readCpuLimit();
   const budget = resolveMaxConcurrentTurns(cfg, cpuLimit);

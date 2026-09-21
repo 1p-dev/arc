@@ -346,14 +346,16 @@ export const A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS = 60;
  * one not a ceiling at all. If anything ever does read per-publication numbers
  * for this, it takes the MINIMUM.
  *
- * Conservative by default: open visitors serialise against one another four at
- * a time, which is the point. Under load a stranger waits and the operator does
- * not.
+ * Conservative: open visitors serialise against one another four at a time,
+ * which is the point. Under load a stranger waits and the operator does not.
+ *
+ * A CONSTANT, with no setting behind it. The config schema has no `a2a` key, so
+ * a reader of `a2a.open.laneWidth` could never have been handed a value, and
+ * the one that existed was removed rather than kept as a pretence. The one
+ * reader is `applyGatewayLaneConcurrency` (`gateway/server-lanes.ts`), which
+ * registers `CommandLane.Open` at this width.
  */
 export const A2A_OPEN_DEFAULT_LANE_WIDTH = 4;
-
-/** The widest an operator may make it. Beyond this the lane stops being one. */
-export const A2A_OPEN_MAX_LANE_WIDTH = 32;
 
 /** What the page shows an operator about a link they opened. */
 export type A2aOpenCounters = {
