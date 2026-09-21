@@ -69,7 +69,7 @@ describe("reading one stream frame", () => {
       },
     });
     const events = a2aInboundFromStreamFrame(sdk, frame, CONTEXT);
-    expect(events?.[0]).toMatchObject({ kind: "task_artifact", artifactId: "art-1", name: "Returned file", bytes: 12 });
+    expect(events?.[0]).toMatchObject({ kind: "task_artifact", artifactId: "art-1", name: "Returned file", length: 12 });
     // Section 03 resolves the transfer; the transport never downloads, so the
     // bytes must not be anywhere in the event it emits.
     expect(JSON.stringify(events)).not.toContain("secret bytes");

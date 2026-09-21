@@ -55,11 +55,18 @@ import type { A2aPublicTaskState } from "../conversation/task-state.js";
 import { isTerminalA2aTaskState } from "../conversation/task-state.js";
 import type { A2aWireChain } from "../wire/envelope.js";
 import { readEasyWireEnvelope, writeEasyWireEnvelope } from "../wire/envelope.js";
+import { writeA2aWireFileMetadata } from "../wire/file-metadata.js";
 import { classifyA2aCallFailure, type A2aCallObservation } from "./failure.js";
 import { loadA2aSdk, type A2aSdk } from "./sdk-load.js";
-import { a2aSdkFileParts, a2aSdkPartsText, mapA2aSdkTaskStateName } from "./sdk-mapping.js";
+import { a2aSdkArtifact, a2aSdkPartsText, a2aSdkTaskArtifacts, mapA2aSdkTaskStateName } from "./sdk-mapping.js";
 import { isA2aGrantStillUsable, resolveA2aClientTarget } from "./target.js";
-import type { A2aInboundEvent, A2aOutboundMessage, A2aSendResult, A2aTransport } from "./types.js";
+import type {
+  A2aInboundEvent,
+  A2aOutboundFilePart,
+  A2aOutboundMessage,
+  A2aSendResult,
+  A2aTransport,
+} from "./types.js";
 
 /**
  * A transport failure on a method whose return type cannot carry one.
@@ -143,6 +150,28 @@ function refusedResult(reason: A2aSendResult & { status: "refused" }): A2aSendRe
  * unclassified frame is nothing.
  */
 
+/**
+ * One offered file as a part any A2A 1.0 client can read.
+ *
+ * THE `url` CONTENT CASE, WHICH IS A VALID `FileWithUri`, with `filename` and
+ * `mediaType` beside it. The length, the digest and the content version go in
+ * the part's own METADATA and never into `content`: the inline case is spelled
+ * `bytes` and holds base64, so a number put there is a part a general client
+ * tries to decode a file out of. `wire/file-metadata.ts` owns that bag and is
+ * where the reasoning lives.
+ *
+ * Module-level and pure, so the shape can be asserted against the SDK's own
+ * parser without standing a transport up.
+ */
+export function a2aOutboundFilePartJson(file: A2aOutboundFilePart): Record<string, unknown> {
+  return {
+    filename: file.name,
+    mediaType: file.mediaType,
+    url: file.uri,
+    metadata: writeA2aWireFileMetadata({ length: file.length, sha256: file.sha256 }),
+  };
+}
+
 export function a2aStreamTaskState(sdk: A2aSdk, task: Task): A2aPublicTaskState {
   const state = task.status?.state;
   return typeof state === "number" ? mapA2aSdkTaskStateName(sdk.taskStateToJSON(state)) : "unknown";
@@ -217,16 +246,16 @@ export function a2aInboundFromStreamFrame(sdk: A2aSdk, frame: StreamResponse, co
       if (!artifact) {
         return [];
       }
-      const file = a2aSdkFileParts(artifact.parts)[0];
       return [
         {
           kind: "task_artifact",
           peerTaskId: update.taskId,
           peerContextId: update.contextId || contextId,
-          artifactId: artifact.artifactId,
-          ...(artifact.name ? { name: artifact.name } : {}),
-          ...(file?.uri ? { uri: file.uri } : {}),
-          ...(file?.bytes === undefined ? {} : { bytes: file.bytes }),
+          // THE SAME READER AS THE POLLED ARM. A streamed artifact and one read
+          // back off a retained task are the same offer seen twice, and a
+          // receiver that recovers a lost transfer through `fetchTask` has to
+          // find the same uri, length, digest and version it was streamed.
+          ...a2aSdkArtifact(artifact),
         },
       ];
     }
@@ -333,7 +362,7 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
       contextId: message.correlation.peerContextId,
       ...(message.peerTaskId ? { taskId: message.peerTaskId } : {}),
       role: "ROLE_USER",
-      parts: [{ text: message.text }],
+      parts: [{ text: message.text }, ...(message.files ?? []).map(a2aOutboundFilePartJson)],
       metadata: writeEasyWireEnvelope({
         author: message.author,
         contextId: message.correlation.peerContextId,
@@ -457,6 +486,10 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
   }
 
   return {
+    // THE ONE TRANSPORT THAT REALLY CARRIES THEM. Declared rather than assumed,
+    // so a double written for a conversation case refuses a file send instead of
+    // quietly posting a message with its attachment missing.
+    carriesFiles: true,
     async send(message) {
       const resolution = resolveA2aClientTarget(message.correlation.grantId);
       if (!resolution.ok) {
@@ -588,12 +621,17 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
         // `historyLength: 0` asks the peer for no messages at all: this instance
         // keeps its own transcript and must not pull the peer's.
         const task = await client.getTask({ tenant: "", id: params.peerTaskId, historyLength: 0 });
+        const artifacts = a2aSdkTaskArtifacts(task);
         return {
           status: "found",
           task: {
             peerTaskId: task.id || params.peerTaskId,
             peerContextId: task.contextId || params.correlation.peerContextId,
             state: a2aStreamTaskState(sdk, task),
+            // Only when the peer reported some. An empty array and "the peer
+            // said none" read the same, and a receiver recovering a transfer
+            // must not read "none reported" as "the offer is withdrawn".
+            ...(artifacts.length > 0 ? { artifacts } : {}),
           },
         };
       } catch (error) {

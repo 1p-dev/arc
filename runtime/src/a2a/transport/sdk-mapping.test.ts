@@ -73,7 +73,7 @@ describe("reading a peer's message parts", () => {
       { content: { $case: "raw", value: Buffer.from("abcd") }, metadata: undefined, filename: "notes.txt", mediaType: "text/plain" },
       { content: { $case: "url", value: "https://peer.example/f" }, metadata: undefined, filename: "linked", mediaType: "" },
     ]);
-    expect(files[0]).toEqual({ name: "notes.txt", mediaType: "text/plain", bytes: 4 });
+    expect(files[0]).toEqual({ name: "notes.txt", mediaType: "text/plain", length: 4 });
     expect(files[1]).toEqual({ name: "linked", uri: "https://peer.example/f" });
     expect(JSON.stringify(files)).not.toContain("abcd");
   });
