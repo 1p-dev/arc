@@ -37,6 +37,7 @@ import {
   a2aTransferSetSentence,
   a2aTransferSetStateOf,
   createA2aTransferNoticeQueue,
+  withA2aTransferWorkspace,
   type A2aTransferSetNotice,
 } from "./transfer-notice.js";
 import {
@@ -98,10 +99,18 @@ function event(
 }
 
 /** A queue whose waking door records what it was handed. */
-function wakingQueue(options: { refuse?: boolean; namesOf?: (setId: string) => string[] | undefined } = {}) {
+function wakingQueue(
+  options: {
+    refuse?: boolean;
+    namesOf?: (setId: string) => string[] | undefined;
+    workspaceOf?: (sessionKey: string, setId: string) => string | undefined;
+  } = {},
+) {
   const woken: DeliverSessionInputParams[] = [];
   const queue = createA2aTransferNoticeQueue({
     ...(options.namesOf ? { namesOf: options.namesOf } : {}),
+    // No workspace unless a test names one, so every other pin reads the shape it always read.
+    workspaceOf: options.workspaceOf ?? (() => undefined),
     deliver: async (params): Promise<DeliverSessionInputResult> => {
       woken.push(params);
       if (options.refuse) {
@@ -186,6 +195,56 @@ describe("a chat being told where a set of files has got to", () => {
     expect(notice?.text).toContain(`inbox/${a2aTransferSetTag(chat.setId)}`);
     // A peer's names never enter an entry, whatever the caller remembers.
     expect(JSON.stringify(notice)).not.toContain("never-on-this-side");
+  });
+
+  it("names the workspace the inbox folder is in, on the receiving side only, and never in what the model reads", async () => {
+    const chat = await conversation("imported");
+    const asked: Array<[string, string]> = [];
+    const workspaceOf = (sessionKey: string, setId: string) => {
+      asked.push([sessionKey, setId]);
+      return "ws-inbox-1";
+    };
+    const { queue } = wakingQueue({ workspaceOf });
+    queue.onEvent(event(chat, "arrived", { filesDone: 3, bytesDone: 5 * 1024 * 1024 }));
+    await queue.idle();
+
+    const [arrived] = readA2aTransferNotices(chat.sessionKey);
+    expect(arrived?.data).toMatchObject({
+      side: "receiver",
+      folder: `inbox/${a2aTransferSetTag(chat.setId)}`,
+      workspaceId: "ws-inbox-1",
+    });
+    // Asked of the chat the set belongs to, and of that set.
+    expect(asked).toEqual([[chat.sessionKey, chat.setId]]);
+    // For a card only: the sentence is the entry's model-visible half.
+    expect(arrived?.text).toContain(`inbox/${a2aTransferSetTag(chat.setId)}`);
+    expect(arrived?.text).not.toContain("ws-inbox-1");
+
+    // THE SENDING SIDE NEVER CARRIES IT, and is never asked.
+    const sending = await conversation("imported");
+    queue.onEvent(event(sending, "failed", { direction: "outbound", filesDone: 0, filesFailed: 3, reason: "revoked" }));
+    await queue.idle();
+    const [failed] = readA2aTransferNotices(sending.sessionKey);
+    expect(failed?.data).toMatchObject({ side: "sender", state: "failed" });
+    expect(failed?.data).not.toHaveProperty("workspaceId");
+    expect(asked).toHaveLength(1);
+  });
+
+  it("writes the entry without a workspace when the rule has no answer or cannot be asked", async () => {
+    for (const workspaceOf of [
+      () => undefined,
+      () => {
+        throw new Error("the workspace registry is not readable");
+      },
+    ]) {
+      const chat = await conversation("imported");
+      const { queue } = wakingQueue({ workspaceOf });
+      queue.onEvent(event(chat, "arrived", { filesDone: 3, bytesDone: 5 * 1024 * 1024 }));
+      await queue.idle();
+      const [notice] = readA2aTransferNotices(chat.sessionKey);
+      expect(notice?.data).toMatchObject({ side: "receiver", state: "arrived" });
+      expect(notice?.data).not.toHaveProperty("workspaceId");
+    }
   });
 
   it("carries exactly the frozen shape, on the sending side, with the person's own names for a card only", async () => {
@@ -435,6 +494,20 @@ describe("a set's entries land beneath the message that carried them", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the workspace on a receiver's entry", () => {
+  const receiver = { side: "receiver", folder: "inbox/0a1b2c3d" } as A2aTransferSetNotice;
+
+  it("is added to a receiver's entry that names a folder, and to nothing else", () => {
+    expect(withA2aTransferWorkspace(receiver, "ws-1")).toEqual({ ...receiver, workspaceId: "ws-1" });
+    expect(withA2aTransferWorkspace(receiver, undefined)).toBe(receiver);
+    expect(withA2aTransferWorkspace(receiver, "")).toBe(receiver);
+    const sender = { side: "sender" } as A2aTransferSetNotice;
+    expect(withA2aTransferWorkspace(sender, "ws-1")).toBe(sender);
+    const noFolder = { side: "receiver" } as A2aTransferSetNotice;
+    expect(withA2aTransferWorkspace(noFolder, "ws-1")).toBe(noFolder);
   });
 });
 
