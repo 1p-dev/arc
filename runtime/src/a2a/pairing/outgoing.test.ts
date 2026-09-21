@@ -14,7 +14,10 @@ import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
 import { a2aSasCommitment, deriveA2aSasCode, generateA2aSasKeyPair } from "./sas.js";
 import { normalizeA2aPairingCode } from "../pairing-code.js";
 import { ensureSelfA2aPeer } from "../service.js";
-import { listA2aPairingRequests } from "../store/pairing-requests.js";
+import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { createA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
+import { upsertA2aPeer } from "../store/peers.js";
+import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
 import type { A2aPeerPairingTransport } from "./peer-client.js";
 import { listA2aImportedAgents } from "../store/grants.js";
@@ -451,6 +454,85 @@ describe("startOutgoingPairingRequest", () => {
   });
 });
 
+describe("the code an agent may read", () => {
+  it("is the same string a person reads, for a request this instance made", async () => {
+    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: AGENT, transport: fakeOwner() });
+    expect(started.ok).toBe(true);
+    if (!started.ok) {
+      return;
+    }
+    const forAgent = readOutgoingPairingCode({ requestId: started.request.requestId, caller: AGENT });
+    const forPerson = readOutgoingPairingCode({ requestId: started.request.requestId, caller: HUMAN });
+    expect(forAgent.ok && forPerson.ok && forAgent.code === forPerson.code).toBe(true);
+    expect(forAgent.ok && normalizeA2aPairingCode(forAgent.code)).toHaveLength(10);
+  });
+
+  it("is never the code of a request somebody made of US, for an agent or for a person", async () => {
+    // The owner's row. It holds a salted hash, so there is nothing to read, and
+    // the direction is refused before anything is looked at: the two together
+    // are why an agent that can show a code is still nowhere near entering one.
+    const peer = await upsertA2aPeer({ publicKey: OWNER.publicKey, label: "asker" });
+    const self = await ensureSelfA2aPeer();
+    expect(self.ok).toBe(true);
+    if (!self.ok) {
+      return;
+    }
+    const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: "main" });
+    const incoming = await createA2aPairingRequest({
+      direction: A2A_INCOMING_GRANT_DIRECTION,
+      granteePeerId: peer.peerId,
+      publicationId: publication.publicationId,
+      codeHash: "hash-of-a-code",
+      expiresAtMs: Date.now() + 600_000,
+    });
+    // AND ONE THAT WRONGLY HOLDS A PLAINTEXT CODE, which no owner row does
+    // today. It is here so the DIRECTION check is pinned by itself: against the
+    // hash-only row above, deleting that check changes nothing anybody can see.
+    const planted = await createA2aPairingRequest({
+      direction: A2A_INCOMING_GRANT_DIRECTION,
+      granteePeerId: peer.peerId,
+      publicationId: publication.publicationId,
+      codeHash: "hash-of-a-code",
+      code: "PLANTED999",
+      expiresAtMs: Date.now() + 600_000,
+    });
+    // The control: both rows are really there and really incoming.
+    expect(listA2aPairingRequests({ direction: A2A_INCOMING_GRANT_DIRECTION })).toHaveLength(2);
+    for (const caller of [AGENT, HUMAN]) {
+      for (const row of [incoming, planted]) {
+        const shown = readOutgoingPairingCode({ requestId: row.requestId, caller });
+        expect(shown).toEqual({ ok: false, reason: "unknown_request" });
+      }
+    }
+    // And it answers exactly as an id that never existed does.
+    expect(readOutgoingPairingCode({ requestId: "no-such-request", caller: AGENT })).toEqual({
+      ok: false,
+      reason: "unknown_request",
+    });
+  });
+
+  it("moves neither the expiry nor the attempt count, however often it is read", async () => {
+    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: AGENT, transport: fakeOwner() });
+    expect(started.ok).toBe(true);
+    if (!started.ok) {
+      return;
+    }
+    const before = listA2aPairingRequests().find((row) => row.requestId === started.request.requestId);
+    for (let read = 0; read < 5; read += 1) {
+      expect(readOutgoingPairingCode({ requestId: started.request.requestId, caller: AGENT }).ok).toBe(true);
+    }
+    const after = listA2aPairingRequests().find((row) => row.requestId === started.request.requestId);
+    expect(after?.expiresAtMs).toBe(before?.expiresAtMs);
+    expect(after?.attempts).toBe(before?.attempts);
+    // And a read after the expiry finds nothing, so reading never kept it alive.
+    const late = () => (before?.expiresAtMs ?? 0) + 1;
+    expect(readOutgoingPairingCode({ requestId: started.request.requestId, caller: AGENT, now: late })).toEqual({
+      ok: false,
+      reason: "unknown_request",
+    });
+  });
+});
+
 /**
  * The whole attack from the independent review, in one transport.
  *
@@ -492,7 +574,7 @@ function attackerThatOwnsTheLink(): { transport: A2aPeerPairingTransport; keys: 
   };
 }
 
-describe("nothing is imported without a person on this side", () => {
+describe("a report imports nothing; only a claim does", () => {
   it("does not import on the peer's word alone: the poll reports and registers nothing", async () => {
     const { transport } = attackerThatOwnsTheLink();
     const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
@@ -517,9 +599,18 @@ describe("nothing is imported without a person on this side", () => {
     expect(listA2aPairingRequests()).toHaveLength(1);
   });
 
-  it("refuses to finish an import for a model-driven caller, whatever its scopes", async () => {
+  it("lets this instance's own agent finish an import, and that is the ruling's cost stated as a test", async () => {
+    // Operator ruling, 2026-09-21: entering the code is the ONLY manual step,
+    // so a claim is management and an agent may make it. THE TRANSPORT HERE IS
+    // THE ATTACKER'S, on purpose. A person's claim used to be the second
+    // comparison: they would have heard "no request reached me" and stopped.
+    // An agent's claim acts on the peer's unsigned `approved`, so a link that
+    // leads to somebody else's origin lands that origin's agent in the roster.
+    // `a2a/contract.ts` and `docs/access.md` say so in words; this case keeps
+    // the fact from being rediscovered as a surprise, and turns red the day
+    // somebody puts the second comparison back.
     const { transport } = attackerThatOwnsTheLink();
-    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: HUMAN, transport });
+    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: AGENT, transport });
     expect(started.ok).toBe(true);
     if (!started.ok) {
       return;
@@ -531,10 +622,25 @@ describe("nothing is imported without a person on this side", () => {
       transport,
     });
 
-    // The whole ruling in one assertion: finishing an import is a person
-    // saying the other person accepted the code, so an agent cannot make it.
-    expect(claimed).toMatchObject({ ok: false, reason: "human_confirmation_required" });
+    expect(claimed).toMatchObject({ ok: true, state: "approved" });
+    expect(listA2aImportedAgents()).toHaveLength(1);
+  });
+
+  it("imports nothing for anybody while the peer says pending", async () => {
+    const transport = fakeOwner();
+    const started = await startOutgoingPairingRequest({ url: SHARE_URL, caller: AGENT, transport });
+    expect(started.ok).toBe(true);
+    if (!started.ok) {
+      return;
+    }
+    for (const caller of [AGENT, HUMAN]) {
+      expect(await claimOutgoingPairingRequest({ requestId: started.request.requestId, caller, transport })).toEqual({
+        ok: true,
+        state: "pending",
+      });
+    }
     expect(listA2aImportedAgents()).toHaveLength(0);
+    expect(listA2aPairingRequests()).toHaveLength(1);
   });
 
   it("imports once the person confirms, and again returns the same roster row", async () => {

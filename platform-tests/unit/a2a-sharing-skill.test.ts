@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  A2A_CONNECTIONS_PATHS,
   A2A_MANAGEMENT_TOOL_ACTIONS,
   A2A_MANAGEMENT_TOOL_NAME,
 } from "../../runtime/src/a2a/contract.js";
@@ -62,9 +63,28 @@ describe("the agent-sharing skill", () => {
     }
   });
 
-  it("says the two steps only a person may take", () => {
-    expect(skill).toMatch(/reading a pairing code out/i);
-    expect(skill).toMatch(/Connections/);
+  it("says the one step only a person takes, and where, by the real address of the tab", () => {
+    // Operator ruling, 2026-09-21: an agent runs the whole of a share except
+    // ENTERING the code. The skill must not send an operator to the page for
+    // anything an agent can now do, and the place it names must be the tab.
+    expect(skill).toMatch(/One step is a person's: entering the code/);
+    expect(skill).toContain(`\`${A2A_CONNECTIONS_PATHS.requests}\``);
+    expect(skill).not.toMatch(/reading a pairing code out/i);
+    expect(skill).not.toMatch(/presses the finish button/i);
+  });
+
+  it("names no address under the Connections page that the contract does not", () => {
+    const known = new Set<string>(Object.values(A2A_CONNECTIONS_PATHS));
+    for (const named of skill.matchAll(/`(\/admin\/connections[^`\s]*)`/g)) {
+      expect(known.has(named[1]!), `the skill names ${named[1]}, which is not a tab`).toBe(true);
+    }
+  });
+
+  it("tells an agent to show the link and the code in a copy box, and to say which installation it connected to", () => {
+    expect(skill).toMatch(/alone in a code block/i);
+    expect(skill).toMatch(/exactly which installation/i);
+    // Where the OTHER person goes is a path on their own Easy.
+    expect(skill).toMatch(/never a link made from our address/i);
   });
 
   it("carries the three questions an operator is asked before a link is opened", () => {

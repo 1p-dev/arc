@@ -7,9 +7,9 @@
  * sets instead, so the contract stays the single source and the drift the
  * literals could cause is what goes red.
  *
- * Every one of these is driven by a PERSON at the connections page. The two
- * that touch a pairing code -- `a2a.pair.code` and `a2a.pair.approve` -- are
- * refused to anything else, and that refusal is not the scope check: a tool
+ * Every one of these is driven by a PERSON at the connections page. The one
+ * that ENTERS a pairing code -- `a2a.pair.approve` -- is refused to anything
+ * else, and that refusal is not the scope check: a tool
  * runs on its session's authority and a session an operator drove carries
  * operator scopes, so scope alone cannot tell a person from a model. What tells
  * them apart is the caller kind, and a gateway connection is a person by
@@ -67,7 +67,7 @@ import type { GatewayRequestHandlers, RespondFn } from "./types.js";
  * Every caller of these handlers is an authenticated gateway connection, which
  * is what the operator UI is. The management tool never arrives here; it calls
  * the same pairing functions directly with `{ kind: "agent" }`, which is what
- * makes the two human-only operations impossible for it.
+ * makes entering a code impossible for it.
  */
 function callerFor(
   client: { connect?: { role?: string; scopes?: readonly string[] } } | null | undefined,
@@ -453,7 +453,8 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
     );
   },
 
-  // A PERSON only. The tool has no action that reaches this.
+  // The code for a request THIS instance made, for the page. The tool reads it
+  // through the same owner (`readOutgoingPairingCode`), never through here.
   "a2a.pair.code": ({ params, respond, client }) => {
     const requestId = stringParam(params, "requestId");
     if (!requestId) {
@@ -473,7 +474,7 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
    *
    * Management, so the page can run it on a beat while a code is on screen.
    * `approved` means "they say yes, go and check with them"; the import itself
-   * is `a2a.pair.claim`, which is a person's act.
+   * is `a2a.pair.claim`.
    */
   "a2a.pair.poll": async ({ params, respond, client }) => {
     const requestId = stringParam(params, "requestId");
@@ -494,9 +495,10 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
     respond(true, { state: result.state }, undefined);
   },
 
-  // A PERSON only. The tool has no action that reaches this, and the dispatch
-  // gate turns away a connection that says it is not a person: finishing an
-  // import is our human saying the other human accepted the code.
+  // The page's "They said the code was accepted". Management since the ruling
+  // of 2026-09-21: the tool finishes an import through the same owner
+  // (`claimOutgoingPairingRequest`), and `a2a/contract.ts` records what a
+  // person's press here still proves that an agent's claim does not.
   "a2a.pair.claim": async ({ params, respond, client }) => {
     const requestId = stringParam(params, "requestId");
     if (!requestId) {
@@ -867,8 +869,9 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
 };
 
 /**
- * The three methods only a person may call, refused to a connection that is not
- * one of the two surfaces a person actually sits in front of.
+ * The methods only a person may call -- entering a pairing code, and the open
+ * confirmation click -- refused to a connection that is not one of the two
+ * surfaces a person actually sits in front of.
  *
  * `A2A_HUMAN_ONLY_RPC_METHODS` is stated in the contract "so the tool, the
  * handlers and their tests compare against one list rather than three copies of
@@ -881,7 +884,7 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
  * wrong party. It named `cli` and `backend` and let everything else through:
  * `node`, `probe`, `test`, `webchat` and -- read as a person on purpose -- an
  * ABSENT mode, so a bespoke WebSocket client with operator scopes and no
- * `client` block reached `a2a.pair.code` and `a2a.pair.approve`. Worse in the
+ * `client` block reached `a2a.pair.approve`. Worse in the
  * other direction: the control UI declares `mode: "backend"`, so the deny-list
  * turned away the actual Connections page and the two methods were refused to
  * the only caller that should ever have made them. The browser now declares
@@ -930,7 +933,7 @@ export const a2aHandlers: GatewayRequestHandlers = Object.fromEntries(
           refuse(
             params.respond,
             "human_confirmation_required",
-            "reading or entering a pairing code is something the person does on the Connections page",
+            "entering a pairing code is something the person does on the Connections page",
           );
           return undefined;
         }

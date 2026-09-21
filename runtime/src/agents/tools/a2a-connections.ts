@@ -1,33 +1,47 @@
 /**
  * The agent-facing connections tool.
  *
- * An agent may prepare, list, inspect and end A2A connections under its
- * operator's authority. It may not read a pairing code and it may not confirm
- * one, and that is not a check inside this file -- it is the ACTION UNION.
- * `code` and `approve` are not among the actions, so a model that has been
- * argued into trying cannot name one, and the two pairing functions refuse an
- * agent caller anyway if anything ever routes around this.
+ * An agent runs the whole of a share under its operator's authority EXCEPT
+ * entering a pairing code (operator ruling, 2026-09-21: "the only thing they
+ * cant do is enter the code"). Each side then does one thing by hand: one
+ * person gives their agent the link, the other enters the code on their own
+ * Connections page. So this tool publishes, asks, shows the code for a request
+ * THIS instance made, and finishes the import once the other side has approved.
  *
- * `docs/access.md`: "Agents can prepare/list/manage connections under local
- * authority, but cannot perform the human confirmation." Both halves live
- * here: `request` genuinely starts a pairing, and its answer sends the person
- * to the page rather than pretending the agent can finish it.
+ * What it cannot do is not a check inside this file -- it is the ACTION UNION
+ * and the PARAMETERS. There is no action that approves and no argument that
+ * carries a code, so a model that has been argued into trying cannot name
+ * either, and `approveIncomingPairingRequest` refuses an agent caller anyway if
+ * anything ever routes around this.
  *
  * A refusal is a routing decision because a model reads it
- * (`dev-skills/router-coding`), so every one of them says what to do next.
+ * (`dev-skills/router-coding`), so every one of them is a sentence that says
+ * what to do next.
  */
 
+import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import {
+  A2A_CONNECTIONS_PATHS,
   A2A_MANAGEMENT_TOOL_ACTIONS,
   A2A_TOOL_HUMAN_ONLY_REFUSAL,
   type A2aManagementToolAction,
   type A2aManagementToolArgs,
 } from "../../a2a/contract.js";
 import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
-import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
+import { loadA2aInstanceIdentity, type A2aInstanceIdentity } from "../../a2a/identity.js";
+import { normalizeA2aOrigin } from "../../a2a/origin.js";
 import type { A2aPairingCaller } from "../../a2a/pairing/authz.js";
-import { startOutgoingPairingRequest } from "../../a2a/pairing/outgoing.js";
-import { a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
+import {
+  claimOutgoingPairingRequest,
+  readOutgoingPairingCode,
+  startOutgoingPairingRequest,
+} from "../../a2a/pairing/outgoing.js";
+import {
+  a2aShareUrl,
+  createHttpA2aPeerPairingTransport,
+  type A2aPeerPairingTransport,
+} from "../../a2a/pairing/peer-client.js";
+import { A2A_NEUTRAL_SHARE_NAME } from "../../a2a/profile/share-profile.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
 import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
@@ -102,6 +116,50 @@ function text(body: string): { content: Array<{ type: "text"; text: string }> } 
   return { content: [{ type: "text", text: body }] };
 }
 
+/**
+ * Where the OTHER person enters a code, in words they can be sent as they are.
+ *
+ * A PATH, and said to be one. The person who reads this sentence is on another
+ * instance, so a link made from THIS instance's origin would send them to a
+ * machine they cannot sign in to. The path is the contract's pinned copy of the
+ * page's own tab address, never a literal here.
+ */
+const WHERE_THE_OWNER_ENTERS_IT =
+  `The person who owns the agent enters it on THEIR OWN Easy, under Connections > Requests ` +
+  `(the path ${A2A_CONNECTIONS_PATHS.requests} on their address, never on this one).`;
+
+/** How a code is shown. One sentence, so `request` and `code` cannot drift. */
+function codeAnswer(params: { requestId: string; code: string; expiresAtMs: number }): string {
+  return (
+    `The code for ${params.requestId} is:\n${params.code}\n` +
+    `Show it to your person in a code block of its own, for them to give to the person who owns the agent. ` +
+    `${WHERE_THE_OWNER_ENTERS_IT} ` +
+    `It stops working at ${new Date(params.expiresAtMs).toISOString()}. ` +
+    "Entering it is the one step no agent takes, on either side. " +
+    "When your person tells you the other side has entered it, call `claim` with this requestId."
+  );
+}
+
+/**
+ * The transport an agent's pairing calls go out on.
+ *
+ * `personApprovedOrigin` IS FALSE, ALWAYS, AND THIS IS THE LINE THAT MATTERS.
+ * The URL behind every call this tool makes came from the model, so no person
+ * vouched for the address -- whatever the link says about itself. The guard
+ * therefore refuses a private, loopback, link-local or metadata destination
+ * before it opens a socket, which is what stops this tool being a way to read
+ * the shape of the network this instance sits in. A person doing the same thing
+ * on the Connections page is a different call with a different answer.
+ */
+function agentPairingTransport(identity: A2aInstanceIdentity): A2aPeerPairingTransport {
+  return createHttpA2aPeerPairingTransport({ identity, personApprovedOrigin: false });
+}
+
+export type A2aConnectionsToolDeps = {
+  /** Tests stand a fake owner here. Production never sets it. */
+  pairingTransport?: (identity: A2aInstanceIdentity) => A2aPeerPairingTransport;
+};
+
 function describeImports(): string[] {
   return listA2aImportedAgents().map((row) => {
     const resolved = resolveImportedA2aTarget(row.localAgentId);
@@ -133,16 +191,27 @@ function describeConnections(): string {
   );
   const pending = listA2aPairingRequests();
   if (pending.length > 0) {
-    lines.push(
-      `Pairings waiting for a person: ${pending
-        .map((request) => `${request.requestId} (${request.direction})`)
-        .join(", ")}. Codes are on the Connections page; this tool cannot read them.`,
-    );
+    const ours = pending.filter((request) => request.direction === A2A_OUTGOING_GRANT_DIRECTION);
+    const theirs = pending.filter((request) => request.direction !== A2A_OUTGOING_GRANT_DIRECTION);
+    if (ours.length > 0) {
+      lines.push(
+        `Requests we made, waiting for the other side to enter our code: ${ours
+          .map((request) => request.requestId)
+          .join(", ")}. \`code\` shows the code again; \`claim\` finishes one once they have entered it.`,
+      );
+    }
+    if (theirs.length > 0) {
+      lines.push(
+        `Requests made of us, waiting for your operator: ${theirs.map((request) => request.requestId).join(", ")}. ` +
+          `They enter the code the other person gives them under Connections > Requests (${A2A_CONNECTIONS_PATHS.requests}). No tool enters one.`,
+      );
+    }
   }
   return lines.join("\n");
 }
 
-export function createA2aConnectionsTool() {
+export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
+  const transportFor = deps.pairingTransport ?? agentPairingTransport;
   return {
     name: TOOL_NAME,
     label: "A2A Connections",
@@ -150,12 +219,13 @@ export function createA2aConnectionsTool() {
       "Manage connections to agents on other Easy instances. " +
       "`list` shows peers, published agents, imports and pending pairings; `inspect` shows one in full. " +
       "`publish` offers one of this instance's agents and returns the URL to send someone; `unpublish` stops it and ends its access. " +
-      "`request` starts a pairing from a URL somebody sent; it reaches public addresses only, so a link naming this machine's own network is refused and the person has to paste it themselves. " +
+      "`request` starts a pairing from a URL somebody sent and answers with the code to show your person; it reaches public addresses only, so a link naming this machine's own network is refused and the person has to paste it themselves. " +
+      "`code` shows that code again, for a request THIS instance made and no other. `claim` finishes the import: call it when your person says the other side has entered the code, and it answers not yet until they have. " +
       "`revoke` ends one grant; `forget` removes an imported agent's roster row. " +
       "`open` puts a SANDBOXED agent on a public A2A endpoint anybody can talk to, in one step and with no approval, and returns the address once: give it to your operator or put it where it was going, because it is not shown again. " +
       "ASK YOUR OPERATOR FIRST whether they want a daily turn allowance, a per-conversation turn cap or a retention window; all three are off unless they say otherwise, because an arbitrary limit can cut a customer off mid-conversation. Flood protection is always on either way. " +
       "`open_update` changes those, `open_suspend` stops the link, `open_resume` starts it again, `open_rotate` gives it a new address and ends the conversations on the old one, `open_close` ends it for good. " +
-      "PAIRING CODES ARE NOT AVAILABLE HERE: reading a code and entering one are things the person does on the Connections page, and this tool has no action for either.",
+      "ENTERING A CODE IS NOT AVAILABLE HERE, on either side: the person who owns the shared agent types it on their own Connections page, and this tool has no action and no argument for it.",
     parameters: {
       type: "object",
       properties: {
@@ -185,7 +255,7 @@ export function createA2aConnectionsTool() {
         },
         grantId: { type: "string", description: "revoke: which grant to end." },
         localAgentId: { type: "string", description: "forget: which imported roster row." },
-        requestId: { type: "string", description: "inspect: a pending pairing." },
+        requestId: { type: "string", description: "inspect, code, claim: a pending pairing, by this instance's own id for it." },
         dailyAllowance: {
           type: ["number", "null"],
           description:
@@ -249,10 +319,14 @@ export function createA2aConnectionsTool() {
           }
           if (args.requestId) {
             const request = listA2aPairingRequests().find((row) => row.requestId === args.requestId);
+            if (!request) {
+              return text("No such pending pairing.");
+            }
+            const facts = `Pairing ${request.requestId}: ${request.direction}, ${request.attempts} wrong codes so far, expires at ${new Date(request.expiresAtMs).toISOString()}.`;
             return text(
-              request
-                ? `Pairing ${request.requestId}: ${request.direction}, ${request.attempts} wrong codes so far, expires at ${new Date(request.expiresAtMs).toISOString()}. ${A2A_TOOL_HUMAN_ONLY_REFUSAL}`
-                : "No such pending pairing.",
+              request.direction === A2A_OUTGOING_GRANT_DIRECTION
+                ? `${facts} We made this one: \`code\` shows its code, and \`claim\` finishes it once the other side has entered it.`
+                : `${facts} Somebody made this one of us. ${A2A_TOOL_HUMAN_ONLY_REFUSAL}`,
             );
           }
           return text("Give inspect a publicationId or a requestId.");
@@ -277,7 +351,9 @@ export function createA2aConnectionsTool() {
           });
           return text(
             result.ok
-              ? `Published. Send this to the other person: ${result.shareUrl}\nNobody has access until they request it and your operator approves a code.`
+              ? `Published. The link to send the other person is:\n${result.shareUrl}\n` +
+                "Show it to your person in a code block of its own. It grants nothing by itself: nobody has access until they ask with it and your operator enters the code they are given, " +
+                `under Connections > Requests (${A2A_CONNECTIONS_PATHS.requests}). Entering that code is the one step no agent takes.`
               : `Could not publish: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`,
           );
         }
@@ -306,19 +382,23 @@ export function createA2aConnectionsTool() {
             url: args.url,
             ...(args.label ? { label: args.label } : {}),
             caller: AGENT_CALLER,
-            transport: createHttpA2aPeerPairingTransport({
-              identity: identity.identity,
-              // FALSE, ALWAYS, AND THIS IS THE LINE THAT MATTERS. The URL for
-              // this action comes from the model, so no person vouched for the
-              // address -- whatever the link says about itself. The guard
-              // therefore refuses a private, loopback, link-local or metadata
-              // destination here before it opens a socket, which is what stops
-              // this tool being a way to read the shape of the network this
-              // instance sits in. A person doing the same thing on the
-              // Connections page is a different call with a different answer.
-              personApprovedOrigin: false,
-            }),
+            transport: transportFor(identity.identity),
           });
+          if (result.ok) {
+            // The owner that reads a code is `readOutgoingPairingCode`, here as
+            // everywhere: outgoing only, a pure read.
+            const shown = readOutgoingPairingCode({ requestId: result.request.requestId, caller: AGENT_CALLER });
+            return text(
+              shown.ok
+                ? `Asked for access. ${codeAnswer(shown)}`
+                : `Asked for access; the pairing is ${result.request.requestId}. Its code is not ready yet: call \`code\` with that requestId.`,
+            );
+          }
+          if (result.reason === "already_requested" && result.requestId) {
+            return text(
+              `There is already a live request for that link: ${result.requestId}. \`code\` shows its code; a second request would carry a code the other side can never accept.`,
+            );
+          }
           // ONE ANSWER FOR BOTH, AND NO DETAIL, and the separation was the
           // whole defect rather than the wording.
           //
@@ -332,13 +412,87 @@ export function createA2aConnectionsTool() {
           // the Connections page reads a different surface and keeps the
           // sentence that tells them what to do (`server-methods/a2a.ts`).
           // Found by the independent review.
-          const opaque = !result.ok && (result.reason === "destination_not_allowed" || result.reason === "peer_refused");
+          const opaque = result.reason === "destination_not_allowed" || result.reason === "peer_refused";
           return text(
-            result.ok
-              ? `Asked for access. ${A2A_TOOL_HUMAN_ONLY_REFUSAL} The pairing is ${result.request.requestId}; they need to read the code out to the other person, who enters it on their side.`
-              : opaque
-                ? "This instance would not make that call. If it is genuinely another Easy instance, ask the operator to paste the link on the Connections page."
-                : `Could not ask: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`,
+            opaque
+              ? "This instance would not make that call. If it is genuinely another Easy instance, ask the operator to paste the link on the Connections page."
+              : `Could not ask: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`,
+          );
+        }
+
+        case "code": {
+          if (!args.requestId) {
+            return text("code needs the requestId of a request this instance made. `list` shows them.");
+          }
+          const shown = readOutgoingPairingCode({ requestId: args.requestId, caller: AGENT_CALLER });
+          if (!shown.ok) {
+            // The same words for an id that never existed, one that expired and
+            // one that names a request somebody made of US: which of the three
+            // it is tells a steered agent whether an incoming request is live.
+            return text(
+              "There is no code to show for that id. Only a request THIS instance made has one, and only until it expires. " +
+                "A request somebody made of us has no code here at all: your operator enters the one the other person gives them, " +
+                `under Connections > Requests (${A2A_CONNECTIONS_PATHS.requests}). \`list\` shows what is pending.`,
+            );
+          }
+          return text(codeAnswer(shown));
+        }
+
+        case "claim": {
+          if (!args.requestId) {
+            return text("claim needs the requestId of a request this instance made. `list` shows them.");
+          }
+          const identity = loadA2aInstanceIdentity();
+          if (!identity.ok) {
+            return text(`Cannot finish a pairing: ${identity.detail}`);
+          }
+          const result = await claimOutgoingPairingRequest({
+            requestId: args.requestId,
+            caller: AGENT_CALLER,
+            transport: transportFor(identity.identity),
+          });
+          if (!result.ok) {
+            if (result.reason === "peer_key_changed") {
+              return text(
+                "STOP, and do not retry. Their instance answered with a different key from the one it started with, which is either a key nobody approved or somebody between the two instances. " +
+                  "Nothing was imported. Tell your person in those words.",
+              );
+            }
+            if (result.reason === "unknown_request") {
+              return text(
+                "There is no such pending request here: it expired, it was already finished, or this instance never made it. Nothing was imported. `list` shows what there is.",
+              );
+            }
+            if (result.reason === "expired") {
+              return text(
+                "Their instance has nothing waiting for that request: it ran out or was turned down. Nothing was imported and our row is gone. If your person still wants it, start again with `request`.",
+              );
+            }
+            // The same opaque sentence as `request`, for the same reason.
+            return text(
+              "This instance could not ask theirs. Nothing was imported. Try again shortly, or your operator can finish it on the Connections page " +
+                `(${A2A_CONNECTIONS_PATHS.sharedWithYou}).`,
+            );
+          }
+          if (result.state === "pending") {
+            return text(
+              "Not yet: their instance says nobody has entered the code. Nothing was imported. " +
+                "Call `claim` again when your person tells you the other side has entered it.",
+            );
+          }
+          // WHICH installation, by the two things a person can check: the name
+          // its operator wrote for the share and the address it answered at.
+          // An agent's claim is not a person's second comparison
+          // (`a2a/contract.ts`), so this sentence is what gives a person who
+          // was never asked for a code by the real owner something to notice.
+          const origin = normalizeA2aOrigin(result.publication.cardUrl);
+          const host = origin ? new URL(origin).host : null;
+          const name = result.publication.displayName?.trim() || A2A_NEUTRAL_SHARE_NAME;
+          return text(
+            `Connected. "${name}" from ${host ?? "an address this instance could not name"} ` +
+              `(key ${result.peer.keyId.slice(0, 16)}) is now in the roster as ${result.imported.localAgentId}. ` +
+              "Tell your person exactly that, the name and the address, and ask them to say so if it is not who they were dealing with: " +
+              "`forget` takes it out again. It sees nothing of this instance; what it learns is what is sent to it.",
           );
         }
 
@@ -409,7 +563,9 @@ export function createA2aConnectionsTool() {
             `Open. The address is ${result.url} -- give it to your operator or put it where it was going, because it is not shown again; ` +
               `if it is lost, open_rotate mints a new one and ends the conversations on the old one. ` +
               `${describeA2aOpenProtections(result.open.caps)} ` +
-              `${result.open.originAllowlist.length > 0 ? `Browsers may reach it only from ${result.open.originAllowlist.join(", ")}. ` : ""}` +
+              (result.open.originAllowlist.length > 0
+                ? `Browsers may reach it only from ${result.open.originAllowlist.join(", ")}. `
+                : "") +
               "Your operator has been told in their own chat. Implementers talk to it with an ordinary A2A client, no pairing and no key.",
           );
         }
@@ -492,7 +648,11 @@ export function createA2aConnectionsTool() {
         }
 
         default:
-          return text(`Unknown action. Use one of: ${A2A_MANAGEMENT_TOOL_ACTIONS.join(", ")}.`);
+          // An action that does not exist is how "approve" and "enter the code"
+          // arrive, so the answer carries the one rule as well as the list.
+          return text(
+            `Unknown action. Use one of: ${A2A_MANAGEMENT_TOOL_ACTIONS.join(", ")}. ${A2A_TOOL_HUMAN_ONLY_REFUSAL}`,
+          );
       }
     },
   };

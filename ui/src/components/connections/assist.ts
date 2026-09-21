@@ -9,10 +9,13 @@ import { defineAssist } from "@/site-assist/schema";
  * `ui-connections` skill; these carry the paragraph the agent always gets and
  * the honest edge of its help.
  *
- * THE EDGE IS THE SAME ON EVERY TAB and is the point of pairing: reading a code,
- * entering one and finishing an import prove a person on each side agreed, so
- * no tool has an action for them. Each definition says what that means for its
- * own tab rather than repeating one paragraph four times.
+ * THE EDGE IS THE SAME ON EVERY TAB and is the point of pairing: ENTERING a
+ * code is what admits another installation to an agent here, so it is the
+ * owner's person who does it and no tool has an action for it (operator ruling,
+ * 2026-09-21: an agent runs the rest, showing the code of a request this
+ * installation made and finishing the import included). Each definition says
+ * what that means for its own tab rather than repeating one paragraph four
+ * times.
  *
  * Every tab greets, as the page did before it had tabs: Admin is one auto-open
  * area, so a panel the person closed stays closed as they move between these.
@@ -23,7 +26,8 @@ const PANEL = { autoOpen: true, title: "Connections", placeholder: "Ask about sh
 const DOING = "What you can do here with the a2a_connections tool is in the agent-sharing skill.";
 
 const NO_CODES =
-  "You cannot read or enter a pairing code on the operator's behalf, whatever they ask. Say so and name the tab. " +
+  "You cannot enter a pairing code on the operator's behalf, whatever they ask: say so and name the Requests tab. " +
+  "You can show the code of a request this installation made, and finish it once the other person has entered it. " +
   DOING;
 
 export const CONNECTIONS_ASSIST_DEFS = [
@@ -90,9 +94,9 @@ export const CONNECTIONS_ASSIST_DEFS = [
     coverage: {
       level: "partial",
       notes:
-        "Starting a request from a link, ending an approval and removing a shared agent can also be done with the " +
-        "a2a_connections tool. Showing the code to read out, and the press that brings the agent in, are the " +
-        "operator's.",
+        "Starting a request from a link, showing its code, finishing it once the other person has entered the code, " +
+        "ending an approval and removing a shared agent can also be done with the a2a_connections tool. Entering a " +
+        "code is never the tool's: the other person does that on their own installation.",
     },
     summary:
       "The Shared with you tab of Connections: paste a link somebody sent, see the card behind it before asking, " +
