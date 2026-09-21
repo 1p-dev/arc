@@ -32,9 +32,11 @@ import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
-import { openA2aContext } from "../store/contexts.js";
+import { findA2aContext, openA2aContext } from "../store/contexts.js";
 import { db } from "../store/rows.js";
+import { streamA2aConversationReplies } from "../transport/reply-stream.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
+import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
 import { buildA2aOpenCard } from "./card.js";
 import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
 import { fieldOf } from "./route.test-helpers.js";
@@ -366,6 +368,41 @@ describe("the stream carries the visitor's ids and the store never does", () => 
     expect(read.id).toBe(first.id);
     expect(read.contextId).toBe(first.contextId);
     expect(read.status?.state).toBe(sdk.TaskState.TASK_STATE_COMPLETED);
+  });
+
+  it("sends a stranger NO Easy envelope, though the shared generator writes one on every reply", async () => {
+    script = replyThenSettle();
+    const frames = await drain(handler().sendMessageStream(send({}), contextFor(callFor(link.grantId))));
+    const first = fieldOf<{ id: string; contextId: string }>(frames, 0, "task");
+
+    // The reply crossed, whole, and nothing of Easy's rode with it.
+    const reply = fieldOf<{ status: { message: { parts: unknown[]; metadata?: unknown } } }>(frames, 1, "statusUpdate")
+      .status.message;
+    expect(reply.parts).toHaveLength(1);
+    expect(reply.metadata).toBeUndefined();
+    expect(JSON.stringify(frames)).not.toContain(A2A_EASY_METADATA_KEY);
+
+    // THE POSITIVE CONTROL: the SAME generator, the same script and the same
+    // conversation, asked directly. It DOES write the envelope, so the absence
+    // above is this handler removing something and not nothing being there.
+    const conversation = findA2aContext({
+      grantId: link.grantId,
+      peerContextId: storedA2aOpenVisitorId(first.contextId) ?? "",
+    });
+    if (!conversation) {
+      throw new Error("the conversation the handler opened is not in the store");
+    }
+    script = replyThenSettle();
+    const raw = await drain(
+      streamA2aConversationReplies({
+        conversation,
+        peerTaskId: "a-control-task",
+        grantId: link.grantId,
+        publishedAgentName: "Shop assistant",
+        deps: { sdk, watchReplies: scriptedReplies },
+      }),
+    );
+    expect(JSON.stringify(raw)).toContain(A2A_EASY_METADATA_KEY);
   });
 
   it("resubscribes on the presented id, settles the same ONE row, and answers a finished task with one frame", async () => {
