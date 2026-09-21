@@ -308,15 +308,31 @@ describe("the tail a provider is sent, over the real road from the store", () =>
     resetCoreRegistrationsForTests();
   });
 
-  it("a hosted chat's turn carries the reminder exactly once, after the person's message", async () => {
-    const chat = await hostedChat({ grantId: await pairedGrantId(), agentId: ADVISOR });
-    const sent = await sentToProvider(chat);
-
+  /** One line, once, after the person's message, and it is the last thing in the tail. */
+  function expectTheLineOnce(sent: string[], line: string): void {
     expect(sent).toHaveLength(2);
     expect(sent[0]).toBe(ASKED);
     expect(sent[1]?.startsWith(SYSTEM_MESSAGE_MODEL_PREFIX)).toBe(true);
-    expect(sent.join("\n").split(A2A_HOSTED_TURN_REMINDER)).toHaveLength(2);
-    expect(sent[1]?.endsWith(A2A_HOSTED_TURN_REMINDER)).toBe(true);
+    expect(sent.join("\n").split(line)).toHaveLength(2);
+    expect(sent[1]?.endsWith(line)).toBe(true);
+  }
+
+  it("a shared chat's turn carries the line with the reply route exactly once, after the person's message", async () => {
+    // An ordinary agent's hosted chat is a team chat: its line is the route.
+    const chat = await hostedChat({ grantId: await pairedGrantId(), agentId: ADVISOR });
+    const sent = await sentToProvider(chat);
+
+    expectTheLineOnce(sent, buildA2aSharedChatReminder(chat));
+    // And the OTHER line is not there as well: one chat, one way of crossing.
+    expect(sent.join("\n")).not.toContain(A2A_HOSTED_TURN_REMINDER);
+  });
+
+  it("a jailed agent's hosted chat carries the reply-leaves reminder exactly once, after the person's message", async () => {
+    const chat = await hostedChat({ grantId: link.grantId, agentId: harness.agentId });
+    const sent = await sentToProvider(chat);
+
+    expectTheLineOnce(sent, A2A_HOSTED_TURN_REMINDER);
+    expect(sent.join("\n")).not.toContain("[Shared chat:");
   });
 
   it("a local chat's turn carries no tail at all", async () => {
