@@ -80,6 +80,33 @@ describe("pw-tools-core", () => {
       }),
     ).rejects.toThrow(expectedMessage);
   });
+  // Playwright's own words for a screen-reader-only link, captured from a real
+  // click on one (2026-09-21). "locator resolved to" is what says the element
+  // was found, so the answer must not say "not found" or send the agent for a
+  // new snapshot that will hand it the same ref.
+  it("says an element that was found but cannot be reached is hidden, not missing or stale", async () => {
+    const click = vi.fn(async () => {
+      throw new Error(
+        [
+          "locator.click: Timeout 8000ms exceeded.",
+          "Call log:",
+          "  - waiting for locator('aria-ref=e5')",
+          '    - locator resolved to <a href="/i/keyboard_shortcuts">View keyboard shortcuts</a>',
+          "  - attempting click action",
+          "    2 × waiting for element to be visible, enabled and stable",
+          "      - element is not visible",
+        ].join("\n"),
+      );
+    });
+    setPwToolsCoreCurrentRefLocator({ click });
+    setPwToolsCoreCurrentPage({});
+
+    const failure = mod.clickViaPlaywright({ cdpUrl: "http://127.0.0.1:18792", targetId: "T1", ref: "e5" });
+    await expect(failure).rejects.toThrow(/on the page but cannot be acted on/);
+    await expect(failure).rejects.toThrow(/choose a different element/);
+    await expect(failure).rejects.not.toThrow(/not found|Run a new snapshot/i);
+  });
+
   it("rewrites covered/hidden errors into interactable hints", async () => {
     const click = vi.fn(async () => {
       throw new Error("Element is not receiving pointer events because another element intercepts pointer events");
