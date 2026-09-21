@@ -36,7 +36,7 @@ export const A2A_RPC = {
   grantRevoke: "a2a.grant.revoke",
   importedList: "a2a.imported.list",
   importedRemove: "a2a.imported.remove",
-  openPrepare: "a2a.open.prepare",
+  openCreate: "a2a.open.create",
   openConfirm: "a2a.open.confirm",
   openUpdate: "a2a.open.update",
   openList: "a2a.open.list",
@@ -58,20 +58,21 @@ export const A2A_RPC = {
  * nothing, which is why the page may run it on a beat.
  */
 /**
- * And the four open ones, under one rule rather than a judgement each: anything
- * that ADMITS the public or RAISES what it may spend is a person's, and anything
- * that narrows or ends access is management an agent may do. `openConfirm`
- * admits, `openUpdate` may raise the allowance, `openResume` undoes a safety act
- * and `openRotate` hands back the credential itself.
+ * And `openConfirm`, which is the confirm CLICK and not a capability.
+ *
+ * `openUpdate`, `openResume` and `openRotate` were here and left on the
+ * operator's ruling of 2026-09-20: opening a sandboxed agent to the public needs
+ * no approval, and a limit is now something an operator chose rather than
+ * something the platform imposed, so changing one is not a lever that has to be
+ * a person's. `openConfirm` stays because it exists only for an instance that
+ * set `a2a.open.requireConfirmation`, and the whole of what that operator asked
+ * for is a click an agent cannot press.
  */
 export const A2A_HUMAN_ONLY_RPC: readonly string[] = [
   A2A_RPC.pairCode,
   A2A_RPC.pairApprove,
   A2A_RPC.pairClaim,
   A2A_RPC.openConfirm,
-  A2A_RPC.openUpdate,
-  A2A_RPC.openResume,
-  A2A_RPC.openRotate,
 ];
 
 export const A2A_GRANT_STATES = ["pending", "active", "revoked"] as const;
@@ -255,11 +256,21 @@ export type A2aPeerListResult = { peers: A2aPeerRow[]; grants: A2aGrantRow[] };
  *
  * THERE IS NO TOKEN FIELD AND THERE NEVER WILL BE. `hasLink` says whether an
  * address exists; the address itself arrives once, in the result of
- * `a2a.open.confirm` or `a2a.open.rotate`, and an operator who loses it rotates.
+ * `a2a.open.create`, `a2a.open.confirm` or `a2a.open.rotate`, and an operator who loses it rotates.
  * If you find yourself reading a token off a row shape here, the row is wrong.
  */
 export type A2aOpenCaps = {
-  turnsPerConversation: number;
+  /**
+   * Three of these are NULLABLE and null means UNLIMITED.
+   *
+   * The daily allowance, the per-conversation turn cap and the retention window
+   * are the operator's choice rather than the platform's default (operator
+   * ruling, 2026-09-20), and a link is opened with none of them set. A page that
+   * renders `null` as `0`, or as "no data", tells an operator the opposite of
+   * what is true. The other nine are flood, concurrency and runaway guards and
+   * are always a number.
+   */
+  turnsPerConversation: number | null;
   turnsPerMinutePerConversation: number;
   newConversationsPerHourPerAddress: number;
   concurrentConversations: number;
@@ -269,8 +280,8 @@ export type A2aOpenCaps = {
   concurrentStreamsPerAddress: number;
   roundTripCeiling: number;
   streamDeadlineMs: number;
-  dailyAllowance: number;
-  retentionDays: number;
+  dailyAllowance: number | null;
+  retentionDays: number | null;
 };
 
 export type A2aOpenCounters = {
@@ -308,7 +319,12 @@ export type A2aOpenPublicationRow = {
 };
 
 export type A2aOpenListResult = { open: A2aOpenPublicationRow[] };
-export type A2aOpenPrepareResult = { open: A2aOpenPublicationRow };
+/**
+ * Opening one. `opened` is false only on an instance that set
+ * `a2a.open.requireConfirmation`, where a person still has to click and there is
+ * no address yet.
+ */
+export type A2aOpenCreateResult = { open: A2aOpenPublicationRow; opened: boolean; url?: string };
 /** The one result that carries the address. Show it; it is not recoverable. */
 export type A2aOpenConfirmResult = { open: A2aOpenPublicationRow; url: string };
 export type A2aOpenRotateResult = { open: A2aOpenPublicationRow; url: string; endedConversations: number };

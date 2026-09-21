@@ -79,15 +79,24 @@ export const A2A_RPC_METHODS = {
    * THE SECOND ADMISSION CLASS. A sandboxed agent open to anyone, with no
    * pairing, no signature and no caller identity.
    *
-   * `prepare` proposes one, in a state that admits nobody. `confirm` is the
-   * person's click that makes it a link and hands back the address once.
-   * `update` is their edit of the terms. `suspend` stops it admitting and keeps
-   * its conversations; `resume` puts it back after asking the eligibility
-   * question afresh; `rotate` gives it a new address and ends every conversation
-   * the old one carried; `close` revokes the grant terminally and takes the row
-   * away. `list` is what the page reads, and it carries no token.
+   * `create` opens it and hands back the address once. `update` changes the
+   * terms; `suspend` stops it admitting and keeps its conversations; `resume`
+   * puts it back after asking the eligibility question afresh; `rotate` gives it
+   * a new address and ends every conversation the old one carried; `close`
+   * revokes the grant terminally and takes the row away. `list` is what the page
+   * reads, and it carries no token.
+   *
+   * `confirm` EXISTS FOR ONE INSTANCE SETTING. With
+   * `a2a.open.requireConfirmation` on, `create` leaves a `pending` proposal and
+   * this is the person's click. With it off, which is the default and the
+   * operator's ruling, nothing ever creates a pending row and this method is
+   * unreachable in practice.
+   *
+   * IT WAS CALLED `a2a.open.prepare`. The name described a call that could not
+   * open anything, and it now opens a link to the whole internet; a method name
+   * that lies about that is the expensive kind of lie.
    */
-  openPrepare: "a2a.open.prepare",
+  openCreate: "a2a.open.create",
   openConfirm: "a2a.open.confirm",
   openUpdate: "a2a.open.update",
   openList: "a2a.open.list",
@@ -123,31 +132,28 @@ export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [
   A2A_RPC_METHODS.pairApprove,
   A2A_RPC_METHODS.pairClaim,
   A2A_RPC_METHODS.openConfirm,
-  A2A_RPC_METHODS.openUpdate,
-  A2A_RPC_METHODS.openResume,
-  A2A_RPC_METHODS.openRotate,
 ];
 
 /**
- * AND THE FOUR OPEN ONES, under a rule rather than a judgement each.
+ * AND `openConfirm`, WHICH IS THE CLICK ITSELF AND NOTHING ELSE.
  *
- * Anything that ADMITS the public or RAISES what it may spend is a person's;
- * anything that NARROWS or ENDS access is management. `confirm` admits, `update`
- * may raise the allowance, `resume` undoes a safety act somebody took
- * deliberately, and `rotate` hands back the credential itself. `prepare`,
- * `list`, `suspend` and `close` are on the other side of that line.
+ * THREE OPEN METHODS LEFT THIS LIST on the operator's ruling of 2026-09-20.
+ * `openUpdate`, `openResume` and `openRotate` were here under a rule -- anything
+ * that admits the public or raises what it may spend is a person's -- and the
+ * ruling overruled the rule in both halves: "the sandboxed public share must not
+ * need approval", and a limit is now something an operator chose rather than
+ * something the platform imposed, so raising one is not the lever it was. An
+ * agent that can open a link can change its terms, stop it, start it again,
+ * rotate its address and close it.
  *
- * WHAT AN AGENT CAN ACTUALLY REACH TODAY IS `prepare`, AND NOTHING ELSE. The
- * management tool is the only agent-facing surface -- a model-driven turn never
- * reaches a gateway RPC by name -- and its action union contains exactly `open`,
- * which maps to `prepare`. So the rule above describes which side of the line
- * each method sits on; it does not describe a surface an agent has. Section 08's
- * platform skill must route the operator to the page to suspend a link rather
- * than tell an agent to do it, because a skill that names an action the tool
- * does not have is a refusal that teaches nothing.
+ * `openConfirm` STAYS, because it is not a capability: it is the click, and it
+ * exists only for an instance that set `a2a.open.requireConfirmation`. An
+ * operator who asks for the click back gets one that an agent cannot press,
+ * which is the whole of what they asked for. On any instance with the setting
+ * off, nothing creates a `pending` row, so the method is unreachable and the
+ * entry costs nothing.
  *
- * The operator's ruling this implements is that agents should "offer that kind
- * of sharing", which is preparing and explaining rather than deciding.
+ * `openCreate`, `openList`, `openSuspend` and `openClose` were never here.
  */
 export function isHumanOnlyA2aRpcMethod(method: string): boolean {
   return (A2A_HUMAN_ONLY_RPC_METHODS as readonly string[]).includes(method);
@@ -160,10 +166,16 @@ export function isHumanOnlyA2aRpcMethod(method: string): boolean {
 /**
  * One tool, unprefixed per the tool-naming rule, with an action argument.
  *
- * It prepares, lists, inspects and revokes. It has no action that reads a code
- * and no action that confirms one, and that is a property of the ARGUMENT
- * UNION rather than a check inside the handler: an action that does not exist
- * cannot be called by a model that has been argued into trying.
+ * It opens, lists, inspects, manages and revokes. It has no action that reads a
+ * pairing code and no action that confirms one, and that is a property of the
+ * ARGUMENT UNION rather than a check inside the handler: an action that does not
+ * exist cannot be called by a model that has been argued into trying.
+ *
+ * THE FIVE `open_` ACTIONS ARE PREFIXED AND THE OTHER EIGHT ARE NOT. An open
+ * link and a paired grant are two different things that end in similar words --
+ * `close` a link, `revoke` a grant, `unpublish` a publication -- and a model
+ * choosing the wrong one ends the wrong access. The prefix is the cheapest way
+ * to make that impossible to confuse, and it is worth the asymmetry.
  */
 export const A2A_MANAGEMENT_TOOL_NAME = "a2a_connections";
 
@@ -187,16 +199,29 @@ export const A2A_MANAGEMENT_TOOL_ACTIONS = [
   /** Take an imported roster row away. */
   "forget",
   /**
-   * Propose opening a sandboxed agent to anyone, and send the operator to the
-   * page to confirm it.
+   * Open a sandboxed agent to anyone, and get the address back once.
    *
-   * The counterpart of `request` for the second admission class: it genuinely
-   * prepares the thing, and its answer sends the person to Connections rather
-   * than pretending the agent can finish it. There is deliberately NO action
-   * that moves a proposal to open, exactly as there is none that reads or
-   * confirms a pairing code.
+   * The second admission class, in one step and with no approval: the operator's
+   * ruling of 2026-09-20 is that "the sandboxed public share must not need
+   * approval ... it's for things like website chats, or 3rd party systems that
+   * need a chat bot". The answer carries the address exactly once, for the agent
+   * to hand to its operator or put where it was going, and the operator is told
+   * separately in their own chat.
+   *
+   * What still refuses is an agent that is not sandboxed, which is the
+   * eligibility question and not an authority one.
    */
   "open",
+  /** Change an open link's limits, its origin allowlist or its visitor notice. */
+  "open_update",
+  /** Stop an open link admitting anybody, keeping its conversations. */
+  "open_suspend",
+  /** Let it admit again, if its agent is still sandboxed. */
+  "open_resume",
+  /** Give it a new address and end every conversation the old one carried. */
+  "open_rotate",
+  /** End it for good: the grant is revoked and the row is taken away. */
+  "open_close",
 ] as const;
 
 export type A2aManagementToolAction = (typeof A2A_MANAGEMENT_TOOL_ACTIONS)[number];
@@ -227,13 +252,23 @@ export type A2aManagementToolArgs = {
   localAgentId?: string;
   /** `inspect`: a pending request. */
   requestId?: string;
-  /** `open`: the turns a day this link may spend. Defaults to 100. */
-  dailyAllowance?: number;
-  /** `open`: days a visitor's chat is kept. Defaults to 30. */
-  retentionDays?: number;
-  /** `open`: web origins a browser may reach it from. Empty means any. */
+  /**
+   * `open`, `open_update`: turns a day this link may spend, or null for none.
+   *
+   * ASK THE OPERATOR BEFORE SETTING ANY OF THESE THREE. They are the limits the
+   * operator's ruling makes a choice rather than a default -- "imagine a
+   * customer gets cut off because of an arbitrrary limit during a sales call!"
+   * -- and omitting one leaves it off, which is what an operator who has not
+   * been asked has not agreed to either way.
+   */
+  dailyAllowance?: number | null;
+  /** `open`, `open_update`: turns one conversation may take, or null for none. */
+  turnsPerConversation?: number | null;
+  /** `open`, `open_update`: days a visitor's chat is kept, or null to keep it. */
+  retentionDays?: number | null;
+  /** `open`, `open_update`: web origins a browser may reach it from. Empty means any. */
   originAllowlist?: string[];
-  /** `open`: one line the operator's visitors see when a cap refuses them. */
+  /** `open`, `open_update`: one line the operator's visitors see when a guard refuses them. */
   visitorNotice?: string;
 };
 

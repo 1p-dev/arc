@@ -118,17 +118,20 @@ describe("the A2A operator surface", () => {
     // person's, and anything that narrows or ends access is management.
     expect([...A2A_HUMAN_ONLY_RPC_METHODS].toSorted()).toEqual([
       "a2a.open.confirm",
-      "a2a.open.resume",
-      "a2a.open.rotate",
-      "a2a.open.update",
       "a2a.pair.approve",
       "a2a.pair.claim",
       "a2a.pair.code",
     ]);
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairApprove)).toBe(true);
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairList)).toBe(false);
-    // Preparing one is not admitting anybody, so an agent may do it.
-    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openPrepare)).toBe(false);
+    // OPENING A PUBLIC LINK IS NOT A PERSON'S ANY MORE (operator ruling,
+    // 2026-09-20): "the sandboxed public share must not need approval".
+    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openCreate)).toBe(false);
+    // Nor is changing its limits, resuming it or rotating its address; a limit
+    // is the operator's choice now, not a lever the platform holds.
+    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openUpdate)).toBe(false);
+    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openResume)).toBe(false);
+    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openRotate)).toBe(false);
     // And stopping one must never wait for a person.
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openSuspend)).toBe(false);
   });
@@ -166,10 +169,18 @@ describe("the management tool", () => {
       "forget",
       "inspect",
       "list",
-      // Proposes an open publication. There is deliberately no action that
-      // turns a proposal into a link, exactly as there is none that reads or
-      // confirms a pairing code.
+      // OPENS an open publication, in one step and with no approval (operator
+      // ruling, 2026-09-20). There is still no action that reads or confirms a
+      // PAIRING code, which the regex above is what enforces.
       "open",
+      // The five open verbs, prefixed so a model cannot `close` a public link
+      // meaning to `revoke` a grant or `unpublish` a publication: three
+      // different things that end in similar words.
+      "open_close",
+      "open_resume",
+      "open_rotate",
+      "open_suspend",
+      "open_update",
       "publish",
       "request",
       "revoke",

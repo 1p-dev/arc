@@ -90,7 +90,28 @@ export type A2aPairingNotice =
       /** The LOCAL request id. The UI resolves the rest from it. */
       requestId: string;
     })
-  | (A2aPairingNoticeCommon & { kind: "approved"; grantId: string })
+  | (A2aPairingNoticeCommon & {
+      kind: "approved";
+      grantId: string;
+      /**
+       * WHO was admitted, when the answer is not a peer.
+       *
+       * An open publication admits anybody, so the peer wording is wrong twice
+       * over: there is no peer to name and nobody approved anything. Absent
+       * means a peer, which is every pairing.
+       */
+      grantee?: "peer" | "open";
+      /**
+       * The sentence an open link's notice carries instead of the peer one.
+       *
+       * The operator's ruling of 2026-09-20 is that they are TOLD when a link
+       * opens rather than asked, and told "which protections are on and which
+       * are off". Those words are composed by `a2a/open/limits.ts`, which owns
+       * the split; this carries them rather than restating them, because a
+       * second sentence about the same caps is a second thing to keep in step.
+       */
+      openedDetail?: string;
+    })
   | (A2aPairingNoticeCommon & {
       kind: "revoked";
       grantId: string;
@@ -123,6 +144,13 @@ function noticeText(notice: A2aPairingNotice): string {
       : `Access to ${agentLabel} on ${notice.peerLabel} has been requested. Open Connections for the code to send them.`;
   }
   if (notice.kind === "approved") {
+    if (notice.grantee === "open") {
+      return (
+        `${agentLabel} is now open to anyone who has its address, with no pairing and no approval. ` +
+        `${notice.openedDetail ?? ""} ` +
+        `Open Connections to see the link, suspend it, change it or close it.`
+      ).replace(/\s+/g, " ");
+    }
     return notice.direction === "export"
       ? `${notice.peerLabel} can now use ${agentLabel}.`
       : `${agentLabel} on ${notice.peerLabel} is now available here.`;

@@ -32,13 +32,48 @@ describe("what may be set", () => {
     }
   });
 
-  // THE ONE THAT BITES. An operator raising the per-conversation turn cap past
-  // the causal hop bound gets a conversation that dies with nothing to say why,
-  // and no counter on the page would show it.
-  it("refuses a per-conversation turn cap at or above the causal hop bound", () => {
-    expect(validateA2aOpenSettings({ turnsPerConversation: TEAM_CHAT_MAX_CAUSAL_HOPS }).ok).toBe(false);
-    expect(validateA2aOpenSettings({ turnsPerConversation: TEAM_CHAT_MAX_CAUSAL_HOPS + 50 }).ok).toBe(false);
-    expect(validateA2aOpenSettings({ turnsPerConversation: TEAM_CHAT_MAX_CAUSAL_HOPS - 1 }).ok).toBe(true);
+  // THE ONE THAT BITES, and it reversed on the operator's ruling of 2026-09-20:
+  // "a conversation with a person is never ended by the causal-hop bound". A
+  // turn cap past the hop bound used to be refused because an open conversation
+  // never reset its chain; each visitor message starts a fresh one, so the
+  // refusal was protecting against something that does not happen here and was
+  // denying an operator a number they are entitled to.
+  it("accepts a per-conversation turn cap past the causal hop bound", () => {
+    expect(validateA2aOpenSettings({ turnsPerConversation: TEAM_CHAT_MAX_CAUSAL_HOPS }).ok).toBe(true);
+    expect(validateA2aOpenSettings({ turnsPerConversation: TEAM_CHAT_MAX_CAUSAL_HOPS + 50 }).ok).toBe(true);
+    expect(validateA2aOpenSettings({ turnsPerConversation: 1_000 }).ok).toBe(true);
+  });
+
+  it("takes null for the three limits the operator chooses", () => {
+    // Null is unlimited, and it is the answer an operator gives when they are
+    // asked whether they want the limit and say no.
+    for (const key of ["dailyAllowance", "turnsPerConversation", "retentionDays"] as const) {
+      const cleared = validateA2aOpenSettings({ [key]: null });
+      expect(cleared.ok, key).toBe(true);
+      // WRITTEN, not dropped: `undefined` leaves a column alone and `null` turns
+      // the limit off, and a validator that collapsed the two would silently
+      // ignore an operator's deliberate "no".
+      expect(cleared.ok && Object.hasOwn(cleared.patch, key), key).toBe(true);
+      expect(cleared.ok && cleared.patch[key], key).toBeNull();
+    }
+  });
+
+  it("refuses null for a guard, because abuse protection is adjustable and not removable", () => {
+    // The inverse of the case above. Without it, a caller could turn off every
+    // flood guard on a public endpoint by passing nulls, which is not a choice
+    // the ruling gives anybody.
+    for (const key of [
+      "turnsPerMinutePerConversation",
+      "roundTripCeiling",
+      "concurrentStreams",
+      "streamDeadlineMs",
+    ] as const) {
+      const refused = validateA2aOpenSettings({ [key]: null as unknown as number });
+      expect(refused.ok, key).toBe(false);
+      if (!refused.ok) {
+        expect(refused.rejection.field, key).toBe(key);
+      }
+    }
   });
 
   it("refuses zero, a fraction, a negative and a non-number", () => {
@@ -46,6 +81,13 @@ describe("what may be set", () => {
       expect(validateA2aOpenSettings({ dailyAllowance: value }).ok, String(value)).toBe(false);
     }
     expect(validateA2aOpenSettings({ dailyAllowance: "100" as unknown as number }).ok).toBe(false);
+    // `null` is the one non-number that IS accepted for a limit, and undefined
+    // is not the same thing: it leaves the column alone.
+    expect(validateA2aOpenSettings({ dailyAllowance: undefined }).ok).toBe(true);
+    expect(Object.hasOwn(
+      (validateA2aOpenSettings({ dailyAllowance: undefined }) as { patch: object }).patch,
+      "dailyAllowance",
+    )).toBe(false);
   });
 
   it("gives a stream a floor, because a deadline nobody can answer in is a broken link", () => {
@@ -92,8 +134,8 @@ describe("what may be set", () => {
   });
 });
 
-describe("what an agent may propose", () => {
-  it("fills the other nine caps with their defaults", () => {
+describe("what the opener may ask for", () => {
+  it("fills the nine guards with their defaults", () => {
     const proposed = a2aOpenCapsFromProposal({ dailyAllowance: 25 });
     expect(proposed.ok).toBe(true);
     if (!proposed.ok) {
@@ -101,12 +143,23 @@ describe("what an agent may propose", () => {
     }
     expect(proposed.caps.dailyAllowance).toBe(25);
     expect(proposed.caps.roundTripCeiling).toBe(A2A_OPEN_DEFAULT_CAPS.roundTripCeiling);
-    expect(proposed.caps.turnsPerConversation).toBe(A2A_OPEN_DEFAULT_CAPS.turnsPerConversation);
+    // Unasked, so still unlimited: choosing one limit does not conjure the rest.
+    expect(proposed.caps.turnsPerConversation).toBeNull();
   });
 
-  it("takes every default when nothing is proposed", () => {
+  it("opens with no limits when nobody asked for any", () => {
     const proposed = a2aOpenCapsFromProposal(undefined);
     expect(proposed.ok && proposed.caps).toEqual(A2A_OPEN_DEFAULT_CAPS);
+    expect(proposed.ok && proposed.caps.dailyAllowance).toBeNull();
+    expect(proposed.ok && proposed.caps.retentionDays).toBeNull();
+  });
+
+  it("carries an explicit null through to the caps rather than dropping it", () => {
+    // The operator was asked and said no. That has to reach the row, and it has
+    // to survive a caller that also set one of the others.
+    const proposed = a2aOpenCapsFromProposal({ dailyAllowance: null, turnsPerConversation: 50 });
+    expect(proposed.ok && proposed.caps.dailyAllowance).toBeNull();
+    expect(proposed.ok && proposed.caps.turnsPerConversation).toBe(50);
   });
 
   // The inverse of the case above: an agent is held to exactly the ceilings a
@@ -116,9 +169,9 @@ describe("what an agent may propose", () => {
     expect(proposed.ok).toBe(false);
   });
 
-  it("cannot reach the nine caps it is not offered", () => {
-    // The proposal type has four members, and this is the pin that the other
-    // nine are not smuggled through it by a caller that spreads a wider object.
+  it("cannot reach the guards it is not offered", () => {
+    // The proposal type has five members, and this is the pin that the guards
+    // are not smuggled through it by a caller that spreads a wider object.
     const proposed = a2aOpenCapsFromProposal({
       dailyAllowance: 10,
       roundTripCeiling: 99,
