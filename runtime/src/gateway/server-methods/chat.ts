@@ -1494,6 +1494,21 @@ export const chatHandlers: GatewayRequestHandlers = {
     });
 
     if (stopCommand) {
+      const stopRequester = resolveChatAbortRequester(client);
+      // THE SECOND STOP DOOR, AND IT ASKED THE REMOTE HALF NOTHING. Typing the
+      // stop command is the other way a person stops a turn, and in a chat
+      // whose work is on another instance there is no local run for the abort
+      // below to find: it aborted nothing, asked the other instance nothing,
+      // and the host ran to completion on its operator's money -- the whole of
+      // the defect `a2a/conversation/cancel.ts` exists to close, surviving in
+      // the door beside `chat.abort`. The same call as there, with the same
+      // requester so the two doors cannot disagree about who may stop a remote
+      // turn, and not awaited because a person's Stop must not wait on another
+      // machine. It reads one indexed row and returns for an ordinary chat.
+      // Found by the independent review of C1b (B7).
+      void cancelA2aDirectChatTurns({ sessionKey: rawSessionKey, requester: stopRequester }).catch(() => {
+        // Its own log carries the cause; a person's Stop never fails on this.
+      });
       const res = abortChatRunsForSessionKeyWithPartials({
         context,
         ops: createChatAbortOps(context),
@@ -1501,7 +1516,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         queueKey: sessionKey,
         abortOrigin: "stop-command",
         stopReason: "stop",
-        requester: resolveChatAbortRequester(client),
+        requester: stopRequester,
       });
       if (res.unauthorized) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized"));
