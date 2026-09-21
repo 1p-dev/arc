@@ -28,29 +28,31 @@
  * every unfurler will fetch it.
  */
 
-import { createHash } from "node:crypto";
-import { generatePairingToken } from "../../infra/pairing-token.js";
-import { safeEqualSecret } from "../../security/secret-equal.js";
+import {
+  A2A_OPEN_SECRET_MAX_LENGTH,
+  a2aOpenServerSecretDigestMatches,
+  a2aOpenServerSecretHandle,
+  hashA2aOpenServerSecret,
+  mintA2aOpenServerSecret,
+} from "./server-secret.js";
 
 /**
  * The longest path segment this endpoint will hash.
  *
  * A stranger controls the segment, and hashing whatever arrives is work an
- * unauthenticated caller can ask for by the megabyte. A minted token is 43
- * characters; the ceiling is generous enough to survive a future scheme and
- * small enough that refusing costs nothing.
+ * unauthenticated caller can ask for by the megabyte. The bound is
+ * `server-secret.ts`'s, because it is the same bound for the same reason on
+ * every secret this endpoint issues; re-exported under this module's own name
+ * so a caller reading about the token is not sent somewhere else to find it.
  */
-export const A2A_OPEN_TOKEN_MAX_LENGTH = 256;
-
-/** base64url, which is what `generatePairingToken` produces. */
-const TOKEN_SHAPE = /^[A-Za-z0-9_-]+$/;
+export const A2A_OPEN_TOKEN_MAX_LENGTH = A2A_OPEN_SECRET_MAX_LENGTH;
 
 export type A2aOpenTokenMint = { token: string; tokenHash: string };
 
 /** A fresh credential and the only part of it that is ever written down. */
 export function mintA2aOpenToken(): A2aOpenTokenMint {
-  const token = generatePairingToken();
-  return { token, tokenHash: hashA2aOpenToken(token) ?? "" };
+  const minted = mintA2aOpenServerSecret();
+  return { token: minted.secret, tokenHash: minted.digest };
 }
 
 /**
@@ -62,13 +64,7 @@ export function mintA2aOpenToken(): A2aOpenTokenMint {
  * value a stranger chooses.
  */
 export function hashA2aOpenToken(token: unknown): string | null {
-  if (typeof token !== "string" || token.length === 0 || token.length > A2A_OPEN_TOKEN_MAX_LENGTH) {
-    return null;
-  }
-  if (!TOKEN_SHAPE.test(token)) {
-    return null;
-  }
-  return createHash("sha256").update(token).digest("hex");
+  return hashA2aOpenServerSecret(token);
 }
 
 /**
@@ -80,10 +76,7 @@ export function hashA2aOpenToken(token: unknown): string | null {
  * changes the lookup to a scan.
  */
 export function a2aOpenTokenHashMatches(presentedHash: string | null, storedHash: string | undefined): boolean {
-  if (!presentedHash || !storedHash) {
-    return false;
-  }
-  return safeEqualSecret(presentedHash, storedHash);
+  return a2aOpenServerSecretDigestMatches(presentedHash, storedHash);
 }
 
 /**
@@ -103,8 +96,8 @@ export function a2aOpenTokenHashMatches(presentedHash: string | null, storedHash
  * shape -- gets a constant rather than an empty string, so a malformed request
  * still produces a greppable line instead of a field that silently vanishes.
  */
-export const A2A_OPEN_UNHASHABLE_HANDLE = "unhashable";
+export { A2A_OPEN_UNHASHABLE_HANDLE } from "./server-secret.js";
 
 export function a2aOpenTokenHandle(token: unknown): string {
-  return hashA2aOpenToken(token)?.slice(0, 8) ?? A2A_OPEN_UNHASHABLE_HANDLE;
+  return a2aOpenServerSecretHandle(token);
 }
