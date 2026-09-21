@@ -113,7 +113,7 @@ const POSTURE_RANK: Record<GovernorPosture, number> = {
  *  "main" is interactive, "nested" holds inner ops of already-running work
  *  (narrowing it wedges running cron jobs), session/probe lanes are width-1
  *  serialization lanes. */
-const GOVERNED_LANES = new Set<string>([CommandLane.Subagent, CommandLane.Cron, CommandLane.Engram]);
+const GOVERNED_LANES = new Set<string>([CommandLane.Subagent, CommandLane.Cron, CommandLane.Engram, CommandLane.Open]);
 
 /** Minimum spacing between worker spawns while conserving. */
 const WORKER_PACING_INTERVAL_MS = 15_000;

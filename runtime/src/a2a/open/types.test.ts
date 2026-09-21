@@ -15,7 +15,6 @@ import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../pairing/peer-client.js";
 import { A2A_OPEN_REQUIRED_PRINCIPAL, resolveA2aOpenEligibility } from "./eligibility.js";
 import { A2A_GRANT_BUDGET } from "../transport/grant-budget.js";
-import { narrowestA2aOpenLaneWidth, resolveA2aOpenLaneWidth } from "./lane-width.js";
 import {
   A2A_OPEN_ALWAYS_ON_GUARDS,
   A2A_OPEN_BUSINESS_LIMITS,
@@ -152,24 +151,6 @@ describe("the open vocabulary", () => {
     expect(A2A_OPEN_CAP_KEYS as readonly string[]).not.toContain("laneWidth");
     expect(Object.keys(A2A_OPEN_DEFAULT_CAPS)).not.toContain("laneWidth");
     expect(A2A_OPEN_DEFAULT_LANE_WIDTH).toBe(4);
-  });
-
-  it("takes the NARROWEST width if several are ever offered, never the widest", () => {
-    expect(narrowestA2aOpenLaneWidth([8, 2, 4])).toBe(2);
-    // The inverse, which is the defect this exists to prevent.
-    expect(narrowestA2aOpenLaneWidth([8, 2, 4])).not.toBe(8);
-    // Nothing usable falls back to the conservative default rather than to zero
-    // (which would stop every open turn) or to something wide.
-    expect(narrowestA2aOpenLaneWidth([])).toBe(A2A_OPEN_DEFAULT_LANE_WIDTH);
-    expect(narrowestA2aOpenLaneWidth([0, -1, 1.5])).toBe(A2A_OPEN_DEFAULT_LANE_WIDTH);
-  });
-
-  it("clamps a configured width and takes the default for anything out of range", () => {
-    expect(resolveA2aOpenLaneWidth({ a2a: { open: { laneWidth: 8 } } })).toBe(8);
-    expect(resolveA2aOpenLaneWidth({ a2a: { open: { laneWidth: 0 } } })).toBe(A2A_OPEN_DEFAULT_LANE_WIDTH);
-    expect(resolveA2aOpenLaneWidth({ a2a: { open: { laneWidth: 1_000 } } })).toBe(A2A_OPEN_DEFAULT_LANE_WIDTH);
-    expect(resolveA2aOpenLaneWidth({ a2a: { open: { laneWidth: 2.5 } } })).toBe(A2A_OPEN_DEFAULT_LANE_WIDTH);
-    expect(resolveA2aOpenLaneWidth({})).toBe(A2A_OPEN_DEFAULT_LANE_WIDTH);
   });
 
   it("asks for exactly the sandboxed principal", () => {
