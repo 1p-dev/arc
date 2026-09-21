@@ -60,15 +60,23 @@
  * remote-author marker's quoting rule. New mechanism count: zero.
  */
 
+import { A2A_INGRESS_SOURCE_CHANNEL, A2A_INGRESS_SOURCE_TOOL } from "../conversation/ingress.js";
+import { resolveA2aGrantPeerId } from "../conversation/authorship.js";
 import { agentHasLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
 import { sanitizeForPromptLiteral } from "../../agents/sanitize-for-prompt.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
+import { deliverA2aPeerSessionInput } from "../../gateway/session-input-runtime.js";
 import { appendSystemEntry } from "../../gateway/system-entry.js";
 import type { TransferEvent, TransferRefusalToken } from "../../instance-transfer/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { formatPayloadBytes } from "../../plugin-sdk/tool-payload-bounds.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { buildNoticeRemoteAuthor } from "../../sessions/remote-author.js";
+import { readA2aDisplayName } from "../peer-text.js";
 import { getA2aContext } from "../store/contexts.js";
+import { getA2aGrant } from "../store/grants.js";
+import { getA2aPeer } from "../store/peers.js";
+import type { A2aContext } from "../store/types.js";
 import { markA2aFileTransferNotified, type A2aFileTransfer } from "../store/file-transfers.js";
 import { A2A_TRANSFER_PURPOSE_KIND } from "./transfer-authority.js";
 import { a2aTransferInboxFolder, a2aTransferSetTag } from "./transfer-destination.js";
@@ -326,13 +334,25 @@ export async function noteA2aTransferState(params: {
  * reached the other instance after all (a late receipt). The side is in `data`,
  * so a card can tell them apart the same way the sentence does.
  *
- * WHO IS WOKEN. An inbound set that arrived or failed, and an outbound set that
- * failed, are terminal news somebody may be waiting on, so they go through the
- * centralised session-input helper with `steerMode: "interrupt"`, which starts
- * a turn in an idle chat and joins a running one. ONLY where the chat's agent is
- * LOCAL: a person's direct chat with an imported agent has nobody here to wake.
- * Everything else is appended and wakes nobody. A chat the queue will not take
- * is still told, passively, under the same key.
+ * THE ENTRY IS ALWAYS PASSIVE, AND THE WAKE IS NOT THE ENTRY (`{a80}`'s
+ * ruling). Every state is appended as the typed `a2a-transfer` entry, which
+ * wakes nobody and could only ever start a turn WITHOUT tools: a typed entry
+ * carries system authority, and here a peer decides when it fires.
+ *
+ * WHO IS WOKEN, AND AS WHAT. An inbound set that arrived or failed, and an
+ * outbound set that failed, are terminal news somebody may be waiting on: a
+ * person sends files for the other instance's agent to READ, and that agent's
+ * turn for the message began before the files were there. So after the entry,
+ * a second input goes through the SAME door a peer's own message uses
+ * (`deliverA2aPeerSessionInput`, `remote_peer` provenance, `steerMode:
+ * "interrupt"`): never the owner, exactly the tools a peer's turn gets, which
+ * is nothing a peer could not already start by sending a message. Its author
+ * is the `notice` kind (`sessions/remote-author.ts`), built from the GRANT's
+ * peer and the label this instance holds for it, so neither the model nor the
+ * chat is told that the peer's person or agent said it; its text is the same
+ * locally composed sentence. ONLY where the chat's agent is LOCAL: a person's
+ * direct chat with an imported agent has nobody here to wake. A wake that
+ * cannot be delivered is logged and the entry stands.
  *
  * WHAT IS REMEMBERED, AND THE EDGE. The states already said live in memory, and
  * the idempotency key `a2a-transfer:<setId>:<state>` covers a repeat after a
@@ -475,7 +495,10 @@ function isWakingNotice(notice: A2aTransferSetNotice): boolean {
     : notice.state === "failed";
 }
 
-type DeliverSystemInput = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
+type DeliverPeerInput = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
+
+/** What a notice calls a peer this instance holds no usable label for. */
+export const A2A_TRANSFER_NOTICE_UNNAMED_PEER = "a connected instance";
 
 export type A2aTransferNoticeQueue = {
   /** The component's `onEvent` port. Synchronous, never throws. */
@@ -488,8 +511,8 @@ export function createA2aTransferNoticeQueue(
   deps: {
     /** The sending side's own file names for a set, remembered by whoever made the offer. */
     namesOf?: (setId: string) => readonly string[] | undefined;
-    /** A test's queue. Production reaches the centralised helper through its lazy boundary. */
-    deliver?: DeliverSystemInput;
+    /** A test's queue. Production is the A2A peer door onto the durable session-input queue. */
+    deliver?: DeliverPeerInput;
   } = {},
 ): A2aTransferNoticeQueue {
   const said = new Map<string, Set<A2aTransferSetState>>();
@@ -510,46 +533,77 @@ export function createA2aTransferNoticeQueue(
     return states;
   }
 
+  /** The second input, after the entry. Best effort: see the header for who, as what and why. */
+  async function wake(context: A2aContext, setId: string, notice: A2aTransferSetNotice, text: string): Promise<void> {
+    const sessionKey = context.localSessionKey;
+    if (!agentHasLocalResourcePrincipal(resolveAgentIdFromSessionKey(sessionKey))) {
+      return;
+    }
+    // THE PEER COMES FROM THE GRANT, never from the event: a broken chain wakes nobody.
+    const grant = getA2aGrant(context.grantId);
+    const peerId = grant ? resolveA2aGrantPeerId(grant) : null;
+    const peer = peerId ? getA2aPeer(peerId) : null;
+    if (!peer || peer.isSelf) {
+      return;
+    }
+    try {
+      const delivered = await (deps.deliver ?? deliverA2aPeerSessionInput)({
+        sessionKey,
+        idempotencyKey: `a2a-transfer-wake:${setId}:${notice.state}`,
+        input: {
+          kind: "user",
+          text,
+          inputProvenance: {
+            kind: "remote_peer",
+            sourceChannel: A2A_INGRESS_SOURCE_CHANNEL,
+            sourceTool: A2A_INGRESS_SOURCE_TOOL,
+            continuationId: context.contextKey,
+            remoteAuthor: buildNoticeRemoteAuthor({
+              peerId: peer.peerId,
+              // A label is text somebody typed or another instance supplied: read by its one owner.
+              peerLabel: readA2aDisplayName(peer.label) ?? A2A_TRANSFER_NOTICE_UNNAMED_PEER,
+            }),
+          },
+        },
+        // The frozen destination and no origin, exactly as the ingress delivers a peer's own message.
+        ...(context.returnRoute?.delivery.deliver ? { delivery: context.returnRoute.delivery } : {}),
+        steerMode: "interrupt",
+      });
+      if (delivered.status !== "dropped") {
+        return;
+      }
+    } catch {
+      // Logged below. The entry already stands.
+    }
+    log.warn(`evt=a2a_transfer_set_wake_failed set=${notice.set} state=${notice.state}`);
+  }
+
   async function write(setId: string, contextKey: string, notice: A2aTransferSetNotice): Promise<boolean> {
-    const sessionKey = getA2aContext(contextKey)?.localSessionKey;
-    if (!sessionKey) {
+    const context = getA2aContext(contextKey);
+    if (!context?.localSessionKey) {
       log.warn(`evt=a2a_transfer_set_notice_failed set=${notice.set} state=${notice.state} detail="no chat"`);
       return false;
     }
-    const entry = {
-      type: "a2a-transfer" as const,
-      text: a2aTransferSetSentence(notice),
-      severity: notice.state === "failed" ? ("warn" as const) : ("info" as const),
+    const text = a2aTransferSetSentence(notice);
+    const written = appendSystemEntry({
+      sessionKey: context.localSessionKey,
+      type: "a2a-transfer",
+      text,
+      severity: notice.state === "failed" ? "warn" : "info",
       data: { a2aTransfer: notice },
-    };
-    const idempotencyKey = `a2a-transfer:${setId}:${notice.state}`;
-    if (isWakingNotice(notice) && agentHasLocalResourcePrincipal(resolveAgentIdFromSessionKey(sessionKey))) {
-      try {
-        const deliver =
-          deps.deliver ??
-          (await import("../../agents/session-input/system-delivery.runtime.js")).deliverSystemSessionInput;
-        const delivered = await deliver({
-          sessionKey,
-          idempotencyKey,
-          input: { kind: "system", ...entry },
-          steerMode: "interrupt",
-        });
-        if (delivered.status !== "dropped") {
-          return true;
-        }
-      } catch {
-        // Told passively below: a chat that cannot be woken is still a chat that should know.
-      }
-      log.warn(`evt=a2a_transfer_set_wake_failed set=${notice.set} state=${notice.state}`);
-    }
-    const written = appendSystemEntry({ sessionKey, ...entry, idempotencyKey });
+      idempotencyKey: `a2a-transfer:${setId}:${notice.state}`,
+    });
     if (!written.ok) {
       log.warn(
         `evt=a2a_transfer_set_notice_failed set=${notice.set} state=${notice.state}` +
           ` detail=${JSON.stringify(written.error ?? "")}`,
       );
+      return false;
     }
-    return written.ok;
+    if (isWakingNotice(notice)) {
+      await wake(context, setId, notice, text);
+    }
+    return true;
   }
 
   return {

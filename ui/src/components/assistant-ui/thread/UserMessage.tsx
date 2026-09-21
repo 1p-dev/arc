@@ -33,8 +33,9 @@ import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
-import type { UiTeamChatRemoteAuthor } from "@/lib/remoteAuthorPresentation";
+import { remoteAuthorPresentation, type UiTeamChatRemoteAuthor } from "@/lib/remoteAuthorPresentation";
 import { useAgentList } from "@/monitors/hooks";
+import { SystemNoticeCard } from "./cards";
 import { CompactLayoutContext, OutboardAvatarsContext } from "./contexts";
 import { cn } from "@/lib/utils";
 import {
@@ -220,6 +221,16 @@ export const UserMessage = memo(function UserMessage() {
   const remotePeer = (message.metadata?.custom as Record<string, unknown> | undefined)
     ?.remotePeer as { author?: UiTeamChatRemoteAuthor } | undefined;
   if (remotePeer) {
+    // This instance's own notice about a connected instance, which rides the
+    // peer's door so the agent it wakes has a peer turn's authority and no more.
+    // Nobody on the other instance said it: a quiet line, never a bubble.
+    // A KNOWN DUPLICATE, CHOSEN 2026-09-21: the typed `a2a-transfer` entry says
+    // the same sentence and draws nothing today, so this row is all a person
+    // sees when files arrive. The change that gives that entry a card hides
+    // this row in the same commit.
+    if (remotePeer.author && remoteAuthorPresentation(remotePeer.author).quietNotice) {
+      return <SystemNoticeCard system={{ type: "system-notice", severity: "info" }} text={rawText} />;
+    }
     return (
       <TeamChatMessageCard
         remotePeer
