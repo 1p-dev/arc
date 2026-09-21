@@ -367,7 +367,14 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     // trailing megabyte rather than a uniqueness index. Stored on the task so
     // the two paths ask the same question (K5).
     if (mark) {
-      await recordA2aTaskReplyMark({ taskKey: a2aTaskKey(call.grantId, peerTaskId), replyMark: mark, now });
+      await recordA2aTaskReplyMark({
+        taskKey: a2aTaskKey(call.grantId, peerTaskId),
+        // The conversation the mark was taken IN, so a peer naming another
+        // of its own conversations' task ids cannot move that row's mark (B2).
+        contextKey: conversation.contextKey,
+        replyMark: mark,
+        now,
+      });
     }
     return {
       task: taskFor({ peerTaskId, peerContextId: conversation.peerContextId, state: taskStateOf(call.grantId, peerTaskId) }),
