@@ -113,11 +113,37 @@ export type A2aImportedAgent = {
   createdAtMs: number;
 };
 
+/**
+ * What the installation behind a pasted link SAID about itself, unproved.
+ *
+ * The origin and the token are what this side's person pasted; the key and the
+ * agent id are from the unsigned reply to the request, so they are whatever
+ * answered the link chose to say and both are things a stranger can hold. They
+ * name no peer row and no publication row until the owner's proof verifies
+ * (`pairing/outgoing.ts`); until then they are facts ABOUT this request and
+ * about nothing else in the database.
+ */
+export type A2aPairingClaimedOwner = {
+  origin: string;
+  shareToken: string;
+  hostAgentId: string;
+  peerPublicKey: string;
+  /** This side's own name for the other installation, typed with the link. */
+  label?: string;
+};
+
 export type A2aPairingRequest = {
   requestId: string;
   direction: A2aGrantDirection;
   granteePeerId: string;
+  /**
+   * OWNER SIDE: the publication being asked for, which is this installation's
+   * own. EMPTY on the asking side's row: what that request is for is `claimed`,
+   * and it becomes a publication row only once it is proved.
+   */
   publicationId: string;
+  /** ASKING SIDE: what the link's installation claimed. Absent on the owner's row. */
+  claimed?: A2aPairingClaimedOwner;
   /**
    * OWNER SIDE: the asking installation's proof of knowledge, once it has landed.
    *

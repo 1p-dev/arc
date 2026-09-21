@@ -575,6 +575,52 @@ describe("easy.db schema", () => {
     db.close();
   });
 
+  it("adds the columns an asking request keeps a link's claims in, on every boot, and touches no row", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    // The real migration, then the claimed columns taken away again, so the
+    // starting point is what the build before really has on disk. NOT behind
+    // the schema version: that box has already recorded the current one, so an
+    // add gated on the version would never reach it.
+    migrateEasyDb(db);
+    const claimedColumns = [
+      "claimed_origin",
+      "claimed_share_token",
+      "claimed_host_agent_id",
+      "claimed_peer_public_key",
+      "claimed_label",
+    ];
+    for (const column of claimedColumns) {
+      db.exec(`ALTER TABLE a2a_pairing_requests DROP COLUMN ${column}`);
+    }
+    db.prepare(
+      `INSERT INTO a2a_pairing_requests
+         (request_id, direction, grantee_peer_id, publication_id, code_hash, code, attempts, created_at, expires_at)
+       VALUES ('asked-before', 'import', 'peer-1', 'pub-1', '', 'a-secret', 0, 1, 9999999999999)`,
+    ).run();
+    const before = db.prepare("SELECT * FROM a2a_pairing_requests").all();
+
+    migrateEasyDb(db);
+
+    for (const column of claimedColumns) {
+      expect(db.prepare("PRAGMA table_info(a2a_pairing_requests)").all()).toEqual(
+        expect.arrayContaining([expect.objectContaining({ name: column, notnull: 0, dflt_value: null })]),
+      );
+    }
+    // No row is deleted or rewritten here. What an asking row without claims
+    // MEANS is the row mapper's to say (`a2a/store/pairing-requests.test.ts`).
+    expect(
+      db.prepare("SELECT request_id, direction, publication_id, code, claimed_origin FROM a2a_pairing_requests").all(),
+    ).toEqual([
+      { request_id: "asked-before", direction: "import", publication_id: "pub-1", code: "a-secret", claimed_origin: null },
+    ]);
+    expect(before).toHaveLength(1);
+    // And a second boot is a no-op.
+    migrateEasyDb(db);
+    expect(db.prepare("SELECT request_id FROM a2a_pairing_requests").all()).toEqual([{ request_id: "asked-before" }]);
+    db.close();
+  });
+
   it("ends the wire 3 requests even when the boot that began it died part way", () => {
     // "Once" is decided by a column being absent, so a boot that added the
     // column and died before the delete would never delete. The adds and the

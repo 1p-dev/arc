@@ -39,6 +39,22 @@
  * poll's beat and an agent all finish the same import or none of them does.
  * `../contract.ts` records the history beside `A2A_HUMAN_ONLY_RPC_METHODS`.
  *
+ * NOTHING KEYED ON THE PEER'S UNSIGNED REPLY IS WRITTEN BEFORE THAT PROOF. The
+ * reply to our request is a plain JSON body, so the key and the agent id in it
+ * are whatever answered the link chose to say, and both are things a stranger
+ * can hold. This module used to resolve a peer row and upsert a publication row
+ * from them at once, and a forged link that named a friend's key and agent
+ * thereby REWROTE the address and the share token of the connection that
+ * already existed, so every later message went, signed, to the forger; pasted
+ * while a genuine request was pending, it moved that request's polls to the
+ * forger and burned it (the independent review of wire 4 proved both). So the
+ * request's own row holds what the link's installation CLAIMED, the poll and
+ * both proofs are made from that row alone, and the peer row, the publication
+ * row and the import are written by the one step that has verified the owner's
+ * proof: `claimOutgoingPairingRequest`. `already_requested` is decided by
+ * reading. A forged link leaves the database as it found it, except for its own
+ * request row, and that goes when it cannot prove itself.
+ *
  * Claiming is idempotent on the grant, so a double click or a reconnect land on
  * the registration that already exists.
  */
@@ -63,13 +79,15 @@ import {
   listA2aPairingRequests,
   readA2aPairingRequestCode,
 } from "../store/pairing-requests.js";
-import { deriveA2aPeerKeyId, getA2aPeer, getA2aPeerByKeyId, upsertA2aPeer } from "../store/peers.js";
-import {
-  getA2aPublishedAgent,
-  listA2aPublishedAgents,
-  upsertA2aPublishedAgent,
-} from "../store/publications.js";
-import type { A2aImportedAgent, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../store/types.js";
+import { deriveA2aPeerKeyId, getA2aPeerByKeyId, upsertA2aPeer } from "../store/peers.js";
+import { findA2aPublishedAgent, upsertA2aPublishedAgent } from "../store/publications.js";
+import type {
+  A2aImportedAgent,
+  A2aPairingClaimedOwner,
+  A2aPairingRequest,
+  A2aPeer,
+  A2aPublishedAgent,
+} from "../store/types.js";
 import { authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
 import {
@@ -108,7 +126,11 @@ export type A2aStartRequestFailure =
   | "destination_not_allowed";
 
 export type A2aStartRequestResult =
-  | { ok: true; request: A2aPairingRequest; peer: A2aPeer; publication: A2aPublishedAgent }
+  /**
+   * The request, and NO peer and NO publication: neither exists yet. What the
+   * link's installation said about itself is on `request.claimed`, unproved.
+   */
+  | { ok: true; request: A2aPairingRequest }
   | {
       ok: false;
       reason: A2aStartRequestFailure;
@@ -137,8 +159,8 @@ function startFailureFor(reason: A2aPeerCallFailure): "destination_not_allowed" 
 /**
  * The pairing as THIS installation sees it, for both proofs.
  *
- * The asking key is our own. The owner key is the one PINNED on the peer row
- * from the first reply, never one a later answer restated. The request id and
+ * The asking key is our own. The owner key is the one PINNED on our request's
+ * row from the first reply, never one a later answer restated. The request id and
  * the agent id are what the owner's reply told us, the token is what our person
  * pasted, and the return address is the one we put in our signed request and
  * kept on our own row. If any of them is not what the real owner holds, the
@@ -149,19 +171,18 @@ function startFailureFor(reason: A2aPeerCallFailure): "destination_not_allowed" 
 function transcriptAsRequesterSeesIt(params: {
   role: A2aPairingProofTranscript["role"];
   self: A2aPeer;
-  owner: A2aPeer;
+  claimed: A2aPairingClaimedOwner;
   remoteRequestId: string;
-  publication: A2aPublishedAgent;
   returnOrigin: string;
 }): A2aPairingProofTranscript {
   return {
     role: params.role,
     wireVersion: A2A_PAIRING_WIRE_VERSION,
     requesterPublicKey: params.self.publicKey,
-    ownerPublicKey: params.owner.publicKey,
+    ownerPublicKey: params.claimed.peerPublicKey,
     requestId: params.remoteRequestId,
-    shareToken: params.publication.shareToken ?? "",
-    hostAgentId: params.publication.hostAgentId,
+    shareToken: params.claimed.shareToken,
+    hostAgentId: params.claimed.hostAgentId,
     returnOrigin: params.returnOrigin,
   };
 }
@@ -282,40 +303,45 @@ export async function startOutgoingPairingRequest(input: {
   if (peerKeyId === self.peer.keyId) {
     return { ok: false, reason: "self_peer" };
   }
-  const peer =
-    getA2aPeerByKeyId(peerKeyId) ??
-    (await upsertA2aPeer({ publicKey: sent.reply.peerPublicKey, label: input.label, now }));
-  // NO PROFILE YET. The reply to a request is what a stranger can obtain, so it
-  // carries no name, no description and no picture; those come from the share
-  // card, fetched through the outbound guard, and land on the row when the
-  // pairing is proved (`claimOutgoingPairingRequest`) or when the person
-  // previews the link before asking.
-  const publication = await upsertA2aPublishedAgent({
-    hostPeerId: peer.peerId,
-    hostAgentId,
-    // The PROTOCOL endpoint, built from the origin our person pasted and the id
-    // the owner answered with -- which the proofs bind. `cardUrl` is where
-    // JSON-RPC goes (`transport/target.ts`), never the share link; the share
-    // link is the token beside it, kept so a profile refresh can ask again.
-    cardUrl: a2aProtocolUrl({ origin: target.origin, hostAgentId }),
+  // WHAT THE LINK'S INSTALLATION CLAIMED, AND IT IS WRITTEN NOWHERE BUT ON OUR
+  // OWN REQUEST ROW. No peer row and no publication row: the reply is unsigned,
+  // so the key and the agent id in it are a stranger's word, and a row keyed on
+  // them is a row a forged link could reach. The origin and the token are what
+  // our person pasted. NO PROFILE either: the reply carries no name, no
+  // description and no picture; those come from the share card once the pairing
+  // is proved (`claimOutgoingPairingRequest`).
+  const claimed: A2aPairingClaimedOwner = {
+    origin: target.origin,
     shareToken: target.shareToken,
-    now,
-  });
+    hostAgentId,
+    peerPublicKey: sent.reply.peerPublicKey,
+    ...(input.label ? { label: input.label } : {}),
+  };
 
+  // ALREADY CONNECTED, OR ALREADY ASKING: DECIDED BY READING, NEVER BY WRITING.
+  // The claimed key and agent are looked up and nothing is touched, so a forged
+  // link that names a friend's key and agent is told the truth (we have that
+  // one) and the connection's address and token stay what the genuine pairing
+  // left. Moving a connection to another address is pairing again after a
+  // person removed it, never a paste.
+  const knownPeer = getA2aPeerByKeyId(peerKeyId);
+  const knownPublication = knownPeer ? findA2aPublishedAgent(knownPeer.peerId, hostAgentId) : null;
   if (
+    knownPublication &&
     findLiveA2aGrant({
       direction: A2A_OUTGOING_GRANT_DIRECTION,
       granteePeerId: self.peer.peerId,
-      publicationId: publication.publicationId,
+      publicationId: knownPublication.publicationId,
     })
   ) {
     return { ok: false, reason: "already_requested" };
   }
-  // The same check again, now that the reply has resolved the publication: two
-  // different spellings of one agent's URL reach the same row here and not
-  // above.
+  // The same check as the one before the call, now that the reply has named
+  // the agent: two different links to one agent meet here and not above. The
+  // request that is live is the one named, and it is not touched.
   const livePending = listA2aPairingRequests({ direction: A2A_OUTGOING_GRANT_DIRECTION, now }).find(
-    (candidate) => candidate.publicationId === publication.publicationId,
+    (candidate) =>
+      candidate.claimed?.hostAgentId === hostAgentId && candidate.claimed.peerPublicKey === claimed.peerPublicKey,
   );
   if (livePending) {
     return { ok: false, reason: "already_requested", requestId: livePending.requestId };
@@ -333,9 +359,8 @@ export async function startOutgoingPairingRequest(input: {
       transcript: transcriptAsRequesterSeesIt({
         role: "requester",
         self: self.peer,
-        owner: peer,
+        claimed,
         remoteRequestId: sent.reply.requestId,
-        publication,
         returnOrigin,
       }),
     });
@@ -371,16 +396,20 @@ export async function startOutgoingPairingRequest(input: {
     };
   }
 
-  // OUR ROW, holding the secret, because our person has to copy it out,
-  // possibly minutes later, and because the owner's proof is checked against
-  // it. It exists only once the owner holds our proof, so a row on this side
-  // always has a code worth showing. The return address is kept as we SENT it:
-  // it is in the transcript, and a public URL reconfigured between the request
-  // and the claim must not make an honest owner's proof read as an attack.
+  // OUR ROW, AND THE ONLY WRITE A PASTED LINK MAKES. It holds the secret,
+  // because our person has to copy it out, possibly minutes later, and because
+  // the owner's proof is checked against it; and it holds what the link's
+  // installation claimed, because the poll and the proof are made from that and
+  // from nothing a later paste could have moved. It exists only once the owner
+  // holds our proof, so a row on this side always has a code worth showing. The
+  // return address is kept as we SENT it: it is in the transcript, and a public
+  // URL reconfigured between the request and the claim must not make an honest
+  // owner's proof read as an attack.
   const request = await createA2aPairingRequest({
     direction: A2A_OUTGOING_GRANT_DIRECTION,
     granteePeerId: self.peer.peerId,
-    publicationId: publication.publicationId,
+    publicationId: "",
+    claimed,
     code: secret,
     ...(returnOrigin ? { returnOrigin } : {}),
     remoteRequestId: sent.reply.requestId,
@@ -390,11 +419,13 @@ export async function startOutgoingPairingRequest(input: {
   await appendA2aPairingNotice({
     kind: "requested",
     requestId: request.requestId,
-    peerLabel: peer.label ?? peer.keyId.slice(0, 12),
-    publication,
+    // Our person's own word for them, or the claimed key's id. No publication:
+    // there is none yet, and an import's notice takes the neutral name anyway.
+    peerLabel: input.label ?? peerKeyId.slice(0, 12),
+    publication: null,
     direction: "import",
   });
-  return { ok: true, request, peer, publication };
+  return { ok: true, request };
 }
 
 export type A2aReadCodeResult =
@@ -463,7 +494,7 @@ export type A2aPairingProgressFailure =
   /**
    * The key this answer carries is not the key the request reply carried.
    *
-   * The reply to the request is unsigned, so the key on the peer row is
+   * The reply to the request is unsigned, so the key on our request's row is
    * recorded rather than proved -- but it is recorded ONCE, and everything
    * after it has to agree. A status answer naming a different key is either a
    * peer rotating a key nobody approved (`docs/access.md` requires that to fail
@@ -527,43 +558,40 @@ async function askPeerAboutRequest(input: {
       ok: true;
       state: "pending" | "approved";
       request: A2aPairingRequest;
-      peer: A2aPeer;
-      publication: A2aPublishedAgent;
+      claimed: A2aPairingClaimedOwner;
       self: A2aPeer;
     }
   | { ok: false; reason: Exclude<A2aPairingProgressFailure, "missing_scope">; detail?: string }
 > {
   const now = input.now;
   const request = getA2aPairingRequest(input.requestId, now);
-  // `holdsCode` is the secret the owner's proof is checked against. Every row
-  // this side makes has one; a row without is not a pairing this build began.
+  // `holdsCode` is the secret the owner's proof is checked against, and
+  // `claimed` is where the question goes and what the proof is over. Every row
+  // this side makes has both; a row without is not a pairing this build began.
   if (
     !request ||
     request.direction !== A2A_OUTGOING_GRANT_DIRECTION ||
     !request.remoteRequestId ||
-    !request.holdsCode
+    !request.holdsCode ||
+    !request.claimed
   ) {
     return { ok: false, reason: "unknown_request" };
   }
-  const publication = getA2aPublishedAgent(request.publicationId);
-  const peer = publication ? getA2aPeer(publication.hostPeerId) : null;
+  const claimed = request.claimed;
   const self = await ensureSelfA2aPeer(now);
-  if (!publication || !peer || !self.ok) {
+  if (!self.ok) {
     return { ok: false, reason: "unknown_request" };
   }
 
-  if (!publication.shareToken) {
-    // A row from before share tokens, or one whose token was never recorded.
-    // Nothing to ask about: the owner resolves a status call by token.
-    return { ok: false, reason: "unknown_request" };
-  }
+  // ASKED WHERE THIS REQUEST'S OWN LINK LED, from this request's own row. It
+  // used to be read off the publication row, which a later paste could rewrite.
   const status = await input.transport.pollPairing(
-    { origin: originOf(publication.cardUrl), shareToken: publication.shareToken },
+    { origin: claimed.origin, shareToken: claimed.shareToken },
     {
       v: A2A_PAIRING_WIRE_VERSION,
       publicKey: self.peer.publicKey,
       requestId: request.remoteRequestId,
-      shareToken: publication.shareToken,
+      shareToken: claimed.shareToken,
     },
   );
   if (!status.ok) {
@@ -579,7 +607,7 @@ async function askPeerAboutRequest(input: {
   if (typeof status.reply.peerPublicKey !== "string" || !status.reply.peerPublicKey.trim()) {
     return { ok: false, reason: "peer_refused", detail: "the other instance sent no public key" };
   }
-  if (status.reply.peerPublicKey !== peer.publicKey) {
+  if (status.reply.peerPublicKey !== claimed.peerPublicKey) {
     return {
       ok: false,
       reason: "peer_key_changed",
@@ -599,7 +627,7 @@ async function askPeerAboutRequest(input: {
     return { ok: false, reason: "expired" };
   }
   if (status.reply.state !== "approved") {
-    return { ok: true, state: "pending", request, peer, publication, self: self.peer };
+    return { ok: true, state: "pending", request, claimed, self: self.peer };
   }
 
   // `approved` IS A CLAIM UNTIL IT IS PROVED. The owner's proof is a MAC under
@@ -617,9 +645,8 @@ async function askPeerAboutRequest(input: {
       transcript: transcriptAsRequesterSeesIt({
         role: "owner",
         self: self.peer,
-        owner: peer,
+        claimed,
         remoteRequestId: request.remoteRequestId,
-        publication,
         returnOrigin: request.returnOrigin ?? "",
       }),
       proof: status.reply.proof,
@@ -637,7 +664,7 @@ async function askPeerAboutRequest(input: {
         "what answered at that link said the code was entered and could not prove it holds the code: it is not the installation the code was entered on, and nothing was imported",
     };
   }
-  return { ok: true, state: "approved", request, peer, publication, self: self.peer };
+  return { ok: true, state: "approved", request, claimed, self: self.peer };
 }
 
 /**
@@ -706,13 +733,44 @@ export async function claimOutgoingPairingRequest(input: {
   if (asked.state !== "approved") {
     return { ok: true, state: "pending" };
   }
-  const { request, peer, publication, self } = asked;
+  const { request, claimed, self } = asked;
 
-  const existingGrant = findLiveA2aGrant({
-    direction: A2A_OUTGOING_GRANT_DIRECTION,
-    granteePeerId: self.peerId,
-    publicationId: publication.publicationId,
-  });
+  // THE OWNER'S PROOF HAS VERIFIED, AND ONLY NOW DOES WHAT IT CLAIMED BECOME
+  // ROWS. The proof is a MAC under the secret our person sent their friend,
+  // over a transcript that names exactly this key, this agent id and this
+  // token, so they are no longer a stranger's word. THIS ORDER IS THE LOCK:
+  // written any earlier, these rows are keyed on an unsigned reply, and a
+  // forged link that names a friend's key and agent lands on the friend's rows.
+  const peer =
+    getA2aPeerByKeyId(deriveA2aPeerKeyId(claimed.peerPublicKey)) ??
+    (await upsertA2aPeer({ publicKey: claimed.peerPublicKey, label: claimed.label, now }));
+  const known = findA2aPublishedAgent(peer.peerId, claimed.hostAgentId);
+  const existingGrant = known
+    ? findLiveA2aGrant({
+        direction: A2A_OUTGOING_GRANT_DIRECTION,
+        granteePeerId: self.peerId,
+        publicationId: known.publicationId,
+      })
+    : null;
+  // A publication that carries a live grant keeps its address and its token,
+  // even here. The start refuses a link to an agent we are already connected
+  // to, so this is only ever two claims racing, and the second lands on what
+  // the first wrote.
+  const publication =
+    known && existingGrant
+      ? known
+      : await upsertA2aPublishedAgent({
+          hostPeerId: peer.peerId,
+          hostAgentId: claimed.hostAgentId,
+          // The PROTOCOL endpoint, built from the origin our person pasted and
+          // the id the owner answered with, which the proofs bind. `cardUrl` is
+          // where JSON-RPC goes (`transport/target.ts`), never the share link;
+          // the share link is the token beside it, kept so a profile refresh
+          // can ask again.
+          cardUrl: a2aProtocolUrl({ origin: claimed.origin, hostAgentId: claimed.hostAgentId }),
+          shareToken: claimed.shareToken,
+          now,
+        });
   const grant =
     existingGrant ??
     (await createA2aGrant({
@@ -786,28 +844,9 @@ export async function claimOutgoingPairingRequest(input: {
  * before only the second check after the owner's reply caught them.
  */
 function findLiveOutgoingRequestForShareToken(shareToken: string, now: () => number): A2aPairingRequest | null {
-  const publicationIds = new Set(
-    listA2aPublishedAgents()
-      .filter((publication) => publication.shareToken === shareToken)
-      .map((publication) => publication.publicationId),
-  );
-  if (publicationIds.size === 0) {
-    return null;
-  }
   return (
-    listA2aPairingRequests({ direction: A2A_OUTGOING_GRANT_DIRECTION, now }).find((request) =>
-      publicationIds.has(request.publicationId),
+    listA2aPairingRequests({ direction: A2A_OUTGOING_GRANT_DIRECTION, now }).find(
+      (request) => request.claimed?.shareToken === shareToken,
     ) ?? null
   );
-}
-
-/**
- * The origin a publication was reached at, from the URL we stored for it.
- *
- * Through `normalizeA2aOrigin` rather than the share-URL parser it used to use:
- * `cardUrl` is the PROTOCOL endpoint now, and a parser that insists on a share
- * path would answer empty for every row.
- */
-function originOf(cardUrl: string | undefined): string {
-  return normalizeA2aOrigin(cardUrl) ?? "";
 }

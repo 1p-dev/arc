@@ -135,7 +135,21 @@ export const A2aPairingRequestRowSchema = Type.Object(
     requestId: NonEmptyString,
     direction: GrantDirection,
     granteePeerId: NonEmptyString,
-    publicationId: NonEmptyString,
+    /**
+     * The publication asked for, on a request made OF us. EMPTY on a request WE
+     * made: what the other side said about itself names no publication row
+     * until its proof verifies, so there is none to point at.
+     */
+    publicationId: Type.String(),
+    /**
+     * A request WE made: where the pasted link led, as an origin, and the id of
+     * the key that answered there. What was ASKED, unproved, and never a peer
+     * this instance knows. The agent id the other side named is not here: a
+     * share link names no agent, and it is their private word until they have
+     * approved us.
+     */
+    askedOrigin: Type.Optional(NonEmptyString),
+    askedKeyId: Type.Optional(Type.String()),
     attempts: Type.Integer({ minimum: 0 }),
     /**
      * What `attempts` is counting towards. On the wire because a page showing
@@ -331,17 +345,17 @@ export const A2aPairRequestParamsSchema = Type.Object(
  */
 export const A2aPairRequestResultSchema = Type.Object(
   {
-    request: A2aPairingRequestRowSchema,
-    peer: A2aPeerRowSchema,
-    publication: A2aPublicationRowSchema,
     /**
-     * The URL this request was started from, echoed back.
-     *
-     * `A2aPublicationRow.cardUrl` is optional, because a publication this
-     * instance HOSTS has no URL of somebody else's to carry. Here there is
-     * always one -- a person pasted it a moment ago -- and a page that has to
-     * show which address it asked should not have to handle an absent field it
-     * knows cannot happen.
+     * The request, and NO peer and NO publication. Neither row exists yet:
+     * nothing the other side said about itself is written until its proof
+     * verifies, so there is nothing of that kind to send.
+     */
+    request: A2aPairingRequestRowSchema,
+    /**
+     * Where the pasted link led, as an origin, echoed back. Always present: a
+     * person pasted it a moment ago, and a page that has to show which address
+     * it asked should not have to handle an absent field it knows cannot
+     * happen.
      */
     cardUrl: NonEmptyString,
   },
@@ -427,8 +441,9 @@ export const A2aPairGetParamsSchema = Type.Object({ requestId: NonEmptyString },
 export const A2aPairGetResultSchema = Type.Object(
   {
     request: A2aPairingRequestRowSchema,
-    peer: A2aPeerRowSchema,
-    publication: A2aPublicationRowSchema,
+    /** A request made OF us only. A request WE made has neither row yet. */
+    peer: Type.Optional(A2aPeerRowSchema),
+    publication: Type.Optional(A2aPublicationRowSchema),
   },
   { additionalProperties: false },
 );

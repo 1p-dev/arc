@@ -621,7 +621,14 @@ describe("approving a request", () => {
     const outgoing = await createA2aPairingRequest({
       direction: "import",
       granteePeerId: self.peer.peerId,
-      publicationId: "their-publication",
+      // An asking row names no publication: it holds what the link claimed.
+      publicationId: "",
+      claimed: {
+        origin: "https://their.example",
+        shareToken: "t".repeat(43),
+        hostAgentId: "their-agent",
+        peerPublicKey: "their-public-key",
+      },
       code,
       expiresAtMs: Date.now() + 600_000,
     });

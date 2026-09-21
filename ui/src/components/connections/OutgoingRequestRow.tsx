@@ -88,7 +88,7 @@ export function OutgoingRequestRow({
         footnote={
           <>
             on {hostName}
-            {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
+            {peer ? ` · ${shortKeyId(peer.keyId)}` : row.askedKeyId ? ` · ${shortKeyId(row.askedKeyId)}` : ""}
           </>
         }
       />

@@ -11,8 +11,13 @@
  * this table, learned a MAC under a 150-bit key and nothing it can approve
  * anything with.
  *
- * A row is bound to the exact peer, publication and direction, which is what
- * stops two simultaneous opposite-direction requests confirming one another.
+ * The OWNER's row is bound to the exact peer, publication and direction, which
+ * is what stops two simultaneous opposite-direction requests confirming one
+ * another. The REQUESTER's row names no publication at all: it holds what the
+ * link's installation CLAIMED (`A2aPairingClaimedOwner`), and that becomes a
+ * peer row and a publication row only in the claim that verified the owner's
+ * proof. A stranger's unsigned reply names nothing in this database but the
+ * request it answered.
  * Expiry is a deletion, never a flag: an expired request has to read exactly
  * like a request that never existed.
  */
@@ -23,7 +28,7 @@ import { runEasyDbWrite } from "../../easy-db/database.js";
 import { recordFailedPairingAttempt } from "../../infra/pairing-attempts.js";
 import { pruneUnapprovedA2aPeers } from "./peers.js";
 import { db, type Row, rowToPairingRequest } from "./rows.js";
-import type { A2aPairingRequest } from "./types.js";
+import type { A2aPairingClaimedOwner, A2aPairingRequest } from "./types.js";
 
 /**
  * Read a request, treating anything past its expiry as absent.
@@ -71,7 +76,10 @@ export function listA2aPairingRequests(filter?: {
 export async function createA2aPairingRequest(params: {
   direction: A2aGrantDirection;
   granteePeerId: string;
+  /** Owner side: the publication asked for. Empty on the asking side, which holds `claimed`. */
   publicationId: string;
+  /** Asking side only: what the link's installation claimed, unproved. */
+  claimed?: A2aPairingClaimedOwner;
   /** The REQUESTING side's return address, from the signed request body. */
   returnOrigin?: string;
   /** Requesting side only: the secret its own person copies out. */
@@ -90,8 +98,10 @@ export async function createA2aPairingRequest(params: {
         // `ensureA2aPairingProofColumns` in `easy-db/schema.ts`.
         `INSERT INTO a2a_pairing_requests
            (request_id, direction, grantee_peer_id, publication_id, code_hash,
-            return_origin, code, remote_request_id, attempts, created_at, expires_at)
-         VALUES (?, ?, ?, ?, '', ?, ?, ?, 0, ?, ?)`,
+            return_origin, code, remote_request_id,
+            claimed_origin, claimed_share_token, claimed_host_agent_id, claimed_peer_public_key, claimed_label,
+            attempts, created_at, expires_at)
+         VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
       )
       .run(
         requestId,
@@ -101,6 +111,11 @@ export async function createA2aPairingRequest(params: {
         params.returnOrigin ?? null,
         params.code ?? null,
         params.remoteRequestId ?? null,
+        params.claimed?.origin ?? null,
+        params.claimed?.shareToken ?? null,
+        params.claimed?.hostAgentId ?? null,
+        params.claimed?.peerPublicKey ?? null,
+        params.claimed?.label ?? null,
         now,
         params.expiresAtMs,
       ),
@@ -110,6 +125,7 @@ export async function createA2aPairingRequest(params: {
     direction: params.direction,
     granteePeerId: params.granteePeerId,
     publicationId: params.publicationId,
+    ...(params.claimed ? { claimed: params.claimed } : {}),
     ...(params.returnOrigin ? { returnOrigin: params.returnOrigin } : {}),
     holdsCode: Boolean(params.code),
     remoteRequestId: params.remoteRequestId,

@@ -57,7 +57,7 @@ import {
 import { A2A_PAIRING_CODE_MAX_ATTEMPTS } from "../../a2a/pairing-code.js";
 import { resolveImportedA2aTarget } from "../../a2a/service.js";
 import { getA2aGrant, listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
-import { getA2aPeer, getSelfA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
+import { deriveA2aPeerKeyId, getA2aPeer, getSelfA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
 import { getA2aPublishedAgent } from "../../a2a/store/publications.js";
 import type { A2aGrant, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../../a2a/store/types.js";
 import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
@@ -197,13 +197,26 @@ type ImportedRow = {
   createdAtMs: number;
 };
 
-/** A pending request WITHOUT its secret. `holdsCode` says which side we are. */
+/**
+ * A pending request WITHOUT its secret. `holdsCode` says which side we are.
+ *
+ * A request WE made names no publication and no peer: neither row exists until
+ * the owner's proof verifies (`a2a/pairing/outgoing.ts`). What the page can say
+ * about it is where the pasted link led and which key answered there, and both
+ * are marked as what was ASKED, never as a peer this instance knows. The agent
+ * id the other side named stays off the row: a share link deliberately names no
+ * agent, and it is their private word until they have approved us. The share
+ * token stays off it too; nothing here needs it.
+ */
 function requestRow(request: A2aPairingRequest) {
   return {
     requestId: request.requestId,
     direction: request.direction,
     granteePeerId: request.granteePeerId,
     publicationId: request.publicationId,
+    ...(request.claimed
+      ? { askedOrigin: request.claimed.origin, askedKeyId: claimedKeyId(request.claimed.peerPublicKey) }
+      : {}),
     attempts: request.attempts,
     maxAttempts: A2A_PAIRING_CODE_MAX_ATTEMPTS,
     createdAtMs: request.createdAtMs,
@@ -214,6 +227,15 @@ function requestRow(request: A2aPairingRequest) {
     // nothing here to withhold.
     ...(request.returnOrigin ? { returnOrigin: request.returnOrigin } : {}),
   };
+}
+
+/** The id of a key a link's installation claimed, or empty when it will not parse. */
+function claimedKeyId(publicKey: string): string {
+  try {
+    return deriveA2aPeerKeyId(publicKey);
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -443,16 +465,12 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       );
       return;
     }
-    const self = getSelfA2aPeer();
+    // The request and nothing else. There is no peer and no publication to
+    // send: nothing the other side said about itself is a row here until its
+    // proof verifies. `cardUrl` is where the pasted link led, as an origin.
     respond(
       true,
-      {
-        request: requestRow(result.request),
-        peer: peerRow(result.peer),
-        publication: publicationRow(result.publication, self?.peerId),
-        // Always present here, unlike on the row: the person pasted it.
-        cardUrl: result.publication.cardUrl ?? url,
-      },
+      { request: requestRow(result.request), cardUrl: result.request.claimed?.origin ?? url },
       undefined,
     );
   },
@@ -565,6 +583,11 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
   "a2a.pair.get": ({ params, respond }) => {
     const requestId = stringParam(params, "requestId");
     const request = requestId ? listA2aPairingRequests().find((row) => row.requestId === requestId) : null;
+    if (request?.claimed) {
+      // One WE made: no publication and no peer until the owner's proof verifies.
+      respond(true, { request: requestRow(request) }, undefined);
+      return;
+    }
     const publication = request ? getA2aPublishedAgent(request.publicationId) : null;
     const peer = request ? getA2aPeer(request.granteePeerId) : null;
     if (!request || !publication || !peer) {
