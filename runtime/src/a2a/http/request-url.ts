@@ -23,7 +23,14 @@ import { EASY_GATEWAY_LISTEN_URL_ENV } from "../../canon/env-names.js";
 import { PUBLIC_GATEWAY_URL_ENV_NAMES } from "../../gateway/easy-auth-service.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { reconstructForwardedRequestUrl } from "../../infra/net/forwarded-request-url.js";
-import { normalizeA2aOrigin } from "../service.js";
+// FROM ITS OWNER, NOT THROUGH `service.ts`'s RE-EXPORT. `service.ts:187`
+// re-exports this function from `origin.ts`, and importing it through there
+// dragged the WHOLE of `service.ts` -- `authorizeA2aRequest` included -- into
+// the module graph of every route that reconstructs a URL. Section 08's open
+// route must provably reach neither, and its module-graph test found this
+// rather than a reader doing. One owner, imported directly; no behaviour
+// changes, and the paired route's graph gets smaller too.
+import { normalizeA2aOrigin } from "../origin.js";
 
 const log = createSubsystemLogger("a2a-pairing");
 
