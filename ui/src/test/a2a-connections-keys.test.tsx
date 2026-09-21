@@ -31,6 +31,7 @@ const h = vi.hoisted(() => {
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => h.gateway }));
 vi.mock("@/site-assist/SiteAssistContext", () => ({
   useAssistDefinition: vi.fn(),
+  useAssistDefinitions: vi.fn(),
   useSiteAssist: () => ({ openWithPrompt: vi.fn(), activeDefinition: null }),
 }));
 vi.mock("sonner", () => ({

@@ -69,6 +69,10 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/vault/requests` | Vault: Requests | Sharing changes waiting for an operator to approve or refuse. |
 | `/admin/vault/activity` | Vault: Activity | Who and what reached into the vault, and when. |
 | `/admin/vault/<itemId>` | Vault: one item | That item's overview; `/requests` and `/activity` under it are scoped to it. |
+| `/admin/connections` | Connections: Shared by you | Publish one of this installation's agents with a short profile and copy its link, mint a new link, stop sharing, and see or end the access of each installation that was approved. |
+| `/admin/connections/requests` | Connections: Requests | People who asked to use a shared agent: check who is asking, type the code they read out and approve, or turn the request down. |
+| `/admin/connections/shared-with-you` | Connections: Shared with you | Paste a link somebody sent, see the card behind it, ask, read out the code and finish; then view, refresh, remove or end the access of the agents that arrived. |
+| `/admin/connections/public-links` | Connections: Public links | Open a sandboxed, published agent to anyone with the address, with optional limits; suspend, resume, give it a new address, change limits or close it. |
 | `/admin/devices` | Devices | Every browser and Easy Rider computer holding a credential here: approve a pairing request (replacing an old row after a reinstall), rename, **Forget** (it can pair again) or **Revoke** (banned for good), tidy stale rows, sign this browser out. |
 
 ## Memory

@@ -1,0 +1,151 @@
+import type { ConnectionsTab } from "@/components/connections/tabs";
+import { defineAssist } from "@/site-assist/schema";
+
+/**
+ * What the side-panel assistant is told about each tab of the Connections page.
+ *
+ * ONE PER TAB, because a tab shows one surface and the assistant should be
+ * answering about the one the person is looking at. The depth is in the
+ * `ui-connections` skill; these carry the paragraph the agent always gets and
+ * the honest edge of its help.
+ *
+ * THE EDGE IS THE SAME ON EVERY TAB and is the point of pairing: reading a code,
+ * entering one and finishing an import prove a person on each side agreed, so
+ * no tool has an action for them. Each definition says what that means for its
+ * own tab rather than repeating one paragraph four times.
+ *
+ * Every tab greets, as the page did before it had tabs: Admin is one auto-open
+ * area, so a panel the person closed stays closed as they move between these.
+ */
+const PANEL = { autoOpen: true, title: "Connections", placeholder: "Ask about sharing agents…" } as const;
+
+/** Platform skills cannot go in `skills`, which takes `ui-` names only, so the one that holds the doing is named in prose. */
+const DOING = "What you can do here with the a2a_connections tool is in the agent-sharing skill.";
+
+const NO_CODES =
+  "You cannot read or enter a pairing code on the operator's behalf, whatever they ask. Say so and name the tab. " +
+  DOING;
+
+export const CONNECTIONS_ASSIST_DEFS = [
+  defineAssist({
+    id: "connections-shared-by-you",
+    title: "Connections: Shared by you",
+    coverage: {
+      level: "partial",
+      notes:
+        "Publishing, a new link, stopping sharing and ending one installation's access can also be done with the " +
+        "a2a_connections tool. Approving anybody takes a code a person enters on the Requests tab.",
+    },
+    summary:
+      "The Shared by you tab of Connections: publish one of this installation's own agents with a short profile " +
+      "and get a link to send, mint a new link, stop sharing, and see or end the access of each installation that " +
+      "was approved.",
+    context: NO_CODES,
+    skills: ["ui-connections"],
+    panel: PANEL,
+    prompts: [
+      {
+        id: "share-an-agent",
+        label: "Share an agent with someone",
+        prompt:
+          "I want to share one of my agents with someone on another installation. Walk me through it: what they " +
+          "will see, what I send them, and what I have to approve.",
+      },
+      {
+        id: "who-has-access",
+        label: "Who can use my agents?",
+        prompt: "Who has access to my agents right now, and how do I end one person's access?",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "connections-requests",
+    title: "Connections: Requests",
+    coverage: {
+      level: "info",
+      notes:
+        "Approving takes a code only a person can enter, and no tool turns a request down. Explain what the row " +
+        "shows and wait for the operator.",
+    },
+    summary:
+      "The Requests tab of Connections: people who opened a link and asked to use one of this installation's " +
+      "agents. Each row says who is asking, shows the card they saw, how long their code lasts and the tries left. " +
+      "The operator types the code the other person reads out and approves, or turns the request down.",
+    context: NO_CODES,
+    skills: ["ui-connections"],
+    panel: PANEL,
+    prompts: [
+      {
+        id: "someone-asked",
+        label: "Someone asked for access. What now?",
+        prompt:
+          "Somebody has asked to use one of my agents. How do I check it is really them, what is the code for, and " +
+          "what happens if I turn them down?",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "connections-shared-with-you",
+    title: "Connections: Shared with you",
+    coverage: {
+      level: "partial",
+      notes:
+        "Starting a request from a link, ending an approval and removing a shared agent can also be done with the " +
+        "a2a_connections tool. Showing the code to read out, and the press that brings the agent in, are the " +
+        "operator's.",
+    },
+    summary:
+      "The Shared with you tab of Connections: paste a link somebody sent, see the card behind it before asking, " +
+      "read out the code, finish once the other person says it was accepted, and manage the agents that arrived: " +
+      "view, refresh the card, remove, or end the access.",
+    context: NO_CODES,
+    skills: ["ui-connections"],
+    panel: PANEL,
+    prompts: [
+      {
+        id: "someone-sent-a-link",
+        label: "Someone sent me a link",
+        prompt:
+          "Someone sent me a link to one of their agents. What happens when I paste it here, why is there a code to " +
+          "read out, and where does the agent end up?",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "connections-public-links",
+    title: "Connections: Public links",
+    coverage: {
+      level: "partial",
+      notes:
+        "Opening a link, changing its limits, suspending, resuming, a new address and closing can also be done " +
+        "with the a2a_connections tool. The three limits are the operator's decision: ask, never choose for them.",
+    },
+    summary:
+      "The Public links tab of Connections: open a sandboxed, already published agent to anyone with the address, " +
+      "with three optional limits asked first; then suspend, resume, give it a new address, change the limits or " +
+      "close it, and read how many conversations, turns and refusals it has had.",
+    context: DOING,
+    skills: ["ui-connections"],
+    panel: PANEL,
+    prompts: [
+      {
+        id: "make-an-agent-public",
+        label: "Make an agent public",
+        prompt:
+          "I want anyone to be able to talk to one of my agents, for example from my website. What does the agent " +
+          "need first, and what should I decide before I open it?",
+      },
+    ],
+  }),
+] as const;
+
+const DEFINITION_IDS: Record<ConnectionsTab, string> = {
+  sharedByYou: "connections-shared-by-you",
+  requests: "connections-requests",
+  sharedWithYou: "connections-shared-with-you",
+  publicLinks: "connections-public-links",
+};
+
+export function connectionsAssistDefinitionId(tab: ConnectionsTab): string {
+  return DEFINITION_IDS[tab];
+}

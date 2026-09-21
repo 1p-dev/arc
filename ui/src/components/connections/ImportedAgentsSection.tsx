@@ -37,7 +37,8 @@ import {
  * REFRESHING THE CARD is the roster's own control (`ImportedProfileRefresh`),
  * not a second one: it owns the two sentences that tell a card that arrived
  * from one this installation kept because the other side could not be reached.
- * It does not tell this page, which picks the new card up on its next read.
+ * It tells this page when it is done, so the row shows the new card at once
+ * rather than on the next fifteen-second read.
  */
 export function ImportedAgentsSection({
   imported,
@@ -134,7 +135,11 @@ export function ImportedAgentsSection({
                           View agent
                         </Link>
                       </RowAction>
-                      <ImportedProfileRefresh localAgentId={row.localAgentId} className="h-11 shrink-0 text-xs sm:h-8" />
+                      <ImportedProfileRefresh
+                        localAgentId={row.localAgentId}
+                        className="h-11 shrink-0 text-xs sm:h-8"
+                        onRefreshed={() => void onChanged()}
+                      />
                       <RowAction
                         destructive
                         icon={Trash2}
