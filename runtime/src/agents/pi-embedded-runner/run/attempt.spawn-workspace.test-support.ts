@@ -34,6 +34,10 @@ const hoisted = vi.hoisted(() => {
   const getGlobalHookRunnerMock = vi.fn<() => unknown>(() => undefined);
   const initializeGlobalHookRunnerMock = vi.fn();
   const runContextEngineMaintenanceMock = vi.fn(async (_params?: unknown) => undefined);
+  // The two bundle tool runtimes: host processes a plugin bundle ships. Spies,
+  // so a case can ask whether a run BUILT them; they build nothing by default.
+  const createBundleMcpToolRuntimeMock = vi.fn(async (_params?: unknown): Promise<undefined> => undefined);
+  const createBundleLspToolRuntimeMock = vi.fn(async (_params?: unknown): Promise<undefined> => undefined);
   const sessionManager = {
     getLeafEntry: vi.fn(() => null),
     branch: vi.fn(),
@@ -53,6 +57,8 @@ const hoisted = vi.hoisted(() => {
     getGlobalHookRunnerMock,
     initializeGlobalHookRunnerMock,
     runContextEngineMaintenanceMock,
+    createBundleMcpToolRuntimeMock,
+    createBundleLspToolRuntimeMock,
     sessionManager,
   };
 });
@@ -260,11 +266,11 @@ vi.mock("../../pi-tools.js", () => ({
 }));
 
 vi.mock("../../pi-bundle-mcp-tools.js", () => ({
-  createBundleMcpToolRuntime: async () => undefined,
+  createBundleMcpToolRuntime: (params: unknown) => hoisted.createBundleMcpToolRuntimeMock(params),
 }));
 
 vi.mock("../../pi-bundle-lsp-runtime.js", () => ({
-  createBundleLspToolRuntime: async () => undefined,
+  createBundleLspToolRuntime: (params: unknown) => hoisted.createBundleLspToolRuntimeMock(params),
 }));
 
 vi.mock("../../../image-generation/runtime.js", () => ({
@@ -524,6 +530,8 @@ export function resetEmbeddedAttemptHarness(
   });
   hoisted.getGlobalHookRunnerMock.mockReset().mockReturnValue(undefined);
   hoisted.runContextEngineMaintenanceMock.mockReset().mockResolvedValue(undefined);
+  hoisted.createBundleMcpToolRuntimeMock.mockReset().mockResolvedValue(undefined);
+  hoisted.createBundleLspToolRuntimeMock.mockReset().mockResolvedValue(undefined);
   hoisted.sessionManager.getLeafEntry.mockReset().mockReturnValue(null);
   hoisted.sessionManager.branch.mockReset();
   hoisted.sessionManager.resetLeaf.mockReset();
