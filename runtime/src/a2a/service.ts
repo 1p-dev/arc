@@ -154,7 +154,7 @@ const UNAUTHENTICATED_REASONS = new Set<A2aAuthorizationDenialReason>([
   "replayed_nonce",
 ]);
 
-function deny(reason: A2aAuthorizationDenialReason, detail?: string): A2aAuthorizationResult {
+function deny(reason: A2aAuthorizationDenialReason, detail?: string): Extract<A2aAuthorizationResult, { ok: false }> {
   const status = reason === "identity_unavailable" ? 503 : UNAUTHENTICATED_REASONS.has(reason) ? 401 : 403;
   return { ok: false, reason, status, ...(detail ? { detail } : {}) };
 }
@@ -167,6 +167,57 @@ function deny(reason: A2aAuthorizationDenialReason, detail?: string): A2aAuthori
  * which peers hold grants by reading the difference between refusals.
  */
 export async function authorizeA2aRequest(input: A2aAuthorizeInput): Promise<A2aAuthorizationResult> {
+  const authentication = await authenticateA2aPeerRequest(input);
+  if (!authentication.ok) {
+    return authentication;
+  }
+  const { peer, signature } = authentication.authenticated;
+
+  // ONE ARM: a peer using an agent WE published. An id that names anything else
+  // -- an agent we imported, a local agent we never shared, nothing at all --
+  // gets one answer, so a caller cannot tell from the refusal which kind of
+  // agent an id is. A host has no way to call back about an agent we imported:
+  // a late reply is fetched by US, over our own outbound exchange, after a
+  // contentless poke (`conversation/reply-poke.ts`).
+  const self = getSelfA2aPeer();
+  const publication = self ? findA2aPublishedAgent(self.peerId, input.targetAgentId) : null;
+  if (!publication) {
+    return deny("unknown_publication");
+  }
+  return authorizeInboundToOurPublication({ peer, publication, signature });
+}
+
+/** Who signed a request, proved, and nothing about what they may do. */
+export type A2aAuthenticatedPeer = {
+  /** A PAIRED peer. Never this instance. */
+  peer: A2aPeer;
+  signature: { keyId: string; nonce: string; createdAtMs: number };
+};
+
+export type A2aAuthenticationResult =
+  | { ok: true; authenticated: A2aAuthenticatedPeer }
+  | Extract<A2aAuthorizationResult, { ok: false }>;
+
+/**
+ * Prove WHO sent one request, and decide nothing about what they may do.
+ *
+ * THE AUTHENTICATION HALF OF `authorizeA2aRequest`, CALLABLE ON ITS OWN, and the
+ * same statements in the same order: this instance's own identity, the origin
+ * the request arrived at, the RFC 9421 signature against a PAIRED peer's key
+ * with its nonce consumed, the peer row, and the refusal of this instance's own
+ * key. `authorizeA2aRequest` calls it and adds its one arm, so there is one
+ * copy of the rule.
+ *
+ * WHY IT IS SEPARATE. That arm asks for an agent WE published, which is the
+ * right question for a conversation and the wrong one for a file: a host
+ * fetching a set from an importer is a paired peer that uses no publication of
+ * the importer's. A caller of this function OWES ITS OWN AUTHORISATION, asked
+ * after it and on every request, because a verified signature says who is
+ * calling and never that they may.
+ */
+export async function authenticateA2aPeerRequest(
+  input: Omit<A2aAuthorizeInput, "targetAgentId">,
+): Promise<A2aAuthenticationResult> {
   const now = input.now ?? Date.now;
 
   // Before anything else: can this instance still read its own key? If not it
@@ -217,24 +268,17 @@ export async function authorizeA2aRequest(input: A2aAuthorizeInput): Promise<A2a
     return deny("self_peer");
   }
 
-  const signature = {
-    keyId: verification.keyId,
-    nonce: verification.nonce,
-    createdAtMs: verification.createdAtMs,
+  return {
+    ok: true,
+    authenticated: {
+      peer,
+      signature: {
+        keyId: verification.keyId,
+        nonce: verification.nonce,
+        createdAtMs: verification.createdAtMs,
+      },
+    },
   };
-
-  // ONE ARM: a peer using an agent WE published. An id that names anything else
-  // -- an agent we imported, a local agent we never shared, nothing at all --
-  // gets one answer, so a caller cannot tell from the refusal which kind of
-  // agent an id is. A host has no way to call back about an agent we imported:
-  // a late reply is fetched by US, over our own outbound exchange, after a
-  // contentless poke (`conversation/reply-poke.ts`).
-  const self = getSelfA2aPeer();
-  const publication = self ? findA2aPublishedAgent(self.peerId, input.targetAgentId) : null;
-  if (!publication) {
-    return deny("unknown_publication");
-  }
-  return authorizeInboundToOurPublication({ peer, publication, signature });
 }
 
 /** A peer using an agent WE published. The only thing this surface authorises. */
