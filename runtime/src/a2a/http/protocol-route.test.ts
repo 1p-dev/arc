@@ -28,7 +28,13 @@ import {
   type A2aRouteHarness,
 } from "../a2a-route.test-helpers.js";
 import { createA2aTestKeys } from "../a2a.test-helpers.js";
-import { A2A_MAX_MESSAGE_TEXT_BYTES, A2A_MAX_RPC_BODY_BYTES, configureA2aProtocolRoute } from "./protocol-route.js";
+import {
+  A2A_MAX_MESSAGE_TEXT_BYTES,
+  A2A_MAX_RPC_BODY_BYTES,
+  a2aPeerLimiterVerdict,
+  configureA2aProtocolRoute,
+} from "./protocol-route.js";
+import { writeA2aWireReceipt } from "../wire/receipt.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
 import { signA2aRequest } from "../request-auth.js";
 import { revokeA2aGrant } from "../store/grants.js";
@@ -398,6 +404,125 @@ describe("the A2A protocol route refuses before it does anything", () => {
     expect(lockedOut).toBe(true);
   });
 
+  /**
+   * E2: every refusal decided INSIDE the request handler was free, and the
+   * request that carried it had already cleared the peer's counter.
+   *
+   * The reset was the last line of the vetting, which is still before the
+   * handler runs. So an unknown context, a grant over its budget, a task that is
+   * not the caller's and an operation this instance does not offer all cost a
+   * peer nothing, and each one wiped whatever that peer had accumulated. The
+   * counter now moves once the handler has ANSWERED. Found by the independent
+   * review of B1.
+   */
+  it("charges a refusal the handler decides, until the peer is locked out", async () => {
+    // `ListTasks` is vetted cleanly and refused by the handler with a token: the
+    // shape every handler refusal has. Before, this loop never locked out.
+    let lockedOut = false;
+    for (let attempt = 0; attempt < 12 && !lockedOut; attempt += 1) {
+      const reply = await harness.post({ body: a2aRpcBody({ method: "ListTasks", id: attempt + 1 }) });
+      if (reply.status === 200) {
+        expect(rpcReason(reply), "the control: this really is a handler refusal").toMatch(/unsupported/);
+      }
+      lockedOut = reply.status === 429;
+    }
+    expect(lockedOut).toBe(true);
+  });
+
+  it("does not let a refused request clear what the peer had accumulated", async () => {
+    // Nine charged refusals, then a request the handler refuses. Before, that
+    // tenth request passed the vetting and RESET the counter, so the eleventh
+    // was inside the bound again and a peer could alternate for ever.
+    for (let attempt = 0; attempt < 9; attempt += 1) {
+      expect((await harness.post({ body: `not json ${attempt}` })).status).toBe(400);
+    }
+    const refused = await harness.post({ body: a2aRpcBody({ method: "ListTasks" }) });
+    expect(refused.status).toBe(200);
+    expect(rpcReason(refused)).toMatch(/unsupported/);
+
+    expect((await harness.post({ body: "not json, one more" })).status).toBe(429);
+  });
+
+  it("charges an SDK refusal that carries no Easy token, which is what a task probe gets", async () => {
+    // `GetTask` for an id nobody has answers the SDK's own `TaskNotFoundError`,
+    // with no `easyReason` on it. It is also exactly what naming somebody
+    // else's task answers (B1), so keying the charge on the token alone would
+    // have made that probe the one free reset.
+    let lockedOut = false;
+    for (let attempt = 0; attempt < 12 && !lockedOut; attempt += 1) {
+      const reply = await harness.post({
+        body: JSON.stringify({ jsonrpc: "2.0", id: attempt + 1, method: "GetTask", params: { id: `nobody-${attempt}` } }),
+      });
+      if (reply.status === 200) {
+        expect(JSON.parse(reply.body).error, "the control: the probe is refused").toBeDefined();
+        expect(rpcReason(reply), "the control: and carries no Easy token").toBeUndefined();
+      }
+      lockedOut = reply.status === 429;
+    }
+    expect(lockedOut).toBe(true);
+  });
+
+  it("charges a refusal decided inside a STREAM, which has no status left to change", async () => {
+    // The streaming arm refuses by throwing inside the generator, after the 200
+    // and the SSE headers have gone out, so nothing about the HTTP answer says
+    // refused. It is settled from the token the thrown error carries.
+    configureA2aProtocolRoute({ admitContext: async () => null });
+    let lockedOut = false;
+    let refusedOnTheStream = 0;
+    for (let attempt = 0; attempt < 12 && !lockedOut; attempt += 1) {
+      const reply = await harness.post({
+        body: a2aRpcBody({
+          method: "SendStreamingMessage",
+          id: attempt + 1,
+          messageId: `m-stream-${attempt}`,
+          contextId: `ctx-nobody-${attempt}`,
+          metadata: a2aTestEnvelope(),
+        }),
+      });
+      if (reply.status === 200 && reply.body.includes("unknown_context")) {
+        refusedOnTheStream += 1;
+      }
+      lockedOut = reply.status === 429;
+    }
+    expect(refusedOnTheStream, "the control: these were refused on the stream, not before it").toBeGreaterThan(0);
+    expect(lockedOut).toBe(true);
+  });
+
+  it("charges a receipt that named nothing, though the peer is answered success", async () => {
+    // A receipt answers success whatever it did, so the reply cannot be what
+    // the limiter reads: the handler leaves its effect on the call's state bag
+    // and this route reads it back. A receipt for a share this instance never
+    // offered is a guess like any other.
+    const guess = (attempt: number): string =>
+      a2aRpcBody({
+        id: attempt + 1,
+        messageId: `m-receipt-${attempt}`,
+        text: "",
+        metadata: {
+          "easy.a2a": {
+            v: 1,
+            author: { kind: "agent", displayName: "the other instance" },
+            receipt: writeA2aWireReceipt({
+              contentGrantId: "a2a_AAAABBBBCCCCDDDD-_",
+              sha256: "b".repeat(64),
+              verified: true,
+            }),
+          },
+        },
+      });
+    let lockedOut = false;
+    let answeredSuccess = 0;
+    for (let attempt = 0; attempt < 12 && !lockedOut; attempt += 1) {
+      const reply = await harness.post({ body: guess(attempt) });
+      if (reply.status === 200 && JSON.parse(reply.body).error === undefined) {
+        answeredSuccess += 1;
+      }
+      lockedOut = reply.status === 429;
+    }
+    expect(answeredSuccess, "the control: an ignored receipt is answered success, so only the marker can charge it").toBeGreaterThan(0);
+    expect(lockedOut).toBe(true);
+  });
+
   it("answers an unknown JSON-RPC method with the protocol's own refusal", async () => {
     const reply = await harness.post({ body: a2aRpcBody({ method: "DoSomethingElse" }) });
     expect(reply.status).toBe(200);
@@ -496,5 +621,25 @@ describe("the agent card", () => {
     const card = JSON.parse(reply.body) as { version?: string; provider?: unknown };
     expect(card.version).toBe("1.1.0");
     expect(card.provider ?? null).toBeNull();
+  });
+});
+
+describe("what one answered request does to the peer's counter", () => {
+  // The table, without a socket. The route cases above show it wired for a
+  // refusal and for an ignored receipt; `recorded` and `already_known` need a
+  // real offered share to produce, which is the files lane's fixture, so their
+  // rows are pinned here.
+  it.each([
+    [{ refused: true, receipt: null }, "charge"],
+    [{ refused: false, receipt: null }, "clear"],
+    [{ refused: false, faulted: true, receipt: null }, "leave"],
+    [{ refused: false, receipt: "ignored" }, "charge"],
+    [{ refused: false, receipt: "recorded" }, "clear"],
+    [{ refused: false, receipt: "already_known" }, "leave"],
+    // A refusal wins over whatever a receipt did on the way to it.
+    [{ refused: true, receipt: "recorded" }, "charge"],
+    [{ refused: true, receipt: "already_known" }, "charge"],
+  ] as const)("%j is %s", (params, verdict) => {
+    expect(a2aPeerLimiterVerdict(params)).toBe(verdict);
   });
 });
