@@ -1,5 +1,10 @@
 import * as nodePath from "path";
-import { easyConfigHomePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
+import {
+  easyConfigHomePath,
+  resolveEasyConfigPath,
+  resolveEasyManagedSkillsDir,
+  resolveEasyStateDir,
+} from "../../canon/paths.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
 import { buildRiderNodeContext } from "../../infra/rider-node-prompt.js";
@@ -19,6 +24,7 @@ import {
   renderLargeUploadSection,
 } from "../../workspaces/large-upload-tracker.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../pi-embedded-runner/turn-timing-hooks.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 import {
   arePromptCataloguesHidden,
   getPromptConfigCached,
@@ -31,7 +37,6 @@ import { resolveRoleHint } from "../prompt-config/roles.js";
 import { resolveAgentWorkspaceDirSync, resolveDefaultAgentId } from "../registry/agent-workspace.js";
 import { getPreloadSkills } from "../registry/profiles.js";
 import { loadSandboxKnowledge } from "../sandbox/knowledge.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../session-directives/flow-editor.js";
 import { buildForgeSessionDirective, isForgeSession } from "../session-directives/forge.js";
@@ -355,7 +360,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
 
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.
-    const skillsDir = configHomePath("skills");
+    const skillsDir = resolveEasyManagedSkillsDir();
     const preloadSkillNames =
       !sharedSkillsPrompt &&
       !roleSpecificSkillsPrompt &&

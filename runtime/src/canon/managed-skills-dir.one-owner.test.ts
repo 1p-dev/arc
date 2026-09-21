@@ -42,6 +42,9 @@ const CONSUMERS = [
   "agents/skills/sync.ts",
   "agents/skills/visibility.ts",
   "agents/skills/resolution.ts",
+  "agents/prompt/builder-hook.ts",
+  "agents/tools/flowdown/flowdown-lint.ts",
+  "agents/session-directives/flow-editor.ts",
   "backup/pack-skills.ts",
   "backup/apply-skills.ts",
   "events/init.ts",
@@ -49,9 +52,16 @@ const CONSUMERS = [
 
 /**
  * The shapes a hand-rolled copy actually takes. The first two are the #751 bug
- * itself -- the WRONG root. The last two are the right root restated, which is
- * how the wrong one gets written next: a reader copying a neighbouring line has
- * no resolver to copy instead.
+ * itself -- the WRONG root. The rest are the right root restated, which is how
+ * the wrong one gets written next: a reader copying a neighbouring line has no
+ * resolver to copy instead.
+ *
+ * Each resolver is matched through any local spelling, not just its exported
+ * one. An import alias (`easyConfigHomePath as configHomePath`) or a plain
+ * re-binding (`const configHomePath = easyConfigHomePath`) is a rename, not a
+ * different fact, and three live modules were already written that way. Point
+ * the same alias at the state dir and a guard keyed to the exported name would
+ * have nothing to say -- which is the scenario this file exists for.
  */
 const FORBIDDEN = [
   {
@@ -59,20 +69,55 @@ const FORBIDDEN = [
     pattern: /(?:join|resolve)\s*\(\s*(?:CONFIG_DIR|resolveConfigDir\s*\([^)]*\))\s*,\s*["'`]skills["'`]/,
   },
   {
-    name: "the managed root off the state dir",
+    name: "the managed root off the state dir, under any spelling",
     pattern:
-      /easyStatePath\s*\(\s*["'`]skills["'`]|(?:join|resolve)\s*\(\s*(?:resolveEasyStateDir|resolveStateDir)\s*\([^)]*\)\s*,\s*["'`]skills["'`]/,
+      /\b\w*[Ss]tatePath\s*\(\s*["'`]skills["'`]|(?:join|resolve)\s*\(\s*\w*(?:StateDir|stateDir)\s*\([^)]*\)\s*,\s*["'`]skills["'`]/,
   },
   {
-    name: "the managed root off the config home, restated",
+    name: "the managed root off the config home, restated under any spelling",
     pattern:
-      /easyConfigHomePath\s*\(\s*["'`]skills["'`]|(?:join|resolve)\s*\(\s*(?:resolveEasyConfigHome|easyConfigHomeUnder)\s*\([^)]*\)\s*,\s*["'`]skills["'`]/,
+      /\b\w*[Cc]onfigHomePath\s*\(\s*["'`]skills["'`]|(?:join|resolve)\s*\(\s*\w*(?:ConfigHome|configHome)\w*\s*\([^)]*\)\s*,\s*["'`]skills["'`]/,
   },
   {
     name: "the managed root off a local config-home helper",
     pattern: /(?:join|resolve)\s*\(\s*(?:skillsHome|configHome)\s*\(\s*\)\s*,\s*["'`]skills["'`]/,
   },
 ] as const;
+
+/**
+ * A root helper assigned to a local NAME, then joined with `"skills"` further
+ * down. It spans two lines, so no single-line pattern can see it, and it is the
+ * cheapest way to write a fourth resolver: move the assignment to
+ * `resolveStateDir()` and every rule above stays silent while the value becomes
+ * `/data/state/skills` on a tenant. `session-directives/flow-editor.ts` was
+ * written in exactly this shape.
+ */
+const ROOT_ASSIGNMENT =
+  /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:CONFIG_DIR\b|resolveConfigDir|resolveEasyStateDir|resolveStateDir|resolveEasyConfigHome|easyConfigHomeUnder)/g;
+
+/** The offending lines in one file's source, for the assigned-root shape. */
+function localRootOffences(source: string): string[] {
+  const names = new Set<string>();
+  for (const match of source.matchAll(ROOT_ASSIGNMENT)) {
+    names.add(match[1]);
+  }
+  if (names.size === 0) {
+    return [];
+  }
+  const offences: string[] = [];
+  for (const line of source.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("*") || trimmed.startsWith("//") || trimmed.startsWith("/*")) {
+      continue;
+    }
+    for (const name of names) {
+      if (new RegExp(`(?:join|resolve)\\s*\\(\\s*${name}\\s*,\\s*["'\`]skills["'\`]`).test(line)) {
+        offences.push(trimmed);
+      }
+    }
+  }
+  return offences;
+}
 
 /** Every `.ts` file under runtime/src, tests and the owner itself aside. */
 function collectSources(): string[] {
@@ -124,6 +169,45 @@ describe("the managed skills root has one owner", () => {
     }
   });
 
+  it("catches each forbidden idiom written under a local alias", () => {
+    // The same four facts under the names three live modules actually used.
+    // Without these the widened patterns would be indistinguishable from the
+    // narrow ones that let `configHomePath("skills")` through.
+    const aliased = [
+      '  const managedSkillsDir = path.join(resolveConfigDir(env), "skills");',
+      '  const dir = statePath("skills");',
+      '  const skillsDir = configHomePath("skills");',
+      '    rootDir: path.join(configHome(), "skills"),',
+    ];
+    for (const [index, rule] of FORBIDDEN.entries()) {
+      expect(rule.pattern.test(aliased[index]), `${rule.name} missed its aliased spelling`).toBe(true);
+    }
+  });
+
+  it("catches a root helper assigned to a name and joined further down", () => {
+    // The positive control for the two-line shape, in both directions: the
+    // right root written this way, and the wrong one, which is the reason the
+    // rule exists at all.
+    const rightRoot = [
+      "export function buildFlowEditorDirective(sessionKey: string): string {",
+      "  const easyHome = resolveEasyConfigHome();",
+      '  const flowRouterSkillPath = nodePath.join(easyHome, "skills", "flow-router", "SKILL.md");',
+      "}",
+    ].join("\n");
+    const wrongRoot = [
+      "function managedRoot(): string {",
+      "  const root = resolveStateDir();",
+      '  return path.join(root, "skills");',
+      "}",
+    ].join("\n");
+
+    expect(localRootOffences(rightRoot)).toHaveLength(1);
+    expect(localRootOffences(wrongRoot)).toHaveLength(1);
+    // A join with any other name, or with no such assignment, is not this fact.
+    expect(localRootOffences('const x = 1;\npath.join(workspaceDir, "skills");')).toEqual([]);
+    expect(localRootOffences('const root = resolveStateDir();\npath.join(root, "projects");')).toEqual([]);
+  });
+
   it("leaves the roots that are genuinely someone else's alone", () => {
     // These are not this fact. A workspace's own `skills/`, a project bundle
     // under the state dir and the sibling trees beside the managed root each
@@ -144,10 +228,15 @@ describe("the managed skills root has one owner", () => {
   });
 
   it("finds no module under runtime/src carrying its own copy", () => {
+    // SCOPE: `runtime/src` and nothing else. A clean run says nothing about
+    // `services/`, `scripts/`, `ops/` or `platform-tests/`, and the search
+    // indexer held this same defect for as long as this guard has existed
+    // (#751). A service that cannot import the canon needs its own pin.
     const offences: string[] = [];
     for (const file of collectSources()) {
       const relative = path.relative(runtimeSrc, file).split(path.sep).join("/");
-      for (const line of fs.readFileSync(file, "utf-8").split("\n")) {
+      const source = fs.readFileSync(file, "utf-8");
+      for (const line of source.split("\n")) {
         const trimmed = line.trim();
         // Comments narrate the wrong root on purpose -- the whole point of the
         // catalogue wiring's note is that CONFIG_DIR must not be used there.
@@ -160,6 +249,9 @@ describe("the managed skills root has one owner", () => {
             offences.push(`${relative}: ${rule.name} -- ${trimmed}`);
           }
         }
+      }
+      for (const offence of localRootOffences(source)) {
+        offences.push(`${relative}: a root helper assigned to a name, then joined -- ${offence}`);
       }
     }
     expect(offences).toEqual([]);

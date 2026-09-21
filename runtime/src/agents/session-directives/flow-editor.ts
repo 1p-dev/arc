@@ -8,7 +8,7 @@
  */
 
 import * as nodePath from "path";
-import { resolveEasyConfigHome } from "../../canon/paths.js";
+import { resolveEasyManagedSkillsDir } from "../../canon/paths.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
@@ -50,9 +50,9 @@ export function getFlowEditorState(sessionKey: string): FlowEditorSessionState |
 
 export function buildFlowEditorDirective(sessionKey: string): string {
   const state = flowEditorSessions.get(sessionKey);
-  const easyHome = resolveEasyConfigHome();
-  const flowRouterSkillPath = nodePath.join(easyHome, "skills", "flow-router", "SKILL.md");
-  const flowdownSkillPath = nodePath.join(easyHome, "skills", "flowdown", "SKILL.md");
+  const managedSkillsDir = resolveEasyManagedSkillsDir();
+  const flowRouterSkillPath = nodePath.join(managedSkillsDir, "flow-router", "SKILL.md");
+  const flowdownSkillPath = nodePath.join(managedSkillsDir, "flowdown", "SKILL.md");
 
   const lines = [
     "## Flow editor session",
