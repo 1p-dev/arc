@@ -366,6 +366,31 @@ export function getA2aTransport(): A2aTransport | null {
  * it; put at the one send site it runs whichever transport is bound, including
  * one written before files existed. A message with no files never sees it.
  */
+/**
+ * When an outbound message may cross with nothing to read, which is once.
+ *
+ * THE RULE, IN THE ONE PLACE IT IS DECIDED. A message with no text left in it
+ * must not open a conversation, take a turn or consume a hop: `docs/files.md`
+ * and `docs/conversations.md` both come down to "an empty message is still a
+ * message, and it tells a peer that something happened here". The single
+ * exception is a RECEIPT, which is a delivery fact about a file that has
+ * already crossed -- it opens no task, spends no budget and wakes nothing, and
+ * it is exactly the message that has nothing else in it.
+ *
+ * ASKED BY THE SENDER, NOT BY THE TRANSPORT. Every send site owes the same
+ * question and a transport cannot answer it: a double written for a
+ * conversation case has no reason to know that a receipt exists, which is the
+ * reasoning `assertA2aTransportCarriesFiles` gives just below.
+ *
+ * `conversation/outbound.ts` reaches the same answer from the other end -- it
+ * refuses `nothing_to_send` when the projection leaves no text -- and it can
+ * never disagree, because that path has no way to carry a receipt at all. The
+ * day it gains one it asks this instead of counting the projected parts.
+ */
+export function a2aOutboundMessageIsEmpty(message: Pick<A2aOutboundMessage, "text" | "receipt">): boolean {
+  return message.text.trim().length === 0 && message.receipt === undefined;
+}
+
 export function assertA2aTransportCarriesFiles(
   transport: Pick<A2aTransport, "carriesFiles">,
   message: Pick<A2aOutboundMessage, "files">,
