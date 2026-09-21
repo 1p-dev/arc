@@ -104,8 +104,20 @@ async function visit(address: string, sent: Sent[] = []) {
   return { client: await factory.createFromUrl(address, ""), sent };
 }
 
-/** A message, built by the SDK's own constructor from the specification's JSON. */
+/**
+ * A message, built by the SDK's own constructor from the specification's JSON.
+ *
+ * `returnImmediately` is the specification's own field. Most of this journey is
+ * about the TASK a send opens, so it asks not to wait; `ask` below is the plain
+ * blocking call a simple integration makes.
+ */
 const say = (text: string, fields: { contextId?: string; taskId?: string } = {}): SendMessageRequest =>
+  SendMessageRequest.fromJSON({
+    message: { messageId: randomUUID(), role: "ROLE_USER", parts: [{ text }], ...fields },
+    configuration: { returnImmediately: true },
+  });
+
+const ask = (text: string, fields: { contextId?: string } = {}): SendMessageRequest =>
   SendMessageRequest.fromJSON({
     message: { messageId: randomUUID(), role: "ROLE_USER", parts: [{ text }], ...fields },
   });
@@ -154,7 +166,7 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
     // operator chose so the journey can meet it, and their own line for it.
     const opened = await instance.rpc<{ opened?: boolean; url?: string }>("a2a.open.create", {
       publicationId,
-      turnsPerConversation: 3,
+      turnsPerConversation: 4,
       visitorNotice: VISITOR_NOTICE,
     });
     expect(opened.opened).toBe(true);
@@ -241,6 +253,15 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
       const again = await drain(client.resubscribeTask(subscribe(streamedTask.id)));
       expect((payloadOf(again[0] as StreamResponse).value as Task).id).toBe(streamedTask.id);
 
+      // ---- A PLAIN, BLOCKING SEND: the words come back in the response ------
+      // No stream, no subscribe, no configuration: what the simplest
+      // third-party integration does. The answer is an agent's `Message`.
+      const reply3 = `third-${randomUUID()}`;
+      await putHarnessScenario({ origin: harness.origin, key: chat, steps: [{ type: "text", text: reply3 }] });
+      const answered = await client.sendMessage(ask("And how long does it take?", { contextId: firstTask.contextId }));
+      expect("status" in answered).toBe(false);
+      expect(JSON.stringify(answered)).toContain(reply3);
+
       // ---- CANCEL: a task that is still running ---------------------------
       // A held step keeps the turn in flight while the cancel arrives.
       await putHarnessScenario({
@@ -253,7 +274,7 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
       expect(cancelled.id).toBe(runningTask.id);
 
       // ---- THE OPERATOR'S LIMIT, met: a message, not an error --------------
-      // Three turns were taken above, and three is what the operator chose.
+      // Four turns were taken above, and four is what the operator chose.
       const refused = await client.sendMessage(say("Hello again?", { contextId: firstTask.contextId }));
       expect("status" in refused).toBe(false);
       expect(JSON.stringify(refused)).toContain(VISITOR_NOTICE);

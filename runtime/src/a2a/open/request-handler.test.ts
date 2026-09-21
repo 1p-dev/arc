@@ -60,13 +60,32 @@ let delivered: DeliverSessionInputParams[];
 let stopped: string[];
 /** What the scripted transcript says next. Reset per test. */
 let script: A2aConversationOutput[];
+/** The agent has not finished: a watch with a deadline runs out. */
+let stillThinking: boolean;
 
 async function deliverDouble(params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> {
   delivered.push(params);
   return { deliveryId: `delivery-${delivered.length}`, status: "queued" };
 }
 
-async function* scriptedReplies(): AsyncGenerator<A2aConversationOutput, void, undefined> {
+/** How many times the transcript was watched, and with what deadline. */
+let watches: Array<{ deadlineMs?: number }>;
+
+/**
+ * The transcript watcher's double. It honours the ONE part of the real
+ * watcher's contract the blocking send leans on: given a `deadlineMs`, a turn
+ * that is still thinking ends the watch with `deadline`, which the reply
+ * stream leaves un-terminal on purpose.
+ */
+async function* scriptedReplies(params: {
+  deps?: { deadlineMs?: number };
+}): AsyncGenerator<A2aConversationOutput, void, undefined> {
+  watches.push(params.deps?.deadlineMs === undefined ? {} : { deadlineMs: params.deps.deadlineMs });
+  if (stillThinking && params.deps?.deadlineMs !== undefined) {
+    await new Promise((resolve) => setTimeout(resolve, params.deps?.deadlineMs));
+    yield { kind: "settled", reason: "deadline" };
+    return;
+  }
   for (const output of script) {
     yield output;
   }
@@ -115,6 +134,7 @@ function handler(): A2ARequestHandler {
     receiveMessage: (message, deps) =>
       receiveA2aPeerMessage(message, { ...deps, deliverSessionInput: deliverDouble }),
     watchReplies: scriptedReplies,
+    blockingSendCeilingMs: 40,
     markLeaf: () => "entry-0",
     stopLocalTurn: (localSessionKey) => {
       stopped.push(localSessionKey);
@@ -123,7 +143,12 @@ function handler(): A2ARequestHandler {
   });
 }
 
-function send(fields: { contextId?: string; taskId?: string; metadata?: Record<string, unknown> }): SendMessageRequest {
+function send(
+  fields: { contextId?: string; taskId?: string; metadata?: Record<string, unknown> },
+  // By default these cases are about the TASK a send opens, so the send does
+  // not wait for the agent's answer inside the request. The blocking cases say so.
+  configuration: { returnImmediately?: boolean } = { returnImmediately: true },
+): SendMessageRequest {
   return sdk.SendMessageRequest.fromJSON({
     message: {
       messageId: `m-${Math.random().toString(36).slice(2)}`,
@@ -131,6 +156,7 @@ function send(fields: { contextId?: string; taskId?: string; metadata?: Record<s
       parts: [{ text: "do you ship to Spain?" }],
       ...fields,
     },
+    configuration,
   });
 }
 
@@ -187,6 +213,8 @@ beforeEach(async () => {
   delivered = [];
   stopped = [];
   script = [{ kind: "settled", reason: "turn_settled" }];
+  stillThinking = false;
+  watches = [];
 });
 
 afterEach(() => {
@@ -308,6 +336,85 @@ describe("one refusal, for every cause, and a refusal creates nothing", () => {
     const refused = await refusalOf(() => sendAsTask(send({ contextId: digest ?? "" })));
     const unknown = await refusalOf(() => sendAsTask(send({ contextId: mintA2aOpenVisitorId().id })));
     expect(refused).toEqual(unknown);
+  });
+});
+
+describe("a plain SendMessage waits for the answer inside the request, up to a ceiling", () => {
+  const replyThenSettle = (): A2aConversationOutput[] => [
+    { kind: "reply", reply: { entryId: "entry-1", parts: [{ kind: "text", text: "Yes, within five days." }] } },
+    { kind: "settled", reason: "turn_settled", rowsRead: 1, projected: 1 },
+  ];
+  const blocking = (fields: { contextId?: string } = {}) => send(fields, {});
+
+  it("answers the agent's own words as a Message, and the task is settled on its ONE true row", async () => {
+    script = replyThenSettle();
+    const answer = sdk.Message.toJSON((await handler().sendMessage(blocking(), contextFor(callFor(link.grantId)))) as never) as {
+      role: string;
+      contextId: string;
+      taskId: string;
+      parts: Array<{ text?: string }>;
+      metadata?: Record<string, unknown>;
+    };
+
+    expect(answer.role).toBe("ROLE_AGENT");
+    expect(answer.parts.map((part) => part.text)).toEqual(["Yes, within five days."]);
+    expect(answer.taskId.startsWith(`${answer.contextId}.`)).toBe(true);
+    // The same strip the stream gets: no Easy envelope leaves by this door either.
+    expect(JSON.stringify(answer)).not.toContain(A2A_EASY_METADATA_KEY);
+    // SETTLED BY THE SAME GENERATOR A STREAM USES, so a later GetTask says so.
+    expect(db().prepare("SELECT state FROM a2a_tasks").all()).toEqual([{ state: "completed" }]);
+    const read = await handler().getTask({ id: answer.taskId } as never, contextFor(callFor(link.grantId)));
+    expect(sdk.Task.toJSON(read)).toMatchObject({ id: answer.taskId, status: { state: "TASK_STATE_COMPLETED" } });
+    expect(everythingStored()).not.toContain(answer.contextId);
+    // It watched ONCE, with the ceiling as its deadline.
+    expect(watches).toEqual([{ deadlineMs: 40 }]);
+  });
+
+  it("gives the working task back at the ceiling, leaves it UN-terminal, and the words are read by subscribing", async () => {
+    stillThinking = true;
+    const task = await sendAsTask(blocking());
+    expect(sdk.Task.toJSON(task)).toMatchObject({ status: { state: "TASK_STATE_WORKING" } });
+    // NOT SETTLED BEHIND THE CALLER'S BACK: a finished task is answered with
+    // one frame and no replay, so settling it here would lose the reply.
+    expect(db().prepare("SELECT state FROM a2a_tasks").all()).toEqual([{ state: "working" }]);
+
+    stillThinking = false;
+    script = replyThenSettle();
+    const frames = await drain(handler().resubscribe({ id: task.id } as never, contextFor(callFor(link.grantId))));
+    expect(JSON.stringify(frames)).toContain("Yes, within five days.");
+    expect(db().prepare("SELECT state FROM a2a_tasks").all()).toEqual([{ state: "completed" }]);
+  });
+
+  it("does not wait at all when the caller says returnImmediately, in the specification's own field", async () => {
+    script = replyThenSettle();
+    const task = await sendAsTask(send({}, { returnImmediately: true }));
+    expect(sdk.Task.toJSON(task)).toMatchObject({ status: { state: "TASK_STATE_WORKING" } });
+    expect(watches).toEqual([]);
+  });
+
+  it("answers a turn that ended with no words as its finished task, never as an empty message", async () => {
+    const task = await sendAsTask(blocking());
+    expect(sdk.Task.toJSON(task)).toMatchObject({ status: { state: "TASK_STATE_COMPLETED" } });
+  });
+
+  it("still TAKES the message when the address has no stream slot left, and does not wait", async () => {
+    const call = callFor(link.grantId);
+    const slots: Array<() => void> = [];
+    for (;;) {
+      const release = call.flood.holdStream(call.open.caps.concurrentStreamsPerAddress);
+      if (!release) {
+        break;
+      }
+      slots.push(release);
+    }
+    script = replyThenSettle();
+    const task = (await handler().sendMessage(blocking(), contextFor(call))) as Task;
+    expect(sdk.Task.toJSON(task)).toMatchObject({ status: { state: "TASK_STATE_WORKING" } });
+    expect(delivered).toHaveLength(1);
+    expect(watches).toEqual([]);
+    for (const release of slots) {
+      release();
+    }
   });
 });
 

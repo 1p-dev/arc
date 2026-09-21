@@ -68,6 +68,9 @@ const message = (fields: Record<string, unknown> = {}) => ({
     parts: [{ text: "do you ship to Spain?" }],
     ...fields,
   },
+  // The visit below needs tasks that are still in flight, so no send waits for
+  // the agent's answer inside the request.
+  configuration: { returnImmediately: true },
 });
 
 function taskOf(body: string): { id: string; contextId: string } {

@@ -58,13 +58,16 @@ async function rpc(method: string, params: unknown, token = link.token): Promise
   return { status: answer.status, headers: answer.headers, body: answer.body };
 }
 
-const message = (fields: Record<string, unknown> = {}) => ({
+const message = (fields: Record<string, unknown> = {}, configuration: Record<string, unknown> = { returnImmediately: true }) => ({
   message: {
     messageId: `m-${Math.random().toString(36).slice(2)}`,
     role: "ROLE_USER",
     parts: [{ text: "do you ship to Spain?" }],
     ...fields,
   },
+  // By default these cases are about the TASK a send opens, so the send does
+  // not wait for the agent's answer inside the request. The blocking cases say so.
+  configuration,
 });
 
 /** The task out of a `SendMessage` answer, whichever of the two shapes the binding used. */
@@ -175,6 +178,24 @@ describe("the two ways a link is opened answer alike (operator rulings, 2026-09-
 
     expect(taskOf(await rpc("SendMessage", message(), confirmed.token)).id).toBeTruthy();
     expect(lit.delivered).toHaveLength(1);
+  });
+});
+
+describe("a plain SendMessage, over the route", () => {
+  it("answers the agent's words in the response itself, for a client that never streams or subscribes", async () => {
+    lit.script = [
+      { kind: "reply", reply: { entryId: "entry-1", parts: [{ kind: "text", text: "Yes, within five days." }] } },
+      { kind: "settled", reason: "turn_settled", rowsRead: 1, projected: 1 },
+    ];
+    // NO configuration at all: what the simplest third-party integration sends.
+    const answer = await rpc("SendMessage", message({}, {}));
+
+    expect(answer.status).toBe(200);
+    expect(String(answer.headers["content-type"])).toContain("application/json");
+    expect(answer.body).toContain("Yes, within five days.");
+    expect(answer.body).toContain("ROLE_AGENT");
+    expect(answer.body).not.toContain("easy.a2a");
+    expect(db().prepare("SELECT state FROM a2a_tasks").all()).toEqual([{ state: "completed" }]);
   });
 });
 

@@ -76,6 +76,9 @@ const messageWith = (ids: Partial<Ids>, messageId = "m-probe") => ({
     ...(ids.contextId ? { contextId: ids.contextId } : {}),
     ...(ids.taskId ? { taskId: ids.taskId } : {}),
   },
+  // These cases are about the TASK a send opens and who may name it, so the
+  // send does not wait for the agent's answer inside the request.
+  configuration: { returnImmediately: true },
 });
 
 /** The four operations, each as one probe of a pair of ids on one link. */
