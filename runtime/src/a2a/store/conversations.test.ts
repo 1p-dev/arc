@@ -16,7 +16,6 @@ import {
   resetA2aContextChain,
 } from "./contexts.js";
 import {
-  bindA2aTaskToLocalJob,
   findA2aTask,
   getA2aTask,
   listA2aTasksForContext,
@@ -282,13 +281,6 @@ describe("task rows", () => {
     // Asking twice does not move the first time of asking.
     await markA2aTaskCancelRequested({ taskKey: key, contextKey: CONTEXT, now: () => 9_000 });
     expect(getA2aTask(key)?.cancelRequestedAtMs).toBe(1_000);
-  });
-
-  it("binds a task to one local job and refuses a second", async () => {
-    const key = a2aTaskKey("grant-a", "task-1");
-    await recordA2aTaskState({ contextKey: CONTEXT, grantId: "grant-a", peerTaskId: "task-1", state: "working" });
-    expect((await bindA2aTaskToLocalJob({ taskKey: key, localJobId: "job-1" }))?.localJobId).toBe("job-1");
-    expect((await bindA2aTaskToLocalJob({ taskKey: key, localJobId: "job-2" }))?.localJobId).toBe("job-1");
   });
 
   /**

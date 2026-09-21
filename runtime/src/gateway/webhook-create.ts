@@ -24,6 +24,7 @@ import {
   type WebhookEndpoint,
   WebhookEndpointNameInUseError,
 } from "../infra/webhook-endpoints.js";
+import { getPublicBaseUrl } from "../flowdown/runtime/capabilities.js";
 import { isHookAgentAllowed, PUBLIC_HOOKS_PREFIX, resolveHooksConfig } from "./hooks.js";
 
 export type WebhookCreateKind = "notify" | "agent_turn";
@@ -67,13 +68,16 @@ const AGENT_CREATABLE_KINDS = new Set<WebhookCreateKind>(["notify", "agent_turn"
 /** RFC 3986 unreserved characters: safe in a path segment with no encoding. */
 const WEBHOOK_NAME_PATTERN = /^[A-Za-z0-9._~-]{1,128}$/;
 
-/** Externally-reachable base URL, or null if unset (capability gate). */
+/**
+ * Externally-reachable base URL, or null if unset (capability gate).
+ *
+ * ONE READER. The webhook capability check (`flowdown/runtime/capabilities.ts`)
+ * owns how the webhook system learns its public address; this name stays for
+ * the callers that already import it, and asks that owner rather than reading
+ * the variable a second time.
+ */
 export function webhookPublicBaseUrl(): string | null {
-  const raw = process.env.EASY_PUBLIC_URL?.trim();
-  if (!raw) {
-    return null;
-  }
-  return raw.replace(/\/+$/, "");
+  return getPublicBaseUrl();
 }
 
 export async function createWebhookEndpoint(

@@ -15,8 +15,8 @@
  * refuses a conversation whose role is not `server`, because a peer must never
  * reach the conversations this instance started (B1). A receipt is the
  * exception that rule was not written about: a file shared from a hosted chat
- * is confirmed on a conversation we HOST, and once the return arm exists a file
- * shared from an imported-agent chat is confirmed on one we are the CLIENT of.
+ * is confirmed on a conversation we HOST, and a file shared from an
+ * imported-agent chat would be confirmed on one we are the CLIENT of.
  * So both roles are named here, deliberately, with the authority coming from
  * somewhere else entirely -- the GRANT on the row.
  *
@@ -179,8 +179,8 @@ export async function acceptA2aFileReceipt(params: A2aInboundReceiptParams): Pro
   }
   // BOTH ROLES, NAMED. `server` is a file shared out of a chat this instance
   // hosts, which is the only shape that exists today; `client` is a file shared
-  // out of an imported-agent chat, confirmed once the return arm carries the
-  // peer's message back. Neither is inherited from `resolveContext`, whose
+  // out of an imported-agent chat, which nothing can confirm today because a
+  // host cannot begin a message. Neither is inherited from `resolveContext`, whose
   // refusal is about a peer reaching our conversations to SPEND something.
   if (context.role !== "server" && context.role !== "client") {
     return settle("ignored", "unexpected_role", receipt.contentGrantId);

@@ -35,9 +35,11 @@
  */
 
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { waitForProvisionedAgent } from "./easy-instance.js";
-import { waitForAssistantText, waitForResponsiveInstance } from "./harness-provider.js";
+import { putHarnessScenario, waitForAssistantText, waitForResponsiveInstance } from "./harness-provider.js";
 import { scriptHostReply, startPairedConversation, type PairedConversation } from "./paired-conversation.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 
@@ -126,6 +128,27 @@ async function waitForDeliveryNotice(params: { deadlineMs: number; after: number
 }
 
 /** How many delivery notices this chat already holds. The baseline for a wait. */
+/**
+ * How many of the importer's own exchanges are still open, read off its file.
+ * Raw and read-only: the question is what the RUNNING instance put there, and
+ * WAL lets a reader in while the gateway holds it.
+ */
+function unfinishedExchanges(): number {
+  const { DatabaseSync } = requireNodeSqlite();
+  const db = new DatabaseSync(path.join(paired.requester.stateDir, "easy.db"), { readOnly: true });
+  try {
+    const row = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM a2a_tasks t JOIN a2a_contexts c ON c.context_key = t.context_key
+          WHERE c.role = 'client' AND t.state NOT IN ('completed', 'failed', 'canceled', 'rejected')`,
+      )
+      .get() as { n: number };
+    return row.n;
+  } finally {
+    db.close();
+  }
+}
+
 async function deliveryNoticeCount(): Promise<number> {
   return deliveryNotices(await history({ which: "requester", sessionKey: paired.directChatKey })).length;
 }
@@ -267,6 +290,20 @@ describe("what the chat says when the other instance stops answering", () => {
       // taken back. The host is up: the case before it brought it back.
       const before = await deliveryNoticeCount();
       const inFlight = `inflight-${randomUUID().slice(0, 8)}`;
+      // THE HOST'S MODEL IS HELD, so "killed while the turn is in flight" is a
+      // fact and not a race. The harness otherwise echoes in about a second,
+      // and on a quiet box the whole exchange had COMPLETED before the kill
+      // landed: the importer then had nothing to say and nothing unfinished,
+      // and this case waited four minutes for a notice that could not come
+      // (found when the removal pass re-ran this file; the kept transcript
+      // shows the echo one second after the send). The user row is written
+      // when the message is admitted, before the model is called, so the
+      // arrival wait below still sees it.
+      await putHarnessScenario({
+        origin: paired.ownerHarness.origin,
+        key: paired.hostedChatKey,
+        steps: [{ type: "text", text: `held: ${inFlight}`, delayMs: 55_000 }],
+      });
       const ack = await paired.requester.rpc<{ status?: string }>("chat.send", {
         sessionKey: paired.directChatKey,
         message: `please repeat exactly: ${inFlight}`,
@@ -313,21 +350,22 @@ describe("what the chat says when the other instance stops answering", () => {
       await waitForProvisionedAgent(paired.owner, { agentId: PROVISIONED_AGENT_ID });
       await waitForResponsiveInstance(paired.owner);
 
-      const beforeSweep = await deliveryNoticeCount();
+      expect(unfinishedExchanges(), "the control: the exchange was still open before the importer restarted").toBeGreaterThan(0);
       await paired.requester.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
       await waitForProvisionedAgent(paired.requester, { agentId: PROVISIONED_AGENT_ID });
       await waitForResponsiveInstance(paired.requester);
 
-      // THE SWEEP'S OWN NOTICE, which is the observable that a restart no
-      // longer loses the exchange. Before the boot sweep there was no
-      // mechanism that could ever write this row, so a `pending` stood for ever
-      // and a chat that restarted mid-turn said nothing at all.
-      const settled = await waitForDeliveryNotice({ deadlineMs: 6 * 60 * 1000, after: beforeSweep });
-      expect(settled, "the importer restarted and the exchange was never closed").not.toHaveLength(0);
-      expect(
-        settled.at(-1),
-        "the sweep left the chat still only saying it is waiting",
-      ).not.toBe("has not been confirmed yet");
+      // THE EXCHANGE IS CLOSED ON THE IMPORTER'S OWN ROW, which is the
+      // observable that a restart no longer loses it. The boot sweep is the
+      // poke this instance missed while it was down: it pulls every
+      // conversation it was still waiting on whose reply window is open, and
+      // says nothing of its own (`conversation/boot-sweep.ts`). Before it, a
+      // chat that restarted mid-turn kept a `working` row for ever.
+      const deadline = Date.now() + 6 * 60 * 1000;
+      while (unfinishedExchanges() > 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+      }
+      expect(unfinishedExchanges(), "the importer restarted and the exchange was never closed").toBe(0);
 
       // AND THE HOST'S RECORD IS THE ASSERTION: one user row for that message,
       // written while the host was live enough to have taken a second.

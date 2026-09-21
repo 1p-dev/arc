@@ -161,7 +161,6 @@ export function rowToTask(row: Row): A2aTask {
     state: normalizeA2aPublicTaskState(row.state),
     cancelRequestedAtMs: optionalNumber(row.cancel_requested_at),
     lastSeq: optionalNumber(row.last_seq),
-    localJobId: optionalText(row.local_job_id),
     sendIdempotencyKey: optionalText(row.send_idempotency_key),
     requesterDeviceId: optionalText(row.requester_device_id),
     requesterConnId: optionalText(row.requester_conn_id),

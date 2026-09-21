@@ -165,7 +165,6 @@ export async function* streamA2aConversationReplies(params: {
       localSessionKey: params.conversation.localSessionKey,
       state: stored.state,
       cancelRequested: stored.cancelRequestedAtMs !== undefined,
-      ...(stored.localJobId ? { localJobId: stored.localJobId } : {}),
       projectedMessages: projected,
       atMs: now(),
     });

@@ -288,8 +288,8 @@ describe("a message leaving for an imported agent", () => {
  *
  * THE CASE THAT BITES is `a stream that ends without a terminal state is not a
  * finished exchange`. Its inversion is the first one below: an ordinary
- * exchange must stay silent, because a chat that says "pending" after every
- * successful answer teaches a person to ignore the word.
+ * exchange must stay silent, because a chat that remarks on every successful
+ * answer teaches a person to ignore it.
  */
 describe("what the chat is told when the answer does not simply arrive", () => {
   it("says nothing at all when the exchange finished", async () => {
@@ -299,18 +299,17 @@ describe("what the chat is told when the answer does not simply arrive", () => {
     expect(fetched, "an exchange that finished was reconciled anyway").toBe(0);
   });
 
-  it("says the send is pending and then what became of it, when the peer's answer was lost", async () => {
+  it("asks the other instance and says what became of it, when the peer's answer was lost", async () => {
     const target = await setUpImport();
     const transport = recordingTransport({ status: "uncertain", detail: "socket hang up", peerTaskId: "peer-task-1" });
     await send({ target, text: "did this arrive", transport, settled: true });
 
-    // Pending first, because that is what was known at the time; then the
-    // answer from the only party that can give one.
-    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "failed"]);
-    expect(deliveryNotices()[0]?.text).toContain("socket hang up");
-    // `absent` from the peer is a FACT about delivery, and the only thing it
-    // means: this double's `fetchTask` says the peer has no such task.
-    expect(deliveryNotices()[1]?.text).toContain("did not reach the other instance");
+    // Nothing is said while the other instance is asked; then the answer from
+    // the only party that can give one. `absent` from the peer is a FACT about
+    // delivery, and the only thing it means: this double's `fetchTask` says the
+    // peer has no such task.
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["failed"]);
+    expect(deliveryNotices()[0]?.text).toContain("did not reach the other instance");
     expect(fetched).toBe(1);
     expect(sent, "reconciliation resent the message").toHaveLength(1);
   });
@@ -323,12 +322,13 @@ describe("what the chat is told when the answer does not simply arrive", () => {
     const transport = recordingTransport({ status: "accepted", peerTaskId: "peer-task-1", taskState: "working" });
     await send({ target, text: "a long answer", transport, settled: true });
 
-    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "failed"]);
-    expect(deliveryNotices()[0]?.text).toContain("without a final state");
+    // Unfinished is not done, so the other instance is ASKED, and this double
+    // answers that it has no such task.
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["failed"]);
     expect(fetched).toBe(1);
   });
 
-  it("reads the answer back and says recovered, when the other instance still has it", async () => {
+  it("reads the answer back and says nothing, when the other instance still has it", async () => {
     const target = await setUpImport();
     const transport: A2aTransport = {
       ...recordingTransport({ status: "accepted", peerTaskId: "peer-task-1", taskState: "working" }),
@@ -342,7 +342,9 @@ describe("what the chat is told when the answer does not simply arrive", () => {
     };
     await send({ target, text: "it did finish", transport, settled: true });
 
-    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "recovered"]);
+    // The answer is what the person was waiting for, and it is in the chat. A
+    // notice on either side of it would be two lines about nothing.
+    expect(deliveryNotices()).toEqual([]);
     // EXACTLY ONCE. The answer is read back by re-attaching to a task the peer
     // already has, never by sending the message again.
     expect(resubscribed).toBe(1);
@@ -360,8 +362,8 @@ describe("what the chat is told when the answer does not simply arrive", () => {
     };
     await send({ target, text: "nobody home", transport, settled: true });
 
-    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "unknown"]);
-    expect(deliveryNotices()[1]?.text).toContain("ECONNREFUSED");
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["unknown"]);
+    expect(deliveryNotices()[0]?.text).toContain("ECONNREFUSED");
     expect(resubscribed, "a task that could not be read was resubscribed to anyway").toBe(0);
   });
 
@@ -372,7 +374,7 @@ describe("what the chat is told when the answer does not simply arrive", () => {
     const transport = recordingTransport({ status: "uncertain", detail: "no response" });
     await send({ target, text: "no handle", transport, settled: true });
 
-    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "unknown"]);
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["unknown"]);
     expect(fetched, "a task with no id was asked after").toBe(0);
   });
 
@@ -391,8 +393,8 @@ describe("what the chat is told when the answer does not simply arrive", () => {
     };
     await send({ target, text: "ask and fail", transport, settled: true });
 
-    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "unknown"]);
-    expect(deliveryNotices()[1]?.text).toContain("the card cache exploded");
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["unknown"]);
+    expect(deliveryNotices()[0]?.text).toContain("the card cache exploded");
     expect(fetched).toBe(1);
   });
 
@@ -461,12 +463,14 @@ describe("what the chat is told when the answer does not simply arrive", () => {
       },
     });
 
-    // Pending, then the truth from the other instance -- never straight to
-    // "did not reach", which is what the send's own catch used to say.
-    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "recovered"]);
+    // Never "did not reach", which is what the send's own catch used to say.
+    // The other instance is asked, it finished, and the pull is what reads the
+    // answer back, so there is nothing left that the chat needs telling.
+    expect(deliveryNotices()).toEqual([]);
+    expect(fetched).toBe(1);
   });
 
-  it("says pending then unknown, never failed, while the other instance is being redeployed", async () => {
+  it("says unknown, never failed, while the other instance is being redeployed", async () => {
     // WHAT A REDEPLOY LOOKS LIKE FROM HERE. The peer's reverse proxy answers
     // every path with its single-page app's index under a 200, so the send
     // reports `uncertain` and the reconciliation's own `getTask` cannot be
@@ -489,8 +493,8 @@ describe("what the chat is told when the answer does not simply arrive", () => {
     };
     await send({ target, text: "mid-redeploy", transport, settled: true });
 
-    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "unknown"]);
-    expect(deliveryNotices()[1]?.text).toContain("could not be asked");
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["unknown"]);
+    expect(deliveryNotices()[0]?.text).toContain("could not be asked");
     expect(fetched, "the exchange was not chased at all").toBe(1);
     expect(sent, "reconciliation resent the message").toHaveLength(1);
   });

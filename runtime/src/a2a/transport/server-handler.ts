@@ -323,34 +323,22 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     if (peerContextId) {
       const existing = findA2aContext({ grantId: call.grantId, peerContextId });
       if (existing && existing.role !== "server") {
-        // A CONVERSATION OF OURS, NOT ONE OF THIS PEER'S, AND EVERY DURABLE
-        // THING `deliver()` DOES BELOW WOULD BE DONE TO IT.
+        // A CONVERSATION OF OURS, NOT ONE OF THIS PEER'S. A FAIL-CLOSED BELT.
         //
         // `findA2aContext` is keyed on the grant and the peer's context id and
-        // asks nothing about role. Under an INCOMING grant that is harmless:
-        // the only rows under such a grant are the ones `admitA2aHostedContext`
-        // opened, and they are all server-role. It stops being harmless the
-        // moment a context id is threaded to `authorizeA2aRequest`, because its
-        // return arm hands a host calling back the IMPORT grant -- and the rows
-        // under THAT grant are the operator's own conversations with the peer's
-        // agent, in the operator's own chats.
+        // asks nothing about role. The route authorises only INCOMING grants
+        // (`service.ts`: a peer using an agent we published), and the only rows
+        // under such a grant are the ones `admitA2aHostedContext` opened, all
+        // server-role, so nothing should ever get here.
         //
-        // What that would have reached, item by item, is why this is a refusal
-        // rather than a note: the importer's own turn budget spent
-        // (`admitA2aGrantTurn`), the host's words put into the operator's chat
-        // through the ingress, a task row adopted under the client context
-        // (`touchA2aTask`), `reply_mark` stamped on it, and -- on the streaming
-        // arm -- `streamA2aConversationReplies` reading the operator's own chat
-        // from that mark and projecting every assistant row written after it
-        // back to the host. Found by the independent review of C1b (B1).
-        //
-        // THE PROACTIVE ARM IS A SEPARATE BRANCH, NOT A RELAXATION OF THIS ONE.
-        // A host speaking first into a conversation the importer opened is a
-        // real capability (section 02 chunk C2), and when it lands it is
-        // admitted ABOVE this line on its own authority -- the return origin
-        // approved at pairing -- and answers with no reply stream, because a
-        // hosted reply stream over a client-role conversation is nonsense in
-        // all three of the ways listed above.
+        // It is asked anyway, because of what the rest of `deliver()` would do
+        // to a client-role row if one were ever reachable: spend the importer's
+        // own turn budget, put a peer's words into the operator's chat, adopt a
+        // task row under the client context, stamp `reply_mark` on it, and
+        // stream the operator's own chat back from that mark. Found by the
+        // independent review of C1b (B1), when an arm that would have made it
+        // reachable still existed; that arm is gone and the check costs one
+        // comparison.
         throw refuse(
           "unknown_context",
           "resolve_context",
@@ -393,11 +381,9 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
    * running before `resolveContext` and before the ingress, rather than from
    * four checks inside them that a later edit could step around.
    *
-   * It also does not inherit `resolveContext`'s role refusal, deliberately: a
-   * receipt arrives on a conversation this instance HOSTS today, and on one it
-   * is the client of once the return arm exists. `files/receipt-inbound.ts`
-   * names both roles itself and takes its authority from the grant on the
-   * transfer row.
+   * It also does not inherit `resolveContext`'s role refusal, deliberately:
+   * `files/receipt-inbound.ts` names the roles it accepts itself and takes its
+   * authority from the grant on the transfer row.
    *
    * THE ANSWER IS A MESSAGE, NOT A TASK, and it is the same message whether the
    * receipt changed anything, named a share belonging to another peer, or could
@@ -607,12 +593,11 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
         // the same thing as one asking after an id that never existed.
         throw new sdk.TaskNotFoundError({ message: "no such task" });
       }
-      // AND GRANT-SCOPED IS NOT THE SAME AS HOSTED. The import grant carries
-      // the importer's OWN task rows -- the ones `conversation/outbound.ts`
-      // writes for the operator's chats -- so once the return arm hands a host
-      // that grant, this row is not necessarily one the caller has any part in.
-      // The same word as an id that never existed, because which of the two it
-      // was is a log line and not a reply (B1).
+      // AND GRANT-SCOPED IS NOT THE SAME AS HOSTED. A fail-closed belt: an
+      // import grant carries the importer's OWN task rows, the ones
+      // `conversation/outbound.ts` writes for the operator's chats. The route
+      // hands no caller an import grant, so this should never be false; if it
+      // ever is, the answer is the same word as an id that never existed (B1).
       if (!isA2aTaskOnHostedConversation(row.contextKey)) {
         throw new sdk.TaskNotFoundError({ message: "no such task" });
       }
@@ -635,9 +620,8 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       // `markA2aTaskCancelRequested` had already run, so a host naming one of
       // the importer's own task ids stamped `cancel_requested_at` on a row of
       // ours. Nothing reads that column on a client-role row today, which is
-      // why it was invisible; the same was true of the two writes B2 closed
-      // until the return arm made them reachable. A peer does not write to this
-      // instance's own conversations, whether or not anything reads it back.
+      // why it was invisible. A peer does not write to this instance's own
+      // conversations, whether or not anything reads it back.
       if (!isA2aTaskOnHostedConversation(row.contextKey)) {
         throw new sdk.TaskNotFoundError({ message: "no such task" });
       }

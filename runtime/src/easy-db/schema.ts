@@ -2031,7 +2031,9 @@ export function migrateEasyDb(db: DatabaseSync): void {
     -- and one column could only record whichever was written last.
     --
     -- last_seq is the ordering high-water mark a resubscribe dedups against.
-    -- local_job_id is section 05's bridge and stays NULL until it lands.
+    -- local_job_id is UNUSED and always NULL. It was reserved for a jobs bridge
+    -- that was cut (a remote agent is consulted by a teammate call instead).
+    -- The column stays because dropping it is a one-way migration for no gain.
     --
     -- peer_task_id holds the same two things peer_context_id does, for the same
     -- reason and by the same rule: the peer's own task id in the clear under a

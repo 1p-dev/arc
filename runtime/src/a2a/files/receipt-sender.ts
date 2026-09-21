@@ -125,8 +125,8 @@ export type A2aFileReceiptResult =
    * `not_settled`     the transfer is still `offered` or `downloading`, so
    *                   there is no outcome to report
    * `no_conversation` the conversation the transfer belongs to is gone or ended
-   * `not_our_send`    we host that conversation, so this instance cannot begin
-   *                   a message on it yet (the proactive return arm is 02's)
+   * `not_our_send`    we host that conversation, and a host cannot begin a
+   *                   message on one: it speaks only in answer to its peer
    */
   | { status: "not_owed"; reason: "no_transfer" | "not_settled" | "no_conversation" | "not_our_send" }
   /** There is nothing bound to carry it. A later boot can try again. */
@@ -234,10 +234,10 @@ export async function sendA2aFileReceipt(params: A2aFileReceiptParams): Promise<
     }
     if (context.role !== "client") {
       // WE HOST IT, SO WE CANNOT BEGIN A MESSAGE ON IT. A hosting instance
-      // speaks only in answer to the peer today; beginning one needs the
-      // requester's return origin and is section 02's proactive arm. Said as its
-      // own reason rather than collapsed into "no conversation", because the
-      // conversation is perfectly alive and the way out is what is missing.
+      // speaks only in answer to the peer; the arm that would have let it begin
+      // one was cut from this round. Said as its own reason rather than
+      // collapsed into "no conversation", because the conversation is perfectly
+      // alive and the way out is what is missing.
       return { status: "not_owed", reason: "not_our_send" };
     }
 
