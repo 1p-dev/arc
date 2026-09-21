@@ -1,0 +1,81 @@
+/**
+ * A message this instance's agent SENT to the other side of a chat another
+ * instance started: the record of it, and how a reader knows one.
+ *
+ * A SHARED CHAT IS A TEAM CHAT (operator, 2026-09-21). Since 2026-07-24 the
+ * gateway never treats an agent's prose as transport
+ * (`engram/concepts/projects/team-chat.md`): a reply is an explicit `teammate`
+ * send. The sharing side built the opposite, and every defect of the first
+ * live try-out came from it. So the agent's ordinary words stay in the chat,
+ * with its operator, and what reaches the other instance is a send.
+ *
+ * ONE OWNER FOR BOTH ENDS OF THE FACT. The tool's arm
+ * (`agents/team-chat/hosted-peer-send.ts`) writes the record with
+ * `buildA2aPeerSendRecord`, and a reader tells such a row from every other row
+ * with `readA2aPeerSendText`. Kept together so the two cannot drift, and kept a
+ * leaf so the reader does not pull the team-chat runtime into the A2A graph.
+ *
+ * WHAT MAKES A ROW ONE, AND WHY NOTHING ELSE CAN LOOK LIKE IT. It is an
+ * outgoing team-chat row whose sender AND recipient session are the hosted
+ * chat's own key. The local teammate path can never write that: it refuses a
+ * send that targets the calling session before anything is recorded
+ * (`agents/team-chat/runtime.ts`). So a send to a local helper made from inside
+ * a hosted chat names the helper's session and is not one of these.
+ *
+ * NO THREAD ROW STANDS BEHIND `threadId`. A thread row is keyed on a local
+ * target session (`agents/team-chat/thread-store.ts`) and the other side has
+ * none, which is the same reason `remote-teammate.ts` opens no thread. The
+ * record still requires the field, so it carries the hosted chat's own key: the
+ * one id this instance already has for the conversation, and one that says
+ * nothing about the connection or the peer.
+ */
+
+import { normalizeTeamChatRecord, type TeamChatRecord } from "../../sessions/team-chat.js";
+import type { A2aContext } from "../store/types.js";
+
+/** The record of one send to the other side of `conversation`. */
+export function buildA2aPeerSendRecord(params: {
+  conversation: Pick<A2aContext, "localSessionKey" | "localAgentId">;
+  replyId: string;
+  replyTo?: string[];
+}): TeamChatRecord {
+  const { localSessionKey, localAgentId } = params.conversation;
+  return {
+    threadId: localSessionKey,
+    replyId: params.replyId,
+    ...(params.replyTo?.length ? { replyTo: params.replyTo } : {}),
+    fromAgentId: localAgentId,
+    fromSessionKey: localSessionKey,
+    toAgentId: localAgentId,
+    toSessionKey: localSessionKey,
+    deliveryMode: "wake",
+    direction: "outgoing",
+  };
+}
+
+/**
+ * The words of a send to this conversation's other side, or null for any other row.
+ *
+ * `message` is the pi message inside a transcript entry, not the entry.
+ */
+export function readA2aPeerSendText(
+  message: unknown,
+  conversation: Pick<A2aContext, "localSessionKey">,
+): string | null {
+  if (!message || typeof message !== "object") {
+    return null;
+  }
+  const row = message as { role?: unknown; content?: unknown; teamChat?: unknown };
+  if (row.role !== "user" || typeof row.content !== "string") {
+    return null;
+  }
+  const record = normalizeTeamChatRecord(row.teamChat);
+  if (
+    record?.direction !== "outgoing" ||
+    record.fromSessionKey !== conversation.localSessionKey ||
+    record.toSessionKey !== conversation.localSessionKey
+  ) {
+    return null;
+  }
+  return row.content.trim() ? row.content : null;
+}
