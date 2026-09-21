@@ -1,0 +1,109 @@
+/** Wire and resource limits have one owner in this component. */
+export const LIMITS = {
+  fileBytes: 1_000_000_000,
+  chunkBytes: 1024 * 1024,
+  concurrency: 4,
+  ttlMs: 12 * 60 * 60_000,
+  attempts: 5,
+  backoffMs: 1_000,
+  maxBackoffMs: 60_000,
+  requestMs: 60 * 60_000,
+  idleMs: 30_000,
+  jsonBytes: 16 * 1024 * 1024,
+  pathBytes: 1024,
+  refusalWindowMs: 60_000,
+  refusals: 30,
+  stalePartialMs: 7 * 24 * 60 * 60_000,
+} as const;
+
+export const REFUSALS = [
+  "invalid_offer",
+  "invalid_manifest",
+  "unsafe_path",
+  "no_public_address",
+  "self_transfer",
+  "unauthorized",
+  "unknown_set",
+  "expired",
+  "revoked",
+  "cancelled",
+  "content_missing",
+  "content_changed",
+  "file_too_large",
+  "storage_refused",
+  "destination_unavailable",
+  "range_not_satisfiable",
+  "range_not_honoured",
+  "hash_mismatch",
+  "length_mismatch",
+  "interrupted",
+  "busy",
+  "invalid_receipt",
+  "method_not_allowed",
+  "unavailable",
+] as const;
+export type TransferRefusalToken = (typeof REFUSALS)[number];
+export type TransferRefusal = { ok: false; reason: TransferRefusalToken };
+export const refuse = (reason: TransferRefusalToken): TransferRefusal => ({ ok: false, reason });
+export function safeReason(value: unknown): TransferRefusalToken {
+  return REFUSALS.includes(value as TransferRefusalToken) ? (value as TransferRefusalToken) : "unavailable";
+}
+export const retryable = (reason: TransferRefusalToken): boolean =>
+  reason === "interrupted" || reason === "busy" || reason === "unavailable";
+export const backoff = (attempt: number): number =>
+  Math.min(LIMITS.maxBackoffMs, LIMITS.backoffMs * 2 ** Math.max(0, attempt - 1));
+export const ROUTE_PREFIX = "/__files__/xfer_";
+export const SET_ID = /^[a-f0-9]{64}$/;
+export const SHA256 = /^[a-f0-9]{64}$/;
+
+export type TransferOffer = {
+  v: 1;
+  setId: string;
+  manifestUrl: string;
+  manifestSha256: string;
+  fileCount: number;
+  totalBytes: number;
+};
+export type TransferPurpose = { kind: string; ref: string };
+export type ManifestEntry = {
+  relativePath: string;
+  length: number;
+  sha256: string;
+  mediaType: string;
+};
+export type Manifest = { v: 1; setId: string; files: ManifestEntry[] };
+export type FileOutcome =
+  | { index: number; ok: true; outcome: "received" | "skipped_identical" }
+  | { index: number; ok: false; reason: TransferRefusalToken };
+export type Receipt = { v: 1; setId: string; manifestSha256: string; files: FileOutcome[] };
+export type TransferState = "offered" | "fetching" | "arrived" | "failed" | "cancelled" | "revoked";
+export type TransferStatus = {
+  setId: string;
+  direction: "inbound" | "outbound";
+  purpose: TransferPurpose;
+  state: TransferState;
+  filesDone: number;
+  filesTotal: number;
+  bytesDone: number;
+  bytesTotal: number;
+  files: Array<{
+    index: number;
+    state: "pending" | "arrived" | "failed";
+    bytesDone: number;
+    reason?: TransferRefusalToken;
+    publishedRef?: string;
+    outcome?: "received" | "skipped_identical";
+  }>;
+  receipt: "none" | "pending" | "confirmed" | "stopped";
+  reason?: TransferRefusalToken;
+};
+export type TransferEvent = Omit<TransferStatus, "state" | "files"> & {
+  files: Array<Omit<TransferStatus["files"][number], "publishedRef">>;
+  type: "offered" | "fetching" | "arrived" | "failed" | "recovered";
+};
+export class TransferError extends Error {
+  constructor(readonly reason: TransferRefusalToken) {
+    super(reason);
+    this.name = "TransferError";
+  }
+}

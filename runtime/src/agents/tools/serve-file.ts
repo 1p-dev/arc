@@ -20,6 +20,7 @@ import * as path from "path";
 import { isA2aContentGrantId } from "../../a2a/files/content-contract.js";
 import { a2aContentHttpHandler } from "../../a2a/http/content-route.js";
 import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
+import { dispatchInstanceTransfer } from "../../instance-transfer/index.js";
 import { tryServeMountedSite, tryServeMountedSitePost } from "./host-site.js";
 
 // ── Types ────────────────────────────────────────────────────────────────
@@ -155,6 +156,9 @@ export function removeServedFile(token: string): boolean {
 // ── HTTP handler (registered as plugin route) ────────────────────────────
 
 export async function serveFileHttpHandler(req: any, res: any) {
+  if (await dispatchInstanceTransfer(req, res)) {
+    return;
+  }
   const url = new URL(req.url ?? "/", "http://localhost");
   // /__files__/<token>[/<...rest>]. Use a regex rather than split() so we
   // preserve the trailing-slash state of the rest segment (host-site needs
