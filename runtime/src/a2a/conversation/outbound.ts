@@ -538,17 +538,15 @@ async function reportOutcome(params: {
     });
     return;
   }
+  // NOTHING IS SAID YET. An exchange that is merely unfinished is ordinary for
+  // a long turn, so the chat stays quiet while the other instance is asked; the
+  // cause goes to the log, which is where an operator looks for it.
   const detail = !params.absorbed
     ? "part of the other instance's answer could not be recorded here"
     : result.status === "uncertain"
       ? result.detail
       : `the other instance ended the exchange without a final state${result.taskState ? ` (${result.taskState})` : ""}`;
-  noteA2aDeliveryState({
-    sessionKey: params.sessionKey,
-    idempotencyKey: params.idempotencyKey,
-    state: "pending",
-    detail,
-  });
+  log.info(`evt=a2a_exchange_unfinished context=${params.context.contextKey} detail=${JSON.stringify(detail)}`);
   // A RECONCILIATION THAT THROWS IS `unknown`, NEVER `failed`. The real
   // transport answers rather than throwing -- that is the whole point of
   // `A2aTaskFetchResult`'s third arm -- but the send's own `catch` is right
@@ -577,10 +575,16 @@ async function reportOutcome(params: {
     `evt=a2a_exchange_reconciled context=${params.context.contextKey} state=${reconciled.state}` +
       ` detail=${JSON.stringify(reconciled.detail)}`,
   );
-  noteA2aDeliveryState({
-    sessionKey: params.sessionKey,
-    idempotencyKey: params.idempotencyKey,
-    state: reconciled.state,
-    detail: reconciled.detail,
-  });
+  // `finished` has its answer in the chat (a frame that could not be recorded
+  // the first time was read back by the pull), and `working` is a long turn
+  // whose reply comes later (`reply-poke.ts`). Only what the person could not
+  // otherwise know is said.
+  if (reconciled.state === "failed" || reconciled.state === "unknown") {
+    noteA2aDeliveryState({
+      sessionKey: params.sessionKey,
+      idempotencyKey: params.idempotencyKey,
+      state: reconciled.state,
+      detail: reconciled.detail,
+    });
+  }
 }

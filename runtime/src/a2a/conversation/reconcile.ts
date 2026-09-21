@@ -14,8 +14,8 @@
  * review's F5): a send whose response was lost, a host turn that outlived the
  * peer's deadline, and a stream that dropped mid-answer. None of them is a
  * failure; all three are "this instance stopped knowing". So the question is
- * asked of the only party that can answer it -- the other instance -- and the
- * answer is put in the chat as one of four honest states.
+ * asked of the only party that can answer it -- the other instance -- and what
+ * the chat could not otherwise know is said in it (`delivery-state.ts`).
  *
  * EXACTLY ONCE, NEVER TWICE -- AND THE BOUND ON "ONCE" IS WORTH KNOWING.
  * Nothing here resends: `resubscribe` names a task the peer already has, so no
@@ -47,7 +47,6 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { recordA2aTaskState } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 import type { A2aInboundEvent, A2aTransport } from "../transport/types.js";
-import type { A2aDeliveryState } from "./delivery-state.js";
 import { receiveA2aPeerMessage } from "./ingress.js";
 import { isTerminalA2aTaskState } from "./task-state.js";
 
@@ -115,15 +114,20 @@ export async function settleA2aAbsorbChain(pending: Promise<void>, where: string
 /**
  * What became of one exchange, once this instance stopped hearing about it.
  *
- * The state is about the EXCHANGE, not only about the delivery, because that is
- * the question the person asked: they wanted an answer, not a receipt. So
- * `recovered` means the other instance had the task and this instance has read
- * back whatever it said; `failed` means the other instance has no record of it;
- * `unknown` means neither could be established. The detail says which half is
- * known, so a person reading "unknown" is not left to guess whether their
- * words arrived.
+ * About the EXCHANGE, not only the delivery, because that is the question the
+ * person asked: they wanted an answer, not a receipt.
+ *
+ *   `finished`  the other instance had it and ended it well; whatever it said
+ *               has been read back into the chat
+ *   `working`   the other instance has it and the turn is still running. NOT a
+ *               worry and nothing is said: the reply comes on a later pull
+ *   `failed`    the other instance has no record of it, or ended it badly
+ *   `unknown`   nothing could be established, or part of the answer could not
+ *               be recorded here
+ *
+ * Only the last two are ever said in the chat (`delivery-state.ts`).
  */
-export type A2aExchangeReconciliation = { state: A2aDeliveryState; detail: string };
+export type A2aExchangeReconciliation = { state: "finished" | "working" | "failed" | "unknown"; detail: string };
 
 export async function reconcileA2aExchange(params: {
   context: A2aContext;
@@ -218,14 +222,20 @@ export async function reconcileA2aExchange(params: {
     return { state: "unknown", detail: `the other instance has it and its answer could not be read back: ${resumed.detail}` };
   }
   const finalState = resumed.taskState ?? fetched.task.state;
-  if (!isTerminalA2aTaskState(finalState) || !pendingSettled) {
-    // The peer has the message and the work is still going, or a frame could
-    // not be absorbed. Either way the exchange is not finished, and saying
-    // `recovered` would close a chat entry over an answer that has not arrived.
-    return {
-      state: "unknown",
-      detail: `the other instance has it and the exchange has not finished (${finalState})`,
-    };
+  if (!pendingSettled) {
+    // A frame the peer sent could not be written here, so what this chat holds
+    // may be short of what was said. That is worth a line.
+    return { state: "unknown", detail: "part of the other instance's answer could not be recorded here" };
   }
-  return { state: "recovered", detail: `the other instance finished it (${finalState})` };
+  if (!isTerminalA2aTaskState(finalState)) {
+    // The peer has the message and the work is still going. Ordinary for a long
+    // turn: the host says when it has settled and the next pull collects it.
+    return { state: "working", detail: `the other instance has it and the exchange has not finished (${finalState})` };
+  }
+  // A TERMINAL STATE IS NOT A SUCCESSFUL ONE. `failed` and `rejected` are
+  // terminal too, and they leave the person's message with nothing after it.
+  if (finalState !== "completed" && finalState !== "canceled") {
+    return { state: "failed", detail: `the other instance ended the exchange as ${finalState}` };
+  }
+  return { state: "finished", detail: `the other instance finished it (${finalState})` };
 }

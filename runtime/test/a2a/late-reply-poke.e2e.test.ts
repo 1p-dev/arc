@@ -46,7 +46,7 @@
  * coordinator's cold first turn took four minutes the control fired before the
  * message had even left. The control now waits for a fact: the importer's own
  * line saying its second stream ended with the exchange unfinished
- * (`evt=a2a_exchange_reconciled ... state=unknown`). Only after that is "no
+ * (`evt=a2a_exchange_reconciled ... state=working`). Only after that is "no
  * reply yet, and nobody has called the address" worth asserting, and a run
  * where the turn finished first fails there, by name, rather than passing.
  *
@@ -293,7 +293,7 @@ describe("a reply that outlives the host's watch", () => {
       await until({
         what: "both of the importer's streams ended with the exchange unfinished",
         deadlineMs: 5 * 60 * 1000,
-        read: () => importerLogged(`evt=a2a_exchange_reconciled context=${contextKey} state=unknown`),
+        read: () => importerLogged(`evt=a2a_exchange_reconciled context=${contextKey} state=working`),
       });
       expect(textOf(await peerAuthoredRows()), "the reply arrived on a stream, so this run proves nothing about the poke").not.toContain(answer);
       expect(pokesReceived()).toBe(0);

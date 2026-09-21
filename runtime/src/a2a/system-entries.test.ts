@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveSystemEntryToolDisable } from "../engram/runtime-policy.js";
-import { SYSTEM_ENTRY_TYPE_VALUES, type SystemEntryType } from "../sessions/system-entry.js";
+import { normalizeSystemEntryMeta, SYSTEM_ENTRY_TYPE_VALUES, type SystemEntryType } from "../sessions/system-entry.js";
 import { A2A_PAIR_CARD_TYPES } from "./contract.js";
 
 /**
@@ -44,6 +44,19 @@ describe("the A2A system entries", () => {
   it("names both of this chunk's types once, in the one catalogue", () => {
     for (const type of ["a2a-delivery-failed", "a2a-transfer"] as const) {
       expect(SYSTEM_ENTRY_TYPE_VALUES.filter((value) => value === type)).toEqual([type]);
+    }
+  });
+
+  it("still reads a delivery notice written before `pending` and `recovered` were retired", () => {
+    // Those two states are no longer written (`conversation/delivery-state.ts`),
+    // and transcripts that carry them are for ever. The reader every history
+    // surface goes through knows the entry by its TYPE and passes `data`
+    // through untouched, and the chat has no renderer keyed on the state, so an
+    // old row is the generic system entry it always was.
+    for (const state of ["pending", "recovered", "unknown", "failed"]) {
+      expect(
+        normalizeSystemEntryMeta({ type: "a2a-delivery-failed", severity: "info", data: { a2aDelivery: state } }),
+      ).toMatchObject({ type: "a2a-delivery-failed", severity: "info", data: { a2aDelivery: state } });
     }
   });
 

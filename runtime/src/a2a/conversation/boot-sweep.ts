@@ -177,12 +177,14 @@ export async function sweepA2aPendingExchanges(deps?: A2aBootSweepDeps): Promise
         publishedAgentName: a2aPublishedAgentNameForGrant(context.grantId),
         now,
       });
-      note({
-        sessionKey: context.localSessionKey,
-        idempotencyKey: task.sendIdempotencyKey,
-        state: reconciled.state,
-        detail: reconciled.detail,
-      });
+      if (reconciled.state === "failed" || reconciled.state === "unknown") {
+        note({
+          sessionKey: context.localSessionKey,
+          idempotencyKey: task.sendIdempotencyKey,
+          state: reconciled.state,
+          detail: reconciled.detail,
+        });
+      }
       summary.reconciled += 1;
     } catch (error) {
       // A RECONCILIATION THAT THREW IS `unknown`, NEVER `failed` -- the rule
