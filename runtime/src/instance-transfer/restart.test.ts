@@ -48,7 +48,7 @@ it("recovers a SIGKILL with a fetching row, reopens both databases and resumes o
       throw new Error(offered.reason);
     }
     const spawn = (pause: boolean) => {
-      const child = fork(fileURLToPath(new URL("./restart.test-harness.ts", import.meta.url)), [], {
+      const child = fork(fileURLToPath(new URL("./restart-harness.test-helpers.ts", import.meta.url)), [], {
         execArgv: ["--import", "tsx"],
         stdio: ["ignore", "ignore", "pipe", "ipc"],
       });
