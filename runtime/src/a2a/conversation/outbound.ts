@@ -235,6 +235,13 @@ export async function sendA2aConversationMessage(params: {
   text: string;
   idempotencyKey: string;
   provenance?: InputProvenance;
+  /**
+   * What the sending AGENT is called here, when an agent is the sender. It is
+   * the name the other side shows beside the message; absent, the wire carries
+   * the role word and the other side reads "Remote Agent". Never an agent id,
+   * which is this instance's own.
+   */
+  agentDisplayName?: string;
   clientMessageId?: string;
   projectId?: string;
   /**
@@ -398,7 +405,10 @@ export async function sendA2aConversationMessage(params: {
         },
         text: crossingText,
         ...(files ? { files } : {}),
-        author: resolveA2aOutboundAuthor(params.provenance ? { provenance: params.provenance } : {}),
+        author: resolveA2aOutboundAuthor({
+          ...(params.provenance ? { provenance: params.provenance } : {}),
+          ...(params.agentDisplayName ? { agentDisplayName: params.agentDisplayName } : {}),
+        }),
         chain: hop.chain,
         ...(replyPokeUrl ? { replyPokeUrl } : {}),
       },

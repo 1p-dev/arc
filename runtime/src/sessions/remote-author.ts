@@ -151,13 +151,25 @@ export function normalizeHostedChatLocalAuthor(value: unknown): HostedChatLocalA
  */
 export const UNNAMED_REMOTE_HUMAN_WIRE_NAME = "Operator";
 export const UNNAMED_REMOTE_HUMAN_DISPLAY_NAME = "Remote Operator";
+/**
+ * The same for an AGENT that sent no name of its own. An agent's send used to
+ * cross under the person's role word too (`a2a/conversation/outbound.ts` was
+ * never handed the agent's name), so an instance that has not been updated
+ * still sends "Operator" with kind `agent`. The kind is the truth; the word is
+ * not a name.
+ */
+export const UNNAMED_REMOTE_AGENT_DISPLAY_NAME = "Remote Agent";
 
 /** The name to show and to say for a remote author. */
 export function presentRemoteAuthorName(author: Pick<TeamChatRemoteAuthor, "kind" | "displayName">): string {
   const claimed = author.displayName.trim();
-  return author.kind === "human" && (!claimed || claimed === UNNAMED_REMOTE_HUMAN_WIRE_NAME)
-    ? UNNAMED_REMOTE_HUMAN_DISPLAY_NAME
-    : author.displayName;
+  if (claimed && claimed !== UNNAMED_REMOTE_HUMAN_WIRE_NAME) {
+    return author.displayName;
+  }
+  if (author.kind === "human") {
+    return UNNAMED_REMOTE_HUMAN_DISPLAY_NAME;
+  }
+  return author.kind === "agent" ? UNNAMED_REMOTE_AGENT_DISPLAY_NAME : author.displayName;
 }
 
 /**
@@ -256,7 +268,7 @@ export function buildRemoteAuthorModelMarker(author: TeamChatRemoteAuthor): stri
   const who =
     author.kind === "human"
       ? `${JSON.stringify(presentRemoteAuthorName(author))}, a person`
-      : `agent ${JSON.stringify(author.displayName)}`;
+      : `agent ${JSON.stringify(presentRemoteAuthorName(author))}`;
   return `[Connected instance: message from ${who} on another instance, not the operator here]`;
 }
 
@@ -317,7 +329,7 @@ export function buildMidTurnRemoteAuthorHeader(author: TeamChatRemoteAuthor | un
         ? `this instance's own runtime, about ${JSON.stringify(author.displayName)}'s instance`
         : author.kind === "human"
           ? `${JSON.stringify(presentRemoteAuthorName(author))}, a person on a connected instance`
-          : `agent ${JSON.stringify(author.displayName)} on a connected instance`;
+          : `agent ${JSON.stringify(presentRemoteAuthorName(author))} on a connected instance`;
   // The same three facts for every kind, with the one that differs said
   // truthfully: a visitor is not on another instance, and telling the model it
   // is would be the only untrue sentence in the turn.

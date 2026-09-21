@@ -62,8 +62,23 @@ describe("a person on the other instance with no name of their own", () => {
     expect(presentRemoteAuthorName({ kind: "human", displayName: "Dana" })).toBe("Dana");
     // Already presented: a row this instance wrote after the change.
     expect(presentRemoteAuthorName({ kind: "human", displayName: "Remote Operator" })).toBe("Remote Operator");
-    // An AGENT somebody really named Operator keeps its name.
-    expect(presentRemoteAuthorName({ kind: "agent", displayName: "Operator" })).toBe("Operator");
+    // An AGENT that sent the role word, or nothing, is no more called Operator
+    // than a person is: every agent's send crossed under that word until the
+    // sending side was handed the agent's name, and an instance that has not
+    // been updated still sends it. A name an agent really has is kept.
+    expect(presentRemoteAuthorName({ kind: "agent", displayName: "Operator" })).toBe("Remote Agent");
+    expect(presentRemoteAuthorName({ kind: "agent", displayName: " " })).toBe("Remote Agent");
+    expect(presentRemoteAuthorName({ kind: "agent", displayName: "Rae" })).toBe("Rae");
+    // The other two kinds are this instance's own words and are left alone.
+    expect(presentRemoteAuthorName({ kind: "visitor", displayName: "Visitor" })).toBe("Visitor");
+    expect(presentRemoteAuthorName({ kind: "notice", displayName: "Operator" })).toBe("Operator");
+  });
+
+  it("says Remote Agent to the model for an agent's row written before the name travelled", () => {
+    expect(buildRemoteAuthorModelMarker({ kind: "agent", displayName: "Operator", peerId: "peer-1" })).toBe(
+      '[Connected instance: message from agent "Remote Agent" on another instance, not the operator here]',
+    );
+    expect(buildRemoteAuthorModelMarker({ kind: "agent", displayName: "Rae", peerId: "peer-1" })).toContain('agent "Rae"');
   });
 
   it("reaches the model that way on a row written BEFORE the change, idle and mid-turn", () => {

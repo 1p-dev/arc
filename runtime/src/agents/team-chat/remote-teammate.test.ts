@@ -29,6 +29,7 @@ import type { A2aContext } from "../../a2a/store/types.js";
 import { setA2aTransport, type A2aTransport } from "../../a2a/transport/types.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
+import { resolveA2aOutboundAuthor } from "../../a2a/conversation/outbound.js";
 import { answerRemoteTeammateAction, namesARemoteTeammate } from "./remote-teammate.js";
 import { resolveAgentChatToolContext } from "./target.js";
 
@@ -120,6 +121,41 @@ beforeEach(async () => {
 afterEach(() => {
   setA2aTransport(null);
   env.dispose();
+});
+
+describe("who the other side is told is speaking", () => {
+  it("hands the sending agent's name down, so the message does not cross under a person's role word", async () => {
+    // The config the turn was built with, handed over as the tool hands it:
+    // the loaded config is cached across a file write within one process.
+    const named = { agents: { list: [{ id: COORDINATOR, name: "Wanda" }] } } as EasyConfig;
+
+    await answerRemoteTeammateAction({
+      action: "send",
+      args: { agentId: IMPORTED, message: "please look this up" },
+      context: resolveAgentChatToolContext({ agentSessionKey: COORDINATOR_CHAT, config: named }),
+      deps: deps(),
+    });
+
+    expect(sends[0]?.agentDisplayName).toBe("Wanda");
+    // And the wire's author is built from it: an agent, by its name.
+    expect(
+      resolveA2aOutboundAuthor({
+        provenance: { kind: "inter_session", sourceSessionKey: COORDINATOR_CHAT, sourceTool: "teammate" },
+        agentDisplayName: "Wanda",
+      }),
+    ).toEqual({ kind: "agent", displayName: "Wanda" });
+  });
+
+  it("sends no name rather than the agent's id, which is this instance's own", async () => {
+    await answerRemoteTeammateAction({
+      action: "send",
+      args: { agentId: IMPORTED, message: "please look this up" },
+      context: context(),
+      deps: deps(),
+    });
+
+    expect(sends[0]).not.toHaveProperty("agentDisplayName");
+  });
 });
 
 describe("a teammate message to an agent on another instance", () => {
