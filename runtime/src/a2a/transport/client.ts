@@ -398,7 +398,8 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
       contextId: message.correlation.peerContextId,
       ...(message.peerTaskId ? { taskId: message.peerTaskId } : {}),
       role: "ROLE_USER",
-      parts: [{ text: message.text }, ...(message.files ?? []).map(a2aOutboundFilePartJson)],
+      // A message that is files and no words carries no text part: an empty one is a part that says nothing.
+      parts: [...(message.text ? [{ text: message.text }] : []), ...(message.files ?? []).map(a2aOutboundFilePartJson)],
       metadata: writeEasyWireEnvelope({
         author: message.author,
         contextId: message.correlation.peerContextId,

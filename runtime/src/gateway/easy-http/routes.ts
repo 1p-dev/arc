@@ -38,7 +38,8 @@ import { admitA2aHostedContext } from "../../a2a/conversation/admission.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { installA2aReplyPokeCallback } from "../../a2a/conversation/reply-poke.js";
-import { a2aUnansweredOffersFor, installA2aInstanceTransfer } from "../../a2a/files/instance-transfer-adapter.js";
+import { a2aOfferedFilesFor } from "../../a2a/files/conversation-files-offer.js";
+import { installA2aInstanceTransfer } from "../../a2a/files/instance-transfer-adapter.js";
 import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
 import { jobsHttpHandler } from "./handler.js";
@@ -232,7 +233,7 @@ export function installEasyHttpRoutes(): void {
   configureA2aProtocolRoute({
     admitContext: admitA2aHostedContext,
     stopLocalTurn,
-    offeredFiles: a2aUnansweredOffersFor,
+    offeredFiles: a2aOfferedFilesFor,
   });
   // THIS LINE IS WHAT LIGHTS THE PUBLIC LINKS. Until it ran, the open route
   // admitted a token, stripped the body and answered `not_implemented`. With

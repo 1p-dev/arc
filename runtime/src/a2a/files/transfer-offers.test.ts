@@ -356,7 +356,7 @@ describe("taking a set another instance offered", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("says a refused offer ONCE in the chat its message promised files to, and never speaks over a real set", async () => {
+  it("says a refused offer ONCE in the chat it was for, and never speaks over a real set", async () => {
     const conversation = await hostedConversation();
     const transfer = await adapter();
     const refusing = async () => ({

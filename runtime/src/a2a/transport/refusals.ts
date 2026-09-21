@@ -119,6 +119,7 @@ export const A2A_EXCHANGE_REFUSAL_WIRE_TOKEN = {
   // Never reaches a peer: it is refused before anything leaves. Mapped anyway,
   // because the exhaustiveness above is what makes that claim checkable.
   nothing_to_send: "unknown_context",
+  files_not_offered: "unknown_context",
   // Both are refusals of a LOCAL caller on a surface this instance has not
   // built yet, so no peer is waiting on either. Same reason they collapse.
   direct_chat_only: "unknown_context",

@@ -88,6 +88,15 @@ export type A2aExchangeRefusal =
    */
   | "nothing_to_send"
   /**
+   * The message carried files and they could not be offered, so NOTHING was sent.
+   *
+   * OUTBOUND ONLY, like the one above. A message that crossed having quietly
+   * lost its attachment is the success `docs/files.md` forbids a sender from
+   * reporting, so the person is told and the words stay with them. The detail is
+   * a transfer refusal token.
+   */
+  | "files_not_offered"
+  /**
    * The agent is reachable and this WAY IN is not built.
    *
    * After the flip a direct chat carries a turn to an imported agent and the

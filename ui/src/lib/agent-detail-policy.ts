@@ -24,14 +24,29 @@ export function filterChatCapableAgents<T extends { id: string }>(agents: readon
  * produces a message the agent cannot act on, so they are not rendered.
  *
  * An agent on another installation is the third: it has nothing of this one's,
- * so it cannot open a file here, hear a recording or speak, and a chat with it
- * carries words only.
+ * so it cannot hear a recording here or speak. FILES are the exception and have
+ * their own question below: they travel to it.
  */
 export function agentSupportsComposerMedia(
   agent: { id: string; sandbox?: boolean; executionKind?: AgentExecutionKind } | null | undefined,
 ): boolean {
   if (!agent) return true;
   return agent.id !== PASSTHROUGH_AGENT_ID && !agent.sandbox && !isRemoteAgent(agent);
+}
+
+/**
+ * Whether the composer's attachment control should be offered for this agent.
+ *
+ * A file attached in a chat with an agent on another installation is uploaded
+ * here and TRAVELS to it: the gateway offers it to the other instance and it
+ * arrives in an inbox folder there. So a shared agent takes attachments, while
+ * passthrough and a sandboxed agent still do not, for the reason above.
+ */
+export function agentSupportsComposerAttachments(
+  agent: { id: string; sandbox?: boolean; executionKind?: AgentExecutionKind } | null | undefined,
+): boolean {
+  if (!agent) return true;
+  return agent.id !== PASSTHROUGH_AGENT_ID && !agent.sandbox;
 }
 
 /** Reserved agents may expose existing transcripts without accepting new chats. */

@@ -416,8 +416,10 @@ export function getA2aTransport(): A2aTransport | null {
  * never disagree, because that path has no way to carry a receipt at all. The
  * day it gains one it asks this instead of counting the projected parts.
  */
-export function a2aOutboundMessageIsEmpty(message: Pick<A2aOutboundMessage, "text" | "receipt">): boolean {
-  return message.text.trim().length === 0 && message.receipt === undefined;
+export function a2aOutboundMessageIsEmpty(message: Pick<A2aOutboundMessage, "text" | "receipt" | "files">): boolean {
+  // FILES ARE CONTENT. A person may attach files and say nothing, and that message crosses with no
+  // text part at all: words are never invented for anybody.
+  return message.text.trim().length === 0 && message.receipt === undefined && !message.files?.length;
 }
 
 export function assertA2aTransportCarriesFiles(

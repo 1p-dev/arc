@@ -76,17 +76,19 @@ export type A2aReplyStreamDeps = {
    *
    * Asked before every frame, WITH THE REPLY THAT FRAME WILL CARRY when it is
    * one, so files the agent named in that very reply are on offer before the
-   * peer reads it. An offer is yielded once per STREAM. A later stream of the
+   * peer reads it, and so the source can hand the reply back AS IT MAY CROSS: a
+   * link to a file that exists only on this machine is no use to anybody on
+   * another one. An offer is yielded once per STREAM. A later stream of the
    * same conversation (a reconnect, the late-reply pull, the next message) is
    * handed it again for as long as the source still names it, which is safe:
    * accepting the same offer twice is one set at the far end.
    */
-  offeredFiles?: (
-    conversation: A2aContext,
-    reply?: A2aConversationReply,
-  ) => A2aOfferedFileSet[] | Promise<A2aOfferedFileSet[]>;
+  offeredFiles?: (conversation: A2aContext, reply?: A2aConversationReply) => A2aOfferedFiles | Promise<A2aOfferedFiles>;
   now?: () => number;
 };
+
+/** What the source answers: the sets to offer now, and the reply's parts as they may cross when it rewrote them. */
+export type A2aOfferedFiles = { sets: A2aOfferedFileSet[]; crossing?: A2aPublicPart[] };
 
 /** One set on offer, as the artifact frame that carries it. */
 export type A2aOfferedFileSet = {
@@ -209,13 +211,16 @@ export async function* streamA2aConversationReplies(params: {
    * cost the peer the agent's answer, and the source offers it again next time.
    */
   const offered = new Set<string>();
-  const offerFrames = async (reply?: A2aConversationReply): Promise<StreamResponse[]> => {
+  const offerFrames = async (
+    reply?: A2aConversationReply,
+  ): Promise<{ frames: StreamResponse[]; crossing?: A2aPublicPart[] }> => {
     if (!params.deps.offeredFiles) {
-      return [];
+      return { frames: [] };
     }
     try {
       const frames: StreamResponse[] = [];
-      for (const set of await params.deps.offeredFiles(params.conversation, reply)) {
+      const files = await params.deps.offeredFiles(params.conversation, reply);
+      for (const set of files.sets) {
         if (offered.has(set.artifactId)) {
           continue;
         }
@@ -230,13 +235,13 @@ export async function* streamA2aConversationReplies(params: {
           }),
         );
       }
-      return frames;
+      return { frames, ...(files.crossing ? { crossing: files.crossing } : {}) };
     } catch (error) {
       log.warn(
         `evt=a2a_reply_stream_offers_failed grant=${params.grantId} context=${params.conversation.contextKey}` +
           ` detail=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
       );
-      return [];
+      return { frames: [] };
     }
   };
 
@@ -248,7 +253,8 @@ export async function* streamA2aConversationReplies(params: {
   })) {
     // BEFORE the frame this output becomes, the terminal one included: a peer
     // stops reading at a terminal state, so an offer after it is never seen.
-    yield* await offerFrames(output.kind === "reply" ? output.reply : undefined);
+    const files = await offerFrames(output.kind === "reply" ? output.reply : undefined);
+    yield* files.frames;
     if (output.kind === "settled") {
       rowsRead = output.rowsRead ?? rowsRead;
       if (output.resynced) {
@@ -292,7 +298,7 @@ export async function* streamA2aConversationReplies(params: {
       contextId: params.conversation.peerContextId,
       taskId: params.peerTaskId,
       role: "ROLE_AGENT",
-      parts: sdkParts(output.reply.parts),
+      parts: sdkParts(files.crossing ?? output.reply.parts),
       metadata: writeEasyWireEnvelope({
         author: { kind: "agent", displayName: params.publishedAgentName },
         contextId: params.conversation.peerContextId,

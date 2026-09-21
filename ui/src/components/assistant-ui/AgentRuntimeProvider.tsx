@@ -72,7 +72,6 @@ import { useProject } from "@/contexts/ProjectContext";
 import { DEFAULT_PROJECT_ID, stampSessionProject } from "@/monitors/projects";
 import { useAgentList } from "@/monitors/hooks";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
-import { REMOTE_AGENT_NO_ATTACHMENTS } from "@/lib/a2a-connections";
 import { useRemoteReplyWaiting } from "@/hooks/useRemoteReplyWaiting";
 import {
   AGENT_AUDIO_AUTOPLAY_GROUP,
@@ -445,6 +444,11 @@ export function AgentRuntimeProvider({
   const chatAgentId = parseAgentIdFromKey(effectiveKey) ?? agentName;
   const chatAgent = roster.find((agent) => agent.id === chatAgentId);
   const remoteAgent = isRemoteAgent(chatAgent);
+  // WHERE THIS CHAT'S ATTACHMENTS ARE UPLOADED. An agent on another installation
+  // has no workspace here, so a file for it goes into the DEFAULT agent's, which
+  // is the one the gateway shares it from and the one a person opens to find what
+  // that chat received. The gateway then offers it to the other instance.
+  const uploadAgentId = remoteAgent ? (roster.find((agent) => agent.isDefault)?.id ?? agentName) : agentName;
   const stampNewChatProject = useCallback(() => {
     if (
       !sessionKey &&
@@ -1092,17 +1096,6 @@ export function AgentRuntimeProvider({
     onCancel: handleStopRun,
     onNew: async (message) => {
       if (readOnly) return;
-      // Words only, until files can cross between installations. Refused here,
-      // before anything is uploaded, whichever way the file got into the draft.
-      if (remoteAgent && message.attachments?.length) {
-        toast.error(REMOTE_AGENT_NO_ATTACHMENTS);
-        const text = message.content
-          .filter((part): part is { type: "text"; text: string } => part.type === "text")
-          .map((part) => part.text)
-          .join("\n");
-        await restoreDraftToComposer(text, message.attachments);
-        return;
-      }
       if (chatStartedRef.current && !(await awaitPendingSessionSettings())) {
         const text = message.content
           .filter((part): part is { type: "text"; text: string } => part.type === "text")
@@ -1282,18 +1275,18 @@ export function AgentRuntimeProvider({
         // Resume an upload this file already started, so a reload part-way
         // through a large attachment costs the operator a re-pick rather
         // than the whole transfer.
-        const ref = await uploadChatAttachment(gateway, agentName, {
+        const ref = await uploadChatAttachment(gateway, uploadAgentId, {
           fileName,
           mimeType,
           file,
-          checkpoint: readUploadCheckpoint(agentName, file, fileName),
+          checkpoint: readUploadCheckpoint(uploadAgentId, file, fileName),
           onCheckpoint: (checkpoint) => {
-            saveUploadCheckpoint(agentName, file, fileName, checkpoint);
+            saveUploadCheckpoint(uploadAgentId, file, fileName, checkpoint);
           },
           onProgress: ({ loaded }) => updateProgress(uploadedBytes + loaded),
           signal: uploadAbort.signal,
         });
-        clearUploadCheckpoint(agentName, file, fileName);
+        clearUploadCheckpoint(uploadAgentId, file, fileName);
         uploadedBytes += file.size;
         updateProgress(uploadedBytes);
         const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
@@ -1322,7 +1315,7 @@ export function AgentRuntimeProvider({
       updateProgress(totalBytes, false);
       return { attachments, attachmentRefs };
     },
-    [gateway, agentName],
+    [gateway, uploadAgentId],
   );
 
   const handleSendAudio = useCallback(async (

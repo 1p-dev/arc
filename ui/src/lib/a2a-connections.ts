@@ -577,15 +577,6 @@ export function remoteReplyWaitingWords(agentDisplayName: string): string {
 }
 
 /**
- * What the composer says when a file is attached in a chat with a shared agent.
- *
- * Its media controls are not drawn there, so this is for a file that was pasted
- * or dropped in. It says what to do, because the draft is handed back intact.
- */
-export const REMOTE_AGENT_NO_ATTACHMENTS =
-  "Files cannot be sent to an agent on another installation yet. Remove the attachment and send your message on its own.";
-
-/**
  * What to call a message from another instance whose authorship will not read.
  *
  * The runtime's conversion is total and degrades to an honest remote agent, so

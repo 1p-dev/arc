@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   addAttachmentCalls: [] as unknown[],
   toastErrors: [] as string[],
   chatStartedRef: { current: false } as { current: boolean },
-  agents: [] as Array<{ id: string; executionKind?: string }>,
+  agents: [] as Array<{ id: string; executionKind?: string; isDefault?: boolean }>,
 }));
 
 vi.mock("sonner", () => ({ toast: { error: (m: string) => state.toastErrors.push(m) } }));
@@ -118,13 +118,28 @@ describe("a send that fails offline keeps the message", () => {
   });
 });
 
-// A chat with an agent on another installation carries words only, until files
-// can cross. The file is refused BEFORE anything is uploaded, with one sentence,
-// and the draft comes back whole so the person can take the file out and send.
+// A file attached in a chat with an agent on another installation TRAVELS to it.
+// The browser's part: upload it like any other attachment, but into the DEFAULT
+// agent's workspace (an agent on another installation has none here), and send
+// the message with its manifest. The gateway lifts the manifest out and offers
+// the set to the other instance.
 describe("a file attached in a chat with an agent on another installation", () => {
-  it("is refused before upload, in one sentence, and the draft is handed back", async () => {
-    const { uploadChatAttachment } = await import("@/lib/chat-attachment-store");
-    state.agents = [{ id: "main", executionKind: "a2a" }];
+  it("is uploaded to the default agent's workspace and sent, with no refusal", async () => {
+    const store = await import("@/lib/chat-attachment-store");
+    const upload = vi.mocked(store.uploadChatAttachment);
+    upload.mockResolvedValueOnce({
+      workspaceId: "ws-main",
+      path: "attachments/2026/sep/21/invoice.pdf",
+      fileName: "invoice.pdf",
+      mimeType: "application/pdf",
+      size: 4,
+    } as never);
+    // This file's session mock names every chat's agent `main`, so `main` is the shared agent here
+    // and the installation's default agent is another one.
+    state.agents = [
+      { id: "main", executionKind: "a2a" },
+      { id: "home", isDefault: true, executionKind: "embedded" },
+    ];
     render(<AgentRuntimeProvider agentName="main" sessionKey="agent:main:aa:remote"><div /></AgentRuntimeProvider>);
     await waitFor(() => expect(state.runtimeOptions?.onNew).toBeTypeOf("function"));
     const pdf = new File(["%PDF"], "invoice.pdf", { type: "application/pdf" });
@@ -135,14 +150,13 @@ describe("a file attached in a chat with an agent on another installation", () =
       });
     });
 
-    expect(uploadChatAttachment).not.toHaveBeenCalled();
-    expect(state.sendMessage).not.toHaveBeenCalled();
-    expect(state.toastErrors).toEqual([
-      "Files cannot be sent to an agent on another installation yet. Remove the attachment and send your message on its own.",
-    ]);
-    expect(state.setTextCalls).toContain("here is the invoice");
-    expect(state.addAttachmentCalls).toHaveLength(1);
-    expect((state.addAttachmentCalls[0] as File).name).toBe("invoice.pdf");
+    expect(upload).toHaveBeenCalledTimes(1);
+    // NOT the chat's own agent: it runs elsewhere and has no workspace on this installation.
+    expect(upload.mock.calls[0]?.[1]).toBe("home");
+    expect(state.toastErrors).toEqual([]);
+    expect(state.sendMessage).toHaveBeenCalledTimes(1);
+    expect(String(state.sendMessage.mock.calls[0]?.[0])).toContain("here is the invoice");
+    expect(String(state.sendMessage.mock.calls[0]?.[0])).toContain("<chat-attachments>");
   });
 
   it("control: words alone go through, in the same chat", async () => {

@@ -5,6 +5,7 @@ import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
 import { cancelA2aDirectChatTurns } from "../../a2a/conversation/cancel.js";
 import { resetA2aChainsForLocalTurn } from "../../a2a/conversation/local-actor.js";
 import { sendA2aConversationMessage } from "../../a2a/conversation/outbound.js";
+import { prepareA2aOutgoingFiles } from "../../a2a/files/conversation-files-offer.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import type { AbortReason } from "../../agents/abort-reason.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
@@ -66,6 +67,7 @@ import {
   isChatStopCommandText,
   resolveChatRunExpiresAtMs,
 } from "../chat-abort.js";
+import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
 import { type ChatImageContent, parseMessageWithAttachments } from "../chat-attachments.js";
 import { readHistoryPage } from "../chat-history-index.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
@@ -1236,11 +1238,28 @@ export const chatHandlers: GatewayRequestHandlers = {
         respond(true, { ok: true, aborted: false, runIds: [] });
         return;
       }
+      // FILES, BY STRUCTURE. A message's attachments are the `<chat-attachments>`
+      // manifest of workspace references the browser put in it, exactly as in a
+      // local chat, and its ONE codec lifts them out here. The manifest never
+      // crosses to the other instance: what crosses is the person's own words
+      // and one offered set, made under this instance's own authority once the
+      // conversation is known (`a2a/files/conversation-files-offer.ts`). The
+      // person's own chat keeps the whole message, manifest and all, which is
+      // what draws their attachments in their own bubble.
+      const lifted = extractAttachmentManifestFromText(remoteText.message);
       const sent = await sendA2aConversationMessage({
         sessionKey,
         target: a2aExecution.target,
         transport: a2aExecution.transport,
-        text: remoteText.message,
+        text: lifted.text,
+        localText: remoteText.message,
+        prepareFiles: (conversation, crossingText) =>
+          prepareA2aOutgoingFiles({
+            contextKey: conversation.contextKey,
+            sessionKey,
+            text: crossingText,
+            attachments: lifted.attachments,
+          }),
         idempotencyKey: p.idempotencyKey,
         // The browser keeps its own copy of a message until a transcript row
         // carries the same client id, and retires it on nothing else. The same

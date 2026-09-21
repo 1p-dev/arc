@@ -82,7 +82,7 @@ import { getA2aGrant } from "../store/grants.js";
 import type { A2aOfferedFileSet } from "../transport/reply-stream.js";
 import { a2aTransferOfferPartJson } from "../wire/transfer-offer.js";
 import { isA2aTwoInstanceTestMode } from "../two-instance-test-mode.js";
-import { a2aTransferOfferClaims } from "./transfer-arrival-statement.js";
+import { a2aTransferOfferClaims } from "./transfer-offer-claims.js";
 import {
   a2aTransferMayServe,
   a2aTransferPublicBaseUrl,
@@ -149,11 +149,15 @@ export type A2aInstanceTransferAdapter = {
     contextKey: string;
     files: readonly A2aTransferOfferFile[];
     names?: readonly string[];
+    /** How many files the sender named and could not read, so they were left out. Said in the sending chat's entry. */
+    skipped?: number;
   }): Promise<{ ok: true; offer: TransferOffer } | TransferRefusal>;
   /** The offers this conversation has made that the peer has not answered for, as reply-stream frames. */
   unansweredOffers(contextKey: string): A2aOfferedFileSet[];
   /** The local person's own file names for a set this instance offered. What a notice queue's `namesOf` asks. */
   namesOf(setId: string): readonly string[] | undefined;
+  /** How many files were left out of a set this instance offered. What a notice queue's `skippedOf` asks. */
+  skippedOf(setId: string): number | undefined;
   /** The conversation a set belongs to, from the component's own record. Remembered per set. */
   purposeOf(setId: string): TransferPurpose | null;
   /** One background `touch()`, and the timer armed. Boot calls it once. */
@@ -174,21 +178,26 @@ export function createA2aInstanceTransferAdapter(deps: {
 }): A2aInstanceTransferAdapter {
   let component: InstanceTransfer | null = null;
   const purposes = new Map<string, TransferPurpose>();
-  const names = new Map<string, readonly string[]>();
+  const names = new Map<string, { own?: readonly string[]; skipped?: number }>();
   const unanswered = new Map<string, Map<string, TransferOffer>>();
   // The names of the ONE offer being made right now: the component says `offered` before it
   // has told anybody the set's id, and offers are taken one at a time so this is never two.
-  let namesBeingOffered: readonly string[] | undefined;
-  const notices = deps.notices ?? createA2aTransferNoticeQueue({ namesOf: (setId) => names.get(setId) });
+  let namesBeingOffered: { own?: readonly string[]; skipped?: number } | undefined;
+  const notices =
+    deps.notices ??
+    createA2aTransferNoticeQueue({
+      namesOf: (setId) => names.get(setId)?.own,
+      skippedOf: (setId) => names.get(setId)?.skipped,
+    });
   let timer: ReturnType<typeof setInterval> | null = null;
   let accepting: Promise<unknown> = Promise.resolve();
   let offering: Promise<unknown> = Promise.resolve();
 
-  function rememberNames(setId: string, own: readonly string[] | undefined): void {
-    if (!own?.length || names.has(setId)) {
+  function rememberNames(setId: string, said: { own?: readonly string[]; skipped?: number } | undefined): void {
+    if ((!said?.own?.length && !said?.skipped) || names.has(setId)) {
       return;
     }
-    names.set(setId, own);
+    names.set(setId, said);
     if (names.size > A2A_TRANSFER_NOTICE_REMEMBERED_SETS) {
       const oldest = names.keys().next().value;
       if (oldest !== undefined) {
@@ -322,7 +331,8 @@ export function createA2aInstanceTransferAdapter(deps: {
     if (!toPeerId) {
       return { ok: false as const, reason: "unauthorized" as const };
     }
-    namesBeingOffered = p.names;
+    const said = { ...(p.names ? { own: p.names } : {}), ...(p.skipped ? { skipped: p.skipped } : {}) };
+    namesBeingOffered = said;
     try {
       const made = await built.offer({
         toPeerId,
@@ -330,7 +340,7 @@ export function createA2aInstanceTransferAdapter(deps: {
         files: p.files.map((file) => ({ ...file })),
       });
       if (made.ok) {
-        rememberNames(made.offer.setId, p.names);
+        rememberNames(made.offer.setId, said);
         rememberUnanswered(p.contextKey, made.offer);
       }
       return made;
@@ -397,7 +407,8 @@ export function createA2aInstanceTransferAdapter(deps: {
       return result;
     },
     unansweredOffers,
-    namesOf: (setId) => names.get(setId),
+    namesOf: (setId) => names.get(setId)?.own,
+    skippedOf: (setId) => names.get(setId)?.skipped,
     purposeOf,
     start() {
       touch();
@@ -424,8 +435,8 @@ export function createA2aInstanceTransferAdapter(deps: {
  * the two agree.
  *
  * A REFUSED OFFER IS SAID IN THE CHAT ONCE, because the message that carried it
- * told this chat its files were following (`transfer-arrival-statement.ts`) and
- * nothing else ever would: no set exists here to fail. It goes through the one
+ * crossed with its files named in it and nothing else here ever would say what
+ * became of them: no set exists to fail. It goes through the one
  * notice queue as a `failed` set that never began, with the count and size the
  * offer CLAIMED (their one owner bounds them), and only when that claim is well
  * formed and the component holds no set of that id, so a real set's own news is
@@ -480,11 +491,6 @@ export async function acceptA2aOfferedArtifact(
     receipt: "none",
     reason: taken.reason,
   });
-}
-
-/** `reply-stream.ts`'s `offeredFiles`, for the PAIRED route only. */
-export async function a2aUnansweredOffersFor(conversation: { contextKey: string }): Promise<A2aOfferedFileSet[]> {
-  return (await getA2aInstanceTransfer())?.unansweredOffers(conversation.contextKey) ?? [];
 }
 
 type Boot = {

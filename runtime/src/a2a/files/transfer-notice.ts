@@ -401,6 +401,8 @@ export type A2aTransferSetNotice = {
   folder?: string;
   /** The LOCAL person's own file names. Sender only, bounded, for a card only. */
   names?: string[];
+  /** How many files the sender named and could not read here, so they were never offered. Sender only. */
+  skipped?: number;
 };
 
 const count = (value: unknown): number =>
@@ -420,6 +422,7 @@ export function a2aTransferSetNotice(
   event: TransferEvent,
   state: A2aTransferSetState,
   ownNames?: readonly string[],
+  skippedHere?: number,
 ): A2aTransferSetNotice {
   const side: A2aTransferNoticeSide = event.direction === "outbound" ? "sender" : "receiver";
   const files = Array.isArray(event.files) ? event.files : [];
@@ -445,6 +448,7 @@ export function a2aTransferSetNotice(
     ...(state === "failed" ? { reason: failureReason(event) } : {}),
     ...(side === "receiver" ? { folder: a2aTransferInboxFolder(event.setId) } : {}),
     ...(names.length > 0 ? { names } : {}),
+    ...(side === "sender" && count(skippedHere) > 0 ? { skipped: count(skippedHere) } : {}),
   };
 }
 
@@ -457,11 +461,15 @@ export function a2aTransferSetSentence(notice: A2aTransferSetNotice): string {
   const what = `${notice.filesTotal} ${one ? "file" : "files"} (${formatPayloadBytes(notice.bytesTotal)})`;
   const receiver = notice.side === "receiver";
   const where = notice.folder ? ` ${one ? "It is" : "They are"} in the workspace folder "${notice.folder}".` : "";
+  // Said once, where the set is first told: a count, never a name.
+  const leftOut = notice.skipped
+    ? ` ${notice.skipped} more ${notice.skipped === 1 ? "file that was named could not be read here and was" : "files that were named could not be read here and were"} not offered.`
+    : "";
   switch (notice.state) {
     case "offered":
       return receiver
         ? `The other instance has shared ${what} with this chat. Nothing has been fetched yet.`
-        : `${what} from this chat ${one ? "has" : "have"} been offered to the other instance.`;
+        : `${what} from this chat ${one ? "has" : "have"} been offered to the other instance.${leftOut}`;
     case "fetching":
       return receiver
         ? `${what} from the other instance ${one ? "is" : "are"} being fetched.`
@@ -511,6 +519,8 @@ export function createA2aTransferNoticeQueue(
   deps: {
     /** The sending side's own file names for a set, remembered by whoever made the offer. */
     namesOf?: (setId: string) => readonly string[] | undefined;
+    /** How many files the sending side named and left out of a set. */
+    skippedOf?: (setId: string) => number | undefined;
     /** A test's queue. Production is the A2A peer door onto the durable session-input queue. */
     deliver?: DeliverPeerInput;
   } = {},
@@ -624,7 +634,7 @@ export function createA2aTransferNoticeQueue(
         }
         const setId = event.setId;
         const contextKey = event.purpose.ref;
-        const notice = a2aTransferSetNotice(event, state, deps.namesOf?.(setId));
+        const notice = a2aTransferSetNotice(event, state, deps.namesOf?.(setId), deps.skippedOf?.(setId));
         tail = tail
           .then(() => write(setId, contextKey, notice))
           .catch(() => false)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentSupportsComposerMedia } from "@/lib/agent-detail-policy";
+import { agentSupportsComposerAttachments, agentSupportsComposerMedia } from "@/lib/agent-detail-policy";
 
 /**
  * The composer's attachment, voice-message, speak-back and call controls all
@@ -18,10 +18,16 @@ describe("composer media policy", () => {
     expect(agentSupportsComposerMedia({ id: "support", sandbox: true })).toBe(false);
   });
 
-  it("withholds them from an agent on another installation", () => {
-    // It has nothing of this installation's: it cannot open a file here, hear a
-    // recording or speak, and its chat carries words only.
+  it("withholds voice and speech from an agent on another installation, and OFFERS it attachments", () => {
+    // It cannot hear a recording here or speak. A FILE travels to it: the gateway offers it to the
+    // other instance and it arrives in an inbox folder there.
     expect(agentSupportsComposerMedia({ id: "acme-researcher", executionKind: "a2a" })).toBe(false);
+    expect(agentSupportsComposerAttachments({ id: "acme-researcher", executionKind: "a2a" })).toBe(true);
+    // Controls: the two kinds with no tool to open a file still get no attachment control.
+    expect(agentSupportsComposerAttachments({ id: "passthrough" })).toBe(false);
+    expect(agentSupportsComposerAttachments({ id: "support", sandbox: true })).toBe(false);
+    expect(agentSupportsComposerAttachments({ id: "main" })).toBe(true);
+    expect(agentSupportsComposerAttachments(null)).toBe(true);
     // Control: a described LOCAL agent keeps them.
     expect(agentSupportsComposerMedia({ id: "main", executionKind: "embedded" })).toBe(true);
   });
