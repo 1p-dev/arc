@@ -29,11 +29,15 @@ describe("the management tool's action union", () => {
     }
   });
 
-  it("still has no action that reads or confirms a PAIRING code", () => {
-    // The pairing half of the human-only rule is untouched by the open ruling,
-    // and this is where it is enforced: an action that does not exist cannot be
-    // called by a model that has been argued into trying.
-    for (const forbidden of ["code", "approve", "claim", "confirm", "openConfirm", "open.confirm"]) {
+  it("still has no action that ENTERS a pairing code or presses the confirm click", () => {
+    // An action that does not exist cannot be called by a model that has been
+    // argued into trying. Since the operator's ruling of 2026-09-21 an agent
+    // may show the code of a request THIS instance made (`code`) and finish the
+    // import (`claim`, safe by construction under pairing wire 4); entering a
+    // code stays a person's. This pin still named `code` and `claim` and had
+    // been red on main since that ruling landed, unseen because no lane named
+    // this file. `../contract.test.ts` pins the same rule from the pairing side.
+    for (const forbidden of ["approve", "enter", "accept", "confirm", "openConfirm", "open.confirm"]) {
       expect(A2A_MANAGEMENT_TOOL_ACTIONS as readonly string[], forbidden).not.toContain(forbidden);
     }
   });
@@ -74,14 +78,11 @@ describe("which open methods only a person may call", () => {
     }
   });
 
-  it("keeps the three pairing methods gated beside it", () => {
+  it("keeps entering a pairing code gated beside it, and nothing else", () => {
+    // `pairCode` and `pairClaim` left the list with the ruling of 2026-09-21
+    // (`../contract.ts` says why each is safe for an agent).
     expect([...A2A_HUMAN_ONLY_RPC_METHODS].toSorted()).toEqual(
-      [
-        A2A_RPC_METHODS.pairCode,
-        A2A_RPC_METHODS.pairApprove,
-        A2A_RPC_METHODS.pairClaim,
-        A2A_RPC_METHODS.openConfirm,
-      ].toSorted(),
+      [A2A_RPC_METHODS.pairApprove, A2A_RPC_METHODS.openConfirm].toSorted(),
     );
   });
 
