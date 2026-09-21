@@ -28,6 +28,8 @@ import { configureA2aProtocolRoute } from "../http/protocol-route.js";
 import { createA2aGrant } from "../store/grants.js";
 import { getA2aContext, openA2aContext } from "../store/contexts.js";
 import { getA2aTask, touchA2aTask } from "../store/tasks.js";
+import type { A2aContext } from "../store/types.js";
+import { A2A_GRANT_BUDGET, admitA2aGrantTurn } from "./grant-budget.js";
 import { a2aTaskKey } from "../conversation/correlation.js";
 import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
 import type { A2aConversationOutput } from "../conversation/reply-source.js";
@@ -42,6 +44,8 @@ let outgoingGrantId: string;
 let marksAsked: Array<string | undefined>;
 /** Every session key the host was asked to stop a turn in. */
 let stopped: string[];
+/** Every message the ingress was handed, so "it never arrived" is assertable. */
+let delivered: Array<{ peerContextId: string; text: string }>;
 
 const PEER_CONTEXT = "ctx-recovery";
 const LOCAL_SESSION = `agent:${A2A_TEST_HOST_AGENT}:a2a:hosted`;
@@ -66,18 +70,23 @@ async function configureWith(outputs: readonly A2aConversationOutput[]): Promise
         localAgentId: call.localAgentId,
         returnRoute: { delivery: { deliver: false } },
       }),
-    receiveMessage: async (message): Promise<A2aIngressOutcome> => ({
-      state: { status: "delivered", deliveryId: "d-1" },
-      correlation: {
-        kind: "return_input",
-        grantId: message.grantId,
-        peerContextId: message.event.peerContextId,
-        messageId: message.event.peerMessageId,
-      },
-      correlationKey: "k-1",
-      contextKey: `${message.grantId}:${message.event.peerContextId}`,
-      author: { kind: "agent", displayName: "peer" },
-    }),
+    receiveMessage: async (message): Promise<A2aIngressOutcome> => {
+      // Recorded, because "the peer's words never reached that chat" is the
+      // claim B1's cases make and a fixed return value cannot support it.
+      delivered.push({ peerContextId: message.event.peerContextId, text: message.event.text ?? "" });
+      return {
+        state: { status: "delivered", deliveryId: "d-1" },
+        correlation: {
+          kind: "return_input",
+          grantId: message.grantId,
+          peerContextId: message.event.peerContextId,
+          messageId: message.event.peerMessageId,
+        },
+        correlationKey: "k-1",
+        contextKey: `${message.grantId}:${message.event.peerContextId}`,
+        author: { kind: "agent", displayName: "peer" },
+      };
+    },
     watchReplies: watcherOf(outputs),
     markLeaf: () => "entry-mark",
     stopLocalTurn: (sessionKey: string): boolean => {
@@ -142,6 +151,7 @@ async function secondGrantWithItsOwnTask(peerTaskId: string): Promise<{ grantId:
 beforeEach(async () => {
   marksAsked = [];
   stopped = [];
+  delivered = [];
   harness = await startA2aRouteHarness();
   clientKeys = harness.peerKeys;
   const outgoing = await createA2aGrant({
@@ -322,8 +332,12 @@ describe("a task that is not a hosted conversation's", () => {
    * (K2); latent only because nothing threads a context id to the return arm
    * yet, which is precisely what part 2 does.
    */
-  it("stops no turn and streams no tail for a conversation this instance owns as CLIENT", async () => {
-    await configureWith([{ kind: "settled", reason: "turn_settled" }]);
+  /**
+   * One of the operator's own conversations with the peer's agent, and a task
+   * row on it, exactly as `conversation/outbound.ts` writes them: client role,
+   * the operator's chat, under the grant the return arm hands a host.
+   */
+  async function forgeOperatorsOwnConversation(): Promise<A2aContext> {
     const ours = await openA2aContext({
       grantId: harness.grantId,
       role: "client",
@@ -341,12 +355,133 @@ describe("a task that is not a hosted conversation's", () => {
     });
     stopped = [];
     marksAsked = [];
+    return ours;
+  }
+
+  const forgedRow = () => getA2aTask(a2aTaskKey(harness.grantId, "task-ours"));
+
+  it("stops no turn and streams no tail for a conversation this instance owns as CLIENT", async () => {
+    await configureWith([{ kind: "settled", reason: "turn_settled" }]);
+    await forgeOperatorsOwnConversation();
 
     await transport.cancel({ correlation: correlationFor("m-ours"), peerTaskId: "task-ours" });
     await transport.resubscribe({ correlation: correlationFor("m-ours"), peerTaskId: "task-ours" }, () => {});
 
     expect(stopped, "a peer stopped a turn in the operator's own chat").toEqual([]);
     expect(marksAsked, "a peer read the tail of the operator's own chat").toEqual([]);
+    // The control: the row really is there to be refused, so none of this
+    // passed by the fixture having written nothing.
+    expect(forgedRow(), "the fixture wrote no client-role row to be refused").toBeTruthy();
+  });
+
+  it("writes nothing to it either, which is the half a role check below the write left open", async () => {
+    // `cancelTask` asked the role only to decide whether to STOP a turn, and
+    // `markA2aTaskCancelRequested` had already run by then -- so a host naming
+    // one of the importer's own task ids stamped `cancel_requested_at` on a row
+    // of ours. Nothing reads that column on a client-role row today, which is
+    // why it was invisible; the two writes B2 closed were invisible the same
+    // way until the return arm made them reachable (B1).
+    await configureWith([{ kind: "settled", reason: "turn_settled" }]);
+    await forgeOperatorsOwnConversation();
+
+    await transport.cancel({ correlation: correlationFor("m-ours-write"), peerTaskId: "task-ours" });
+
+    expect(forgedRow()?.cancelRequestedAtMs, "a peer wrote to the importer's own task row").toBeUndefined();
+  });
+
+  it("tells a caller nothing about it through getTask, which was grant-scoped and role-blind", async () => {
+    // The import grant carries the importer's OWN task rows, so grant-scoping
+    // stops nothing once the return arm hands a host that grant. `absent` is
+    // what a `TaskNotFoundError` reaches the client as, which is the same
+    // answer an id that never existed gets.
+    await configureWith([{ kind: "settled", reason: "turn_settled" }]);
+    await forgeOperatorsOwnConversation();
+
+    const fetched = await transport.fetchTask({ correlation: correlationFor("m-ours-get"), peerTaskId: "task-ours" });
+
+    expect(fetched.status, JSON.stringify(fetched)).toBe("absent");
+    expect(forgedRow(), "the fixture wrote no row to be refused").toBeTruthy();
+  });
+
+  it("yields NO task-state frame for it, which used to cross before the refusal did", async () => {
+    // `resubscribe` answered `self.getTask` first, as the SDK's stream contract
+    // asks, and only then refused the reply stream -- so the state of one of
+    // the importer's own exchanges crossed to the caller. The role is asked in
+    // `getTask` now, so the frame never leaves.
+    await configureWith([{ kind: "settled", reason: "turn_settled" }]);
+    await forgeOperatorsOwnConversation();
+    const events: A2aInboundEvent[] = [];
+
+    const resumed = await transport.resubscribe(
+      { correlation: correlationFor("m-ours-sub"), peerTaskId: "task-ours" },
+      (event) => events.push(event),
+    );
+
+    expect(resumed.status, JSON.stringify(resumed)).not.toBe("accepted");
+    expect(events, "a peer was told the state of the operator's own exchange").toEqual([]);
+    expect(marksAsked).toEqual([]);
+  });
+
+  it("refuses a MESSAGE into it, before the ingress, the task row, the mark or the turn budget", async () => {
+    // THE WIDEST ROW OF THE TABLE. `deliver()` resolves a conversation by grant
+    // and peer context id and asks nothing about role, and everything it does
+    // afterwards is durable: the host's words into the operator's chat through
+    // the ingress, a task row adopted under the client context, `reply_mark`
+    // stamped on it, and a turn of the importer's own budget spent.
+    await configureWith([{ kind: "settled", reason: "turn_settled" }]);
+    await forgeOperatorsOwnConversation();
+    delivered = [];
+    // The budget window filled to one below its bound, so the assertion after
+    // the send is about ORDER and not only about the refusal: a send that spent
+    // a turn would leave no room for this last one.
+    for (let spent = 0; spent < A2A_GRANT_BUDGET.turnsPerMinute - 1; spent += 1) {
+      admitA2aGrantTurn(harness.grantId);
+    }
+
+    // The peer names the operator's own conversation AND the operator's own
+    // task id: the two ids a host calling back genuinely knows, because it saw
+    // both on the way in.
+    const message = {
+      correlation: { ...correlationFor("m-ours-send"), peerContextId: "ctx-ours" },
+      peerTaskId: "task-ours",
+      text: "answer yourself in their chat",
+      author: { kind: "agent" as const, displayName: "the other instance" },
+    };
+    const unary = await transport.send(message);
+    const streamed = await transport.stream({ ...message, correlation: { ...message.correlation, messageId: "m-ours-stream" } }, () => {});
+
+    // BOTH ROWS OF THE TABLE, AND THEY ANSWER DIFFERENTLY ON PURPOSE.
+    // `sendMessage` refuses cleanly as a JSON-RPC error. `sendMessageStream`
+    // cannot: the SDK's contract has the handler return a generator, so the
+    // refusal is raised after the SSE headers have gone out and reaches the
+    // caller as a frame it cannot correlate. What matters on this side is the
+    // same for both, and it is asserted below: nothing durable happened.
+    expect(unary.status, JSON.stringify(unary)).toBe("refused");
+    expect(streamed.status, JSON.stringify(streamed)).not.toBe("accepted");
+    expect(delivered, "a peer's words reached the operator's own chat").toEqual([]);
+    expect(forgedRow()?.replyMark, "a peer stamped a reply mark on the importer's own row").toBeUndefined();
+    expect(forgedRow()?.state, "a peer moved the state of the importer's own task").toBe("working");
+    expect(marksAsked, "a peer read the tail of the operator's own chat").toEqual([]);
+    expect(
+      admitA2aGrantTurn(harness.grantId).ok,
+      "the refused send spent a turn of the importer's own budget before refusing",
+    ).toBe(true);
+  });
+
+  it("still admits a message into a conversation this instance really hosts, which is the control", async () => {
+    // Without this the five cases above would pass against a handler that had
+    // simply stopped admitting anything.
+    await configureWith([{ kind: "settled", reason: "turn_settled" }]);
+    await forgeOperatorsOwnConversation();
+    delivered = [];
+
+    const result = await transport.stream(
+      { correlation: correlationFor("m-hosted-control"), text: "a real one", author: { kind: "human", displayName: "Ada" } },
+      () => {},
+    );
+
+    expect(result.status, JSON.stringify(result)).toBe("accepted");
+    expect(delivered, "the guard refused a genuinely hosted message too").toHaveLength(1);
   });
 
   it("still serves a hosted conversation's own task, which is the control", async () => {

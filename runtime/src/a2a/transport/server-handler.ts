@@ -68,7 +68,12 @@ import type { A2aReplyWatchDeps } from "../conversation/reply-source.js";
 import { streamA2aConversationReplies, type A2aReplyWatcher } from "./reply-stream.js";
 import { projectForPeer as realProjectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
 import { findA2aContext } from "../store/contexts.js";
-import { countOpenA2aConversations, findA2aConversationForTask, reattachA2aChain } from "./hosted-task.js";
+import {
+  countOpenA2aConversations,
+  findA2aConversationForTask,
+  isA2aTaskOnHostedConversation,
+  reattachA2aChain,
+} from "./hosted-task.js";
 import { admitA2aGrantConversation, admitA2aGrantTurn, openA2aGrantStream } from "./grant-budget.js";
 import { getA2aTask, markA2aTaskCancelRequested, recordA2aTaskReplyMark, touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
@@ -275,6 +280,41 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     }
     if (peerContextId) {
       const existing = findA2aContext({ grantId: call.grantId, peerContextId });
+      if (existing && existing.role !== "server") {
+        // A CONVERSATION OF OURS, NOT ONE OF THIS PEER'S, AND EVERY DURABLE
+        // THING `deliver()` DOES BELOW WOULD BE DONE TO IT.
+        //
+        // `findA2aContext` is keyed on the grant and the peer's context id and
+        // asks nothing about role. Under an INCOMING grant that is harmless:
+        // the only rows under such a grant are the ones `admitA2aHostedContext`
+        // opened, and they are all server-role. It stops being harmless the
+        // moment a context id is threaded to `authorizeA2aRequest`, because its
+        // return arm hands a host calling back the IMPORT grant -- and the rows
+        // under THAT grant are the operator's own conversations with the peer's
+        // agent, in the operator's own chats.
+        //
+        // What that would have reached, item by item, is why this is a refusal
+        // rather than a note: the importer's own turn budget spent
+        // (`admitA2aGrantTurn`), the host's words put into the operator's chat
+        // through the ingress, a task row adopted under the client context
+        // (`touchA2aTask`), `reply_mark` stamped on it, and -- on the streaming
+        // arm -- `streamA2aConversationReplies` reading the operator's own chat
+        // from that mark and projecting every assistant row written after it
+        // back to the host. Found by the independent review of C1b (B1).
+        //
+        // THE PROACTIVE ARM IS A SEPARATE BRANCH, NOT A RELAXATION OF THIS ONE.
+        // A host speaking first into a conversation the importer opened is a
+        // real capability (section 02 chunk C2), and when it lands it is
+        // admitted ABOVE this line on its own authority -- the return origin
+        // approved at pairing -- and answers with no reply stream, because a
+        // hosted reply stream over a client-role conversation is nonsense in
+        // all three of the ways listed above.
+        throw refuse(
+          "unknown_context",
+          "resolve_context",
+          `context ${peerContextId} is this instance's own conversation, not one this caller hosts`,
+        );
+      }
       if (existing) {
         return existing;
       }
@@ -450,6 +490,15 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
         // the same thing as one asking after an id that never existed.
         throw new sdk.TaskNotFoundError({ message: "no such task" });
       }
+      // AND GRANT-SCOPED IS NOT THE SAME AS HOSTED. The import grant carries
+      // the importer's OWN task rows -- the ones `conversation/outbound.ts`
+      // writes for the operator's chats -- so once the return arm hands a host
+      // that grant, this row is not necessarily one the caller has any part in.
+      // The same word as an id that never existed, because which of the two it
+      // was is a log line and not a reply (B1).
+      if (!isA2aTaskOnHostedConversation(row.contextKey)) {
+        throw new sdk.TaskNotFoundError({ message: "no such task" });
+      }
       return taskFor({ peerTaskId: row.peerTaskId, peerContextId: peerContextIdOf(row.contextKey), state: row.state });
     },
 
@@ -461,6 +510,18 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       const taskKey = a2aTaskKey(call.grantId, params.id);
       const row = getA2aTask(taskKey);
       if (!row) {
+        throw new sdk.TaskNotFoundError({ message: "no such task" });
+      }
+      // ASKED BEFORE ANYTHING IS WRITTEN, which is the half that was open.
+      // The role check below the stamp kept a host from STOPPING a turn in the
+      // operator's chat, and that was the loud half; the quiet half is that
+      // `markA2aTaskCancelRequested` had already run, so a host naming one of
+      // the importer's own task ids stamped `cancel_requested_at` on a row of
+      // ours. Nothing reads that column on a client-role row today, which is
+      // why it was invisible; the same was true of the two writes B2 closed
+      // until the return arm made them reachable. A peer does not write to this
+      // instance's own conversations, whether or not anything reads it back.
+      if (!isA2aTaskOnHostedConversation(row.contextKey)) {
         throw new sdk.TaskNotFoundError({ message: "no such task" });
       }
       // A TASK THAT HAS ALREADY FINISHED STOPS NOTHING. The hook is per
@@ -475,7 +536,7 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       // A requested cancellation is recorded as a REQUEST. The state column is
       // untouched, because the two facts disagree until the work actually stops
       // and a late completion has to stay visible.
-      const updated = (await markA2aTaskCancelRequested(taskKey, now)) ?? row;
+      const updated = (await markA2aTaskCancelRequested({ taskKey, contextKey: row.contextKey, now })) ?? row;
       // AND THE WORK ACTUALLY STOPS. Recording the request and letting the turn
       // run to completion would spend this instance's model budget on an answer
       // the peer has said it no longer wants, and `docs/conversations.md` maps
@@ -505,6 +566,13 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
         // The task's current state first, which is the SDK's stream contract and
         // is grant-scoped: an id this grant has no row for is a
         // `TaskNotFoundError` here exactly as it is on `getTask`.
+        //
+        // AND THE ROLE IS ASKED THERE TOO, WHICH IS WHY IT IS ASKED HERE. This
+        // used to yield a task-state frame for a client-role row and only then
+        // refuse the reply stream below, so the state of one of the importer's
+        // own exchanges crossed before the refusal did. Routing through
+        // `self.getTask` rather than reading the row again is what keeps the
+        // two answers from drifting apart (B1).
         const call = requireCall(context);
         const task = await self.getTask({ tenant: "", id: params.id }, context);
         yield sdk.StreamResponse.fromJSON({ task: sdk.Task.toJSON(task) });

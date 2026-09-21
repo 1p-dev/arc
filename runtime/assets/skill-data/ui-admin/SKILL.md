@@ -1,6 +1,6 @@
 ---
 name: ui-admin
-description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Branding, Runtime, Providers, Agent Models, Image Models, Voice, Vault, Devices, Engram, Fold, Chat Index, Resources, Usage, Backups, Skills, Messaging, Phone lines, Webhooks, Alerts or LLM Endpoints."
+description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Branding, Runtime, Providers, Agent Models, Image Models, Voice, Vault, Devices, Connections, Engram, Fold, Chat Index, Resources, Usage, Backups, Skills, Messaging, Phone lines, Webhooks, Alerts or LLM Endpoints."
 parent: ui-assistant
 metadata:
   easy:
@@ -39,6 +39,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Vault (`/admin/vault`) | the `ui-vault` skill | searchable encrypted credentials and secure notes, safe metadata, access, rotation, deletion, lock status and migration controls |
 | API keys (`/admin/api-keys`) | -- (info) | the keys external apps use to reach this installation through its LLM endpoints: create with an optional expiry, revoke, and see last use |
 | Devices (`/admin/devices`) | the `ui-devices` skill | every paired browser and Easy Rider computer: pairing requests to approve, Rename, Forget against Revoke, stale housekeeping |
+| Connections (`/admin/connections`) | the `ui-connections` skill | sharing an agent with another Easy installation, and public links, in four tabs: Shared by you, Requests (`/admin/connections/requests`), Shared with you (`/admin/connections/shared-with-you`) and Public links (`/admin/connections/public-links`) |
 | Skills (`/admin/skills`) | the `ui-skills` skill | the skill catalogue: browse, search, enable, configure credentials. Sits under **Memory** |
 | Engram (`/admin/engram`) | the `ui-engram` skill | global Memory Space sleep queue, run history, scheduling, health checks and safety recovery |
 | Fold (`/admin/fold`) | the `ui-fold` skill | global health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls |
@@ -48,7 +49,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Development Testing (`/admin/development-testing`) | -- (development only) | disk-health simulation for exercising the low-disk safeguard (the `ui-system` skill has the safeguard) |
 | Voice Harness (`/admin/voice-harness`) | -- (Advanced) | standalone voice-chat page for voice-only interaction and diagnostics |
 
-Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`); Branding is a single page now (`/admin/branding`), its User half having become `/admin/user`; Chat Index, Vault, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
+Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`); Branding is a single page now (`/admin/branding`), its User half having become `/admin/user`; Chat Index, Vault, Connections, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
 
 **Redirects.** `/settings/*`, `/manage/*` and bare paths such as `/skills`, `/usage`, `/devices`, `/backups` and `/debug/logs` redirect permanently into their `/admin/*` home, keeping their sub-path. Use the `/admin/*` form when pointing an operator somewhere.
 

@@ -1,0 +1,68 @@
+---
+name: ui-connections
+parent: ui-admin
+description: "The Connections page (/admin/connections): share an agent with another Easy installation, or open one to the public. Tabs: Shared by you, Requests, Shared with you, Public links. Load when the operator asks where to share an agent, about a link someone sent, who has access, or a pairing code."
+tags: [connections, share, sharing, shared, publish, link, share-link, pairing, pair, code, approve, turn-down, request, requests, waiting, access, who-has-access, end-access, revoke, stop-sharing, new-link, remove, refresh-card, imported, remote-agent, another-installation, other-instance, public, public-link, public-links, open-to-anyone, sandboxed, website-chat, chat-bot, support-bot, limits, turns, retention, suspend, resume, new-address, rotate, close, copy-link, view-agent, review-requests, security]
+metadata:
+  easy:
+    emoji: "\U0001F517"
+disable-model-invocation: true
+---
+
+# Connections (/admin/connections)
+
+In the sidebar: Admin → Security → Connections. Two kinds of sharing live here. A **paired** share lets one other Easy installation use one of this installation's agents, after a person on each side has agreed. A **public link** lets anybody with the address talk to a sandboxed agent, with no pairing. The page covers the whole installation, so the project selector in the header changes nothing on it, and it re-reads itself every fifteen seconds while open, so a request appears without a reload.
+
+Use the page's words with the operator: installation, share, link, code, access. A shared agent runs on the installation that shared it, so its model, tools, files and memory are set there and only there.
+
+## Send them to the right tab
+
+Each tab is a route. Take the operator straight to the one that answers them:
+
+| They say | Tab | Route |
+|---|---|---|
+| "where do I share an agent", "who has access to my agent", "stop sharing it" | Shared by you | `/admin/connections` |
+| "someone asked for access", "where do I type the code" | Requests | `/admin/connections/requests` |
+| "someone sent me a link", "where is the agent they shared", "what code do I read out" | Shared with you | `/admin/connections/shared-with-you` |
+| "make my support bot public", "a chat bot for my website" | Public links | `/admin/connections/public-links` |
+
+A pairing notice in chat links to the page with the request or the approval it is about, and the page opens on the tab and the row that hold it.
+
+## Shared by you
+
+- **Publish.** The operator picks an agent this installation runs (one that was shared with it cannot be passed on), and may write a name and a line about it for the people it is sent to. The card those people will see is shown before anything is published. Publishing gives a link and nothing else: whoever holds it sees that card, and can use the agent only after they ask and somebody here approves them with a code.
+- Each shared agent shows its link with **Copy link**, **New link** (the old one stops opening; people already approved keep their access) and **Stop sharing**, which kills the link and ends every approval given through it at once. What those people already received stays with them.
+- **Who has access** lists every installation that was approved, with **End access** for one of them. An ended row stays on the list marked Ended, so "did I already turn this off" has an answer.
+
+## Requests
+
+Somebody who opened a link and asked. The tab carries a count while anyone is waiting, and every other tab shows a notice with **Review requests**. A row says who is asking, with the short fingerprint of their installation's key, shows the card they were shown, how long their code lasts and how many tries are left. The other person reads their code out, by voice or in a message; the operator types it in and presses **Approve**, or **Turn down**. A wrong code costs a try. A code that keeps not matching is a reason to stop, because somebody may be sitting between the two installations.
+
+## Shared with you
+
+- **Asking.** The operator pastes the link they were sent. **Look at the link** shows the card behind it, fetched by this installation and never by their browser, before anything is asked. **Ask for access** sends the request and puts a short code on screen to read out to the other person. The row names the installation the request went to, by its address and nothing more. When that person has entered it, the row says they approved, and the operator presses **They said the code was accepted**. Only that press brings the agent in. If the other person says no request reached them, the operator stops there: the link did not lead to that person's installation.
+- **Agents shared with you** lists what arrived, each with the card its owner wrote and the installation it runs on. **View agent** opens its own page. **Refresh card** asks that installation for the name, description and picture again; when it cannot be reached the row keeps what it had and says so. **Remove** takes the agent out of the agent list and ends the access with it. A row that cannot be used right now says why.
+- **Access you have been given** ends an approval and keeps the row.
+- The agent itself sits in the Agents list with a **Shared with you** badge, and its chat says that messages leave this installation.
+
+## Public links
+
+For an agent anyone may talk to: a website chat, a support bot. An agent can be opened only when it is sandboxed and already published on Shared by you; one that cannot is listed with the reason. **Open to anyone** asks three things, each optional and each empty by default: turns a day, turns in one conversation, and days a visitor's chat is kept. Empty means no limit, and with no retention window visitors' chats are kept until somebody deletes them. These are the operator's decisions, so ask rather than choose for them. The address is shown once, when the link is opened; an operator who loses it uses **New address**, which also ends every conversation the old address was carrying. **Suspend** stops the link admitting anyone and keeps its conversations, **Resume** lets it admit again if the agent is still sandboxed, **Change limits** edits the three answers, and **Close** ends the link for good. Each link counts its conversations, turns and the visitors it turned away, with the latest reason in words.
+
+This build mints and manages the address; the public endpoint that answers at it ships separately. Say the link is set up, and do not tell an operator that visitors can reach it yet.
+
+## Your half
+
+- This skill says where things are. What you can do for the operator (publish, start a request from a link, end an approval, remove a shared agent, open and manage a public link) goes through the `a2a_connections` tool, and the `agent-sharing` skill holds how.
+- No tool reads a pairing code, enters one, or finishes bringing an agent in. Those three are what prove a person on each side agreed. No tool turns a request down either. Name the tab, and wait for the operator.
+
+## Related places
+
+Common destinations from here, with the routes to build links from. The route is the link target, shown to the operator only as a readable label, never the bare path. Or use the `page.navigate` panel command when they ask to be taken there:
+
+- Agents, where a shared agent appears with its badge -- `/agents`
+- Devices, the other list of who may reach this installation -- `/admin/devices`
+
+The `web-ui-pages` skill is the authority for any route not listed here. Never guess one.
+
+Coverage is partial: you explain the page and act as the `agent-sharing` skill describes; codes, approving a request and finishing an import are the operator's, on the page.

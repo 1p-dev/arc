@@ -52,6 +52,33 @@ export function findA2aConversationForTask(contextKey: string): A2aContext | nul
 }
 
 /**
+ * Is this task's conversation one this instance HOSTS at all?
+ *
+ * A NARROWER QUESTION THAN THE ONE ABOVE, AND THE DIFFERENCE IS DELIBERATE.
+ * `findA2aConversationForTask` answers "may this peer act on the live
+ * conversation behind this row", which is what `cancelTask`'s stop and
+ * `resubscribe`'s reply stream need, and it requires the conversation to still
+ * be active. This answers "is this row a peer's to be told about at all", which
+ * is what `getTask` needs, and it asks the role alone.
+ *
+ * Conflating the two would change what a peer is told about its OWN finished
+ * exchange in a chat the operator has since deleted: the conversation is no
+ * longer active, the task genuinely was hosted for this grant, and answering
+ * its last state discloses nothing the peer did not already choose the id for.
+ * Refusing there would be a lifecycle change wearing an authority check's
+ * clothes.
+ *
+ * THE ROLE, THOUGH, IS NOT A LIFECYCLE QUESTION. A client-role row belongs to a
+ * conversation the OPERATOR started with an agent on the other instance, in the
+ * operator's own chat, and is written under the IMPORT grant -- which is the
+ * grant `authorizeReturnToOurImport` hands a host calling back. Nothing about
+ * such a row is the caller's to read, stop or resume.
+ */
+export function isA2aTaskOnHostedConversation(contextKey: string): boolean {
+  return getA2aContext(contextKey)?.role === "server";
+}
+
+/**
  * The chain a RECONNECT rides, which is the one already spent.
  *
  * A HOP IS A CAUSAL STEP, NOT A DELIVERY. Charging again for the same answer

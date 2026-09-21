@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Loader2, PauseCircle, PlayCircle, RefreshCw, Sliders, Trash2 } from "lucide-react";
+import { PauseCircle, PlayCircle, RefreshCw, Sliders, Trash2 } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { RowAction } from "@/components/connections/RowAction";
 import type { A2aOpenPublicationRow } from "@/lib/a2a-connections";
 import {
   a2aOpenDenialSentence,
@@ -88,67 +88,36 @@ export function OpenLinkCard({
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           {row.state === "pending" ? (
-            <Button size="sm" className="h-8 text-xs" disabled={busy} onClick={onConfirm}>
-              {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+            <RowAction primary busy={busy} disabled={busy} onClick={onConfirm}>
               Confirm and get the address
-            </Button>
+            </RowAction>
           ) : null}
           {live ? (
-            <Button variant="outline" size="sm" className="h-8 text-xs" disabled={busy} onClick={onSuspend}>
-              <PauseCircle aria-hidden="true" />
+            <RowAction icon={PauseCircle} disabled={busy} onClick={onSuspend}>
               Suspend
-            </Button>
+            </RowAction>
           ) : null}
           {row.state === "suspended" ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 text-xs"
-              disabled={busy || !row.eligible}
-              onClick={onResume}
-              // Disabled with its reason rather than hidden: a control that
-              // vanishes produces "where did it go", and the reason here is
-              // something the operator can act on in one step.
-              title={row.eligible ? undefined : notSandboxed}
-            >
-              <PlayCircle aria-hidden="true" />
+            // Disabled with its reason rather than hidden: a control that
+            // vanishes produces "where did it go". The reason is the suspension
+            // sentence under the row, in words, because a tooltip on a disabled
+            // control is unreachable by keyboard and absent on a phone.
+            <RowAction icon={PlayCircle} disabled={busy || !row.eligible} onClick={onResume}>
               Resume
-            </Button>
+            </RowAction>
           ) : null}
           {row.hasLink ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 text-xs"
-              disabled={busy}
-              onClick={onRotate}
-              title="Mint a new address. The old one stops working and the conversations it was carrying end."
-            >
-              <RefreshCw aria-hidden="true" />
+            // What it costs is said by the confirmation, not by a tooltip.
+            <RowAction icon={RefreshCw} disabled={busy} onClick={onRotate}>
               New address
-            </Button>
+            </RowAction>
           ) : null}
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 text-xs"
-            disabled={busy}
-            onClick={() => setEditing((open) => !open)}
-            aria-expanded={editing}
-          >
-            <Sliders aria-hidden="true" />
+          <RowAction icon={Sliders} disabled={busy} onClick={() => setEditing((open) => !open)} aria-expanded={editing}>
             {editing ? "Done" : "Change limits"}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 shrink-0 border-destructive/40 text-xs text-destructive hover:bg-destructive/5 hover:text-destructive"
-            disabled={busy}
-            onClick={onClose}
-          >
-            <Trash2 aria-hidden="true" />
+          </RowAction>
+          <RowAction destructive icon={Trash2} disabled={busy} onClick={onClose}>
             Close
-          </Button>
+          </RowAction>
         </div>
       </div>
 

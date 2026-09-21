@@ -51,7 +51,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 
 ## Admin routes
 
-27 rows, grouped as the Admin menu groups them. Sorted by route within each group.
+28 rows, grouped as the Admin menu groups them. Sorted by route within each group.
 
 ### Admin landing
 
@@ -94,6 +94,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 | Route | Menu | Gate | Page |
 |---|---|---|---|
 | `/admin/api-keys` | Admin > Security > API keys | none | The keys external apps authenticate with to reach the LLM endpoints. |
+| `/admin/connections` | Admin > Security > Connections | none | Agents shared between Easy installations: publish one and send its link, approve a request with a code, paste a link somebody sent, manage the agents that arrived, and open a sandboxed agent to the public. |
 | `/admin/devices` | Admin > Security > Devices | none | Every browser and Easy Rider computer holding a credential: pairing requests to approve (replacing the old row after a reinstall), rename, Forget (it may pair again) or Revoke (banned for good), stale housekeeping, sign this browser out. |
 | `/admin/vault` | Admin > Security > Vault | none | Encrypted keys, passwords, bundles and secure notes. Stored values are never shown. |
 
@@ -119,7 +120,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 
 ## Routes with no menu row
 
-43 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
+44 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
 
 | Route | How it is reached | Page |
 |---|---|---|
@@ -127,6 +128,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/activity` | The operator inbox in the header, and the Dashboard messages card. | Cross-job activity feed: the operator inbox and agent-to-agent traffic. |
 | `/admin/alerts/:tab` | A tab on Admin > Connections > Alerts. | One Alerts tab: `routing` (also the bare route), `channels` or `history`. |
 | `/admin/backups/:tab` | A tab on Admin > Installation > Backups. | One Backups tab: `projects` (also the bare route), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `import` or `audit`. |
+| `/admin/connections/:tab` | A tab on Admin > Security > Connections. | One Connections tab: `shared-by-you` (also the bare route), `requests`, `shared-with-you` or `public-links`. A link carrying `?request=` or `?grant=` moves to the tab that holds that row. |
 | `/admin/engram/history` | A tab on Admin > Memory > Engram. | Past sleep runs and how each ended. |
 | `/admin/engram/settings` | A tab on Admin > Memory > Engram. | Sleep scheduling, health checks and the operator-only recovery controls. |
 | `/admin/models/effort` | A tab on Admin > Models > Agent Models. | Thinking effort defaults, global and per model. |

@@ -28,6 +28,7 @@ import {
 } from "./server-handler.js";
 import { projectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
 import type { A2aConversationOutput } from "../conversation/reply-source.js";
+import { openA2aContext } from "../store/contexts.js";
 import { touchA2aTask } from "../store/tasks.js";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 
@@ -50,6 +51,20 @@ let sdk: A2aSdk;
 beforeEach(async () => {
   env = createA2aTestEnvironment("a2a-projection-");
   sdk = await loadA2aSdk();
+  // THE CONVERSATION THE TASK BELONGS TO, which this fixture used to leave out.
+  // `getTask` and `cancelTask` now ask whether the row is on a conversation
+  // this instance HOSTS, and a task with no conversation at all fails closed --
+  // the state a peer could otherwise read is the operator's own (B1). Nothing
+  // in the runtime deletes a context row (no `DELETE FROM a2a_contexts` exists),
+  // so a task without one is a fixture, never a production row.
+  await openA2aContext({
+    grantId: CALL.grantId,
+    role: "server",
+    peerContextId: "ctx-1",
+    localSessionKey: `agent:${CALL.localAgentId}:a2a:hosted`,
+    localAgentId: CALL.localAgentId,
+    returnRoute: { delivery: { deliver: false } },
+  });
   await touchA2aTask({ contextKey: CONTEXT_KEY, grantId: CALL.grantId, peerTaskId: TASK_ID, initialState: "working" });
 });
 

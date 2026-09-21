@@ -1,7 +1,6 @@
-import { useId, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { useId } from "react";
 
-import { Button } from "@/components/ui/button";
+import { RowAction } from "@/components/connections/RowAction";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -125,10 +124,9 @@ export function OpenLinkLimitsForm({
       {children}
 
       <div className="flex justify-end">
-        <Button size="sm" className="h-11 shrink-0 text-xs sm:h-8" disabled={busy} onClick={onSubmit}>
-          {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+        <RowAction primary busy={busy} disabled={busy} onClick={onSubmit}>
           {submitLabel}
-        </Button>
+        </RowAction>
       </div>
     </div>
   );

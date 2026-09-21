@@ -20,6 +20,13 @@
  * machine, and the conversation layer reconciles against the peer's task state
  * instead.
  *
+ * AND A 200 THAT IS NOT THE MEDIA TYPE THE CALL ASKED FOR IS NOT AN ANSWER AT
+ * ALL. While a peer is redeployed its reverse proxy answers every path with the
+ * single-page app's index, so the card, the JSON-RPC call and the SSE stream all
+ * come back as `200 text/html`. Every fetch this transport builds refuses that
+ * before its body is read (`answer-media-type.ts`), which is what stops an HTML
+ * page ever being parsed as a protocol answer.
+ *
  * CLOSED UNIONS FROM THE PEER DEFAULT-DENY. Every switch over a peer-supplied
  * discriminant -- the stream payload's `$case`, a task state -- ends in a
  * refusal or in `unknown`, never in a fall-through that reaches the queue.
@@ -36,8 +43,8 @@
  * records are, which is the server handler.
  *
  * REUSE. `createA2aSignedFetch` and `A2aGrantRevokedError` (01), the grant and
- * publication stores (01), `loadA2aInstanceIdentity` (01), `resolveA2aClientTarget`
- * and `classifyA2aCallFailure` beside this file, `writeEasyWireEnvelope` and
+ * publication stores (01), `loadA2aInstanceIdentity` (01), `resolveA2aClientTarget`,
+ * `classifyA2aCallFailure` and `refuseA2aWrongAnswer` beside this file, `writeEasyWireEnvelope` and
  * `readEasyWireEnvelope` (the wire module), `mapA2aSdkTaskStateName` and the
  * part readers (`sdk-mapping.ts`). New mechanism count: zero.
  */
@@ -45,6 +52,7 @@
 import type { AgentCard, Message, StreamResponse, Task } from "@a2a-js/sdk";
 import type { Client } from "@a2a-js/sdk/client";
 import { loadA2aInstanceIdentity } from "../identity.js";
+import { A2A_EVENT_STREAM_ANSWER, A2A_JSON_ANSWER, refuseA2aWrongAnswer } from "../answer-media-type.js";
 import {
   A2A_OUTBOUND_CAPS,
   type A2aOutboundCaps,
@@ -292,18 +300,25 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
     return { origin: cardUrl, personApprovedOrigin: true };
   }
 
+  /**
+   * @param expect the media types this call is answered with. A 2xx that
+   * declares anything else is refused before its body is read, because it came
+   * from something in front of the peer rather than from the peer's endpoint
+   * (`answer-media-type.ts`).
+   */
   async function signedFetchFor(
     grantId: string,
     cardUrl: string,
     caps: A2aOutboundCaps,
     observed: A2aCallObservation,
+    expect: readonly string[],
   ): Promise<typeof fetch> {
     const identity = (deps.loadIdentity ?? loadA2aInstanceIdentity)();
     if (!identity.ok) {
       throw new A2aTransportCallError("identity_unavailable", identity.detail);
     }
     const base = deps.fetchImpl ?? fetch;
-    return createA2aSignedFetch({
+    const signed = createA2aSignedFetch({
       identity: identity.identity,
       // Re-asked before EVERY request, not once per conversation: a revocation
       // has to stop the next call of an exchange already under way.
@@ -313,6 +328,15 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
       fetchImpl: observingFetch(base, observed),
       ...(deps.now ? { now: deps.now } : {}),
     });
+    // OUTSIDE THE GUARD, so the body being cancelled releases the guard's own
+    // dispatcher; inside it, a refused answer would hold a connection for the
+    // whole of a peer's redeploy. The observation is still taken, because a
+    // wrong answer IS an answer and the classifier reads the status.
+    return async function answeringFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+      const response = await signed(input as RequestInfo, init);
+      refuseA2aWrongAnswer(response, expect);
+      return response;
+    };
   }
 
   async function clientFor(
@@ -322,7 +346,14 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
     caps: A2aOutboundCaps,
     observed: A2aCallObservation,
   ): Promise<Client> {
-    const signedFetch = await signedFetchFor(grantId, cardUrl, caps, observed);
+    // ONE FETCH FOR BOTH SHAPES THE RPC ENDPOINT ANSWERS IN. The SDK builds a
+    // single transport and uses it for the unary calls and for the streams, so
+    // the expectation here is the union; the card's resolver below is narrower
+    // because a card is never an event stream.
+    const signedFetch = await signedFetchFor(grantId, cardUrl, caps, observed, [
+      A2A_JSON_ANSWER,
+      A2A_EVENT_STREAM_ANSWER,
+    ]);
     const factory = new sdk.ClientFactory({
       transports: [new sdk.JsonRpcTransportFactory({ fetchImpl: signedFetch })],
       // THE CARD GOES THROUGH THE SAME FETCH AS EVERYTHING ELSE. The SDK's
@@ -338,7 +369,7 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
       // would hand a hostile peer twelve minutes of this instance's attention
       // for a GET.
       cardResolver: new sdk.DefaultAgentCardResolver({
-        fetchImpl: await signedFetchFor(grantId, cardUrl, A2A_OUTBOUND_CAPS.unary, observed),
+        fetchImpl: await signedFetchFor(grantId, cardUrl, A2A_OUTBOUND_CAPS.unary, observed, [A2A_JSON_ANSWER]),
       }),
     });
     const cached = cardCache.get(grantId);

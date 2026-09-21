@@ -1,0 +1,101 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import {
+  A2A_MANAGEMENT_TOOL_ACTIONS,
+  A2A_MANAGEMENT_TOOL_NAME,
+} from "../../runtime/src/a2a/contract.js";
+
+/**
+ * What the shipped guidance tells an agent it can do about sharing.
+ *
+ * TWO WAYS THIS GOES WRONG SILENTLY, and neither shows up in a type-check.
+ *
+ * An action the tool no longer has is a model confidently calling something
+ * that refuses, which for a model reads as the feature being broken rather than
+ * as its own mistake. The skill names them by hand, because prose is not
+ * generated from the contract, so the contract checks the prose instead.
+ *
+ * And a promise about something unbuilt is worse than silence: an agent that
+ * hands a customer a public address nothing answers at has spent the operator's
+ * credibility, not ours. The open ROUTE is not on main, teammate use of a
+ * shared agent is not built, and files between instances are not user-facing.
+ * Each is asserted to still be disclaimed, so when one lands the line that
+ * comes out is named here rather than found by somebody reading the whole file.
+ */
+
+const root = join(__dirname, "../..");
+const skillPath = join(root, "runtime/assets/skills/agent-sharing/SKILL.md");
+const routerPath = join(root, "runtime/assets/skill-data/nano-common-router/SKILL.md");
+
+const skill = readFileSync(skillPath, "utf8");
+
+describe("the agent-sharing skill", () => {
+  it("exists where the bundled index will find it", () => {
+    expect(existsSync(skillPath)).toBe(true);
+  });
+
+  it("is reachable: the force-loaded router names it", () => {
+    // Base-loaded prose is the only way an agent learns the skill is there.
+    // Hinting it INSTEAD would cost a catalogue row every turn, and hinting it
+    // as well is what `skills-hint-redundancy.test.ts` refuses.
+    expect(readFileSync(routerPath, "utf8")).toContain("`agent-sharing`");
+  });
+
+  it("names the tool and every action by the name the contract gives it", () => {
+    expect(skill).toContain(A2A_MANAGEMENT_TOOL_NAME);
+    for (const action of A2A_MANAGEMENT_TOOL_ACTIONS) {
+      expect(skill, `the skill does not name the ${action} action`).toContain(`\`${action}\``);
+    }
+  });
+
+  it("names no action the tool does not have", () => {
+    // The prefixed open actions exist so a model cannot end the wrong access by
+    // reaching for a bare verb, and the skill must not reintroduce one.
+    const known = new Set<string>(A2A_MANAGEMENT_TOOL_ACTIONS);
+    for (const quoted of skill.matchAll(/`([a-z_]+)`/g)) {
+      const word = quoted[1]!;
+      if (word.startsWith("open_") || ["publish", "unpublish", "revoke", "forget", "inspect"].includes(word)) {
+        expect(known.has(word), `the skill names \`${word}\`, which the tool does not have`).toBe(true);
+      }
+    }
+  });
+
+  it("says the two steps only a person may take", () => {
+    expect(skill).toMatch(/reading a pairing code out/i);
+    expect(skill).toMatch(/Connections/);
+  });
+
+  it("carries the three questions an operator is asked before a link is opened", () => {
+    // The operator's ruling of 2026-09-20: a business limit is a choice, and
+    // "no limit" is a real answer. An agent that sets one unasked is the
+    // customer cut off mid-sales-call that the ruling exists to prevent.
+    expect(skill).toMatch(/spending protection/i);
+    expect(skill).toMatch(/per-conversation limit/i);
+    expect(skill).toMatch(/how long a visitor's chat is kept/i);
+    expect(skill).toMatch(/no limit/i);
+    expect(skill).toMatch(/kept until somebody deletes them/i);
+  });
+
+  it("promises nothing about a public address that does not answer yet", () => {
+    // DELETE THIS WHEN THE OPEN ROUTE LANDS, together with the sentence it
+    // guards. Until then an agent must not put an address on a website.
+    expect(skill).toMatch(/nothing answers at that address yet/i);
+  });
+
+  it("still says the three unbuilt things are unbuilt", () => {
+    // Each becomes one deletion when it lands, and the list shrinks rather than
+    // rotting into a record of things that were true once.
+    expect(skill).toMatch(/cannot be given work as a teammate or a subagent/i);
+    expect(skill).toMatch(/Sending files to or from a shared agent is not something an operator can use yet/i);
+    expect(skill).toMatch(/no way to change a shared agent's model, tools, workspace or memory/i);
+  });
+
+  it("points at the page's own skill without naming one that may not exist", () => {
+    // `{conn}` owns the Connections page skill and fills its name into the
+    // sitemap row. Naming it here before it exists would be a pointer to
+    // nothing; naming the sitemap stays true either way.
+    expect(skill).toContain("ui-assistant-sitemap");
+  });
+});
