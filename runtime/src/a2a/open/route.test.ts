@@ -8,6 +8,7 @@
  * property something asserts rather than a gap somebody notices later.
  */
 
+import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -17,6 +18,7 @@ import {
   stripEasyEnvelopeFromOpenBody,
 } from "../http/open-route.js";
 import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
+import { a2aOpenTokenHandle } from "./token.js";
 import { A2A_OPEN_ROUTE_PREFIX } from "./types.js";
 
 /** A response that records what a handler wrote, with nothing doubled. */
@@ -268,6 +270,44 @@ describe("the exchange, which is not built on this branch", () => {
       expect(answer.status).toBe(unknown.status);
       expect(answer.body).toBe(unknown.body);
     }
+  });
+
+  // {a80}'s ruling: the log identifies a link by a NON-REVERSIBLE handle and
+  // never by the credential. A public endpoint refuses most of what reaches it,
+  // so the token would otherwise be in the journal on nearly every request.
+  //
+  // ⚠️ THIS IS A SOURCE PIN, NOT A JOURNAL GREP, AND THE JOURNAL GREP IS OWED.
+  // The first version captured `console.log` and asserted the line; it failed
+  // its own positive control because subsystem console logging is DISABLED
+  // under vitest, so there was no journal to read. A test that greps an empty
+  // capture passes every `not` while proving nothing, which is the instrument
+  // failure this round has hit repeatedly -- so rather than assert into the
+  // void, this pins the property where it can actually fail: no call site may
+  // hand a raw token to the log, and the handle must be what identifies a link.
+  // Closing the real grep needs the logger's `sink` seam wired for tests, which
+  // is recorded in the lane file as owed.
+  it("hands the log a handle and never the token, pinned at every call site", () => {
+    const source = readFileSync(new URL("../http/open-route.ts", import.meta.url), "utf8");
+    // The ONE derivation, inside the logger, so no call site can get it wrong.
+    expect(source).toMatch(/a2aOpenTokenHandle\(params\.token\)/);
+    // And no call site formats the token into a line itself.
+    expect(source).not.toMatch(/token=\$\{token\}/);
+    expect(source).not.toMatch(/reason,\s*detail:\s*token/);
+  });
+
+  it("derives a handle that is short, stable and not the credential", async () => {
+    const { token } = await openTheLink(harness);
+    const handle = a2aOpenTokenHandle(token);
+    expect(handle).toHaveLength(8);
+    expect(handle).toMatch(/^[0-9a-f]{8}$/);
+    // Stable, so a run of refusals reads as one link rather than many.
+    expect(a2aOpenTokenHandle(token)).toBe(handle);
+    // Non-reversible, and not a substring of the thing it stands for: a handle
+    // that leaked eight characters of the credential would be worse than none.
+    expect(token).not.toContain(handle);
+    // A token this cannot hash still produces a greppable field rather than a
+    // field that silently vanishes from the line.
+    expect(a2aOpenTokenHandle("x".repeat(10_000))).toBe("unhashable");
   });
 
   it("never puts the token in the answer, on any path", async () => {

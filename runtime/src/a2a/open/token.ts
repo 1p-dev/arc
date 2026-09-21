@@ -85,3 +85,26 @@ export function a2aOpenTokenHashMatches(presentedHash: string | null, storedHash
   }
   return safeEqualSecret(presentedHash, storedHash);
 }
+
+/**
+ * A short, non-reversible handle for a token, for a log line and a page row.
+ *
+ * THE TOKEN IS NEVER WHAT IDENTIFIES A LINK IN AN OPERATOR-FACING PLACE. The
+ * paired route logs `agent=<id>`, which is a name; the equivalent value on the
+ * open route is the credential itself, and a public endpoint refuses most of
+ * what reaches it, so logging the token would put it in the journal on nearly
+ * every request. This is the first eight hex of its SHA-256: stable across
+ * requests, so an operator can match a run of refusals to one link, and
+ * non-reversible, so the journal is not a list of live addresses.
+ *
+ * EIGHT HEX IS THIRTY-TWO BITS, deliberately. It identifies a link among an
+ * instance's handful, which is the whole job; it is not a credential and must
+ * never be compared against one. A token this cannot hash -- too long, wrong
+ * shape -- gets a constant rather than an empty string, so a malformed request
+ * still produces a greppable line instead of a field that silently vanishes.
+ */
+export const A2A_OPEN_UNHASHABLE_HANDLE = "unhashable";
+
+export function a2aOpenTokenHandle(token: unknown): string {
+  return hashA2aOpenToken(token)?.slice(0, 8) ?? A2A_OPEN_UNHASHABLE_HANDLE;
+}

@@ -54,6 +54,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { A2A_OPEN_ROUTE_PREFIX } from "../open/types.js";
 
 import { admitOpenA2aRequest, a2aOpenAdmissionWireRefusal } from "../open/admission.js";
+import { a2aOpenTokenHandle } from "../open/token.js";
 import { buildA2aOpenCard } from "../open/card.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadA2aSdk } from "../transport/sdk-load.js";
@@ -144,12 +145,22 @@ function corsHeaders(): Record<string, string> {
  *
  * The line shape matches the shared helper's exactly, so an operator grepping
  * `evt=a2a_refused` finds both routes.
+ *
+ * WHAT IDENTIFIES THE LINK IN A LOG IS A HANDLE, NEVER THE TOKEN. The paired
+ * route logs `agent=<id>`, which is a name; the equivalent value here is the
+ * credential, and a public endpoint refuses most of what reaches it, so the
+ * token would be in the log on nearly every request. The handle is the first
+ * eight hex of the token's SHA-256: non-reversible, stable, and enough for an
+ * operator to match a log line to a link when somebody asks why it refused.
  */
 const log = createSubsystemLogger("a2a-open");
 
-function logOpenRefusal(params: { stage: string; reason: string; detail?: string }): void {
+function logOpenRefusal(params: { stage: string; reason: string; token?: string; detail?: string }): void {
+  // Derived here and NEVER passed in, so no caller can hand this a token by
+  // mistake and no call site has to remember the rule.
+  const handle = params.token ? ` link=${a2aOpenTokenHandle(params.token)}` : "";
   const detail = params.detail ? ` detail=${JSON.stringify(params.detail)}` : "";
-  log.info(`evt=a2a_refused stage=${params.stage} reason=${params.reason}${detail}`);
+  log.info(`evt=a2a_refused stage=${params.stage} reason=${params.reason}${handle}${detail}`);
 }
 
 /**
@@ -160,8 +171,8 @@ function logOpenRefusal(params: { stage: string; reason: string; detail?: string
  * value is the credential. A separate three-line answer is cheaper than a rule
  * everyone has to remember at the one call site where it matters.
  */
-function refuseOpen(res: ServerResponse, status: number, reason: string, stage: string): void {
-  logOpenRefusal({ stage: `open_${stage}`, reason });
+function refuseOpen(res: ServerResponse, status: number, reason: string, stage: string, token?: string): void {
+  logOpenRefusal({ stage: `open_${stage}`, reason, ...(token ? { token } : {}) });
   if (res.headersSent) {
     return;
   }
@@ -278,7 +289,12 @@ async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: s
   if (!admitted.ok) {
     // The operator's detail is a function, so it cannot reach this body; it is
     // read here for the log and nowhere else.
-    logOpenRefusal({ stage: "open_admission", reason: admitted.reason, detail: admitted.operatorDetail?.() });
+    logOpenRefusal({
+      stage: "open_admission",
+      reason: admitted.reason,
+      token,
+      detail: admitted.operatorDetail?.(),
+    });
     refuseOpen(res, admitted.status, a2aOpenAdmissionWireRefusal(admitted.reason), "admission");
     return;
   }
