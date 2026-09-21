@@ -85,10 +85,15 @@ export type PairedConversation = {
  * follows its result are two. A scenario has to be posted per turn the host is
  * expected to take, and the key is the hosted chat's session key, which the
  * embedded runner puts on every harness request.
+ *
+ * ANY HOSTED CHAT, not only the fixture's: `hostedChatKey` is whichever chat the
+ * send is to be made in, so a journey that opens a second conversation passes
+ * that one's key. `delayMs` is how long the host's model takes before it sends,
+ * for a journey whose point is WHEN the answer arrives.
  */
 export async function scriptHostReply(
   paired: Pick<PairedConversation, "ownerHarness" | "hostedChatKey">,
-  params: { text: string; closing?: string },
+  params: { text: string; closing?: string; delayMs?: number },
 ): Promise<void> {
   await putHarnessScenario({
     origin: paired.ownerHarness.origin,
@@ -98,6 +103,7 @@ export async function scriptHostReply(
         type: "tool_call",
         name: "teammate",
         arguments: { action: "send", sessionKey: paired.hostedChatKey, message: params.text },
+        ...(params.delayMs === undefined ? {} : { delayMs: params.delayMs }),
       },
       { type: "text", text: params.closing ?? "Sent." },
     ],

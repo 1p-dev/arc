@@ -25,7 +25,7 @@
  *  2. The answer comes back as INPUT to the SENDING agent and wakes it once.
  *     That turns on `chat: { kind: "local_agent" }` in `conversation/outbound.ts`,
  *     which makes `resolveA2aInboundDisposition` answer `input` rather than
- *     `projection`.
+ *     `projection`. THE ANSWER IS A SEND: see the section below.
  *  3. That input turn carries `remote_peer` provenance, in the coordinator's
  *     own chat as on the host. What that provenance is WORTH is decided in one
  *     place and pinned there; see the note on trust below.
@@ -34,6 +34,19 @@
  *     person in the path.
  *  5. The way out is `a2a/outbound-fetch.ts`, proved by the one thing only that
  *     module can produce.
+ *
+ * ## The host answers by sending, and its prose wakes nobody
+ *
+ * A shared chat is a team chat on the hosting side (operator, 2026-09-21): the
+ * host's agent reaches this instance only by `teammate(action="send")` to the
+ * hosted chat's own key, and what it says in prose stays with its operator. A
+ * send needs that key, and a teammate conversation's hosted chat has none until
+ * its first message has arrived. So the first case asks TWICE. The first ask
+ * opens the conversation and is answered in PROSE, scripted under the harness's
+ * `default` key as this file always did, and that is the negative control:
+ * the prose is in the host's chat, the exchange finishes, and the words neither
+ * arrive here nor wake the coordinator. The hosted key is read then, and every
+ * later answer is a send scripted under that exact key.
  *
  * ## What trust the woken turn carries, reported rather than assumed
  *
@@ -96,7 +109,7 @@
  * needs a restart mid-turn or an interposed proxy, and the key binding
  * correctly refuses the second (`paired-conversation.ts`).
  *
- * THE COST. Two full boots, a pairing, and seven turns across two machines.
+ * THE COST. Two full boots, a pairing, and nine turns across two machines.
  */
 
 import { randomUUID } from "node:crypto";
@@ -107,10 +120,15 @@ import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../src/sessions/team-chat.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import type { TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
 import { HARNESS_RESPONSES_MODEL, putHarnessScenario, readHarnessRequests } from "./harness-provider.js";
-import { hostedChatKeys, startPairedConversation, type PairedConversation } from "./paired-conversation.js";
+import {
+  hostedChatKeys,
+  scriptHostReply,
+  startPairedConversation,
+  type PairedConversation,
+} from "./paired-conversation.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 
-/** Two full boots, a pairing, and seven turns across two machines. */
+/** Two full boots, a pairing, and nine turns across two machines. */
 const SUITE_TIMEOUT_MS = 40 * 60 * 1000;
 const CASE_TIMEOUT_MS = 14 * 60 * 1000;
 
@@ -132,9 +150,13 @@ let teammateHostedKey: string;
 const HOST_ANSWER_DELAY_MS = 10_000;
 /**
  * How long the woken turn's model takes before it sends again, in the hop case.
- * The window in which the chain is put at the bound; see that case.
+ * The window in which the chain is put at the bound; see that case. The host's
+ * send wakes the coordinator BEFORE the host's turn has ended, because a line of
+ * prose follows the send, and the window has to hold that too.
  */
-const WOKEN_SEND_DELAY_MS = 20_000;
+const WOKEN_SEND_DELAY_MS = 30_000;
+/** How long an absence is watched for once the thing that would have caused it is over. */
+const ABSENCE_WATCH_MS = 15_000;
 
 type HistoryRow = {
   role?: string;
@@ -244,8 +266,17 @@ async function askCoordinator(params: { ask: string; steps: TestHarnessStep[] })
   expect(ack.status, `the coordinator would not take the ask: ${JSON.stringify(ack)}`).toBe("started");
 }
 
-/** One teammate tool call, named by `agentId` because nothing else can reach the arm. */
-function teammateCall(params: { action: "start" | "send"; message: string }): TestHarnessStep {
+/**
+ * One teammate tool call, named by `agentId` because nothing else can reach the arm.
+ *
+ * Typed as the tool-call step and not as the union: a delay belongs to that step
+ * and not to every kind, and spreading it onto the union did not type-check.
+ */
+function teammateCall(params: {
+  action: "start" | "send";
+  message: string;
+  delayMs?: number;
+}): Extract<TestHarnessStep, { type: "tool_call" }> {
   return {
     type: "tool_call",
     name: "teammate",
@@ -255,29 +286,26 @@ function teammateCall(params: { action: "start" | "send"; message: string }): Te
       ...(params.action === "start" ? { title: "Asking the other instance" } : {}),
       message: params.message,
     },
+    ...(params.delayMs === undefined ? {} : { delayMs: params.delayMs }),
   };
 }
 
 /**
- * What the HOST's agent answers next, whichever chat the conversation opens.
+ * What the HOST's agent says next IN PROSE, whichever chat the conversation
+ * opens. It sends nothing, so nothing of it may reach this instance.
  *
- * SCRIPTED UNDER THE HARNESS'S `default` KEY, and that is the only way it can
- * be done here. A scenario is claimed by session id, run id or `default`
- * (`agents/test-harness/server.ts`), and a teammate conversation's hosted chat
- * key is derived from a context id the importer mints -- it does not exist
- * until the message has arrived, by which time the host has already taken its
- * turn. `paired-conversation.ts`'s `scriptHostReply` needs that key, so this
- * is its keyless sibling rather than a second mechanism.
+ * SCRIPTED UNDER THE HARNESS'S `default` KEY, and that is the only way the
+ * FIRST answer can be scripted. A scenario is claimed by session id, run id or
+ * `default` (`agents/test-harness/server.ts`), and a teammate conversation's
+ * hosted chat key is derived from a context id the importer mints -- it does
+ * not exist until the message has arrived, by which time the host has already
+ * taken its turn. That is also why the first answer cannot be a send: a send
+ * names the hosted chat's own key.
  *
- * AND THE REPLY HAS TO BE SCRIPTED, not left to the harness's echo. The echo
- * returns the text its model was handed, which on this wire is the host's own
- * `[system] time: ... [/system]` entry rather than the sentinel: the first run
- * of this file asserted on an echoed sentinel and waited eight minutes for a
- * reply that had in fact already arrived, carrying the wrong words. A scripted
- * reply repeats nothing of the ask, so what comes back is the host's own
- * speech and the two directions are separable.
+ * AND IT HAS TO BE SCRIPTED, not left to the harness's echo: the control needs
+ * words of its own to find in the host's chat and to look for over here.
  */
-async function scriptHostAnswer(text: string): Promise<void> {
+async function scriptHostProseAnywhere(text: string): Promise<void> {
   const step = { type: "text" as const, text, delayMs: HOST_ANSWER_DELAY_MS };
   await putHarnessScenario({
     origin: paired.ownerHarness.origin,
@@ -290,6 +318,25 @@ async function scriptHostAnswer(text: string): Promise<void> {
     // irrelevant rather than lucky.
     steps: Array.from({ length: 6 }, () => step),
   });
+}
+
+/**
+ * What the HOST's agent SENDS next in the teammate conversation, and the prose
+ * it ends its turn with.
+ *
+ * `paired-conversation.ts`'s `scriptHostReply`, pointed at the teammate
+ * conversation's hosted chat once the first case has read its key. Under the
+ * chat's own key and not `default`, so no other request on the host can claim
+ * the send or the line after it.
+ */
+async function scriptHostSend(params: { text: string; closing?: string }): Promise<void> {
+  if (!teammateHostedKey) {
+    throw new Error("teammate journey: the hosted chat's key is not known yet, so a send cannot be scripted");
+  }
+  await scriptHostReply(
+    { ownerHarness: paired.ownerHarness, hostedChatKey: teammateHostedKey },
+    { ...params, delayMs: HOST_ANSWER_DELAY_MS },
+  );
 }
 
 /** Poll until `read` answers something truthy, or say what was last seen. */
@@ -338,7 +385,7 @@ beforeAll(async () => {
   // `model_change` entry) and served its turn in 55 ms. An `agents.update`
   // here bought nothing and cost a hot reload, which `paired-conversation.ts`
   // warns about for good reason. What the host answers is scripted instead,
-  // through `scriptHostAnswer`.
+  // through `scriptHostProseAnywhere` and then `scriptHostSend`.
 
   // The coordinator: an agent of this instance's own, in its own chat. A
   // PROVISIONED agent in a new session, never a created agent -- `agents.create`
@@ -372,29 +419,29 @@ afterAll(async () => {
 
 describe("an agent here talking to an agent on the other instance", () => {
   it(
-    "names it by agentId, is answered in its own chat, and is woken exactly once",
+    "names it by agentId, is not reached by the host's prose, and is woken exactly once by what the host sends",
     async () => {
-      // TWO NONCES, ONE PER DIRECTION. The ask carries `sentinel` and the
-      // host's scripted answer carries `answer`, so neither side's words can be
-      // an echo of the other's and each direction is assertable on its own.
+      // A NONCE PER DIRECTION AND PER ANSWER. The first ask carries `sentinel`
+      // and is answered in prose carrying `prose`; the second carries `second`
+      // and is answered by a send carrying `answer`. None repeats another, so
+      // each direction is assertable on its own.
       const sentinel = `teammate-${randomUUID().slice(0, 8)}`;
-      const answer = `answer-${randomUUID().slice(0, 8)}`;
-      const woke = `woke-${randomUUID().slice(0, 8)}`;
+      const prose = `prose-${randomUUID().slice(0, 8)}`;
+      const neverWoke = `never-woke-${randomUUID().slice(0, 8)}`;
       const knownChats = await hostedChatKeys(paired.owner);
-      await scriptHostAnswer(`Quite so: ${answer}`);
+      await scriptHostProseAnywhere(`Between us, quite so: ${prose}`);
 
       await askCoordinator({
-        ask: `ask the other instance to repeat ${sentinel}`,
+        ask: `ask the other instance about ${sentinel}`,
         steps: [
-          teammateCall({ action: "start", message: `please repeat exactly: ${sentinel}` }),
+          teammateCall({ action: "start", message: `please look this up: ${sentinel}` }),
           // The coordinator's own words once the tool has answered. It is not
           // waiting for anything: a remote teammate has no local run to wait
           // for, which is one of the five actions the arm refuses in words.
           { type: "text", text: `asked them about ${sentinel}` },
-          // And the turn the PEER'S ANSWER wakes. A third step is only claimed
-          // if a third request happens, which is the observable this case is
-          // about.
-          { type: "text", text: `${woke}: they answered` },
+          // Claimed only if a third request happens, which here is the wake
+          // that must NOT come: the host answers this one in prose.
+          { type: "text", text: `${neverWoke}: they answered` },
         ],
       });
 
@@ -425,6 +472,57 @@ describe("an agent here talking to an agent on the other instance", () => {
       expect(JSON.stringify(arrived[0])).toContain("remote_peer");
       expect(JSON.stringify(arrived[0])).not.toContain("external_user");
 
+      // THE NEGATIVE CONTROL: THE HOST'S PROSE NEITHER ARRIVES NOR WAKES.
+      // Both halves of the control first: the words really are in the host's
+      // own chat, and the exchange really is over on this side, so the absences
+      // are about prose that exists and a stream that has delivered whatever it
+      // was going to.
+      await until({
+        what: "the host's agent answered the first ask in prose, in its own chat",
+        deadlineMs: 6 * 60 * 1000,
+        read: async () => textOf(await history({ which: "owner", sessionKey: teammateHostedKey })).includes(prose),
+      });
+      const opened = teammateConversation();
+      await until({
+        what: "the first exchange finished on the coordinator's side",
+        deadlineMs: 6 * 60 * 1000,
+        read: async () =>
+          readRows<{ state: string }>(
+            "requester",
+            "SELECT state FROM a2a_tasks WHERE context_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            opened.context_key,
+          )[0]?.state === "completed",
+      });
+      await new Promise((resolve) => setTimeout(resolve, ABSENCE_WATCH_MS));
+      const afterProse = await history({ which: "requester", sessionKey: coordinatorKey });
+      expect(textOf(afterProse), "the host's prose reached the coordinator's chat").not.toContain(prose);
+      expect(textOf(afterProse), "the host's prose woke the coordinator").not.toContain(neverWoke);
+      expect(await peerAuthoredRows(), "something of the peer's arrived although it sent nothing").toHaveLength(0);
+      expect(
+        (await coordinatorCaptures()).filter((body) => body.includes(prose)),
+        "the host's prose reached the coordinator's model",
+      ).toHaveLength(0);
+
+      // AND NOW THE HOST SENDS. The hosted chat's key is known, so its answer to
+      // the second ask is a `teammate` send to that key, with a closing line of
+      // prose after it that must stay where it was said.
+      const second = `second-${randomUUID().slice(0, 8)}`;
+      const answer = `answer-${randomUUID().slice(0, 8)}`;
+      const closing = `host-only-${randomUUID().slice(0, 8)}`;
+      const woke = `woke-${randomUUID().slice(0, 8)}`;
+      await scriptHostSend({ text: `Quite so: ${answer}`, closing: `I have told them. ${closing}` });
+      await askCoordinator({
+        ask: `ask them again, about ${second}`,
+        steps: [
+          teammateCall({ action: "send", message: `and what about ${second}` }),
+          { type: "text", text: `asked them about ${second}` },
+          // And the turn the PEER'S ANSWER wakes. A third step is only claimed
+          // if a third request happens, which is the observable this case is
+          // about.
+          { type: "text", text: `${woke}: they answered` },
+        ],
+      });
+
       // (2) THE ANSWER CAME BACK AS INPUT TO THE SENDING AGENT, not as a
       // projection into a chat nobody is watching. A projected reply would be an
       // ASSISTANT row here and would wake nothing; input is a user row the queue
@@ -437,8 +535,8 @@ describe("an agent here talking to an agent on the other instance", () => {
           return rows.length > 0 ? rows : undefined;
         },
       });
-      expect(textOf(input), "the answer was an echo, so it proves nothing about the reply direction").not.toContain(
-        sentinel,
+      expect(textOf(input), "the answer repeats the ask, so it proves nothing about the reply direction").not.toContain(
+        second,
       );
       // (3) AS THE PEER, HERE TOO. `peerAuthoredRows` already kept only rows
       // whose provenance is `remote_peer`, which is the kind the owner-authority
@@ -463,6 +561,13 @@ describe("an agent here talking to an agent on the other instance", () => {
       // peer-authored row, because the queue dedupes on the correlation key and
       // nothing else.
       expect(input, "the peer's answer was delivered to the coordinator more than once").toHaveLength(1);
+      // THE SEND AND NOTHING ELSE: one row of the peer's in this chat, and not a
+      // word of the line the host's agent ended that turn with.
+      expect(await peerAuthoredRows(), "more than the one send arrived from the peer").toHaveLength(1);
+      expect(
+        textOf(await history({ which: "requester", sessionKey: coordinatorKey })),
+        "the host's closing prose reached the coordinator's chat",
+      ).not.toContain(closing);
 
       // And the answer really reached the MODEL, which the transcript cannot
       // say: a turn that died before it reached a provider leaves much the same
@@ -492,7 +597,8 @@ describe("an agent here talking to an agent on the other instance", () => {
       expect(conversation.local_agent_id).toBe(PROVISIONED_AGENT_ID);
       expect(conversation.local_agent_id).not.toBe(paired.paired.importedAgentId);
     },
-    CASE_TIMEOUT_MS,
+    // Two exchanges, the first of them on a cold coordinator.
+    20 * 60 * 1000,
   );
 
   it(
@@ -522,7 +628,7 @@ describe("an agent here talking to an agent on the other instance", () => {
       const pong = `pong-${randomUUID().slice(0, 8)}`;
       const again = `again-${randomUUID().slice(0, 8)}`;
       const stopped = `stopped-${randomUUID().slice(0, 8)}`;
-      await scriptHostAnswer(`Here you are: ${pong}`);
+      await scriptHostSend({ text: `Here you are: ${pong}` });
 
       await askCoordinator({
         ask: `ask them about ${ping}`,
@@ -531,7 +637,7 @@ describe("an agent here talking to an agent on the other instance", () => {
           { type: "text", text: `asked about ${ping}` },
           // THE WOKEN TURN, and the leg of the ping-pong that has no person in
           // it. Held open so the chain can be put at the bound under it.
-          { ...teammateCall({ action: "send", message: `and ${again}` }), delayMs: WOKEN_SEND_DELAY_MS },
+          teammateCall({ action: "send", message: `and ${again}`, delayMs: WOKEN_SEND_DELAY_MS }),
           { type: "text", text: `${stopped}: they said no` },
         ],
       });
@@ -547,8 +653,9 @@ describe("an agent here talking to an agent on the other instance", () => {
         read: async () => taskCountFor(conversation.context_key) === tasksBefore + 1,
       });
       // THE HOST FINISHED ANSWERING IT. The terminal status is the stream's last
-      // frame and the answer is the one before it, so by now the answer has been
-      // handed to the queue and the woken turn's model is inside its delay.
+      // frame and the send crossed before it, with only the host's closing line
+      // in between, so by now the answer has been handed to the queue and the
+      // woken turn's model is inside its delay.
       await until({
         what: "the host finished answering the first send",
         deadlineMs: 6 * 60 * 1000,
