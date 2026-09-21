@@ -1,10 +1,13 @@
-import { useState } from "react";
-import { Loader2, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { Bot, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { ShareCard } from "@/components/a2a/ShareCard";
+import { ImportedProfileRefresh } from "@/components/agents/ImportedProfileRefresh";
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
-import { Button } from "@/components/ui/button";
+import { RowAction } from "@/components/connections/RowAction";
+import { useConfirmDialog } from "@/components/connections/useConfirmDialog";
 import { a2aImportedRemove } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import {
@@ -30,6 +33,11 @@ import {
  * than about reachability: a live grant a person approved says true while the
  * other installation is switched off, and an unreachable peer is learned by
  * trying. A row that cannot be used says why rather than going quiet.
+ *
+ * REFRESHING THE CARD is the roster's own control (`ImportedProfileRefresh`),
+ * not a second one: it owns the two sentences that tell a card that arrived
+ * from one this installation kept because the other side could not be reached.
+ * It does not tell this page, which picks the new card up on its next read.
  */
 export function ImportedAgentsSection({
   imported,
@@ -43,6 +51,8 @@ export function ImportedAgentsSection({
   onChanged: () => Promise<void>;
 }) {
   const gateway = useGateway();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { confirm, dialog } = useConfirmDialog();
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const remove = async (row: A2aImportedAgentRow) => {
@@ -51,18 +61,19 @@ export function ImportedAgentsSection({
     // a toast naming the other operator's private word for their agent is the
     // same defect in a smaller place.
     const what = publicationCard(publicationById.get(row.publicationId)).displayName;
-    if (
-      !window.confirm(
-        `Remove ${what} from your agents?\n\nThis takes the row away here. If access has not been ended, it is ended too.`,
-      )
-    ) {
-      return;
-    }
+    const go = await confirm({
+      title: `Remove ${what} from your agents?`,
+      description: "This takes it out of your agent list. If access has not been ended, it is ended too.",
+      action: "Remove",
+    });
+    if (!go) return;
     setBusyId(row.localAgentId);
     try {
       const result = await a2aImportedRemove(gateway, row.localAgentId);
       toast.success(result.revokedGrant ? `Removed ${what} and ended its access.` : `Removed ${what}.`);
       await onChanged();
+      // The row is gone, and the control that had focus went with it.
+      heading.current?.focus();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -74,9 +85,12 @@ export function ImportedAgentsSection({
     <ConnectionsSection
       title="Agents shared with you"
       description="These sit in your agent list with the rest. They run on the instance that shared them, so their model, tools, files and memory are set there."
+      headingRef={heading}
     >
       {imported.length === 0 ? (
-        <ConnectionsEmpty>Nobody has shared an agent with you yet.</ConnectionsEmpty>
+        <ConnectionsEmpty icon={Users} title="Nobody has shared an agent with you yet">
+          When somebody sends you a link, paste it above and ask. The agent arrives here once they approve you.
+        </ConnectionsEmpty>
       ) : (
         <ul className="space-y-2">
           {imported.map((row) => {
@@ -110,20 +124,27 @@ export function ImportedAgentsSection({
                     </>
                   }
                   actions={
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 shrink-0 text-xs"
-                      disabled={busyId === row.localAgentId}
-                      onClick={() => void remove(row)}
-                    >
-                      {busyId === row.localAgentId ? (
-                        <Loader2 className="animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Trash2 aria-hidden="true" />
-                      )}
-                      Remove
-                    </Button>
+                    <>
+                      {/* WHERE IT IS FILED: the agent's own page, in the list
+                          with the rest. A link and not a button, because it
+                          goes somewhere. */}
+                      <RowAction asChild>
+                        <Link to={`/agents/${encodeURIComponent(row.localAgentId)}`}>
+                          <Bot aria-hidden="true" />
+                          View agent
+                        </Link>
+                      </RowAction>
+                      <ImportedProfileRefresh localAgentId={row.localAgentId} className="h-11 shrink-0 text-xs sm:h-8" />
+                      <RowAction
+                        destructive
+                        icon={Trash2}
+                        busy={busyId === row.localAgentId}
+                        disabled={busyId === row.localAgentId}
+                        onClick={() => void remove(row)}
+                      >
+                        Remove
+                      </RowAction>
+                    </>
                   }
                 />
               </li>
@@ -131,6 +152,7 @@ export function ImportedAgentsSection({
           })}
         </ul>
       )}
+      {dialog}
     </ConnectionsSection>
   );
 }

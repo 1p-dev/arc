@@ -1,27 +1,22 @@
 import { useCallback, useMemo, useState } from "react";
-import { Check, Eye, KeyRound, Loader2, Send } from "lucide-react";
+import { Send } from "lucide-react";
 import { toast } from "sonner";
 
+import { AskForAccessForm } from "@/components/connections/AskForAccessForm";
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { ShareCard } from "@/components/a2a/ShareCard";
+import { OutgoingRequestRow } from "@/components/connections/OutgoingRequestRow";
+import { isIncomingRequest } from "@/components/connections/tabs";
 import { a2aPairClaim, a2aPairCode, a2aPairPoll, a2aPairRequest, a2aSharePreview } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useNow } from "@/hooks/useNow";
 import { a2aRefusalSentence } from "@/lib/a2a-refusals";
-import {
-  peerName,
-  publicationCard,
-  shortKeyId,
-  type A2aPairingRequestRow,
-  type A2aPeerRow,
-  type A2aPublicationRow,
-  type A2aShareCard as A2aShareCardData,
+import type {
+  A2aPairingRequestRow,
+  A2aPeerRow,
+  A2aPublicationRow,
+  A2aShareCard as A2aShareCardData,
 } from "@/lib/a2a-connections";
-import { copyText } from "@/lib/copy-text";
-import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 
 /** While a code is on screen, ask the other side whether it has been accepted. */
 const STATUS_POLL_MS = 5_000;
@@ -75,7 +70,7 @@ export function RequestAccessSection({
   /** Where the answer was not "yes" or "not yet": shown on the row rather than as a toast that goes. */
   const [warnings, setWarnings] = useState<Record<string, string>>({});
 
-  const outgoing = useMemo(() => requests.filter((row) => row.holdsCode), [requests]);
+  const outgoing = useMemo(() => requests.filter((row) => !isIncomingRequest(row)), [requests]);
   const showingCodeFor = useMemo(
     () => outgoing.filter((row) => codes[row.requestId] !== undefined).map((row) => row.requestId),
     [outgoing, codes],
@@ -248,214 +243,46 @@ export function RequestAccessSection({
       title="Agents you have asked for"
       description="Paste a link someone sent you. Easy gives you a short code to read out to them. They enter it on their side, tell you it was accepted, and you finish it here. The code only means something if both of you check it."
     >
-      {/* The URL gets its own line. Three controls abreast collapsed it to
-          about fifty pixels once the assist panel was open, which is the
-          ordinary case on this page: a paste target you cannot read back. */}
-      <div className="space-y-2 rounded-lg border border-border bg-card p-3">
-        <Input
-          value={url}
-          onChange={(event) => {
-            setUrl(event.target.value);
-            // The card belongs to the link it was fetched for. Editing the box
-            // drops it rather than leaving a face over a different address.
-            setPreview(null);
-          }}
-          onBlur={() => void look()}
-          placeholder="Paste the link they sent you"
-          aria-label="Link they sent you"
-          disabled={asking}
-          className="h-11 w-full text-xs sm:h-8"
-        />
-
-        {/* THE CARD, BEFORE THE ASK. Present as an empty live region before it
-            has anything to say, so a screen reader announces the card when it
-            arrives rather than mounting silently with it. */}
-        <div role="status" aria-live="polite">
-          {previewing ? (
-            <p className="text-[11px] text-muted-foreground">Looking at that link…</p>
-          ) : preview ? (
-            <ShareCard
-              card={preview.card}
-              direction="import"
-              compact
-              footnote="Asking sends them a request. Nothing happens until somebody there approves it with a code you read out."
-            />
-          ) : null}
-        </div>
-
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Input
-            value={label}
-            onChange={(event) => setLabel(event.target.value)}
-            placeholder="Your name for them (optional)"
-            aria-label="Your name for them"
-            disabled={asking}
-            className="h-11 min-w-0 flex-1 text-xs sm:h-8"
-          />
-          {preview ? null : (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-11 shrink-0 text-xs sm:h-8"
-              disabled={!url.trim() || previewing || asking}
-              onClick={() => void look()}
-            >
-              {previewing ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Eye aria-hidden="true" />}
-              Look at the link
-            </Button>
-          )}
-          <Button
-            size="sm"
-            className="h-11 shrink-0 text-xs sm:h-8"
-            disabled={!url.trim() || asking}
-            onClick={() => void ask()}
-          >
-            {asking ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
-            Ask for access
-          </Button>
-        </div>
-      </div>
+      <AskForAccessForm
+        url={url}
+        label={label}
+        preview={preview?.card ?? null}
+        previewing={previewing}
+        asking={asking}
+        onUrlChange={(next) => {
+          setUrl(next);
+          // The card belongs to the link it was fetched for. Editing the box
+          // drops it rather than leaving a face over a different address.
+          setPreview(null);
+        }}
+        onLabelChange={setLabel}
+        onLook={() => void look()}
+        onAsk={() => void ask()}
+      />
 
       {outgoing.length === 0 ? (
-        <ConnectionsEmpty>You have not asked anyone for an agent.</ConnectionsEmpty>
+        <ConnectionsEmpty icon={Send} title="You have not asked anyone for an agent">
+          Paste a link above and ask. The request waits here, with its code, until the other person approves it.
+        </ConnectionsEmpty>
       ) : (
         <ul className="space-y-2">
-          {outgoing.map((row) => {
-            const peer = peerById.get(row.granteePeerId);
-            const publication = publicationById.get(row.publicationId);
-            const remaining = formatTimeUntil(row.expiresAtMs, now);
-            const shown = codes[row.requestId];
-            const theySaidYes = approved[row.requestId] === true;
-            const warning = warnings[row.requestId];
-            return (
-              <li
-                key={row.requestId}
-                className="rounded-lg border border-border border-l-4 border-l-amber-400 bg-card p-3 dark:border-l-amber-500"
-                data-a2a-request={row.requestId}
-              >
-                <ShareCard
-                  card={publicationCard(publication)}
-                  direction="import"
-                  compact
-                  className="border-0 bg-transparent p-0"
-                  footnote={
-                    <>
-                      on {peerName(peer, row.granteePeerId)}
-                      {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
-                    </>
-                  }
-                />
-                {askedUrls[row.requestId] ?? publication?.cardUrl ? (
-                  <p className="truncate text-[11px] text-muted-foreground" title={askedUrls[row.requestId] ?? publication?.cardUrl}>
-                    {askedUrls[row.requestId] ?? publication?.cardUrl}
-                  </p>
-                ) : null}
-                <p className="text-[11px] text-muted-foreground" title={formatLocalInstant(row.expiresAtMs)}>
-                  {remaining ? `Code good for another ${remaining}` : "The code has run out"}
-                </p>
-                {/* Present before it has anything to say, so a screen reader
-                    announces the code when it arrives rather than mounting
-                    silently with it. */}
-                <div role="status" aria-live="polite" className="mt-2">
-                  {shown ? (
-                    <div className="rounded-md bg-muted/50 p-3">
-                      <p className="text-[11px] text-muted-foreground">Read this out to them</p>
-                      <p className="font-mono text-xl font-semibold tracking-[0.2em] text-foreground" translate="no">
-                        {shown.code}
-                      </p>
-                      <p
-                        className="mt-0.5 text-[11px] text-muted-foreground"
-                        title={formatLocalInstant(shown.expiresAtMs)}
-                      >
-                        {formatTimeUntil(shown.expiresAtMs, now)
-                          ? `Runs out in ${formatTimeUntil(shown.expiresAtMs, now)}`
-                          : "Run out. Ask again for a new one."}
-                      </p>
-                      {/* WHAT TO ASK THEM, in the words to use. The code is
-                          only worth anything if it is compared at both ends,
-                          and this is the sentence that makes the person do the
-                          comparing rather than watch a spinner. */}
-                      <p className="mt-2 text-[11px] text-muted-foreground">
-                        Stay on the call. Ask them: did a request from you arrive, and did this code go in? If they
-                        say there is no request waiting on their side, stop here and do not finish it. You are not
-                        talking to their installation.
-                      </p>
-                    </div>
-                  ) : null}
-                </div>
-
-                {/* The other side has said yes. Nothing has been imported: the
-                    press below is the second half of the comparison, and the
-                    text says what it is confirming rather than "continue". */}
-                {theySaidYes ? (
-                  <div
-                    role="status"
-                    aria-live="polite"
-                    className="mt-2 rounded-md border border-emerald-500/40 bg-emerald-500/5 p-3"
-                  >
-                    <p className="text-xs font-medium text-foreground">They have approved on their side.</p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      Only finish this if they have told you, on this call, that the code you read out is the one they
-                      accepted. Nothing is added to your list until you do.
-                    </p>
-                    <Button
-                      size="sm"
-                      className="mt-2 h-8 text-xs"
-                      disabled={busyId === row.requestId}
-                      onClick={() => void confirm(row.requestId)}
-                    >
-                      {busyId === row.requestId ? (
-                        <Loader2 className="animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Check aria-hidden="true" />
-                      )}
-                      They said the code was accepted
-                    </Button>
-                  </div>
-                ) : null}
-
-                {warning ? (
-                  <p role="alert" className="mt-2 text-[11px] text-destructive">
-                    {warning}
-                  </p>
-                ) : null}
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {shown ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 text-xs"
-                      onClick={() => copyText(shown.code, "Code")}
-                    >
-                      Copy code
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      className="h-8 text-xs"
-                      disabled={busyId === row.requestId}
-                      onClick={() => void revealCode(row.requestId)}
-                    >
-                      {busyId === row.requestId ? (
-                        <Loader2 className="animate-spin" aria-hidden="true" />
-                      ) : (
-                        <KeyRound aria-hidden="true" />
-                      )}
-                      Show the code
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 text-xs"
-                    onClick={() => void poll(row.requestId)}
-                  >
-                    Check if they approved
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
+          {outgoing.map((row) => (
+            <OutgoingRequestRow
+              key={row.requestId}
+              row={row}
+              peer={peerById.get(row.granteePeerId)}
+              publication={publicationById.get(row.publicationId)}
+              now={now}
+              askedUrl={askedUrls[row.requestId]}
+              shown={codes[row.requestId]}
+              theySaidYes={approved[row.requestId] === true}
+              warning={warnings[row.requestId]}
+              busy={busyId === row.requestId}
+              onReveal={() => void revealCode(row.requestId)}
+              onPoll={() => void poll(row.requestId)}
+              onConfirm={() => void confirm(row.requestId)}
+            />
+          ))}
         </ul>
       )}
     </ConnectionsSection>

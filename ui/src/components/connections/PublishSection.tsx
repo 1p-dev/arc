@@ -1,12 +1,14 @@
-import { useMemo, useState } from "react";
-import { Link2, Loader2, Share2, Trash2 } from "lucide-react";
+import { useId, useMemo, useRef, useState } from "react";
+import { Link2, Share2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { ShareCard } from "@/components/a2a/ShareCard";
 import { AgentPicker } from "@/components/AgentPicker";
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
-import { Button } from "@/components/ui/button";
+import { RowAction } from "@/components/connections/RowAction";
+import { useConfirmDialog } from "@/components/connections/useConfirmDialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { a2aPublish, a2aUnpublish } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
@@ -56,6 +58,10 @@ export function PublishSection({
 }) {
   const gateway = useGateway();
   const roster = useAgentList();
+  const nameId = useId();
+  const descriptionId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { confirm, dialog } = useConfirmDialog();
   const [agentId, setAgentId] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [description, setDescription] = useState("");
@@ -72,6 +78,14 @@ export function PublishSection({
   const localAgents = useMemo(() => roster.filter((agent) => agentRunsLocally(agent)), [roster]);
   const alreadyPublished = useMemo(() => ours.map((row) => row.hostAgentId), [ours]);
   const chosen = useMemo(() => localAgents.find((agent) => agent.id === agentId), [localAgents, agentId]);
+  // Why there is nothing to pick, when there is nothing to pick. A picker that
+  // opens on "No agents available" says what and not why.
+  const nothingToPublish =
+    localAgents.length === 0
+      ? "No agent runs on this installation yet, so there is nothing to share. An agent that was shared with you cannot be passed on."
+      : localAgents.every((agent) => alreadyPublished.includes(agent.id))
+        ? "Every agent that runs here is already shared. Its link is below."
+        : null;
 
   /**
    * The card exactly as the other person will see it, from what is on screen.
@@ -118,15 +132,25 @@ export function PublishSection({
     }
   };
 
+  const newLink = async (row: A2aPublicationRow) => {
+    const go = await confirm({
+      title: `Give ${publicationName(row, row.publicationId)} a new link?`,
+      description:
+        "The link you have sent out stops opening straight away. People you have already approved keep their access.",
+      action: "New link",
+    });
+    if (go) await publish({ row, newLink: true });
+  };
+
   const unpublish = async (row: A2aPublicationRow) => {
     const name = publicationName(row, row.publicationId);
-    if (
-      !window.confirm(
-        `Stop sharing ${name}?\n\nThe link stops working, and anyone already using it loses access straight away. Anything they have already received stays with them.`,
-      )
-    ) {
-      return;
-    }
+    const go = await confirm({
+      title: `Stop sharing ${name}?`,
+      description:
+        "The link stops working, and anyone already using it loses access straight away. Anything they have already received stays with them.",
+      action: "Stop sharing",
+    });
+    if (!go) return;
     setBusyId(row.publicationId);
     try {
       const result = await a2aUnpublish(gateway, row.publicationId);
@@ -137,6 +161,8 @@ export function PublishSection({
       );
       setFreshUrl(null);
       await onChanged();
+      // The row is gone, and the control that had focus went with it.
+      heading.current?.focus();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -148,6 +174,7 @@ export function PublishSection({
     <ConnectionsSection
       title="Agents you share"
       description="Publish one of your agents to get a link. The link alone gives nobody access: they ask, then you approve with a code they read out to you."
+      headingRef={heading}
     >
       <div className="space-y-2 rounded-lg border border-border bg-card p-3">
         <div className="min-w-0">
@@ -157,28 +184,43 @@ export function PublishSection({
             onChange={setAgentId}
             excludeIds={alreadyPublished}
             placeholder="Choose an agent"
+            disabled={publishing || nothingToPublish !== null}
+          />
+          {nothingToPublish ? (
+            <p className="mt-1 text-[11px] text-muted-foreground" data-a2a-publish-blocked="true">
+              {nothingToPublish}
+            </p>
+          ) : null}
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={nameId} className="text-xs font-medium text-foreground">
+            Name they see <span className="font-normal text-muted-foreground">(optional)</span>
+          </Label>
+          <Input
+            id={nameId}
+            value={displayName}
+            onChange={(event) => setDisplayName(event.target.value)}
+            placeholder={chosen?.name?.trim() || "The agent's own name"}
+            maxLength={A2A_SHARE_NAME_MAX_CHARS}
             disabled={publishing}
+            className="h-11 w-full text-xs sm:h-8"
           />
         </div>
-        <Input
-          value={displayName}
-          onChange={(event) => setDisplayName(event.target.value)}
-          placeholder="Name they see (optional)"
-          aria-label="Name they see"
-          maxLength={A2A_SHARE_NAME_MAX_CHARS}
-          disabled={publishing}
-          className="h-11 w-full text-xs sm:h-8"
-        />
-        <Textarea
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-          placeholder="A line about what it does, for the people you share it with (optional)"
-          aria-label="Description they see"
-          maxLength={A2A_SHARE_DESCRIPTION_MAX_CHARS}
-          disabled={publishing}
-          rows={2}
-          className="min-h-0 w-full resize-none text-xs"
-        />
+        <div className="space-y-1">
+          <Label htmlFor={descriptionId} className="text-xs font-medium text-foreground">
+            Description they see <span className="font-normal text-muted-foreground">(optional)</span>
+          </Label>
+          <Textarea
+            id={descriptionId}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder="A line about what it does, for the people you share it with"
+            maxLength={A2A_SHARE_DESCRIPTION_MAX_CHARS}
+            disabled={publishing}
+            rows={2}
+            className="min-h-0 w-full resize-none text-xs"
+          />
+        </div>
 
         {agentId ? (
           <div className="space-y-1.5">
@@ -194,27 +236,27 @@ export function PublishSection({
         ) : null}
 
         <div className="flex justify-end">
-          <Button
-            size="sm"
-            className="h-11 shrink-0 text-xs sm:h-8"
-            disabled={!agentId || publishing}
-            onClick={() => void publish()}
-          >
-            {publishing ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Share2 aria-hidden="true" />}
+          <RowAction primary icon={Share2} busy={publishing} disabled={!agentId || publishing} onClick={() => void publish()}>
             Publish
-          </Button>
+          </RowAction>
         </div>
       </div>
 
-      {freshUrl ? (
-        <div className="rounded-lg border border-border border-l-4 border-l-primary bg-card p-3" role="status">
-          <p className="text-xs font-medium text-foreground">Send this link to the other person</p>
-          <ShareLink url={freshUrl} label="Link" className="mt-1.5" />
-        </div>
-      ) : null}
+      {/* Here before it has anything to say, so the link is announced when it
+          arrives rather than mounting silently with its region. */}
+      <div role="status">
+        {freshUrl ? (
+          <div className="rounded-lg border border-border border-l-4 border-l-primary bg-card p-3">
+            <p className="text-xs font-medium text-foreground">Send this link to the other person</p>
+            <ShareLink url={freshUrl} label="Link" className="mt-1.5" />
+          </div>
+        ) : null}
+      </div>
 
       {ours.length === 0 ? (
-        <ConnectionsEmpty>You are not sharing any agents.</ConnectionsEmpty>
+        <ConnectionsEmpty icon={Share2} title="You are not sharing any agents">
+          Choose an agent above and publish it. You get a link to send to the person you want to share it with.
+        </ConnectionsEmpty>
       ) : (
         <ul className="space-y-2">
           {ours.map((row) => (
@@ -231,31 +273,22 @@ export function PublishSection({
                 }
                 actions={
                   <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 text-xs"
+                    <RowAction
+                      icon={Link2}
+                      busy={busyId === row.publicationId}
                       disabled={busyId === row.publicationId}
-                      onClick={() => void publish({ row, newLink: true })}
-                      title="Mint a new link. Anyone holding the old one can no longer open it."
+                      onClick={() => void newLink(row)}
                     >
-                      {busyId === row.publicationId ? (
-                        <Loader2 className="animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Link2 aria-hidden="true" />
-                      )}
                       New link
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 shrink-0 border-destructive/40 text-xs text-destructive hover:bg-destructive/5 hover:text-destructive"
+                    </RowAction>
+                    <RowAction
+                      destructive
+                      icon={Trash2}
                       disabled={busyId === row.publicationId}
                       onClick={() => void unpublish(row)}
                     >
-                      <Trash2 aria-hidden="true" />
                       Stop sharing
-                    </Button>
+                    </RowAction>
                   </>
                 }
               />
@@ -263,6 +296,7 @@ export function PublishSection({
           ))}
         </ul>
       )}
+      {dialog}
     </ConnectionsSection>
   );
 }

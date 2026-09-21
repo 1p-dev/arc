@@ -1,14 +1,17 @@
-import { useId, useMemo, useState } from "react";
-import { Check, Loader2, X } from "lucide-react";
+import { useId, useMemo, useRef, useState } from "react";
+import { Check, Inbox, X } from "lucide-react";
 import { toast } from "sonner";
 
+import { ShareCard } from "@/components/a2a/ShareCard";
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
-import { Button } from "@/components/ui/button";
+import { RowAction } from "@/components/connections/RowAction";
+import { isIncomingRequest } from "@/components/connections/tabs";
+import { useConfirmDialog, type ConfirmQuestion } from "@/components/connections/useConfirmDialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { a2aPairApprove, a2aPairReject } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import { useNow } from "@/hooks/useNow";
-import { ShareCard } from "@/components/a2a/ShareCard";
 import {
   attemptsLeftWords,
   directionWords,
@@ -36,6 +39,9 @@ import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
  * only in a toast. The page does not read the words to decide anything: Easy is
  * used in every language, and a UI that branched on "expired" would work in one
  * of them (`AGENTS.md`, never gate behaviour on English).
+ *
+ * The only block on its tab, so its heading is for screen readers and for
+ * focus: the page header already says Requests.
  */
 export function IncomingRequestsSection({
   requests,
@@ -48,15 +54,23 @@ export function IncomingRequestsSection({
   publicationById: Map<string, A2aPublicationRow>;
   onChanged: () => Promise<void>;
 }) {
-  const incoming = useMemo(() => requests.filter((row) => !row.holdsCode), [requests]);
+  const incoming = useMemo(() => requests.filter(isIncomingRequest), [requests]);
+  const { confirm, dialog } = useConfirmDialog();
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  // An answered request leaves the list and takes the focused control with it.
+  const answered = async () => {
+    await onChanged();
+    heading.current?.focus();
+  };
 
   return (
-    <ConnectionsSection
-      title="Waiting for you"
-      description="Someone has asked for access. Check who it is, then enter the code they read out to you."
-    >
+    <ConnectionsSection title="Waiting for you" headingHidden headingRef={heading}>
       {incoming.length === 0 ? (
-        <ConnectionsEmpty>Nothing is waiting for you.</ConnectionsEmpty>
+        <ConnectionsEmpty icon={Inbox} title="Nothing is waiting for you">
+          When somebody opens a link you sent them and asks for access, their request appears here with a code to
+          check.
+        </ConnectionsEmpty>
       ) : (
         <ul className="space-y-2">
           {incoming.map((row) => (
@@ -65,11 +79,14 @@ export function IncomingRequestsSection({
               row={row}
               peer={peerById.get(row.granteePeerId)}
               publication={publicationById.get(row.publicationId)}
+              confirm={confirm}
               onChanged={onChanged}
+              onAnswered={answered}
             />
           ))}
         </ul>
       )}
+      {dialog}
     </ConnectionsSection>
   );
 }
@@ -78,12 +95,16 @@ function IncomingRequestRow({
   row,
   peer,
   publication,
+  confirm,
   onChanged,
+  onAnswered,
 }: {
   row: A2aPairingRequestRow;
   peer: A2aPeerRow | undefined;
   publication: A2aPublicationRow | undefined;
+  confirm: (question: ConfirmQuestion) => Promise<boolean>;
   onChanged: () => Promise<void>;
+  onAnswered: () => Promise<void>;
 }) {
   const gateway = useGateway();
   const now = useNow(15_000).getTime();
@@ -106,7 +127,7 @@ function IncomingRequestRow({
       await a2aPairApprove(gateway, { requestId: row.requestId, code });
       toast.success(`Approved. ${who} can use ${what}.`);
       setCode("");
-      await onChanged();
+      await onAnswered();
     } catch (e) {
       setRefusal(e instanceof Error ? e.message : String(e));
       await onChanged();
@@ -116,12 +137,17 @@ function IncomingRequestRow({
   };
 
   const reject = async () => {
-    if (!window.confirm(`Turn down the request from ${who}?\n\nThey can ask again.`)) return;
+    const go = await confirm({
+      title: `Turn down the request from ${who}?`,
+      description: "They get no access. They can ask again with the same link.",
+      action: "Turn down",
+    });
+    if (!go) return;
     setBusy("reject");
     try {
       await a2aPairReject(gateway, row.requestId);
       toast.success(`Turned down ${who}.`);
-      await onChanged();
+      await onAnswered();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -158,41 +184,29 @@ function IncomingRequestRow({
           ? `Approving also lets this installation send later messages in those conversations back to ${row.returnOrigin}.`
           : "They gave no address to reply to, so this installation will not be able to send them anything after a conversation goes quiet. They can still start one and get answers."}
       </p>
-      <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <label htmlFor={inputId} className="text-xs text-muted-foreground sm:sr-only">
-          Code they read out
-        </label>
-        <Input
-          id={inputId}
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
-          placeholder="Code they read out"
-          autoComplete="off"
-          spellCheck={false}
-          disabled={busy !== null}
-          aria-describedby={refusal ? errorId : undefined}
-          aria-invalid={refusal !== null}
-          className="h-11 font-mono text-sm tracking-widest sm:h-8 sm:w-56"
-        />
-        <Button
-          size="sm"
-          className="h-11 text-xs sm:h-8"
-          disabled={busy !== null}
-          onClick={() => void approve()}
-        >
-          {busy === "approve" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
+      <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end">
+        <div className="space-y-1">
+          <Label htmlFor={inputId} className="text-xs font-medium text-foreground">
+            Code they read out
+          </Label>
+          <Input
+            id={inputId}
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={busy !== null}
+            aria-describedby={refusal ? errorId : undefined}
+            aria-invalid={refusal !== null}
+            className="h-11 font-mono text-sm tracking-widest sm:h-8 sm:w-56"
+          />
+        </div>
+        <RowAction primary icon={Check} busy={busy === "approve"} disabled={busy !== null} onClick={() => void approve()}>
           Approve
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-11 border-destructive/40 text-xs text-destructive hover:bg-destructive/5 hover:text-destructive sm:h-8"
-          disabled={busy !== null}
-          onClick={() => void reject()}
-        >
-          {busy === "reject" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <X aria-hidden="true" />}
+        </RowAction>
+        <RowAction destructive icon={X} busy={busy === "reject"} disabled={busy !== null} onClick={() => void reject()}>
           Turn down
-        </Button>
+        </RowAction>
       </div>
       {refusal ? (
         <p id={errorId} role="alert" className="mt-2 text-xs text-destructive">

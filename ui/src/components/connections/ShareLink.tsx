@@ -23,7 +23,7 @@ export function ShareLink({ url, label, className }: { url: string; label: strin
       <button
         type="button"
         onClick={() => copyText(url, label)}
-        className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        className="flex h-11 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:h-8"
       >
         <Copy className="h-3.5 w-3.5" aria-hidden="true" />
         Copy {label.toLowerCase()}
