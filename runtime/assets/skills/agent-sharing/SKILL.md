@@ -58,11 +58,17 @@ The operator chooses each one, and "no limit" is a real answer. Ask in plain wor
 
 Leave out what they did not ask for. `dailyAllowance`, `turnsPerConversation` and `retentionDays` each take a number or null, and omitting one leaves it off.
 
-Flood, concurrency and runaway protection is always on whatever they choose, and is not something they turn off. Their sizes are in the answer the tool gives you.
+Flood protection is always on whatever they choose, and is not something they turn off: a cap on messages a minute and on replies open at once from one network address. Its sizes are in the answer the tool gives you. It tells visitors apart by address, so an installation behind a reverse proxy has to list that proxy in `gateway.trustedProxies`; behind a proxy that is not listed, every visitor shares one bucket.
 
 The link never expires by itself. It ends when somebody closes or rotates it, or when the agent leaves the jail -- then it suspends itself, and `open_resume` works again once the agent is back in.
 
-**On this build the record is made and the address is returned, and nothing answers at that address yet.** Tell the operator that plainly, and do not put it on a website or give it to a customer until it does.
+The address answers at once. It is a plain A2A endpoint: a website or a third-party system talks to it with any client built for the protocol, and needs nothing of ours. The address is the credential, so anybody who has it can use the agent; hand it over the way you would a password.
+
+**For whoever builds the website:** the address is itself the agent card URL. An A2A client's default discovery adds a well-known path to a base address, which drops the token from this one and finds nothing; give the client the address as the card URL (in `@a2a-js/sdk`, `createFromUrl(address, "")`). The conversation id and the task id the endpoint returns are that one visitor's session secrets. Whoever holds them is that visitor. Keep them in the page's memory, and never put them in a URL.
+
+**Sending.** A plain `SendMessage` waits for the agent and answers with its reply as a message, for up to about 45 seconds. Past that it answers a task that is still working; the reply is then read by subscribing to that task (`SubscribeToTask`), and the task shows as finished only once somebody has. A caller that does not want to wait sets `returnImmediately`. Every message needs a `messageId` of its own: one that was already used in the same conversation is taken as the same message again and gets no reply. For anything that may take longer, use the streaming call (`SendStreamingMessage`), which is kept alive while the agent thinks.
+
+A visitor who meets a limit, or sends too fast, gets an ordinary message saying so, in the operator's own words when they gave you a line for it (`visitorNotice`). Their conversation is not ended by it.
 
 `open_suspend` stops it admitting and keeps its conversations. `open_rotate` gives a new address and ends every conversation the old one was carrying. `open_close` ends it for good; opening again later gives a different address.
 

@@ -33,7 +33,7 @@ import {
   a2aProtocolHttpHandler,
   configureA2aProtocolRoute,
 } from "../../a2a/http/protocol-route.js";
-import { A2A_OPEN_ROUTE_PREFIX, a2aOpenHttpHandler } from "../../a2a/http/open-route.js";
+import { A2A_OPEN_ROUTE_PREFIX, a2aOpenHttpHandler, configureA2aOpenRoute } from "../../a2a/http/open-route.js";
 import { admitA2aHostedContext } from "../../a2a/conversation/admission.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
@@ -217,17 +217,22 @@ export function installEasyHttpRoutes(): void {
   // addresses are durable rows in the webhook system and the callback is in
   // memory, so it is armed wherever the transport that answers it is bound.
   installA2aReplyPokeCallback();
-  configureA2aProtocolRoute({
-    admitContext: admitA2aHostedContext,
-    // The peer's cancel has to reach the run, and the run is the embedded
-    // runner's. It is passed in from here rather than imported inside the A2A
-    // feature because the agent execution graph must not follow the protocol
-    // route into every process that merely answers one.
-    stopLocalTurn: (localSessionKey: string): boolean => {
-      const sessionId = loadSessionEntry(localSessionKey).entry?.sessionId;
-      return sessionId ? abortEmbeddedPiRun(sessionId) : false;
-    },
-  });
+  // The peer's cancel has to reach the run, and the run is the embedded
+  // runner's. It is passed in from here rather than imported inside the A2A
+  // feature because the agent execution graph must not follow the protocol
+  // route into every process that merely answers one.
+  const stopLocalTurn = (localSessionKey: string): boolean => {
+    const sessionId = loadSessionEntry(localSessionKey).entry?.sessionId;
+    return sessionId ? abortEmbeddedPiRun(sessionId) : false;
+  };
+  configureA2aProtocolRoute({ admitContext: admitA2aHostedContext, stopLocalTurn });
+  // THIS LINE IS WHAT LIGHTS THE PUBLIC LINKS. Until it ran, the open route
+  // admitted a token, stripped the body and answered `not_implemented`. With
+  // it, a stranger's message on a link somebody opened becomes a turn of that
+  // link's sandboxed agent. The same two native halves as the paired route: a
+  // visitor's first message opens a hosted chat, and a visitor's cancel stops
+  // the turn in it. `a2a/open/route.test.ts` pins that this is the ONE caller.
+  configureA2aOpenRoute({ admitContext: admitA2aHostedContext, stopLocalTurn });
 
   const oauthCallbackHandler = async (req: any, res: any) => {
     const parsedUrl = new URL(req.url ?? "/", "http://localhost");

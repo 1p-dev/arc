@@ -1978,8 +1978,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       provider: params.provider,
     });
     const clientTools = toolsEnabled && !engramPromptBuild ? params.clientTools : undefined;
+    // A bundle's MCP and LSP servers are processes on the HOST, outside every
+    // jail, and their tools are appended below AFTER the per-turn allow-list. So
+    // a sandboxed run builds neither; an operator who wants such a tool for a
+    // jailed agent has the owner-authored `sandbox_` path.
     const bundleMcpRuntime =
-      toolsEnabled && !engramPromptBuild
+      toolsEnabled && !engramPromptBuild && !sandbox?.enabled
         ? await createBundleMcpToolRuntime({
             workspaceDir: effectiveWorkspace,
             agentId: sessionAgentId,
@@ -1991,7 +1995,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           })
         : undefined;
     const bundleLspRuntime =
-      toolsEnabled && !engramPromptBuild
+      toolsEnabled && !engramPromptBuild && !sandbox?.enabled
         ? await createBundleLspToolRuntime({
             workspaceDir: effectiveWorkspace,
             agentId: sessionAgentId,

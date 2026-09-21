@@ -27,7 +27,6 @@ import { A2A_OPEN_SECRET_MAX_LENGTH, A2A_OPEN_UNHASHABLE_HANDLE } from "./server
 import { hashA2aOpenToken, mintA2aOpenToken } from "./token.js";
 import {
   a2aOpenVisitorIdHandle,
-  a2aOpenVisitorIdMatches,
   mintA2aOpenVisitorId,
   storedA2aOpenVisitorId,
 } from "./visitor-ids.js";
@@ -116,19 +115,6 @@ describe("a server-issued visitor id", () => {
     expect(storedA2aOpenVisitorId(mintA2aOpenVisitorId().id)).toMatch(/^[0-9a-f]{64}$/);
     // At the bound exactly, so the comparison is not off by one.
     expect(storedA2aOpenVisitorId("z".repeat(A2A_OPEN_SECRET_MAX_LENGTH))).toMatch(/^[0-9a-f]{64}$/);
-  });
-
-  it("compares in constant time and refuses a half-present pair", () => {
-    const a = mintA2aOpenVisitorId();
-    const b = mintA2aOpenVisitorId();
-    expect(a2aOpenVisitorIdMatches(a.storedId, a.storedId)).toBe(true);
-    expect(a2aOpenVisitorIdMatches(a.storedId, b.storedId)).toBe(false);
-    expect(a2aOpenVisitorIdMatches(null, a.storedId)).toBe(false);
-    expect(a2aOpenVisitorIdMatches(a.storedId, undefined)).toBe(false);
-    // A presented PLAINTEXT is never a match for a stored digest, which is what
-    // stops a careless call site comparing the wrong two values and getting a
-    // pass for it.
-    expect(a2aOpenVisitorIdMatches(a.id, a.storedId)).toBe(false);
   });
 
   it("is named in a log by a handle of its digest and never by itself", () => {

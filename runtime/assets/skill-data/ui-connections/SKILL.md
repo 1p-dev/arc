@@ -49,7 +49,7 @@ Somebody who opened a link and asked. The tab carries a count while anyone is wa
 
 For an agent anyone may talk to: a website chat, a support bot. An agent can be opened only when it is sandboxed and already published on Shared by you; one that cannot is listed with the reason. **Open to anyone** asks three things, each optional and each empty by default: turns a day, turns in one conversation, and days a visitor's chat is kept. Empty means no limit, and with no retention window visitors' chats are kept until somebody deletes them. These are the operator's decisions, so ask rather than choose for them. The address is shown once, when the link is opened; an operator who loses it uses **New address**, which also ends every conversation the old address was carrying. **Suspend** stops the link admitting anyone and keeps its conversations, **Resume** lets it admit again if the agent is still sandboxed, **Change limits** edits the three answers, and **Close** ends the link for good. Each link counts its conversations, turns and the visitors it turned away, with the latest reason in words.
 
-This build mints and manages the address; the public endpoint that answers at it ships separately. Say the link is set up, and do not tell an operator that visitors can reach it yet.
+The address answers as soon as the link is open: any client built for the A2A protocol can talk to the agent there, with nothing of ours on its side. The address is itself the agent card URL, and the page says so beside it for whoever builds the client. A visitor who meets a limit is told so in a plain message, in the operator's own words when they wrote a line for it.
 
 ## Your half
 

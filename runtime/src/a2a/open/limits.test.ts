@@ -19,16 +19,14 @@ import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import {
   a2aOpenCapMayBeUnlimited,
   a2aOpenLimitMet,
-  a2aOpenLimitsInForce,
-  a2aOpenLimitsNotSet,
   describeA2aOpenAlwaysOnGuards,
   describeA2aOpenBusinessLimits,
   describeA2aOpenProtections,
   isA2aOpenLimitSet,
 } from "./limits.js";
 import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
-import { a2aOpenConversationTurnsUsed, acceptA2aOpenTurn, getA2aOpenPublication } from "./store.js";
-import { A2A_OPEN_DEFAULT_CAPS, type A2aOpenCaps } from "./types.js";
+import { acceptA2aOpenTurn, getA2aOpenConversation, getA2aOpenPublication } from "./store.js";
+import { A2A_OPEN_DEFAULT_CAPS, A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS, type A2aOpenCaps } from "./types.js";
 
 describe("whether a limit bounds anything", () => {
   it("reads null as no limit and a number as a limit", () => {
@@ -70,14 +68,6 @@ describe("whether a limit bounds anything", () => {
 describe("what the operator is told is on and off", () => {
   const withLimits: A2aOpenCaps = { ...A2A_OPEN_DEFAULT_CAPS, dailyAllowance: 40, turnsPerConversation: 12 };
 
-  it("splits the limits chosen from the limits nobody chose", () => {
-    expect(a2aOpenLimitsInForce(withLimits)).toEqual(["turnsPerConversation", "dailyAllowance"]);
-    expect(a2aOpenLimitsNotSet(withLimits)).toEqual(["retentionDays"]);
-    // And the default link, where the answer is "none of them".
-    expect(a2aOpenLimitsInForce(A2A_OPEN_DEFAULT_CAPS)).toEqual([]);
-    expect(a2aOpenLimitsNotSet(A2A_OPEN_DEFAULT_CAPS)).toHaveLength(3);
-  });
-
   it("names each limit with its number, and each absence in plain words", () => {
     const { on, off } = describeA2aOpenBusinessLimits(withLimits);
     expect(on.join(" ")).toContain("40 turns a day");
@@ -90,8 +80,11 @@ describe("what the operator is told is on and off", () => {
     // their link has no protection at all.
     for (const caps of [A2A_OPEN_DEFAULT_CAPS, withLimits]) {
       const sentence = describeA2aOpenAlwaysOnGuards(caps);
-      expect(sentence).toContain(String(caps.turnsPerMinutePerConversation));
-      expect(sentence).toContain(String(caps.roundTripCeiling));
+      // THE TWO NUMBERS SOMETHING ENFORCES, and none of the ones nothing does.
+      expect(sentence).toContain(`${A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS} messages a minute`);
+      expect(sentence).toContain(`${caps.concurrentStreamsPerAddress} replies open at once`);
+      expect(sentence).not.toContain("round trips");
+      expect(sentence).not.toContain(String(caps.turnsPerMinute));
     }
     const whole = describeA2aOpenProtections(A2A_OPEN_DEFAULT_CAPS);
     expect(whole).toContain("You chose no limits.");
@@ -131,7 +124,7 @@ describe("a conversation that never ends, against the real store", () => {
     }
     // Read off the DATABASE, not from the returned value, which is the only
     // reading that says a thousand turns are durable rather than remembered.
-    expect(a2aOpenConversationTurnsUsed(contextKey)).toBe(1_000);
+    expect(getA2aOpenConversation(contextKey)?.turnsUsed).toBe(1_000);
   });
 
   it("refuses at the boundary when the operator DID choose one (the control)", async () => {
@@ -149,7 +142,7 @@ describe("a conversation that never ends, against the real store", () => {
     }
     expect(verdicts).toEqual([true, true, true, false]);
     // And the refused fourth was not counted: a met limit spends nothing.
-    expect(a2aOpenConversationTurnsUsed(contextKey)).toBe(3);
+    expect(getA2aOpenConversation(contextKey)?.turnsUsed).toBe(3);
   });
 
   it("keeps the count across a restart, so the limit is not reset by one", async () => {
@@ -161,6 +154,6 @@ describe("a conversation that never ends, against the real store", () => {
     await acceptA2aOpenTurn({ contextKey, publicationId: harness.publicationId });
     await acceptA2aOpenTurn({ contextKey, publicationId: harness.publicationId });
     harness.env.restart();
-    expect(a2aOpenConversationTurnsUsed(contextKey)).toBe(2);
+    expect(getA2aOpenConversation(contextKey)?.turnsUsed).toBe(2);
   });
 });

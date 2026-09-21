@@ -199,41 +199,6 @@ export type A2aOpenCaps = {
   retentionDays: number | null;
 };
 
-/**
- * WHICH BUCKET EACH CAP IS COUNTED IN, stated as data rather than inferred from
- * a name, because getting it wrong has one specific and expensive shape.
- *
- * `transport/grant-budget.ts` bounds what one approved peer may spend and keys
- * on the GRANT, which is exactly right for a peer a person approved. It is
- * exactly wrong here: every visitor to an open publication shares ONE grant,
- * the `@open` one, so reusing that budget as it stands would put every stranger
- * in the world into a single bucket. One abusive caller would exhaust it for
- * every honest visitor, and no per-caller bound would exist at all. Found by
- * the independent re-review of section 02's chunk B fixes.
- *
- * So the open caps are keyed on the CONVERSATION first, which is the per-visitor
- * token an open publication already has and did not have to invent, on the
- * vouched address second as a backstop, and on the publication only for the
- * totals an operator cares about. Chunk C reads this map; it does not reach for
- * the paired budget.
- */
-export const A2A_OPEN_CAP_BUCKETS = {
-  turnsPerConversation: "conversation",
-  turnsPerMinutePerConversation: "conversation",
-  newConversationsPerHourPerAddress: "address",
-  concurrentStreamsPerAddress: "address",
-  concurrentConversations: "publication",
-  newConversationsPerMinute: "publication",
-  turnsPerMinute: "publication",
-  concurrentStreams: "publication",
-  dailyAllowance: "publication",
-  retentionDays: "publication",
-  roundTripCeiling: "turn",
-  streamDeadlineMs: "stream",
-} as const satisfies Record<keyof A2aOpenCaps, string>;
-
-export type A2aOpenCapBucket = (typeof A2A_OPEN_CAP_BUCKETS)[keyof typeof A2A_OPEN_CAP_BUCKETS];
-
 export const A2A_OPEN_CAP_KEYS = [
   "turnsPerConversation",
   "turnsPerMinutePerConversation",
@@ -362,6 +327,15 @@ export const A2A_OPEN_CAP_MAXIMA: Readonly<Record<keyof A2aOpenCaps, number>> = 
 };
 
 /**
+ * Accepted messages a minute from one client address: the one always-on flood
+ * guard that is ENFORCED today (`flood-guard.ts`), beside the per-address
+ * stream cap on the row. An office is one address, so it is generous; a person
+ * typing never meets it. A constant and not a column: there is one limiter for
+ * the instance and it takes one number.
+ */
+export const A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS = 60;
+
+/**
  * How many open turns may execute at once, for the whole instance.
  *
  * NOT A PER-PUBLICATION FACT, and it was one. A global lane has ONE static
@@ -393,8 +367,6 @@ export type A2aOpenCounters = {
   lastRefusalReason?: string;
   lastRefusalAtMs?: number;
 };
-
-export const A2A_OPEN_ZERO_COUNTERS: A2aOpenCounters = { conversations: 0, turnsUsed: 0, refusals: 0 };
 
 /**
  * One open publication.

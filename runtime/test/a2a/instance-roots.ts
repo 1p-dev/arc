@@ -175,6 +175,8 @@ export async function writeInstanceConfig(params: {
   port: number;
   gatewayToken: string;
   hookToken: string;
+  /** Extra top-level keys. The fixture's own are written after, so they win. */
+  extra?: Record<string, unknown>;
 }): Promise<void> {
   const { roots } = params;
   await fs.mkdir(path.dirname(roots.configPath), { recursive: true });
@@ -184,6 +186,7 @@ export async function writeInstanceConfig(params: {
     roots.configPath,
     `${JSON.stringify(
       {
+        ...params.extra,
         gateway: {
           port: params.port,
           auth: { mode: "token", token: params.gatewayToken },

@@ -18,11 +18,11 @@ import {
  * generated from the contract, so the contract checks the prose instead.
  *
  * And a promise about something unbuilt is worse than silence: an agent that
- * hands a customer a public address nothing answers at has spent the operator's
- * credibility, not ours. The open ROUTE is not on main, teammate use of a
- * shared agent is not built, and files between instances are not user-facing.
- * Each is asserted to still be disclaimed, so when one lands the line that
- * comes out is named here rather than found by somebody reading the whole file.
+ * promises an operator something nothing does has spent the operator's
+ * credibility, not ours. Teammate use of a shared agent is not built, and files
+ * between instances are not user-facing. Each is asserted to still be
+ * disclaimed, so when one lands the line that comes out is named here rather
+ * than found by somebody reading the whole file.
  */
 
 const root = join(__dirname, "../..");
@@ -78,10 +78,25 @@ describe("the agent-sharing skill", () => {
     expect(skill).toMatch(/kept until somebody deletes them/i);
   });
 
-  it("promises nothing about a public address that does not answer yet", () => {
-    // DELETE THIS WHEN THE OPEN ROUTE LANDS, together with the sentence it
-    // guards. Until then an agent must not put an address on a website.
-    expect(skill).toMatch(/nothing answers at that address yet/i);
+  it("tells whoever builds the website that a visitor's ids are secrets, and never for a URL", () => {
+    // On the public endpoint the conversation id and the task id are bearer
+    // capabilities: whoever holds them IS that visitor. An agent that hands
+    // over an address without saying so has set up the leak.
+    expect(skill).toMatch(/session secrets/i);
+    expect(skill).toMatch(/never put them in a URL/i);
+  });
+
+  it("tells the integrator that the address IS the card URL, which a stock client's default discovery gets wrong", () => {
+    // The SDK's default resolves a relative well-known path against the
+    // address, which replaces its last segment: the token. The integrator sees
+    // a 404 and nothing of ours is wrong except that nobody said.
+    expect(skill).toMatch(/the address is itself the agent card URL/i);
+    expect(skill).toContain('createFromUrl(address, "")');
+  });
+
+  it("says what the flood guard needs to tell visitors apart", () => {
+    expect(skill).toContain("gateway.trustedProxies");
+    expect(skill).toMatch(/every visitor shares one bucket/i);
   });
 
   it("still says the three unbuilt things are unbuilt", () => {

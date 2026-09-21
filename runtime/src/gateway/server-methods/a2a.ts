@@ -45,6 +45,7 @@ import {
 } from "../../a2a/open/manage.js";
 import { confirmOpenPublication, createOpenPublication } from "../../a2a/open/lifecycle.js";
 import { isA2aOpenEligible } from "../../a2a/open/eligibility.js";
+import { flushA2aOpenRefusalTally } from "../../a2a/open/refusal-tally.js";
 import { listA2aOpenPublications } from "../../a2a/open/store.js";
 import { isA2aOpenGranteePeerId, type A2aOpenPublication, type A2aOpenSettingsPatch } from "../../a2a/open/types.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
@@ -791,7 +792,12 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
     respond(true, { open: openRow(result.open) }, undefined);
   },
 
-  "a2a.open.list": ({ respond }) => {
+  "a2a.open.list": async ({ respond }) => {
+    // The refused-caller count is kept in memory so that a refusal never costs a
+    // database write (`open/refusal-tally.ts`). It is written HERE, when
+    // somebody asks to see it, so the page is true whenever it is looked at and
+    // no timer has to run for a number nobody is reading.
+    await flushA2aOpenRefusalTally();
     respond(true, { open: listA2aOpenPublications().flatMap((row) => openRow(row) ?? []) }, undefined);
   },
 

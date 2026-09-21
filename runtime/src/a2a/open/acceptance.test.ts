@@ -22,18 +22,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
-import { openA2aContext } from "../store/contexts.js";
+import { markA2aContextsRevoked, openA2aContext } from "../store/contexts.js";
 import { db } from "../store/rows.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
 import { buildA2aOpenCard } from "./card.js";
-import {
-  A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS,
-  a2aOpenFloodGuardFor,
-  resetA2aOpenFloodGuardForTests,
-} from "./flood-guard.js";
+import { a2aOpenFloodGuardFor, resetA2aOpenFloodGuardForTests } from "./flood-guard.js";
 import { A2A_OPEN_VISITOR_REFUSALS } from "./limits.js";
 import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
 import { pendingA2aOpenRefusals, resetA2aOpenRefusalTallyForTests } from "./refusal-tally.js";
@@ -44,8 +41,11 @@ import {
   type A2aOpenAuthorizedCall,
 } from "./request-handler.js";
 import { A2A_OPEN_ALLOWANCE_WINDOW_MS, getA2aOpenPublication, updateA2aOpenPublicationSettings } from "./store.js";
-import type { A2aOpenProposal } from "./types.js";
-import { A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
+import {
+  A2A_OPEN_GRANTEE_PEER_ID,
+  A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS,
+  type A2aOpenProposal,
+} from "./types.js";
 import { mintA2aOpenTaskId, mintA2aOpenVisitorId } from "./visitor-ids.js";
 
 const HOME = "203.0.113.7";
@@ -65,8 +65,12 @@ async function deliverDouble(params: DeliverSessionInputParams): Promise<Deliver
   return { deliveryId: `delivery-${delivered.length}`, status: "queued" };
 }
 
+/** What the agent says before its turn settles. Empty unless a case sets it. */
+let replies: A2aConversationOutput[];
+
 async function* scriptedReplies(): AsyncGenerator<A2aConversationOutput, void, undefined> {
   await settle;
+  yield* replies;
   yield { kind: "settled", reason: "turn_settled" };
 }
 
@@ -122,6 +126,9 @@ function request(fields: { contextId?: string; taskId?: string } = {}): SendMess
       parts: [{ text: "do you ship to Spain?" }],
       ...fields,
     },
+    // These cases are about whether a message is TAKEN, so the send does not
+    // wait for the agent's answer inside the request.
+    configuration: { returnImmediately: true },
   });
 }
 
@@ -205,6 +212,7 @@ beforeEach(async () => {
   delivered = [];
   clock = 1_800_000_000_000;
   settle = null;
+  replies = [];
 });
 
 afterEach(() => {
@@ -372,6 +380,83 @@ describe("the always-on flood guard, per client address", () => {
     for await (const _frame of again) {
       // Drained.
     }
+  });
+});
+
+describe("a long conversation with a person (operator ruling, 2026-09-20)", () => {
+  it("is never ended by the causal-hop bound: the 101st and the 130th reply still cross", async () => {
+    // The hop bound guards against agents answering agents. Every reply that
+    // crosses costs the hosting side one hop, and on the paired wire only a
+    // PERSON's send resets the count. A visitor is a person and sends no
+    // envelope to say so, so this door never charges the durable chain at all.
+    // Without that the hundred-and-first reply of a sales call is refused
+    // `hop_limit_exceeded`, and so is every one after it. MEASURED AT THE REPLY:
+    // an earlier pin counted the 101st TURN as admitted and stayed green.
+    await open();
+    replies = [{ kind: "reply", reply: { entryId: "entry-1", parts: [{ kind: "text", text: "Certainly." }] } }];
+    expect(TEAM_CHAT_MAX_CAUSAL_HOPS).toBeLessThan(130);
+
+    let contextId: string | undefined;
+    for (let turn = 1; turn <= 130; turn += 1) {
+      // A different address each turn, so this is about hops and not the flood guard.
+      const frames = handler().sendMessageStream(
+        request(contextId ? { contextId } : {}),
+        contextFrom(`198.51.100.${turn}`),
+      );
+      const seen: Array<Record<string, unknown>> = [];
+      for await (const frame of frames) {
+        seen.push(sdk.StreamResponse.toJSON(frame) as Record<string, unknown>);
+      }
+      contextId ??= (seen[0]?.task as { contextId?: string } | undefined)?.contextId;
+      const last = seen.at(-1)?.statusUpdate as { status?: { state?: string } } | undefined;
+      expect(JSON.stringify(seen), `turn ${turn} carried no reply`).toContain("Certainly.");
+      expect(last?.status?.state, `turn ${turn}`).toBe("TASK_STATE_COMPLETED");
+    }
+    expect(turnsOf()).toEqual([130]);
+  });
+
+  it("never writes the conversation's durable chain, for a message that is taken or for one that is refused", async () => {
+    // Write-free on purpose: nothing a stranger sends, accepted or refused,
+    // moves a hop count, so there is no count for a bad id to hand back.
+    await open({ turnsPerConversation: 1 });
+    replies = [{ kind: "reply", reply: { entryId: "entry-1", parts: [{ kind: "text", text: "Certainly." }] } }];
+    const chainOf = (): unknown => db().prepare("SELECT chain_id, chain_hop FROM a2a_contexts").all();
+
+    const frames: Array<Record<string, unknown>> = [];
+    for await (const frame of handler().sendMessageStream(request(), contextFrom(HOME))) {
+      frames.push(sdk.StreamResponse.toJSON(frame) as Record<string, unknown>);
+    }
+    const first = frames[0]?.task as { id: string; contextId: string };
+    const spent = chainOf();
+    // A reply crossed (the frames say so) and the row was not charged for it.
+    expect(JSON.stringify(frames)).toContain("Certainly.");
+    expect(spent).toEqual([{ chain_id: null, chain_hop: null }]);
+
+    expect((await refusedPolitely({ contextId: first.contextId })).reason).toBe("conversation_turn_limit");
+    await expect(send({ contextId: first.contextId, taskId: mintA2aOpenTaskId(first.contextId).id })).rejects.toThrow(
+      A2A_OPEN_UNKNOWN_MESSAGE,
+    );
+    expect(chainOf()).toEqual(spent);
+  });
+});
+
+describe("a conversation that has ended", () => {
+  it("is refused with the one word BEFORE anything is spent, not by the ingress after a turn was counted", async () => {
+    // The ingress refuses an ended conversation too, in the same words, so the
+    // ANSWER cannot tell the two apart. What can is what was spent: the ingress
+    // sits below the acceptance point. Found by a mutation that stayed green.
+    await open();
+    const first = await accepted();
+    await markA2aContextsRevoked(link.grantId);
+    const before = { turns: turnsOf(), used: getA2aOpenPublication(harness.publicationId)?.counters.turnsUsed };
+
+    await expect(send({ contextId: first.contextId })).rejects.toThrow(A2A_OPEN_UNKNOWN_MESSAGE);
+    await expect(send({ contextId: first.contextId, taskId: first.id })).rejects.toThrow(A2A_OPEN_UNKNOWN_MESSAGE);
+
+    expect({ turns: turnsOf(), used: getA2aOpenPublication(harness.publicationId)?.counters.turnsUsed }).toEqual(
+      before,
+    );
+    expect(delivered).toHaveLength(1);
   });
 });
 

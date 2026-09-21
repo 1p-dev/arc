@@ -110,13 +110,18 @@ export type LitOpenRoute = {
   script: A2aConversationOutput[];
   /** Awaited before the script is yielded: an agent that is still thinking. */
   thinking?: Promise<void>;
+  /** Every chat a cancel asked the native side to stop the turn in. */
+  stopped: string[];
+  /** Thrown by the transcript watcher, which is a fault in this process mid-stream. */
+  fault?: Error;
 };
 
 let litSessions = 0;
 
 /**
- * Light the open exchange for one test, the way the gateway will on the day it
- * is lit, with the two edges of the process doubled and NOTHING between them.
+ * Light the open exchange for one test, the way the gateway does where it
+ * registers the route, with the two edges of the process doubled and NOTHING
+ * between them.
  *
  * The session-input queue would start a model turn and the transcript watcher
  * would wait for one, so those two are doubles. The ingress, the reply stream,
@@ -127,7 +132,7 @@ let litSessions = 0;
  * The caller owns `resetA2aOpenRouteForTests()` in its `afterEach`.
  */
 export function lightOpenRouteForTest(options?: { keepAliveMs?: number }): LitOpenRoute {
-  const lit: LitOpenRoute = { delivered: [], script: [{ kind: "settled", reason: "turn_settled" }] };
+  const lit: LitOpenRoute = { delivered: [], script: [{ kind: "settled", reason: "turn_settled" }], stopped: [] };
   configureA2aOpenRoute({
     admitContext: async ({ call: admitted, peerContextId }) =>
       await openA2aContext({
@@ -148,11 +153,18 @@ export function lightOpenRouteForTest(options?: { keepAliveMs?: number }): LitOp
       }),
     watchReplies: async function* scripted() {
       await lit.thinking;
+      if (lit.fault) {
+        throw lit.fault;
+      }
       for (const output of lit.script) {
         yield output;
       }
     },
     markLeaf: () => "entry-0",
+    stopLocalTurn: (localSessionKey) => {
+      lit.stopped.push(localSessionKey);
+      return true;
+    },
     ...(options?.keepAliveMs ? { keepAliveMs: options.keepAliveMs } : {}),
   });
   return lit;

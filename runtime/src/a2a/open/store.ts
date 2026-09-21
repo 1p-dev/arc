@@ -440,19 +440,6 @@ export function getA2aOpenConversation(contextKey: string): A2aOpenConversation 
   return row ? rowToA2aOpenConversation(row) : null;
 }
 
-/** How many turns this conversation has spent. Survives a restart. */
-export function a2aOpenConversationTurnsUsed(contextKey: string): number {
-  return getA2aOpenConversation(contextKey)?.turnsUsed ?? 0;
-}
-
-/** For the per-publication concurrent-conversation cap, which counts rows. */
-export function countA2aOpenConversations(publicationId: string): number {
-  const row = db()
-    .prepare("SELECT count(*) AS n FROM a2a_open_conversations WHERE publication_id = ?")
-    .get(publicationId) as { n?: number } | undefined;
-  return Number(row?.n ?? 0);
-}
-
 /** How long the allowance window runs from its first accepted turn. */
 export const A2A_OPEN_ALLOWANCE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
