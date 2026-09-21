@@ -5,9 +5,9 @@ import { LIMITS, ROUTE_PREFIX, TransferError, type TransferRefusalToken } from "
 import { logRefusal, observe } from "./observation.js";
 import type { InstanceTransferPorts } from "./ports.js";
 import { applyReceipt, parseReceipt } from "./receipt.js";
+import { readReceiptBody } from "./request-body.js";
 import { verifiedRange } from "./source.js";
 import type { TransferStore } from "./store.js";
-import { readJsonBytes } from "./validation.js";
 
 type Bucket = { failures: number; expires: number };
 export function createRoute(ports: InstanceTransferPorts, store: TransferStore) {
@@ -19,7 +19,7 @@ export function createRoute(ports: InstanceTransferPorts, store: TransferStore) 
       return false;
     }
     let peerId: string | undefined;
-    const refuse = (reason: TransferRefusalToken, status = 403, charge = true) => {
+    const refuse = (reason: TransferRefusalToken, status = 403, charge = false) => {
       if (charge && peerId) {
         const old = buckets.get(peerId);
         buckets.set(peerId, {
@@ -37,7 +37,22 @@ export function createRoute(ports: InstanceTransferPorts, store: TransferStore) 
     };
     req.setTimeout(LIMITS.idleMs, () => req.destroy());
     try {
-      const body = req.method === "POST" ? await readJsonBytes(req) : null;
+      const match = new RegExp(`^${ROUTE_PREFIX}([a-f0-9]{64})/(manifest|receipt|f/(0|[1-9][0-9]*))$`).exec(req.url);
+      let body: Buffer | null = null;
+      if (req.method === "POST") {
+        if (match?.[2] !== "receipt") {
+          refuse("method_not_allowed", 405);
+          return true;
+        }
+        try {
+          body = await readReceiptBody(req);
+        } catch (error) {
+          res.setHeader("connection", "close");
+          const reason = error instanceof TransferError ? error.reason : "invalid_receipt";
+          refuse(reason, reason === "busy" ? 429 : reason === "interrupted" ? 408 : 413);
+          return true;
+        }
+      }
       const verified = await ports.verifyRequest(req, body);
       if (!verified.ok) {
         refuse("unauthorized", 401, false);
@@ -53,27 +68,26 @@ export function createRoute(ports: InstanceTransferPorts, store: TransferStore) 
         refuse("busy", 429, false);
         return true;
       }
-      const match = new RegExp(`^${ROUTE_PREFIX}([a-f0-9]{64})/(manifest|receipt|f/(0|[1-9][0-9]*))$`).exec(req.url);
       if (!match) {
-        refuse("unknown_set");
+        refuse("unknown_set", 403, true);
         return true;
       }
       const [, setId, operation, indexText] = match;
       // The same indexed lookup and refusal for absent and another peer's rows.
       const row = store.get(setId, peerId);
       if (!row || row.direction !== "outbound") {
-        refuse("unknown_set");
+        refuse("unknown_set", 403, true);
         return true;
       }
       if (!(await ports.mayServe({ peerId, setId, purpose: row.purpose }))) {
-        refuse("revoked");
+        refuse("revoked", 403, true);
         return true;
       }
       if (row.servingRevoked || row.state === "revoked" || row.state === "cancelled") {
-        refuse(row.state === "cancelled" ? "cancelled" : "revoked");
+        refuse(row.state === "cancelled" ? "cancelled" : "revoked", 403, true);
         return true;
       }
-      if (row.expiresAt <= now()) {
+      if (operation !== "receipt" && row.expiresAt <= now()) {
         refuse("expired");
         return true;
       }
@@ -142,12 +156,15 @@ export function createRoute(ports: InstanceTransferPorts, store: TransferStore) 
         const end = range.kind === "range" ? range.end : file.length - 1;
         const opened = await verifiedRange(source, file.pinned, start, end);
         try {
-          await store.change(setId, (current) => {
+          const started = await store.change(setId, (current) => {
             if (current.state !== "offered") {
               return false;
             }
             current.state = "fetching";
           });
+          if (started) {
+            observe(ports, store, setId, "fetching");
+          }
           buckets.delete(peerId);
           res.setTimeout(LIMITS.idleMs, () => res.destroy());
           res.writeHead(range.kind === "range" ? 206 : 200, {
@@ -171,14 +188,14 @@ export function createRoute(ports: InstanceTransferPorts, store: TransferStore) 
       } catch (error) {
         const reason = error instanceof TransferError ? error.reason : "interrupted";
         if (reason === "content_changed" || reason === "content_missing") {
-          await store.change(setId, (_row, files) => {
-            const failed = files[index];
-            if (failed && failed.state !== "arrived") {
-              failed.state = "failed";
-              failed.reason = reason;
+          await store.changeFile(setId, index, (failed) => {
+            if (failed.state === "arrived") {
+              return false;
             }
+            failed.state = "failed";
+            failed.reason = reason;
           });
-          observe(ports, store, setId, "failed");
+          observe(ports, store, setId, "fetching");
         }
         refuse(reason, reason === "content_changed" ? 409 : reason === "content_missing" ? 410 : 503);
       } finally {

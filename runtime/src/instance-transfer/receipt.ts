@@ -72,6 +72,9 @@ export async function applyReceipt(
     const state = files.every((f) => f.state === "arrived") ? "arrived" : "failed";
     event = state === "arrived" && row.state === "failed" ? "recovered" : state;
     row.state = state;
+    if (state === "arrived") {
+      delete row.failure;
+    }
     row.receiptState = "confirmed";
   });
   return event;

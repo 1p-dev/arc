@@ -1,3 +1,4 @@
+import { LIMITS } from "./contract.js";
 import type { TransferOffer } from "./index.js";
 /** Child process used by restart.test.ts; killed mid-transfer without graceful cleanup. */
 import { testPeer, PURPOSE } from "./transfer.test-helpers.js";
@@ -11,6 +12,13 @@ process.once(
         new Map([["alpha", input.origin]]),
         input.root,
       );
+      if (input.pause) {
+        const now = peer.ports.now!;
+        peer.ports.now = () => {
+          peer.advance(LIMITS.checkpointMs);
+          return now();
+        };
+      }
       let paused = false;
       const observe = (event: Parameters<typeof peer.ports.onEvent>[0]) => peer.events.push(event);
       peer.ports.onEvent = (event) => {

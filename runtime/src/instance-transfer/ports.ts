@@ -34,7 +34,7 @@ export type InstanceTransferPorts = {
     sha256: string;
     length: number;
   }): Promise<{ publishedRef: string } | null>;
-  onEvent(e: TransferEvent): void;
+  onEvent(e: TransferEvent): void | Promise<void>;
   now?: () => number;
 };
-export type InstanceTransferOptions = { db?: DatabaseSync; tempRoot?: string };
+export type InstanceTransferOptions = { db?: DatabaseSync; tempRoot?: string; allowLoopbackHttp?: boolean };

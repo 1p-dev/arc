@@ -35,8 +35,12 @@ describe("instance transfer over real sockets", () => {
       expect(status.receipt).toBe("confirmed");
       expect(sender.component.status(value.setId)?.state).toBe("arrived");
       for (const [name, bytes] of Object.entries(files)) {
-        expect(await fsp.readFile(path.join(receiver.destination, name))).toEqual(Buffer.from(bytes));
+        expect((await fsp.readFile(path.join(receiver.destination, name))).equals(Buffer.from(bytes))).toBe(true);
       }
+      expect(receiver.events.filter((event) => event.type === "fetching")).toHaveLength(1);
+      expect(receiver.events.filter((event) => event.type === "offered")).toHaveLength(1);
+      expect(receiver.events.filter((event) => event.type === "arrived")).toHaveLength(1);
+      expect(receiver.events.every((event) => event.files.length === 0)).toBe(true);
       expect(receiver.admissions).toBe(1);
       expect(receiver.released).toBe(1);
       expect(await fsp.readdir(receiver.tempRoot)).toEqual([]);
@@ -127,9 +131,9 @@ describe("instance transfer over real sockets", () => {
     expect(a.requests.filter((r) => r.path.endsWith("/f/0"))).toHaveLength(1);
     const ranges = a.requests.filter((r) => r.path.endsWith("/f/1")).map((r) => r.range);
     expect(ranges[1]).toBe(`bytes=${first.files[1].bytesDone}-${value.totalBytes - 5}`);
-    expect(await fsp.readFile(path.join(b.destination, "large"))).toEqual(
-      await fsp.readFile(path.join(a.sources, "large")),
-    );
+    expect(
+      (await fsp.readFile(path.join(b.destination, "large"))).equals(await fsp.readFile(path.join(a.sources, "large"))),
+    ).toBe(true);
   });
   it("retries lost receipt acknowledgements without changing successful outcomes", async () => {
     const { a, b } = await setup();

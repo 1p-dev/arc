@@ -1,5 +1,9 @@
 /** Wire and resource limits have one owner in this component. */
 export const LIMITS = {
+  files: 2_000,
+  receiptBytes: 256 * 1024,
+  receiptReadMs: 10_000,
+  preAuthReads: 4,
   fileBytes: 1_000_000_000,
   chunkBytes: 1024 * 1024,
   concurrency: 4,
@@ -13,6 +17,14 @@ export const LIMITS = {
   pathBytes: 1024,
   refusalWindowMs: 60_000,
   refusals: 30,
+  retentionMs: 30 * 24 * 60 * 60_000,
+  batchSets: 100,
+  listSets: 200,
+  checkpointBytes: 4 * 1024 * 1024,
+  checkpointMs: 2_000,
+  progressMs: 3_000,
+  progressFraction: 0.05,
+  reapIntervalMs: 60 * 60_000,
   stalePartialMs: 7 * 24 * 60 * 60_000,
 } as const;
 
@@ -77,12 +89,20 @@ export type FileOutcome =
   | { index: number; ok: false; reason: TransferRefusalToken };
 export type Receipt = { v: 1; setId: string; manifestSha256: string; files: FileOutcome[] };
 export type TransferState = "offered" | "fetching" | "arrived" | "failed" | "cancelled" | "revoked";
+export type TransferListQuery = {
+  purpose?: TransferPurpose;
+  peerId?: string;
+  direction?: "inbound" | "outbound";
+  active?: boolean;
+};
 export type TransferStatus = {
   setId: string;
   direction: "inbound" | "outbound";
   purpose: TransferPurpose;
   state: TransferState;
+  retryAt: number | null;
   filesDone: number;
+  filesFailed: number;
   filesTotal: number;
   bytesDone: number;
   bytesTotal: number;
@@ -97,9 +117,9 @@ export type TransferStatus = {
   receipt: "none" | "pending" | "confirmed" | "stopped";
   reason?: TransferRefusalToken;
 };
-export type TransferEvent = Omit<TransferStatus, "state" | "files"> & {
+export type TransferEvent = Omit<TransferStatus, "files"> & {
   files: Array<Omit<TransferStatus["files"][number], "publishedRef">>;
-  type: "offered" | "fetching" | "arrived" | "failed" | "recovered";
+  type: "offered" | "fetching" | "arrived" | "failed" | "recovered" | "retrying";
 };
 export class TransferError extends Error {
   constructor(readonly reason: TransferRefusalToken) {

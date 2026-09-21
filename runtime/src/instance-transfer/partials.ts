@@ -50,14 +50,14 @@ export class Partials {
   async remove(setId: string, index: number): Promise<void> {
     await fsp.unlink(this.path(setId, index)).catch(() => {});
   }
-  async reap(now: number, pending: Set<string>): Promise<void> {
+  async reap(now: number, pending: Set<string> | ((setId: string) => boolean)): Promise<void> {
     if (!Number.isFinite(now)) {
       return;
     }
     const root = this.root();
     for (const entry of await fsp.readdir(root, { withFileTypes: true })) {
       const match = new RegExp(`^${this.prefix}([a-f0-9]{64})-[0-9]+\\.part$`).exec(entry.name);
-      if (!match || pending.has(match[1]) || !entry.isFile()) {
+      if (!match || !entry.isFile()) {
         continue;
       }
       const file = path.join(root, entry.name);
@@ -70,6 +70,9 @@ export class Partials {
       }
       const latest = Math.max(stat.mtimeMs, stat.ctimeMs, stat.birthtimeMs);
       if (Number.isFinite(latest) && now - latest > LIMITS.stalePartialMs) {
+        if (typeof pending === "function" ? pending(match[1]) : pending.has(match[1])) {
+          continue;
+        }
         await fsp.unlink(file).catch(() => {});
       }
     }

@@ -157,7 +157,11 @@ it("cancels a streaming response and removes its partial", async () => {
     );
   };
   await b.component.accept({ fromPeerId: a.id, offer: value, purpose: PURPOSE, destination: b.destination });
-  await vi.waitFor(() => expect(b.component.status(value.setId)?.bytesDone).toBeGreaterThan(0));
+  await vi.waitFor(async () => {
+    const files = await fsp.readdir(b.tempRoot);
+    const sizes = await Promise.all(files.map(async (name) => (await fsp.stat(path.join(b.tempRoot, name))).size));
+    expect(sizes.some((size) => size > 0)).toBe(true);
+  });
   await b.component.cancel(value.setId);
   expect(b.component.status(value.setId)?.state).toBe("cancelled");
   expect(b.released).toBe(1);

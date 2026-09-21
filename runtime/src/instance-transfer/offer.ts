@@ -24,17 +24,24 @@ export async function offerFiles(
     files: Array<{ sourceRef: string; relativePath: string; mediaType?: string }>;
     ttlMs?: number;
   },
+  allowLoopbackHttp = false,
 ): Promise<{ ok: true; offer: TransferOffer } | TransferRefusal> {
   const now = ports.now ?? Date.now;
   if (p.toPeerId === ports.localPeerId()) {
     return refuse("self_transfer");
   }
-  const origin = publicOrigin(ports.publicBaseUrl());
+  const origin = publicOrigin(ports.publicBaseUrl(), allowLoopbackHttp);
   if (!origin) {
     return refuse("no_public_address");
   }
   const ttl = p.ttlMs ?? LIMITS.ttlMs;
-  if (!p.files.length || !Number.isSafeInteger(ttl) || ttl <= 0 || ttl > LIMITS.ttlMs) {
+  if (
+    !p.files.length ||
+    p.files.length > LIMITS.files ||
+    !Number.isSafeInteger(ttl) ||
+    ttl <= 0 ||
+    ttl > LIMITS.ttlMs
+  ) {
     return refuse("invalid_offer");
   }
   if (p.files.some((f) => !safeRelativePath(f.relativePath))) {

@@ -1,10 +1,11 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { EASY_DB_BUSY_TIMEOUT_MS, getEasyDb, runEasyDbWrite } from "../easy-db/database.js";
 import { runSqliteWrite } from "../easy-db/write-slot.js";
 import { LIMITS } from "./contract.js";
 import type {
   ManifestEntry,
   TransferOffer,
+  TransferListQuery,
   TransferPurpose,
   TransferRefusalToken,
   TransferState,
@@ -38,14 +39,34 @@ export type SetRow = {
   receiptAttempts: number;
   receiptNextAt: number;
   revision: number;
+  updatedAt?: number;
   failure?: TransferRefusalToken;
   servingRevoked?: boolean;
 };
 
-/** All writes use the normal owner; injected connections use the same nonblocking slot. */
+const UPDATED = "json_extract(data, '$.updatedAt')";
+const EXPIRES = "json_extract(data, '$.expiresAt')";
+const RECEIPT_NEXT = "json_extract(data, '$.receiptNextAt')";
+const RECEIPT_PENDING = `direction = 'inbound' AND receipt_state = 'pending' AND json_extract(data, '$.receiptAttempts') < ${LIMITS.attempts}`;
+const ACTIVE = `((state IN ('offered','fetching') AND ${EXPIRES} > ?) OR (${RECEIPT_PENDING}))`;
+type StoredRow = { data: string; revision: number; manifest?: string | null };
+const decode = (row: StoredRow): SetRow => ({
+  ...(JSON.parse(row.data) as SetRow),
+  revision: row.revision,
+  ...(row.manifest ? { manifest: row.manifest } : {}),
+});
+const encode = ({ manifest: _manifest, ...row }: SetRow): string => JSON.stringify(row);
+
+/**
+ * Keep the indexed reads and all write shapes together so checkpoints cannot bypass
+ * the normal write owner or retention guards. Injected connections use the same slot.
+ */
 export class TransferStore {
   readonly db: DatabaseSync;
-  constructor(private readonly injected?: DatabaseSync) {
+  constructor(
+    private readonly injected?: DatabaseSync,
+    private readonly now: () => number = Date.now,
+  ) {
     this.db = injected ?? getEasyDb();
   }
   private write<T>(run: () => T): Promise<T> {
@@ -56,25 +77,128 @@ export class TransferStore {
   get(setId: string, peerId?: string): SetRow | null {
     const row = this.db
       .prepare(
-        `SELECT data, revision FROM instance_transfer_sets WHERE set_id = ?${peerId === undefined ? "" : " AND peer_id = ?"}`,
+        `SELECT data, revision, manifest FROM instance_transfer_sets WHERE set_id = ?${peerId === undefined ? "" : " AND peer_id = ?"}`,
       )
-      .get(...(peerId === undefined ? [setId] : [setId, peerId])) as { data: string; revision: number } | undefined;
-    return row ? { ...(JSON.parse(row.data) as SetRow), revision: row.revision } : null;
+      .get(...(peerId === undefined ? [setId] : [setId, peerId])) as StoredRow | undefined;
+    return row ? decode(row) : null;
   }
-  list(): SetRow[] {
+  query(q: TransferListQuery = {}, bounded = true): SetRow[] {
+    const clauses: string[] = [];
+    const values: SQLInputValue[] = [];
+    if (q.peerId !== undefined) {
+      clauses.push("peer_id = ?");
+      values.push(q.peerId);
+    }
+    if (q.purpose !== undefined) {
+      clauses.push("purpose_kind = ? AND purpose_ref = ?");
+      values.push(q.purpose.kind, q.purpose.ref);
+    }
+    if (q.direction !== undefined) {
+      clauses.push("direction = ?");
+      values.push(q.direction);
+    }
+    if (q.active !== undefined) {
+      clauses.push(q.active ? ACTIVE : `NOT ${ACTIVE}`);
+      values.push(this.now());
+    }
     return (
-      this.db.prepare("SELECT data, revision FROM instance_transfer_sets").all() as Array<{
-        data: string;
-        revision: number;
-      }>
-    ).map((row) => ({ ...(JSON.parse(row.data) as SetRow), revision: row.revision }));
+      this.db
+        .prepare(`SELECT data, revision FROM instance_transfer_sets
+      ${clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""}
+      ORDER BY ${UPDATED} DESC, set_id DESC ${bounded ? `LIMIT ${LIMITS.listSets}` : ""}`)
+        .all(...values) as StoredRow[]
+    ).map(decode);
+  }
+  /** One indexed statement covers due receives, receipts, expiry and retention. */
+  due(now: number): Array<{ row: SetRow; prune: boolean }> {
+    const cutoff = now - LIMITS.retentionMs;
+    const rows = this.db
+      .prepare(`SELECT data, revision, MAX(prune) AS prune FROM (
+      SELECT data, revision, 0 AS prune FROM instance_transfer_sets
+        WHERE direction='inbound' AND state IN ('offered','fetching') AND next_attempt_at <= ?
+      UNION ALL SELECT data, revision, 0 AS prune FROM instance_transfer_sets
+        WHERE direction='inbound' AND receipt_state='pending' AND ${RECEIPT_NEXT} <= ?
+      UNION ALL SELECT data, revision, 0 AS prune FROM instance_transfer_sets
+        WHERE state IN ('offered','fetching') AND ${EXPIRES} <= ?
+      UNION ALL SELECT data, revision, 1 AS prune FROM instance_transfer_sets
+        WHERE ${UPDATED} <= ? AND NOT ${ACTIVE}
+    ) GROUP BY json_extract(data, '$.setId') ORDER BY ${UPDATED}, json_extract(data, '$.setId') LIMIT ?`)
+      .all(now, now, now, cutoff, now, LIMITS.batchSets) as Array<StoredRow & { prune: number }>;
+    return rows.map((value) => ({ row: decode(value), prune: value.prune === 1 }));
+  }
+  async prune(setId: string, now: number): Promise<boolean> {
+    return this.write(() => {
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        // Recheck under the write lock; a late receipt may have just changed the row.
+        const row = this.db
+          .prepare(`SELECT set_id FROM instance_transfer_sets WHERE set_id=? AND ${UPDATED} <= ? AND NOT ${ACTIVE}`)
+          .get(setId, now - LIMITS.retentionMs, now);
+        if (row) {
+          this.db.prepare("DELETE FROM instance_transfer_files WHERE set_id=?").run(setId);
+          this.db.prepare("DELETE FROM instance_transfer_sets WHERE set_id=?").run(setId);
+        }
+        this.db.exec("COMMIT");
+        return Boolean(row);
+      } catch (error) {
+        this.db.exec("ROLLBACK");
+        throw error;
+      }
+    });
   }
   files(setId: string): FileRow[] {
     return (
       this.db
-        .prepare("SELECT data FROM instance_transfer_files WHERE set_id = ? ORDER BY file_index")
-        .all(setId) as Array<{ data: string }>
-    ).map((row) => JSON.parse(row.data) as FileRow);
+        .prepare("SELECT data, bytes_done FROM instance_transfer_files WHERE set_id = ? ORDER BY file_index")
+        .all(setId) as Array<{ data: string; bytes_done: number }>
+    ).map((row) => ({ ...(JSON.parse(row.data) as FileRow), bytesDone: row.bytes_done }));
+  }
+  /** A checkpoint writes one numeric column, never the set or a JSON document. */
+  async checkpoint(setId: string, index: number, bytes: number): Promise<void> {
+    await this.write(() => {
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        this.db
+          .prepare(`UPDATE instance_transfer_files SET bytes_done=?
+          WHERE set_id=? AND file_index=? AND state='pending' AND bytes_done<>?`)
+          .run(bytes, setId, index, bytes);
+        this.db.exec("COMMIT");
+      } catch (error) {
+        this.db.exec("ROLLBACK");
+        throw error;
+      }
+    });
+  }
+  async changeFile(
+    setId: string,
+    index: number,
+    update: (file: FileRow, state: TransferState) => boolean | void,
+  ): Promise<boolean> {
+    return this.write(() => {
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        const raw = this.db
+          .prepare(`SELECT f.data, f.bytes_done, s.state AS set_state FROM instance_transfer_files f
+          JOIN instance_transfer_sets s ON s.set_id=f.set_id WHERE f.set_id=? AND f.file_index=?`)
+          .get(setId, index) as { data: string; bytes_done: number; set_state: TransferState } | undefined;
+        if (!raw) {
+          this.db.exec("COMMIT");
+          return false;
+        }
+        const file = { ...(JSON.parse(raw.data) as FileRow), bytesDone: raw.bytes_done };
+        const before = JSON.stringify(file);
+        if (update(file, raw.set_state) === false || JSON.stringify(file) === before) {
+          this.db.exec("COMMIT");
+          return false;
+        }
+        this.putFiles(setId, [file]);
+        this.db.exec("COMMIT");
+        return true;
+      } catch (error) {
+        this.db.exec("ROLLBACK");
+        throw error;
+      }
+    });
   }
   private putFiles(setId: string, files: FileRow[]): void {
     const stmt = this.db.prepare(`INSERT INTO instance_transfer_files
@@ -97,12 +221,13 @@ export class TransferStore {
   }
   async insert(row: SetRow, files: FileRow[] = []): Promise<boolean> {
     return this.write(() => {
+      row.updatedAt = this.now();
       this.db.exec("BEGIN IMMEDIATE");
       try {
         const result = this.db
           .prepare(`INSERT OR IGNORE INTO instance_transfer_sets
-          (set_id,direction,peer_id,purpose_kind,purpose_ref,state,manifest_sha256,file_count,total_bytes,attempts,next_attempt_at,receipt_state,revision,data)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+          (set_id,direction,peer_id,purpose_kind,purpose_ref,state,manifest_sha256,file_count,total_bytes,attempts,next_attempt_at,receipt_state,revision,data,manifest)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
           .run(
             row.setId,
             row.direction,
@@ -117,7 +242,8 @@ export class TransferStore {
             row.nextAttemptAt,
             row.receiptState,
             0,
-            JSON.stringify(row),
+            encode(row),
+            row.manifest ?? null,
           );
         if (result.changes) {
           this.putFiles(row.setId, files);
@@ -136,24 +262,41 @@ export class TransferStore {
       try {
         const row = this.get(setId);
         const files = row ? this.files(setId) : [];
+        const beforeSet = row ? encode(row) : "";
+        const beforeManifest = row?.manifest;
         const before = files.map((file) => JSON.stringify(file));
         if (!row || update(row, files) === false) {
           this.db.exec("COMMIT");
           return false;
         }
-        const result = this.db
-          .prepare(
-            `UPDATE instance_transfer_sets SET state=?, attempts=?, next_attempt_at=?, receipt_state=?, revision=revision+1, data=? WHERE set_id=? AND revision=?`,
-          )
-          .run(row.state, row.attempts, row.nextAttemptAt, row.receiptState, JSON.stringify(row), setId, row.revision);
-        if (result.changes) {
-          this.putFiles(
-            setId,
-            files.filter((file, index) => JSON.stringify(file) !== before[index]),
-          );
+        const changedFiles = files.filter((file, index) => JSON.stringify(file) !== before[index]);
+        let changed = changedFiles.length > 0;
+        if (encode(row) !== beforeSet || (!beforeManifest && row.manifest)) {
+          row.updatedAt = this.now();
+          const manifestAdded = !beforeManifest && row.manifest;
+          const result = this.db
+            .prepare(
+              `UPDATE instance_transfer_sets SET state=?, attempts=?, next_attempt_at=?, receipt_state=?, revision=revision+1, data=?${manifestAdded ? ", manifest=?" : ""} WHERE set_id=? AND revision=?`,
+            )
+            .run(
+              row.state,
+              row.attempts,
+              row.nextAttemptAt,
+              row.receiptState,
+              encode(row),
+              ...(manifestAdded ? [manifestAdded] : []),
+              setId,
+              row.revision,
+            );
+          if (!result.changes) {
+            this.db.exec("COMMIT");
+            return false;
+          }
+          changed = true;
         }
+        this.putFiles(setId, changedFiles);
         this.db.exec("COMMIT");
-        return Number(result.changes) === 1;
+        return changed;
       } catch (error) {
         this.db.exec("ROLLBACK");
         throw error;
@@ -168,7 +311,16 @@ export function projectStatus(row: SetRow, files: FileRow[]): TransferStatus {
     direction: row.direction,
     purpose: { ...row.purpose },
     state: row.state,
+    retryAt:
+      row.direction !== "inbound"
+        ? null
+        : row.receiptState === "pending" && row.receiptAttempts < LIMITS.attempts
+          ? row.receiptNextAt
+          : row.state === "offered"
+            ? row.nextAttemptAt
+            : null,
     filesDone: files.filter((f) => f.state === "arrived").length,
+    filesFailed: files.filter((f) => f.state === "failed").length,
     filesTotal: row.offer.fileCount,
     bytesDone: files.reduce((n, f) => n + f.bytesDone, 0),
     bytesTotal: row.offer.totalBytes,
@@ -206,5 +358,6 @@ export function initialRow(p: {
     receiptAttempts: 0,
     receiptNextAt: 0,
     revision: 0,
+    updatedAt: p.now,
   };
 }

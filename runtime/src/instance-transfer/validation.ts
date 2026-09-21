@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isLoopbackIpAddress } from "../shared/net/ip.js";
 import { LIMITS, ROUTE_PREFIX, SET_ID, SHA256, type Manifest, type TransferOffer } from "./contract.js";
 
 export const digest = (bytes: string | Buffer): string => createHash("sha256").update(bytes).digest("hex");
@@ -15,7 +16,7 @@ export function safeRelativePath(value: unknown): value is string {
   ) {
     return false;
   }
-  if (/[\p{Cc}\p{Cf}\\:<>"|?*]/u.test(value)) {
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\\:<>"|?*]/u.test(value)) {
     return false;
   }
   return value
@@ -34,10 +35,11 @@ export function safeMediaType(value: unknown): value is string {
   return typeof value === "string" && value.length <= 127 && /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(value);
 }
 
-export function publicOrigin(value: string | null): string | null {
+export function publicOrigin(value: string | null, allowLoopbackHttp = false): string | null {
   try {
     const url = new URL(value ?? "");
-    return url.protocol === "https:" &&
+    return (url.protocol === "https:" ||
+      (allowLoopbackHttp && url.protocol === "http:" && isLoopbackIpAddress(url.hostname))) &&
       !url.username &&
       !url.password &&
       url.pathname === "/" &&
@@ -50,7 +52,7 @@ export function publicOrigin(value: string | null): string | null {
   }
 }
 
-export function parseOffer(value: unknown): TransferOffer | null {
+export function parseOffer(value: unknown, allowLoopbackHttp = false): TransferOffer | null {
   if (
     !object(value) ||
     value.v !== 1 ||
@@ -60,6 +62,7 @@ export function parseOffer(value: unknown): TransferOffer | null {
     !SHA256.test(value.manifestSha256) ||
     !natural(value.fileCount) ||
     value.fileCount === 0 ||
+    value.fileCount > LIMITS.files ||
     !natural(value.totalBytes) ||
     typeof value.manifestUrl !== "string"
   ) {
@@ -68,7 +71,7 @@ export function parseOffer(value: unknown): TransferOffer | null {
   try {
     const url = new URL(value.manifestUrl);
     if (
-      !publicOrigin(url.origin) ||
+      !publicOrigin(url.origin, allowLoopbackHttp) ||
       url.username ||
       url.password ||
       url.search ||
@@ -101,12 +104,15 @@ export function parseManifest(bytes: Buffer, offer: TransferOffer): Manifest | n
       value.v !== 1 ||
       value.setId !== offer.setId ||
       !Array.isArray(value.files) ||
+      value.files.length === 0 ||
+      value.files.length > LIMITS.files ||
       value.files.length !== offer.fileCount
     ) {
       return null;
     }
     const names = new Set<string>();
     const parents = new Set<string>();
+    const files: Manifest["files"] = [];
     let total = 0;
     for (const entry of value.files) {
       if (
@@ -134,6 +140,12 @@ export function parseManifest(bytes: Buffer, offer: TransferOffer): Manifest | n
         parents.add(parent);
         parts.pop();
       }
+      files.push({
+        relativePath: entry.relativePath,
+        length: entry.length,
+        sha256: entry.sha256,
+        mediaType: entry.mediaType,
+      });
       names.add(name);
       total += entry.length;
       if (!Number.isSafeInteger(total)) {
@@ -143,7 +155,7 @@ export function parseManifest(bytes: Buffer, offer: TransferOffer): Manifest | n
     if (total !== offer.totalBytes) {
       return null;
     }
-    return value as Manifest;
+    return { v: 1, setId: offer.setId, files };
   } catch {
     return null;
   }

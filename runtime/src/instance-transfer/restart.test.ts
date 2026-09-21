@@ -32,7 +32,7 @@ it("recovers a SIGKILL with a fetching row, reopens both databases and resumes o
   const sender = await testPeer("alpha", secret, addresses);
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "transfer-crash-test-"));
   const children: ChildProcess[] = [];
-  const bytes = randomBytes(LIMITS.chunkBytes * 8);
+  const bytes = randomBytes(LIMITS.checkpointBytes * 3);
   try {
     await fsp.writeFile(path.join(sender.sources, "done"), "done");
     await fsp.writeFile(path.join(sender.sources, "large"), bytes);
@@ -48,7 +48,7 @@ it("recovers a SIGKILL with a fetching row, reopens both databases and resumes o
       throw new Error(offered.reason);
     }
     const spawn = (pause: boolean) => {
-      const child = fork(fileURLToPath(new URL("./restart.test-harness.ts", import.meta.url)), [], {
+      const child = fork(fileURLToPath(new URL("./restart-harness.test-helpers.ts", import.meta.url)), [], {
         execArgv: ["--import", "tsx"],
         stdio: ["ignore", "ignore", "pipe", "ipc"],
       });
@@ -78,7 +78,7 @@ it("recovers a SIGKILL with a fetching row, reopens both databases and resumes o
     const resumed = sender.requests.filter((r) => r.path.endsWith("/f/1"));
     expect(resumed).toHaveLength(2);
     expect(resumed[1].range).not.toBe(resumed[0].range);
-    expect(await fsp.readFile(path.join(root, "destination", "large"))).toEqual(bytes);
+    expect((await fsp.readFile(path.join(root, "destination", "large"))).equals(bytes)).toBe(true);
     expect(sender.component.status(offered.offer.setId)?.state).toBe("arrived");
     const closed = once(second, "exit");
     second.send({ type: "close" });

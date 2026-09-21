@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
-import { TransferError } from "./contract.js";
+import { LIMITS, TransferError } from "./contract.js";
 import { readWithDeadline, request, requestSignal, responseFailure, transferUrl } from "./network.js";
 import type { Partials } from "./partials.js";
 import type { InstanceTransferPorts } from "./ports.js";
@@ -25,7 +25,10 @@ export async function downloadFile(p: {
   }
   try {
     const offset = await partials.size(row.setId, file.index, file.length);
-    await p.checkpoint(offset);
+    file.bytesDone = offset;
+    const now = ports.now ?? Date.now;
+    let checkpointBytes = offset;
+    let checkpointAt = now();
     const handle = await fsp.open(
       tempPath,
       fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW,
@@ -70,6 +73,7 @@ export async function downloadFile(p: {
         const reader = response.body.getReader();
         let done = offset;
         try {
+          await p.revalidate();
           while (true) {
             const piece = await readWithDeadline(reader, requestAbort);
             if (piece.done) {
@@ -79,7 +83,6 @@ export async function downloadFile(p: {
               throw new TransferError("length_mismatch");
             }
             signal.throwIfAborted();
-            await p.revalidate();
             let written = 0;
             while (written < piece.value.byteLength) {
               const result = await handle.write(piece.value, written, piece.value.byteLength - written);
@@ -89,7 +92,13 @@ export async function downloadFile(p: {
               written += result.bytesWritten;
             }
             done += written;
-            await p.checkpoint(done);
+            file.bytesDone = done;
+            if (done - checkpointBytes >= LIMITS.checkpointBytes && now() - checkpointAt >= LIMITS.checkpointMs) {
+              await p.revalidate();
+              await p.checkpoint(done);
+              checkpointBytes = done;
+              checkpointAt = now();
+            }
           }
           if (done !== file.length) {
             throw new TransferError("interrupted");

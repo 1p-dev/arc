@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ROUTE_PREFIX } from "./contract.js";
+import { LIMITS, ROUTE_PREFIX } from "./contract.js";
 import { digest, parseManifest, parseOffer, safeRelativePath } from "./validation.js";
 
 const setId = "a".repeat(64);
@@ -39,6 +39,10 @@ describe("untrusted transfer metadata", () => {
     "x\n.txt",
     "a\u0000b",
     "e\u0301",
+    "x\u2028.txt",
+    "x\u2029.txt",
+    "x\ud800.txt",
+    "x\udc01.txt",
   ])("rejects unsafe path %j", (value) => expect(safeRelativePath(value)).toBe(false));
   it("preserves safe international relative names", () => expect(safeRelativePath("資料/é.txt")).toBe(true));
   it("validates a set and its pinned digest", () => {
@@ -70,4 +74,27 @@ describe("untrusted transfer metadata", () => {
     expect(parseManifest(bytes, { ...offer, totalBytes: 1 })).toBeNull();
     expect(parseManifest(bytes, { ...offer, fileCount: 2 })).toBeNull();
   });
+});
+
+it("rebuilds manifest entries from only validated fields", () => {
+  const extra = {
+    reason: "raw",
+    outcome: "raw",
+    publishedRef: "raw",
+    sourceRef: "raw",
+    pinned: { inode: "raw" },
+    state: "arrived",
+    bytesDone: 900,
+  };
+  const { bytes, offer } = fixture([{ ...entry, ...extra }]);
+  expect(parseManifest(bytes, offer)?.files).toEqual([entry]);
+});
+it("enforces the file ceiling for offers and manifests, including zero-byte entries", () => {
+  const files = Array.from({ length: LIMITS.files }, (_, index) => ({ ...entry, relativePath: `${index}`, length: 0 }));
+  const accepted = fixture(files);
+  expect(parseOffer(accepted.offer)).not.toBeNull();
+  expect(parseManifest(accepted.bytes, accepted.offer)?.files).toHaveLength(LIMITS.files);
+  const excessive = fixture([...files, { ...entry, relativePath: "extra", length: 0 }]);
+  expect(parseOffer(excessive.offer)).toBeNull();
+  expect(parseManifest(excessive.bytes, excessive.offer)).toBeNull();
 });
