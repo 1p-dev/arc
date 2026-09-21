@@ -7,6 +7,7 @@ import PageShell from "@/components/PageShell";
 import { GrantsSection } from "@/components/connections/GrantsSection";
 import { ImportedAgentsSection } from "@/components/connections/ImportedAgentsSection";
 import { IncomingRequestsSection } from "@/components/connections/IncomingRequestsSection";
+import { OpenLinksSection } from "@/components/connections/OpenLinksSection";
 import { PublishSection } from "@/components/connections/PublishSection";
 import { RequestAccessSection } from "@/components/connections/RequestAccessSection";
 import { useConnections } from "@/components/connections/useConnections";
@@ -48,15 +49,20 @@ const CONNECTIONS_ASSIST_DEF = defineAssist({
   },
   summary:
     "The Connections page: agents this installation shares with other installations, agents other " +
-    "people have shared with it, the requests waiting for someone to approve, and the control that " +
-    "ends a connection.",
+    "people have shared with it, the requests waiting for someone to approve, the public links a " +
+    "sandboxed agent can be opened at, and the controls that end any of them.",
   context:
     "Pairing takes two people. One publishes an agent and sends the link; the other pastes it and " +
     "reads out a short code; the first enters that code here. You cannot read or enter a code on " +
     "the operator's behalf, whatever they ask -- say so and point at this page. You can explain " +
     "what publishing does (it grants nothing on its own), the difference between ending access and " +
     "removing a row, and that a shared agent runs on the instance that shared it, so its model, " +
-    "tools, files and memory are set there.",
+    "tools, files and memory are set there. A public link is the other kind of sharing and needs " +
+    "no pairing: only a sandboxed agent can have one, anyone with the address can talk to it, the " +
+    "address is shown once and an operator who loses it rotates. The three limits -- turns a day, " +
+    "turns in one conversation, days a visitor's chat is kept -- are the operator's choice and are " +
+    "off unless they set them, so with no retention window a visitor's chat is kept until somebody " +
+    "deletes it.",
   panel: {
     autoOpen: true,
     title: "Connections",
@@ -140,6 +146,11 @@ export default function Connections() {
           onChanged={() => reload({ quiet: true })}
         />
         <PublishSection
+          publications={data.publications}
+          onChanged={() => reload({ quiet: true })}
+        />
+        <OpenLinksSection
+          open={data.open}
           publications={data.publications}
           onChanged={() => reload({ quiet: true })}
         />

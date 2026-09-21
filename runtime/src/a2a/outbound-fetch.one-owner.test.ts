@@ -94,6 +94,21 @@ describe("every outbound call under src/a2a goes through the one owner", () => {
     ).toEqual([]);
   });
 
+  it("keeps card discovery on the guard, which the SDK will silently take off it", async () => {
+    // `ClientFactory` DEFAULTS its `cardResolver` to a module-level singleton
+    // built with no options, permanently bound to the global fetch; every one
+    // of the SDK's transports has the same `?? fetch` fallback. Omit the
+    // argument and card discovery leaves the guard, leaves the per-request
+    // grant recheck and leaves the failure classifier, and every test stays
+    // green -- `sdk-pin.test.ts` pins the SDK's version, not the wiring.
+    // A text pin, because there is nothing at runtime to ask.
+    const client = await readFile(path.join(A2A_DIR, "transport", "client.ts"), "utf8");
+    const factory = client.slice(client.indexOf("new sdk.ClientFactory("));
+    const constructed = factory.slice(0, factory.indexOf("});"));
+    expect(constructed, "the client factory must be given an explicit cardResolver").toContain("cardResolver:");
+    expect(constructed, "the JSON-RPC transport must be given an explicit fetchImpl").toContain("fetchImpl:");
+  });
+
   it("can see an offence when there is one", async () => {
     // THE INSTRUMENT'S OWN CONTROL. A scanner that returns nothing because it
     // walked an empty list reads exactly like a clean tree, and this file is
