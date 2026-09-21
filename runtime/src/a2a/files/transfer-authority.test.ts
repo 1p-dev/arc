@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { A2A_INCOMING_GRANT_DIRECTION, A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { getEasyDb } from "../../easy-db/database.js";
-import type { TransferFetchInit } from "../../instance-transfer/index.js";
+import { TransferFetchRefusal, type TransferFetchInit } from "../../instance-transfer/index.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
@@ -288,7 +288,17 @@ describe("where a request for a set may go", () => {
     redirect: "error",
     ...overrides,
   });
-  const refusal = async (response: Response) => ({ status: response.status, body: await response.json() });
+  /** What a LOCAL refusal is: the component's own typed throw, never a made-up response. */
+  const refusal = async (asked: Promise<Response>): Promise<{ refused: string } | { status: number }> => {
+    try {
+      return { status: (await asked).status };
+    } catch (error) {
+      if (error instanceof TransferFetchRefusal) {
+        return { refused: error.reason };
+      }
+      throw error;
+    }
+  };
 
   it("signs as this instance, to the imported agent's own address, with the range it was asked for", async () => {
     const { self, host, purpose } = await importedConversation();
@@ -344,8 +354,8 @@ describe("where a request for a set may go", () => {
     // The card address is somewhere else entirely; the offer names THIS listener.
     const { host, purpose } = await importedConversation("https://host.example");
     const signedFetch = createA2aTransferSignedFetch({ purposeOf: () => purpose });
-    const response = await signedFetch(host.peerId, `${origin}/__files__/xfer_${SET_ID}/manifest`, init());
-    expect(await refusal(response)).toEqual({ status: 403, body: { error: "invalid_offer" } });
+    const asked = signedFetch(host.peerId, `${origin}/__files__/xfer_${SET_ID}/manifest`, init());
+    expect(await refusal(asked)).toEqual({ refused: "invalid_offer" });
     expect(seen).toHaveLength(0);
   });
 
@@ -354,15 +364,12 @@ describe("where a request for a set may go", () => {
     const other = await upsertA2aPeer({ publicKey: OTHER_PEER.publicKey });
     const url = `${origin}/__files__/xfer_${SET_ID}/manifest`;
     const signedFetch = createA2aTransferSignedFetch({ purposeOf: (setId) => (setId === SET_ID ? purpose : null) });
-    expect(await refusal(await signedFetch(other.peerId, url, init()))).toEqual({
-      status: 403,
-      body: { error: "unauthorized" },
+    expect(await refusal(signedFetch(other.peerId, url, init()))).toEqual({ refused: "unauthorized" });
+    expect(await refusal(signedFetch(host.peerId, `${origin}/__files__/xfer_${"d".repeat(64)}/manifest`, init()))).toEqual({
+      refused: "revoked",
     });
-    expect(await refusal(await signedFetch(host.peerId, `${origin}/__files__/xfer_${"d".repeat(64)}/manifest`, init()))).toEqual(
-      { status: 403, body: { error: "revoked" } },
-    );
     await revokeA2aGrant(grant.grantId);
-    expect(await refusal(await signedFetch(host.peerId, url, init()))).toEqual({ status: 403, body: { error: "revoked" } });
+    expect(await refusal(signedFetch(host.peerId, url, init()))).toEqual({ refused: "revoked" });
     expect(seen).toHaveLength(0);
   });
 
@@ -372,28 +379,25 @@ describe("where a request for a set may go", () => {
     const { peer, purpose } = await hostedConversation({ returnOrigin: origin });
     const signedFetch = createA2aTransferSignedFetch({ purposeOf: () => purpose });
     const url = `${origin}/__files__/xfer_${SET_ID}/manifest`;
-    expect(await refusal(await signedFetch(peer.peerId, url, init()))).toEqual({
-      status: 403,
-      body: { error: "unauthorized" },
-    });
+    expect(await refusal(signedFetch(peer.peerId, url, init()))).toEqual({ refused: "unauthorized" });
     expect(seen).toHaveLength(0);
 
     // The positive control, and the one condition two instances on one machine
     // need: the same call reaches the listener under the round's test switch,
     // which takes BOTH variables; either one alone opens nothing.
     process.env[A2A_TWO_INSTANCE_TEST_ENV] = "1000";
-    expect((await signedFetch(peer.peerId, url, init())).status).toBe(403);
+    expect(await refusal(signedFetch(peer.peerId, url, init()))).toEqual({ refused: "unauthorized" });
     expect(seen).toHaveLength(0);
     process.env.EASY_TEST_HARNESS_PROVIDER = "1";
-    expect((await signedFetch(peer.peerId, url, init())).status).toBe(200);
+    expect(await refusal(signedFetch(peer.peerId, url, init()))).toEqual({ status: 200 });
     expect(seen).toHaveLength(1);
   });
 
   it("has nowhere to go for a hosted grant that recorded no return address", async () => {
     const { peer, purpose } = await hostedConversation();
     const signedFetch = createA2aTransferSignedFetch({ purposeOf: () => purpose });
-    const response = await signedFetch(peer.peerId, `${origin}/__files__/xfer_${SET_ID}/manifest`, init());
-    expect(await refusal(response)).toEqual({ status: 403, body: { error: "unauthorized" } });
+    const asked = signedFetch(peer.peerId, `${origin}/__files__/xfer_${SET_ID}/manifest`, init());
+    expect(await refusal(asked)).toEqual({ refused: "unauthorized" });
     expect(seen).toHaveLength(0);
   });
 });
