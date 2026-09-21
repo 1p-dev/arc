@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useMemo } from "react";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Link2, Loader2, RefreshCw } from "lucide-react";
 
 import PageHeader from "@/components/PageHeader";
@@ -10,7 +10,21 @@ import { IncomingRequestsSection } from "@/components/connections/IncomingReques
 import { OpenLinksSection } from "@/components/connections/OpenLinksSection";
 import { PublishSection } from "@/components/connections/PublishSection";
 import { RequestAccessSection } from "@/components/connections/RequestAccessSection";
+import {
+  CONNECTIONS_BASE_PATH,
+  CONNECTIONS_DEFAULT_TAB,
+  CONNECTIONS_TAB_LABELS,
+  CONNECTIONS_TAB_SLUGS,
+  CONNECTIONS_TABS,
+  isIncomingRequest,
+  tabForHighlight,
+  type ConnectionsTab,
+} from "@/components/connections/tabs";
 import { useConnections } from "@/components/connections/useConnections";
+import { Button } from "@/components/ui/button";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { useTabRoute } from "@/lib/tab-routes";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -20,10 +34,9 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
  *
  * It sits in Admin > Security, beside Devices, because that is the page an
  * operator already knows for "who may reach this installation, and how do I
- * stop them" -- pending requests at the top, a list of approved things below,
- * approve, turn down and revoke. It is also the page the runtime already names:
- * the refusal an agent gets for touching a code, and all three pairing cards,
- * tell the operator to open Connections.
+ * stop them". It is also the page the runtime already names: the refusal an
+ * agent gets for touching a code, and all three pairing cards, tell the
+ * operator to open Connections.
  *
  * The page owns the two calls a model may never make. Reading a code and
  * entering one are the whole point of pairing: they prove a person on each side
@@ -34,8 +47,9 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
  * between two installations and outlives any project a shared agent is later
  * organised into.
  *
- * Section 04 grows this into the full connections surface. This version is the
- * smallest one a real person can pair with.
+ * FOUR TABS, EACH A ROUTE (`components/connections/tabs.ts` says why these
+ * four). The lists are read once, here, and handed down, so moving between tabs
+ * costs no round trip and the count on Requests is true whichever tab is open.
  */
 const CONNECTIONS_ASSIST_DEF = defineAssist({
   id: "connections",
@@ -70,60 +84,131 @@ const CONNECTIONS_ASSIST_DEF = defineAssist({
   },
 });
 
+/** What the header says on each tab: one line, so the blocks below need not repeat it. */
+const TAB_HEADERS: Record<ConnectionsTab, { description: string; prompt: string }> = {
+  sharedByYou: {
+    description: "Agents of yours that other installations can ask to use, and who you have approved.",
+    prompt:
+      "Explain sharing an agent from the Connections page: what publishing does, what somebody holding the link can see, and how I end one person's access or stop sharing altogether.",
+  },
+  sharedWithYou: {
+    description: "Agents other people have shared with this installation, and the links you have asked about.",
+    prompt:
+      "Someone sent me a link to one of their agents. Explain what happens when I paste it on the Connections page, why there is a code to read out, and where the agent ends up.",
+  },
+  requests: {
+    description: "People who have asked to use one of your agents and are waiting for you.",
+    prompt:
+      "Explain the requests on the Connections page: how I check who is asking, why I have to enter a code they read out, and what turning one down does.",
+  },
+  publicLinks: {
+    description: "A sandboxed agent anyone can talk to, with no pairing and no approval.",
+    prompt:
+      "Explain public links on the Connections page: which agents can have one, what the three limits do, and what suspending, a new address and closing each cost.",
+  },
+};
+
 export default function Connections() {
   useAssistDefinition(CONNECTIONS_ASSIST_DEF, "page");
   const { data, loading, error, reload } = useConnections();
   const [params] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
 
-  // A pairing card in chat links here with the id it carries. Land the operator
-  // on the row rather than on a page of five blocks they have to search.
+  // Each tab is a route: /admin/connections/<slug>, with Shared by you at the
+  // bare path.
+  const { tab, routeFor } = useTabRoute<ConnectionsTab>({
+    basePath: CONNECTIONS_BASE_PATH,
+    tabs: CONNECTIONS_TABS,
+    defaultTab: CONNECTIONS_DEFAULT_TAB,
+    slugs: CONNECTIONS_TAB_SLUGS,
+  });
+
+  // A pairing card in chat links here with the id it carries and no tab. Land
+  // the operator on the tab that holds the row, and then on the row.
   const highlightRequest = params.get("request");
   const highlightGrant = params.get("grant");
-  useEffect(() => {
-    if (loading) return;
-    const selector = highlightRequest
-      ? `[data-a2a-request="${CSS.escape(highlightRequest)}"]`
-      : highlightGrant
-        ? `[data-a2a-grant="${CSS.escape(highlightGrant)}"]`
-        : null;
-    if (!selector) return;
-    const row = document.querySelector(selector);
-    row?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [loading, highlightRequest, highlightGrant]);
+  const highlightTab = useMemo(
+    () => (loading ? null : tabForHighlight(data, { request: highlightRequest, grant: highlightGrant })),
+    [loading, data, highlightRequest, highlightGrant],
+  );
 
-  const refresh = () => void reload();
+  useEffect(() => {
+    if (loading || (highlightTab !== null && highlightTab !== tab)) return;
+    const [attribute, id] = highlightRequest
+      ? ["data-a2a-request", highlightRequest]
+      : highlightGrant
+        ? ["data-a2a-grant", highlightGrant]
+        : [null, null];
+    if (!attribute) return;
+    // Compared as a value rather than spliced into a selector, so an id never
+    // has to be escaped to be looked for.
+    const row = Array.from(document.querySelectorAll(`[${attribute}]`)).find(
+      (element) => element.getAttribute(attribute) === id,
+    );
+    row?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [loading, tab, highlightTab, highlightRequest, highlightGrant]);
+
+  const incomingCount = useMemo(() => data.requests.filter(isIncomingRequest).length, [data.requests]);
+
+  if (highlightTab !== null && highlightTab !== tab) {
+    return <Navigate to={`${routeFor(highlightTab)}${location.search}`} replace />;
+  }
+
+  // A highlight belongs to the link that brought the person here. Carrying it
+  // to the next tab would send them straight back to this one.
+  const selectTab = (next: ConnectionsTab) => navigate(routeFor(next));
+  const changed = () => reload({ quiet: true });
+
+  const stickyHeader = (
+    <ResponsiveTabHeader
+      actions={(
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 text-xs"
+          disabled={loading}
+          onClick={() => void reload()}
+        >
+          {loading ? (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          ) : (
+            <RefreshCw aria-hidden="true" />
+          )}
+          Refresh
+        </Button>
+      )}
+    >
+      {CONNECTIONS_TABS.map((value) => (
+        <ResponsiveTab
+          key={value}
+          active={tab === value}
+          onClick={() => selectTab(value)}
+          // Only when somebody is waiting: a standing zero would read as a
+          // fact about the tab rather than as a call on the person.
+          count={value === "requests" && incomingCount > 0 ? incomingCount : undefined}
+        >
+          {CONNECTIONS_TAB_LABELS[value]}
+          {value === "requests" && incomingCount > 0 ? <span className="sr-only"> waiting:</span> : null}
+        </ResponsiveTab>
+      ))}
+    </ResponsiveTabHeader>
+  );
 
   return (
     <PageShell
+      stickyHeader={stickyHeader}
+      fullBleedHeader
       pageHeader={(
         <PageHeader
           icon={Link2}
-          title="Connections"
-          titleAction={(
-            <AssistExplainButton
-              prompt="Explain connections in Easy: what publishing an agent does, why pairing needs a code read out between two people, and the difference between ending access and removing an agent."
-              title="Help with connections"
-            />
-          )}
-          description="Agents this installation shares with other installations, and the ones other people have shared with it."
-          actions={(
-            <button
-              onClick={refresh}
-              disabled={loading}
-              className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2.5 text-sm text-foreground transition-colors hover:bg-muted disabled:opacity-50"
-            >
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              )}
-              Refresh
-            </button>
-          )}
+          title={CONNECTIONS_TAB_LABELS[tab]}
+          titleAction={<AssistExplainButton prompt={TAB_HEADERS[tab].prompt} title="Help with connections" />}
+          description={TAB_HEADERS[tab].description}
         />
       )}
     >
-      <div className="space-y-8">
+      <div className="w-full space-y-6" data-assist-surface={`Admin › Connections › ${CONNECTIONS_TAB_LABELS[tab]}`}>
         {error ? (
           <div
             role="alert"
@@ -133,39 +218,50 @@ export default function Connections() {
           </div>
         ) : null}
 
-        <IncomingRequestsSection
-          requests={data.requests}
-          peerById={data.peerById}
-          publicationById={data.publicationById}
-          onChanged={() => reload({ quiet: true })}
-        />
-        <RequestAccessSection
-          requests={data.requests}
-          peerById={data.peerById}
-          publicationById={data.publicationById}
-          onChanged={() => reload({ quiet: true })}
-        />
-        <PublishSection
-          publications={data.publications}
-          onChanged={() => reload({ quiet: true })}
-        />
-        <OpenLinksSection
-          open={data.open}
-          publications={data.publications}
-          onChanged={() => reload({ quiet: true })}
-        />
-        <GrantsSection
-          grants={data.grants}
-          peerById={data.peerById}
-          publicationById={data.publicationById}
-          onChanged={() => reload({ quiet: true })}
-        />
-        <ImportedAgentsSection
-          imported={data.imported}
-          peerById={data.peerById}
-          publicationById={data.publicationById}
-          onChanged={() => reload({ quiet: true })}
-        />
+        <Tabs value={tab} onValueChange={(next) => selectTab(next as ConnectionsTab)} className="w-full">
+          <TabsContent value="sharedByYou" className="mt-0 space-y-8">
+            <PublishSection publications={data.publications} onChanged={changed} />
+            <GrantsSection
+              direction="export"
+              grants={data.grants}
+              peerById={data.peerById}
+              publicationById={data.publicationById}
+              onChanged={changed}
+            />
+          </TabsContent>
+          <TabsContent value="sharedWithYou" className="mt-0 space-y-8">
+            <RequestAccessSection
+              requests={data.requests}
+              peerById={data.peerById}
+              publicationById={data.publicationById}
+              onChanged={changed}
+            />
+            <ImportedAgentsSection
+              imported={data.imported}
+              peerById={data.peerById}
+              publicationById={data.publicationById}
+              onChanged={changed}
+            />
+            <GrantsSection
+              direction="import"
+              grants={data.grants}
+              peerById={data.peerById}
+              publicationById={data.publicationById}
+              onChanged={changed}
+            />
+          </TabsContent>
+          <TabsContent value="requests" className="mt-0 space-y-8">
+            <IncomingRequestsSection
+              requests={data.requests}
+              peerById={data.peerById}
+              publicationById={data.publicationById}
+              onChanged={changed}
+            />
+          </TabsContent>
+          <TabsContent value="publicLinks" className="mt-0 space-y-8">
+            <OpenLinksSection open={data.open} publications={data.publications} onChanged={changed} />
+          </TabsContent>
+        </Tabs>
       </div>
     </PageShell>
   );

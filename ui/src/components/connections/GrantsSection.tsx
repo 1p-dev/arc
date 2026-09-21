@@ -12,11 +12,26 @@ import {
   peerName,
   publicationName,
   shortKeyId,
+  type A2aGrantDirection,
   type A2aGrantRow,
   type A2aPeerRow,
   type A2aPublicationRow,
 } from "@/lib/a2a-connections";
 import { cn } from "@/lib/utils";
+
+/** The words for each direction: one owner, so the heading, its line and the empty state agree. */
+const WORDS: Record<A2aGrantDirection, { title: string; description: string; empty: string }> = {
+  export: {
+    title: "Who has access",
+    description: "Every installation you have approved for one of your agents. Ending one leaves any access they have given you alone.",
+    empty: "Nobody has access to your agents yet.",
+  },
+  import: {
+    title: "Access you have been given",
+    description: "Every approval another installation has given you. Ending one leaves any access you have given them alone.",
+    empty: "No other installation has approved you yet.",
+  },
+};
 
 /**
  * Every approved connection, live or ended, with the one control that ends one.
@@ -28,13 +43,20 @@ import { cn } from "@/lib/utils";
  * Revoking is narrow and the confirmation says so: it ends this one grant, it
  * does not touch the opposite-direction grant of a pair, and it cannot recall
  * anything the other side already has.
+ *
+ * ONE DIRECTION PER BLOCK. The page is split into what this installation lets
+ * out and what it has been given, and a grant belongs to exactly one of those,
+ * so each tab draws this block for its own direction. A mixed list made the
+ * person read "which way does this one run" off every row.
  */
 export function GrantsSection({
+  direction,
   grants,
   peerById,
   publicationById,
   onChanged,
 }: {
+  direction: A2aGrantDirection;
   grants: A2aGrantRow[];
   peerById: Map<string, A2aPeerRow>;
   publicationById: Map<string, A2aPublicationRow>;
@@ -45,12 +67,14 @@ export function GrantsSection({
 
   const rows = useMemo(
     () =>
-      [...grants].sort((a, b) => {
-        if (a.state === "revoked" && b.state !== "revoked") return 1;
-        if (b.state === "revoked" && a.state !== "revoked") return -1;
-        return b.createdAtMs - a.createdAtMs;
-      }),
-    [grants],
+      grants
+        .filter((row) => row.direction === direction)
+        .sort((a, b) => {
+          if (a.state === "revoked" && b.state !== "revoked") return 1;
+          if (b.state === "revoked" && a.state !== "revoked") return -1;
+          return b.createdAtMs - a.createdAtMs;
+        }),
+    [grants, direction],
   );
 
   const revoke = async (row: A2aGrantRow) => {
@@ -80,12 +104,9 @@ export function GrantsSection({
   };
 
   return (
-    <ConnectionsSection
-      title="Who has access"
-      description="Every connection that has been approved, in both directions. Ending one leaves the other direction alone."
-    >
+    <ConnectionsSection title={WORDS[direction].title} description={WORDS[direction].description}>
       {rows.length === 0 ? (
-        <ConnectionsEmpty>No connections have been approved yet.</ConnectionsEmpty>
+        <ConnectionsEmpty>{WORDS[direction].empty}</ConnectionsEmpty>
       ) : (
         <ul className="space-y-2">
           {rows.map((row) => {

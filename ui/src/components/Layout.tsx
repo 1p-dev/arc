@@ -109,6 +109,10 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/search": { title: "Chat Index", subtitle: "Your chat list and what your agents can search" },
   "/admin/development-testing": { title: "Development Testing", subtitle: "Internal test surfaces" },
   "/admin/devices": { title: "Devices", subtitle: "Paired devices and access" },
+  "/admin/connections": { title: "Connections", subtitle: "Agents shared between installations" },
+  "/admin/connections/shared-with-you": { title: "Connections", subtitle: "Agents shared between installations" },
+  "/admin/connections/requests": { title: "Connections", subtitle: "Agents shared between installations" },
+  "/admin/connections/public-links": { title: "Connections", subtitle: "Agents shared between installations" },
   "/admin/voice-harness": { title: "Voice Harness", subtitle: "Voice bot test harness" },
   "/trash": { title: "Trash", subtitle: "Deleted chats" },
   "/search": { title: "Search" }, // overridden by dynamic scope title below
