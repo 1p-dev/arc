@@ -273,17 +273,18 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
 
       if (startTurn) {
         // THE OWNER, PRIVATELY, IN A CHAT ANOTHER INSTANCE OPENED. This is the
-        // one way a local person's message takes a turn there, and it goes
-        // through the queue like every other: `defer`, so it never joins a turn
-        // that is running. The MESSAGE never crosses: it is a user row, and the
-        // one reader of what crosses sends no user row
-        // (`a2a/conversation/reply-source.ts`). The agent's ordinary REPLY to
-        // it crosses like any reply, because nothing decides per reply who it
-        // is for; the agent answers its owner with the `whisper` tool, and what
-        // tells it so is the rules text such a chat carries. The owner's block
-        // is what the hosted-chat guard in the `agent` method admits the turn
-        // on, so it is written through its own door and never by a caller's
-        // say-so.
+        // one way a local person's message takes a turn there, and it behaves
+        // like any message in a chat: it starts a turn when the chat is idle
+        // and JOINS the turn that is running when one is, the other instance's
+        // included (operator, 2026-09-21: "anything can interrupt though
+        // right? ... why not interrupt?"). Joined mid-turn it reaches the model
+        // under the owner's marker as it does at the head of a turn
+        // (`agents/steering.ts`). The MESSAGE never crosses: it is a user row,
+        // and the one reader of what crosses sends no user row
+        // (`a2a/conversation/reply-source.ts`). What becomes of the agent's
+        // reply is that side's to decide, not this door's. The owner's block is
+        // what the hosted-chat guard in the `agent` method admits the turn on,
+        // so it is written through its own door and never by a caller's say-so.
         const hostedOwner = findA2aHostedConversation(sessionKey) !== null;
         const receipt = await (hostedOwner ? deliverA2aHostedOwnerSessionInput : sessionInput.deliver)({
           sessionKey,
@@ -297,7 +298,9 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
             ...(forwardedAttachments ? { attachments: forwardedAttachments } : {}),
             ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
           },
-          steerMode: "defer",
+          // `allow` is the queue's ordinary mode. Every other caller of this
+          // method keeps the dedicated turn it has always reserved.
+          steerMode: hostedOwner ? "allow" : "defer",
         });
         respond(true, {
           ok: true,

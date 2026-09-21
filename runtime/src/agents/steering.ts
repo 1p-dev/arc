@@ -1,6 +1,6 @@
 import { generateSecureUuid } from "../infra/secure-random.js";
 import { getQueueSize } from "../process/command-queue.js";
-import type { InputProvenance } from "../sessions/input-provenance.js";
+import { isHostedOwnerInputProvenance, type InputProvenance } from "../sessions/input-provenance.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
 import {
@@ -11,6 +11,7 @@ import {
 import {
   buildMidTurnRemoteAuthorHeader,
   buildRemoteAuthorModelMarker,
+  OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
   type TeamChatRemoteAuthor,
 } from "../sessions/remote-author.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
@@ -84,6 +85,8 @@ export function formatMidTurnSteerText(
   source: MidTurnSteerSource = "user",
   senderAgentId?: string,
   remoteAuthor?: TeamChatRemoteAuthor,
+  /** The owner of this instance, writing privately in a chat another instance opened. */
+  hostedOwner = false,
 ): string {
   const header =
     source === "runtime"
@@ -102,7 +105,13 @@ export function formatMidTurnSteerText(
       ? `${buildTeamChatModelMarker({ fromAgentId: senderAgentId })}\n\n`
       : source === "remote_peer" && remoteAuthor
         ? `${buildRemoteAuthorModelMarker(remoteAuthor)}\n\n`
-        : "";
+        : // The one voice in such a chat that IS the operator here. It joins the
+          // other side's running turn like any message, so without its line it
+          // would sit between two messages that each say "not the operator
+          // here" and be read as the other person's.
+          source === "user" && hostedOwner
+          ? `${OWNER_PRIVATE_AUTHOR_MODEL_MARKER}\n\n`
+          : "";
   return `${header}\n\n${attribution}${text}`;
 }
 
@@ -301,9 +310,10 @@ export function steerIntoActiveRun(
   // teammate label is: one carrier, so the header cannot disagree with what the
   // transcript records or with what a later request is annotated from.
   const remoteAuthor = source === "remote_peer" ? opts?.inputProvenance?.remoteAuthor : undefined;
+  const hostedOwner = source === "user" && isHostedOwnerInputProvenance(opts?.inputProvenance);
   const midTurnMessage = {
     customType: MID_TURN_CUSTOM_TYPE,
-    content: formatMidTurnSteerText(text, source, senderAgentId, remoteAuthor),
+    content: formatMidTurnSteerText(text, source, senderAgentId, remoteAuthor, hostedOwner),
     // Keep the raw custom record hidden from pi's own TUI/export surfaces;
     // Easy's transcript readers project details.displayText instead.
     display: false,

@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * A person writes to their own agent inside the chat ANOTHER INSTANCE opened.
  *
  * `chat.appendMessage` with `startTurn` is the one way in. It must reach the
- * queue through the owner's own door, carrying the owner's block, and it must
- * never join a turn that is running (`defer`), because the other instance's
- * turn may be the one running. An ordinary chat must be left exactly as it was:
- * the plugin door, and no provenance of this module's making.
+ * queue through the owner's own door, carrying the owner's block, in the
+ * queue's ordinary mode (`allow`): it starts a turn when the chat is idle and
+ * joins the turn that is running when one is, the other instance's included
+ * (operator, 2026-09-21). An ordinary chat must be left exactly as it was: the
+ * plugin door, a dedicated turn (`defer`), and no provenance of this module's
+ * making.
  *
  * Which chat is hosted is `findA2aHostedConversation`'s answer, doubled here
  * because a unit test has no A2A store; the two doors are doubled because what
@@ -82,7 +84,7 @@ afterEach(() => {
 });
 
 describe("a person's message into a chat another instance opened", () => {
-  it("goes through the owner's door, with the owner's block, and never joins a running turn", async () => {
+  it("goes through the owner's door, with the owner's block, in the mode that joins a running turn", async () => {
     mocks.findA2aHostedConversation.mockReturnValue({ contextKey: "grant:ctx", role: "server", state: "active" });
 
     const response = await append({
@@ -100,7 +102,7 @@ describe("a person's message into a chat another instance opened", () => {
     expect(delivered).toMatchObject({
       sessionKey: HOSTED_SESSION,
       idempotencyKey: "owner-1",
-      steerMode: "defer",
+      steerMode: "allow",
       input: { kind: "user", text: "privately: what did they send?", inputProvenance: A2A_HOSTED_OWNER_PROVENANCE },
     });
   });

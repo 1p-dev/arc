@@ -801,17 +801,15 @@ export const agentHandlers: GatewayRequestHandlers = {
     // A THIRD FACT, 2026-09-21: THE OWNER, PRIVATELY. The owner of the agent
     // talks to it inside the chat another instance opened. The owner's MESSAGE
     // never crosses, by construction: it is a user row, and the one reader of
-    // what crosses sends no user row (`a2a/conversation/reply-source.ts`). The
-    // agent's ordinary REPLY crosses like any other, because nothing decides
-    // per reply who it is for (operator, 2026-09-21: tracking replies "will
-    // never really work"); the agent answers its owner with the `whisper` tool,
-    // and what tells it so is the rules text such a chat carries. What this
-    // guard does is keep the ways in to ONE: the owner's turn is admitted on
-    // the owner's block, under the same rule as the peer's, the door and not
-    // the declaration. That block is refused above from any connection but the
-    // durable queue's, and the one door that writes such a row is
-    // `chat.appendMessage`'s. A CLI, a channel, a flow, cron and a webhook are
-    // refused as before.
+    // what crosses sends no user row (`a2a/conversation/reply-source.ts`). What
+    // becomes of the agent's REPLY is that side's to decide, and nothing here
+    // decides per reply who it is for (operator, 2026-09-21: tracking replies
+    // "will never really work"). What this guard does is keep the ways in to
+    // ONE: the owner's turn is admitted on the owner's block, under the same
+    // rule as the peer's, the door and not the declaration. That block is
+    // refused above from any connection but the durable queue's, and the one
+    // door that writes such a row is `chat.appendMessage`'s. A CLI, a channel,
+    // a flow, cron and a webhook are refused as before.
     if (requestedSessionKeyRaw && findA2aHostedConversation(requestedSessionKeyRaw)) {
       const fromQueue = resolveAllowRemoteAuthorFromClient(client);
       const fromPeer = declaredInputProvenance?.kind === "remote_peer" && fromQueue;

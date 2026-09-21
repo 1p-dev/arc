@@ -423,7 +423,7 @@ describe("the owner's block at the durable queue", () => {
       text: "privately: what did they send?",
       inputProvenance: A2A_HOSTED_OWNER_PROVENANCE,
     } as DeliverSessionInputParams["input"],
-    steerMode: "defer",
+    steerMode: "allow",
     ...overrides,
   });
 
