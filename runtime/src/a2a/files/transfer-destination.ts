@@ -80,6 +80,11 @@ export function a2aTransferSetTag(setId: string): string {
   return createHash("sha256").update(setId).digest("hex").slice(0, 8);
 }
 
+/** The workspace-relative folder one set lands in. The rule picks the workspace; this never varies with it. */
+export function a2aTransferInboxFolder(setId: string): string {
+  return `${A2A_TRANSFER_INBOX_FOLDER}/${a2aTransferSetTag(setId)}`;
+}
+
 /**
  * The destination for one set in one chat, or null.
  *
@@ -96,7 +101,7 @@ export function resolveA2aTransferDestination(params: {
   if (!sessionKey) {
     return null;
   }
-  const folder = `${A2A_TRANSFER_INBOX_FOLDER}/${a2aTransferSetTag(params.setId)}`;
+  const folder = a2aTransferInboxFolder(params.setId);
   const defaultAgentId = resolveDefaultAgentId(params.config ?? loadConfig());
 
   const project = resolveSessionProjectWorkspace(sessionKey);

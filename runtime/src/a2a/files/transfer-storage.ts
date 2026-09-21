@@ -49,7 +49,12 @@ import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-work
 import { openFileWithinRoot, SafeOpenError } from "../../infra/fs-safe.js";
 import type { StatfsFn } from "../../infra/resource-disk.js";
 import { reserveStorage } from "../../infra/storage-admission.js";
-import type { TransferRefusal, TransferReservation, TransferSource } from "../../instance-transfer/index.js";
+import type {
+  TransferRefusal,
+  TransferReservation,
+  TransferSource,
+  TransferStatus,
+} from "../../instance-transfer/index.js";
 import { requireWorkspaceFileAccess } from "../../workspaces/access.js";
 import { writeWorkspaceFileFromLocalPath } from "../../workspaces/files.js";
 import { resolveAccessibleRef, structuralPathRefusal } from "../../workspaces/tools/shared.js";
@@ -147,6 +152,31 @@ export function decodeA2aTransferPublishedRef(publishedRef: string): A2aTransfer
   } catch {
     return null;
   }
+}
+
+/**
+ * The files of a set that really landed here, as local references.
+ *
+ * ONLY WHERE THE ENTRY'S OWN STATE IS `arrived` (the component's review, X1). A
+ * peer's manifest entry once carried a planted `publishedRef` into the
+ * receiver's row, where nothing local overwrote it on an entry that then
+ * failed, so a reader taking every entry with a reference would have attached a
+ * path the PEER named. The component has closed that; the rule stays on this
+ * side of the boundary too, because `arrived` is written only after this
+ * instance's own `publish` answered and no other state can say that.
+ */
+export function a2aTransferArrivedRefs(status: Pick<TransferStatus, "files">): A2aTransferPublishedRef[] {
+  const refs: A2aTransferPublishedRef[] = [];
+  for (const file of status.files) {
+    const ref =
+      file.state === "arrived" && typeof file.publishedRef === "string"
+        ? decodeA2aTransferPublishedRef(file.publishedRef)
+        : null;
+    if (ref) {
+      refs.push(ref);
+    }
+  }
+  return refs;
 }
 
 type Landing = {
