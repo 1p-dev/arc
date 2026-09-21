@@ -12,12 +12,20 @@
  * else's agent and get an answer. Until this passed, `no_transport` was the
  * truthful answer and the roster said so.
  *
- * NOTHING IS ASSERTED FROM WORDING. The reply is a string this test put into
- * the message and the harness echoed back, so it cannot appear in the
- * importer's transcript unless the message genuinely crossed, genuinely reached
- * a model on the OTHER instance and genuinely came back. The counts come from
- * the host's own provider captures, and the privacy claim from the bytes a
- * recording proxy saw at the route.
+ * NOTHING IS ASSERTED FROM WORDING. Every string asserted is a nonce this test
+ * minted. The ASK carries one, which the host's provider captures must hold, so
+ * the message genuinely crossed and genuinely reached a model on the OTHER
+ * instance. The ANSWER is a second one, and it is scripted as what the agent
+ * really does since a shared chat became a team chat (operator, 2026-09-21): a
+ * `teammate` send to the hosted chat's own key, then a closing line of prose
+ * carrying a THIRD nonce. The second must reach the importer once, as the
+ * agent's reply; the third must be in the host's chat and nowhere on the
+ * importer. Neither echoes the input, so neither can pass by reflection.
+ *
+ * AND THE OWNER CAN TALK TO THEIR OWN AGENT IN THAT CHAT. The third case writes
+ * into the hosted chat the way the page does, gets a prose answer, and finds
+ * neither side of that exchange on the importer; then the importer writes again
+ * and is answered, so the conversation survived it.
  *
  * WHERE THE PRIVACY CLAIM IS ASSERTED, and why not on a proxy. Terminating the
  * connection at a third address is exactly what this protocol is built to
@@ -36,9 +44,15 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { readHarnessRequests, waitForAssistantText } from "./harness-provider.js";
-import { hostedChatKeys, startPairedConversation, type PairedConversation } from "./paired-conversation.js";
+import {
+  hostedChatKeys,
+  scriptHostProse,
+  scriptHostReply,
+  startPairedConversation,
+  type PairedConversation,
+} from "./paired-conversation.js";
 
-/** Two full boots, two skills-sync blocks, a pairing and four exchanges. */
+/** Two full boots, two skills-sync blocks, a pairing, the opening and three scripted exchanges, and the owner's turn. */
 const SUITE_TIMEOUT_MS = 30 * 60 * 1000;
 const CASE_TIMEOUT_MS = 12 * 60 * 1000;
 
@@ -62,6 +76,59 @@ function hostedTaskStates(): string[] {
   } finally {
     db.close();
   }
+}
+
+/** Every send this file scripted, so the last case can say that NOTHING ELSE came back. */
+const scriptedSends: string[] = [];
+
+/** Every nonce that must never be found on the importer. */
+const hostOnly: string[] = [];
+
+const nonce = (label: string): string => `${label}-${randomUUID().slice(0, 8)}`;
+
+/**
+ * One exchange the way a person has it: the importer asks, the host's agent
+ * SENDS its answer and then says something to its own operator.
+ */
+async function askAndGetTheSend(label: string): Promise<{ ask: string; sent: string; closing: string }> {
+  const ask = nonce(`${label}-ask`);
+  const sent = `The word is ${nonce(`${label}-sent`)}`;
+  const closing = nonce(`${label}-host-only`);
+  scriptedSends.push(sent);
+  hostOnly.push(closing);
+  await scriptHostReply(paired, { text: sent, closing: `I have told them. ${closing}` });
+  const answer = await waitForAssistantText({
+    instance: paired.requester,
+    sessionKey: paired.directChatKey,
+    message: `please look this up: ${ask}`,
+    idempotencyKey: `ask-${ask}`,
+    contains: sent,
+    deadlineMs: 8 * 60 * 1000,
+    describeFailure: async () => {
+      const captures = await readHarnessRequests({ origin: paired.ownerHarness.origin, key: "all" }).catch(() => []);
+      return `owner harness saw ${captures.length} provider requests`;
+    },
+  });
+  expect(answer).toContain(sent);
+  return { ask, sent, closing };
+}
+
+/** Everything the fixture can read of the importer: its chat, and what its own models were handed. */
+async function everythingOnTheImporter(): Promise<string> {
+  const history = await paired.requester.rpc<{ messages?: unknown[] }>("chat.history", {
+    sessionKey: paired.directChatKey,
+    limit: 200,
+  });
+  const captures = await readHarnessRequests({ origin: paired.requesterHarness.origin, key: "all" }).catch(() => []);
+  return `${JSON.stringify(history.messages ?? [])}\n${JSON.stringify(captures.map((capture) => capture.body ?? {}))}`;
+}
+
+async function hostedChatText(): Promise<string> {
+  const history = await paired.owner.rpc<{ messages?: unknown[] }>("chat.history", {
+    sessionKey: paired.hostedChatKey,
+    limit: 200,
+  });
+  return JSON.stringify(history.messages ?? []);
 }
 
 beforeAll(async () => {
@@ -98,20 +165,7 @@ describe("a person on one instance talks to an agent on another", () => {
       // is what the setup's opening message proved and this names.
       expect(paired.hostedChatKey).toContain(":a2a:");
 
-      const sentinel = `round-trip-${randomUUID().slice(0, 8)}`;
-      const answer = await waitForAssistantText({
-        instance: paired.requester,
-        sessionKey: paired.directChatKey,
-        message: `please repeat exactly: ${sentinel}`,
-        idempotencyKey: `trip-${sentinel}`,
-        contains: sentinel,
-        deadlineMs: 8 * 60 * 1000,
-        describeFailure: async () => {
-          const captures = await readHarnessRequests({ origin: paired.ownerHarness.origin, key: "all" }).catch(() => []);
-          return `owner harness saw ${captures.length} provider requests`;
-        },
-      });
-      expect(answer).toContain(sentinel);
+      const { ask: sentinel, sent, closing } = await askAndGetTheSend("round-trip");
 
       // THE REPLY WAS PROJECTED AND NOT REFLECTED. If the remote agent's answer
       // were submitted back as a prompt, the importer would send it out again:
@@ -124,16 +178,23 @@ describe("a person on one instance talks to an agent on another", () => {
         sessionKey: paired.directChatKey,
         limit: 100,
       });
-      const rowsWith = (messages: Array<{ role?: string }> | undefined, role: string) =>
-        (messages ?? []).filter((row) => row.role === role && JSON.stringify(row).includes(sentinel)).length;
+      const rowsWith = (messages: Array<{ role?: string }> | undefined, role: string, word = sentinel) =>
+        (messages ?? []).filter((row) => row.role === role && JSON.stringify(row).includes(word)).length;
       expect(rowsWith(mine.messages, "user"), "the reply came back as a new prompt").toBe(1);
-      expect(rowsWith(mine.messages, "assistant"), "the reply landed more than once").toBe(1);
+      // (1) THE SEND IS THE AGENT'S REPLY OVER HERE: one assistant row, once.
+      expect(rowsWith(mine.messages, "assistant", sent), "the send did not land exactly once as the agent's reply").toBe(1);
 
       const theirs = await paired.owner.rpc<{ messages?: Array<{ role?: string }> }>("chat.history", {
         sessionKey: paired.hostedChatKey,
         limit: 100,
       });
       expect(rowsWith(theirs.messages, "user"), "the hosting side was asked twice").toBe(1);
+
+      // (2) THE AGENT'S PROSE STAYED WITH ITS OPERATOR. The control first: the
+      // closing line is in the host's own chat, so its absence over there is
+      // about words that exist.
+      expect(rowsWith(theirs.messages, "assistant", closing), "the host's closing prose is not in its own chat").toBe(1);
+      expect(await everythingOnTheImporter(), "the host's prose reached the importer").not.toContain(closing);
 
       // And a model on the OTHER instance really served it, which the transcript
       // cannot say: a turn that died before reaching a provider settles much
@@ -176,16 +237,7 @@ describe("a person on one instance talks to an agent on another", () => {
   it(
     "keeps a follow-up in the same two chats",
     async () => {
-      const followUp = `follow-up-${randomUUID().slice(0, 8)}`;
-      const answer = await waitForAssistantText({
-        instance: paired.requester,
-        sessionKey: paired.directChatKey,
-        message: `please repeat exactly: ${followUp}`,
-        idempotencyKey: `follow-${followUp}`,
-        contains: followUp,
-        deadlineMs: 8 * 60 * 1000,
-      });
-      expect(answer).toContain(followUp);
+      const { ask: followUp, sent } = await askAndGetTheSend("follow-up");
 
       // Same chat on the hosting side: a second conversation would have derived
       // a second key, which is the failure `docs/conversations.md` forbids by
@@ -199,8 +251,58 @@ describe("a person on one instance talks to an agent on another", () => {
         limit: 100,
       });
       expect(JSON.stringify(history.messages ?? [])).toContain(followUp);
+      expect(JSON.stringify(history.messages ?? [])).toContain(sent);
     },
     CASE_TIMEOUT_MS,
+  );
+
+  it(
+    "lets the owner talk to their own agent in that chat, and none of it reaches the other instance",
+    async () => {
+      // (3) THE OWNER, THE WAY THE PAGE DOES IT: `chat.appendMessage` with
+      // `startTurn`, which is the owner's door. The agent answers in PROSE,
+      // which is how it answers its operator.
+      const ownerSecret = nonce("owner-secret");
+      const agentSecret = nonce("agent-secret");
+      hostOnly.push(ownerSecret, agentSecret);
+      await scriptHostProse(paired, { text: `Between us: ${agentSecret}` });
+      const accepted = await paired.owner.rpc<{ ok?: boolean; deliveryId?: string }>("chat.appendMessage", {
+        sessionKey: paired.hostedChatKey,
+        role: "user",
+        message: `privately, what do you make of them? ${ownerSecret}`,
+        idempotencyKey: `owner-${ownerSecret}`,
+        startTurn: true,
+      });
+      expect(accepted.ok, JSON.stringify(accepted)).toBe(true);
+
+      // THE CONTROL: both halves really happened in the host's chat.
+      const until = Date.now() + 8 * 60 * 1000;
+      let hosted = "";
+      while (Date.now() < until) {
+        hosted = await hostedChatText().catch(() => "");
+        if (hosted.includes(agentSecret)) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      }
+      expect(hosted, "the owner's message is not in the hosted chat").toContain(ownerSecret);
+      expect(hosted, "the agent never answered its owner").toContain(agentSecret);
+
+      const before = await everythingOnTheImporter();
+      expect(before).not.toContain(ownerSecret);
+      expect(before).not.toContain(agentSecret);
+
+      // AND THE CONVERSATION STILL WORKS. The importer's next exchange walks
+      // the hosted chat from a mark taken AFTER the owner's turn, and a pull
+      // walks a tail that holds it, so this is also where a leak would show.
+      await askAndGetTheSend("after-the-owner");
+      const after = await everythingOnTheImporter();
+      expect(after).not.toContain(ownerSecret);
+      expect(after).not.toContain(agentSecret);
+      expect(await hostedChatKeys(paired.owner)).toEqual([paired.hostedChatKey]);
+    },
+    // The owner's turn and then a whole exchange, each with its own deadline.
+    2 * CASE_TIMEOUT_MS,
   );
 
   it(
@@ -275,28 +377,23 @@ describe("a person on one instance talks to an agent on another", () => {
       // are about a populated record and not an empty one.
       expect(inbound.length, "nothing arrived on the hosting side").toBeGreaterThan(0);
       expect(outbound.length, "nothing came back to the importer").toBeGreaterThan(0);
-      expect(wire).toContain("please repeat exactly");
+      expect(wire).toContain("please look this up");
 
       // And none of this crossed TO the peer. Asserted on the inbound direction,
       // which is the one this instrument can settle.
       //
-      // WHY THE REPLY DIRECTION IS NOT ASSERTED THE SAME WAY, stated rather than
-      // quietly dropped. The host answers from the harness's default behaviour,
-      // which ECHOES the text its model was handed -- that is what makes the
-      // sentinel proof that the message really crossed and really reached a
-      // model on the other instance. An echo also means the reply repeats
-      // whatever was in that model's input, including the host's OWN typed
-      // system entries with their `[system]` prefix. So a forbidden word in the
-      // reply says the host's model quoted its own context, not that the
-      // projection let something through, and this file cannot tell those apart:
-      // an agent may legitimately quote anything in its answer.
-      //
-      // What decides the reply direction is `projectForPeer`, and its exclusions
-      // are pinned where they are made -- a user row, a tool row, a tool result
-      // and a typed system entry each answer null in `projection/public.ts`'s
-      // own suite, and `transport/server-handler.projection.test.ts` fails if any
-      // outbound surface answers without asking it. That is the honest place for
-      // this claim; asserting it here would be asserting about the fixture.
+      // THE REPLY DIRECTION IS ASSERTED TOO, WHICH AN ECHO NEVER ALLOWED. The
+      // host used to answer by echoing its model's input, its own `[system]`
+      // entries included, so a forbidden word in a reply said nothing about what
+      // the projection let through. Every reply here is a scripted send, so what
+      // came back must be EXACTLY what was sent and nothing else: not the
+      // opening message's unscripted prose, not a closing line, not the agent's
+      // answer to its owner.
+      const cameBackTexts = outbound.map((row) => textOf([row]).trim()).filter(Boolean);
+      expect(cameBackTexts.toSorted()).toEqual(scriptedSends.toSorted());
+      for (const word of hostOnly) {
+        expect(outboundText, `"${word}" reached the importer`).not.toContain(word);
+      }
       for (const forbidden of [
         "thinking",
         "reasoning",
