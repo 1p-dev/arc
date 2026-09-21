@@ -51,13 +51,21 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
 import { A2A_OPEN_ROUTE_PREFIX } from "../open/types.js";
 
 import { admitOpenA2aRequest, a2aOpenAdmissionWireRefusal } from "../open/admission.js";
 import { a2aOpenTokenHandle } from "../open/token.js";
 import { buildA2aOpenCard } from "../open/card.js";
+import {
+  A2A_OPEN_CALL_STATE_KEY,
+  createA2aOpenRequestHandler,
+  type A2aOpenAuthorizedCall,
+  type A2aOpenHandlerDeps,
+} from "../open/request-handler.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { loadA2aSdk } from "../transport/sdk-load.js";
+import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
+import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
 import { resolveA2aRequestUrl } from "./request-url.js";
 import { readA2aRequestBody } from "./request-body.js";
 /**
@@ -199,11 +207,20 @@ function sendJson(res: ServerResponse, status: number, payload: unknown, content
  * Take `easy.a2a` out of a parsed JSON-RPC body, wherever it sits.
  *
  * THE STRIP IS STRUCTURAL AND NOT A SEARCH. It deletes the one key from the
- * message's metadata bag, which is the only place the wire reader ever looks
- * (`wire/envelope.ts` reads `metadata["easy.a2a"]`), so a caller cannot move it
- * somewhere this misses and the handler still finds. Returns the body to
- * re-serialise, so what reaches the SDK is bytes this module produced rather
- * than bytes a stranger sent.
+ * message's metadata bag, which is the only place the wire reader ever looks,
+ * so a caller cannot move it somewhere this misses and the handler still finds.
+ * Returns the body to re-serialise, so what reaches the SDK is bytes this
+ * module produced rather than bytes a stranger sent.
+ *
+ * THE KEY COMES FROM ITS OWNER, and that is not a tidiness point. It used to be
+ * the literal, written out twice here, because importing it from
+ * `wire/envelope.ts` would have dragged the reader this route must provably not
+ * reach into its own graph. So the constant moved to `wire/metadata-key.ts`,
+ * which both sides import. The alternative was the exact silent failure this
+ * function exists to prevent: change the key in its owner, and a strip written
+ * against a stale literal goes on deleting something nothing writes, with
+ * nothing throwing and a stranger becoming a named person in the operator's
+ * chat.
  *
  * Exported for its own test: the case that matters sends a COMPLETE, WELL-FORMED
  * envelope with a human author and a chain at hop 1 and asserts it is gone.
@@ -221,7 +238,7 @@ export function stripEasyEnvelopeFromOpenBody(body: unknown): unknown {
   if (message && typeof message === "object") {
     const metadata = (message as Record<string, unknown>).metadata;
     if (metadata && typeof metadata === "object") {
-      delete (metadata as Record<string, unknown>)["easy.a2a"];
+      delete (metadata as Record<string, unknown>)[A2A_EASY_METADATA_KEY];
     }
   }
   // The request's OWN metadata bag, which `params.metadata` is on several
@@ -229,7 +246,7 @@ export function stripEasyEnvelopeFromOpenBody(body: unknown): unknown {
   // today: "not read today" is how the first one got in.
   const requestMetadata = (params as Record<string, unknown>).metadata;
   if (requestMetadata && typeof requestMetadata === "object") {
-    delete (requestMetadata as Record<string, unknown>)["easy.a2a"];
+    delete (requestMetadata as Record<string, unknown>)[A2A_EASY_METADATA_KEY];
   }
   return body;
 }
@@ -265,15 +282,56 @@ async function handleOpenCard(req: IncomingMessage, res: ServerResponse, token: 
   );
 }
 
+/** What the native side hands the exchange. The SDK and the card are this route's own. */
+export type A2aOpenRouteDeps = Omit<A2aOpenHandlerDeps, "sdk" | "card">;
+
 /**
- * The exchange, which is NOT BUILT ON THIS BRANCH and refuses in its own words.
+ * NULL MEANS THE EXCHANGE IS DARK, and null is what production leaves it.
+ *
+ * "Dark" means no input reaches the code, so the switch is not a flag a request
+ * can move and not a config value an operator can set by accident: it is
+ * whether the gateway called `configureA2aOpenRoute` at all, and until the
+ * commit that lights the endpoint NOTHING outside a test does.
+ * `open/route.test.ts` pins that by reading the tree for callers, because a
+ * test that merely found POST refusing would pass just as happily against a
+ * route somebody had wired and forgotten.
+ */
+let exchangeDeps: A2aOpenRouteDeps | null = null;
+
+/** Light the exchange. The paired route's `configureA2aProtocolRoute`, for this path. */
+export function configureA2aOpenRoute(deps: A2aOpenRouteDeps): void {
+  exchangeDeps = deps;
+}
+
+export function resetA2aOpenRouteForTests(): void {
+  exchangeDeps = null;
+}
+
+/**
+ * The call context a STRANGER gets: nobody authenticated, and none was asked for.
+ *
+ * `UnauthenticatedUser` is the SDK's own first-class value for this, which is
+ * how the design settles what "open" means on a wire whose specification never
+ * says. Everything the handler decides on rides the state bag, and every field
+ * of it came from the open row the token hash found, never from the request.
+ */
+function openCallContext(sdk: A2aSdk, call: A2aOpenAuthorizedCall): InstanceType<A2aSdk["ServerCallContext"]> {
+  return new sdk.ServerCallContext({
+    user: new sdk.UnauthenticatedUser(),
+    requestedVersion: "1.0",
+    state: new Map<string, unknown>([[A2A_OPEN_CALL_STATE_KEY, call]]),
+  });
+}
+
+/**
+ * The exchange. DARK until `configureA2aOpenRoute` is called, and then it is
+ * the SDK's JSON-RPC framing over this route's own request handler.
  *
  * Merged dark deliberately (`planning/a2a-agent-sharing/ORCHESTRATOR.md`: "a
  * surface that is not built refuses in its own words rather than falling back
- * to a local path, and the refusal is pinned"). What IS built and load-bearing
- * already: the admission, so a token that names nothing is refused here exactly
- * as it will be later; and the strip, so the increment that wires the handler
- * inherits a body with no envelope in it rather than having to remember.
+ * to a local path, and the refusal is pinned"). The admission and the strip run
+ * on BOTH branches, in the same order, so lighting the exchange changes what
+ * happens after them and nothing about who gets that far.
  */
 async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
   const read = await readA2aRequestBody(req, A2A_OPEN_MAX_RPC_BODY_BYTES);
@@ -305,11 +363,107 @@ async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: s
     refuseOpen(res, 400, A2A_OPEN_ROUTE_REFUSALS.malformedBody, "parse");
     return;
   }
-  // STRIPPED HERE, on the branch that does not yet dispatch, so the next
-  // increment cannot land a handler that reads an envelope this route forgot to
-  // remove. The value is deliberately unused until then.
-  void stripEasyEnvelopeFromOpenBody(parsed);
-  refuseOpen(res, 501, A2A_OPEN_ROUTE_REFUSALS.notImplemented, "not_built");
+  // STRIPPED BEFORE THE DARK CHECK, so both branches run it and the order a
+  // stranger's body is handled in does not change on the day this is lit. What
+  // the SDK is handed below is this OBJECT, which this module produced, and
+  // never the bytes the caller sent.
+  const body = stripEasyEnvelopeFromOpenBody(parsed);
+  if (!exchangeDeps) {
+    refuseOpen(res, 501, A2A_OPEN_ROUTE_REFUSALS.notImplemented, "not_built");
+    return;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    // The SDK's transport takes a string or an object. A JSON body that parses
+    // to anything else is malformed here, in this route's words, rather than a
+    // throw from inside somebody else's framing.
+    refuseOpen(res, 400, A2A_OPEN_ROUTE_REFUSALS.malformedBody, "body_shape");
+    return;
+  }
+  const origin = resolveA2aRequestUrl(req);
+  if (!origin.ok) {
+    refuseOpen(res, 400, "wrong_origin", "rpc_origin");
+    return;
+  }
+
+  const { grant, publication, open, localAgentId } = admitted.admitted;
+  const profile = {
+    ...(publication.displayName ? { displayName: publication.displayName } : {}),
+    ...(publication.description ? { description: publication.description } : {}),
+  };
+  const call: A2aOpenAuthorizedCall = {
+    grantId: grant.grantId,
+    localAgentId,
+    publishedAgentName: publication.displayName ?? publication.hostAgentId,
+    // BUILT HERE, FROM THE LITERAL THE ADMISSION RETURNED, and never from the
+    // body. The handler passes it to the ingress explicitly, which is what makes
+    // the author independent of the strip above rather than a consequence of it.
+    author: buildVisitorRemoteAuthor({ peerId: admitted.admitted.granteePeerId }),
+    open,
+  };
+
+  const sdk = await loadA2aSdk();
+  const handler = createA2aOpenRequestHandler({
+    ...exchangeDeps,
+    sdk,
+    card: () => buildA2aOpenCard({ endpointUrl: origin.url, profile }),
+  });
+  const result = await new sdk.JsonRpcTransportHandler(handler).handle(
+    body as Record<string, unknown>,
+    openCallContext(sdk, call),
+  );
+
+  if (!(Symbol.asyncIterator in result)) {
+    // A JSON-RPC answer, refusals included: the SDK turns an `A2AError` into an
+    // error OBJECT under a 200, which is what the binding specifies and what
+    // makes every refusal the handler decides the same status as every other.
+    sendJson(res, 200, result, "application/json; charset=utf-8");
+    return;
+  }
+  // The SDK owns the SSE header set; CORS rides beside it, because the caller
+  // is a browser and a stream it cannot read is a stream it did not get.
+  res.writeHead(200, { ...sdk.SSE_HEADERS, ...corsHeaders() });
+  // A CLIENT THAT WENT AWAY IS A CLOSE, NOT AN `end()`: the paired route's own
+  // finding. Breaking out of the `for await` returns the generator, which stops
+  // the transcript poll a stranger would otherwise hold open for nothing.
+  let clientGone = false;
+  res.on("close", () => {
+    clientGone = true;
+  });
+  try {
+    for await (const frame of result) {
+      if (clientGone || res.writableEnded) {
+        break;
+      }
+      res.write(sdk.formatSSEEvent(frame));
+    }
+  } catch (error) {
+    // The SDK's v1 transport does not catch what a streaming handler throws, so
+    // EVERY refusal on `SendStreamingMessage` and `SubscribeToTask` arrives
+    // here, after the status line has gone. A deliberate `A2AError` is told to
+    // the caller as the SAME JSON-RPC error the non-streaming arm would have
+    // returned, so a refusal reads alike on both and a stock client sees the
+    // code it knows. Anything else is a fault in this process: the caller is
+    // told one fixed word, and the log gets the error's NAME and never its
+    // message, because a message assembled somewhere below this line is the one
+    // string on this route whose contents nobody here can vouch for.
+    const deliberate = error instanceof sdk.A2AError;
+    logOpenRefusal({
+      stage: "open_stream",
+      reason: deliberate ? "refused" : "stream_failed",
+      token,
+      detail: deliberate ? error.message : error instanceof Error ? error.name : "unknown",
+    });
+    if (!clientGone && !res.writableEnded) {
+      res.write(
+        sdk.formatSSEErrorEvent(
+          deliberate ? sdk.JsonRpcTransportHandler.mapToJSONRPCError(error) : { code: -32603, message: "stream_failed" },
+        ),
+      );
+    }
+  }
+  if (!clientGone) {
+    res.end();
+  }
 }
 
 /**

@@ -8,90 +8,19 @@
  * property something asserts rather than a gap somebody notices later.
  */
 
-import { readFileSync } from "node:fs";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   A2A_OPEN_ROUTE_REFUSALS,
-  a2aOpenHttpHandler,
   parseA2aOpenPath,
   stripEasyEnvelopeFromOpenBody,
 } from "../http/open-route.js";
 import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
+import { call } from "./route.test-helpers.js";
 import { a2aOpenTokenHandle } from "./token.js";
 import { A2A_OPEN_ROUTE_PREFIX } from "./types.js";
-
-/** A response that records what a handler wrote, with nothing doubled. */
-type Captured = { status: number; headers: Record<string, unknown>; body: string; ended: boolean };
-
-function captureResponse(): { res: ServerResponse; captured: Captured } {
-  const captured: Captured = { status: 0, headers: {}, body: "", ended: false };
-  const res = {
-    headersSent: false,
-    writableEnded: false,
-    setHeader(name: string, value: unknown) {
-      captured.headers[name.toLowerCase()] = value;
-    },
-    writeHead(status: number, headers?: Record<string, unknown>) {
-      captured.status = status;
-      for (const [name, value] of Object.entries(headers ?? {})) {
-        captured.headers[name.toLowerCase()] = value;
-      }
-      (this as { headersSent: boolean }).headersSent = true;
-      return this;
-    },
-    write(chunk: string) {
-      captured.body += chunk;
-      return true;
-    },
-    end(chunk?: string) {
-      if (chunk) {
-        captured.body += chunk;
-      }
-      captured.ended = true;
-      return this;
-    },
-    on() {
-      return this;
-    },
-  } as unknown as ServerResponse;
-  return { res, captured };
-}
-
-/** A request with a body, as the gateway would hand one to a route. */
-function request(options: { method: string; url: string; body?: string }): IncomingMessage {
-  const body = options.body ?? "";
-  const chunks: Buffer[] = body ? [Buffer.from(body, "utf8")] : [];
-  const listeners: Record<string, Array<(arg?: unknown) => void>> = {};
-  const req = {
-    method: options.method,
-    url: options.url,
-    headers: { host: "acme.example", "content-type": "application/json" },
-    on(event: string, listener: (arg?: unknown) => void) {
-      (listeners[event] ??= []).push(listener);
-      // Deliver synchronously on the next tick, which is what a body already
-      // buffered by the gateway looks like to a reader.
-      if (event === "end") {
-        queueMicrotask(() => {
-          for (const chunk of chunks) {
-            for (const dataListener of listeners.data ?? []) {
-              dataListener(chunk);
-            }
-          }
-          listener();
-        });
-      }
-      return this;
-    },
-  } as unknown as IncomingMessage;
-  return req;
-}
-
-async function call(options: { method: string; url: string; body?: string }): Promise<Captured & { owned: boolean }> {
-  const { res, captured } = captureResponse();
-  const owned = await a2aOpenHttpHandler(request(options), res);
-  return { ...captured, owned };
-}
 
 let harness: OpenTestHarness;
 
@@ -230,6 +159,41 @@ describe("the Easy envelope, which is refused rather than unrequired", () => {
 });
 
 describe("the exchange, which is not built on this branch", () => {
+  // DARK MEANS NO INPUT REACHES THE CODE, so this reads the TREE and not a
+  // response. The route dispatches to its handler only once
+  // `configureA2aOpenRoute` has been called, and the case below that finds POST
+  // refusing would pass just as happily against a gateway that had wired it and
+  // a test that forgot to. The commit that lights the endpoint inverts this
+  // case in the same diff, on purpose and in view of a reviewer.
+  it("is configured by NOTHING outside a test, which is what keeps production dark", () => {
+    const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+    const callers: string[] = [];
+    let scanned = 0;
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        const file = path.join(dir, name);
+        if (statSync(file).isDirectory()) {
+          if (name !== "node_modules") {
+            walk(file);
+          }
+          continue;
+        }
+        if (!name.endsWith(".ts") || name.endsWith(".test.ts") || name.endsWith(".test-helpers.ts")) {
+          continue;
+        }
+        scanned += 1;
+        if (/\bconfigureA2aOpenRoute\s*\(/.test(readFileSync(file, "utf8"))) {
+          callers.push(path.relative(src, file).split(path.sep).join("/"));
+        }
+      }
+    };
+    walk(src);
+    // THE POSITIVE CONTROL: the walk read the tree, and it can see the name,
+    // because the one module that DEFINES the function matches the pattern.
+    expect(scanned).toBeGreaterThan(1000);
+    expect(callers).toEqual(["a2a/http/open-route.ts"]);
+  });
+
   it("refuses a real token's POST in its own words rather than falling through", async () => {
     // Merged dark: a surface that is not built refuses in its own words, and
     // the refusal is pinned so nobody reads the gap as working.
