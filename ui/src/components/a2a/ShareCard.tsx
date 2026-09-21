@@ -25,13 +25,30 @@ import { cn } from "@/lib/utils";
  * serves, and the guard here is the same one `remoteAuthorPresentation.ts`
  * applies to a peer-scoped author: anything absolute is dropped rather than put
  * in an `<img src>`, because that would be a request from the operator's
- * browser to somebody else's host, and a tracking pixel with it. When there is
- * no local picture the existing deterministic fallback draws a face, seeded on
- * the name rather than on any id, so two agents called the same thing on two
- * instances do not both take a local agent's face.
+ * browser to somebody else's host, and a tracking pixel with it.
+ *
+ * WHOSE FACE, IN ONE RULE (`shareCardAvatarSubject` below). A card about an
+ * agent this instance HAS -- one of ours that is shared, or one that was
+ * imported and sits in the roster -- draws THAT agent through
+ * `lib/agentAvatar.ts`, so it wears the face the roster, the picker and the
+ * chat give it. A card about an agent this instance does not have yet (a pasted
+ * link, a request still waiting) draws the imported picture when there is one
+ * and otherwise a face seeded on the name, never on an id.
  */
 export function ShareCard({
   card,
+  /**
+   * The agent ON THIS INSTANCE the card is about, when there is one.
+   *
+   * For one of ours it is the agent being shared; for an import it is the
+   * roster row the import minted. A caller with the id and no roster row yet
+   * passes `{ id }`, which is what every other surface does and lands on the
+   * same generated face. NEVER a peer's own id for its agent: that is somebody
+   * else's private word, and one that collided with a local agent's id would
+   * hand a stranger's card that agent's face. A caller that has no local agent
+   * passes nothing.
+   */
+  agent,
   /**
    * Which way the share runs, from this installation's side.
    *
@@ -52,6 +69,7 @@ export function ShareCard({
   className,
 }: {
   card: A2aShareCardData;
+  agent?: ShareCardAgent;
   direction?: A2aGrantDirection;
   footnote?: React.ReactNode;
   actions?: React.ReactNode;
@@ -59,16 +77,7 @@ export function ShareCard({
   className?: string;
 }) {
   const displayName = card.displayName?.trim() || A2A_NEUTRAL_SHARE_NAME;
-  const avatarSubject = {
-    // Seeded on the NAME and never on an agent id: an id that collided with a
-    // local agent's would hand a stranger's card that agent's face.
-    id: `a2a-share:${displayName}`,
-    name: displayName,
-    identity: {
-      name: displayName,
-      ...(isLocallyServedPath(card.avatarPath) ? { avatarUrl: card.avatarPath } : {}),
-    },
-  };
+  const avatarSubject = shareCardAvatarSubject({ card, displayName, agent });
 
   return (
     <div
@@ -114,6 +123,51 @@ export function ShareCard({
       </div>
     </div>
   );
+}
+
+/** As much of a roster row as a face needs. A whole row is fine. */
+export type ShareCardAgent = {
+  id: string;
+  name?: string;
+  identity?: { avatarUrl?: string; emoji?: string; name?: string } | null;
+};
+
+/**
+ * Who `lib/agentAvatar.ts` is asked to draw for a card.
+ *
+ * WITH A LOCAL AGENT, that agent: its own picture, and without one the same
+ * generated face (or brand mark) every other surface falls back to, because the
+ * seed is its id on this instance. The roster's path comes first and the card's
+ * second, which are the same file for an import; the card's covers the moment
+ * before the roster has answered.
+ *
+ * WITHOUT ONE, the card's imported picture, and failing that a face seeded on
+ * the NAME and never on an agent id.
+ *
+ * Both paths go through `isLocallyServedPath`, the agent's included: a roster
+ * row's `avatarUrl` is a path this runtime built, and this is what keeps the
+ * `<img>` same-origin if that ever stops being true.
+ */
+function shareCardAvatarSubject(params: {
+  card: A2aShareCardData;
+  displayName: string;
+  agent?: ShareCardAgent;
+}): ShareCardAgent {
+  const { card, displayName, agent } = params;
+  const cardPath = isLocallyServedPath(card.avatarPath) ? card.avatarPath : undefined;
+  if (agent) {
+    const ownPath = agent.identity?.avatarUrl;
+    return {
+      id: agent.id,
+      name: agent.name,
+      identity: { ...agent.identity, avatarUrl: isLocallyServedPath(ownPath) ? ownPath : cardPath },
+    };
+  }
+  return {
+    id: `a2a-share:${displayName}`,
+    name: displayName,
+    identity: { name: displayName, ...(cardPath ? { avatarUrl: cardPath } : {}) },
+  };
 }
 
 /**

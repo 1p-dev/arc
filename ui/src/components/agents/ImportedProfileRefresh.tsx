@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { a2aImportedRefresh } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
+import { agentsMonitor } from "@/monitors/instances";
 
 /**
  * Ask a shared agent's own installation for its card again.
@@ -20,6 +21,14 @@ import { useGateway } from "@/gateway/hooks";
  * this installation already had, kept deliberately: their box was unreachable,
  * and blanking a name the operator approved because somebody else's machine is
  * off would be the wrong answer to a temporary fault.
+ *
+ * THE ROSTER IS READ AGAIN HERE, because the roster is where the face lives.
+ * A new picture is a new file under the same key, and what tells a browser so
+ * is the `?v=` stamp on the roster row's avatar path. The runtime announces a
+ * roster change only when the refresh changed the agent's NAME, so a picture
+ * that changed on its own left every surface asking for the old address, which
+ * the browser holds as immutable. Same as the avatar upload on the agent's
+ * page: change the picture, then read the roster.
  */
 export function ImportedProfileRefresh({
   localAgentId,
@@ -46,6 +55,8 @@ export function ImportedProfileRefresh({
     setBusy(true);
     try {
       const result = await a2aImportedRefresh(gateway, localAgentId);
+      // Best effort, and never the reason a refresh that landed reads as failed.
+      await agentsMonitor.refresh().catch(() => undefined);
       toast.success(
         result.card.fetched
           ? `Up to date. They call it ${result.card.displayName}.`

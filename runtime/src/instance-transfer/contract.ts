@@ -127,3 +127,11 @@ export class TransferError extends Error {
     this.name = "TransferError";
   }
 }
+
+/** A local signedFetch policy refusal. Terminal regardless of the token's usual retry policy. */
+export class TransferFetchRefusal extends TransferError {
+  constructor(reason: TransferRefusalToken) {
+    super(safeReason(reason));
+    this.name = "TransferFetchRefusal";
+  }
+}

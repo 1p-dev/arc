@@ -30,7 +30,7 @@ A pairing notice in chat links to the page with the request or the approval it i
 
 ## Shared by you
 
-- **Publish.** The operator picks an agent this installation runs (one that was shared with it cannot be passed on), and may write a name and a line about it for the people it is sent to. The card those people will see is shown before anything is published. Publishing gives a link and nothing else: whoever holds it sees that card, and can use the agent only after they ask and somebody here approves them with a code.
+- **Publish.** The operator picks an agent this installation runs (one that was shared with it cannot be passed on), and may write a name and a line about it for the people it is sent to. The card those people will see is shown before anything is published, with the agent's own picture on it. Only a picture travels: an agent that has none wears a generated face here, the other side generates its own, and the page says so under the preview. Publishing gives a link and nothing else: whoever holds it sees that card, and can use the agent only after they ask and somebody here approves them with a code.
 - Each shared agent shows its link with **Copy link**, **New link** (the old one stops opening; people already approved keep their access) and **Stop sharing**, which kills the link and ends every approval given through it at once. What those people already received stays with them.
 - **Who has access** lists every installation that was approved, with **End access** for one of them. An ended row stays on the list marked Ended, so "did I already turn this off" has an answer.
 

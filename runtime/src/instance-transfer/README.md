@@ -12,7 +12,7 @@ The optional second argument `{ db, tempRoot, allowLoopbackHttp }` is for isolat
 | --- | --- | --- |
 | `localPeerId()` | Stable identity of this instance. Both offer and accept refuse that peer with `self_transfer`. | The paired-instance identity owner. |
 | `verifyRequest(req, body)` | Authenticate the exact request, including the receipt body. Return the verified peer ID or refuse. Called before any set lookup. | RFC 9421 verification in `a2a/request-auth.ts`, paired peers only. |
-| `signedFetch(peerId, url, init)` | Sign each request; pin the approved peer origin and resolved destination, enforce SSRF policy, honor abort signals, reject redirects, and preserve response bytes. | `a2a/outbound-fetch.ts` under that peer's policy. |
+| `signedFetch(peerId, url, init)` | Sign each request; pin the approved peer origin and resolved destination, enforce SSRF policy, honor abort signals, reject redirects, and preserve response bytes. Throw the exported `new TransferFetchRefusal(token)` for a local policy refusal before sending: it is terminal even for a normally retryable token. Other transport throws remain retryable. | `a2a/outbound-fetch.ts` under that peer's policy. |
 | `publicBaseUrl()` | Public HTTPS origin, without credentials, path, query or fragment; null refuses offers. | The gateway's public-address owner. |
 | `mayServe({ peerId, setId, purpose })` | Check current authority on every manifest, file, HEAD and receipt request. | A live paired connection grant in either direction and a conversation belonging to it. Always refuse `@open`. |
 | `openSource(sourceRef)` | Return `{ handle: FileHandle }` opened read-only under local authority, or a refusal. Ownership of the open descriptor passes to the component; it always closes it. The reference must resolve after restart. | Resolve workspace files under the sending actor's `requireWorkspaceFileAccess`; keep the share-time authority and stable source reference in the adapter. Never resolve under the peer's authority. |
@@ -21,6 +21,8 @@ The optional second argument `{ db, tempRoot, allowLoopbackHttp }` is for isolat
 | `publish({ tempPath, relativePath, destination })` | Publish the fully verified partial atomically and idempotently, without following symlinks or overwriting unrelated files; return a local reference or a refusal. The component removes its partial afterwards. | The workspace's atomic file writer, fixed conversation inbox, default agent authority. The destination is locally chosen, never a peer-supplied absolute path. |
 | `onEvent(event)` | Observe durable transfer state. Synchronous throws and rejected promises are contained and logged. Do not use events as a durable message queue: after restart use `list({ purpose })` and `status(setId)` to reconcile the consumer's UI. | Upsert one `a2a-transfer` entry per set in each chat. |
 | `now()` (optional) | Millisecond clock, primarily for deterministic retry/expiry tests. | Omit in production. |
+
+A `TransferFetchRefusal` while fetching the manifest fails the set; during a file request it fails only that entry, so eligible siblings can finish. During receipt posting it stops receipt retries while preserving the files' verified outcomes; the sender remains unconfirmed. All three decisions survive restart. The class accepts only refusal tokens and sanitizes invalid runtime values. For example, a consumer can `throw new TransferFetchRefusal("revoked")` when its conversation is no longer authorized.
 
 `TransferReservation` and the other port types are exported from `index.ts`. The consumer remains responsible for local authorization, destination containment, atomic publication, and approved-origin networking. Neither a transfer URL nor a digest is a credential.
 
@@ -110,3 +112,32 @@ The 2026-09-21 before/after measurement transferred a real 300-file set over soc
 - N10: First serving emits fetching; touch settles expired outbound offers with an explicit token.
 - N12: All workers settle before cleanup or reservation release, including a persistence failure in one worker.
 - N13: Rejected asynchronous observers are contained just like synchronous throws.
+
+### Follow-up closure ledger (2026-09-21)
+
+The first batch is `45224e405` (6), `a6bfd13af` (8), and `c3c31c5ef` (1–5, 7, X1–X4 and the seven N decisions). All are closed in the component. Item 9 is the subsequent typed-refusal change. The table names the regression proof, not a claim of a deployed A2A journey; that integration belongs to the coordinator.
+
+| Item | Status and proof |
+| --- | --- |
+| 1 | Closed. `maintenance.test.ts` pins exception-only event entries and both progress floors; `review.test.ts` pins retry events. Lifecycle notifications are best effort, as specified above, not a durable exactly-once queue. |
+| 2 | Closed. `maintenance.test.ts` pins 30-day retention, last-change recheck under the write lock, bounded batches, file deletion and pending-receipt protection. Both retention mutations failed. |
+| 3 | Closed. `maintenance.test.ts` checks actual SQLite query plans for due work, receipt, expiry, retention, peer and purpose queries. |
+| 4 | Closed. `maintenance.test.ts` pins listing after restart, the bound, newest-first order, combined filters and pending receipts counted as active. |
+| 5 | Closed. `maintenance.test.ts` asserts promise identity for concurrent `touch()` calls and one indexed query on an idle pass. The first/hourly partial reaper exception and settling-promise cost are documented above. |
+| 6 | Closed in `45224e405`. `loopback.test.ts` transfers through real HTTP origins and pins default HTTPS policy plus loopback-only opt-in at offer and accept; both boundary mutations failed. |
+| 7 | Closed. `maintenance.test.ts` pins a checkpoint's single numeric UPDATE, no SELECT, zero set-write parameters, and a write-once manifest column. The pre-byte reconciliation changes all entries in one store transaction. `checkpoint.test.ts` pins both byte/time floors and bounded revalidation using real sockets; both cadence mutations failed. The measured real 300-file before/after event-loop and SQL costs are recorded immediately above. |
+| 8 | Closed in `a6bfd13af`. `docker-context.test.ts` checks the real root/runtime ignore patterns and local imports; `restart.test.ts` runs the renamed harness. The coordinator additionally records a successful real Docker image build of main at `ef3c30290` in the follow-up channel (14:56Z). |
+| 9 | Closed. `fetch-refusal.test.ts` exercises the exported `TransferFetchRefusal` at manifest, file and receipt stages, verifies no request leaves for that operation, no retries even after restart, sibling success and cleanup. It includes normally retryable tokens to pin explicit terminal intent. Generic throws still retry; invalid runtime tokens are sanitized. Independent manifest, file and receipt terminal-refusal mutations each failed assertions, followed by a green restored run. |
+| X1 | Closed. `validation.test.ts` rebuilds allowed fields; `review.test.ts` sends all planted extra fields through real sockets and checks rows, status and events. Whitelist mutation failed. |
+| X2 | Closed. `request-body.test.ts` pins declared/chunked length, total deadline despite arriving bytes, concurrent pre-auth slots and their release; `review.test.ts` verifies oversized HTTP refusal before authentication. All four boundary mutations failed. |
+| X3 | Closed. `validation.test.ts` and `review.test.ts` pin the 2,000-entry ceiling at all three entry points, including zero-byte files and refusal before source access; three ceiling mutations failed. Single pre-byte reconciliation and bounded checkpoint/revalidation work are covered under 7. |
+| X4 | Closed. `review.test.ts` asserts exactly one retrying event per parked file or receipt attempt, with durable state/retryAt, including list output. The consumer's coarse timer remains adapter work. |
+| N1 | Closed. `review.test.ts` accepts a verified receipt after serving expiry; authority/revocation remains enforced by `security.test.ts`. |
+| N2 | Closed. `review.test.ts` exceeds the refusal budget with changed sources and still fetches the manifest; authority refusals remain charged in `security.test.ts`. |
+| N5 | Closed by the documented contract choice: retain the coalesced settling promise, never await it on boot or interactive paths. Promise identity is tested under 5. |
+| N9 | Closed. `validation.test.ts` rejects line/paragraph separators and lone surrogates; the Unicode mutation failed. |
+| N10 | Closed. First file serving emits fetching; `maintenance.test.ts` pins outbound expiry settlement. |
+| N12 | Closed. `review.test.ts` injects a persistence failure while a sibling publishes and proves storage/partials remain until every worker settles; the all-workers mutation failed. |
+| N13 | Closed. `review.test.ts` rejects an asynchronous observer and still completes the transfer without an unhandled rejection. |
+
+Limits of this evidence: the performance sample is one real socket workload on a shared machine, not a production throughput guarantee. The tests do not prove the consumer's deployment, chat reconciliation or timer wiring. No item above depends on those integrations for its component-level closure.
