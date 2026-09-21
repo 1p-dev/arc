@@ -40,10 +40,12 @@
  * IDEMPOTENT ON (CONTENT GRANT ID, SHA256), which is the ruling's own pair.
  * `claimA2aFileTransferReceipt` is a write-once conditional UPDATE whose row is
  * read back and compared, so the second delivery of a receipt that was SETTLED
- * moves nothing, says nothing new and is answered exactly as the first was. The
- * one thing a second delivery may do is finish a first that died between its
- * claim and its settle, because the far end sends at least once and a receipt
- * claimed and never settled would otherwise never reach this chat.
+ * moves nothing, says nothing new and is answered exactly as the first was. Two
+ * things a later receipt may do, and no others: finish a first that died between
+ * its claim and its settle, because the far end sends at least once and a
+ * receipt claimed and never settled would otherwise never reach this chat; and
+ * say the file ARRIVED after an earlier one said it had not. Success supersedes
+ * failure once, and nothing ever moves a row that says the file arrived.
  *
  * THE CHAT IS TOLD HERE, through `transfer-notice.ts`'s one door, because this
  * is the only place on the sending instance that learns a file arrived.
@@ -212,11 +214,21 @@ export async function acceptA2aFileReceipt(params: A2aInboundReceiptParams): Pro
   // that second delivery only ever said "already known", a receipt claimed and
   // never settled would leave the row `offered` for ever and this chat never
   // told -- the one fact a receipt exists to deliver. So a receipt no delivery
-  // has SETTLED is finished by whichever delivery finds it. A row a receipt has
-  // already settled is past this point, and a second receipt that contradicts
-  // the first changes nothing.
+  // has SETTLED is finished by whichever delivery finds it.
   const unsettled = current.state === "offered" || current.state === "downloading";
-  if (!claimed && !unsettled) {
+  // SUCCESS SUPERSEDES FAILURE, ONCE, AND NEVER THE REVERSE (`{a80}`'s ruling).
+  // A receipt is owed for a failure too -- `docs/files.md` requires a receiving
+  // side's failure, storage refusal included, to reach this chat -- so a
+  // transfer that failed, was reported, and was then fetched successfully sends
+  // a second receipt, and a row that could never move again would leave this
+  // chat saying the file did not arrive, for ever, about a file that did. So a
+  // `verified: true` receipt may move a row an earlier receipt settled as
+  // `failed`; the chat is told `recovered`. NOTHING moves a `received` row: a
+  // file that arrived has arrived, and `markA2aFileTransferFailed` refuses it
+  // in its own WHERE as well. Only the peer this share was made for can send
+  // either, about its own download, which it could have said the first time.
+  const supersedes = receipt.verified && current.state === "failed";
+  if (!claimed && !unsettled && !supersedes) {
     // THE SECOND DELIVERY OF ONE RECEIPT. Nothing moves. The notice is asked
     // again because it may be the step the first delivery never reached; it
     // says nothing a chat has already been told.
@@ -249,11 +261,13 @@ export async function acceptA2aFileReceipt(params: A2aInboundReceiptParams): Pro
 
   return settle(
     "recorded",
-    claimed
-      ? receipt.verified
-        ? "verified"
-        : "not_verified"
-      : "completed_after_an_interrupted_delivery",
+    supersedes
+      ? "arrived_after_a_reported_failure"
+      : claimed
+        ? receipt.verified
+          ? "verified"
+          : "not_verified"
+        : "completed_after_an_interrupted_delivery",
     receipt.contentGrantId,
     settled ?? current,
   );
