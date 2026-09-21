@@ -20,6 +20,7 @@ import {
   A2A_RPC,
   type A2aGrantRevokeResult,
   type A2aImportedListResult,
+  type A2aImportedRefreshResult,
   type A2aImportedRemoveResult,
   type A2aOpenCloseResult,
   type A2aOpenConfirmResult,
@@ -191,6 +192,24 @@ export function a2aImportedRemove(
   localAgentId: string,
 ): Promise<A2aImportedRemoveResult> {
   return call<A2aImportedRemoveResult>(gateway, A2A_RPC.importedRemove, { localAgentId });
+}
+
+/**
+ * Fetch a shared agent's card again: its name, its description, its face.
+ *
+ * ON DEMAND ONLY, and there is deliberately no periodic caller. The picture is
+ * imported and kept (operator ruling, 2026-09-20), so a timer that re-fetched
+ * it would let a face change after the person who approved it stopped looking.
+ * A person pressing the button is the whole authorisation.
+ *
+ * The result carries the card even when the other installation could not be
+ * reached, with `fetched: false`. Draw it; do not treat it as an error.
+ */
+export function a2aImportedRefresh(
+  gateway: GatewayClient,
+  localAgentId: string,
+): Promise<A2aImportedRefreshResult> {
+  return call<A2aImportedRefreshResult>(gateway, A2A_RPC.importedRefresh, { localAgentId });
 }
 
 // ---------------------------------------------------------------------------

@@ -33,7 +33,7 @@ import {
 } from "../../a2a/pairing/outgoing.js";
 import { a2aProtocolUrl, a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
 import { findA2aSharedAvatarPath } from "../../a2a/profile/avatar-store.js";
-import { previewA2aShareLink } from "../../a2a/profile/service.js";
+import { previewA2aShareLink, refreshImportedA2aProfile } from "../../a2a/profile/service.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
 import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
 import {
@@ -680,6 +680,33 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       return;
     }
     respond(true, { localAgentId: result.localAgentId, revokedGrant: result.revokedGrant }, undefined);
+  },
+
+  /**
+   * Fetch this imported agent's card again, because somebody asked.
+   *
+   * A thin handler over `refreshImportedA2aProfile`, which owns the guarded
+   * fetch, the picture sniff and the local store. Nothing is decided here: the
+   * service refuses a local agent, a broken chain and a publication with no
+   * share token, and each refusal is passed on in its own words.
+   *
+   * AN UNREACHABLE PEER IS NOT A REFUSAL. The service answers `ok` with the
+   * card it already had and `fetched: false`, and that is what goes back, so a
+   * page shows the name the operator approved plus an honest line about right
+   * now rather than an error where a card used to be.
+   */
+  "a2a.imported.refresh": async ({ params, respond }) => {
+    const localAgentId = stringParam(params, "localAgentId");
+    if (!localAgentId) {
+      invalid(respond, "invalid a2a.imported.refresh params: localAgentId is required");
+      return;
+    }
+    const result = await refreshImportedA2aProfile({ localAgentId });
+    if (!result.ok) {
+      refuse(respond, result.reason);
+      return;
+    }
+    respond(true, { localAgentId, card: result.card }, undefined);
   },
 
   "a2a.open.create": async ({ params, respond, client }) => {

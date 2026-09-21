@@ -1,0 +1,64 @@
+import { useState } from "react";
+import { Loader2, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+
+import { Button } from "@/components/ui/button";
+import { a2aImportedRefresh } from "@/gateway/a2aApi";
+import { useGateway } from "@/gateway/hooks";
+
+/**
+ * Ask a shared agent's own installation for its card again.
+ *
+ * ON DEMAND, AND NEVER ON A TIMER. The operator's ruling of 2026-09-20 is that
+ * the picture is imported and kept, so a background refresh would let a face
+ * change after the person who approved it stopped looking. A button is the
+ * authorisation: somebody here decided to look again.
+ *
+ * WHAT COMES BACK IS NOT ALWAYS NEW, and the two cases are told apart because
+ * they mean different things to the person pressing it. A card that arrived is
+ * what the other side is showing now. A card marked `fetched: false` is the one
+ * this installation already had, kept deliberately: their box was unreachable,
+ * and blanking a name the operator approved because somebody else's machine is
+ * off would be the wrong answer to a temporary fault.
+ */
+export function ImportedProfileRefresh({
+  localAgentId,
+  className,
+}: {
+  localAgentId: string;
+  className?: string;
+}) {
+  const gateway = useGateway();
+  const [busy, setBusy] = useState(false);
+
+  const refresh = async () => {
+    setBusy(true);
+    try {
+      const result = await a2aImportedRefresh(gateway, localAgentId);
+      toast.success(
+        result.card.fetched
+          ? `Up to date. They call it ${result.card.displayName}.`
+          : "Could not reach the installation that shares this agent, so what you see is what it last sent.",
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className={className ?? "h-8 shrink-0 text-xs"}
+      disabled={busy}
+      onClick={() => void refresh()}
+      data-a2a-profile-refresh={localAgentId}
+      title="Ask the installation that shares this agent for its name, description and picture again."
+    >
+      {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
+      Refresh card
+    </Button>
+  );
+}
