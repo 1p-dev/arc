@@ -32,15 +32,27 @@
  * deadline would cost this suite ten minutes of wall clock for a fact already
  * held, and a stream cannot be dropped mid-flight between two full instances
  * without interposing a proxy, which the key binding correctly refuses.
+ *
+ * THE HOST'S ANSWER IS A SEND. A shared chat is a team chat (operator,
+ * 2026-09-21): the agent reaches the other side only by a `teammate` send to
+ * the hosted chat's own key, and whatever it says in prose stays with its
+ * operator. So the first case's reply is `exchangeBySend`'s, the held turn of
+ * the last case is a held SEND, and the first case is also where this file
+ * shows that the prose stayed.
  */
 
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { waitForProvisionedAgent } from "./easy-instance.js";
-import { putHarnessScenario, waitForAssistantText, waitForResponsiveInstance } from "./harness-provider.js";
-import { scriptHostReply, startPairedConversation, type PairedConversation } from "./paired-conversation.js";
+import { putHarnessScenario, waitForResponsiveInstance } from "./harness-provider.js";
+import {
+  exchangeBySend,
+  hostedChatText,
+  importerSideText,
+  startPairedConversation,
+  unfinishedImporterExchanges,
+  type PairedConversation,
+} from "./paired-conversation.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 
 const SUITE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -128,27 +140,6 @@ async function waitForDeliveryNotice(params: { deadlineMs: number; after: number
 }
 
 /** How many delivery notices this chat already holds. The baseline for a wait. */
-/**
- * How many of the importer's own exchanges are still open, read off its file.
- * Raw and read-only: the question is what the RUNNING instance put there, and
- * WAL lets a reader in while the gateway holds it.
- */
-function unfinishedExchanges(): number {
-  const { DatabaseSync } = requireNodeSqlite();
-  const db = new DatabaseSync(path.join(paired.requester.stateDir, "easy.db"), { readOnly: true });
-  try {
-    const row = db
-      .prepare(
-        `SELECT COUNT(*) AS n FROM a2a_tasks t JOIN a2a_contexts c ON c.context_key = t.context_key
-          WHERE c.role = 'client' AND t.state NOT IN ('completed', 'failed', 'canceled', 'rejected')`,
-      )
-      .get() as { n: number };
-    return row.n;
-  } finally {
-    db.close();
-  }
-}
-
 async function deliveryNoticeCount(): Promise<number> {
   return deliveryNotices(await history({ which: "requester", sessionKey: paired.directChatKey })).length;
 }
@@ -174,44 +165,40 @@ describe("what the chat says when the other instance stops answering", () => {
     async () => {
       // The control for everything below, and the fixture the privacy claim
       // needed: the host's reply is SCRIPTED, so it repeats nothing of the ask.
-      const ask = `ask-${randomUUID().slice(0, 8)}`;
-      const answer = `answer-${randomUUID().slice(0, 8)}`;
-      await scriptHostReply(paired, { text: `Quite so: ${answer}` });
+      // It is a SEND, which is the only thing that crosses.
+      const { ask, sent, closing } = await exchangeBySend(paired, { label: "nonce" });
 
-      const got = await waitForAssistantText({
-        instance: paired.requester,
-        sessionKey: paired.directChatKey,
-        message: `a question containing ${ask}`,
-        idempotencyKey: `nonce-${ask}`,
-        contains: answer,
-        deadlineMs: 8 * 60 * 1000,
-      });
+      const assistantRows = (await history({ which: "requester", sessionKey: paired.directChatKey })).filter(
+        (row) => row.role === "assistant",
+      );
+      const back = assistantRows.filter((row) => textOf([row]).includes(sent));
+      expect(back, "the scripted send is not in the chat, so there is nothing to assert about").toHaveLength(1);
 
       // The reply carries the host's nonce and NOT the question, so the two
-      // directions are now separable: what came back is the host's own speech.
-      expect(got).toContain(answer);
-      expect(got, "the reply was an echo after all, so it proves nothing about the projection").not.toContain(ask);
+      // directions are separable: what came back is the host's own speech.
+      expect(textOf(back), "the reply repeats the ask, so it proves nothing about the projection").not.toContain(ask);
 
-      // AND NOW THE REPLY DIRECTION'S PRIVACY CAN BE ASSERTED -- OF THE
-      // SCRIPTED ROW, AND ONLY OF IT.
-      //
-      // This is the whole reason the fixture exists, and asserting over every
-      // assistant row in the chat gets it wrong in a way that looks like a
-      // leak. The chat also holds replies to EARLIER exchanges, and those were
-      // answered by the harness's default behaviour, which echoes the text its
-      // model was handed -- including the host's own `[system] time: ... [/system]`
-      // entry. That is the accepted limitation, stated in `docs/conversations.md`:
-      // the projection is an allowlist over RECORD KINDS and never over
-      // content, so an agent that restates its own context gets it projected.
-      // A first version of this case swept those rows in and failed on
-      // "[system]", which is the echo doing exactly what `{02q}` recorded and
-      // not the projection letting anything through.
-      //
-      // The scripted row repeats nothing of its input, so a forbidden word in
-      // THAT row is the projection and nothing else.
-      const back = (await history({ which: "requester", sessionKey: paired.directChatKey })).filter(
-        (row) => row.role === "assistant" && textOf([row]).includes(answer),
-      );
+      // AND IT IS THE ONLY THING THAT CAME BACK. The chat also saw an EARLIER
+      // exchange, the fixture's opening message, which the host's agent answered
+      // unscripted and in prose. While a reply was whatever the agent said, that
+      // row crossed too, restating the host's own `[system] time: ... [/system]`
+      // entry, and this case had to look at the scripted row alone. Prose stays
+      // with the host's operator now, so every assistant row here is a send, and
+      // this file has made one.
+      expect(assistantRows.map((row) => textOf([row]).trim()).filter(Boolean)).toEqual([sent]);
+
+      // THE NEGATIVE CONTROL: PROSE DOES NOT CROSS. The line the host's agent
+      // ended its turn with is in the host's own chat and nowhere on this side,
+      // read after the exchange came to rest.
+      expect(await hostedChatText(paired), "the host's closing prose is not in its own chat").toContain(closing);
+      expect(await importerSideText(paired), "the host's prose reached the importer").not.toContain(closing);
+
+      // AND THE REPLY DIRECTION'S PRIVACY CAN BE ASSERTED, which is the reason
+      // the fixture exists. `docs/conversations.md` states the limit: the
+      // projection is an allowlist over RECORD KINDS and never over content, so
+      // an agent that SENDS its own context gets it projected. The scripted
+      // send repeats nothing of its input, so a forbidden word in that row is
+      // the projection and nothing else.
       const backText = textOf(back).toLowerCase();
       expect(back, "the scripted reply is not in the chat, so there is nothing to assert about").toHaveLength(1);
       for (const forbidden of [
@@ -243,7 +230,7 @@ describe("what the chat says when the other instance stops answering", () => {
       const missed = `missed-${randomUUID().slice(0, 8)}`;
       const ack = await paired.requester.rpc<{ status?: string }>("chat.send", {
         sessionKey: paired.directChatKey,
-        message: `please repeat exactly: ${missed}`,
+        message: `a message for an instance that is down: ${missed}`,
         idempotencyKey: `down-${missed}`,
       });
       expect(ack.status).toBe("started");
@@ -291,22 +278,37 @@ describe("what the chat says when the other instance stops answering", () => {
       const before = await deliveryNoticeCount();
       const inFlight = `inflight-${randomUUID().slice(0, 8)}`;
       // THE HOST'S MODEL IS HELD, so "killed while the turn is in flight" is a
-      // fact and not a race. The harness otherwise echoes in about a second,
+      // fact and not a race. The harness otherwise answers in about a second,
       // and on a quiet box the whole exchange had COMPLETED before the kill
       // landed: the importer then had nothing to say and nothing unfinished,
       // and this case waited four minutes for a notice that could not come
       // (found when the removal pass re-ran this file; the kept transcript
-      // shows the echo one second after the send). The user row is written
+      // shows the answer one second after the send). The user row is written
       // when the message is admitted, before the model is called, so the
       // arrival wait below still sees it.
+      //
+      // WHAT IS HELD IS THE SEND, because that is the answer that does not come
+      // back: the agent was about to tell the other side, and the instance went
+      // away first. Its words carry a nonce of their own and not the ask's: a
+      // send is kept in the hosted chat as a row of its own, and the count at
+      // the end of this case is of rows that carry the ASK.
+      const held = `held-${randomUUID().slice(0, 8)}`;
       await putHarnessScenario({
         origin: paired.ownerHarness.origin,
         key: paired.hostedChatKey,
-        steps: [{ type: "text", text: `held: ${inFlight}`, delayMs: 55_000 }],
+        steps: [
+          {
+            type: "tool_call",
+            name: "teammate",
+            arguments: { action: "send", sessionKey: paired.hostedChatKey, message: `The word is ${held}` },
+            delayMs: 55_000,
+          },
+          { type: "text", text: "Sent." },
+        ],
       });
       const ack = await paired.requester.rpc<{ status?: string }>("chat.send", {
         sessionKey: paired.directChatKey,
-        message: `please repeat exactly: ${inFlight}`,
+        message: `a message whose answer is held: ${inFlight}`,
         idempotencyKey: `flight-${inFlight}`,
       });
       expect(ack.status).toBe("started");
@@ -350,7 +352,7 @@ describe("what the chat says when the other instance stops answering", () => {
       await waitForProvisionedAgent(paired.owner, { agentId: PROVISIONED_AGENT_ID });
       await waitForResponsiveInstance(paired.owner);
 
-      expect(unfinishedExchanges(), "the control: the exchange was still open before the importer restarted").toBeGreaterThan(0);
+      expect(unfinishedImporterExchanges(paired), "the control: the exchange was still open before the importer restarted").toBeGreaterThan(0);
       await paired.requester.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
       await waitForProvisionedAgent(paired.requester, { agentId: PROVISIONED_AGENT_ID });
       await waitForResponsiveInstance(paired.requester);
@@ -362,10 +364,10 @@ describe("what the chat says when the other instance stops answering", () => {
       // says nothing of its own (`conversation/boot-sweep.ts`). Before it, a
       // chat that restarted mid-turn kept a `working` row for ever.
       const deadline = Date.now() + 6 * 60 * 1000;
-      while (unfinishedExchanges() > 0 && Date.now() < deadline) {
+      while (unfinishedImporterExchanges(paired) > 0 && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 3_000));
       }
-      expect(unfinishedExchanges(), "the importer restarted and the exchange was never closed").toBe(0);
+      expect(unfinishedImporterExchanges(paired), "the importer restarted and the exchange was never closed").toBe(0);
 
       // AND THE HOST'S RECORD IS THE ASSERTION: one user row for that message,
       // written while the host was live enough to have taken a second.
