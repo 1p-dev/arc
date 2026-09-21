@@ -86,6 +86,14 @@ describe("the agent-sharing skill", () => {
     expect(skill).toMatch(/never put them in a URL/i);
   });
 
+  it("tells the integrator that the address IS the card URL, which a stock client's default discovery gets wrong", () => {
+    // The SDK's default resolves a relative well-known path against the
+    // address, which replaces its last segment: the token. The integrator sees
+    // a 404 and nothing of ours is wrong except that nobody said.
+    expect(skill).toMatch(/the address is itself the agent card URL/i);
+    expect(skill).toContain('createFromUrl(address, "")');
+  });
+
   it("says what the flood guard needs to tell visitors apart", () => {
     expect(skill).toContain("gateway.trustedProxies");
     expect(skill).toMatch(/every visitor shares one bucket/i);
