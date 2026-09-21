@@ -50,6 +50,7 @@ import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../..
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../two-instance-test-mode.js";
 import { buildA2aPeerSendRecord } from "./peer-send.js";
 import {
+  A2A_FINISHED_TASK_READ,
   A2A_REPLY_WATCH_DEADLINE_MS,
   a2aReplyWatchDeadlineMs,
   markA2aConversationLeaf,
@@ -391,6 +392,91 @@ describe("what the conversation's agent has sent the other side", () => {
     const read = readA2aConversationReplies({ localSessionKey: SESSION_KEY });
     expect(read.ok).toBe(false);
     expect(read.ok ? null : read.reason).toBe("session_missing");
+  });
+});
+
+/**
+ * What a task that has ALREADY ENDED is owed when the other side asks after it
+ * again: what was sent since its mark, read once.
+ *
+ * THE CASE THAT BITES is the first. The hosting side answers a finished task's
+ * reconnect through this same watch, told that no turn is in flight and given no
+ * start grace (`A2A_FINISHED_TASK_READ`). If those two values ever stopped
+ * meaning "one pass", a reconnect to a finished task would hold a streaming
+ * slot and poll a chat for up to ten minutes, which is the watch K7 removed.
+ * So the sleep here THROWS: a second pass is a red test and not a slow one.
+ */
+describe("one bounded read, which is what a finished task is owed", () => {
+  const neverSleeps = async (): Promise<void> => {
+    throw new Error("the one read went round again");
+  };
+
+  async function readOnce(sinceEntryId: string | undefined): Promise<A2aConversationOutput[]> {
+    const outputs: A2aConversationOutput[] = [];
+    for await (const output of watchA2aConversationReplies({
+      localSessionKey: SESSION_KEY,
+      ...(sinceEntryId ? { sinceEntryId } : {}),
+      deps: { sleep: neverSleeps, ...A2A_FINISHED_TASK_READ },
+    })) {
+      outputs.push(output);
+    }
+    return outputs;
+  }
+
+  const textsOf = (outputs: A2aConversationOutput[]): string[] =>
+    outputs.flatMap((output) =>
+      output.kind === "reply" ? output.reply.parts.map((part) => ("text" in part ? part.text : "")) : [],
+    );
+
+  it("reads once, hands over every send since the mark and none of the talk around them, and ends", async () => {
+    appendUser("their request");
+    const mark = markA2aConversationLeaf(SESSION_KEY);
+    appendSend("answered while they waited");
+    appendAssistant("I have told them.");
+    // Their request has ended. The owner talks to the agent, and asks it to write.
+    appendUser("tell them the figures moved");
+    appendAssistant("I will let them know.");
+    appendSend("the figures moved");
+    appendSend("and the meeting is on Tuesday");
+    doubles.loadSessionEntry.mockClear();
+
+    const outputs = await readOnce(mark);
+
+    expect(textsOf(outputs)).toEqual([
+      "answered while they waited",
+      "the figures moved",
+      "and the meeting is on Tuesday",
+    ]);
+    expect(outputs.at(-1)?.kind).toBe("settled");
+    // One lookup is one read of the transcript. The control for the count is
+    // the next case, where the same watch reads twice and says so.
+    expect(doubles.loadSessionEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back onto the tail when the mark is out of reach, in the same pass", async () => {
+    // NOT AN EDGE HERE. An owner may talk to their agent for more rows than one
+    // read walks before asking it to write, and then the task's mark is simply
+    // too far back. The send is near the leaf, which is where the tail is.
+    appendUser("their request");
+    appendSend("the late one");
+    doubles.loadSessionEntry.mockClear();
+
+    const outputs = await readOnce("an-entry-this-branch-never-had");
+
+    expect(textsOf(outputs)).toEqual(["the late one"]);
+    const settled = outputs.at(-1);
+    expect(settled?.kind === "settled" ? settled.resynced : null).toBe(1);
+    expect(doubles.loadSessionEntry).toHaveBeenCalledTimes(2);
+  });
+
+  it("ends at once with nothing to hand over, rather than waiting for something to be said", async () => {
+    appendUser("their request");
+    const mark = markA2aConversationLeaf(SESSION_KEY);
+
+    const outputs = await readOnce(mark);
+
+    expect(outputs).toHaveLength(1);
+    expect(outputs[0]?.kind).toBe("settled");
   });
 });
 

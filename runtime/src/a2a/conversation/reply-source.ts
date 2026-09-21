@@ -379,6 +379,23 @@ export const A2A_REPLY_WATCH_START_GRACE_MS = 30_000;
 const DEFAULT_START_GRACE_MS = A2A_REPLY_WATCH_START_GRACE_MS;
 
 /**
+ * The watch as ONE BOUNDED READ: what a task that has already ended is owed.
+ *
+ * Told that no turn is in flight and given no start grace, the watch below
+ * reads once, yields what it found and ends on its first pass: it never sleeps
+ * and never looks at the runtime's turn state, so a turn that happens to be
+ * running in the chat holds nothing open. It keeps the one thing worth keeping,
+ * the fallback onto the tail when the mark is out of reach. A caller that wants
+ * a finished task's late sends spreads this over its own deps
+ * (`transport/server-handler.ts`, `resubscribe`); `reply-source.test.ts` pins
+ * that these two values really do mean one read.
+ */
+export const A2A_FINISHED_TASK_READ = {
+  turnInFlight: () => false,
+  startGraceMs: 0,
+} as const satisfies Pick<A2aReplyWatchDeps, "turnInFlight" | "startGraceMs">;
+
+/**
  * The watch deadline, which a two-instance test may lower and nothing else may.
  *
  * Proving that a reply arrives after the host stopped watching means outliving

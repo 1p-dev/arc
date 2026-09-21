@@ -20,19 +20,29 @@
  * the paired e2e.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The one fact that says a hosted chat still crosses by its agent's reply,
+// doubled at its owner so a case can ask for a jailed agent's chat.
+const facts = vi.hoisted(() => ({ jailed: false }));
+vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: () => facts.jailed,
+}));
+
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { type A2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_TEST_HOST_AGENT, startA2aRouteHarness, type A2aRouteHarness } from "../a2a-route.test-helpers.js";
 import { configureA2aProtocolRoute } from "../http/protocol-route.js";
 import { createA2aGrant } from "../store/grants.js";
 import { getA2aContext, openA2aContext } from "../store/contexts.js";
-import { getA2aTask, touchA2aTask } from "../store/tasks.js";
+import { getA2aTask, recordA2aTaskState, touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 import { A2A_GRANT_BUDGET, admitA2aGrantTurn } from "./grant-budget.js";
 import { a2aTaskKey } from "../conversation/correlation.js";
+import { registerA2aConversationObserver } from "../conversation/native-state.js";
 import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
-import type { A2aConversationOutput } from "../conversation/reply-source.js";
+import type { A2aConversationOutput, A2aReplyWatchDeps } from "../conversation/reply-source.js";
 import type { A2aIngressOutcome } from "../conversation/ingress.js";
 import type { A2aInboundEvent, A2aTransport } from "./types.js";
 
@@ -42,6 +52,8 @@ let clientKeys: A2aTestKeys;
 let outgoingGrantId: string;
 /** Every `sinceEntryId` the scripted watcher was asked for, in order. */
 let marksAsked: Array<string | undefined>;
+/** The deps each watch was started with, which is where "one read" is said. */
+let watchDepsAsked: Array<A2aReplyWatchDeps | undefined>;
 /** Every session key the host was asked to stop a turn in. */
 let stopped: string[];
 /** Every message the ingress was handed, so "it never arrived" is assertable. */
@@ -51,8 +63,12 @@ const PEER_CONTEXT = "ctx-recovery";
 const LOCAL_SESSION = `agent:${A2A_TEST_HOST_AGENT}:a2a:hosted`;
 
 function watcherOf(outputs: readonly A2aConversationOutput[]) {
-  return async function* watch(params: { sinceEntryId?: string }): AsyncGenerator<A2aConversationOutput, void, undefined> {
+  return async function* watch(params: {
+    sinceEntryId?: string;
+    deps?: A2aReplyWatchDeps;
+  }): AsyncGenerator<A2aConversationOutput, void, undefined> {
     marksAsked.push(params.sinceEntryId);
+    watchDepsAsked.push(params.deps);
     for (const output of outputs) {
       yield output;
     }
@@ -150,6 +166,7 @@ async function secondGrantWithItsOwnTask(peerTaskId: string): Promise<{ grantId:
 
 beforeEach(async () => {
   marksAsked = [];
+  watchDepsAsked = [];
   stopped = [];
   delivered = [];
   harness = await startA2aRouteHarness();
@@ -183,6 +200,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  facts.jailed = false;
   configureA2aProtocolRoute({});
   forgetA2aPeerCard();
   await harness?.dispose();
@@ -246,12 +264,13 @@ describe("re-attaching to a task whose stream was lost", () => {
   });
 
   it("spends no hop, because the same answer arriving twice is one causal step", async () => {
-    // THE TASK MUST STAY UNFINISHED, or this case tests nothing. A finished
-    // task returns before `reattachChain` is reached (K7), so a version of
-    // this written against a completed task passed even with the chain
-    // advancing -- which the mutation battery caught by NOT going red. A
-    // deadline leaves the task working, which is also the real shape of a
-    // reconnect: you reconnect to work that has not finished.
+    // THE TASK STAYS UNFINISHED HERE, which is the real shape of a reconnect:
+    // you reconnect to work that has not finished, and a deadline leaves the
+    // task working. When this case was written a finished task returned before
+    // `reattachChain` was reached (K7), so a version written against a
+    // completed task passed even with the chain advancing -- which the
+    // mutation battery caught by NOT going red. A finished task is read now,
+    // and its own hop case is in the block below.
     await configureWith([
       { kind: "reply", reply: { entryId: "entry-one", parts: [{ kind: "text", text: "first" }] } },
       { kind: "settled", reason: "deadline" },
@@ -265,29 +284,6 @@ describe("re-attaching to a task whose stream was lost", () => {
     const afterResubscribe = getA2aContext(hostedContextKey())?.chain;
     expect(afterResubscribe?.hop, "a reconnect charged the conversation a second hop").toBe(1);
     expect(afterResubscribe?.id).toBe(afterStream?.id);
-  });
-
-  it("reads nothing back for a task that has already finished", async () => {
-    // A finished task is answered by the state frame and nothing more. Without
-    // this the watch found no turn in flight, waited out the thirty-second
-    // start grace and settled the task `completed` -- over a `canceled` state
-    // that `cancelTask` had deliberately left alone. Found by the independent
-    // review (K7).
-    await configureWith([
-      { kind: "reply", reply: { entryId: "entry-done", parts: [{ kind: "text", text: "all done" }] } },
-      { kind: "settled", reason: "turn_settled" },
-    ]);
-    const first = await streamAndCollect("finish it", "m-finished");
-    marksAsked = [];
-
-    const events: A2aInboundEvent[] = [];
-    await transport.resubscribe(
-      { correlation: correlationFor("m-finished"), peerTaskId: first.taskId ?? "" },
-      (event) => events.push(event),
-    );
-
-    expect(marksAsked, "a finished task replayed its conversation's tail").toEqual([]);
-    expect(events.filter((event) => event.kind === "message"), "a finished task said it all again").toHaveLength(0);
   });
 
   it("refuses ANOTHER GRANT'S real task id, which is the case that bites", async () => {
@@ -315,6 +311,171 @@ describe("re-attaching to a task whose stream was lost", () => {
     // The control: the row really does exist, under the OTHER grant. Without
     // this the case could pass against a harness that never wrote one.
     expect(getA2aTask(a2aTaskKey(theirs.grantId, theirs.peerTaskId)), "the fixture wrote no row to be refused").toBeTruthy();
+  });
+});
+
+/**
+ * A message the shared agent sends AFTER the other side's request has ended.
+ *
+ * A finished task used to be answered with its state and nothing more (K7: a
+ * watch on it settled it `completed` over a `canceled` that `cancelTask` had
+ * left alone). That rule is kept and its hole is closed: the task is READ once,
+ * from its own mark, and never watched, settled or told to anybody again.
+ *
+ * THE CASE THAT BITES is the first, because it is the one fact nobody had read:
+ * every frame of this stream carries a TERMINAL state, the first one included,
+ * and a client that stopped reading at a terminal frame would cap a pull at one
+ * late send, or at none. Over a real socket, through the SDK's client and its
+ * server framing, both arrive.
+ */
+describe("asking again after a task that has already finished", () => {
+  const LATE_SENDS: A2aConversationOutput[] = [
+    { kind: "reply", reply: { entryId: "entry-late-1", parts: [{ kind: "text", text: "the figures moved" }] } },
+    { kind: "reply", reply: { entryId: "entry-late-2", parts: [{ kind: "text", text: "and the meeting is on Tuesday" }] } },
+    { kind: "settled", reason: "turn_settled" },
+  ];
+
+  /** One exchange, run to its end: the host's task is `completed` afterwards. */
+  async function finishedExchange(messageId: string): Promise<string> {
+    await configureWith([
+      { kind: "reply", reply: { entryId: "entry-done", parts: [{ kind: "text", text: "all done" }] } },
+      { kind: "settled", reason: "turn_settled" },
+    ]);
+    const first = await streamAndCollect("finish it", messageId);
+    const taskId = first.taskId ?? "";
+    expect(getA2aTask(a2aTaskKey(harness.grantId, taskId))?.state, "the fixture's task never finished").toBe("completed");
+    marksAsked = [];
+    watchDepsAsked = [];
+    return taskId;
+  }
+
+  async function askAgain(messageId: string, peerTaskId: string): Promise<A2aInboundEvent[]> {
+    const events: A2aInboundEvent[] = [];
+    const resumed = await transport.resubscribe({ correlation: correlationFor(messageId), peerTaskId }, (event) =>
+      events.push(event),
+    );
+    expect(resumed.status, JSON.stringify(resumed)).toBe("accepted");
+    return events;
+  }
+
+  const messagesOf = (events: A2aInboundEvent[]) =>
+    events.flatMap((event) => (event.kind === "message" ? [{ id: event.peerMessageId, text: event.text }] : []));
+  const statesOf = (events: A2aInboundEvent[]) =>
+    events.flatMap((event) => (event.kind === "task_status" ? [event.state] : []));
+
+  it("hands over EVERY late send, not only the first, though each frame says the task is over", async () => {
+    const taskId = await finishedExchange("m-late");
+    await configureWith(LATE_SENDS);
+
+    const events = await askAgain("m-late", taskId);
+
+    expect(messagesOf(events), "the client stopped reading at a terminal frame").toEqual([
+      // The entry id IS the message id, which is what makes a replayed send one
+      // message on the importer however many pulls carry it.
+      { id: "entry-late-1", text: "the figures moved" },
+      { id: "entry-late-2", text: "and the meeting is on Tuesday" },
+    ]);
+    // The first frame and both messages, and not one of them says `working`:
+    // that would be false on the wire and would have the importer's pull report
+    // an exchange still running.
+    expect(statesOf(events)).toEqual(["completed", "completed", "completed"]);
+    // From the mark this task's message was admitted at, asked once.
+    expect(marksAsked).toEqual(["entry-mark"]);
+  });
+
+  it("is one bounded read, and an unfinished task's reconnect is still a watch", async () => {
+    const taskId = await finishedExchange("m-once");
+    await configureWith(LATE_SENDS);
+    await askAgain("m-once", taskId);
+
+    // What the real watch does with these two values is pinned where the real
+    // watch is (`reply-source.test.ts`): one pass, no sleep.
+    expect(watchDepsAsked).toHaveLength(1);
+    expect(watchDepsAsked[0]?.startGraceMs, "a finished task was given time to start a turn").toBe(0);
+    expect(watchDepsAsked[0]?.turnInFlight?.(LOCAL_SESSION), "a finished task was watched for a turn").toBe(false);
+
+    // The control: the same question about work that has NOT finished is a
+    // watch on the runtime's own turn state, as it always was.
+    await configureWith([{ kind: "settled", reason: "deadline" }]);
+    const open = await streamAndCollect("take your time", "m-once-open");
+    watchDepsAsked = [];
+    await transport.resubscribe({ correlation: correlationFor("m-once-open"), peerTaskId: open.taskId ?? "" }, () => {});
+    expect(watchDepsAsked).toHaveLength(1);
+    expect(watchDepsAsked[0]?.startGraceMs).toBeUndefined();
+    expect(watchDepsAsked[0]?.turnInFlight).toBeUndefined();
+  });
+
+  it("never settles it again: a `canceled` stays canceled, nothing is recorded and no observer is told", async () => {
+    // The person on the other side stopped the turn, and this instance ended
+    // the task as `canceled`. Then the owner asked the agent to write to them.
+    await configureWith([{ kind: "settled", reason: "deadline" }]);
+    const first = await streamAndCollect("something long", "m-canceled");
+    const taskId = first.taskId ?? "";
+    const taskKey = a2aTaskKey(harness.grantId, taskId);
+    await recordA2aTaskState({ contextKey: hostedContextKey(), grantId: harness.grantId, peerTaskId: taskId, state: "canceled" });
+    const before = getA2aTask(taskKey);
+    expect(before?.state, "the fixture's task was never canceled").toBe("canceled");
+    const told: string[] = [];
+    const stopListening = registerA2aConversationObserver({
+      id: "recovery-round-trip-settle-spy",
+      onTaskState: (update) => {
+        told.push(update.state);
+      },
+    });
+
+    try {
+      await configureWith(LATE_SENDS);
+      const events = await askAgain("m-canceled", taskId);
+
+      expect(messagesOf(events).map((message) => message.text)).toEqual([
+        "the figures moved",
+        "and the meeting is on Tuesday",
+      ]);
+      // THE ONE RULE THE CANCELLATION DESIGN IS BUILT AROUND. On the wire:
+      expect(statesOf(events), "a canceled task was reported as something else").toEqual([
+        "canceled",
+        "canceled",
+        "canceled",
+      ]);
+      // On the row, which the store would also refuse to move:
+      const after = getA2aTask(taskKey);
+      expect(after?.state).toBe("canceled");
+      expect(after?.updatedAtMs, "a finished task's row was written to").toBe(before?.updatedAtMs);
+      // And to the passive observers, which the store cannot protect: a second
+      // "this task has ended" is a second notice in somebody's chat.
+      expect(told, "a finished task was settled a second time").toEqual([]);
+    } finally {
+      stopListening();
+    }
+  });
+
+  it("spends no hop, however many times it is asked", async () => {
+    const taskId = await finishedExchange("m-late-hop");
+    const afterStream = getA2aContext(hostedContextKey())?.chain;
+    expect(afterStream?.hop, "the live stream did not spend its one hop for the turn").toBe(1);
+    await configureWith(LATE_SENDS);
+
+    await askAgain("m-late-hop", taskId);
+    await askAgain("m-late-hop", taskId);
+
+    // Every pull replays what the task already delivered beside what is new,
+    // so a hop per pull would let a poke shorten a conversation's life.
+    expect(getA2aContext(hostedContextKey())?.chain?.hop).toBe(1);
+  });
+
+  it("says nothing more in a jailed agent's chat, where every reply since the mark would cross", async () => {
+    // Such an agent has no `teammate` tool, so it cannot send late at all, and
+    // its chat crosses by its assistant rows: reading them back for a finished
+    // task is wider than this road needs. It keeps the answer it always had.
+    const taskId = await finishedExchange("m-jailed");
+    await configureWith(LATE_SENDS);
+    facts.jailed = true;
+
+    const events = await askAgain("m-jailed", taskId);
+
+    expect(marksAsked, "a jailed agent's finished task was read back").toEqual([]);
+    expect(messagesOf(events)).toEqual([]);
+    expect(statesOf(events)).toEqual(["completed"]);
   });
 });
 
