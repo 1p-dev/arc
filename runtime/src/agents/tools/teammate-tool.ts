@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import { createAgentChatRuntime } from "../team-chat/runtime.js";
 import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
 import { jsonResult, textResult } from "./common.js";
@@ -10,7 +11,8 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       maxLength: 64,
-      description: "Target agent for action=start. A new chat session is created.",
+      description:
+        "Target agent for action=start. A new chat session is created. An agent that runs on a connected instance is named by agentId for action=send as well, because it has no session or label on this one; its answer arrives in this chat.",
     }),
   ),
   sessionKey: Type.Optional(
@@ -116,7 +118,23 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
               "start does not accept label. start returns the new sessionKey; name that session with action=set-label, or target an existing labelled session with action=send plus label.",
           });
         }
-      } else if (action === "send") {
+      } else if (action === "send" && !namesARemoteTeammate(input.agentId)) {
+        // THE REMOTE TEAMMATE IS THE ONE TARGET THESE RULES CANNOT DESCRIBE,
+        // and they ran above the arm that handles it.
+        //
+        // Both rules below are about addressing an existing LOCAL session, and
+        // they are right for one: a `sessionKey` or a `label` names it, and an
+        // `agentId` does not. An agent on another instance has no session here
+        // and no label here -- deliberately, because a remote conversation has
+        // no local thread (`team-chat/remote-teammate.ts`) -- so `agentId` is
+        // the only thing that can name it, and every continuation of a remote
+        // conversation was refused before `answerRemoteTeammateAction` saw it.
+        // The arm's own refusals were telling agents to come this way. Found by
+        // the paired journey, `test/a2a/teammate-journey.e2e.test.ts`.
+        //
+        // Asked through the arm's own resolver, so the two cannot disagree
+        // about which side of the boundary an agent is on, and a LOCAL agentId
+        // still meets both rules unchanged.
         const hasSessionKey = typeof input.sessionKey === "string" && input.sessionKey.trim();
         const hasLabel = typeof input.label === "string" && input.label.trim();
         if (!hasSessionKey && !hasLabel) {
@@ -148,6 +166,12 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         sessionKey: details.sessionKey,
         hopsRemaining: details.hopsRemaining,
         error: details.error,
+        // WHICH SHAPE THIS ANSWER IS. A remote teammate's accepted send carries
+        // no `sessionKey` and no `threadId`, so without this the model reads an
+        // answer with two of its usual fields missing and nothing saying why.
+        // It also decides how the conversation is continued: `agentId` for a
+        // remote one, the returned `sessionKey` for a local one.
+        ...(details.remote === true ? { remote: true, agentId: details.agentId } : {}),
       };
       const teamChatMessages = Array.isArray(details.teamChatMessages) ? details.teamChatMessages : [];
       return textResult(JSON.stringify(payload, null, 2), {

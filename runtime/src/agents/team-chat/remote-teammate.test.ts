@@ -1,0 +1,322 @@
+/**
+ * A teammate call whose target runs on another instance.
+ *
+ * THE CASE THAT BITES is `sends into the requester's OWN chat, so the answer
+ * comes back as input`. Everything the teammate arm is for turns on one
+ * argument: the conversation row names the SENDING agent, so the ingress reads
+ * the peer's answer as input and wakes it, rather than projecting it into a
+ * chat nobody is watching. A remote arm that passed the imported agent there
+ * would send the message perfectly well and silently lose every answer.
+ *
+ * ITS INVERSION IS BESIDE IT: an ordinary local agent must reach none of this,
+ * because `kind: "local"` is every teammate call that exists today.
+ *
+ * The store, the roster and the execution resolver are real; only the send
+ * itself is injected, because what this module decides is WHICH send to make
+ * and with what, and `conversation/outbound.test.ts` is where the send's own
+ * behaviour is pinned through the real collaborator.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
+import type { EasyConfig } from "../../config/config.js";
+import { ensureSelfA2aPeer } from "../../a2a/service.js";
+import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../../a2a/store/grants.js";
+import { upsertA2aPeer } from "../../a2a/store/peers.js";
+import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
+import type { A2aContext } from "../../a2a/store/types.js";
+import { setA2aTransport, type A2aTransport } from "../../a2a/transport/types.js";
+import { createTeammateTool } from "../tools/teammate-tool.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
+import { answerRemoteTeammateAction, namesARemoteTeammate } from "./remote-teammate.js";
+import { resolveAgentChatToolContext } from "./target.js";
+
+/** What the `teammate` tool needs to be built at all; the arm reads none of it. */
+const TOOL_CONFIG = {
+  tools: {
+    sessions: { visibility: "all" },
+    agentToAgent: { enabled: true, allow: ["main"] },
+  },
+} as EasyConfig;
+
+const REMOTE_KEYS = createA2aTestKeys();
+const IMPORTED = "acme-researcher";
+const COORDINATOR = "wanda";
+const COORDINATOR_CHAT = `agent:${COORDINATOR}:main`;
+
+/**
+ * A bound transport, because `resolveA2aExecution` answers `remote` only when
+ * this process can actually reach the peer -- with none bound it answers
+ * `no_transport`, which is a refusal and is the right answer for a runtime that
+ * cannot call anybody. The send itself is injected, so nothing here is ever
+ * called; what it proves is that the roster row is reachable.
+ */
+const BOUND_TRANSPORT = { carriesFiles: true } as unknown as A2aTransport;
+
+let env: A2aTestEnvironment;
+/** Every argument bag the send was handed, so "with what" is assertable. */
+let sends: Array<Record<string, unknown>>;
+let grantId: string;
+
+/** A conversation row the way the store would answer one, for the chain read-back. */
+function contextRow(hop: number): A2aContext {
+  return {
+    contextKey: `${grantId}:ctx-teammate`,
+    grantId,
+    role: "client",
+    peerContextId: "ctx-teammate",
+    localSessionKey: COORDINATOR_CHAT,
+    localAgentId: COORDINATOR,
+    chain: { id: "chain-1", hop },
+    returnRoute: { delivery: { deliver: false } },
+    state: "active",
+    createdAtMs: 1,
+    updatedAtMs: 1,
+  };
+}
+
+function deps(hopOnRow = 3) {
+  return {
+    send: async (params: Record<string, unknown>) => {
+      sends.push(params);
+      return { status: "started" as const, context: contextRow(1) };
+    },
+    // The row as the STORE holds it, which is a hop further on than the object
+    // the send returned: that is the whole point of reading it back.
+    readContext: () => contextRow(hopOnRow),
+  } as unknown as Parameters<typeof answerRemoteTeammateAction>[0]["deps"];
+}
+
+function context() {
+  return resolveAgentChatToolContext({ agentSessionKey: COORDINATOR_CHAT });
+}
+
+beforeEach(async () => {
+  sends = [];
+  env = createA2aTestEnvironment("a2a-remote-teammate-");
+  const self = await ensureSelfA2aPeer();
+  if (!self.ok) {
+    throw new Error("self peer unavailable");
+  }
+  const peer = await upsertA2aPeer({ publicKey: REMOTE_KEYS.publicKey, label: "acme" });
+  const publication = await upsertA2aPublishedAgent({
+    hostPeerId: peer.peerId,
+    hostAgentId: "researcher",
+    displayName: "Acme researcher",
+  });
+  const grant = await createA2aGrant({
+    direction: "import",
+    granteePeerId: self.peer.peerId,
+    publicationId: publication.publicationId,
+    state: "active",
+  });
+  grantId = grant.grantId;
+  await registerA2aImportedAgent({ localAgentId: IMPORTED, grantId: grant.grantId });
+  env.writeAgentsConfig([{ id: COORDINATOR }, { id: IMPORTED, runtime: { type: "a2a" } }]);
+  setA2aTransport(BOUND_TRANSPORT);
+});
+
+afterEach(() => {
+  setA2aTransport(null);
+  env.dispose();
+});
+
+describe("a teammate message to an agent on another instance", () => {
+  it("sends into the requester's OWN chat, so the answer comes back as input", async () => {
+    const answer = await answerRemoteTeammateAction({
+      action: "send",
+      args: { agentId: IMPORTED, message: "please look this up" },
+      context: context(),
+      deps: deps(),
+    });
+
+    expect(answer.kind, JSON.stringify(answer)).toBe("sent");
+    expect(sends).toHaveLength(1);
+    // The two that decide whether any answer ever reaches the sender.
+    expect(sends[0]?.sessionKey).toBe(COORDINATOR_CHAT);
+    expect(sends[0]?.chat).toEqual({ kind: "local_agent", localAgentId: COORDINATOR });
+    expect(sends[0]?.text).toBe("please look this up");
+    // HOW THE MODEL IS TOLD TO CONTINUE IT. The local arm's `sessionKey` is the
+    // TARGET's, the one to pass back to `send`; this arm once answered the
+    // requester's own key there, and a model following the contract would have
+    // addressed itself. A remote teammate is named by `agentId` and has no
+    // session key on this instance to give.
+    if (answer.kind !== "sent") {
+      return;
+    }
+    expect(answer.payload).not.toHaveProperty("sessionKey");
+    expect(answer.payload).toMatchObject({ remote: true, agentId: IMPORTED });
+  });
+
+  it("answers the hop accounting from the conversation's own durable chain", async () => {
+    const answer = await answerRemoteTeammateAction({
+      action: "send",
+      args: { agentId: IMPORTED, message: "hello" },
+      context: context(),
+      deps: deps(7),
+    });
+
+    if (answer.kind !== "sent") {
+      throw new Error(`expected a send, got ${JSON.stringify(answer)}`);
+    }
+    // READ BACK FROM THE STORE, not taken from the object the send returned:
+    // the send advances the chain after the row was resolved, so answering from
+    // the stale object would tell the model it has a hop it has just spent.
+    expect(answer.payload.hopsRemaining).toBe(TEAM_CHAT_MAX_CAUSAL_HOPS - 7);
+    expect(answer.payload.maxHops).toBe(TEAM_CHAT_MAX_CAUSAL_HOPS);
+    expect(answer.payload.status).toBe("accepted");
+  });
+
+  it("leaves an ordinary local agent completely alone, which is every call today", async () => {
+    // The inversion. Without it the cases above pass against a branch that
+    // swallowed every teammate call in the product.
+    const answer = await answerRemoteTeammateAction({
+      action: "send",
+      args: { agentId: COORDINATOR, message: "hello" },
+      context: context(),
+      deps: deps(),
+    });
+
+    expect(answer.kind).toBe("local");
+    expect(sends, "a local teammate call was sent over A2A").toEqual([]);
+  });
+
+  it("leaves a call that names no agentId alone, because no other form can reach a remote agent", async () => {
+    const answer = await answerRemoteTeammateAction({
+      action: "send",
+      args: { sessionKey: "agent:wanda:subagent:x", message: "hello" },
+      context: context(),
+      deps: deps(),
+    });
+
+    expect(answer.kind).toBe("local");
+  });
+
+  // Once `send` may name a remote agent by `agentId`, a call carrying a local
+  // address as well names two targets, and this arm runs above every local
+  // lookup. Resolving that in the remote one's favour would send words meant
+  // for a session on this instance to another one.
+  for (const localAddress of ["sessionKey", "label", "threadId"]) {
+    it(`refuses a remote agentId that arrives with a ${localAddress}, and nothing leaves`, async () => {
+      const answer = await answerRemoteTeammateAction({
+        action: "send",
+        args: { agentId: IMPORTED, [localAddress]: "agent:wanda:subagent:x", message: "for the local one" },
+        context: context(),
+        deps: deps(),
+      });
+
+      expect(answer.kind, JSON.stringify(answer)).toBe("refused");
+      if (answer.kind !== "refused") {
+        return;
+      }
+      expect(answer.error).toContain(localAddress);
+      expect(answer.error).toContain("runs on another instance");
+      expect(sends, "an ambiguous call crossed to the other instance").toEqual([]);
+    });
+  }
+
+  it("gives the connection's own reason when the grant is revoked, not a thread sentence", async () => {
+    await revokeA2aGrant(grantId);
+
+    const answer = await answerRemoteTeammateAction({
+      action: "send",
+      args: { agentId: IMPORTED, message: "hello" },
+      context: context(),
+      deps: deps(),
+    });
+
+    expect(answer.kind).toBe("refused");
+    if (answer.kind !== "refused") {
+      return;
+    }
+    expect(answer.error).toContain("revoked");
+    expect(sends, "a revoked grant still reached the transport").toEqual([]);
+  });
+});
+
+describe("the actions a conversation with no local thread cannot answer", () => {
+  // A remote teammate exchange deliberately has no `threadId`: a thread row is
+  // keyed on a local target session key, and minting one would be a second
+  // owner of the conversation's identity. So these refuse, and each sentence
+  // says what is true and what to do instead rather than "not supported".
+  for (const action of ["status", "open", "wait", "set-label", "post"]) {
+    it(`refuses ${action} in words, and says why`, async () => {
+      const answer = await answerRemoteTeammateAction({
+        action,
+        args: { agentId: IMPORTED, message: "hello", newLabel: "x" },
+        context: context(),
+        deps: deps(),
+      });
+
+      expect(answer.kind, JSON.stringify(answer)).toBe("refused");
+      if (answer.kind !== "refused") {
+        return;
+      }
+      expect(answer.error).toContain("runs on another instance");
+      // NOT the `direct_chat_only` sentence. That one says this way in is not
+      // available yet, which stops being true the moment the send above works.
+      expect(answer.error, "the stale refusal sentence came back").not.toContain("This way in is not available yet");
+      expect(sends, `${action} reached the transport`).toEqual([]);
+    });
+  }
+
+  /**
+   * THE DOOR THE SENTENCES ABOVE SEND AN AGENT THROUGH, and it was shut.
+   *
+   * `open` and `post` tell an agent to use `action=send` with this `agentId`.
+   * The `teammate` TOOL validates its arguments above the runtime, and its two
+   * rules for `send` -- a `sessionKey` or a `label` is required, and `agentId`
+   * is not accepted -- are about addressing an existing LOCAL session. A remote
+   * teammate has none of the three by design, so every continuation of a remote
+   * conversation was refused with "sessionKey or label is required for send."
+   * before `answerRemoteTeammateAction` ever ran.
+   *
+   * Found by the paired journey (`test/a2a/teammate-journey.e2e.test.ts`),
+   * which is the only place the two halves meet: the arm's own suite injects
+   * the tool's arguments and the tool's own suite has no imported agent.
+   */
+  describe("the teammate tool's own argument rules", () => {
+    it("lets action=send name a remote agent, which is the only way to continue one", async () => {
+      expect(namesARemoteTeammate(IMPORTED), "the fixture registered no remote agent").toBe(true);
+      const tool = createTeammateTool({ agentSessionKey: COORDINATOR_CHAT, config: TOOL_CONFIG });
+
+      const result = await tool.execute("send-remote", { action: "send", agentId: IMPORTED, message: "hello" });
+
+      // It reached the arm rather than the argument rules. The arm answers on
+      // the real send here, which has no peer to reach in this process, so what
+      // is asserted is that the answer is never the local rules' words.
+      //
+      // READ FROM `details.error`, THE FIELD THE CASE BELOW PROVES CARRIES THEM.
+      // The first version read the rendered content and asserted the sentences
+      // ABSENT from it; the rendered content never holds them, so it passed
+      // whatever the tool did, and the mutation that put the local rules back
+      // stayed green. An absence is only evidence beside a presence in the same
+      // place, and the local case is that presence.
+      const details = (result.details ?? {}) as { error?: unknown };
+      const refusal = typeof details.error === "string" ? details.error : "";
+      expect(refusal, "the tool refused before the remote arm was asked").not.toContain(
+        "sessionKey or label is required for send.",
+      );
+      expect(refusal, "the tool refused before the remote arm was asked").not.toContain("send does not accept agentId.");
+    });
+
+    it("still holds both rules for an ordinary local agent, which is every call today", async () => {
+      expect(namesARemoteTeammate(COORDINATOR)).toBe(false);
+      const tool = createTeammateTool({ agentSessionKey: COORDINATOR_CHAT, config: TOOL_CONFIG });
+
+      await expect(tool.execute("send-local-1", { action: "send", message: "hello" })).resolves.toMatchObject({
+        details: { status: "error", error: "sessionKey or label is required for send." },
+      });
+      await expect(
+        tool.execute("send-local-2", {
+          action: "send",
+          agentId: COORDINATOR,
+          sessionKey: `agent:${COORDINATOR}:other`,
+          message: "hello",
+        }),
+      ).resolves.toMatchObject({
+        details: { status: "error", error: expect.stringContaining("send does not accept agentId.") },
+      });
+    });
+  });
+});

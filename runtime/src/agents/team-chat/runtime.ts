@@ -28,6 +28,7 @@ import {
   resolveAgentChatToolContext,
   type AgentChatRuntimeOptions,
 } from "./target.js";
+import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import { findPairTeamChatThread } from "./thread-store.js";
 
 const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "status", "set-label"]);
@@ -157,6 +158,20 @@ export function createAgentChatRuntime(
         maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
         hopsRemaining: 0,
       });
+    }
+
+    // THE REMOTE ARM, BEFORE ANYTHING LOCAL IS LOOKED UP OR PREPARED. An agent
+    // that runs on another instance has no local session, so every lookup below
+    // -- the pair-thread search, the target probe, the durable thread row, the
+    // run mark, the delivery -- is addressed to something that does not exist.
+    // `remote-teammate.ts` carries what a team thread IS when one end runs
+    // elsewhere; `kind: "local"` is every existing call and changes nothing.
+    const remote = await answerRemoteTeammateAction({ action, args, context });
+    if (remote.kind === "refused") {
+      return jsonResult({ status: "error", error: remote.error });
+    }
+    if (remote.kind === "sent") {
+      return publicResult(remote.payload);
     }
 
     if (action === "status" && typeof args.threadId !== "string") {
