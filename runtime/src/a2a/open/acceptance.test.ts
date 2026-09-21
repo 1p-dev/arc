@@ -1,0 +1,394 @@
+/**
+ * THE ACCEPTANCE POINT, shown biting: over the REAL store, the REAL ingress,
+ * the REAL limiter and the REAL reply stream.
+ *
+ * This defect was written three times this round: a limiter whose success was
+ * recorded in the wrong place, so that a refusal spent a slot, or cleared one.
+ * So every case here has the same three parts. A LIMIT IS CONFIGURED, because
+ * none exists by default and a test that waited for a default would never
+ * bite. REFUSALS ARE FIRED IN BETWEEN the accepted messages, another visitor's
+ * ids and ids that never existed, and the count afterwards shows they neither
+ * spent a turn nor handed one back. And THE NEXT ACCEPTED MESSAGE IS THE ONE
+ * REFUSED, at the boundary and not before.
+ *
+ * What is doubled is what `request-handler.test.ts` doubles and nothing more:
+ * the session-input queue, which would start a model turn, and the transcript
+ * watcher, which would wait for one.
+ */
+
+import type { Message, SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
+import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
+import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
+import type { A2aConversationOutput } from "../conversation/reply-source.js";
+import { receiveA2aPeerMessage } from "../conversation/ingress.js";
+import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
+import { openA2aContext } from "../store/contexts.js";
+import { db } from "../store/rows.js";
+import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
+import { buildA2aOpenCard } from "./card.js";
+import {
+  A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS,
+  a2aOpenFloodGuardFor,
+  resetA2aOpenFloodGuardForTests,
+} from "./flood-guard.js";
+import { A2A_OPEN_VISITOR_REFUSALS } from "./limits.js";
+import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
+import { pendingA2aOpenRefusals, resetA2aOpenRefusalTallyForTests } from "./refusal-tally.js";
+import {
+  A2A_OPEN_CALL_STATE_KEY,
+  A2A_OPEN_UNKNOWN_MESSAGE,
+  createA2aOpenRequestHandler,
+  type A2aOpenAuthorizedCall,
+} from "./request-handler.js";
+import { A2A_OPEN_ALLOWANCE_WINDOW_MS, getA2aOpenPublication, updateA2aOpenPublicationSettings } from "./store.js";
+import type { A2aOpenProposal } from "./types.js";
+import { A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
+import { mintA2aOpenTaskId, mintA2aOpenVisitorId } from "./visitor-ids.js";
+
+const HOME = "203.0.113.7";
+const ELSEWHERE = "198.51.100.23";
+
+let sdk: A2aSdk;
+let harness: OpenTestHarness;
+let link: OpenedLink;
+let delivered: DeliverSessionInputParams[];
+let clock: number;
+/** Resolved to let a held stream finish. Null when streams settle at once. */
+let settle: Promise<void> | null;
+let sessions = 0;
+
+async function deliverDouble(params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> {
+  delivered.push(params);
+  return { deliveryId: `delivery-${delivered.length}`, status: "queued" };
+}
+
+async function* scriptedReplies(): AsyncGenerator<A2aConversationOutput, void, undefined> {
+  await settle;
+  yield { kind: "settled", reason: "turn_settled" };
+}
+
+async function open(proposal?: A2aOpenProposal): Promise<void> {
+  link = await openTheLink(harness, proposal ? { proposal } : undefined);
+}
+
+function contextFrom(address: string): ServerCallContext {
+  const row = getA2aOpenPublication(harness.publicationId);
+  if (!row) {
+    throw new Error("the harness opened no publication");
+  }
+  const call: A2aOpenAuthorizedCall = {
+    grantId: link.grantId,
+    localAgentId: harness.agentId,
+    publishedAgentName: "Shop assistant",
+    author: buildVisitorRemoteAuthor({ peerId: A2A_OPEN_GRANTEE_PEER_ID }),
+    open: row,
+    flood: a2aOpenFloodGuardFor(address),
+  };
+  return new sdk.ServerCallContext({
+    user: new sdk.UnauthenticatedUser(),
+    requestedVersion: "1.0",
+    state: new Map<string, unknown>([[A2A_OPEN_CALL_STATE_KEY, call]]),
+  });
+}
+
+function handler(): A2ARequestHandler {
+  return createA2aOpenRequestHandler({
+    sdk,
+    card: () => buildA2aOpenCard({ endpointUrl: "https://acme.example/__a2a__/open/x" }),
+    admitContext: async ({ call, peerContextId }) =>
+      await openA2aContext({
+        grantId: call.grantId,
+        role: "server",
+        peerContextId,
+        localSessionKey: `agent:${call.localAgentId}:a2a:accept-${(sessions += 1)}`,
+        localAgentId: call.localAgentId,
+        returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+      }),
+    receiveMessage: (message, deps) => receiveA2aPeerMessage(message, { ...deps, deliverSessionInput: deliverDouble }),
+    watchReplies: scriptedReplies,
+    markLeaf: () => "entry-0",
+    now: () => clock,
+  });
+}
+
+function request(fields: { contextId?: string; taskId?: string } = {}): SendMessageRequest {
+  return sdk.SendMessageRequest.fromJSON({
+    message: {
+      messageId: `m-${Math.random().toString(36).slice(2)}`,
+      role: "ROLE_USER",
+      parts: [{ text: "do you ship to Spain?" }],
+      ...fields,
+    },
+  });
+}
+
+async function send(fields: { contextId?: string; taskId?: string } = {}, address = HOME): Promise<Task | Message> {
+  return await handler().sendMessage(request(fields), contextFrom(address));
+}
+
+/** An accepted message answers a task. Anything else fails the case by name. */
+async function accepted(fields: { contextId?: string; taskId?: string } = {}, address = HOME): Promise<Task> {
+  const answer = await send(fields, address);
+  if (!("status" in answer)) {
+    throw new Error(`expected the message to be accepted, and it was answered: ${JSON.stringify(answer)}`);
+  }
+  return answer;
+}
+
+/** A met limit answers a plain agent `Message`, as JSON a client would see. */
+async function refusedPolitely(
+  fields: { contextId?: string; taskId?: string } = {},
+  address = HOME,
+): Promise<{ text: string; reason: unknown; contextId: string; role: string }> {
+  const answer = await send(fields, address);
+  if ("status" in answer) {
+    throw new Error("expected the limit to refuse, and the message was accepted");
+  }
+  const json = sdk.Message.toJSON(answer) as {
+    role: string;
+    contextId?: string;
+    parts: Array<{ text?: string }>;
+    metadata?: Record<string, unknown>;
+  };
+  return {
+    text: json.parts.map((part) => part.text ?? "").join(""),
+    reason: json.metadata?.reason,
+    contextId: json.contextId ?? "",
+    role: json.role,
+  };
+}
+
+/** The refusals an id can earn: another visitor's, and ones that never existed. */
+async function fireRefusals(own: Task, foreign?: Task): Promise<void> {
+  const attempts = [
+    ...(foreign
+      ? [
+          { contextId: foreign.contextId, taskId: own.id },
+          { contextId: own.contextId, taskId: foreign.id },
+        ]
+      : []),
+    { contextId: mintA2aOpenVisitorId().id },
+    { contextId: own.contextId, taskId: mintA2aOpenTaskId(own.contextId).id },
+    { contextId: "1" },
+    { taskId: own.id },
+  ];
+  for (const fields of attempts) {
+    await expect(send(fields)).rejects.toThrow(A2A_OPEN_UNKNOWN_MESSAGE);
+  }
+}
+
+/** Every conversation's durable turn count, smallest first, read off the table. */
+const turnsOf = (): number[] =>
+  (db().prepare("SELECT turns_used FROM a2a_open_conversations").all() as Array<{ turns_used: number }>)
+    .map((row) => row.turns_used)
+    .toSorted((a, b) => a - b);
+
+const countOf = (table: "a2a_contexts" | "a2a_tasks" | "a2a_open_conversations"): number =>
+  (db().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+async function firstFrame(frames: AsyncGenerator<StreamResponse, void, undefined>): Promise<Record<string, unknown>> {
+  const next = await frames.next();
+  if (next.done) {
+    throw new Error("the stream ended without a frame");
+  }
+  return sdk.StreamResponse.toJSON(next.value) as Record<string, unknown>;
+}
+
+beforeEach(async () => {
+  resetA2aOpenFloodGuardForTests();
+  resetA2aOpenRefusalTallyForTests();
+  sdk = await loadA2aSdk();
+  harness = await startOpenTestHarness({ prefix: "a2a-open-accept-" });
+  delivered = [];
+  clock = 1_800_000_000_000;
+  settle = null;
+});
+
+afterEach(() => {
+  harness.dispose();
+  resetA2aOpenFloodGuardForTests();
+  resetA2aOpenRefusalTallyForTests();
+});
+
+describe("the operator's own limit on one conversation", () => {
+  it("refuses the third ACCEPTED message of two, and no refusal in between spent a turn or handed one back", async () => {
+    await open({ turnsPerConversation: 2, visitorNotice: "We are closed. Write to hello@acme.example." });
+    const other = await accepted();
+    const first = await accepted();
+    await fireRefusals(first, other);
+    // The refusals spent nothing: this is still only the SECOND turn.
+    const second = await accepted({ contextId: first.contextId });
+    await fireRefusals(first, other);
+
+    const before = { contexts: countOf("a2a_contexts"), tasks: countOf("a2a_tasks"), delivered: delivered.length };
+    const third = await refusedPolitely({ contextId: first.contextId });
+
+    // IN THE OPERATOR'S OWN WORDS, as an agent's message, with the token.
+    expect(third).toEqual({
+      text: "We are closed. Write to hello@acme.example.",
+      reason: "conversation_turn_limit",
+      contextId: first.contextId,
+      role: "ROLE_AGENT",
+    });
+    // A MET LIMIT SPENDS NOTHING AND RESETS NOTHING: asked again, the same.
+    expect((await refusedPolitely({ contextId: first.contextId })).reason).toBe("conversation_turn_limit");
+    expect(turnsOf()).toEqual([1, 2]);
+    expect({ contexts: countOf("a2a_contexts"), tasks: countOf("a2a_tasks"), delivered: delivered.length }).toEqual(
+      before,
+    );
+    // THE CONVERSATION IS NOT DESTROYED: its tasks still answer.
+    expect((await handler().getTask({ id: second.id } as never, contextFrom(HOME))).id).toBe(second.id);
+    // THE OPERATOR IS TOLD, through the tally their page reads.
+    expect(pendingA2aOpenRefusals(harness.publicationId)).toBe(2);
+    // AND IT IS THIS conversation's limit: the other visitor still has a turn.
+    await accepted({ contextId: other.contextId });
+  });
+
+  it("says this build's sentence when the operator wrote none", async () => {
+    await open({ turnsPerConversation: 1 });
+    const first = await accepted();
+    expect((await refusedPolitely({ contextId: first.contextId })).text).toBe(
+      A2A_OPEN_VISITOR_REFUSALS.conversation_turn_limit,
+    );
+  });
+
+  it("never refuses when no limit is set, and still counts (operator ruling, 2026-09-20)", async () => {
+    await open();
+    expect(getA2aOpenPublication(harness.publicationId)?.caps.turnsPerConversation).toBeNull();
+    expect(getA2aOpenPublication(harness.publicationId)?.caps.dailyAllowance).toBeNull();
+    const first = await accepted();
+    for (let turn = 2; turn <= 25; turn += 1) {
+      await accepted({ contextId: first.contextId });
+    }
+    expect(turnsOf()).toEqual([25]);
+    expect(getA2aOpenPublication(harness.publicationId)?.counters).toMatchObject({ conversations: 1, turnsUsed: 25 });
+  });
+
+  it("obeys a limit the operator raises, on the next message and not the next admission", async () => {
+    await open({ turnsPerConversation: 1 });
+    const first = await accepted();
+    // THE SAME CALL CONTEXT'S ROW IS STALE BY NOW, which is the point: the
+    // limit is read off the database inside the acceptance write.
+    const stale = contextFrom(HOME);
+    await updateA2aOpenPublicationSettings({ publicationId: harness.publicationId, patch: { turnsPerConversation: 2 } });
+    const answer = await handler().sendMessage(request({ contextId: first.contextId }), stale);
+    expect("status" in answer).toBe(true);
+  });
+});
+
+describe("the operator's own daily allowance, across every visitor", () => {
+  it("refuses a FIRST message at the boundary without opening anything, and starts again a day after first use", async () => {
+    await open({ dailyAllowance: 2 });
+    const a = await accepted();
+    await fireRefusals(a);
+    clock += 60_000;
+    await accepted();
+    const before = { contexts: countOf("a2a_contexts"), counted: countOf("a2a_open_conversations") };
+
+    // A stranger's first message, with the allowance spent.
+    const refused = await refusedPolitely();
+    expect(refused.reason).toBe("daily_allowance");
+    // NOTHING WAS OPENED FOR IT, so there is no conversation to name.
+    expect(refused.contextId).toBe("");
+    expect({ contexts: countOf("a2a_contexts"), counted: countOf("a2a_open_conversations") }).toEqual(before);
+    expect(getA2aOpenPublication(harness.publicationId)?.counters.turnsUsed).toBe(2);
+
+    // ROLLING FROM FIRST USE, not from the last turn and not from the refusal.
+    clock = 1_800_000_000_000 + A2A_OPEN_ALLOWANCE_WINDOW_MS - 1;
+    expect((await refusedPolitely()).reason).toBe("daily_allowance");
+    clock += 1;
+    await accepted();
+    expect(getA2aOpenPublication(harness.publicationId)?.counters).toMatchObject({ conversations: 1, turnsUsed: 1 });
+  });
+});
+
+describe("the always-on flood guard, per client address", () => {
+  it("refuses the message after the last one a minute allows, and refusals in between spent none of them", async () => {
+    await open();
+    const other = await accepted({}, ELSEWHERE);
+    const first = await accepted();
+    for (let sent = 2; sent < A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS; sent += 1) {
+      await accepted({ contextId: first.contextId });
+    }
+    // One send left. Six refusals do not take it.
+    await fireRefusals(first, other);
+    await accepted({ contextId: first.contextId });
+
+    const deliveredBefore = delivered.length;
+    const refused = await refusedPolitely({ contextId: first.contextId });
+    expect(refused.reason).toBe("too_many_messages");
+    expect(refused.text).toBe(A2A_OPEN_VISITOR_REFUSALS.too_many_messages);
+    // ASKED BEFORE ANY ID IS LOOKED AT: an id that never existed reads the same,
+    // so the guard is not an oracle for which ids are real.
+    expect((await refusedPolitely({ contextId: mintA2aOpenVisitorId().id })).reason).toBe("too_many_messages");
+    // A REFUSAL RESETS NOTHING, and the turn was never counted.
+    expect((await refusedPolitely({ contextId: first.contextId })).reason).toBe("too_many_messages");
+    expect(delivered).toHaveLength(deliveredBefore);
+    expect(turnsOf()).toEqual([1, A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS]);
+    // PER ADDRESS: somebody else, somewhere else, is not refused.
+    await accepted({ contextId: other.contextId }, ELSEWHERE);
+  });
+
+  it("holds one address to its streams, frees the slot when a stream ends, and leaves other addresses alone", async () => {
+    await open();
+    await updateA2aOpenPublicationSettings({
+      publicationId: harness.publicationId,
+      patch: { concurrentStreamsPerAddress: 1 },
+    });
+    let release: () => void = () => {};
+    settle = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const held = handler().sendMessageStream(request(), contextFrom(HOME));
+    const task = (await firstFrame(held)).task as { id: string } | undefined;
+    expect(task?.id).toBeTruthy();
+    // The stream is now waiting on its reply, holding the address's one slot.
+    const waiting = held.next();
+
+    const second = await firstFrame(handler().sendMessageStream(request(), contextFrom(HOME)));
+    expect((second.message as { metadata?: Record<string, unknown> }).metadata?.reason).toBe("too_many_streams");
+    const resubscribed = await firstFrame(handler().resubscribe({ id: task?.id } as never, contextFrom(HOME)));
+    expect((resubscribed.message as { metadata?: Record<string, unknown> }).metadata?.reason).toBe("too_many_streams");
+    // The refused stream started no turn and counted none.
+    expect(delivered).toHaveLength(1);
+
+    const elsewhere = handler().sendMessageStream(request(), contextFrom(ELSEWHERE));
+    expect((await firstFrame(elsewhere)).task).toBeTruthy();
+
+    release();
+    await waiting;
+    for await (const _frame of held) {
+      // Drained to its end, which is what releases the slot.
+    }
+    for await (const _frame of elsewhere) {
+      // And this one, so nothing outlives the case.
+    }
+    const again = handler().sendMessageStream(request(), contextFrom(HOME));
+    expect((await firstFrame(again)).task).toBeTruthy();
+    for await (const _frame of again) {
+      // Drained.
+    }
+  });
+});
+
+describe("the agent's principal, asked once more before anything is spent (D4)", () => {
+  it("refuses with the one word, delivers nothing and counts nothing, once the agent has left the jail", async () => {
+    await open();
+    const first = await accepted();
+    // AFTER admission would have passed: the call context is already built.
+    const context = contextFrom(HOME);
+    harness.unjail();
+
+    await expect(handler().sendMessage(request({ contextId: first.contextId }), context)).rejects.toThrow(
+      A2A_OPEN_UNKNOWN_MESSAGE,
+    );
+    await expect(handler().sendMessage(request(), context)).rejects.toThrow(A2A_OPEN_UNKNOWN_MESSAGE);
+    expect(delivered).toHaveLength(1);
+    expect(turnsOf()).toEqual([1]);
+    expect(countOf("a2a_contexts")).toBe(1);
+  });
+});

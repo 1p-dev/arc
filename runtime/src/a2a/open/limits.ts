@@ -133,3 +133,29 @@ export function describeA2aOpenProtections(caps: A2aOpenCaps): string {
 export function a2aOpenCapMayBeUnlimited(key: keyof A2aOpenCaps): boolean {
   return isA2aOpenBusinessLimit(key);
 }
+
+/**
+ * What a VISITOR is told when the acceptance point says no, and the token that
+ * says which guard it was.
+ *
+ * NOT AN ERROR, ON PURPOSE. A2A has no code for a rate limit or a spent quota,
+ * and the SDK's transport turns anything a handler throws into a JSON-RPC error
+ * a stock client shows as a failure. The person on the other end is somebody's
+ * customer, so the answer is an ordinary agent `Message`: any client renders
+ * it, the conversation is not destroyed, and `metadata.reason` carries the
+ * token for a client that wants its own words or its own language.
+ *
+ * The operator's `visitorNotice` replaces the sentence whenever they wrote one.
+ * These are the fallback, and they say nothing about whose limit it was.
+ */
+export const A2A_OPEN_VISITOR_REFUSALS = {
+  conversation_turn_limit: "This conversation has reached its limit. Please start a new one or get in touch another way.",
+  daily_allowance: "This assistant has answered as many messages as it can today. Please try again later.",
+  too_many_messages: "You are sending messages too quickly. Please wait a minute and try again.",
+  too_many_streams: "Too many replies are open from your network at once. Please close one and try again.",
+} as const;
+
+export type A2aOpenVisitorRefusalReason = keyof typeof A2A_OPEN_VISITOR_REFUSALS;
+
+/** The metadata key the reason rides under on the refusing `Message`. */
+export const A2A_OPEN_VISITOR_REFUSAL_METADATA_KEY = "reason";

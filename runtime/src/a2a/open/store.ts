@@ -23,6 +23,7 @@
 
 import { runEasyDbWrite } from "../../easy-db/database.js";
 import { db, optionalNumber, optionalText, type Row } from "../store/rows.js";
+import { a2aOpenLimitMet } from "./limits.js";
 import {
   A2A_OPEN_CAP_KEYS,
   A2A_OPEN_DEFAULT_CAPS,
@@ -452,33 +453,108 @@ export function countA2aOpenConversations(publicationId: string): number {
   return Number(row?.n ?? 0);
 }
 
+/** How long the allowance window runs from its first accepted turn. */
+export const A2A_OPEN_ALLOWANCE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** Which of the operator's own limits stopped a turn. */
+export type A2aOpenTurnLimit = "turnsPerConversation" | "dailyAllowance";
+
+export type A2aOpenTurnAcceptance =
+  | { accepted: true; conversationTurnsUsed: number }
+  | {
+      accepted: false;
+      /** `unknown_publication` when the open row has gone: fails closed. */
+      reason: A2aOpenTurnLimit | "unknown_publication";
+      /** When a spent daily allowance starts again. */
+      resetsAtMs?: number;
+    };
+
 /**
- * Count one ACCEPTED turn, and answer with the new total.
+ * THE ACCEPTANCE POINT'S ONE WRITE: may this turn run, and if so count it.
  *
- * On the accept path, never on a refusal: this is work the instance agreed to
- * do, so the write is paid for by a turn rather than by a stranger's failed
- * request. Upserts, so the first turn creates the row.
+ * One transaction, so the check and the spend are one fact. Two visitors (or
+ * one visitor in two tabs) racing the last turn of an allowance cannot both
+ * pass a check and then both count, which is what a read followed by a write
+ * would allow. `BEGIN IMMEDIATE` is the first act, as `runEasyDbWrite` asks.
+ *
+ * A REFUSAL HERE WRITES NOTHING. A met limit rolls back before any counter
+ * moves, so it neither spends a turn nor restarts the window: asking again
+ * when the limit is met costs a visitor nothing and buys them nothing.
+ *
+ * THE LIMITS ARE READ OFF THE ROW, inside the transaction, and not taken from
+ * the caller. The row is the authority, and an operator who has just raised a
+ * limit is obeyed by the next message rather than by the next admission.
+ *
+ * NULL NEVER REFUSES AND STILL COUNTS (operator ruling, 2026-09-20). The page
+ * shows an operator what their link is doing whether or not they bounded it.
+ *
+ * The window is a rolling twenty-four hours from the first accepted turn, not
+ * a calendar day, and it rolls whether or not an allowance is set, because the
+ * page's counters are scoped to it either way.
  */
-export async function recordA2aOpenConversationTurn(params: {
+export async function acceptA2aOpenTurn(params: {
   contextKey: string;
   publicationId: string;
   now?: () => number;
-}): Promise<number> {
+}): Promise<A2aOpenTurnAcceptance> {
   const now = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
-    db()
-      .prepare(
-        `INSERT INTO a2a_open_conversations
-           (context_key, publication_id, turns_used, first_turn_at, last_turn_at, created_at, updated_at)
-         VALUES (?, ?, 1, ?, ?, ?, ?)
-         ON CONFLICT(context_key) DO UPDATE SET
-           turns_used = turns_used + 1,
-           last_turn_at = excluded.last_turn_at,
-           updated_at = excluded.updated_at`,
-      )
-      .run(params.contextKey, params.publicationId, now, now, now, now),
-  );
-  return a2aOpenConversationTurnsUsed(params.contextKey);
+  return await runEasyDbWrite((): A2aOpenTurnAcceptance => {
+    const database = db();
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const verdict = decideAndCountA2aOpenTurn(params.contextKey, params.publicationId, now);
+      database.exec(verdict.accepted ? "COMMIT" : "ROLLBACK");
+      return verdict;
+    } catch (error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  });
+}
+
+function decideAndCountA2aOpenTurn(contextKey: string, publicationId: string, now: number): A2aOpenTurnAcceptance {
+  const open = getA2aOpenPublication(publicationId);
+  if (!open) {
+    return { accepted: false, reason: "unknown_publication" };
+  }
+  const conversation = getA2aOpenConversation(contextKey);
+  const conversationTurnsUsed = conversation?.turnsUsed ?? 0;
+  if (a2aOpenLimitMet(conversationTurnsUsed, open.caps.turnsPerConversation)) {
+    return { accepted: false, reason: "turnsPerConversation" };
+  }
+  const windowStartedAtMs = open.allowanceWindowStartedAtMs;
+  const windowLive = windowStartedAtMs !== undefined && now - windowStartedAtMs < A2A_OPEN_ALLOWANCE_WINDOW_MS;
+  if (windowLive && a2aOpenLimitMet(open.counters.turnsUsed, open.caps.dailyAllowance)) {
+    return { accepted: false, reason: "dailyAllowance", resetsAtMs: windowStartedAtMs + A2A_OPEN_ALLOWANCE_WINDOW_MS };
+  }
+
+  db()
+    .prepare(
+      `INSERT INTO a2a_open_conversations
+         (context_key, publication_id, turns_used, first_turn_at, last_turn_at, created_at, updated_at)
+       VALUES (?, ?, 1, ?, ?, ?, ?)
+       ON CONFLICT(context_key) DO UPDATE SET
+         turns_used = turns_used + 1,
+         last_turn_at = excluded.last_turn_at,
+         updated_at = excluded.updated_at`,
+    )
+    .run(contextKey, publicationId, now, now, now, now);
+  // A window that has run out starts again with this turn as its first.
+  const newConversation = conversation ? 0 : 1;
+  db()
+    .prepare(
+      `UPDATE a2a_open_publications
+          SET counter_turns_used = ?, counter_conversations = ?, allowance_window_started_at = ?, updated_at = ?
+        WHERE publication_id = ?`,
+    )
+    .run(
+      (windowLive ? open.counters.turnsUsed : 0) + 1,
+      (windowLive ? open.counters.conversations : 0) + newConversation,
+      windowLive ? windowStartedAtMs : now,
+      now,
+      publicationId,
+    );
+  return { accepted: true, conversationTurnsUsed: conversationTurnsUsed + 1 };
 }
 
 /**

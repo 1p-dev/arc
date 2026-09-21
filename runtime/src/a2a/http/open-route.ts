@@ -57,6 +57,7 @@ import { A2A_OPEN_ROUTE_PREFIX } from "../open/types.js";
 import { admitOpenA2aRequest, a2aOpenAdmissionWireRefusal } from "../open/admission.js";
 import { a2aOpenTokenHandle } from "../open/token.js";
 import { buildA2aOpenCard } from "../open/card.js";
+import { a2aOpenFloodGuardFor, resetA2aOpenFloodGuardForTests } from "../open/flood-guard.js";
 import {
   A2A_OPEN_CALL_STATE_KEY,
   createA2aOpenRequestHandler,
@@ -66,6 +67,7 @@ import {
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
+import { resolveA2aClientAddress } from "./client-address.js";
 import { resolveA2aRequestUrl } from "./request-url.js";
 import { readA2aRequestBody } from "./request-body.js";
 /**
@@ -282,8 +284,25 @@ async function handleOpenCard(req: IncomingMessage, res: ServerResponse, token: 
   );
 }
 
+/**
+ * How often a held stream says it is still there, and with what.
+ *
+ * The reply stream sends NOTHING while an agent thinks, for up to ten minutes
+ * (measured by the outbound-guard lane), and a website's reverse proxy cuts an
+ * idle connection long before that: 60 seconds is a common default. An SSE
+ * comment is the standard keep-alive. It is a line beginning with a colon,
+ * every conformant parser discards it (the SDK's own does, by name), and it is
+ * not a `StreamResponse`, so it is written HERE, in this route's own loop,
+ * and the generator the paired conversations share is untouched.
+ */
+export const A2A_OPEN_SSE_KEEP_ALIVE_MS = 15_000;
+export const A2A_OPEN_SSE_KEEP_ALIVE = ": keep-alive\n\n";
+
 /** What the native side hands the exchange. The SDK and the card are this route's own. */
-export type A2aOpenRouteDeps = Omit<A2aOpenHandlerDeps, "sdk" | "card">;
+export type A2aOpenRouteDeps = Omit<A2aOpenHandlerDeps, "sdk" | "card"> & {
+  /** For a test that cannot wait fifteen seconds. Production leaves it unset. */
+  keepAliveMs?: number;
+};
 
 /**
  * NULL MEANS THE EXCHANGE IS DARK, and null is what production leaves it.
@@ -305,6 +324,7 @@ export function configureA2aOpenRoute(deps: A2aOpenRouteDeps): void {
 
 export function resetA2aOpenRouteForTests(): void {
   exchangeDeps = null;
+  resetA2aOpenFloodGuardForTests();
 }
 
 /**
@@ -399,11 +419,16 @@ async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: s
     // the author independent of the strip above rather than a consequence of it.
     author: buildVisitorRemoteAuthor({ peerId: admitted.admitted.granteePeerId }),
     open,
+    // Bound HERE, where the request is: the handler never sees an address, and
+    // the address is the one a trusted proxy vouched for, never the socket's
+    // when there is a proxy in front (`client-address.ts`).
+    flood: a2aOpenFloodGuardFor(resolveA2aClientAddress(req)),
   };
 
   const sdk = await loadA2aSdk();
+  const { keepAliveMs = A2A_OPEN_SSE_KEEP_ALIVE_MS, ...handlerDeps } = exchangeDeps;
   const handler = createA2aOpenRequestHandler({
-    ...exchangeDeps,
+    ...handlerDeps,
     sdk,
     card: () => buildA2aOpenCard({ endpointUrl: origin.url, profile }),
   });
@@ -429,6 +454,14 @@ async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: s
   res.on("close", () => {
     clientGone = true;
   });
+  // Whole writes only: a frame and a comment are each one `write`, so a
+  // comment can land between two events and never inside one.
+  const keepAlive = setInterval(() => {
+    if (!clientGone && !res.writableEnded) {
+      res.write(A2A_OPEN_SSE_KEEP_ALIVE);
+    }
+  }, keepAliveMs);
+  keepAlive.unref();
   try {
     for await (const frame of result) {
       if (clientGone || res.writableEnded) {
@@ -460,6 +493,8 @@ async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: s
         ),
       );
     }
+  } finally {
+    clearInterval(keepAlive);
   }
   if (!clientGone) {
     res.end();

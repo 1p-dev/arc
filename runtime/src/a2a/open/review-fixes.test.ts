@@ -35,9 +35,9 @@ import {
 } from "./refusal-tally.js";
 import {
   a2aOpenConversationTurnsUsed,
+  acceptA2aOpenTurn,
   countA2aOpenConversations,
   getA2aOpenPublication,
-  recordA2aOpenConversationTurn,
 } from "./store.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
 
@@ -63,7 +63,7 @@ describe("A1 -- the per-conversation turn count is durable", () => {
     await openTheLink(harness);
     const contextKey = "grant-1:visitor-1";
     for (let turn = 0; turn < 3; turn += 1) {
-      await recordA2aOpenConversationTurn({ contextKey, publicationId: harness.publicationId });
+      await acceptA2aOpenTurn({ contextKey, publicationId: harness.publicationId });
     }
     expect(a2aOpenConversationTurnsUsed(contextKey)).toBe(3);
 
@@ -82,7 +82,10 @@ describe("A1 -- the per-conversation turn count is durable", () => {
 
     expect(a2aOpenConversationTurnsUsed(contextKey)).toBe(3);
     // And it keeps counting from where it was rather than starting again.
-    expect(await recordA2aOpenConversationTurn({ contextKey, publicationId: harness.publicationId })).toBe(4);
+    expect(await acceptA2aOpenTurn({ contextKey, publicationId: harness.publicationId })).toEqual({
+      accepted: true,
+      conversationTurnsUsed: 4,
+    });
     const afterRestart = getEasyDb()
       .prepare("SELECT turns_used FROM a2a_open_conversations WHERE context_key = ?")
       .get(contextKey) as { turns_used?: number } | undefined;
@@ -91,9 +94,9 @@ describe("A1 -- the per-conversation turn count is durable", () => {
 
   it("counts each conversation on its own and answers the publication's total", async () => {
     await openTheLink(harness);
-    await recordA2aOpenConversationTurn({ contextKey: "g:a", publicationId: harness.publicationId });
-    await recordA2aOpenConversationTurn({ contextKey: "g:a", publicationId: harness.publicationId });
-    await recordA2aOpenConversationTurn({ contextKey: "g:b", publicationId: harness.publicationId });
+    await acceptA2aOpenTurn({ contextKey: "g:a", publicationId: harness.publicationId });
+    await acceptA2aOpenTurn({ contextKey: "g:a", publicationId: harness.publicationId });
+    await acceptA2aOpenTurn({ contextKey: "g:b", publicationId: harness.publicationId });
     expect(a2aOpenConversationTurnsUsed("g:a")).toBe(2);
     expect(a2aOpenConversationTurnsUsed("g:b")).toBe(1);
     expect(a2aOpenConversationTurnsUsed("g:never")).toBe(0);

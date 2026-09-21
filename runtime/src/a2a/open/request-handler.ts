@@ -38,16 +38,23 @@
  * can walk. It is one function, `refuseUnknown`, so the property is a line of
  * code rather than a rule five call sites have to remember.
  *
- * AND NO REFUSAL SPENDS WHAT A SUCCESS WOULD NOT. Every decision below is taken
- * BEFORE anything durable, counted or timed happens, and nothing on this path
- * asks the per-grant budget at all -- deliberately, because a grant-shaped cap
- * on a grant shared by the whole internet is a cap on the internet (the chunk B
- * re-review's R5). The caps that belong here are per conversation, per vouched
- * address and per publication, they are chunk C's, and the place they go is
- * marked. What this file owes them is the ORDER: the lesson of the section 02
- * review's E1 is that a refusal placed above a sliding window that spends a
- * slot turns that window into a free oracle, so the acceptance point is one
- * place and it is after every refusal.
+ * AND NO REFUSAL SPENDS WHAT A SUCCESS WOULD NOT. Every refusal below is
+ * decided BEFORE anything durable, counted or timed happens, and nothing on
+ * this path asks the per-grant budget at all -- deliberately, because a
+ * grant-shaped cap on a grant shared by the whole internet is a cap on the
+ * internet (the chunk B re-review's R5). The lesson of the section 02 review's
+ * E1 is that a refusal placed above a window that spends a slot turns that
+ * window into a free oracle, so there is ONE acceptance point (`deliver`), it
+ * is after every refusal, and it is the one place a turn is counted.
+ *
+ * WHAT THE ACCEPTANCE POINT ENFORCES, AND WHAT IT DOES NOT. The two turn
+ * counts an OPERATOR may have chosen: turns in one conversation and turns a
+ * day across the link (`acceptA2aOpenTurn`). Null means unlimited and is the
+ * default; nothing here invents a number (operator ruling, 2026-09-20). The
+ * always-on flood guards in `A2A_OPEN_DEFAULT_CAPS` (per minute, per address,
+ * concurrency, the stream deadline, the round-trip ceiling) are NOT enforced
+ * by anything yet: they need the vouched address and a window store, and they
+ * go at this same point when they are built.
  *
  * THE PLAINTEXT IDS ARE THREADED, NEVER READ BACK. The row holds a digest, so
  * every frame this handler emits carries the id the CALLER presented or the one
@@ -79,6 +86,8 @@
 import type { AgentCard, Message, SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 
+import { randomUUID } from "node:crypto";
+
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import { a2aContextKey, a2aTaskKey } from "../conversation/correlation.js";
@@ -99,6 +108,15 @@ import {
 } from "../transport/sdk-mapping.js";
 import type { A2aSdk } from "../transport/sdk-load.js";
 import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
+import { resolveA2aOpenEligibility } from "./eligibility.js";
+import type { A2aOpenFloodGuard } from "./flood-guard.js";
+import {
+  A2A_OPEN_VISITOR_REFUSAL_METADATA_KEY,
+  A2A_OPEN_VISITOR_REFUSALS,
+  type A2aOpenVisitorRefusalReason,
+} from "./limits.js";
+import { recordA2aOpenRefusal } from "./refusal-tally.js";
+import { acceptA2aOpenTurn } from "./store.js";
 import type { A2aOpenPublication } from "./types.js";
 import {
   a2aOpenVisitorIdHandle,
@@ -128,8 +146,10 @@ export type A2aOpenAuthorizedCall = {
   publishedAgentName: string;
   /** The author every message on this link is attributed to. Built by the server. */
   author: TeamChatRemoteAuthor;
-  /** The open row, which carries the caps chunk C enforces and the tool switch. */
+  /** The open row: the visitor's notice, the stream cap, the publication id. */
   open: A2aOpenPublication;
+  /** The flood guard, already bound to the address a trusted proxy vouched for. */
+  flood: A2aOpenFloodGuard;
 };
 
 export function readA2aOpenAuthorizedCall(context: ServerCallContext): A2aOpenAuthorizedCall | null {
@@ -192,13 +212,26 @@ export const A2A_OPEN_UNKNOWN_MESSAGE = "no such task";
 
 /** What the open conversation and task ids are resolved to, or a refusal. */
 type ResolvedExchange = {
-  conversation: A2aContext;
+  /** Absent for a FIRST message: nothing is opened until the turn is accepted. */
+  conversation?: A2aContext;
   /** The PLAINTEXT, for the answer and the frames. Never off the row. */
   contextId: string;
-  taskId: string;
   /** The digest, for the key and the log. */
+  contextStoredId: string;
+  taskId: string;
   taskStoredId: string;
 };
+
+/** A message that was taken, or the plain `Message` a visitor is told no with. */
+type Delivery =
+  | { refusal: Message }
+  | {
+      task: Task;
+      conversation: A2aContext;
+      exchange: ResolvedExchange;
+      call: A2aOpenAuthorizedCall;
+      mark?: string;
+    };
 
 export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2ARequestHandler {
   const sdk = deps.sdk;
@@ -270,7 +303,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
    *                         without their conversation id buys nothing.
    *   no taskId             a new task in that conversation, minted here.
    */
-  async function resolveExchange(call: A2aOpenAuthorizedCall, message: Message): Promise<ResolvedExchange> {
+  function resolveExchange(call: A2aOpenAuthorizedCall, message: Message): ResolvedExchange {
     const presentedContextId = message.contextId || undefined;
     const presentedTaskId = message.taskId || undefined;
 
@@ -282,18 +315,16 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
         // a second way to start a conversation.
         throw refuseUnknown("task_without_context");
       }
+      // MINTED, NOT YET OPENED. The conversation and its local chat are
+      // durable work, so they wait for the acceptance point like the turn does.
       const contextId = mintA2aOpenVisitorId();
-      const opened = await deps.admitContext?.({
-        call: { grantId: call.grantId, localAgentId: call.localAgentId },
-        peerContextId: contextId.storedId,
-      });
-      if (!opened) {
-        // Fails closed, and says the same word as everything else: an instance
-        // whose native side is not wired refuses rather than half-admitting.
-        throw refuseUnknown("admit", contextId.storedId);
-      }
       const task = mintA2aOpenTaskId(contextId.id);
-      return { conversation: opened, contextId: contextId.id, taskId: task.id, taskStoredId: task.storedId };
+      return {
+        contextId: contextId.id,
+        contextStoredId: contextId.storedId,
+        taskId: task.id,
+        taskStoredId: task.storedId,
+      };
     }
 
     const contextStoredId = storedA2aOpenVisitorId(presentedContextId);
@@ -313,7 +344,13 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
 
     if (!presentedTaskId) {
       const task = mintA2aOpenTaskId(presentedContextId);
-      return { conversation, contextId: presentedContextId, taskId: task.id, taskStoredId: task.storedId };
+      return {
+        conversation,
+        contextId: presentedContextId,
+        contextStoredId,
+        taskId: task.id,
+        taskStoredId: task.storedId,
+      };
     }
     const named = readA2aOpenTaskId(presentedTaskId);
     if (!named) {
@@ -330,7 +367,13 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
     if (!row || row.contextKey !== conversation.contextKey) {
       throw refuseUnknown("task", named.taskStoredId);
     }
-    return { conversation, contextId: presentedContextId, taskId: presentedTaskId, taskStoredId: named.taskStoredId };
+    return {
+      conversation,
+      contextId: presentedContextId,
+      contextStoredId,
+      taskId: presentedTaskId,
+      taskStoredId: named.taskStoredId,
+    };
   }
 
   /**
@@ -367,28 +410,95 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
   }
 
   /**
+   * "No", said so that a person can read it: an ordinary agent `Message`.
+   *
+   * The operator's own line when they wrote one, this build's sentence when
+   * they did not, and the token either way. The operator is told through the
+   * refusal tally the page reads. The conversation id rides along only when
+   * the conversation exists, so a refused FIRST message names nothing.
+   */
+  function refusalMessage(call: A2aOpenAuthorizedCall, reason: A2aOpenVisitorRefusalReason, contextId?: string): Message {
+    recordA2aOpenRefusal({ publicationId: call.open.publicationId, reason, atMs: now() });
+    log.info(`evt=a2a_refused stage=open_acceptance reason=${reason}`);
+    return sdk.Message.fromJSON({
+      messageId: randomUUID(),
+      role: "ROLE_AGENT",
+      ...(contextId ? { contextId } : {}),
+      parts: [{ text: call.open.visitorNotice ?? A2A_OPEN_VISITOR_REFUSALS[reason] }],
+      metadata: { [A2A_OPEN_VISITOR_REFUSAL_METADATA_KEY]: reason },
+    });
+  }
+
+  /**
    * Take the visitor's message, once everything about it has been decided.
    *
-   * THE ACCEPTANCE POINT IS HERE AND NOWHERE ELSE. Everything above refuses
-   * without writing, counting or waiting; everything below is the cost of an
-   * accepted message. Chunk C's per-conversation, per-address and
-   * per-publication caps go immediately before this line, so that no refusal
-   * spends a bucket a successful call would not have.
+   * THE ORDER IS THE PROPERTY, and it has three parts.
+   *
+   *   1  EVERY REFUSAL, none of which writes, counts or waits. The flood
+   *      guard is ASKED first, before any id is looked at, so its answer
+   *      cannot depend on whether an id was real. Then the ids. Then the
+   *      agent's principal, once more (design decision D4): admission asked
+   *      it at the door, and an operator can take the agent out of the jail
+   *      at any moment after that.
+   *   2  THE ACCEPTANCE POINT, which is here and nowhere else: the operator's
+   *      own limits, checked and counted in one write, and then the flood
+   *      guard's one recorded send. A met limit has spent nothing and reset
+   *      nothing, so asking again is free and buys nothing.
+   *   3  THE COST OF AN ACCEPTED MESSAGE: the conversation and its chat for a
+   *      first message, the delivery, the task row.
    */
-  async function deliver(
-    params: SendMessageRequest,
-    context: ServerCallContext,
-  ): Promise<{ task: Task; exchange: ResolvedExchange; call: A2aOpenAuthorizedCall; mark?: string }> {
+  async function deliver(params: SendMessageRequest, context: ServerCallContext): Promise<Delivery> {
     const call = requireCall(context);
     const message: Message | undefined = params.message;
     if (!message) {
       throw new sdk.RequestMalformedError({ message: "a message is required" });
     }
-    const exchange = await resolveExchange(call, message);
+    if (!call.flood.maySend()) {
+      return { refusal: refusalMessage(call, "too_many_messages") };
+    }
+    const exchange = resolveExchange(call, message);
+    if (!resolveA2aOpenEligibility(call.localAgentId).eligible) {
+      // The same word as a link that is not there, which is what the next
+      // request will find: admission suspends the publication when it asks.
+      throw refuseUnknown("not_sandboxed", exchange.contextStoredId);
+    }
+
+    // ---- THE ACCEPTANCE POINT --------------------------------------------
+    const accepted = await acceptA2aOpenTurn({
+      contextKey: a2aContextKey(call.grantId, exchange.contextStoredId),
+      publicationId: call.open.publicationId,
+      now,
+    });
+    if (!accepted.accepted) {
+      if (accepted.reason === "unknown_publication") {
+        throw refuseUnknown("publication_gone", exchange.contextStoredId);
+      }
+      return {
+        refusal: refusalMessage(
+          call,
+          accepted.reason === "dailyAllowance" ? "daily_allowance" : "conversation_turn_limit",
+          exchange.conversation ? exchange.contextId : undefined,
+        ),
+      };
+    }
+    call.flood.recordAcceptedSend();
+    // ----------------------------------------------------------------------
+
+    const conversation =
+      exchange.conversation ??
+      (await deps.admitContext?.({
+        call: { grantId: call.grantId, localAgentId: call.localAgentId },
+        peerContextId: exchange.contextStoredId,
+      }));
+    if (!conversation) {
+      // Fails closed, and says the same word as everything else: an instance
+      // whose native side is not wired refuses rather than half-admitting.
+      throw refuseUnknown("admit", exchange.contextStoredId);
+    }
 
     // The mark comes BEFORE the delivery, so everything the agent writes in
     // answer is new and this instance's own earlier history is never walked.
-    const mark = (deps.markLeaf ?? markA2aConversationLeaf)(exchange.conversation.localSessionKey);
+    const mark = (deps.markLeaf ?? markA2aConversationLeaf)(conversation.localSessionKey);
 
     const outcome = await receive(
       {
@@ -402,7 +512,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
           kind: "message",
           peerMessageId: message.messageId,
           // THE DIGEST, because that is what the row is keyed by.
-          peerContextId: exchange.conversation.peerContextId,
+          peerContextId: conversation.peerContextId,
           peerTaskId: exchange.taskStoredId,
           text: a2aSdkPartsText(message.parts),
           // NO ENVELOPE, EVER, and this is the value that says so rather than a
@@ -419,9 +529,9 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       // NO TASK ROW AND NO MARK ON A REFUSAL, and the same word as every other
       // refusal on this surface: an ingress reason is an operator fact, and
       // telling a stranger which of them fired is telling them their id was
-      // real. A refused FIRST message has still opened its conversation, above,
-      // exactly as an accepted one would have: that is the same spend on both
-      // branches, which is the property, and it is not "nothing durable".
+      // real. It is below the acceptance point, so it has cost what an
+      // accepted message costs: one counted turn, and for a first message the
+      // conversation it opened.
       log.info(
         `evt=a2a_refused stage=open_ingress reason=${outcome.state.reason}` +
           ` link=${a2aOpenVisitorIdHandle(exchange.taskStoredId)}`,
@@ -429,7 +539,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       throw new sdk.TaskNotFoundError({ message: A2A_OPEN_UNKNOWN_MESSAGE });
     }
     await touchA2aTask({
-      contextKey: exchange.conversation.contextKey,
+      contextKey: conversation.contextKey,
       grantId: call.grantId,
       peerTaskId: exchange.taskStoredId,
       initialState: "working",
@@ -438,7 +548,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
     if (mark) {
       await recordA2aTaskReplyMark({
         taskKey: a2aTaskKey(call.grantId, exchange.taskStoredId),
-        contextKey: exchange.conversation.contextKey,
+        contextKey: conversation.contextKey,
         replyMark: mark,
         now,
       });
@@ -449,6 +559,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
         contextId: exchange.contextId,
         state: getA2aTask(a2aTaskKey(call.grantId, exchange.taskStoredId))?.state ?? "submitted",
       }),
+      conversation,
       exchange,
       call,
       ...(mark ? { mark } : {}),
@@ -540,6 +651,53 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
     }
   }
 
+  /**
+   * One of this address's stream slots, or the plain `Message` that says why not.
+   *
+   * ASKED BEFORE ANY ID IS LOOKED AT, like the flood guard's other half, so the
+   * answer at the cap is the same for a real id and an invented one. The slot
+   * is released when the generator ends, however it ends: the route breaks out
+   * of its loop when the socket closes, which returns the generator and runs
+   * the `finally`.
+   */
+  function holdStream(call: A2aOpenAuthorizedCall): { release: () => void } | { refusal: StreamResponse } {
+    const release = call.flood.holdStream(call.open.caps.concurrentStreamsPerAddress);
+    return release
+      ? { release }
+      : {
+          refusal: sdk.StreamResponse.fromJSON({
+            message: sdk.Message.toJSON(refusalMessage(call, "too_many_streams")),
+          }),
+        };
+  }
+
+  async function* resubscribed(
+    call: A2aOpenAuthorizedCall,
+    presentedId: string,
+  ): AsyncGenerator<StreamResponse, void, undefined> {
+    const { row, conversation, contextId, taskStoredId } = resolveTask(call, presentedId);
+    // The state first, which is the SDK's stream contract. Both ids are the
+    // caller's own, threaded through: the row cannot supply either.
+    yield sdk.StreamResponse.fromJSON({
+      task: sdk.Task.toJSON(taskFor({ taskId: presentedId, contextId, state: row.state })),
+    });
+    if (isTerminalA2aTaskState(row.state)) {
+      // A finished task is answered by the frame above and nothing more.
+      // Without this the watch finds no turn in flight, waits out its start
+      // grace and settles the task `completed`, overwriting a `canceled`
+      // state that `cancelTask` deliberately left alone.
+      return;
+    }
+    yield* framesForVisitor({
+      conversation,
+      contextId,
+      taskId: presentedId,
+      taskStoredId,
+      call,
+      ...(row.replyMark ? { sinceEntryId: row.replyMark } : {}),
+    });
+  }
+
   const handler: A2ARequestHandler = {
     async getAgentCard(): Promise<AgentCard> {
       return deps.card();
@@ -550,21 +708,38 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
     },
 
     async sendMessage(params, context): Promise<Message | Task> {
-      return (await deliver(params, context)).task;
+      const delivery = await deliver(params, context);
+      return "refusal" in delivery ? delivery.refusal : delivery.task;
     },
 
     sendMessageStream(params, context): AsyncGenerator<StreamResponse, void, undefined> {
       return (async function* stream() {
-        const { task, exchange, call, mark } = await deliver(params, context);
-        yield sdk.StreamResponse.fromJSON({ task: sdk.Task.toJSON(task) });
-        yield* framesForVisitor({
-          conversation: exchange.conversation,
-          contextId: exchange.contextId,
-          taskId: exchange.taskId,
-          taskStoredId: exchange.taskStoredId,
-          call,
-          ...(mark ? { sinceEntryId: mark } : {}),
-        });
+        const held = holdStream(requireCall(context));
+        if ("refusal" in held) {
+          yield held.refusal;
+          return;
+        }
+        try {
+          const delivery = await deliver(params, context);
+          if ("refusal" in delivery) {
+            // A stream of one `Message` is a whole A2A answer: the client
+            // shows it and the stream ends.
+            yield sdk.StreamResponse.fromJSON({ message: sdk.Message.toJSON(delivery.refusal) });
+            return;
+          }
+          const { task, conversation, exchange, call, mark } = delivery;
+          yield sdk.StreamResponse.fromJSON({ task: sdk.Task.toJSON(task) });
+          yield* framesForVisitor({
+            conversation,
+            contextId: exchange.contextId,
+            taskId: exchange.taskId,
+            taskStoredId: exchange.taskStoredId,
+            call,
+            ...(mark ? { sinceEntryId: mark } : {}),
+          });
+        } finally {
+          held.release();
+        }
       })();
     },
 
@@ -607,27 +782,16 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
     resubscribe(params, context): AsyncGenerator<StreamResponse, void, undefined> {
       return (async function* stream() {
         const call = requireCall(context);
-        const { row, conversation, contextId, taskStoredId } = resolveTask(call, params.id);
-        // The state first, which is the SDK's stream contract. Both ids are the
-        // caller's own, threaded through: the row cannot supply either.
-        yield sdk.StreamResponse.fromJSON({
-          task: sdk.Task.toJSON(taskFor({ taskId: params.id, contextId, state: row.state })),
-        });
-        if (isTerminalA2aTaskState(row.state)) {
-          // A finished task is answered by the frame above and nothing more.
-          // Without this the watch finds no turn in flight, waits out its start
-          // grace and settles the task `completed`, overwriting a `canceled`
-          // state that `cancelTask` deliberately left alone.
+        const held = holdStream(call);
+        if ("refusal" in held) {
+          yield held.refusal;
           return;
         }
-        yield* framesForVisitor({
-          conversation,
-          contextId,
-          taskId: params.id,
-          taskStoredId,
-          call,
-          ...(row.replyMark ? { sinceEntryId: row.replyMark } : {}),
-        });
+        try {
+          yield* resubscribed(call, params.id);
+        } finally {
+          held.release();
+        }
       })();
     },
 

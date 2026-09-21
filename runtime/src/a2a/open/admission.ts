@@ -106,7 +106,7 @@ export type A2aOpenAdmittedRequest = {
   granteePeerId: typeof A2A_OPEN_GRANTEE_PEER_ID;
   grant: A2aGrant;
   publication: A2aPublishedAgent;
-  /** The open row, with the caps chunk C enforces and the switches chunk B reads. */
+  /** The open row: the limits, the visitor's notice and the tool switch. */
   open: A2aOpenPublication;
   /** The local agent that will execute, derived from the publication. */
   localAgentId: string;
@@ -243,11 +243,11 @@ export async function admitOpenA2aRequest(input: {
     );
   }
 
-  // THE CAPS AND THE ALLOWANCE GO HERE, and they are chunk C's. Everything above
-  // decides whether this link exists and may be served at all; the caps decide
-  // whether THIS request may be, which needs the vouched client address and the
-  // conversation the request names. The order matters and is stated in the
-  // section: token, state, principal, then caps.
+  // NO LIMIT IS ASKED HERE. Everything above decides whether this link exists
+  // and may be served at all; whether THIS message may be taken needs the
+  // conversation it names, which is known only once the request handler has
+  // resolved the ids. That is the one acceptance point, `deliver` in
+  // `request-handler.ts`: token, state, principal, the ids, then the limits.
   return {
     ok: true,
     admitted: {
