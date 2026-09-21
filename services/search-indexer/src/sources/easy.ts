@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import type { SearchDocument } from "../types.js";
 import { parseFrontmatter } from "../frontmatter.js";
@@ -25,7 +24,7 @@ export function readEasySkillDocuments(params: {
   configPath: string;
   stateDir: string;
   configHome: string;
-  homeDir?: string;
+  homeDir: string;
 }): SearchDocument[] {
   const config = loadEasyConfig(params.configPath);
   return readSkillDocuments({
@@ -76,7 +75,7 @@ function readSkillDocuments(params: {
   config: EasyConfigLite;
   stateDir: string;
   configHome: string;
-  homeDir?: string;
+  homeDir: string;
 }): SearchDocument[] {
   const docs: SearchDocument[] = [];
   const seen = new Set<string>();
@@ -130,7 +129,7 @@ function resolveSkillRoots(params: {
   config: EasyConfigLite;
   stateDir: string;
   configHome: string;
-  homeDir?: string;
+  homeDir: string;
 }): string[] {
   const roots = new Set<string>();
   // The CONFIG HOME, not the state dir. skills-sync writes the managed tree
@@ -156,8 +155,12 @@ function resolveSkillRoots(params: {
     if (trimmed) roots.add(path.resolve(trimmed));
   }
 
-  const home = params.homeDir?.trim() || process.env.SEARCH_INDEXER_HOME_DIR?.trim() || os.homedir();
-  roots.add(path.join(home, ".agents", "skills"));
+  // The RUNTIME user's personal agents tree, which the runtime reads off its
+  // own home. This process has a different home, so the value is carried on the
+  // loaded config from the variable the launcher sets, and never read from the
+  // environment a second time here: two readers of one variable is how they
+  // come to disagree.
+  roots.add(path.join(params.homeDir, ".agents", "skills"));
 
   return [...roots];
 }

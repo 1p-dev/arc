@@ -90,13 +90,15 @@ Expected result: after a restart, the Fold tools stop answering `fold_not_config
 | `SEARCH_INDEXER_GATEWAY_URL` | `http://gateway:18789` | the runtime, defaulting to `http://127.0.0.1:18789` |
 | `SEARCH_INDEXER_GATEWAY_API_KEY_FILE` | the mounted credential file | see below |
 | `SEARCH_INDEXER_GATEWAY_HEALTH_URL` | `http://gateway:18789/health` | optional, and it changes the start sequence |
-| `SEARCH_INDEXER_OPENCLAW_CONFIG_PATH` | the runtime's config file | agents and skills are read from it |
-| `SEARCH_INDEXER_OPENCLAW_STATE_DIR` | the runtime's state directory | sessions and agent state |
-| `SEARCH_INDEXER_OPENCLAW_CONFIG_HOME` | the runtime's config home | skills live under `<config home>/skills`, NOT under the state dir |
-| `SEARCH_INDEXER_PLUGIN_DB_PATH` | `orchestration.db` | jobs, tasks and workspace scopes |
-| `SEARCH_INDEXER_WORKSPACE_BASE_PATH` | the workspace root | crawled for file documents |
-| `SEARCH_INDEXER_HOME_DIR` | the runtime user's home | a further skill root, `<home>/.agents/skills` |
+| `SEARCH_INDEXER_OPENCLAW_CONFIG_PATH` | the runtime's config file | required; agents and skills are read from it |
+| `SEARCH_INDEXER_OPENCLAW_STATE_DIR` | the runtime's state directory | required; sessions and agent state |
+| `SEARCH_INDEXER_OPENCLAW_CONFIG_HOME` | the runtime's config home | required; skills live under `<config home>/skills`, NOT under the state dir |
+| `SEARCH_INDEXER_PLUGIN_DB_PATH` | `orchestration.db` | required; jobs, tasks and workspace scopes |
+| `SEARCH_INDEXER_WORKSPACE_BASE_PATH` | the workspace root | required; crawled for file documents |
+| `SEARCH_INDEXER_HOME_DIR` | the runtime user's home | required; a further skill root, `<home>/.agents/skills` |
 | `SEARCH_INDEXER_REINDEX_INTERVAL_MS` | unset, so hourly | the delta sweep cadence |
+
+**Every path in that table is required, and the indexer works none of them out for itself.** It runs in its own container, so a root it resolved locally would name a directory the runtime has never written to, and a root that is not there indexes nothing rather than failing: that silence is what hid #751 for the life of the service. An unset or blank one is a startup error naming the variable, so a forgotten line is visible at boot rather than as an empty search weeks later. The runtime's own rule lives in `runtime/src/canon/paths.ts`, which this service cannot import; `runtime/src/canon/managed-skills-dir.one-owner.test.ts` pins that it does not keep a copy of it either.
 
 Two names are still spelled the older way and there is no `EASY` alias for either, so type them as they are: `SEARCH_INDEXER_OPENCLAW_CONFIG_PATH` and `SEARCH_INDEXER_OPENCLAW_STATE_DIR`. The two that say gateway, `SEARCH_INDEXER_GATEWAY_URL` and `SEARCH_INDEXER_GATEWAY_HEALTH_URL`, point at the runtime.
 

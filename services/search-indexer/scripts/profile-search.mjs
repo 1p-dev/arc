@@ -62,6 +62,7 @@ async function main() {
       SEARCH_INDEXER_DB_PATH: copiedDbPath,
       SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: fixture.configPath,
       SEARCH_INDEXER_OPENCLAW_STATE_DIR: fixture.stateDir,
+      SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: fixture.configHome,
       SEARCH_INDEXER_PLUGIN_DB_PATH: fixture.pluginDbPath,
       SEARCH_INDEXER_WORKSPACE_BASE_PATH: fixture.workspaceBasePath,
       SEARCH_INDEXER_HOME_DIR: fixture.homeDir,
@@ -276,15 +277,18 @@ async function createRuntimeFixture(tempRoot) {
   const stateDir = path.join(tempRoot, "state");
   const workspaceBasePath = path.join(tempRoot, "workspaces");
   const homeDir = path.join(tempRoot, "home");
+  // A config home that is NOT the state dir, so the profile run has the shape a
+  // container deploy has rather than the one a dev box happens to have.
+  const configHome = path.join(homeDir, ".openclaw");
   const pluginDbPath = path.join(tempRoot, "orchestration.db");
 
   await mkdir(stateDir, { recursive: true });
   await mkdir(workspaceBasePath, { recursive: true });
-  await mkdir(homeDir, { recursive: true });
+  await mkdir(configHome, { recursive: true });
   await writeFile(configPath, "{}\n");
   await writeFile(pluginDbPath, "");
 
-  return { configPath, stateDir, workspaceBasePath, homeDir, pluginDbPath };
+  return { configPath, stateDir, configHome, workspaceBasePath, homeDir, pluginDbPath };
 }
 
 async function copyDatabaseFamily(sourceDbPath, targetDbPath) {

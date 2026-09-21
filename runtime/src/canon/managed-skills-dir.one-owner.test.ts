@@ -348,31 +348,70 @@ describe("what the resolver answers", () => {
 
 /**
  * The search indexer is a separate service with its own build, so it cannot
- * import this canon. It therefore carries a COPY of the config-home rule, and a
- * copy with nothing pinning it is how #751 lived in that service for its whole
- * life while the runtime half was being fixed. Source-pinned here, the way
- * `config-path.test.ts` pins the container preflight.
+ * import this canon. For a while it carried a COPY of the config-home rule
+ * instead, and a copy with nothing pinning it is how #751 lived in that service
+ * for its whole life while the runtime half was being fixed.
+ *
+ * A copy was the wrong answer even when it agreed with this file. It resolves
+ * against the INDEXER's own container -- its home, its disk -- and answers
+ * confidently with a directory the runtime has never written to, which then
+ * reads as "no skills" rather than as an error. So the service is now TOLD
+ * every root it reads, and what is pinned from here is the absence of any
+ * resolution of its own. Source-level, the way `config-path.test.ts` pins the
+ * container preflight.
  */
-describe("the search indexer's copy of the config-home rule", () => {
-  const source = fs.readFileSync(
-    fileURLToPath(new URL("../../../services/search-indexer/src/config.ts", import.meta.url)),
-    "utf8",
-  );
-  const skills = fs.readFileSync(
-    fileURLToPath(new URL("../../../services/search-indexer/src/sources/easy.ts", import.meta.url)),
-    "utf8",
-  );
+describe("the search indexer is told its roots rather than resolving them", () => {
+  const configSourcePath = "../../../services/search-indexer/src/config.ts";
+  const skillSourcePath = "../../../services/search-indexer/src/sources/easy.ts";
+  const source = fs.readFileSync(fileURLToPath(new URL(configSourcePath, import.meta.url)), "utf8");
+  const skills = fs.readFileSync(fileURLToPath(new URL(skillSourcePath, import.meta.url)), "utf8");
 
-  it("reads a config home of its own rather than deriving one from the state dir", () => {
-    expect(source).toContain("SEARCH_INDEXER_OPENCLAW_CONFIG_HOME");
-    expect(source).toContain("easyConfigHome");
+  /** A home this process looks up for itself, under any of the usual spellings. */
+  const OWN_HOME_LOOKUP = /\bos\s*\.\s*homedir\b|\bhomedir\s*\(\s*\)|process\.env\.HOME\b/;
+  /** The config home's directory name written out by hand. */
+  const CONFIG_HOME_SPELLING = /["'`]\.(?:easy|openclaw)["'`]/;
+
+  it("catches both idioms in a synthetic line", () => {
+    // The positive control. Without it a clean sweep below would be equally
+    // consistent with two patterns that match nothing at all.
+    expect(OWN_HOME_LOOKUP.test("  const home = homeDir?.trim() || os.homedir();")).toBe(true);
+    expect(CONFIG_HOME_SPELLING.test('  const easy = path.join(home, ".easy");')).toBe(true);
+    // And the shapes that are not this fact: the variable NAMES carry the old
+    // brand, and the personal agents tree is a different directory entirely.
+    expect(CONFIG_HOME_SPELLING.test('  requiredPath(env, "SEARCH_INDEXER_OPENCLAW_CONFIG_HOME")')).toBe(
+      false,
+    );
+    expect(CONFIG_HOME_SPELLING.test('  roots.add(path.join(params.homeDir, ".agents", "skills"));')).toBe(
+      false,
+    );
   });
 
-  it("mirrors this canon's preference order, Easy first then the OpenClaw spelling", () => {
-    const order = [source.indexOf('".easy"'), source.indexOf('".openclaw"')];
-    expect(order[0], "the Easy spelling is not tried at all").toBeGreaterThan(-1);
-    expect(order[1], "the legacy spelling is not tried at all").toBeGreaterThan(-1);
-    expect(order[0], "the legacy spelling is preferred over the Easy one").toBeLessThan(order[1]);
+  it("looks up no home directory of its own", () => {
+    // The indexer's container home has nothing to do with the runtime's, so a
+    // lookup here can only be right by accident on a single-host install.
+    for (const [name, text] of [
+      [configSourcePath, source],
+      [skillSourcePath, skills],
+    ] as const) {
+      expect(OWN_HOME_LOOKUP.test(text), `${name} resolves a home for itself`).toBe(false);
+    }
+  });
+
+  it("carries no hand-written copy of the config home's directory name", () => {
+    // This was a deliberate mirror of `resolvePreferredConfigHome` above, kept
+    // as a bare-metal fallback. Two owners of one fact, and the copy is the one
+    // that cannot be corrected from here.
+    for (const [name, text] of [
+      [configSourcePath, source],
+      [skillSourcePath, skills],
+    ] as const) {
+      expect(CONFIG_HOME_SPELLING.test(text), `${name} spells the config home by hand`).toBe(false);
+    }
+  });
+
+  it("requires the config home as a path the launcher supplies", () => {
+    expect(source).toContain('requiredPath(env, "SEARCH_INDEXER_OPENCLAW_CONFIG_HOME")');
+    expect(source).toContain("easyConfigHome");
   });
 
   it("takes the MANAGED skills root from the config home, never the state dir", () => {

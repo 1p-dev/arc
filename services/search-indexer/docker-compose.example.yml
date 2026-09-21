@@ -11,6 +11,11 @@ services:
       SEARCH_INDEXER_GATEWAY_API_KEY_FILE: "/run/easy-service-credentials/search-indexer-history-read.token"
       SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: "/config/openclaw.json"
       SEARCH_INDEXER_OPENCLAW_STATE_DIR: "/state"
+      # The runtime's config home, which is where the skills trees live. Every
+      # path this service reads is named here rather than worked out, because
+      # the mounts below are the only thing that knows where each tree landed
+      # inside this container. Reading skills from the state dir is #751.
+      SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: "/home/openclaw/.openclaw"
       SEARCH_INDEXER_PLUGIN_DB_PATH: "/jobs/orchestration.db"
       SEARCH_INDEXER_WORKSPACE_BASE_PATH: "/workspaces"
       SEARCH_INDEXER_HOME_DIR: "/home/openclaw"
@@ -18,9 +23,10 @@ services:
     volumes:
       - /srv/openclaw/config:/config:ro
       - /srv/openclaw/state/service-credentials:/run/easy-service-credentials:ro # secret-scan-ok: mount path, not a secret
-      - /srv/openclaw/state/skills:/state/skills:ro
       - /srv/openclaw/jobs:/jobs:ro
       - /srv/openclaw/workspaces:/workspaces:ro
+      # Carries the config home at /home/openclaw/.openclaw as well as the
+      # personal agents tree at /home/openclaw/.agents/skills.
       - /srv/openclaw/home:/home/openclaw:ro
       - search-data:/data
 
