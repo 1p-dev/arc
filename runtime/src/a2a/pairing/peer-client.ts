@@ -20,6 +20,7 @@
  * request will be.
  */
 
+import { A2A_JSON_ANSWER, A2aWrongAnswerError, refuseA2aWrongAnswer } from "../answer-media-type.js";
 import {
   A2A_PAIRING_WIRE_VERSION,
   isSupportedA2aPairingWireVersion,
@@ -389,6 +390,26 @@ async function postSigned<TReply>(params: {
     const causeText =
       cause instanceof Error ? `: ${cause.message}` : typeof cause === "string" && cause ? `: ${cause}` : "";
     return { ok: false, reason: "unreachable", detail: `${(error as Error).message}${causeText}` };
+  }
+  // A 200 THAT IS NOT JSON IS THE OTHER INSTANCE RESTARTING, NOT A BAD REPLY.
+  // Its reverse proxy answers every path with the single-page app's index while
+  // the container is recreated, pairing's own POSTs included; this was measured
+  // on the second instance in this round. Without this the body below fails to
+  // parse and the operator is told `malformed_reply` -- which reads as "that is
+  // not an Easy instance" -- with 200 bytes of somebody's HTML quoted at them,
+  // for a window one restart wide. `unreachable` is the honest answer and the
+  // one they can act on by trying again.
+  //
+  // Through the one owner, which judges a 2xx and nothing else: a 4xx from a
+  // proxy still has its body read below, because on that path the body is the
+  // peer's own reason and is the most useful thing an operator gets.
+  try {
+    refuseA2aWrongAnswer(response, [A2A_JSON_ANSWER]);
+  } catch (error) {
+    if (error instanceof A2aWrongAnswerError) {
+      return { ok: false, reason: "unreachable", detail: error.message };
+    }
+    throw error;
   }
   let text: string;
   try {
