@@ -226,7 +226,7 @@ vi.mock("./common.js", async () => {
 
 import { isAgentBrowserExecution } from "../../browser/agent-activity.js";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
-import { refreshSurface, RIDER_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
+import { detachSurface, refreshSurface, RIDER_BROWSER_SURFACE } from "../../sessions/surface-presence.js";
 import { CONFIG_DIR } from "../../utils.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
 import { __testing as browserToolTesting, createBrowserTool } from "./browser-tool.js";
@@ -1614,6 +1614,45 @@ describe("a chat the person is talking to us from, in their own browser", () => 
       nodeId: "rider-browser-1",
       label: "Brave on Windows",
     });
+  });
+
+  // Live on mai, 2026-09-21. The panel follows the person's tabs, so presence
+  // on a chat goes when they look at another tab. A run that began on X in the
+  // operator's Brave had its NEXT call land in the instance's managed browser,
+  // on a page nobody had open, and with a project default profile it fell
+  // there without a word.
+  it("goes on in their browser when the panel moves to another chat mid-run", async () => {
+    withNodes([HEADLESS_NODE, EXTENSION_NODE]);
+    const sessionKey = panelOpenOn(chatKey());
+    await browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey });
+
+    detachSurface(sessionKey, RIDER_BROWSER_SURFACE, "panel-1");
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ agentSessionKey: sessionKey })).resolves.toEqual({
+      nodeId: "rider-browser-1",
+      label: "Brave on Windows",
+    });
+  });
+
+  it("does not let a project's default profile pull that run into a managed browser", async () => {
+    withNodes([EXTENSION_NODE]);
+    projectBrowserProfileMocks.getProjectDefaultBrowserProfile.mockReturnValue("client-one");
+    const sessionKey = panelOpenOn(chatKey());
+    const tool = createBrowserTool({ agentSessionKey: sessionKey });
+    const sentTo = () =>
+      (gatewayMocks.callGatewayTool.mock.calls as unknown as unknown[][])
+        .map((call) => call[2] as { command?: string; nodeId?: string } | undefined)
+        .filter((body) => body?.command === "browser.proxy")
+        .map((body) => body?.nodeId);
+
+    await tool.execute?.("call-1", { action: "status" });
+    detachSurface(sessionKey, RIDER_BROWSER_SURFACE, "panel-1");
+    const second = await tool.execute?.("call-2", { action: "status" });
+
+    expect(sentTo()).toEqual(["rider-browser-1", "rider-browser-1"]);
+    expect(browserClientMocks.browserStatus).not.toHaveBeenCalled();
+    // And it says so, because they may no longer be watching.
+    expect(JSON.stringify(second?.content)).toContain("no longer the one open");
   });
 
   it("keeps a scheduled job out: it runs in a session of its own", async () => {

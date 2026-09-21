@@ -529,15 +529,24 @@ function loadSkillEntries(
       // objects (audited); handing out the shared instances is safe.
       return cached.skills;
     }
+    // A root that is not there is never memoised (#751). Nothing invalidates
+    // this cache when a missing DIRECTORY appears: the epoch is bumped by the
+    // skills watcher, by the catalogue's sweep, by remote-node events and by
+    // `skills_refresh`, and none of them fires for a root being created -- the
+    // watcher least of all, since chokidar 5 given a path that does not exist
+    // yet produces nothing when it later does (measured, not assumed). So the
+    // empty array cached on the first miss was held for the life of the
+    // process. On the tenant that reported this, the listing kept answering
+    // `skills: []` after the root was corrected underneath it, and only a
+    // restart cleared it. This check is what covers that case, not the watcher.
+    //
+    // Asked BEFORE the walk as well as after, and memoised only when both say
+    // yes. Checked afterwards alone, a root created DURING the walk is memoised
+    // empty while existing, which is the very state this exists to prevent.
+    // Two failed stats on an absent root, against a walk that dominates them.
+    const existedBefore = skillsRootExists(resolvedDir);
     const skills = loadSkillsUncached(params);
-    // A root that is not there yet is never memoised (#751). The epoch is bumped
-    // by SKILL.md events inside a watched root and by the catalogue's sweep;
-    // nothing bumps it when a missing DIRECTORY appears, so the empty array
-    // cached on the first miss was held for the life of the process. On the
-    // tenant that reported this, the listing kept answering `skills: []` after
-    // the root was corrected underneath it, and only a restart cleared it.
-    // Re-reading an absent root costs one failed stat per call.
-    if (!skillsRootExists(resolvedDir)) {
+    if (!existedBefore || !skillsRootExists(resolvedDir)) {
       sharedSkillListCache.delete(key);
       return skills;
     }

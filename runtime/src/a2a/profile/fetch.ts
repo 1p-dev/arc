@@ -9,7 +9,8 @@
  * every other outbound fetch in this runtime goes through, and what reaches the
  * browser is a same-origin path.
  *
- * WHAT THE GUARD IS. `infra/net/fetch-guard.ts`'s `fetchWithSsrFGuard`: DNS
+ * WHAT THE GUARD IS. `../outbound-fetch.ts`, over `infra/net/fetch-guard.ts`'s
+ * `fetchWithSsrFGuard`: the approved origin pinned whole, DNS
  * pinned so the name cannot resolve to one address for the check and another
  * for the connection, private and special-use addresses refused, redirects
  * bounded and re-checked, and an audit line when it blocks. It is the same
@@ -43,10 +44,15 @@
  */
 
 import { compressMaster } from "../../branding/transcode.js";
-import { fetchWithSsrFGuard } from "../../infra/net/fetch-guard.js";
-import { SsrFBlockedError } from "../../infra/net/ssrf.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { a2aOutboundFetchPolicy, type A2aOutboundDestination } from "../outbound-fetch.js";
+import {
+  A2A_OUTBOUND_CAPS,
+  A2aOutboundBlockedError,
+  A2aOutboundCapError,
+  createA2aGuardedFetch,
+  type A2aOutboundCaps,
+  type A2aOutboundDestination,
+} from "../outbound-fetch.js";
 import { a2aShareCardUrl, a2aSharePictureUrl, type A2aPeerTarget } from "../pairing/peer-client.js";
 import { a2aShareTokenFingerprint } from "../share-token.js";
 import { A2A_SHARED_AVATAR_TYPES, type A2aSharedAvatarType } from "./avatar-store.js";
@@ -55,28 +61,21 @@ import { readA2aShareCardBody, type A2aShareCardBody } from "./share-profile.js"
 const log = createSubsystemLogger("a2a-share");
 
 /**
- * How long a card may take, and how big it may be.
+ * THE CAPS LIVE WITH THE OWNER NOW, and so does the fetch.
  *
- * A card is a name, a sentence and a boolean; sixteen kilobytes is two orders
- * of magnitude more than one needs and small enough that a hostile peer cannot
- * spend this instance's memory with it. Five seconds because a person is
- * watching a paste step and a slow peer should produce a neutral card quickly
- * rather than a spinner.
- */
-const CARD_TIMEOUT_MS = 5_000;
-const CARD_MAX_BYTES = 16 * 1024;
-
-/**
- * And for the picture.
+ * This module had its own `fetchWithSsrFGuard` call, its own body reading and
+ * its own cap constants. It reused the POLICY, so it was not a hole -- both of
+ * its URLs are derived locally from the origin, so nothing attacker-chosen
+ * ever reached it -- but the module header of `outbound-fetch.ts` says "THE
+ * ONE WAY OUT" and there were two, and this was the one whose URLs carry a
+ * secret in the path. The independent review asked for one; this is it.
  *
- * Half a megabyte is generous for a face the publishing side has already
- * bounded to 250 pixels (`agents/avatar-http-image.ts` transcodes before it
- * serves), and it is the cap that holds when the other side is NOT Easy or is
- * an Easy that has been modified. Ten seconds because an image is bigger than
- * a card and nobody is staring at the network while it lands.
+ * What it gains by moving: the whole-origin pin, the single refusal sentence
+ * as a typed `A2aOutboundBlockedError`, and an audit line that logs the origin
+ * without the share token. What it keeps is the thing that made it separate --
+ * an oversized answer is `malformed` here, a well-delivered wrong answer that
+ * ends in a neutral card, rather than a failed call.
  */
-const PICTURE_TIMEOUT_MS = 10_000;
-const PICTURE_MAX_BYTES = 512 * 1024;
 
 /**
  * The bound the re-encode below resizes to.
@@ -105,46 +104,6 @@ export type A2aFetchedProfile = {
 export type A2aProfileFetchResult =
   | { ok: true; profile: A2aFetchedProfile }
   | { ok: false; reason: A2aProfileFetchFailure; detail?: string };
-
-/**
- * Read a response body under a cap, without trusting `content-length`.
- *
- * A declared length is a claim; the cap has to hold against a peer that lies
- * about it or omits it, so the stream is counted as it arrives and abandoned
- * the moment it goes over. Returns null for "too big", which every caller
- * treats as malformed rather than as a transport failure -- an oversized answer
- * is a well-delivered wrong answer.
- */
-async function readCapped(response: Response, maxBytes: number): Promise<Buffer | null> {
-  const declared = Number(response.headers.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    void response.body?.cancel();
-    return null;
-  }
-  if (!response.body) {
-    const whole = Buffer.from(await response.arrayBuffer());
-    return whole.length > maxBytes ? null : whole;
-  }
-  const chunks: Buffer[] = [];
-  let total = 0;
-  const reader = response.body.getReader();
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      total += value.byteLength;
-      if (total > maxBytes) {
-        return null;
-      }
-      chunks.push(Buffer.from(value));
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  return Buffer.concat(chunks);
-}
 
 /**
  * What these bytes actually are, from the bytes.
@@ -179,51 +138,39 @@ export function sniffA2aPictureType(bytes: Buffer): A2aSharedAvatarType | null {
 async function guardedGet(params: {
   url: string;
   destination: A2aOutboundDestination;
-  timeoutMs: number;
-  maxBytes: number;
+  caps: A2aOutboundCaps;
   accept: string;
 }): Promise<{ ok: true; bytes: Buffer } | { ok: false; reason: A2aProfileFetchFailure; detail?: string }> {
-  let fetched: Awaited<ReturnType<typeof fetchWithSsrFGuard>>;
+  const fetchGuarded = createA2aGuardedFetch({
+    destination: params.destination,
+    caps: params.caps,
+    auditContext: "a2a-share-profile",
+  });
+  let response: Response;
   try {
-    fetched = await fetchWithSsrFGuard({
-      url: params.url,
-      // THE SAME POLICY THE PAIRING CALLS USE, from the one module that owns
-      // it. This fetch keeps its own reading of the body rather than the
-      // signed path's caps, because an oversized card is a well-delivered
-      // wrong answer here -- `malformed`, a neutral card, and the person
-      // carries on -- while on the signed path it is a failed call.
-      policy: a2aOutboundFetchPolicy(params.destination),
-      timeoutMs: params.timeoutMs,
-      // A share card lives at the address it was published at. A redirect here
-      // would be an instance asking us to look somewhere else for a profile,
-      // which is the one thing a pasted link is supposed to settle.
-      maxRedirects: 0,
-      init: { method: "GET", headers: { accept: params.accept } },
-      auditContext: "a2a-share-profile",
-    });
+    response = await fetchGuarded(params.url, { method: "GET", headers: { accept: params.accept } });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
     // The guard's own refusal reads as `blocked` so the operator is told the
     // destination was not allowed rather than that the peer was down. It is
-    // the ERROR TYPE that decides, not its wording: this matched `/blocked/i`
-    // on the message, which is a classification that turns on somebody else's
-    // copy, and the guard has no test that pins the word.
-    const blocked = error instanceof SsrFBlockedError;
-    return { ok: false, reason: blocked ? "blocked" : "unreachable", detail: message };
+    // the ERROR TYPE that decides, never a word in a message.
+    if (error instanceof A2aOutboundBlockedError) {
+      return { ok: false, reason: "blocked", detail: error.message };
+    }
+    return { ok: false, reason: "unreachable", detail: error instanceof Error ? error.message : String(error) };
+  }
+  if (!response.ok) {
+    return { ok: false, reason: "unreachable", detail: `HTTP ${response.status}` };
   }
   try {
-    if (!fetched.response.ok) {
-      return { ok: false, reason: "unreachable", detail: `HTTP ${fetched.response.status}` };
-    }
-    const bytes = await readCapped(fetched.response, params.maxBytes);
-    if (!bytes) {
+    return { ok: true, bytes: Buffer.from(await response.arrayBuffer()) };
+  } catch (error) {
+    // The cap is enforced on the BODY, so an oversized or stalled answer
+    // surfaces here. `malformed` rather than `unreachable`: the peer delivered
+    // an answer and the answer was wrong, and the page shows a neutral card.
+    if (error instanceof A2aOutboundCapError) {
       return { ok: false, reason: "malformed", detail: "the answer was larger than this instance will read" };
     }
-    return { ok: true, bytes };
-  } catch (error) {
     return { ok: false, reason: "unreachable", detail: error instanceof Error ? error.message : String(error) };
-  } finally {
-    await fetched.release();
   }
 }
 
@@ -250,8 +197,7 @@ export async function fetchA2aShareProfile(
   const card = await guardedGet({
     url: a2aShareCardUrl(target),
     destination,
-    timeoutMs: CARD_TIMEOUT_MS,
-    maxBytes: CARD_MAX_BYTES,
+    caps: A2A_OUTBOUND_CAPS.card,
     accept: "application/json",
   });
   if (!card.ok) {
@@ -272,8 +218,7 @@ export async function fetchA2aShareProfile(
   const picture = await guardedGet({
     url: a2aSharePictureUrl(target),
     destination,
-    timeoutMs: PICTURE_TIMEOUT_MS,
-    maxBytes: PICTURE_MAX_BYTES,
+    caps: A2A_OUTBOUND_CAPS.picture,
     accept: A2A_SHARED_AVATAR_TYPES.map((type) => type.contentType).join(", "),
   });
   if (!picture.ok) {

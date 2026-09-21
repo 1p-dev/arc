@@ -135,6 +135,13 @@ vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => {
     resolveEasyConfigPath: () => state.configFile,
     resolveEasyConfigHome: () => "/oc-home",
     easyConfigHomePath: (...segments: string[]) => p.join("/oc-home", ...segments),
+    // Every path resolver the prompt can reach has to answer the fixture's
+    // roots, not this machine's. An un-overridden export is the REAL function,
+    // and it calls the real module-internal `resolveEasyConfigHome` rather than
+    // the stub above, so it returns the developer's own home. That leaked
+    // `~/.openclaw/skills/...` into the assembled prompt and the platform-name
+    // scan below caught it, which is the scan doing its job.
+    resolveEasyManagedSkillsDir: () => p.join("/oc-home", "skills"),
     resolveEasyWorkspacesDir: () => "/workspaces",
     easyWorkspaceDir: (agentId: string) => `/workspaces/${agentId}`,
   };

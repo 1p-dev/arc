@@ -109,7 +109,10 @@ async function main() {
 async function createFixture(tempRoot) {
   const stateDir = path.join(tempRoot, "state");
   const sessionsDir = path.join(stateDir, "sessions");
-  const skillsDir = path.join(stateDir, "skills");
+  // Under the CONFIG HOME, the way skills-sync writes it. Built under the
+  // state dir, this fixture agreed with the #751 defect instead of catching it.
+  const configHome = path.join(tempRoot, "config-home");
+  const skillsDir = path.join(configHome, "skills");
   const workspaceBase = path.join(tempRoot, "workspaces");
   const homeDir = path.join(tempRoot, "home");
   const homeSkillsDir = path.join(homeDir, ".agents", "skills");
@@ -163,6 +166,7 @@ async function createFixture(tempRoot) {
     tempRoot,
     configPath,
     stateDir,
+    configHome,
     homeDir,
     workspaceBase,
     workspaceDir,
@@ -360,6 +364,7 @@ function startIndexer(fixture) {
         SEARCH_INDEXER_DB_PATH: path.join(fixture.tempRoot, "search-indexer.db"),
         SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: fixture.configPath,
         SEARCH_INDEXER_OPENCLAW_STATE_DIR: fixture.stateDir,
+        SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: fixture.configHome,
         SEARCH_INDEXER_PLUGIN_DB_PATH: fixture.pluginDbPath,
         SEARCH_INDEXER_WORKSPACE_BASE_PATH: fixture.workspaceBase,
         SEARCH_INDEXER_HOME_DIR: fixture.homeDir,

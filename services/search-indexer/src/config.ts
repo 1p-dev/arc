@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 
@@ -29,6 +31,14 @@ const ConfigSchema = z.object({
   easyStateDir: z.string().min(1),
   pluginDbPath: z.string().min(1),
   workspaceBasePath: z.string().min(1),
+  /**
+   * The runtime's CONFIG HOME, which is where the skills trees live. Distinct
+   * from `easyStateDir` and, on every container deploy, a different directory:
+   * the runtime sets `EASY_STATE_DIR=/data/state` while skills-sync writes
+   * under the config home. Reading skills from the state dir is #751, and this
+   * service held that defect for its whole life.
+   */
+  easyConfigHome: z.string().min(1),
   homeDir: z.string().min(1).optional(),
   logLevel: z.enum(["debug", "info", "warn", "error"]).default("info"),
   reindexIntervalMs: z.coerce.number().int().nonnegative().default(ONE_HOUR_MS),
@@ -48,8 +58,40 @@ const ConfigSchema = z.object({
 
 export type SearchIndexerConfig = z.infer<typeof ConfigSchema>;
 
+/**
+ * Where the runtime keeps its config home, for a process that cannot import
+ * the canon.
+ *
+ * `SEARCH_INDEXER_OPENCLAW_CONFIG_HOME` is the answer whenever the deploy
+ * gives one, and it should: the deploy already bind-mounts that tree, so the
+ * mount is the single source of truth and this service is merely told which
+ * path it landed on. The fallback MIRRORS `runtime/src/canon/config-path.ts`
+ * (an existing `~/.easy` first, else an existing `~/.openclaw`, else `~/.easy`)
+ * for a bare-metal run with no env set. Importing the real resolver is not
+ * possible from here -- this is a separate service with its own build -- so
+ * `runtime/src/canon/paths.test.ts` source-pins this function instead, the way
+ * `config-path.test.ts` pins the container preflight.
+ */
+export function resolveEasyConfigHomeForIndexer(
+  env: NodeJS.ProcessEnv = process.env,
+  homeDir?: string,
+): string {
+  const explicit = env.SEARCH_INDEXER_OPENCLAW_CONFIG_HOME?.trim();
+  if (explicit) {
+    return path.resolve(explicit);
+  }
+  const home = homeDir?.trim() || env.SEARCH_INDEXER_HOME_DIR?.trim() || os.homedir();
+  const easy = path.join(home, ".easy");
+  if (fs.existsSync(easy)) {
+    return easy;
+  }
+  const openclaw = path.join(home, ".openclaw");
+  return fs.existsSync(openclaw) ? openclaw : easy;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchIndexerConfig {
   const easyStateDir = path.resolve(env.SEARCH_INDEXER_OPENCLAW_STATE_DIR ?? "");
+  const homeDir = env.SEARCH_INDEXER_HOME_DIR ? path.resolve(env.SEARCH_INDEXER_HOME_DIR) : undefined;
   const gatewayApiKeyFile = env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE
     ? path.resolve(env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE)
     : path.join(easyStateDir, HISTORY_READ_CREDENTIAL_RELATIVE_PATH);
@@ -65,7 +107,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchIndexerC
     easyStateDir,
     pluginDbPath: path.resolve(env.SEARCH_INDEXER_PLUGIN_DB_PATH ?? ""),
     workspaceBasePath: path.resolve(env.SEARCH_INDEXER_WORKSPACE_BASE_PATH ?? ""),
-    homeDir: env.SEARCH_INDEXER_HOME_DIR ? path.resolve(env.SEARCH_INDEXER_HOME_DIR) : undefined,
+    easyConfigHome: resolveEasyConfigHomeForIndexer(env, homeDir),
+    homeDir,
     logLevel: env.SEARCH_INDEXER_LOG_LEVEL,
     reindexIntervalMs: env.SEARCH_INDEXER_REINDEX_INTERVAL_MS,
     fullSweepRetryDelayMs: env.SEARCH_INDEXER_FULL_SWEEP_RETRY_DELAY_MS,

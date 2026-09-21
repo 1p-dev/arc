@@ -60,6 +60,24 @@ export function toAIFriendlyError(error: unknown, selector: string): Error {
     );
   }
 
+  // Found, and still could not be acted on. Playwright's log says "locator
+  // resolved to <a ...>" once it has the element, so its absence is what "not
+  // found" means and its presence is something else entirely: the element is
+  // there and cannot be reached where it is. Live on 2026-09-21 an agent asked
+  // to click any link took the first one on X and then on Ryanair, both links
+  // only a screen reader can see, was told "not found or not visible. Run a new
+  // snapshot", did, got the same ref, failed the same way, and reported that
+  // snapshots hand out refs that are immediately rejected. The old sentence
+  // was wrong about the cause and wrong about the remedy.
+  if ((message.includes("Timeout") || message.includes("waiting for")) && message.includes("locator resolved to")) {
+    return new Error(
+      `Element "${selector}" is on the page but cannot be acted on where it is: it is hidden, off screen or covered. ` +
+        `That is normal for links only a screen reader can see, such as "Skip to main content" or ` +
+        `"View keyboard shortcuts", which are often the first links in a snapshot. ` +
+        `The ref is good and a new snapshot will not change this: choose a different element.`,
+    );
+  }
+
   if (
     (message.includes("Timeout") || message.includes("waiting for")) &&
     (message.includes("to be visible") || message.includes("not visible"))

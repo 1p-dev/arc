@@ -50,7 +50,12 @@ import { getBrowserProfileCapabilities } from "../../browser/profile-capabilitie
 import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/proxy-files.js";
 import { riderChatToken } from "../../infra/rider-chat-token.js";
 import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
-import { chatIsLiveInPersonsBrowser, chooseRiderBrowserNodeForChat } from "../../browser/rider-browser-choice.js";
+import {
+  chatBelongsInPersonsBrowser,
+  chatIsLiveInPersonsBrowser,
+  chooseRiderBrowserNodeForChat,
+  noteChatWorkedInPersonsBrowser,
+} from "../../browser/rider-browser-choice.js";
 import type { NativeBrowserRuntimeInfo } from "../../browser/server-context.js";
 import {
   claimTrackedTargetForSession,
@@ -447,6 +452,17 @@ async function resolveBrowserNodeTarget(params: {
   });
   if (theirBrowser.node) {
     const node = theirBrowser.node;
+    // Remembered, so the conversation goes on here when the panel moves to
+    // another chat, and refreshed by each call so a long run is one run.
+    noteChatWorkedInPersonsBrowser(params.agentSessionKey, node.nodeId);
+    if (theirBrowser.continued) {
+      const store = ranInStore.getStore();
+      if (store) {
+        store.note =
+          "This chat is no longer the one open in that browser's Easy Rider panel, so they may not be watching it: " +
+          "the call went there because this conversation was already working in it.";
+      }
+    }
     return { nodeId: node.nodeId, label: node.displayName ?? node.remoteIp ?? node.nodeId };
   }
 
@@ -1009,7 +1025,11 @@ export function createBrowserTool(opts?: {
        * managed browser on purpose. It is only the default, which nobody typed,
        * that yields to the person who is actually there.
        */
-      const theirBrowserIsHere = chatIsLiveInPersonsBrowser(opts?.agentSessionKey);
+      // "Here" includes a conversation that was working in their browser a
+      // moment ago: the panel follows their tabs, so presence on this chat
+      // comes and goes, and a project default must not send a run that began
+      // in their browser to a managed one halfway through (2026-09-21).
+      const theirBrowserIsHere = chatBelongsInPersonsBrowser(opts?.agentSessionKey);
       let profile = explicitProfile;
       if (!profile && !requestedNode && target !== "sandbox" && target !== "node") {
         profile = projectDefaultProfile;

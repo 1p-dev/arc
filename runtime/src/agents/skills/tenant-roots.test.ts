@@ -215,9 +215,11 @@ describe("the shared skill-source cache and a root that was not there", () => {
     writeSkill(tenant.managedDir, "late-arrival");
 
     // No epoch bump, no refresh, no restart. Nothing bumps the epoch when a
-    // DIRECTORY appears -- the watcher's targets are SKILL.md files inside a
-    // root it could not watch -- so a memoised empty answer would still be the
-    // answer here, which is what the reporter saw survive their fix.
+    // DIRECTORY appears: chokidar 5 handed a path that does not exist yet
+    // produces no event when it later does, which was probed against the
+    // installed version rather than assumed. So a memoised empty answer would
+    // still be the answer here, which is what the reporter saw survive their
+    // fix until they restarted.
     const second = loadWorkspaceSkillEntries(tenant.workspaceDir);
     expect(skillNames(second)).toContain("late-arrival");
   });

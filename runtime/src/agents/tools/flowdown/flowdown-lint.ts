@@ -1,10 +1,14 @@
 import nodeFs from "node:fs";
 import nodePath from "node:path";
-import { getAllAgentProfiles } from "../../../agents/registry/profiles.js";
 import { isAgentJailed } from "../../../agents/policy/local-resource-principal.js";
+import { getAllAgentProfiles } from "../../../agents/registry/profiles.js";
 import { resolveActiveProjectId, type SkillResolutionContext } from "../../../agents/skills/resolution.js";
 import { isWithin } from "../../../canon/paths.js";
-import { easyConfigHomePath as configHomePath, resolveEasyConfigHome as getConfigHome } from "../../../canon/paths.js";
+import {
+  easyConfigHomePath as configHomePath,
+  resolveEasyConfigHome as getConfigHome,
+  resolveEasyManagedSkillsDir,
+} from "../../../canon/paths.js";
 import { inspectFlowdownOperatorPreflight } from "../../../flowdown/builds/operator-preflight.js";
 import {
   completeFlowdownSemanticLint,
@@ -87,7 +91,7 @@ export async function listInstalledSkillNames(
   // which it must not, since the file no longer sits in the plugin.
   const roots = [
     nodePath.join(workspaceDir, "skills"),
-    configHomePath("skills"),
+    resolveEasyManagedSkillsDir(),
     configHomePath("skills-agent"),
     configHomePath("skill-data"),
   ];
