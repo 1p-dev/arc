@@ -167,3 +167,52 @@ describe("the share card inside a pairing notice", () => {
     expect(image.getAttribute("src")).not.toContain("tracker.example");
   });
 });
+
+/**
+ * Whose agent a pairing notice is about.
+ *
+ * The three chat cards pass the notice's own direction to the card, and this is
+ * the pin on both halves. It went missing once already: `A2aPairCard` passed no
+ * direction at all after the card stopped badging unconditionally, so every
+ * notice lost the mark rather than only the wrong ones. An omission looks like
+ * nothing and reads like an agreement that there was nothing to say.
+ */
+describe("the badge on a pairing notice", () => {
+  function notice(data: Record<string, unknown>) {
+    render(
+      <MemoryRouter>
+        <SystemNoticeCard
+          system={{ type: "a2a-pair-approved", severity: "info", data }}
+          text="Rae on Nordvik is now available here."
+        />
+      </MemoryRouter>,
+    );
+    return screen.getByRole("status");
+  }
+
+  it("marks an agent another installation shares with us", () => {
+    const card = notice({ grantId: "grant-1", direction: "import", profile: { displayName: "Rae" } });
+    expect(card.querySelector("[data-remote-agent-badge]")).not.toBeNull();
+  });
+
+  it("never marks one of ours that somebody else was given access to", () => {
+    // The export notice is about an agent that runs HERE. "Shared with you" on
+    // it tells the owner their own agent belongs to somebody else.
+    const card = notice({ grantId: "grant-1", direction: "export", profile: { displayName: "Rae" } });
+    expect(card.querySelector("[data-remote-agent-badge]")).toBeNull();
+  });
+
+  it("says nothing at all about an entry written before notices carried a direction", () => {
+    const card = notice({ grantId: "grant-1", profile: { displayName: "Rae" } });
+    expect(card.querySelector("[data-remote-agent-badge]")).toBeNull();
+    // A control, so the case above is a missing BADGE rather than a missing card.
+    expect(within(card).getByText("Rae")).toBeInTheDocument();
+  });
+
+  it("refuses a direction that is not one of the two", () => {
+    // Stored data. A string that is not in the vocabulary must not reach the
+    // card as though it were, because the card branches on it.
+    const card = notice({ grantId: "grant-1", direction: "sideways", profile: { displayName: "Rae" } });
+    expect(card.querySelector("[data-remote-agent-badge]")).toBeNull();
+  });
+});

@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from "react";
+import type { AgentExecutionKind } from "@/lib/agentExecutionKind";
 import {
   useInfiniteQuery,
   useMutation,
@@ -32,6 +33,14 @@ export type ContextConnectionAgentItem = {
   membership: "direct" | "inherited" | "available";
   membershipMutable: boolean;
   sandboxed: boolean;
+  /**
+   * What executes this agent's turns, as the runtime resolved it from the
+   * agent's own entry. Absent when it named a kind this build cannot read.
+   *
+   * Undescribed is not local: ask `isRemoteAgent`, and take a false as "not
+   * known to run elsewhere" rather than as "runs here".
+   */
+  executionKind?: AgentExecutionKind;
 };
 
 export type ContextConnectionMemoryItem = {

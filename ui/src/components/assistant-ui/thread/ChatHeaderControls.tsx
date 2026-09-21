@@ -58,6 +58,8 @@ import {
   parseAgentIdFromKey,
   useSession,
 } from "@/contexts/SessionContext";
+import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
+import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
@@ -442,7 +444,13 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 px-4 py-3 text-xs">
             <dt className="text-muted-foreground">Agent</dt>
-            <dd className="min-w-0 truncate text-right text-foreground" title={agentLabel}>{agentLabel}</dd>
+            {/* The chat's own facts panel, where a person checks who they have
+                been talking to. `truncate` moved onto the label so the badge
+                keeps its size when a long name shortens. */}
+            <dd className="flex min-w-0 items-center justify-end gap-1.5 text-right text-foreground">
+              <span className="min-w-0 truncate" title={agentLabel}>{agentLabel}</span>
+              {isRemoteAgent(agent) && <RemoteAgentBadge className="shrink-0" />}
+            </dd>
             {createdDate && (
               <>
                 <dt className="text-muted-foreground">Created</dt>

@@ -18,6 +18,8 @@ import {
   AVATAR_STACK_FACE_CLASS,
   AVATAR_STACK_LIFTED_FACE_CLASS,
 } from "@/lib/avatarStack";
+import { isRemoteAgent } from "@/lib/agent-detail-policy";
+import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { ShowHelpersButton } from "@/components/chat/ShowHelpersButton";
 import { TeamTreeModal } from "@/components/chat/TeamTreeModal";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
@@ -278,8 +280,14 @@ export function MemberDetail({ member, now }: { member: StripMember; now: number
         className="h-8 w-8 shrink-0 rounded-full object-cover"
       />
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="truncate text-sm font-semibold leading-5 text-popover-foreground">{name}</span>
+          {/* The one detail popup the strip and the team map share, so a
+              teammate that runs on another installation is marked in both.
+              `agentOf` synthesises a row for an id the roster has no entry for,
+              which carries no execution kind: undescribed is not remote, so it
+              is correctly unmarked rather than guessed at. */}
+          {isRemoteAgent(agent) && <RemoteAgentBadge />}
           {isParent && (
             <span className="shrink-0 rounded-full border border-blue-400/30 bg-blue-400/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-wide text-blue-600 dark:text-blue-400">
               Parent chat

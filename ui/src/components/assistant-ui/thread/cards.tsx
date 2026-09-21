@@ -21,7 +21,12 @@ import {
 } from "lucide-react";
 import { Fragment, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { A2aPairCard, readA2aPairCardId, readA2aPairCardProfile } from "@/components/chat/A2aPairCard";
+import {
+  A2aPairCard,
+  readA2aPairCardDirection,
+  readA2aPairCardId,
+  readA2aPairCardProfile,
+} from "@/components/chat/A2aPairCard";
 import { CompactionEpisodeCard } from "@/components/chat/CompactionEpisodeCard";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { TelephoneCallEndedCard, TelephoneCallStartedCard } from "@/components/chat/TelephoneCallCard";
@@ -2220,6 +2225,7 @@ export function SystemNoticeCard(
         text={text}
         requestId={readA2aPairCardId(system.data, "requestId")}
         profile={readA2aPairCardProfile(system.data)}
+        direction={readA2aPairCardDirection(system.data)}
       />
     );
   }
@@ -2230,6 +2236,7 @@ export function SystemNoticeCard(
         text={text}
         grantId={readA2aPairCardId(system.data, "grantId")}
         profile={readA2aPairCardProfile(system.data)}
+        direction={readA2aPairCardDirection(system.data)}
       />
     );
   }
@@ -2240,6 +2247,7 @@ export function SystemNoticeCard(
         text={text}
         grantId={readA2aPairCardId(system.data, "grantId")}
         profile={readA2aPairCardProfile(system.data)}
+        direction={readA2aPairCardDirection(system.data)}
       />
     );
   }

@@ -235,12 +235,35 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async listAgents() {
-      const { getAllAgentProfiles } = await import("../agents/registry/profiles.js");
-      return getAllAgentProfiles().map((profile) => ({
-        id: profile.agentId,
-        name: profile.name,
-        description: profile.description ?? profile.strengths ?? null,
-      }));
+      const [{ getAllAgentProfiles }, { resolveAgentExecutionKind }, { listAgentEntries }, { loadConfig }] =
+        await Promise.all([
+          import("../agents/registry/profiles.js"),
+          import("../canon/agent-execution-kind.js"),
+          import("../commands/agents.config.js"),
+          import("../config/config.js"),
+        ]);
+      // THE KIND COMES FROM THE SAME OWNER THE ROSTER USES, not from the id and
+      // not from the profile. A person filing agents into a project is picking
+      // from a list where an agent that runs on somebody else's installation
+      // looks exactly like one of ours, and membership is the one thing they
+      // ARE allowed to change about it (operator ruling, 2026-09-20: the local
+      // receiver puts an imported agent wherever it likes). They should be able
+      // to see which is which while they do it.
+      const kindById = new Map(
+        listAgentEntries(loadConfig()).map((entry) => [entry.id, resolveAgentExecutionKind(entry.runtime)]),
+      );
+      return getAllAgentProfiles().map((profile) => {
+        const kind = kindById.get(profile.agentId);
+        return {
+          id: profile.agentId,
+          name: profile.name,
+          description: profile.description ?? profile.strengths ?? null,
+          // Absent when the entry names a kind this build cannot read, which is
+          // undescribed rather than local. A reader must not take the absence
+          // as "runs here".
+          ...(kind ? { executionKind: kind } : {}),
+        };
+      });
     },
 
     async isAgentJailed(agentId) {
