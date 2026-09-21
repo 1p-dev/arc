@@ -1,0 +1,693 @@
+/**
+ * A coordinator here messages an agent that runs on the other instance, and the
+ * answer wakes it exactly as a local teammate's would.
+ *
+ * Author: lane `{02f}` (section 02 chunk C part 2, the remote teammate arm),
+ * finished by `{02g}` after `{02f}` was cut off before its second run. The
+ * two-instance fixture, the pairing helper and the model harness are other
+ * lanes' and nothing here edits them.
+ *
+ * THIS IS THE FILE THE TOOL BRANCH RESTS ON. `agents/team-chat/remote-teammate.ts`
+ * is reachable the moment it ships: the roster lists imported agents, the two
+ * instances are paired, and naming one by `agentId` in the teammate tool is a
+ * thing an agent can do today. Every piece of it is unit-tested -- the arm's own
+ * refusals, the outbound send, the ingress disposition, the hop guard -- and
+ * every piece can be green while the two instances disagree about the one thing
+ * that matters: whether an agent here can talk to an agent there and be woken by
+ * the answer.
+ *
+ * ## The five things it proves, and where each is decided
+ *
+ *  1. A coordinator names the imported agent BY `agentId` -- the only form that
+ *     can reach the remote arm, because a sessionKey, a label and a threadId all
+ *     address a local session -- and the message arrives on the host as an
+ *     ordinary hosted turn, in a chat of the host's own, attributed to the peer.
+ *  2. The answer comes back as INPUT to the SENDING agent and wakes it once.
+ *     That turns on `chat: { kind: "local_agent" }` in `conversation/outbound.ts`,
+ *     which makes `resolveA2aInboundDisposition` answer `input` rather than
+ *     `projection`.
+ *  3. That input turn carries `remote_peer` provenance, in the coordinator's
+ *     own chat as on the host. What that provenance is WORTH is decided in one
+ *     place and pinned there; see the note on trust below.
+ *  4. The hop bound ends a ping-pong in words, with nothing left pending: the
+ *     send that is refused is made by the turn the PEER'S ANSWER woke, with no
+ *     person in the path.
+ *  5. The way out is `a2a/outbound-fetch.ts`, proved by the one thing only that
+ *     module can produce.
+ *
+ * ## What trust the woken turn carries, reported rather than assumed
+ *
+ * `conversation/ingress.ts` builds the input with `inputProvenance.kind =
+ * "remote_peer"`, `sourceChannel: "a2a"`, `sourceTool: "a2a-adapter"`, the
+ * conversation's `contextKey` as `continuationId`, and a `remoteAuthor` derived
+ * from the GRANT rather than from anything the sender said about itself. It goes
+ * through `deliverA2aPeerSessionInput` (`gateway/session-input-runtime.ts`),
+ * which is the one door that may carry that provenance: the plugin runtime's own
+ * `deliver` refuses it outright.
+ *
+ * `agents/session-owner-authority.ts` then makes a turn the answer STARTS
+ * strictly less privileged than one a local teammate's words start:
+ * `resolveSessionOwnerAuthority` returns `{ isOwner: false, source: "none" }`
+ * for a `remote_peer` sender before either arm is consulted, so neither the
+ * connection carrying it nor the session's sticky stamp can make it the owner.
+ * A local teammate's words reach the same queue with `inter_session`
+ * provenance and MAY inherit the session stamp.
+ *
+ * THAT RULE IS NOT ASSERTED HERE, AND TWO ATTEMPTS SAY WHY. Owner authority is
+ * spent on the owner-only tools, and this fixture gives it nothing to be spent
+ * on: no turn is offered one up front, because they are deferred behind
+ * `tools_load` (a case asserting on the offered tool list failed its own
+ * control), and the provisioned agent's tool policy excludes every owner-only
+ * tool a test instance has, so `tools_load` answers `unavailable_for_agent` to
+ * the operator's turn and the woken turn alike (a second case, same verdict
+ * from its control). Opening the policy means a config write and the hot
+ * reload `paired-conversation.ts` warns about. The rule is pinned where it is
+ * decided, through the REAL `agent` RPC, the real resolver and the real
+ * conversation store: `gateway/server-methods/agent.a2a-owner-authority.test.ts`
+ * ("is false in a session that carries the sticky stamp", "is false even on an
+ * admin-scoped connection"). What this file proves is the half only two
+ * instances can: that the answer really arrives with the provenance that rule
+ * keys on.
+ *
+ * THE OTHER HALF, STATED BECAUSE THE RULE ABOVE DOES NOT COVER IT. The ingress
+ * delivers with `steerMode: "interrupt"`, so an answer that arrives while the
+ * coordinator is still RUNNING is injected into that run rather than starting
+ * one, and a run keeps the tools it was started with. Owner authority is
+ * resolved when a run starts, so a peer's words steered into the operator's
+ * own turn sit, attributed as a remote author, in the context of a run that
+ * holds the owner-only tools. A local teammate's words steered into the same
+ * run get exactly that too, so the answer to "does it get anything a local
+ * teammate's words would not" is still no. It is nonetheless new: before the
+ * teammate arm a peer's words only ever entered a hosted chat, which is never
+ * an owner session. The host's answer is delayed here so that every run of
+ * this file takes the same path, an idle wake, rather than whichever one the
+ * box's load picked.
+ *
+ * ## What is NOT here, and where it is instead
+ *
+ * A REPLAYED FRAME. The ingress keys its delivery on `a2aCorrelationKey`, so a
+ * frame the peer sends twice is one delivery. That is pinned through the REAL
+ * ingress and the REAL queue store in `src/a2a/conversation/ingress.test.ts`
+ * ("wakes the agent once when the transport retries one delivered message"),
+ * which asserts the durable UNIQUE rather than a double that agrees. It is the
+ * same line of code for both arms: `disposition === "input"` is one branch, and
+ * a teammate conversation differs only in which agent the row names. It is not
+ * repeated here because provoking a genuine replay between two live instances
+ * needs a restart mid-turn or an interposed proxy, and the key binding
+ * correctly refuses the second (`paired-conversation.ts`).
+ *
+ * THE COST. Two full boots, a pairing, and seven turns across two machines.
+ */
+
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../src/sessions/team-chat.js";
+import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import type { TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
+import { HARNESS_RESPONSES_MODEL, putHarnessScenario, readHarnessRequests } from "./harness-provider.js";
+import { hostedChatKeys, startPairedConversation, type PairedConversation } from "./paired-conversation.js";
+import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
+
+/** Two full boots, a pairing, and seven turns across two machines. */
+const SUITE_TIMEOUT_MS = 40 * 60 * 1000;
+const CASE_TIMEOUT_MS = 14 * 60 * 1000;
+
+let paired: PairedConversation;
+/** The SENDING agent's own chat on this instance. Not a chat with the peer. */
+let coordinatorKey: string;
+/** The chat the teammate conversation opened on the host. Derived, so found. */
+let teammateHostedKey: string;
+
+/**
+ * How long the host's model takes to answer.
+ *
+ * LONG ENOUGH THAT THE COORDINATOR'S OWN TURN HAS ENDED, which is what makes
+ * the answer WAKE it rather than steer into a run that is still going. The
+ * harness otherwise answers in about fifty milliseconds, inside the turn that
+ * sent the message, and "woken" would then mean "interrupted" on some runs and
+ * not others.
+ */
+const HOST_ANSWER_DELAY_MS = 10_000;
+/**
+ * How long the woken turn's model takes before it sends again, in the hop case.
+ * The window in which the chain is put at the bound; see that case.
+ */
+const WOKEN_SEND_DELAY_MS = 20_000;
+
+type HistoryRow = {
+  role?: string;
+  provenance?: { kind?: string };
+  content?: string | Array<{ type?: string; text?: string }>;
+  [key: string]: unknown;
+};
+
+async function history(params: { which: "requester" | "owner"; sessionKey: string }): Promise<HistoryRow[]> {
+  const instance = params.which === "requester" ? paired.requester : paired.owner;
+  const reply = await instance.rpc<{ messages?: HistoryRow[] }>("chat.history", {
+    sessionKey: params.sessionKey,
+    limit: 100,
+  });
+  return reply.messages ?? [];
+}
+
+/** The text a row carries, whichever shape its writer used. */
+function textOf(rows: HistoryRow[]): string {
+  return rows
+    .flatMap((row) => {
+      const content = row.content;
+      if (typeof content === "string") {
+        return [content];
+      }
+      return Array.isArray(content) ? content.map((part) => part?.text ?? "") : [];
+    })
+    .join("\n");
+}
+
+/**
+ * One instance's `easy.db`, read straight off the file.
+ *
+ * Raw and read-only, the way `conversation-round-trip.e2e.test.ts` reads the
+ * host's task states: opening the shared handle would migrate a file this
+ * process is only meant to observe, and the question is always what the RUNNING
+ * instance put there. WAL lets a reader in while the gateway holds it.
+ */
+function readRows<T>(instance: "requester" | "owner", sql: string, ...params: unknown[]): T[] {
+  const { DatabaseSync } = requireNodeSqlite();
+  const stateDir = (instance === "requester" ? paired.requester : paired.owner).stateDir;
+  const db = new DatabaseSync(path.join(stateDir, "easy.db"), { readOnly: true });
+  try {
+    return db.prepare(sql).all(...(params as never[])) as T[];
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Change one row in the REQUESTER's file, for the two cases that cannot be
+ * reached by talking to the instance.
+ *
+ * A hundred real turns to reach the hop bound would cost this suite an hour of
+ * two machines' time for a number, and there is no RPC that repoints an
+ * imported publication at an address the guard must refuse. Both are one column
+ * on one row, and `conversation-mapping.e2e.test.ts` already establishes that a
+ * test process may write this file while the gateway holds it.
+ */
+function writeRequesterRow(sql: string, ...params: unknown[]): number {
+  const { DatabaseSync } = requireNodeSqlite();
+  const db = new DatabaseSync(path.join(paired.requester.stateDir, "easy.db"));
+  try {
+    return db.prepare(sql).run(...(params as never[])).changes as number;
+  } finally {
+    db.close();
+  }
+}
+
+/** This instance's own conversation row for the teammate exchange. */
+function teammateConversation(): { context_key: string; chain_hop: number | null; local_agent_id: string } {
+  const rows = readRows<{ context_key: string; chain_hop: number | null; local_agent_id: string }>(
+    "requester",
+    "SELECT context_key, chain_hop, local_agent_id FROM a2a_contexts WHERE local_session_key = ? AND role = 'client'",
+    coordinatorKey,
+  );
+  const row = rows[0];
+  if (!row) {
+    throw new Error(`no client-role conversation for ${coordinatorKey}; the teammate send opened none`);
+  }
+  return row;
+}
+
+/** How many task rows this conversation has, which a refused send must not grow. */
+function taskCountFor(contextKey: string): number {
+  return (
+    readRows<{ n: number }>("requester", "SELECT COUNT(*) AS n FROM a2a_tasks WHERE context_key = ?", contextKey)[0]
+      ?.n ?? 0
+  );
+}
+
+/**
+ * Ask the coordinator something, with its model's answers scripted first.
+ *
+ * ONE PROVIDER REQUEST CONSUMES ONE STEP, so a tool call and the words that
+ * follow its result are two steps, and a turn woken by the peer's answer is a
+ * third. A scenario that runs out falls back to the harness's echo, which is
+ * how an unexpected extra turn shows up rather than passing unnoticed.
+ */
+async function askCoordinator(params: { ask: string; steps: TestHarnessStep[] }): Promise<void> {
+  await putHarnessScenario({ origin: paired.requesterHarness.origin, key: coordinatorKey, steps: params.steps });
+  const ack = await paired.requester.rpc<{ status?: string }>("chat.send", {
+    sessionKey: coordinatorKey,
+    message: params.ask,
+    idempotencyKey: `journey-${params.ask}`,
+  });
+  expect(ack.status, `the coordinator would not take the ask: ${JSON.stringify(ack)}`).toBe("started");
+}
+
+/** One teammate tool call, named by `agentId` because nothing else can reach the arm. */
+function teammateCall(params: { action: "start" | "send"; message: string }): TestHarnessStep {
+  return {
+    type: "tool_call",
+    name: "teammate",
+    arguments: {
+      action: params.action,
+      agentId: paired.paired.importedAgentId,
+      ...(params.action === "start" ? { title: "Asking the other instance" } : {}),
+      message: params.message,
+    },
+  };
+}
+
+/**
+ * What the HOST's agent answers next, whichever chat the conversation opens.
+ *
+ * SCRIPTED UNDER THE HARNESS'S `default` KEY, and that is the only way it can
+ * be done here. A scenario is claimed by session id, run id or `default`
+ * (`agents/test-harness/server.ts`), and a teammate conversation's hosted chat
+ * key is derived from a context id the importer mints -- it does not exist
+ * until the message has arrived, by which time the host has already taken its
+ * turn. `paired-conversation.ts`'s `scriptHostReply` needs that key, so this
+ * is its keyless sibling rather than a second mechanism.
+ *
+ * AND THE REPLY HAS TO BE SCRIPTED, not left to the harness's echo. The echo
+ * returns the text its model was handed, which on this wire is the host's own
+ * `[system] time: ... [/system]` entry rather than the sentinel: the first run
+ * of this file asserted on an echoed sentinel and waited eight minutes for a
+ * reply that had in fact already arrived, carrying the wrong words. A scripted
+ * reply repeats nothing of the ask, so what comes back is the host's own
+ * speech and the two directions are separable.
+ */
+async function scriptHostAnswer(text: string): Promise<void> {
+  const step = { type: "text" as const, text, delayMs: HOST_ANSWER_DELAY_MS };
+  await putHarnessScenario({
+    origin: paired.ownerHarness.origin,
+    key: "default",
+    // SEVERAL COPIES OF ONE ANSWER, because `default` is claimed by every
+    // request on that instance that has no scenario of its own -- the hosting
+    // side makes model calls of its own, auto-titling among them, and a single
+    // step would be consumed by whichever came first while the reply fell
+    // through to the echo. Identical steps make "which one claimed it"
+    // irrelevant rather than lucky.
+    steps: Array.from({ length: 6 }, () => step),
+  });
+}
+
+/** Poll until `read` answers something truthy, or say what was last seen. */
+async function until<T>(params: {
+  what: string;
+  deadlineMs: number;
+  read: () => Promise<T | undefined>;
+  pollMs?: number;
+}): Promise<T> {
+  const deadline = Date.now() + params.deadlineMs;
+  let lastFailure = "nothing has been read yet";
+  while (Date.now() < deadline) {
+    try {
+      const value = await params.read();
+      if (value !== undefined && value !== null && value !== false) {
+        return value;
+      }
+      lastFailure = "the condition has not held yet";
+    } catch (error) {
+      // A busy full-boot instance drops sockets. That is a retry, not an answer.
+      lastFailure = error instanceof Error ? error.message : String(error);
+    }
+    await new Promise((resolve) => setTimeout(resolve, params.pollMs ?? 3_000));
+  }
+  throw new Error(`${params.what} did not happen within ${params.deadlineMs}ms; last: ${lastFailure}`);
+}
+
+/** Every user row in the coordinator's chat that a peer wrote. */
+async function peerAuthoredRows(): Promise<HistoryRow[]> {
+  const rows = await history({ which: "requester", sessionKey: coordinatorKey });
+  return rows.filter((row) => row.role === "user" && row.provenance?.kind === "remote_peer");
+}
+
+/** What the coordinator's own model was handed, oldest first. */
+async function coordinatorCaptures(): Promise<string[]> {
+  const captures = await readHarnessRequests({ origin: paired.requesterHarness.origin, key: coordinatorKey });
+  return captures.map((capture) => JSON.stringify(capture.body ?? {}));
+}
+
+beforeAll(async () => {
+  paired = await startPairedConversation({ timeoutMs: SUITE_TIMEOUT_MS, names: ["host", "coordinator"] });
+
+  // NOTHING IS SET ON THE HOST'S AGENT, and the first run of this file proved
+  // it needs nothing: the second hosted chat resolved a harness model of its
+  // own accord (`easy-test-harness/anthropic-128k`, read out of the chat's
+  // `model_change` entry) and served its turn in 55 ms. An `agents.update`
+  // here bought nothing and cost a hot reload, which `paired-conversation.ts`
+  // warns about for good reason. What the host answers is scripted instead,
+  // through `scriptHostAnswer`.
+
+  // The coordinator: an agent of this instance's own, in its own chat. A
+  // PROVISIONED agent in a new session, never a created agent -- `agents.create`
+  // writes the config and the watcher answers with a reload, which costs a turn
+  // (`harness-turn.e2e.test.ts`).
+  const created = await paired.requester.rpc<{ key: string }>("sessions.create", { agentId: PROVISIONED_AGENT_ID });
+  coordinatorKey = created.key;
+  const patched = await paired.requester.rpc<Record<string, unknown>>("sessions.patch", {
+    key: coordinatorKey,
+    model: HARNESS_RESPONSES_MODEL,
+  });
+  const [harnessProvider, harnessModel] = HARNESS_RESPONSES_MODEL.split("/");
+  const confirmed = JSON.stringify(patched);
+  if (!harnessProvider || !harnessModel || !confirmed.includes(harnessProvider) || !confirmed.includes(harnessModel)) {
+    throw new Error(`teammate journey setup: the coordinator did not resolve ${HARNESS_RESPONSES_MODEL}: ${confirmed}`);
+  }
+}, SUITE_TIMEOUT_MS);
+
+// A failing case keeps both temp homes: why a message was refused lives in the
+// receiving instance's log and nowhere else.
+let anyCaseFailed = false;
+afterEach((ctx) => {
+  if (ctx.task.result?.state === "fail") {
+    anyCaseFailed = true;
+  }
+});
+
+afterAll(async () => {
+  await paired?.stop({ keepHome: anyCaseFailed });
+});
+
+describe("an agent here talking to an agent on the other instance", () => {
+  it(
+    "names it by agentId, is answered in its own chat, and is woken exactly once",
+    async () => {
+      // TWO NONCES, ONE PER DIRECTION. The ask carries `sentinel` and the
+      // host's scripted answer carries `answer`, so neither side's words can be
+      // an echo of the other's and each direction is assertable on its own.
+      const sentinel = `teammate-${randomUUID().slice(0, 8)}`;
+      const answer = `answer-${randomUUID().slice(0, 8)}`;
+      const woke = `woke-${randomUUID().slice(0, 8)}`;
+      const knownChats = await hostedChatKeys(paired.owner);
+      await scriptHostAnswer(`Quite so: ${answer}`);
+
+      await askCoordinator({
+        ask: `ask the other instance to repeat ${sentinel}`,
+        steps: [
+          teammateCall({ action: "start", message: `please repeat exactly: ${sentinel}` }),
+          // The coordinator's own words once the tool has answered. It is not
+          // waiting for anything: a remote teammate has no local run to wait
+          // for, which is one of the five actions the arm refuses in words.
+          { type: "text", text: `asked them about ${sentinel}` },
+          // And the turn the PEER'S ANSWER wakes. A third step is only claimed
+          // if a third request happens, which is the observable this case is
+          // about.
+          { type: "text", text: `${woke}: they answered` },
+        ],
+      });
+
+      // (1) THE MESSAGE ARRIVED AS AN ORDINARY HOSTED TURN, in a chat of the
+      // host's own that this conversation opened. A second chat, because a
+      // teammate conversation is a second conversation: the fixture's direct
+      // chat is still there beside it.
+      teammateHostedKey = await until({
+        what: "the host opened a chat for the teammate conversation",
+        deadlineMs: 6 * 60 * 1000,
+        read: async () => (await hostedChatKeys(paired.owner)).find((key) => !knownChats.includes(key)),
+      });
+      expect(teammateHostedKey).toContain(":a2a:");
+
+      const arrived = await until({
+        what: "the coordinator's words reached the host",
+        deadlineMs: 6 * 60 * 1000,
+        read: async () => {
+          const rows = await history({ which: "owner", sessionKey: teammateHostedKey });
+          const mine = rows.filter((row) => row.role === "user" && textOf([row]).includes(sentinel));
+          return mine.length > 0 ? mine : undefined;
+        },
+      });
+      // Delivered ONCE, and as the peer rather than as the host's own operator:
+      // a peer's message reaching the model as the local operator's is the
+      // impersonation `docs/access.md` forbids.
+      expect(arrived, "the coordinator's message was delivered to the host more than once").toHaveLength(1);
+      expect(JSON.stringify(arrived[0])).toContain("remote_peer");
+      expect(JSON.stringify(arrived[0])).not.toContain("external_user");
+
+      // (2) THE ANSWER CAME BACK AS INPUT TO THE SENDING AGENT, not as a
+      // projection into a chat nobody is watching. A projected reply would be an
+      // ASSISTANT row here and would wake nothing; input is a user row the queue
+      // delivered, carrying the host's OWN nonce and not a word of the ask.
+      const input = await until({
+        what: "the peer's answer arrived as input to the coordinator",
+        deadlineMs: 8 * 60 * 1000,
+        read: async () => {
+          const rows = (await peerAuthoredRows()).filter((row) => textOf([row]).includes(answer));
+          return rows.length > 0 ? rows : undefined;
+        },
+      });
+      expect(textOf(input), "the answer was an echo, so it proves nothing about the reply direction").not.toContain(
+        sentinel,
+      );
+      // (3) AS THE PEER, HERE TOO. `peerAuthoredRows` already kept only rows
+      // whose provenance is `remote_peer`, which is the kind the owner-authority
+      // rule keys on; what is added is that the row is not ALSO readable as a
+      // person's at a surface of this instance.
+      expect(JSON.stringify(input[0])).not.toContain("external_user");
+
+      // AND IT WOKE THE COORDINATOR, which is the half a delivered row does not
+      // prove on its own. The scripted third step is words no model could
+      // produce, so its appearance in this chat means a third turn genuinely
+      // ran, and it can only have been the one the answer woke.
+      await until({
+        what: "the answer woke the coordinator",
+        deadlineMs: 8 * 60 * 1000,
+        read: async () => textOf(await history({ which: "requester", sessionKey: coordinatorKey })).includes(woke),
+      });
+
+      // EXACTLY ONCE. Counted on ROWS rather than on provider requests: both
+      // instances make model calls of their own, auto-titling among them, and a
+      // count of those would fail for a reason that has nothing to do with
+      // waking. A second delivery of the same answer would append a second
+      // peer-authored row, because the queue dedupes on the correlation key and
+      // nothing else.
+      expect(input, "the peer's answer was delivered to the coordinator more than once").toHaveLength(1);
+
+      // And the answer really reached the MODEL, which the transcript cannot
+      // say: a turn that died before it reached a provider leaves much the same
+      // trace as one that ran.
+      const served = await coordinatorCaptures();
+      expect(
+        served.filter((body) => body.includes(answer)).length,
+        "the peer's answer never reached the coordinator's model",
+      ).toBeGreaterThan(0);
+
+      // (3) AND THE ARM THAT RAN WAS THE REMOTE ONE, asserted on the STORE
+      // rather than on the tool's payload.
+      //
+      // NOT ON THE PROVIDER CAPTURE, deliberately: a capture carries the tool
+      // DEFINITIONS as well as the results, and the teammate tool's own
+      // description contains the words "hopsRemaining", "remote" and "threadId".
+      // A substring assertion over that body would pass against a tool that was
+      // merely offered and never called, which is the instrument that reports
+      // success while telling you nothing.
+      //
+      // The row is unambiguous. A client-role conversation on the import grant
+      // whose `local_agent_id` is the SENDING agent can only have come from
+      // `chat: { kind: "local_agent" }`: a direct chat names the IMPORTED agent
+      // there, and that one field is the whole difference between the peer's
+      // answer being input and being a projection.
+      const conversation = teammateConversation();
+      expect(conversation.local_agent_id).toBe(PROVISIONED_AGENT_ID);
+      expect(conversation.local_agent_id).not.toBe(paired.paired.importedAgentId);
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  it(
+    "stops a ping-pong at the hop bound, in words, with nothing left pending",
+    async () => {
+      // THE SEND THAT MUST BE REFUSED IS THE ONE NO PERSON IS BEHIND. A person
+      // typing into the coordinator's chat breaks every chain that chat carries
+      // (`resetA2aChainsForLocalTurn`, called from `chat.send`), and rightly: a
+      // human in the path is the evidence that it is not a loop. So a chain put
+      // at the bound BEFORE asking the coordinator anything is gone by the time
+      // it sends, and the first version of this case, which did exactly that,
+      // could not have passed. The loop the bound exists for is the other one:
+      // the peer answers, the answer wakes the coordinator, the coordinator
+      // sends again, and nobody is there.
+      //
+      // A HUNDRED REAL TURNS IS THE WRONG INSTRUMENT for reaching the bound, and
+      // so is a second bound injected for tests: the bound is one constant
+      // (`TEAM_CHAT_MAX_CAUSAL_HOPS`) and a seam that could lower it in a
+      // running gateway is a seam an operator could find. The count lives on
+      // the conversation row, so the row is put AT the bound while the woken
+      // turn's model is still "thinking" -- `WOKEN_SEND_DELAY_MS` on its step
+      // is that window -- and its send is then the one over it.
+      const conversation = teammateConversation();
+      const hostRowsBefore = (await history({ which: "owner", sessionKey: teammateHostedKey })).length;
+      const tasksBefore = taskCountFor(conversation.context_key);
+      const ping = `ping-${randomUUID().slice(0, 8)}`;
+      const pong = `pong-${randomUUID().slice(0, 8)}`;
+      const again = `again-${randomUUID().slice(0, 8)}`;
+      const stopped = `stopped-${randomUUID().slice(0, 8)}`;
+      await scriptHostAnswer(`Here you are: ${pong}`);
+
+      await askCoordinator({
+        ask: `ask them about ${ping}`,
+        steps: [
+          teammateCall({ action: "send", message: `what about ${ping}` }),
+          { type: "text", text: `asked about ${ping}` },
+          // THE WOKEN TURN, and the leg of the ping-pong that has no person in
+          // it. Held open so the chain can be put at the bound under it.
+          { ...teammateCall({ action: "send", message: `and ${again}` }), delayMs: WOKEN_SEND_DELAY_MS },
+          { type: "text", text: `${stopped}: they said no` },
+        ],
+      });
+
+      // THE FIRST LEG WENT, which is the control for everything below: a person
+      // asked, so the chain was broken and this send was well inside the bound.
+      // Read off the file rather than over RPC, because the window that follows
+      // is timed and the file answers whatever the gateway's event loop is doing.
+      await until({
+        what: "the coordinator's first send opened a task",
+        deadlineMs: 6 * 60 * 1000,
+        pollMs: 500,
+        read: async () => taskCountFor(conversation.context_key) === tasksBefore + 1,
+      });
+      // THE HOST FINISHED ANSWERING IT. The terminal status is the stream's last
+      // frame and the answer is the one before it, so by now the answer has been
+      // handed to the queue and the woken turn's model is inside its delay.
+      await until({
+        what: "the host finished answering the first send",
+        deadlineMs: 6 * 60 * 1000,
+        pollMs: 500,
+        read: async () =>
+          readRows<{ state: string }>(
+            "requester",
+            "SELECT state FROM a2a_tasks WHERE context_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            conversation.context_key,
+          )[0]?.state === "completed",
+      });
+      const beforeSeed = teammateConversation();
+      const changed = writeRequesterRow(
+        "UPDATE a2a_contexts SET chain_id = COALESCE(chain_id, ?), chain_hop = ? WHERE context_key = ?",
+        `journey-${randomUUID().slice(0, 8)}`,
+        TEAM_CHAT_MAX_CAUSAL_HOPS,
+        conversation.context_key,
+      );
+      expect(changed, "the chain was not put at the bound, so this case proves nothing").toBe(1);
+
+      // THE REFUSAL REACHED THE MODEL AS WORDS. `describeA2aExecutionRefusal`
+      // says what happened and what to do instead, which is the difference
+      // between a bound an agent can work with and one that reads as a fault.
+      const said = await until({
+        what: "the hop refusal reached the coordinator's model",
+        deadlineMs: 6 * 60 * 1000,
+        read: async () => {
+          const served = await coordinatorCaptures();
+          return served.some((body) => body.includes("has gone back and forth too many times"));
+        },
+      });
+      expect(said).toBe(true);
+
+      // And the coordinator carried on and said so, rather than stalling on a
+      // tool that never answered.
+      await until({
+        what: "the coordinator answered after the refusal",
+        deadlineMs: 6 * 60 * 1000,
+        read: async () => textOf(await history({ which: "requester", sessionKey: coordinatorKey })).includes(stopped),
+      });
+
+      // IT WAS THE WOKEN TURN THAT WAS REFUSED, not the person's. The host's
+      // second answer is in this chat as the peer's words, so the turn that
+      // followed it is the one that tried to send.
+      expect(
+        (await peerAuthoredRows()).filter((row) => textOf([row]).includes(pong)),
+        "the host's answer to the first leg never arrived, so no turn was woken to send the second",
+      ).toHaveLength(1);
+
+      // NOTHING LEFT PENDING, AND NOTHING LEFT THE INSTANCE. The hop is taken
+      // before the request is built, so a refused send makes no task row, writes
+      // no delivery notice to chase, and the host never hears of it. One task
+      // more than before, which is the first leg's; one user row more on the
+      // host, which is the first leg's too, plus its own answer.
+      expect(taskCountFor(conversation.context_key), "the refused send opened a task on the conversation").toBe(
+        tasksBefore + 1,
+      );
+      expect(
+        textOf(await history({ which: "requester", sessionKey: coordinatorKey })),
+        "the chat is still waiting on a message that never left",
+      ).not.toContain("has not been confirmed yet");
+      const hostRows = await history({ which: "owner", sessionKey: teammateHostedKey });
+      expect(textOf(hostRows), "the first leg never reached the host, so the control is blind").toContain(ping);
+      expect(textOf(hostRows), "a send over the bound reached the host anyway").not.toContain(again);
+      expect(hostRows.length, "the host's chat did not grow by the first leg").toBeGreaterThan(hostRowsBefore);
+
+      // Put the chain back where the first leg left it, so the file leaves the
+      // fixture as it found it.
+      writeRequesterRow(
+        "UPDATE a2a_contexts SET chain_hop = ? WHERE context_key = ?",
+        beforeSeed.chain_hop,
+        conversation.context_key,
+      );
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  it(
+    "makes its call through the guarded way out, which is what refuses an address nobody paired with",
+    async () => {
+      // (5) THE ONE WAY OUT, proved by the one thing only it can produce.
+      //
+      // A happy call cannot show which fetch made it: a guarded call and an
+      // unguarded one to 127.0.0.1 look identical from both ends. What is
+      // unmistakable is the REFUSAL. `a2a/outbound-fetch.ts` is the only caller
+      // on this instance that passes `auditContext: "a2a-outbound"`, and the
+      // address it refuses here is one no origin pin would have stopped: the
+      // publication's own origin, a link-local literal, which `PERSON_OPENABLE_RANGES`
+      // deliberately leaves out because 169.254.169.254 is a cloud metadata
+      // endpoint and nobody pairs with one. So this is also the G7 rule holding
+      // over a real send: `personApprovedOrigin` does not open link-local.
+      const blocked = "http://169.254.169.254:1/__a2a__/agent/general";
+      const publications = readRows<{ publication_id: string; card_url: string }>(
+        "requester",
+        "SELECT publication_id, card_url FROM a2a_published_agents WHERE card_url IS NOT NULL",
+      );
+      expect(publications, "the importer holds no card url to repoint").toHaveLength(1);
+      const publication = publications[0];
+      if (!publication) {
+        throw new Error("the importer holds no card url to repoint");
+      }
+      const logBefore = fs.existsSync(paired.requester.logPath)
+        ? fs.readFileSync(paired.requester.logPath, "utf8").length
+        : 0;
+      writeRequesterRow("UPDATE a2a_published_agents SET card_url = ? WHERE publication_id = ?", blocked, publication.publication_id);
+
+      try {
+        const tried = `tried-${randomUUID().slice(0, 8)}`;
+        await askCoordinator({
+          ask: "try them again",
+          steps: [teammateCall({ action: "send", message: "anyone there" }), { type: "text", text: `${tried}: sent` }],
+        });
+
+        // THE GUARD'S OWN LINE, naming the module that asked for it. It carries
+        // the origin and never the path, because a share url's path carries a
+        // token documented as a secret.
+        const audit = await until({
+          what: "the outbound guard refused the link-local destination",
+          deadlineMs: 6 * 60 * 1000,
+          read: async () =>
+            fs
+              .readFileSync(paired.requester.logPath, "utf8")
+              .slice(logBefore)
+              .split("\n")
+              .find((line) => line.includes("blocked URL fetch (a2a-outbound)")),
+        });
+        expect(audit).toContain("169.254.169.254");
+        // The ORIGIN and never the path: a share url's path carries a token
+        // documented as a secret where it is minted, and the guard's audit line
+        // used to write origin plus pathname.
+        expect(audit, "the audit line wrote the share path").not.toContain("/__a2a__/agent/");
+      } finally {
+        writeRequesterRow(
+          "UPDATE a2a_published_agents SET card_url = ? WHERE publication_id = ?",
+          publication.card_url,
+          publication.publication_id,
+        );
+      }
+    },
+    CASE_TIMEOUT_MS,
+  );
+});
