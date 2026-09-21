@@ -34,7 +34,13 @@ export function createWorkspaceFixture(): WorkspaceFixture {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "search-indexer-ws-"));
   tempDirs.add(root);
   const stateDir = path.join(root, "state");
-  fs.mkdirSync(path.join(stateDir, "skills"), { recursive: true });
+  fs.mkdirSync(stateDir, { recursive: true });
+  // The skills tree belongs to the CONFIG HOME, and a tenant's state dir holds
+  // no `skills/` at all. Building it the other way is what let #751 live in
+  // this service unnoticed: the fixture reproduced the bug and then agreed
+  // with it.
+  const configHome = path.join(root, "config-home");
+  fs.mkdirSync(path.join(configHome, "skills"), { recursive: true });
   const configPath = path.join(root, "openclaw.json");
   fs.writeFileSync(configPath, "{}");
 
@@ -70,6 +76,7 @@ export function createWorkspaceFixture(): WorkspaceFixture {
     sessionPaceMs: 0,
     easyConfigPath: configPath,
     easyStateDir: stateDir,
+    easyConfigHome: configHome,
     pluginDbPath,
     workspaceBasePath: path.join(root, "workspaces"),
     homeDir: path.join(root, "home"),
