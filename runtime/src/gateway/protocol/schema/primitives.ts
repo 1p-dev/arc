@@ -38,7 +38,10 @@ export const SessionLabelString = Type.String({
  */
 const RemoteAuthorSchema = Type.Object(
   {
-    kind: Type.Union([Type.Literal("human"), Type.Literal("agent")]),
+    // `visitor` is a stranger on an open publication's public link, where
+    // nobody authenticated and the display name is this instance's own
+    // constant. Its owner is `sessions/remote-author.ts`; this is the wire copy.
+    kind: Type.Union([Type.Literal("human"), Type.Literal("agent"), Type.Literal("visitor")]),
     displayName: NonEmptyString,
     peerId: NonEmptyString,
     avatarRef: Type.Optional(NonEmptyString),

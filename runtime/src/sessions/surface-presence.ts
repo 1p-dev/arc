@@ -346,7 +346,9 @@ function surfaceLabel(surface: string, meta?: string): string {
 function surfaceFragment(attachment: { surface: string; label?: string; meta?: string; frontTab?: { host: string; title: string } }): string {
   const base = attachment.label ?? surfaceLabel(attachment.surface, attachment.meta);
   const tab = attachment.frontTab;
-  if (!tab) return base;
+  if (!tab) {
+    return base;
+  }
   const named = tab.title ? `${tab.title} (${tab.host})` : tab.host;
   return `${base}; looking at ${named}`;
 }
