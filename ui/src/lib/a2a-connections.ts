@@ -169,7 +169,19 @@ export type A2aPairingRequestRow = {
   requestId: string;
   direction: A2aGrantDirection;
   granteePeerId: string;
+  /** The publication asked for, on a request made OF us. Empty on one WE made. */
   publicationId: string;
+  /**
+   * A request WE made: where the pasted link led, as an origin, and the id of
+   * the key that answered there.
+   *
+   * What was ASKED, unproved, and never an installation this one knows: the
+   * runtime writes no peer and no publication for it until the other side has
+   * proved it holds the code, so a link that leads somewhere else can name
+   * nothing here but its own request.
+   */
+  askedOrigin?: string;
+  askedKeyId?: string;
   attempts: number;
   /** What `attempts` counts towards. The runtime owns the limit; this carries it. */
   maxAttempts: number;
@@ -221,10 +233,9 @@ export type A2aSharePreviewResult = { card: A2aShareCard; url: string };
 export type A2aUnpublishResult = { publicationId: string; revokedGrants: number };
 export type A2aPublicationListResult = { publications: A2aPublicationRow[] };
 export type A2aPairRequestResult = {
+  /** The request and no peer or publication: neither exists until the other side proves itself. */
   request: A2aPairingRequestRow;
-  peer: A2aPeerRow;
-  publication: A2aPublicationRow;
-  /** The URL just pasted, echoed back. Always present, unlike a row's. */
+  /** Where the pasted link led, as an origin, echoed back. Always present. */
   cardUrl: string;
 };
 /** The only result in the family that carries a secret. */

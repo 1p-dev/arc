@@ -167,16 +167,39 @@ function installInternalHooksIfEnabled(): void {
 }
 
 /**
+ * Is this installer already recorded?
+ *
+ * BY NAME, not by function identity. The state above is on a slot so that a
+ * second module graph finds the same registrations, but identity is per graph:
+ * when the plugin loader's jiti evaluates its own copy of
+ * `register-core-hooks.ts`, the same three installers arrive as three new
+ * functions, an identity check passes them all, and every hook then runs twice.
+ * For `before_prompt_build` the runner CONCATENATES the two results, so the
+ * final system context and the model-bound tail were each sent twice. Measured
+ * on a from-source instance, 2026-09-21: `handlers=2 distinctFns=2`. The name
+ * is the same in both graphs, so a second copy is a no-op by construction.
+ *
+ * An installer with no name falls back to identity: keying those on `""` would
+ * drop every anonymous installer after the first, which loses hooks rather
+ * than doubling them. `engram/concepts/problems/plugin-double-evaluation.md`.
+ */
+function hasCoreHookInstaller(install: CoreHookInstaller): boolean {
+  return install.name
+    ? state.installers.some((existing) => existing.name === install.name)
+    : state.installers.includes(install);
+}
+
+/**
  * Register installers (each called once with the recording api). Idempotent
- * by identity, so a module that registers at import can be imported from
- * more than one place. Registrations after a build rebuild on the next read;
- * a legacy hook registered after the runner was initialised is installed
- * right here, under the same config gate.
+ * by name, so a module that registers at import can be imported from more
+ * than one place AND evaluated in more than one module graph. Registrations
+ * after a build rebuild on the next read; a legacy hook registered after the
+ * runner was initialised is installed right here, under the same config gate.
  */
 export function registerCoreHookInstallers(installers: readonly CoreHookInstaller[]): void {
   let added = false;
   for (const install of installers) {
-    if (state.installers.includes(install)) {
+    if (hasCoreHookInstaller(install)) {
       continue;
     }
     state.installers.push(install);
@@ -349,7 +372,7 @@ export function clearCoreServicesForTest(): void {
 export function registerCoreHookInstallersBefore(installers: readonly CoreHookInstaller[]): void {
   let added = false;
   for (const install of [...installers].toReversed()) {
-    if (state.installers.includes(install)) {
+    if (hasCoreHookInstaller(install)) {
       continue;
     }
     state.installers.unshift(install);

@@ -22,6 +22,7 @@ import {
   coreTypedHooks,
   installCoreInternalHooks,
   registerCoreHookInstallers,
+  registerCoreHookInstallersBefore,
   resetCoreRegistrationsForTests,
 } from "./core-registrations.js";
 import { getGlobalHookRunner, initializeGlobalHookRunner, resetGlobalHookRunner } from "./hook-runner-global.js";
@@ -239,5 +240,85 @@ describe("a real boot registers more than once (chunk 23's passes)", () => {
     expect(getRegisteredEventKeys()).not.toContain("agent:bootstrap");
     initializeGlobalHookRunner(registry(), enabled);
     expect(getRegisteredEventKeys().filter((k) => k === "agent:bootstrap")).toHaveLength(1);
+  });
+});
+
+/**
+ * The passes above re-register the SAME function objects, so an identity check
+ * satisfies them, and they stayed green while every turn on a from-source
+ * instance built its prompt twice. What they do not model is a second module
+ * GRAPH: the plugin loader's jiti evaluates its own copy of
+ * `agents/prompt/register-core-hooks.ts`, and the same installers arrive as new
+ * functions under the same names. Measured 2026-09-21 on a fresh instance:
+ * `registerCoreHookInstallers ... already=false,false,false total=4`, then
+ * `before_prompt_build handlers=2 distinctFns=2`.
+ */
+describe("a second module graph registers the same installers as different functions", () => {
+  const TAIL_LINE = "[Hosted chat: a fixture of the reminder]";
+
+  /** One graph's copy of an installer: its own function object, the shared name. */
+  function graphCopyOf(name: string, hookName: string, result?: Record<string, unknown>) {
+    const install = (api: { on: (event: string, handler: unknown) => void }) => api.on(hookName, async () => result);
+    Object.defineProperty(install, "name", { value: name });
+    return install as never;
+  }
+
+  it("the same-named installer from two function identities leaves ONE before_prompt_build handler", async () => {
+    resetCoreRegistrationsForTests();
+    const native = graphCopyOf("installPromptBuilderHook", "before_prompt_build", {
+      appendTrailingModelContext: TAIL_LINE,
+      appendFinalSystemContext: "the role and agent half",
+    });
+    const jiti = graphCopyOf("installPromptBuilderHook", "before_prompt_build", {
+      appendTrailingModelContext: TAIL_LINE,
+      appendFinalSystemContext: "the role and agent half",
+    });
+    // THE CONTROL: two functions, not one. An identity check lets both in.
+    expect(native).not.toBe(jiti);
+
+    registerCoreHookInstallers([native]);
+    registerCoreHookInstallers([jiti]);
+
+    const runner = createHookRunner(pluginRegistry([]), { coreHooks: coreTypedHooks });
+    expect(runner.getHookCount("before_prompt_build")).toBe(1);
+    // And the harm itself: the runner CONCATENATES what two handlers return,
+    // so two handlers sent the tail line and the final system context twice.
+    const built = await runner.runBeforePromptBuild({ prompt: "p", messages: [], phase: "context" } as never, {} as never);
+    expect(built?.appendTrailingModelContext).toBe(TAIL_LINE);
+    expect(built?.appendFinalSystemContext).toBe("the role and agent half");
+  });
+
+  it("the real trio arriving a second time under its own names adds nothing", () => {
+    const before = coreTypedHooks();
+    registerCoreHookInstallers(
+      PROMPT_HOOK_INSTALLERS.map((install) => graphCopyOf(install.name, "before_prompt_build")),
+    );
+    expect(coreTypedHooks()).toBe(before);
+    expect(coreTypedHooks().filter((hook) => hook.hookName === "before_prompt_build")).toHaveLength(1);
+  });
+
+  it("the prepending registrar refuses a second graph's copy the same way", () => {
+    resetCoreRegistrationsForTests();
+    registerCoreHookInstallersBefore([graphCopyOf("installSessionIndexHooks", "llm_input")]);
+    registerCoreHookInstallersBefore([graphCopyOf("installSessionIndexHooks", "llm_input")]);
+    expect(coreTypedHooks().filter((hook) => hook.hookName === "llm_input")).toHaveLength(1);
+  });
+
+  it("installers with NO name are still told apart, so none is dropped", () => {
+    // Keying these on "" would keep the first and silently lose every other
+    // one's hooks, which is worse than running them twice. The flip's replay
+    // (`gateway/easy-registrations/install.ts`) passes exactly this shape.
+    resetCoreRegistrationsForTests();
+    const installers = [
+      (api: { on: (event: string, handler: unknown) => void }) => api.on("llm_input", () => undefined),
+      (api: { on: (event: string, handler: unknown) => void }) => api.on("agent_end", () => undefined),
+    ];
+    expect(installers.map((install) => install.name)).toEqual(["", ""]);
+    registerCoreHookInstallers([installers[0] as never]);
+    registerCoreHookInstallersBefore([installers[1] as never]);
+    expect(coreTypedHooks().map((hook) => hook.hookName)).toEqual(["agent_end", "llm_input"]);
+    // The same anonymous function twice is still one: identity holds for these.
+    registerCoreHookInstallers([installers[0] as never]);
+    expect(coreTypedHooks().map((hook) => hook.hookName)).toEqual(["agent_end", "llm_input"]);
   });
 });

@@ -11,6 +11,7 @@ import {
   EASY_COMPACTION_REQUEST_OPEN_TAG,
   parseProvisionalCompactionEntryMarkers,
 } from "../compaction-prompt.js";
+import { SYSTEM_MESSAGE_MODEL_PREFIX } from "../system-message-context.js";
 import { testHarnessContextWindow } from "./catalog.js";
 import {
   HARNESS_NO_NEW_MESSAGES,
@@ -210,11 +211,42 @@ function lastRoleText(items: unknown, role: string): string {
   return "";
 }
 
+/**
+ * What the harness takes its cue from: the default echo, a typed command, the
+ * compaction envelope.
+ *
+ * The last thing a PARTY wrote, not the last user-role text. The platform puts
+ * its own context AFTER the person's message, as a user-role block under the
+ * model-bound label (`pi-embedded-runner/trailing-model-context.ts`), and a
+ * harness that answered from that echoed the platform's words into the chat.
+ * In a chat another instance started, the echo then crossed to it.
+ *
+ * Only within the newest input, the user-role items after the last item of any
+ * other role. A turn the platform itself started holds nothing a party wrote
+ * there, and its cue stays what it always was. Walking further back would
+ * re-fire a command somebody typed turns ago on every later platform turn.
+ */
+function cueUserText(items: unknown): string {
+  if (Array.isArray(items)) {
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const item = items[index];
+      if (!isRecord(item) || item.role !== "user") {
+        break;
+      }
+      const text = textFromContent(item.content);
+      if (text && !text.trimStart().startsWith(SYSTEM_MESSAGE_MODEL_PREFIX)) {
+        return cleanUserText(text);
+      }
+    }
+  }
+  return lastRoleText(items, "user");
+}
+
 function lastResponsesUserText(input: unknown): string {
   if (typeof input === "string") {
     return cleanUserText(input);
   }
-  return lastRoleText(input, "user");
+  return cueUserText(input);
 }
 
 /** Every text under `role` in a message list, oldest first, joined. */
@@ -302,7 +334,7 @@ function parseWireRequest(pathname: string, rawBody: string): WireRequest {
       protocol: "openai-chat",
       modelId,
       stream: body.stream === true,
-      userText: lastRoleText(body.messages, "user"),
+      userText: cueUserText(body.messages),
       systemText: allRoleText(body.messages, ["system", "developer"]),
       // pi picks the field per provider compat; a real OpenAI endpoint accepts
       // either, so the harness reads both rather than caring which pi chose.
@@ -332,7 +364,7 @@ function parseWireRequest(pathname: string, rawBody: string): WireRequest {
     protocol: "anthropic-messages",
     modelId,
     stream: body.stream !== false,
-    userText: lastRoleText(body.messages, "user"),
+    userText: cueUserText(body.messages),
     systemText: textFromContent(body.system),
     maxOutputTokens: outputCap(body.max_tokens),
   };

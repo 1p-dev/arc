@@ -8,7 +8,7 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
-import { isA2aGrantDirection, isA2aGrantState } from "../../canon/a2a-grant-state.js";
+import { A2A_OUTGOING_GRANT_DIRECTION, isA2aGrantDirection, isA2aGrantState } from "../../canon/a2a-grant-state.js";
 import { getEasyDb } from "../../easy-db/database.js";
 import { isA2aConversationRole } from "../conversation/correlation.js";
 import { parseA2aReturnRoute } from "../conversation/return-route.js";
@@ -88,11 +88,28 @@ export function rowToPairingRequest(row: Row): A2aPairingRequest | null {
   if (!isA2aGrantDirection(direction)) {
     return null;
   }
+  // All four or none: a row with half of what a link claimed can be neither
+  // polled nor proved, and reads as a row that claimed nothing.
+  const origin = optionalText(row.claimed_origin);
+  const shareToken = optionalText(row.claimed_share_token);
+  const hostAgentId = optionalText(row.claimed_host_agent_id);
+  const peerPublicKey = optionalText(row.claimed_peer_public_key);
+  const label = optionalText(row.claimed_label);
+  const claimed = origin && shareToken && hostAgentId && peerPublicKey;
+  // AN ASKING ROW WITHOUT ITS CLAIMS IS NOT A REQUEST. It is one the build
+  // before made, which named a publication row instead: there is nowhere to
+  // poll it and nothing to prove it from, so it must not be listed with a code
+  // beside it. Null, like a direction this build does not know; it goes at its
+  // expiry.
+  if (direction === A2A_OUTGOING_GRANT_DIRECTION && !claimed) {
+    return null;
+  }
   return {
     requestId: String(row.request_id),
     direction,
     granteePeerId: String(row.grantee_peer_id),
     publicationId: String(row.publication_id),
+    ...(claimed ? { claimed: { origin, shareToken, hostAgentId, peerPublicKey, ...(label ? { label } : {}) } } : {}),
     requesterProof: optionalText(row.requester_proof),
     ownerProof: optionalText(row.owner_proof),
     returnOrigin: optionalText(row.return_origin),

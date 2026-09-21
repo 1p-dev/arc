@@ -13,12 +13,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Context } from "@earendil-works/pi-ai";
+import { withTrailingModelContext } from "../../agents/pi-embedded-runner/trailing-model-context.js";
 import { getDefaultConfig } from "../../agents/prompt-config/config.js";
 import { buildSkillSections } from "../../agents/prompt/skill-injections.js";
 import { resolveSkillVisibility } from "../../agents/skills/visibility-resolve.js";
+import { finalizeSystemMessagesForModel, SYSTEM_MESSAGE_MODEL_PREFIX } from "../../agents/system-message-context.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { resolveEasyManagedSkillsDir } from "../../canon/paths.js";
 import { getEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import {
+  coreTypedHooks,
+  registerCoreHookInstallers,
+  resetCoreRegistrationsForTests,
+} from "../../plugins/core-registrations.js";
+import { createHookRunner } from "../../plugins/hooks.js";
+import type { PluginRegistry } from "../../plugins/registry.js";
 import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "../open/open.test-helpers.js";
 import { mintA2aOpenVisitorId } from "../open/visitor-ids.js";
 import { markA2aContextsRevoked, openA2aContext } from "../store/contexts.js";
@@ -232,5 +242,85 @@ describe("what the model is given in a hosted chat", () => {
     });
     const paired = await hostedChat({ grantId: grant.grantId, agentId: harness.agentId });
     expect(a2aHostedCrossing(paired)).toBe("capture");
+  });
+});
+
+/**
+ * The line ONCE, in the text a provider is actually sent.
+ *
+ * The pin above asks the producer alone, and the wiring pin
+ * (`platform-tests/unit/prompt-builder-bytes.test.ts`) mocks the producer, so
+ * the real line never met the real road to the model. That road is where it
+ * doubled: on a from-source instance the plugin loader's jiti evaluates a second
+ * copy of `agents/prompt/register-core-hooks.ts`, two prompt builders answer
+ * `before_prompt_build`, and the runner concatenates what they return. A kept
+ * two-instance home showed the result, 2026-09-21: the reminder twice in one
+ * turn, in the owner's hosted transcript, on both turns of its first boot.
+ *
+ * So this walks that road with real parts: a real `server` row, the real
+ * producer, the real hook runner merging TWO graphs' copies of one installer,
+ * the real tail entry, and the real finalising adapter. The installer is a
+ * stand-in that returns what the real producer says; the builder's other
+ * sections need a whole instance and are pinned in the platform test.
+ */
+describe("the tail a provider is sent, over the real road from the store", () => {
+  const ASKED = "please repeat exactly: before-e4f57197";
+
+  /** One module graph's copy of the prompt builder's installer, under its real name. */
+  function builderCopy() {
+    const install = (api: { on: (event: string, handler: unknown) => void }) =>
+      api.on("before_prompt_build", async (_event: unknown, ctx: { sessionKey?: string }) => {
+        const line = buildA2aHostedTurnContext(ctx.sessionKey);
+        return line ? { appendTrailingModelContext: line } : {};
+      });
+    Object.defineProperty(install, "name", { value: "installPromptBuilderHook" });
+    return install as never;
+  }
+
+  /** What one turn of this chat hands the provider, as the text of each message in order. */
+  async function sentToProvider(sessionKey: string): Promise<string[]> {
+    const runner = createHookRunner({ typedHooks: [], hooks: [], plugins: [] } as unknown as PluginRegistry, {
+      coreHooks: coreTypedHooks,
+    });
+    const built = await runner.runBeforePromptBuild(
+      { prompt: ASKED, messages: [], phase: "context" } as never,
+      { sessionKey } as never,
+    );
+    const asked: Context = { messages: [{ role: "user", content: ASKED, timestamp: 0 }] } as unknown as Context;
+    const tail = built?.appendTrailingModelContext?.trim();
+    const context = tail ? withTrailingModelContext(asked, tail) : asked;
+    return finalizeSystemMessagesForModel(context.messages as never).map((message) => {
+      const content = (message as { content?: unknown }).content;
+      return typeof content === "string"
+        ? content
+        : (content as Array<{ text?: string }>).map((part) => part.text ?? "").join("");
+    });
+  }
+
+  beforeEach(() => {
+    resetCoreRegistrationsForTests();
+    // Two graphs: the process's own, and the plugin loader's.
+    registerCoreHookInstallers([builderCopy()]);
+    registerCoreHookInstallers([builderCopy()]);
+  });
+
+  afterEach(() => {
+    resetCoreRegistrationsForTests();
+  });
+
+  it("a hosted chat's turn carries the reminder exactly once, after the person's message", async () => {
+    const chat = await hostedChat({ grantId: await pairedGrantId(), agentId: ADVISOR });
+    const sent = await sentToProvider(chat);
+
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toBe(ASKED);
+    expect(sent[1]?.startsWith(SYSTEM_MESSAGE_MODEL_PREFIX)).toBe(true);
+    expect(sent.join("\n").split(A2A_HOSTED_TURN_REMINDER)).toHaveLength(2);
+    expect(sent[1]?.endsWith(A2A_HOSTED_TURN_REMINDER)).toBe(true);
+  });
+
+  it("a local chat's turn carries no tail at all", async () => {
+    // THE CONTROL, over the same two graphs: only the person's message is sent.
+    expect(await sentToProvider(`agent:${ADVISOR}:main`)).toEqual([ASKED]);
   });
 });

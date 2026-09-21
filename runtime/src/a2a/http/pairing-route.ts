@@ -78,10 +78,34 @@ import { resolveA2aRequestUrl, type A2aOriginResolution } from "./request-url.js
 const log = createSubsystemLogger("a2a-pairing");
 
 /**
- * Charge one attempt to the caller's address, and refuse when it is spent.
+ * Refuse a caller whose address has spent its attempts, and say who is charged.
  *
- * Every request counts, not just the failures: on this route the WRITE is the
- * cost, so a successful probe is the expensive one.
+ * ASKING COMES FIRST, FOR EVERY CALL, before the body is read or a signature
+ * checked, so a locked-out address costs this instance nothing.
+ *
+ * `pair/request` and `pair/prove` are charged ON ARRIVAL, every one of them and
+ * not just the failures: on those two the WRITE is the cost, so a successful
+ * probe is the expensive one.
+ *
+ * `pair/status` IS CHARGED AT ITS EXITS INSTEAD, AND ONE EXIT IS FREE: a call
+ * that is signed, well formed and about the caller's OWN request
+ * (`handlePairStatus`). The Connections page asks that every five seconds while
+ * a code is on screen, and charging it on arrival locked an HONEST asker out
+ * about forty seconds in, long before a friend had typed anything, with a row
+ * that said the other instance had refused (the independent review of wire 4
+ * measured `200 x8, 429 x4`). It is not an attempt at anything: it writes
+ * nothing, and to reach that exit a caller must already hold a live request row
+ * of its own, which cost it a charged `pair/request`. EVERY OTHER EXIT OF THE
+ * STATUS CALL IS CHARGED AS BEFORE, so asking about ids that are not yours is
+ * still probing and still locks the address out. NEVER `reset`: an honest beat
+ * that cleared the counter would launder any number of bad calls made between
+ * beats. What it costs, said plainly: a caller with a live request of its own
+ * may poll it without limit for the ten minutes it lives, a signature check and
+ * two indexed reads a time.
+ *
+ * THE COUNTS THAT PROTECT THE SECRET ARE NOT THIS ONE and are untouched: wrong
+ * codes are counted on the owner's row (`pairing/incoming.ts`) and unproved
+ * `approved` answers on the asking side's (`pairing/outgoing.ts`).
  *
  * THE ADDRESS IS THE VOUCHED ONE, not the socket peer. Both of the operator's
  * instances run behind a reverse proxy, where the socket peer is the proxy, so
@@ -99,8 +123,12 @@ function withinRateLimit(req: IncomingMessage, res: ServerResponse): boolean {
     refuse(res, 429, "too_many_requests");
     return false;
   }
-  chargeA2aPeerRateLimit(req, A2A_PEER_RATE_LIMIT_SCOPES.pairing);
   return true;
+}
+
+/** One attempt, to the caller's address. */
+function chargePairingAttempt(req: IncomingMessage): void {
+  chargeA2aPeerRateLimit(req, A2A_PEER_RATE_LIMIT_SCOPES.pairing);
 }
 
 /** For a test that wants the next case to start from an empty counter. */
@@ -155,6 +183,13 @@ async function verifyPeerRequest<TBody extends { publicKey?: unknown }>(params: 
   req: IncomingMessage;
   res: ServerResponse;
   origin: A2aOriginResolution;
+  /**
+   * TRUE for `pair/request` and `pair/prove`: charged here, whatever follows.
+   * FALSE for `pair/status` only: nothing is charged on arrival, every refusal
+   * below charges before it refuses, and a call that gets through is charged by
+   * its handler at every exit but one (`withinRateLimit` says which and why).
+   */
+  chargeOnArrival: boolean;
 }): Promise<VerifiedPeerRequest<TBody> | null> {
   const { req, res, origin } = params;
   if ((req.method ?? "").toUpperCase() !== "POST") {
@@ -164,14 +199,24 @@ async function verifyPeerRequest<TBody extends { publicKey?: unknown }>(params: 
   if (!withinRateLimit(req, res)) {
     return null;
   }
-  if (!origin.ok) {
-    refuse(res, 400, "wrong_origin", origin.detail);
+  if (params.chargeOnArrival) {
+    chargePairingAttempt(req);
+  }
+  // A refusal is an attempt on every call. Where the arrival was not charged,
+  // the refusal is.
+  const refuseCharged = (status: number, reason: string, detail?: string): null => {
+    if (!params.chargeOnArrival) {
+      chargePairingAttempt(req);
+    }
+    refuse(res, status, reason, detail);
     return null;
+  };
+  if (!origin.ok) {
+    return refuseCharged(400, "wrong_origin", origin.detail);
   }
   const identity = loadA2aInstanceIdentity();
   if (!identity.ok) {
-    refuse(res, 503, "identity_unavailable", identity.detail);
-    return null;
+    return refuseCharged(503, "identity_unavailable", identity.detail);
   }
 
   // The shared reader, which is 02's and carries the same rule this route
@@ -183,28 +228,31 @@ async function verifyPeerRequest<TBody extends { publicKey?: unknown }>(params: 
     // `connection: close` because the rest of an oversized body is still on the
     // wire and nothing here is going to read it.
     res.setHeader("connection", "close");
-    refuse(res, read.reason === "too_large" ? 413 : 400, read.reason === "too_large" ? "body_too_large" : "malformed_body");
-    return null;
+    return refuseCharged(
+      read.reason === "too_large" ? 413 : 400,
+      read.reason === "too_large" ? "body_too_large" : "malformed_body",
+    );
   }
   const raw = read.body.toString("utf8");
   let body: TBody;
   try {
     body = JSON.parse(raw) as TBody;
   } catch {
-    refuse(res, 400, "malformed_body");
-    return null;
+    return refuseCharged(400, "malformed_body");
   }
   // The version before the content. A build that does not speak this wire is
   // told so by name, rather than getting `malformed_body` for a field it has
   // never heard of.
   if (!isSupportedA2aPairingWireVersion((body as { v?: unknown }).v)) {
-    refuse(res, 400, A2A_UNSUPPORTED_WIRE_VERSION, `this instance speaks pairing wire ${A2A_PAIRING_WIRE_VERSION}`);
-    return null;
+    return refuseCharged(
+      400,
+      A2A_UNSUPPORTED_WIRE_VERSION,
+      `this instance speaks pairing wire ${A2A_PAIRING_WIRE_VERSION}`,
+    );
   }
   const publicKey = typeof body.publicKey === "string" ? body.publicKey : "";
   if (!publicKey) {
-    refuse(res, 400, "missing_public_key");
-    return null;
+    return refuseCharged(400, "missing_public_key");
   }
 
   const verification = await verifyA2aRequestSignature({
@@ -217,8 +265,7 @@ async function verifyPeerRequest<TBody extends { publicKey?: unknown }>(params: 
     lookupPeerPublicKey: (keyId) => (keyId === deriveKeyIdSafely(publicKey) ? publicKey : null),
   });
   if (!verification.ok) {
-    refuse(res, 401, verification.reason);
-    return null;
+    return refuseCharged(401, verification.reason);
   }
 
   const derived = deriveKeyIdSafely(publicKey);
@@ -226,8 +273,7 @@ async function verifyPeerRequest<TBody extends { publicKey?: unknown }>(params: 
     // A signature that verifies against a key whose id is not the one it
     // claims. Cannot happen through our own client; refuse rather than reason
     // about which of the two to believe.
-    refuse(res, 401, "key_mismatch");
-    return null;
+    return refuseCharged(401, "key_mismatch");
   }
   return { body, publicKey, keyId: derived };
 }
@@ -272,7 +318,7 @@ export async function a2aHttpHandler(req: IncomingMessage, res: ServerResponse):
 
 async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const origin = resolveA2aRequestUrl(req);
-  const verified = await verifyPeerRequest<A2aPairingRequestBody>({ req, res, origin });
+  const verified = await verifyPeerRequest<A2aPairingRequestBody>({ req, res, origin, chargeOnArrival: true });
   if (!verified) {
     return;
   }
@@ -368,7 +414,7 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
  */
 async function handlePairProve(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const origin = resolveA2aRequestUrl(req);
-  const verified = await verifyPeerRequest<A2aPairingProveBody>({ req, res, origin });
+  const verified = await verifyPeerRequest<A2aPairingProveBody>({ req, res, origin, chargeOnArrival: true });
   if (!verified) {
     return;
   }
@@ -396,11 +442,15 @@ async function handlePairProve(req: IncomingMessage, res: ServerResponse): Promi
 
 async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const origin = resolveA2aRequestUrl(req);
-  const verified = await verifyPeerRequest<A2aPairingStatusBody>({ req, res, origin });
+  // NOT CHARGED ON ARRIVAL, the one call that is not: see `withinRateLimit`.
+  // From here every exit charges, except the one further down that is about
+  // the caller's own request.
+  const verified = await verifyPeerRequest<A2aPairingStatusBody>({ req, res, origin, chargeOnArrival: false });
   if (!verified) {
     return;
   }
   if (typeof verified.body.requestId !== "string" || typeof verified.body.shareToken !== "string") {
+    chargePairingAttempt(req);
     refuse(res, 400, "malformed_body");
     return;
   }
@@ -408,6 +458,7 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
   const identity = loadA2aInstanceIdentity();
   const self = await ensureSelfA2aPeer();
   if (!identity.ok || !self.ok) {
+    chargePairingAttempt(req);
     refuse(res, 503, "identity_unavailable");
     return;
   }
@@ -419,6 +470,7 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
     hostAgentId: "",
   };
   if (!peer) {
+    chargePairingAttempt(req);
     sendJson(res, 200, unknown);
     return;
   }
@@ -447,6 +499,17 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
     row.publicationId === named.publicationId
       ? row
       : null;
+
+  // THE ONE FREE EXIT, AND IT IS THIS BINDING AND NOTHING WIDER. The caller is
+  // authenticated by signature, the body is well formed, and the row it named
+  // is its own, for the publication its token names: that is the asking side's
+  // page on its five second beat, pending or approved, and it is not an
+  // attempt at anything. Without such a row the call is about something that
+  // is not the caller's (an id it made up, another peer's, another agent's, one
+  // that has gone), and it is charged exactly as it always was.
+  if (!request) {
+    chargePairingAttempt(req);
+  }
 
   // A pending request first: while one is live and nobody has entered the
   // secret, the answer is `pending` whatever else is true.
