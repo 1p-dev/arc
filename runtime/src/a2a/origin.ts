@@ -30,7 +30,17 @@ export function normalizeA2aOrigin(value: string | null | undefined): string | n
     }
     const defaultPort = url.protocol === "https:" ? "443" : "80";
     const port = url.port && url.port !== defaultPort ? `:${url.port}` : "";
-    return `${url.protocol}//${url.hostname.toLowerCase()}${port}`;
+    // A TRAILING DOT IS THE SAME HOST, and the one owner of the spelling is
+    // where it has to go. `new URL` keeps `peer.example.` while
+    // `normalizeHostname` (the outbound guard's) strips it, so a link pasted
+    // with the root label passed the guard pinned to one spelling and then
+    // failed at the peer with `wrong_origin`, because the host answers for the
+    // other. Not a hole -- the pin compares the two strings raw, so one
+    // spelling can never reach an origin approved as the other -- but a
+    // confusing failure with no way for either person to see why. Found by the
+    // independent review of the outbound guard.
+    const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+    return `${url.protocol}//${hostname}${port}`;
   } catch {
     return null;
   }
