@@ -28,16 +28,18 @@ export type A2aTransferNoticeRow = {
 /**
  * Make the chat a transfer's notices land in. Idempotent, as production's is.
  *
- * The agent is DECLARED first, because the test environment starts with an empty
- * agent list and the session store refuses a chat for an agent nobody
- * configured. A plain local agent, which is what hosts a conversation.
+ * Given an `env`, the agent is DECLARED first: a bare test environment starts
+ * with an empty agent list and the session store refuses a chat for an agent
+ * nobody configured. A plain local agent, which is what hosts a conversation.
+ * A fixture that has already declared its agents passes none, because writing
+ * the list here would replace the one it wrote.
  */
 export async function ensureA2aTransferTestChat(params: {
-  env: Pick<A2aTestEnvironment, "writeAgentsConfig">;
+  env?: Pick<A2aTestEnvironment, "writeAgentsConfig">;
   sessionKey: string;
   agentId: string;
 }): Promise<void> {
-  params.env.writeAgentsConfig([{ id: params.agentId }]);
+  params.env?.writeAgentsConfig([{ id: params.agentId }]);
   await ensureA2aLocalChat({ sessionKey: params.sessionKey, agentId: params.agentId });
 }
 
