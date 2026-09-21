@@ -36,6 +36,7 @@ vi.mock("@/gateway/hooks", () => ({
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({
   useAssistDefinition: vi.fn(),
+  useAssistDefinitions: vi.fn(),
   useSiteAssist: () => ({ openWithPrompt: vi.fn(), activeDefinition: null }),
 }));
 
@@ -584,7 +585,21 @@ describe("Connections page", () => {
     );
     // The roster's own control, so the sentences about a card that could not be
     // fetched have one owner.
-    expect(row.querySelector(`[data-a2a-profile-refresh="${IMPORTED.localAgentId}"]`)).not.toBeNull();
+    const refresh = row.querySelector(`[data-a2a-profile-refresh="${IMPORTED.localAgentId}"]`) as HTMLElement;
+    expect(refresh).not.toBeNull();
+
+    // And the page reads its rows again as soon as the refresh lands, so the
+    // new card is not a fifteen-second wait away.
+    answers["a2a.imported.refresh"] = {
+      ok: true,
+      payload: { localAgentId: IMPORTED.localAgentId, card: { displayName: "Planner", fetched: true } },
+    };
+    const readsBefore = methodsCalled().filter((method) => method === "a2a.imported.list").length;
+    fireEvent.click(refresh);
+    await waitFor(() =>
+      expect(methodsCalled().filter((method) => method === "a2a.imported.list").length).toBeGreaterThan(readsBefore),
+    );
+    expect(paramsFor("a2a.imported.refresh")).toEqual({ localAgentId: IMPORTED.localAgentId });
   });
 
   it("draws no empty state before the lists have answered", async () => {
