@@ -5,7 +5,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { mergeNoteContents } from "../agents/skills/notes.js";
-import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../canon/paths.js";
+import { easyConfigHomePath, resolveEasyCustomSkillsDir, resolveEasyManagedSkillsDir } from "../canon/paths.js";
 import {
   createProjectSkill,
   deleteProjectSkillPermanently,
@@ -60,7 +60,7 @@ export function effectiveSkillApplyRoot(): string {
 
 /** The bundled system-skill trees, used only to check a skill exists here. */
 export function effectiveSystemNoteApplyRoots(): string[] {
-  return applyRootsState().systemNoteApplyRoots ?? [easyConfigHomePath("skills"), easyConfigHomePath("skill-data")];
+  return applyRootsState().systemNoteApplyRoots ?? [resolveEasyManagedSkillsDir(), easyConfigHomePath("skill-data")];
 }
 
 /** Where an imported shared skill lands. The canon's answer unless overridden. */

@@ -139,13 +139,23 @@ export async function publishAgent(params: {
   };
 }
 
-/** The requester pastes the link. This is a request, never an approval. */
+/**
+ * The requester pastes the link. This is a request, never an approval.
+ *
+ * AS THE PERSON, and that is not decoration. The outbound guard reaches a
+ * LITERAL loopback or private address only for a connection a person is
+ * driving, which is what these two instances are -- they pair over
+ * `http://127.0.0.1:<port>`, and a paste is something somebody does at the
+ * Connections page. Driven from the fixture's `mode: "cli"` client instead, the
+ * pairing is correctly refused as `destination_not_allowed`, because a caller
+ * that declares itself automation is the caller that opening is not for.
+ */
 export async function requestPairing(params: {
   requester: EasyInstance;
   shareUrl: string;
   label?: string;
 }): Promise<string> {
-  const requested = await params.requester.rpc<RequestResult>("a2a.pair.request", {
+  const requested = await personRpc<RequestResult>(params.requester, "a2a.pair.request", {
     url: params.shareUrl,
     label: params.label ?? "peer",
   });

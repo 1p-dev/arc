@@ -61,6 +61,8 @@ export const AGENTS_DIRNAME = "agents";
 export const WORKSPACES_DIRNAME = "workspaces";
 /** `<configHome>/custom-skills` -- skills this instance's agents create. */
 export const CUSTOM_SKILLS_DIRNAME = "custom-skills";
+/** `<configHome>/skills` -- the managed tree skills-sync writes every boot. */
+export const MANAGED_SKILLS_DIRNAME = "skills";
 /** `<workspace>/.openclaw/workspace-state.json` -- the setup-complete marker. */
 export const WORKSPACE_STATE_DIRNAME = ".openclaw";
 export const WORKSPACE_STATE_FILENAME = "workspace-state.json";
@@ -167,6 +169,30 @@ export function resolveEasyCanonicalAuthDir(env: Env = process.env): string {
  */
 export function resolveEasyCustomSkillsDir(env: Env = process.env): string {
   return path.join(resolveEasyConfigHome(env), CUSTOM_SKILLS_DIRNAME);
+}
+
+/**
+ * `<configHome>/skills`: the MANAGED skills tree, and the one answer to "where
+ * are this instance's skills".
+ *
+ * Resolved the way its WRITER resolves it. `agents/skills/sync.ts` writes every
+ * shipped skill here through `resolveEasyConfigHome`, so a reader that derives
+ * the root from the STATE dir reads a different directory on any tenant that
+ * sets `EASY_STATE_DIR` -- which every container deploy does. That is #751: the
+ * catalogue resolved the config home and worked, while the old workspace loader,
+ * the `skills.status` listing and the change watcher each joined `"skills"` onto
+ * the runtime's `CONFIG_DIR` (`EASY_STATE_DIR` when set) and read `/data/state/
+ * skills`, a root holding nothing. `skills.status` answered `skills: []`, both
+ * admin pages rendered empty, and the watcher covered no shipped skill. Bare
+ * metal leaves the variable unset, where the two roots coincide, so nobody saw
+ * it for as long as the split existed.
+ *
+ * Call it; never hold it. `utils.ts`'s `CONFIG_DIR` is computed once at import
+ * and froze the answer for the process, which is also why a test could not move
+ * the root under the reader.
+ */
+export function resolveEasyManagedSkillsDir(env: Env = process.env): string {
+  return path.join(resolveEasyConfigHome(env), MANAGED_SKILLS_DIRNAME);
 }
 
 /**

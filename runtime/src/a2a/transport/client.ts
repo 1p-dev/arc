@@ -45,6 +45,11 @@
 import type { AgentCard, Message, StreamResponse, Task } from "@a2a-js/sdk";
 import type { Client } from "@a2a-js/sdk/client";
 import { loadA2aInstanceIdentity } from "../identity.js";
+import {
+  A2A_OUTBOUND_CAPS,
+  type A2aOutboundCaps,
+  type A2aOutboundDestination,
+} from "../outbound-fetch.js";
 import { A2aGrantRevokedError, createA2aSignedFetch } from "../signed-fetch.js";
 import type { A2aPublicTaskState } from "../conversation/task-state.js";
 import { isTerminalA2aTaskState } from "../conversation/task-state.js";
@@ -239,7 +244,31 @@ export function a2aInboundFromStreamFrame(sdk: A2aSdk, frame: StreamResponse, co
  * state beyond the card cache, so a restart loses nothing that matters.
  */
 export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransport {
-  async function signedFetchFor(grantId: string, observed: A2aCallObservation): Promise<typeof fetch> {
+  /**
+   * THE DESTINATION IS THE APPROVED ONE, AND IT IS NOT A PASTE.
+   *
+   * `publication.cardUrl` was built at pairing from the origin this instance's
+   * own person typed, and two people then read a ten-character code to each
+   * other over it (`pairing/outgoing.ts`). So it carries a person's approval in
+   * a stronger form than a paste does, and the guard is told so: a literal
+   * loopback or private address may be reached, because that is exactly how two
+   * instances on one box were paired in the first place.
+   *
+   * What that does NOT open is a resolution that has MOVED. The opening is for
+   * a literal address in the approved origin; a stored NAME that now resolves
+   * to a private address is refused, which is the rebinding case and is the
+   * only way this path can be turned inward.
+   */
+  function destinationFor(cardUrl: string): A2aOutboundDestination {
+    return { origin: cardUrl, personApprovedOrigin: true };
+  }
+
+  async function signedFetchFor(
+    grantId: string,
+    cardUrl: string,
+    caps: A2aOutboundCaps,
+    observed: A2aCallObservation,
+  ): Promise<typeof fetch> {
     const identity = (deps.loadIdentity ?? loadA2aInstanceIdentity)();
     if (!identity.ok) {
       throw new A2aTransportCallError("identity_unavailable", identity.detail);
@@ -250,6 +279,8 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
       // Re-asked before EVERY request, not once per conversation: a revocation
       // has to stop the next call of an exchange already under way.
       assertGrantUsable: () => isA2aGrantStillUsable(grantId),
+      destination: destinationFor(cardUrl),
+      caps,
       fetchImpl: observingFetch(base, observed),
       ...(deps.now ? { now: deps.now } : {}),
     });
@@ -259,18 +290,27 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
     sdk: A2aSdk,
     grantId: string,
     cardUrl: string,
+    caps: A2aOutboundCaps,
     observed: A2aCallObservation,
   ): Promise<Client> {
-    const signedFetch = await signedFetchFor(grantId, observed);
+    const signedFetch = await signedFetchFor(grantId, cardUrl, caps, observed);
     const factory = new sdk.ClientFactory({
       transports: [new sdk.JsonRpcTransportFactory({ fetchImpl: signedFetch })],
       // THE CARD GOES THROUGH THE SAME FETCH AS EVERYTHING ELSE. The SDK's
       // resolver falls back to the GLOBAL fetch when it is given none
       // (`DefaultAgentCardResolver.fetchImpl`), which would take discovery off
-      // the proxy an instance may sit behind, past the per-request grant
-      // recheck, and out of sight of the failure classifier -- three
-      // properties every other request on this transport has.
-      cardResolver: new sdk.DefaultAgentCardResolver({ fetchImpl: signedFetch }),
+      // the guard, off the proxy an instance may sit behind, past the
+      // per-request grant recheck, and out of sight of the failure classifier
+      // -- four properties every other request on this transport has.
+      //
+      // ON THE UNARY CAPS WHATEVER THE CALL IS. A card is a small document
+      // fetched once per grant, and giving it the stream's twelve-minute
+      // deadline because the call that triggered it happens to be a stream
+      // would hand a hostile peer twelve minutes of this instance's attention
+      // for a GET.
+      cardResolver: new sdk.DefaultAgentCardResolver({
+        fetchImpl: await signedFetchFor(grantId, cardUrl, A2A_OUTBOUND_CAPS.unary, observed),
+      }),
     });
     const cached = cardCache.get(grantId);
     if (cached && cached.cardUrl === cardUrl) {
@@ -426,7 +466,7 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
       const loadedSdk = await loadA2aSdk();
       try {
         const sdk = loadedSdk;
-        const client = await clientFor(sdk, message.correlation.grantId, resolution.target.cardUrl, observed);
+        const client = await clientFor(sdk, message.correlation.grantId, resolution.target.cardUrl, A2A_OUTBOUND_CAPS.unary, observed);
         const result = await client.sendMessage(
           sdk.SendMessageRequest.fromJSON({
             message: sdk.Message.toJSON(outboundMessageJson(sdk, message)),
@@ -455,7 +495,7 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
         onEvent,
         open: async () => {
           const sdk = loadedSdk;
-          const client = await clientFor(sdk, message.correlation.grantId, resolution.target.cardUrl, observed);
+          const client = await clientFor(sdk, message.correlation.grantId, resolution.target.cardUrl, A2A_OUTBOUND_CAPS.stream, observed);
           return client.sendMessageStream(
             sdk.SendMessageRequest.fromJSON({
               message: sdk.Message.toJSON(outboundMessageJson(sdk, message)),
@@ -485,7 +525,19 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
         // conversation layer reconciles with this rather than by resending.
         open: async () => {
           const sdk = loadedSdk;
-          const client = await clientFor(sdk, params.correlation.grantId, resolution.target.cardUrl, observed);
+          // THE STREAM CAPS, because this IS a stream. It sends nothing, but
+          // what comes back is the same long-lived SSE the live exchange
+          // reads, from the same host watching the same conversation for the
+          // same ten minutes -- so a reconnect given the unary deadline would
+          // be cut at thirty seconds every time and read as the peer having
+          // gone away.
+          const client = await clientFor(
+            sdk,
+            params.correlation.grantId,
+            resolution.target.cardUrl,
+            A2A_OUTBOUND_CAPS.stream,
+            observed,
+          );
           return client.resubscribeTask(sdk.SubscribeToTaskRequest.fromJSON({ tenant: "", id: params.peerTaskId }));
         },
       });
@@ -499,7 +551,7 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
       const observed: A2aCallObservation = { answered: false };
       const sdk = await loadA2aSdk();
       try {
-        const client = await clientFor(sdk, params.correlation.grantId, resolution.target.cardUrl, observed);
+        const client = await clientFor(sdk, params.correlation.grantId, resolution.target.cardUrl, A2A_OUTBOUND_CAPS.unary, observed);
         const task = await client.cancelTask({ tenant: "", id: params.peerTaskId, metadata: undefined });
         const state = a2aStreamTaskState(sdk, task);
         // A requested cancellation is not a terminal success
@@ -532,7 +584,7 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
       const observed: A2aCallObservation = { answered: false };
       const sdk = await loadA2aSdk();
       try {
-        const client = await clientFor(sdk, params.correlation.grantId, resolution.target.cardUrl, observed);
+        const client = await clientFor(sdk, params.correlation.grantId, resolution.target.cardUrl, A2A_OUTBOUND_CAPS.unary, observed);
         // `historyLength: 0` asks the peer for no messages at all: this instance
         // keeps its own transcript and must not pull the peer's.
         const task = await client.getTask({ tenant: "", id: params.peerTaskId, historyLength: 0 });

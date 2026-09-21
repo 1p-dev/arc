@@ -58,7 +58,19 @@ export type A2aSharePreviewResult =
  * one refusal, and it is about the string in the box rather than about the
  * other instance.
  */
-export async function previewA2aShareLink(input: { url: string }): Promise<A2aSharePreviewResult> {
+export async function previewA2aShareLink(input: {
+  url: string;
+  /**
+   * TRUE only when a PERSON is driving the connection that asked.
+   *
+   * `a2a.share.preview` grants nothing, so it is ordinary management and an
+   * agent preparing a connection may call it -- which is exactly why the
+   * private-network opening cannot be assumed here. A preview of a loopback
+   * link works for the person on the Connections page and not for anything
+   * else, and the caller is the only layer that can tell them apart.
+   */
+  personApprovedOrigin: boolean;
+}): Promise<A2aSharePreviewResult> {
   const target = parseA2aShareUrl(input.url);
   if (!target) {
     return { ok: false, reason: "bad_url" };
@@ -69,7 +81,9 @@ export async function previewA2aShareLink(input: { url: string }): Promise<A2aSh
   await pruneA2aSharedAvatarPreviews({ olderThanMs: PREVIEW_TTL_MS });
 
   const key = pendingA2aSharedAvatarKey(a2aShareTokenFingerprint(target.shareToken));
-  const fetched = await fetchA2aShareProfile(target);
+  const fetched = await fetchA2aShareProfile(target, {
+    personApprovedOrigin: input.personApprovedOrigin,
+  });
   if (!fetched.ok) {
     await removeA2aSharedAvatar(key);
     return { ok: true, target, card: neutralA2aShareCard({ fetched: false }) };
@@ -163,7 +177,15 @@ async function refreshProfileOnto(params: {
   if (!publication.shareToken || !origin) {
     return { ok: false, reason: "no_share_token" };
   }
-  const fetched = await fetchA2aShareProfile({ origin, shareToken: publication.shareToken });
+  // A PERSON APPROVED THIS ORIGIN, and more firmly than a paste: it is on the
+  // publication because two people read a ten-character code to each other over
+  // it. So a literal loopback or private address is reachable here, which is
+  // what lets two instances on one box refresh each other's cards. A stored
+  // NAME that has since moved to a private address is still refused.
+  const fetched = await fetchA2aShareProfile(
+    { origin, shareToken: publication.shareToken },
+    { personApprovedOrigin: true },
+  );
   if (!fetched.ok) {
     return {
       ok: true,

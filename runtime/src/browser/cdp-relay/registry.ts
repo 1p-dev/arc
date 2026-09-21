@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NODE_BROWSER_CDP_COMMAND } from "../../infra/node-commands.js";
+import { riderChatToken } from "../../infra/rider-chat-token.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { cdpRelayProfileName, closeCdpRelayProfile, openCdpRelayProfile } from "../relay-profiles.js";
 import {
@@ -106,13 +107,17 @@ export function createCdpRelayTransport(params: {
   const { invoke } = params;
   return {
     label: params.label,
-    async attach(attachParams: { tabId?: number }): Promise<CdpRelayAttachResult> {
+    async attach(attachParams: { tabId?: number; chat?: string }): Promise<CdpRelayAttachResult> {
       // Generous, because attaching is what raises the person's prompt and puts
       // Chrome's banner up: the clock here is a person deciding, not a browser
       // answering.
       const payload = await invokeBrowserCdp({
         invoke,
-        action: { action: "attach", ...(attachParams.tabId === undefined ? {} : { tabId: attachParams.tabId }) },
+        action: {
+          action: "attach",
+          ...(attachParams.tabId === undefined ? {} : { tabId: attachParams.tabId }),
+          ...(attachParams.chat ? { chat: attachParams.chat } : {}),
+        },
         timeoutMs: CDP_RELAY_ATTACH_TIMEOUT_MS,
       });
       return payload as CdpRelayAttachResult;
@@ -154,7 +159,17 @@ export async function ensureCdpRelayEndpointForNode(params: {
   ownerSessionKey?: string;
 }): Promise<CdpRelayEndpoint> {
   const owner = params.ownerSessionKey?.trim();
-  const existing = attachmentsByNodeId.get(params.nodeId);
+  let existing = attachmentsByNodeId.get(params.nodeId);
+  if (existing && !existing.endpoint.closed && owner && existing.owners.size > 0 && !existing.owners.has(owner)) {
+    // Another chat is holding this browser, and an attachment is to ONE tab:
+    // handing it over as it stands is how a new chat came to click in the tab
+    // the last chat was working in (operator, 2026-09-21). So it is let go and
+    // attached afresh, and the node picks the tab for THIS chat. One tab at a
+    // time is unchanged; the chat that lost it attaches again on its next call
+    // and is told so by its own refusal in the meantime.
+    await stopCdpRelayEndpointForNode(params.nodeId, "another chat began working in this browser");
+    existing = undefined;
+  }
   if (existing && !existing.endpoint.closed) {
     if (owner) {
       existing.owners.add(owner);
@@ -177,6 +192,7 @@ export async function ensureCdpRelayEndpointForNode(params: {
       invoke: params.invoke,
     }),
     ...(params.tabId === undefined ? {} : { tabId: params.tabId }),
+    ...(owner ? { chat: riderChatToken(owner) } : {}),
   })
     .then((endpoint) => {
       attachmentsByNodeId.set(params.nodeId, {

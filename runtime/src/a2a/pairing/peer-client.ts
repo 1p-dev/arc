@@ -24,6 +24,11 @@ import {
   A2A_PAIRING_WIRE_VERSION,
   isSupportedA2aPairingWireVersion,
 } from "../contract.js";
+import {
+  A2A_OUTBOUND_CAPS,
+  A2aOutboundBlockedError,
+  A2aOutboundCapError,
+} from "../outbound-fetch.js";
 import { createA2aSignedFetch } from "../signed-fetch.js";
 import type { A2aInstanceIdentity } from "../identity.js";
 
@@ -318,7 +323,18 @@ export type A2aPeerCallFailure =
   /** Reached it and could not make sense of the answer. */
   | "malformed_reply"
   /** Reached it and it speaks a pairing wire this build does not. */
-  | "unsupported_wire_version";
+  | "unsupported_wire_version"
+  /**
+   * NOTHING WAS REACHED: the outbound guard would not call that address.
+   *
+   * Its own failure rather than `unreachable`, because the two are opposite
+   * facts and an operator acts on them differently -- one says the other
+   * instance is down, this one says this instance will not make the call. It is
+   * what a private, loopback, link-local or metadata destination gets when
+   * nobody vouched for it, which is every link that arrives through the
+   * `a2a_connections` tool.
+   */
+  | "destination_not_allowed";
 
 export type A2aPeerCallResult<TReply> =
   | { ok: true; reply: TReply }
@@ -353,6 +369,16 @@ async function postSigned<TReply>(params: {
       body: JSON.stringify(params.body),
     });
   } catch (error) {
+    if (error instanceof A2aOutboundBlockedError) {
+      // No socket was opened. The message is the same sentence for every
+      // address, so nothing about this instance's network travels with it.
+      return { ok: false, reason: "destination_not_allowed", detail: error.message };
+    }
+    if (error instanceof A2aOutboundCapError) {
+      // It answered, and the answer broke a cap. That is the peer's doing, so
+      // it reads as a refusal rather than as this instance being unreachable.
+      return { ok: false, reason: "refused", detail: error.message };
+    }
     // Node wraps a connection failure as a bare "fetch failed"; the cause is
     // the only part that says what actually happened, and an operator reading
     // "peer_refused: fetch failed" has nothing to act on.
@@ -364,7 +390,19 @@ async function postSigned<TReply>(params: {
       cause instanceof Error ? `: ${cause.message}` : typeof cause === "string" && cause ? `: ${cause}` : "";
     return { ok: false, reason: "unreachable", detail: `${(error as Error).message}${causeText}` };
   }
-  const text = await response.text().catch(() => "");
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    // The caps are enforced on the BODY, so an oversized or stalled answer
+    // surfaces here rather than at the call. Swallowing it left `refused` for a
+    // peer that had in fact answered, and `malformed_reply` for one that broke
+    // a cap -- both of which read as the wrong instance's fault.
+    if (error instanceof A2aOutboundCapError) {
+      return { ok: false, reason: "refused", detail: error.message };
+    }
+    text = "";
+  }
   if (!response.ok) {
     // The peer's own reason, when it gave one, is more useful to an operator
     // than the status code, so it travels rather than being flattened.
@@ -393,31 +431,49 @@ async function postSigned<TReply>(params: {
  * The real transport: every call signed with this instance's key through the
  * shared signed fetch, so a pairing request is authenticated exactly the way
  * every later request will be and there is no unsigned first hop.
+ *
+ * AND EVERY CALL IS PINNED TO THE TARGET'S OWN ORIGIN. The signed fetch is
+ * built per call rather than once, because the destination is half of what the
+ * guard is given and a transport that carried one fetch for every target would
+ * be pinned to whichever origin it saw first -- or, worse, to none.
  */
 export function createHttpA2aPeerPairingTransport(params: {
   identity: Pick<A2aInstanceIdentity, "keyId" | "privateKeyPem">;
+  /**
+   * TRUE only for a connection a PERSON is driving, and the caller says so.
+   *
+   * The gateway knows it from the connection's client mode; the
+   * `a2a_connections` tool passes false, always, because its URL comes from the
+   * model. It is what decides whether a literal loopback or private address may
+   * be reached at all, so inferring it from the URL's shape -- the one thing an
+   * attacker chooses -- would be inferring the answer from the question.
+   */
+  personApprovedOrigin: boolean;
   fetchImpl?: typeof fetch;
 }): A2aPeerPairingTransport {
-  const signedFetch = createA2aSignedFetch({
-    identity: params.identity,
-    ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
-  });
+  const signedFetchFor = (target: A2aPeerTarget): typeof fetch =>
+    createA2aSignedFetch({
+      identity: params.identity,
+      destination: { origin: target.origin, personApprovedOrigin: params.personApprovedOrigin },
+      caps: A2A_OUTBOUND_CAPS.pairing,
+      ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
+    });
   return {
     requestPairing: async (target, body) =>
       await postSigned<A2aPairingRequestReply>({
-        fetchImpl: signedFetch,
+        fetchImpl: signedFetchFor(target),
         url: a2aPairingRequestUrl(target.origin),
         body: { ...body, v: A2A_PAIRING_WIRE_VERSION },
       }),
     revealPairing: async (target, body) =>
       await postSigned<A2aPairingRevealReply>({
-        fetchImpl: signedFetch,
+        fetchImpl: signedFetchFor(target),
         url: a2aPairingRevealUrl(target.origin),
         body: { ...body, v: A2A_PAIRING_WIRE_VERSION },
       }),
     pollPairing: async (target, body) =>
       await postSigned<A2aPairingStatusReply>({
-        fetchImpl: signedFetch,
+        fetchImpl: signedFetchFor(target),
         url: a2aPairingStatusUrl(target.origin),
         body: { ...body, v: A2A_PAIRING_WIRE_VERSION },
       }),
