@@ -71,6 +71,18 @@ describe("the remote-agent-writing skill", () => {
     ).toBe(connected);
   });
 
+  it("says what is true of `[*]` lines: the runtime takes them out, and ordinary narration still crosses", () => {
+    // `a2a/projection/public.ts` strips whole progress-note lines on both
+    // routes, so the skill must not tell an agent they arrive over there, and
+    // must not let it think narration in general is handled for it.
+    expect(skill).toMatch(/a whole line that starts with `\[\*\]` is taken out on the way/);
+    expect(skill).toMatch(/written as an ordinary sentence is not/);
+    expect(skill).toMatch(/only `\[\*\]` lines sends nothing at all/);
+    expect(skill).not.toMatch(/arrives as text in the answer/);
+    const projection = read("runtime/src/a2a/projection/public.ts");
+    expect(projection).toContain("stripProgressNoteLines(");
+  });
+
   it("says what the operator asked it to say", () => {
     expect(skill).toContain("`[*]`");
     expect(skill).toContain("`workspace://`");

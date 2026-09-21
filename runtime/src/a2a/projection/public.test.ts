@@ -168,6 +168,81 @@ describe("the public projection", () => {
     expect(projectForPeer({ kind: "local_message", text: "[[audio_as_voice]]" })).toBeNull();
   });
 
+  it("takes the progress notes out of a reply, as whole lines and nothing else", () => {
+    // Here a `[*]` line goes to the chat's progress line. On another
+    // installation there is no such line, so it would arrive as a stray
+    // sentence in the middle of the answer (operator, 2026-09-21).
+    const reply = assistantRow(
+      "[*] Checking the calendar\nYou are free on Tuesday.\n[*] Looking at Wednesday\nStart a line with [*] to write a note.",
+    );
+    expect(projectForPeer({ kind: "transcript_message", message: reply })).toEqual([
+      { kind: "text", text: "You are free on Tuesday.\nStart a line with [*] to write a note." },
+    ]);
+  });
+
+  it("does not lose the answer when a note and the answer are two text blocks of one row", () => {
+    // THE ONE THAT BIT WHILE THIS WAS BEING WRITTEN. The row reader joins a
+    // row's text blocks with nothing between them, so these two read back as
+    // the single line `[*] Reading the fileThe file has three sections.`, and a
+    // strip applied after the join took the whole answer out with the note.
+    // Notes are taken out block by block, before the row is read.
+    const blocks = {
+      role: "assistant",
+      content: [
+        { type: "text", text: "[*] Reading the file" },
+        { type: "toolCall", id: "call-1", name: "read", arguments: {} },
+        { type: "text", text: "The file has three sections." },
+      ],
+    };
+    const before = JSON.stringify(blocks);
+    expect(projectForPeer({ kind: "transcript_message", message: blocks })).toEqual([
+      { kind: "text", text: "The file has three sections." },
+    ]);
+    // The other order, and a note in the middle of a block.
+    const answerFirst = {
+      role: "assistant",
+      content: [
+        { type: "text", text: "The file has three sections.\n[*] Counting the lines\nAnd ninety lines." },
+        { type: "text", text: "[*] Done" },
+      ],
+    };
+    expect(projectForPeer({ kind: "transcript_message", message: answerFirst })).toEqual([
+      { kind: "text", text: "The file has three sections.\nAnd ninety lines." },
+    ]);
+    // The row handed in is the local transcript's, and is not written to.
+    expect(JSON.stringify(blocks)).toBe(before);
+  });
+
+  it("never takes a line out of a fenced code block", () => {
+    const code = "Here it is:\n```md\n[*] the file's own line\n```";
+    expect(projectForPeer({ kind: "transcript_message", message: assistantRow(code) })).toEqual([
+      { kind: "text", text: code },
+    ]);
+  });
+
+  it("sends NOTHING for a reply that was only progress notes, never an empty message", () => {
+    // Null is what every caller reads as "send nothing": the row reader skips
+    // the row (`conversation/reply-source.test.ts` pins that end) and the task
+    // settles without a message.
+    const onlyNotes = assistantRow("[*] Checking\n[*] Still checking\n");
+    expect(projectForPeer({ kind: "transcript_message", message: onlyNotes })).toBeNull();
+    expect(projectForPeer({ kind: "local_message", text: "[*] Checking" })).toBeNull();
+    expect(projectAllForPeer([{ kind: "transcript_message", message: onlyNotes }])).toEqual([]);
+  });
+
+  it("takes them out of a local agent's own message too, by the same sanitiser", () => {
+    expect(projectForPeer({ kind: "local_message", text: "[*] Drafting the question\nWhat is your lead time?" })).toEqual([
+      { kind: "text", text: "What is your lead time?" },
+    ]);
+  });
+
+  it("leaves the local row exactly as it was: the notes are this instance's to keep", () => {
+    const row = assistantRow("[*] Checking the calendar\nYou are free on Tuesday.");
+    const before = JSON.stringify(row);
+    projectForPeer({ kind: "transcript_message", message: row });
+    expect(JSON.stringify(row)).toBe(before);
+  });
+
   it("drops everything private out of a mixed list rather than failing on it", () => {
     expect(
       projectAllForPeer([

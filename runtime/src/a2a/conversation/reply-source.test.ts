@@ -119,6 +119,28 @@ describe("what the conversation's agent has said", () => {
     expect(read.replies[0]?.entryId).toBeTruthy();
   });
 
+  it("skips a row that was only progress notes, sends the next one without them, and leaves the transcript alone", () => {
+    appendUser("when am I free?");
+    // A model narrating before a tool call writes a row like this one, and
+    // then the answer. Here both are drawn properly; over there the first
+    // would be a message saying "Checking the calendar" and nothing else.
+    appendAssistant("[*] Checking the calendar");
+    appendAssistant("[*] Reading Tuesday\nYou are free on Tuesday.");
+
+    const read = readA2aConversationReplies({ localSessionKey: SESSION_KEY });
+    expect(read.ok, JSON.stringify(read)).toBe(true);
+    if (!read.ok) {
+      return;
+    }
+    // ONE reply, not two with the first empty: nothing crosses for the row of
+    // notes, not an empty message.
+    expect(read.replies.map((reply) => reply.parts)).toEqual([[{ kind: "text", text: "You are free on Tuesday." }]]);
+    // The local transcript still holds every note, for the local progress line.
+    const onDisk = fs.readFileSync(transcriptPath, "utf8");
+    expect(onDisk).toContain("[*] Checking the calendar");
+    expect(onDisk).toContain("[*] Reading Tuesday");
+  });
+
   it("sends nothing of the operator's own turn", () => {
     appendUser("please repeat exactly: swordfish");
 
