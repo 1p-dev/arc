@@ -44,11 +44,13 @@ export function ImportedAgentsSection({
   imported,
   peerById,
   publicationById,
+  peerHostById,
   onChanged,
 }: {
   imported: A2aImportedAgentRow[];
   peerById: Map<string, A2aPeerRow>;
   publicationById: Map<string, A2aPublicationRow>;
+  peerHostById: Map<string, string>;
   onChanged: () => Promise<void>;
 }) {
   const gateway = useGateway();
@@ -115,7 +117,7 @@ export function ImportedAgentsSection({
                   direction="import"
                   footnote={
                     <>
-                      {peerName(peer, row.peerId)}
+                      {peerName(peer, row.peerId, peerHostById.get(row.peerId))}
                       {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
                       {unavailable ? (
                         <span className="block" data-a2a-imported-unavailable={row.localAgentId}>

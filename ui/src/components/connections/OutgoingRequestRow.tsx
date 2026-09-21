@@ -2,7 +2,6 @@ import { Check, Copy, KeyRound, RefreshCw } from "lucide-react";
 
 import { ShareCard } from "@/components/a2a/ShareCard";
 import {
-  peerName,
   publicationCard,
   shortKeyId,
   type A2aPairingRequestRow,
@@ -46,6 +45,7 @@ function originOnly(address: string | undefined): string | null {
 export function OutgoingRequestRow({
   row,
   peer,
+  hostName,
   publication,
   now,
   askedUrl,
@@ -58,7 +58,10 @@ export function OutgoingRequestRow({
   onConfirm,
 }: {
   row: A2aPairingRequestRow;
+  /** The installation that was asked, which hosts the agent. */
   peer: A2aPeerRow | undefined;
+  /** What to call it (`peerName`). */
+  hostName: string;
   publication: A2aPublicationRow | undefined;
   now: number;
   /** The address the request was started from, echoed back by the runtime. */
@@ -88,7 +91,7 @@ export function OutgoingRequestRow({
         className="border-0 bg-transparent p-0"
         footnote={
           <>
-            on {peerName(peer, row.granteePeerId)}
+            on {hostName}
             {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
           </>
         }

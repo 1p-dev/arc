@@ -11,11 +11,13 @@ import { useGateway } from "@/gateway/hooks";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useNow } from "@/hooks/useNow";
 import { a2aRefusalSentence } from "@/lib/a2a-refusals";
-import type {
-  A2aPairingRequestRow,
-  A2aPeerRow,
-  A2aPublicationRow,
-  A2aShareCard as A2aShareCardData,
+import {
+  counterpartPeerId,
+  peerName,
+  type A2aPairingRequestRow,
+  type A2aPeerRow,
+  type A2aPublicationRow,
+  type A2aShareCard as A2aShareCardData,
 } from "@/lib/a2a-connections";
 
 /** While a code is on screen, ask the other side whether it has been accepted. */
@@ -46,11 +48,13 @@ export function RequestAccessSection({
   requests,
   peerById,
   publicationById,
+  peerHostById,
   onChanged,
 }: {
   requests: A2aPairingRequestRow[];
   peerById: Map<string, A2aPeerRow>;
   publicationById: Map<string, A2aPublicationRow>;
+  peerHostById: Map<string, string>;
   onChanged: () => Promise<void>;
 }) {
   const gateway = useGateway();
@@ -266,12 +270,19 @@ export function RequestAccessSection({
         </ConnectionsEmpty>
       ) : (
         <ul className="space-y-2">
-          {outgoing.map((row) => (
+          {outgoing.map((row) => {
+            // The installation that was ASKED, which is the agent's host: the
+            // grantee of a request we started is this installation itself.
+            const publication = publicationById.get(row.publicationId);
+            const hostPeerId = counterpartPeerId(row, publication);
+            const peer = peerById.get(hostPeerId);
+            return (
             <OutgoingRequestRow
               key={row.requestId}
               row={row}
-              peer={peerById.get(row.granteePeerId)}
-              publication={publicationById.get(row.publicationId)}
+              peer={peer}
+              hostName={peerName(peer, hostPeerId, peerHostById.get(hostPeerId))}
+              publication={publication}
               now={now}
               askedUrl={askedUrls[row.requestId]}
               shown={codes[row.requestId]}
@@ -282,7 +293,8 @@ export function RequestAccessSection({
               onPoll={() => void poll(row.requestId)}
               onConfirm={() => void confirm(row.requestId)}
             />
-          ))}
+            );
+          })}
         </ul>
       )}
     </ConnectionsSection>

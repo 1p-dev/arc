@@ -70,6 +70,10 @@ import { usePresentation } from "@/contexts/PresentationContext";
 import { isRiderPresentation } from "@/lib/presentation";
 import { useProject } from "@/contexts/ProjectContext";
 import { DEFAULT_PROJECT_ID, stampSessionProject } from "@/monitors/projects";
+import { useAgentList } from "@/monitors/hooks";
+import { isRemoteAgent } from "@/lib/agent-detail-policy";
+import { REMOTE_AGENT_NO_ATTACHMENTS } from "@/lib/a2a-connections";
+import { useRemoteReplyWaiting } from "@/hooks/useRemoteReplyWaiting";
 import {
   AGENT_AUDIO_AUTOPLAY_GROUP,
   ChatAudioPlaybackEventsContext,
@@ -200,6 +204,19 @@ export function useChatLoadingHistory() { return useChatHistoryState().loading; 
  */
 const ChatCompactionContext = createContext<boolean>(false);
 export function useChatIsCompacting() { return useContext(ChatCompactionContext); }
+
+/**
+ * The name of the agent on another installation this chat is waiting for, or
+ * null when it is waiting for nobody (`hooks/useRemoteReplyWaiting`). Never the
+ * thread's running state: the thread draws one quiet line from it and the
+ * composer offers Stop, and nothing else changes.
+ */
+const ChatRemoteReplyWaitingContext = createContext<string | null>(null);
+export function useChatRemoteReplyWaiting() { return useContext(ChatRemoteReplyWaitingContext); }
+
+/** Whether this chat's agent runs on another installation, as the provider asked `isRemoteAgent`. */
+const ChatAgentIsRemoteContext = createContext<boolean>(false);
+export function useChatAgentIsRemote() { return useContext(ChatAgentIsRemoteContext); }
 
 /**
  * True when the live compaction banner is on screen.
@@ -421,6 +438,13 @@ export function AgentRuntimeProvider({
     [sessionKey],
   );
   const draftId = composerDraftId ?? sessionKey ?? effectiveKey;
+  // Whether this chat's agent runs on another instance, from the roster's
+  // execution kind and never from the id. The session key's agent first: it is
+  // the one the gateway resolves the send by.
+  const roster = useAgentList();
+  const chatAgentId = parseAgentIdFromKey(effectiveKey) ?? agentName;
+  const chatAgent = roster.find((agent) => agent.id === chatAgentId);
+  const remoteAgent = isRemoteAgent(chatAgent);
   const stampNewChatProject = useCallback(() => {
     if (
       !sessionKey &&
@@ -535,6 +559,7 @@ export function AgentRuntimeProvider({
     sessionThinkingLevelSource,
     sessionRouteThinking,
     sessionFastMode,
+    a2aRepliesAllowedUntil,
     sessionModelFallback,
     hasMoreOlder,
     loadOlder,
@@ -557,6 +582,7 @@ export function AgentRuntimeProvider({
   } = useChatSync(effectiveKey, {
     initialMessages: seedMessages,
     agentId: agentName || undefined,
+    remoteAgent,
     transformAssistantText,
     stripAssistantText,
     onToolComplete,
@@ -564,6 +590,15 @@ export function AgentRuntimeProvider({
     onInlineUserTurnRejected: handleInlineUserTurnRejected,
     applyQueuedSessionSettings,
   });
+
+  const waitingForRemoteReply = useRemoteReplyWaiting({
+    remoteAgent,
+    messages,
+    repliesAllowedUntil: a2aRepliesAllowedUntil,
+  });
+  const remoteReplyWaitingFor = waitingForRemoteReply
+    ? (chatAgent?.identity?.name ?? chatAgent?.name ?? chatAgentId)
+    : null;
 
   // The telephone calls in the loaded transcript, derived once here from the
   // full loaded list (not the windowed slice, so a call started before the
@@ -1057,6 +1092,17 @@ export function AgentRuntimeProvider({
     onCancel: handleStopRun,
     onNew: async (message) => {
       if (readOnly) return;
+      // Words only, until files can cross between installations. Refused here,
+      // before anything is uploaded, whichever way the file got into the draft.
+      if (remoteAgent && message.attachments?.length) {
+        toast.error(REMOTE_AGENT_NO_ATTACHMENTS);
+        const text = message.content
+          .filter((part): part is { type: "text"; text: string } => part.type === "text")
+          .map((part) => part.text)
+          .join("\n");
+        await restoreDraftToComposer(text, message.attachments);
+        return;
+      }
       if (chatStartedRef.current && !(await awaitPendingSessionSettings())) {
         const text = message.content
           .filter((part): part is { type: "text"; text: string } => part.type === "text")
@@ -1533,6 +1579,8 @@ export function AgentRuntimeProvider({
       <MessageWindowContext.Provider value={messageWindowCtx}>
       <ChatHistoryContext.Provider value={chatHistoryState}>
       <ChatCompactionContext.Provider value={isCompacting}>
+      <ChatAgentIsRemoteContext.Provider value={remoteAgent}>
+      <ChatRemoteReplyWaitingContext.Provider value={remoteReplyWaitingFor}>
       <ChatCompactionBannerContext.Provider value={isCompacting && !readOnly}>
       <ChatAudioAutoplayTargetsContext.Provider value={audioAutoplayTargets}>
       <ChatAudioPlaybackEventsContext.Provider value={audioPlaybackEvents}>
@@ -1544,6 +1592,8 @@ export function AgentRuntimeProvider({
       </ChatAudioPlaybackEventsContext.Provider>
       </ChatAudioAutoplayTargetsContext.Provider>
       </ChatCompactionBannerContext.Provider>
+      </ChatRemoteReplyWaitingContext.Provider>
+      </ChatAgentIsRemoteContext.Provider>
       </ChatCompactionContext.Provider>
       </ChatHistoryContext.Provider>
       </MessageWindowContext.Provider>

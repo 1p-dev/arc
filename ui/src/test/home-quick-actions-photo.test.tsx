@@ -116,6 +116,7 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   }),
   useChatUploadProgress: () => ({ active: false, label: "", value: 0, canCancel: false }),
   useChatIsCompacting: () => false,
+  useChatRemoteReplyWaiting: () => null,
 }));
 
 vi.mock("@/gateway/sessionIndexReadCache", () => ({ useSessionIndexEntry: () => undefined }));

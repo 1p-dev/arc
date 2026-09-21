@@ -27,6 +27,7 @@ import {
   readA2aPairCardId,
   readA2aPairCardProfile,
 } from "@/components/chat/A2aPairCard";
+import { A2A_DELIVERY_ENTRY_TYPE, a2aDeliveryNotice } from "@/lib/a2a-connections";
 import { CompactionEpisodeCard } from "@/components/chat/CompactionEpisodeCard";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { TelephoneCallEndedCard, TelephoneCallStartedCard } from "@/components/chat/TelephoneCallCard";
@@ -2250,6 +2251,15 @@ export function SystemNoticeCard(
         direction={readA2aPairCardDirection(system.data)}
       />
     );
+  }
+  // A message to another installation that will not be answered: one calm line
+  // chosen from the state. The entry's own text is the runtime's detail and is
+  // never shown; a state with no sentence (the two retired ones) draws nothing.
+  if (system.type === A2A_DELIVERY_ENTRY_TYPE) {
+    const notice = a2aDeliveryNotice(system);
+    return notice ? (
+      <SystemNoticeStrip severity={notice.state === "failed" ? "warn" : "info"} text={notice.text} role="status" />
+    ) : null;
   }
   if (system.type === "session-input-failed") {
     return (

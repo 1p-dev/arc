@@ -823,6 +823,11 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
     thinkingLevelRuleId: activityThinking.ruleId ?? null,
     routeThinking: activityThinking.routeThinking ?? null,
     fastMode: entry?.fastMode ?? null,
+    // Until when this chat still expects a reply from another instance, so the
+    // chat can say it is waiting and stop saying so. Stop leaves nothing in the
+    // transcript and nothing fires when the window passes, so this timestamp is
+    // the only statement of it (`a2a/conversation/reply-window.ts`).
+    a2aRepliesAllowedUntil: entry?.a2aRepliesAllowedUntil ?? null,
     // Transient fallback in effect: the SELECTED model could not answer and
     // runs are landing on another one (fallback-state.ts notice fields —
     // present only while selected ≠ active; cleared on recovery, manual
@@ -960,6 +965,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       thinkingLevelRuleId: thinking.ruleId ?? null,
       routeThinking: thinking.routeThinking ?? null,
       fastMode: entry?.fastMode,
+      a2aRepliesAllowedUntil: entry?.a2aRepliesAllowedUntil ?? null,
       verboseLevel,
       status,
       activeRunId,
@@ -1215,12 +1221,32 @@ export const chatHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, remoteText.error));
         return;
       }
+      // THE STOP COMMAND, HERE, because this branch returns on every path and
+      // the stop door further down is never reached from a chat whose agent
+      // runs elsewhere: typed stop crossed to the other instance as a sentence
+      // and stopped nothing. The same call and the same requester as that door
+      // and as `chat.abort`, not awaited for the same reason, and the same
+      // answer shape. Nothing is written and nothing is sent to the peer.
+      if (isChatStopCommandText(remoteText.message)) {
+        void cancelA2aDirectChatTurns({ sessionKey: rawSessionKey, requester: resolveChatAbortRequester(client) }).catch(
+          () => {
+            // Its own log carries the cause; a person's Stop never fails on this.
+          },
+        );
+        respond(true, { ok: true, aborted: false, runIds: [] });
+        return;
+      }
       const sent = await sendA2aConversationMessage({
         sessionKey,
         target: a2aExecution.target,
         transport: a2aExecution.transport,
         text: remoteText.message,
         idempotencyKey: p.idempotencyKey,
+        // The browser keeps its own copy of a message until a transcript row
+        // carries the same client id, and retires it on nothing else. The same
+        // rule as the local turn below, so the person's row is acknowledged
+        // here the way it is there.
+        ...(isChatUiClient(client?.connect?.client) ? { clientMessageId: p.idempotencyKey } : {}),
         provenance: normalizeInputProvenance(p.systemInputProvenance) ?? {
           kind: "external_user",
           sourceChannel: "webchat",

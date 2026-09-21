@@ -67,7 +67,7 @@ import {
   getContinueListeningPostSendAction,
   getContinueListeningReplyAction,
 } from "@/lib/continue-listening-lifecycle";
-import { useChatComposer, useChatIsCompacting, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useChatComposer, useChatIsCompacting, useChatRemoteReplyWaiting, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentList, useSingleModelLookup, splitModelRef } from "@/monitors/hooks";
 import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
@@ -352,7 +352,7 @@ export function StopReplyButton({ isCompacting, isProcessingAudio }: { isCompact
   );
 }
 
-const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
+export const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
   // thread.isRunning is the assistant-ui auto-status signal driven by
   // useExternalStoreRuntime's isRunning, which only flips true after the
@@ -416,10 +416,15 @@ const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
   );
   const queueMode = isRunning || isQueuePaused;
   const showQueueButton = !composerIsEmpty;
+  // A chat waiting on another installation has no run, so Stop is offered from
+  // the wait itself. It is not queue mode: a second message simply sends.
+  const waitingForRemoteReply = useChatRemoteReplyWaiting() !== null;
 
   return (
     <div className="flex items-center gap-1.5">
-      {isRunning && <StopReplyButton isCompacting={isCompacting} isProcessingAudio={isProcessingAudio} />}
+      {(isRunning || waitingForRemoteReply) && (
+        <StopReplyButton isCompacting={isCompacting} isProcessingAudio={isProcessingAudio} />
+      )}
       {showQueueButton && (
         <div className={cn(queueMode && "search-border-glow rounded-full")}>
           <ComposerActionTooltip

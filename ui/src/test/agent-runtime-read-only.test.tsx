@@ -152,6 +152,8 @@ vi.mock("@/hooks/useSurfacePresence", () => ({ useSurfacePresence: () => undefin
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => state.project,
 }));
+// The provider asks the roster whether the chat's agent runs elsewhere.
+vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [] }));
 vi.mock("@/monitors/projects", () => ({
   DEFAULT_PROJECT_ID: "default",
   stampSessionProject: state.stampSessionProject,

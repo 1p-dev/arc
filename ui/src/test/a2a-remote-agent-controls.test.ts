@@ -12,6 +12,8 @@ import {
   A2A_HUMAN_ONLY_RPC,
   A2A_RPC,
   importedUnavailableReason,
+  counterpartPeerId,
+  peerHosts,
   peerName,
   publicationName,
   shortKeyId,
@@ -163,12 +165,53 @@ describe("the wire vocabulary the UI copies", () => {
     expect(A2A_HUMAN_ONLY_RPC).not.toContain(A2A_RPC.openCreate);
   });
 
-  it("names a peer by its label and always shows enough key to tell two apart", () => {
+  it("names an installation by the best name it truthfully has: a given name, then its host, then its key", () => {
     const peer = { peerId: "peer_1", keyId: "key_abcdef0123456789", label: "Nordvik", isSelf: false, createdAtMs: 0 };
-    expect(peerName(peer, "peer_1")).toBe("Nordvik");
-    expect(peerName({ ...peer, label: "  " }, "peer_1")).toBe("Instance key_abcd");
-    expect(peerName(undefined, "peer_longid")).toBe("Instance peer_lon");
+    expect(peerName(peer, "peer_1", "nordvik.example")).toBe("Nordvik");
+    expect(peerName({ ...peer, label: "  " }, "peer_1", "nordvik.example")).toBe("nordvik.example");
+    expect(peerName({ ...peer, label: undefined }, "peer_1")).toBe("Installation key_abcd");
+    expect(peerName(undefined, "peer_longid")).toBe("Installation peer_lon");
+    // A row whose chain is broken names nobody rather than an empty id.
+    expect(peerName(undefined, "")).toBe("Another installation");
+    // And the key always rides along, because two may be given one name.
     expect(shortKeyId(peer.keyId)).toBe("key_abcdef012345…");
+  });
+
+  it("learns a host from what the lists already carry, and only the host", () => {
+    const theirs = {
+      publicationId: "pub_2",
+      hostPeerId: "peer_1",
+      hostAgentId: "planner",
+      isLocal: false,
+      cardUrl: "https://theirs.example:8443/__a2a__/agent/secret-internal-name",
+      createdAtMs: 0,
+    };
+    const ours = { ...theirs, publicationId: "pub_1", hostPeerId: "peer_self", isLocal: true, cardUrl: "https://ours.example/x" };
+    const asking = {
+      requestId: "req_in",
+      direction: "export" as const,
+      granteePeerId: "peer_9",
+      publicationId: "pub_1",
+      attempts: 0,
+      maxAttempts: 3,
+      createdAtMs: 0,
+      expiresAtMs: 1,
+      holdsCode: false,
+      returnOrigin: "https://asking.example",
+    };
+    const hosts = peerHosts([theirs, ours], [asking, { ...asking, requestId: "req_2", granteePeerId: "peer_8", returnOrigin: "not a url" }]);
+    expect(Object.fromEntries(hosts)).toEqual({ peer_1: "theirs.example:8443", peer_9: "asking.example" });
+    // Never this installation's own address, and never a path.
+    expect(hosts.has("peer_self")).toBe(false);
+    expect(JSON.stringify([...hosts])).not.toContain("secret-internal-name");
+  });
+
+  it("knows which installation a row is about: the grantee of an import is this one", () => {
+    const theirs = { publicationId: "pub_2", hostPeerId: "peer_1", hostAgentId: "planner", isLocal: false, createdAtMs: 0 };
+    expect(counterpartPeerId({ direction: "export", granteePeerId: "peer_1" }, undefined)).toBe("peer_1");
+    expect(counterpartPeerId({ direction: "import", granteePeerId: "peer_self" }, theirs)).toBe("peer_1");
+    // A broken chain names nobody, never ourselves.
+    expect(counterpartPeerId({ direction: "import", granteePeerId: "peer_self" }, undefined)).toBe("");
   });
 
   it("falls back to the host's own agent id when a publication has no name", () => {

@@ -22,12 +22,16 @@ export function filterChatCapableAgents<T extends { id: string }>(agents: readon
  * is a bare relay to the model, and a sandboxed agent, which is locked to the
  * tools its `sandbox` block allows and never these. Offering the controls there
  * produces a message the agent cannot act on, so they are not rendered.
+ *
+ * An agent on another installation is the third: it has nothing of this one's,
+ * so it cannot open a file here, hear a recording or speak, and a chat with it
+ * carries words only.
  */
 export function agentSupportsComposerMedia(
-  agent: { id: string; sandbox?: boolean } | null | undefined,
+  agent: { id: string; sandbox?: boolean; executionKind?: AgentExecutionKind } | null | undefined,
 ): boolean {
   if (!agent) return true;
-  return agent.id !== PASSTHROUGH_AGENT_ID && !agent.sandbox;
+  return agent.id !== PASSTHROUGH_AGENT_ID && !agent.sandbox && !isRemoteAgent(agent);
 }
 
 /** Reserved agents may expose existing transcripts without accepting new chats. */

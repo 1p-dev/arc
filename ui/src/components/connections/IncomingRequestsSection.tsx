@@ -47,11 +47,13 @@ export function IncomingRequestsSection({
   requests,
   peerById,
   publicationById,
+  peerHostById,
   onChanged,
 }: {
   requests: A2aPairingRequestRow[];
   peerById: Map<string, A2aPeerRow>;
   publicationById: Map<string, A2aPublicationRow>;
+  peerHostById: Map<string, string>;
   onChanged: () => Promise<void>;
 }) {
   const incoming = useMemo(() => requests.filter(isIncomingRequest), [requests]);
@@ -78,6 +80,7 @@ export function IncomingRequestsSection({
               key={row.requestId}
               row={row}
               peer={peerById.get(row.granteePeerId)}
+              host={peerHostById.get(row.granteePeerId)}
               publication={publicationById.get(row.publicationId)}
               confirm={confirm}
               onChanged={onChanged}
@@ -94,6 +97,7 @@ export function IncomingRequestsSection({
 function IncomingRequestRow({
   row,
   peer,
+  host,
   publication,
   confirm,
   onChanged,
@@ -101,6 +105,8 @@ function IncomingRequestRow({
 }: {
   row: A2aPairingRequestRow;
   peer: A2aPeerRow | undefined;
+  /** Where the asking installation answers, from the reply address in its request. */
+  host: string | undefined;
   publication: A2aPublicationRow | undefined;
   confirm: (question: ConfirmQuestion) => Promise<boolean>;
   onChanged: () => Promise<void>;
@@ -115,7 +121,7 @@ function IncomingRequestRow({
   const [refusal, setRefusal] = useState<string | null>(null);
 
   const remaining = formatTimeUntil(row.expiresAtMs, now);
-  const who = peerName(peer, row.granteePeerId);
+  const who = peerName(peer, row.granteePeerId, host);
   const what = publicationName(publication, row.publicationId);
 
   const approve = async () => {
