@@ -78,6 +78,42 @@ const log = createSubsystemLogger("a2a-conversation");
  */
 export const A2A_LOCAL_HUMAN_FALLBACK_NAME = "Operator";
 
+/**
+ * Whose chat this conversation lives in, and it decides three things that have
+ * to agree with each other.
+ *
+ * THE ROW'S AGENT IS WHAT THE INGRESS ASKS. `resolveA2aInboundDisposition`
+ * reads `context.localAgentId` through the one resolver that owns "does this
+ * agent run here", and that single answer is the difference between the two
+ * arms:
+ *
+ *   `imported_agent`  a DIRECT chat. The chat's agent is the remote one, so the
+ *                     peer's answer is that agent's own output and is PROJECTED
+ *                     into the transcript. The person's words are this chat's
+ *                     user turn, and this path creates the chat, because a chat
+ *                     with an imported agent exists only once somebody opens one.
+ *
+ *   `local_agent`     a TEAMMATE conversation. The chat is the requesting
+ *                     agent's own and already exists, its agent runs HERE, so
+ *                     the peer's answer is INPUT and wakes it once -- which is
+ *                     exactly what a teammate reply does locally. Its outgoing
+ *                     words are its own teammate message, recorded by the tool
+ *                     that sent them, so nothing is appended here: a user row in
+ *                     an agent's own transcript would read as somebody having
+ *                     prompted it.
+ *
+ * ONE PARAMETER FOR THREE COUPLINGS ON PURPOSE. Splitting them into three flags
+ * would let a caller ask for a chat that is created but whose row names a local
+ * agent, which is a conversation whose replies wake an agent that has no idea
+ * it is in one. There is one fact here and it is "whose chat is this".
+ */
+export type A2aConversationChat =
+  | { kind: "imported_agent" }
+  | { kind: "local_agent"; localAgentId: string };
+
+/** A direct chat, which is what every caller wanted before the teammate arm. */
+const A2A_IMPORTED_AGENT_CHAT: A2aConversationChat = { kind: "imported_agent" };
+
 export type A2aOutboundSendResult =
   | { status: "started"; context: A2aContext }
   | { status: "refused"; reason: A2aExchangeRefusal; detail?: string };
@@ -127,6 +163,7 @@ export function resolveA2aOutboundAuthor(params: {
 async function conversationFor(params: {
   sessionKey: string;
   target: A2aImportedTarget;
+  chat: A2aConversationChat;
   projectId?: string;
   now?: () => number;
 }): Promise<{ ok: true; context: A2aContext } | { ok: false; reason: A2aExchangeRefusal; detail?: string }> {
@@ -137,22 +174,31 @@ async function conversationFor(params: {
   if (existing) {
     return { ok: true, context: existing };
   }
-  // The chat first, for the reason `local-chat.ts` carries: the projection
-  // writer refuses a chat with no session record, so the reply would have been
-  // lost in a chat that existed only in the operator's browser. This is the
-  // INITIATING side, which `docs/conversations.md` allows to create; the return
-  // path still creates nothing. `ensureA2aImportedChat` rather than the hosted
-  // one, because the chat's agent runs on the other instance and the local
-  // dispatch authority refuses it -- creating the record starts nothing.
-  await ensureA2aImportedChat({
-    sessionKey: params.sessionKey,
-    agentId: params.target.localAgentId,
-    ...(params.projectId ? { projectId: params.projectId } : {}),
-  });
+  if (params.chat.kind === "imported_agent") {
+    // The chat first, for the reason `local-chat.ts` carries: the projection
+    // writer refuses a chat with no session record, so the reply would have been
+    // lost in a chat that existed only in the operator's browser. This is the
+    // INITIATING side, which `docs/conversations.md` allows to create; the return
+    // path still creates nothing. `ensureA2aImportedChat` rather than the hosted
+    // one, because the chat's agent runs on the other instance and the local
+    // dispatch authority refuses it -- creating the record starts nothing.
+    //
+    // A teammate conversation creates NOTHING here: the chat is the requesting
+    // agent's own and it is already running, and minting one for it would put a
+    // second session record over a live one.
+    await ensureA2aImportedChat({
+      sessionKey: params.sessionKey,
+      agentId: params.target.localAgentId,
+      ...(params.projectId ? { projectId: params.projectId } : {}),
+    });
+  }
   const opened = await openA2aClientContext({
     grantId,
     localSessionKey: params.sessionKey,
-    localAgentId: params.target.localAgentId,
+    // THE ROW'S AGENT, WHICH IS THE INGRESS'S WHOLE QUESTION. See
+    // `A2aConversationChat`: naming the imported agent makes the peer's answer a
+    // projection, and naming the local requester makes it input that wakes it.
+    localAgentId: params.chat.kind === "imported_agent" ? params.target.localAgentId : params.chat.localAgentId,
     ...(params.projectId ? { localProjectId: params.projectId } : {}),
     returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
     ...(params.now ? { now: params.now } : {}),
@@ -181,6 +227,12 @@ export async function sendA2aDirectChatMessage(params: {
   provenance?: InputProvenance;
   clientMessageId?: string;
   projectId?: string;
+  /**
+   * Whose chat this conversation lives in. A direct chat with the imported
+   * agent unless the caller says otherwise; see `A2aConversationChat`, which is
+   * where the three things this decides are written down.
+   */
+  chat?: A2aConversationChat;
   /**
    * WHO PRESSED SEND, stamped on the task so Stop can ask the same question the
    * local rule asks.
@@ -211,9 +263,11 @@ export async function sendA2aDirectChatMessage(params: {
     return { status: "refused", reason: "nothing_to_send", detail: "nothing in this message may cross" };
   }
 
+  const chat = params.chat ?? A2A_IMPORTED_AGENT_CHAT;
   const conversation = await conversationFor({
     sessionKey: params.sessionKey,
     target: params.target,
+    chat,
     ...(params.projectId ? { projectId: params.projectId } : {}),
     ...(deps.now ? { now } : {}),
   });
@@ -226,8 +280,13 @@ export async function sendA2aDirectChatMessage(params: {
   // written even if the send is refused below: they said it, and a chat that
   // swallowed the question and showed only the refusal would be lying about
   // what happened.
+  //
+  // ONLY IN THE REMOTE AGENT'S OWN CHAT. In a teammate conversation this chat
+  // belongs to the agent doing the SENDING, and a user row in an agent's own
+  // transcript reads as somebody having prompted it; its outgoing words are a
+  // teammate message and the tool that sent them records them as one.
   const { entry, storePath } = loadSessionEntry(params.sessionKey);
-  if (entry?.sessionId) {
+  if (chat.kind === "imported_agent" && entry?.sessionId) {
     appendUserTranscriptMessage({
       message: params.text,
       savedImages: [],
