@@ -22,6 +22,7 @@
  * change.
  */
 
+import { a2aOpenTurnForceLoadedSkills, resolveA2aOpenTurn } from "../../a2a/open/turn.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "../../voice/conversation-modes.js";
 import { hasActiveVoiceCall, VOICE_SKILL } from "../../voice/sessions.js";
 import type { PromptConfig } from "../prompt-config/config.js";
@@ -66,9 +67,15 @@ export async function resolveSkillVisibility(
   const voiceForced = hasActiveVoiceCall(sessionKey) ? [VOICE_SKILL] : [];
   const modeForced = shouldUseSpeakBackMode(agentId, sessionKey) ? [SPEAK_BACK_SKILL] : [];
 
+  // A conversation on a public link does not carry `sandbox-remember`: it
+  // instructs the model to call a tool an open turn is not given. The same
+  // fact the tool decider reads, so the prompt and the tool list agree.
+  const effective = getEffectiveSkillsConfig(config, agentId, isSandbox);
+  const forceLoaded = a2aOpenTurnForceLoadedSkills(resolveA2aOpenTurn(sessionKey), effective.forceLoaded);
+
   return await resolveSkillVisibilityFromInputs(
     {
-      effective: getEffectiveSkillsConfig(config, agentId, isSandbox),
+      effective: { ...effective, forceLoaded },
       isSandbox,
       modeForced: [...voiceForced, ...modeForced],
       searchIndex: getSearchIndex(),

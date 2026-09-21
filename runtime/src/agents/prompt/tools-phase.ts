@@ -6,12 +6,14 @@
  * are the parameters.
  */
 import * as nodeFs from "node:fs";
+import { resolveA2aOpenTurn } from "../../a2a/open/turn.js";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
 import { readAgentEntryFile } from "../../config/agent-files.js";
 import { getPromptConfigCached } from "../prompt-config/config.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
 import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { OPEN_TURN_NOT_SANDBOXED_ALLOW } from "../tools/policy/turn-allow-list.js";
 import { gatherToolVisibilityTurnInputs } from "../tools/policy/turn-visibility.js";
 
 const getConfigPath = resolveEasyConfigPath;
@@ -23,6 +25,10 @@ export async function buildToolsPhaseResult(params: {
   ctx: any;
 }): Promise<Record<string, unknown>> {
   const { agentId, sessionKey, runtimeConfig, ctx } = params;
+  // A conversation on a PUBLIC LINK: anybody on the internet is typing. Asked
+  // of the store, where the turn starts, and BEFORE the `try`, because the
+  // failure arm below has to know it too.
+  const openTurn = resolveA2aOpenTurn(sessionKey);
   try {
     const agentEntry = (runtimeConfig?.agents?.list ?? []).find(
       (a: any) => a.id === agentId || (a.default && agentId === "main"),
@@ -55,6 +61,13 @@ export async function buildToolsPhaseResult(params: {
     // ctx.config.agents.list, so agentEntry?.sandbox is undefined there.
     const isSandbox = isAgentJailed(agentId);
     const visibilityInputs = gatherToolVisibilityTurnInputs(promptConfig, agentId, sessionKey, isSandbox);
+    // Handed to the ONE decider, which clamps the jail's list to the open
+    // allow-list -- and gives the turn no tool at all when the agent has left
+    // the jail since the message was admitted (`isSandbox` above is that
+    // question, asked again here, where the turn starts).
+    if (openTurn) {
+      visibilityInputs.openTurn = openTurn;
+    }
     if (isSandbox) {
       // The jail floor lives on the agent's config entry. The tools-phase
       // hook ctx carries NO config (runtime builds earlyHookCtx without a
@@ -109,6 +122,9 @@ export async function buildToolsPhaseResult(params: {
     return { toolVisibilityInputs: visibilityInputs };
   } catch (err) {
     console.warn(`[tools-visibility] tools phase failed: ${(err as Error).message}`);
-    return {};
+    // `{}` means "no filter", which for a stranger's turn is the whole jail
+    // floor. A public link's turn gets no tool instead: a plain allow filter
+    // naming nothing real, because an EMPTY one would also mean "no filter".
+    return openTurn ? { tools: { allow: [...OPEN_TURN_NOT_SANDBOXED_ALLOW] } } : {};
   }
 }
