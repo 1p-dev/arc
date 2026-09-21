@@ -511,6 +511,24 @@ export const A2aImportedRemoveResultSchema = Type.Object(
   { additionalProperties: false },
 );
 
+/**
+ * Fetch an imported agent's card again, because somebody asked.
+ *
+ * The result carries the card whatever happened, with `fetched` saying whether
+ * this refresh reached the other installation. A caller that read `ok` and
+ * discarded the card on a failed fetch would blank a name the operator already
+ * approved; what is on the row is what stays.
+ */
+export const A2aImportedRefreshParamsSchema = Type.Object(
+  { localAgentId: NonEmptyString },
+  { additionalProperties: false },
+);
+
+export const A2aImportedRefreshResultSchema = Type.Object(
+  { localAgentId: NonEmptyString, card: A2aShareCardSchema },
+  { additionalProperties: false },
+);
+
 // ---------------------------------------------------------------------------
 // Open publications: the second admission class
 // ---------------------------------------------------------------------------

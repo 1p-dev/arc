@@ -92,6 +92,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "a2a.grant.revoke",
     "a2a.imported.list",
     "a2a.imported.remove",
+    "a2a.imported.refresh",
     // Open publications. The same scope: it is the same operator page, and the
     // half of this family only a person may call is separated by the caller
     // being a person's page rather than by a second scope.

@@ -42,6 +42,7 @@ const ADVERTISED = [
   "agent.templates.list",
   "a2a.grant.revoke",
   "a2a.imported.list",
+  "a2a.imported.refresh",
   "a2a.imported.remove",
   "a2a.pair.approve",
   "a2a.pair.claim",

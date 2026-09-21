@@ -135,17 +135,32 @@ describe("how many goes are left", () => {
 });
 
 describe("the wire vocabulary the UI copies", () => {
-  it("keeps the three calls a person makes out of a model's reach", () => {
+  it("keeps the four calls a person makes out of a model's reach", () => {
     // `pairClaim` joined the two code methods: finishing an import is our
     // person saying the OTHER person accepted the code they read out, which is
     // the second half of a comparison the owner used to make alone.
-    expect([...A2A_HUMAN_ONLY_RPC].sort()).toEqual(["a2a.pair.approve", "a2a.pair.claim", "a2a.pair.code"]);
+    //
+    // `openConfirm` is the fourth and is a different animal: it is the CLICK
+    // behind `a2a.open.requireConfirmation`, and the whole of what an operator
+    // who sets that has asked for is a button a model cannot press. The three
+    // other open methods left this list on the ruling of 2026-09-20, because
+    // opening a sandboxed agent to the public needs no approval and a limit is
+    // now something an operator chose rather than something imposed.
+    expect([...A2A_HUMAN_ONLY_RPC].sort()).toEqual([
+      "a2a.open.confirm",
+      "a2a.pair.approve",
+      "a2a.pair.claim",
+      "a2a.pair.code",
+    ]);
     expect(A2A_HUMAN_ONLY_RPC).toContain(A2A_RPC.pairCode);
     expect(A2A_HUMAN_ONLY_RPC).toContain(A2A_RPC.pairApprove);
     expect(A2A_HUMAN_ONLY_RPC).toContain(A2A_RPC.pairClaim);
+    expect(A2A_HUMAN_ONLY_RPC).toContain(A2A_RPC.openConfirm);
     // And the poll is deliberately NOT one: it reports the peer's answer and
     // imports nothing, which is why the page may run it on a beat.
     expect(A2A_HUMAN_ONLY_RPC).not.toContain(A2A_RPC.pairPoll);
+    // Nor is opening a link, which is the ruling itself: an agent may do it.
+    expect(A2A_HUMAN_ONLY_RPC).not.toContain(A2A_RPC.openCreate);
   });
 
   it("names a peer by its label and always shows enough key to tell two apart", () => {

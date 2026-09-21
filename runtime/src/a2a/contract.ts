@@ -74,6 +74,19 @@ export const A2A_RPC_METHODS = {
   importedList: "a2a.imported.list",
   /** Take a roster row away. Separate from revoking its grant. */
   importedRemove: "a2a.imported.remove",
+  /**
+   * Fetch an imported agent's card again: the name, the description, the face.
+   *
+   * ON DEMAND, and there is deliberately no periodic version. The picture is
+   * imported and KEPT (operator ruling, 2026-09-20), so a background refresh
+   * would let a face change after the person who approved it stopped looking.
+   * Somebody asking for it is the whole authorisation.
+   *
+   * It answers with the card either way. `fetched: false` means the other
+   * installation could not be reached, which is a fact about right now rather
+   * than a failure: what is on the row stays, and the page says so.
+   */
+  importedRefresh: "a2a.imported.refresh",
 
   /**
    * THE SECOND ADMISSION CLASS. A sandboxed agent open to anyone, with no
