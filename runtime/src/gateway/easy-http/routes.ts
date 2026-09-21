@@ -38,7 +38,7 @@ import { admitA2aHostedContext } from "../../a2a/conversation/admission.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { installA2aReplyPokeCallback } from "../../a2a/conversation/reply-poke.js";
-import { installA2aInstanceTransfer } from "../../a2a/files/instance-transfer-adapter.js";
+import { a2aUnansweredOffersFor, installA2aInstanceTransfer } from "../../a2a/files/instance-transfer-adapter.js";
 import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
 import { jobsHttpHandler } from "./handler.js";
@@ -226,7 +226,14 @@ export function installEasyHttpRoutes(): void {
     const sessionId = loadSessionEntry(localSessionKey).entry?.sessionId;
     return sessionId ? abortEmbeddedPiRun(sessionId) : false;
   };
-  configureA2aProtocolRoute({ admitContext: admitA2aHostedContext, stopLocalTurn });
+  // The PAIRED route alone is given the files a hosted conversation has on
+  // offer, so an agent's reply can carry them; the open route below is not,
+  // and a public link's stream therefore carries none by construction.
+  configureA2aProtocolRoute({
+    admitContext: admitA2aHostedContext,
+    stopLocalTurn,
+    offeredFiles: a2aUnansweredOffersFor,
+  });
   // THIS LINE IS WHAT LIGHTS THE PUBLIC LINKS. Until it ran, the open route
   // admitted a token, stripped the body and answered `not_implemented`. With
   // it, a stranger's message on a link somebody opened becomes a turn of that

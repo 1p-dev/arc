@@ -27,6 +27,7 @@
 import type { Artifact, Message, Part, Task } from "@a2a-js/sdk";
 import { type A2aPublicTaskState, normalizeA2aPublicTaskState } from "../conversation/task-state.js";
 import { readA2aWireFileMetadata } from "../wire/file-metadata.js";
+import { readA2aWireTransferOffer } from "../wire/transfer-offer.js";
 import type { A2aTaskArtifact } from "./types.js";
 
 /**
@@ -91,7 +92,15 @@ export type A2aSdkFilePart = {
   length?: number;
   sha256?: string;
   contentVersion?: number;
+  /** A transfer set's offer, exactly as it arrived. Read by nobody but the component's `accept()`. */
+  offer?: unknown;
 };
+
+/** The set offer a part carries, when it carries one (`wire/transfer-offer.ts`). Never validated here. */
+function transferOfferOf(part: Pick<Part, "metadata">): Pick<A2aSdkFilePart, "offer"> {
+  const offer = readA2aWireTransferOffer(part.metadata);
+  return offer === undefined ? {} : { offer };
+}
 
 /**
  * Easy's own facts off a part, when the part carries them and this build reads
@@ -124,6 +133,7 @@ export function a2aSdkFileParts(parts: readonly Part[] | undefined): A2aSdkFileP
         ...(part.mediaType ? { mediaType: part.mediaType } : {}),
         uri: content.value,
         ...easyFileFacts(part),
+        ...transferOfferOf(part),
       });
       continue;
     }
@@ -168,6 +178,7 @@ export function a2aSdkArtifact(artifact: Pick<Artifact, "artifactId" | "name" | 
     ...(file?.length === undefined ? {} : { length: file.length }),
     ...(file?.sha256 ? { sha256: file.sha256 } : {}),
     ...(file?.contentVersion === undefined ? {} : { contentVersion: file.contentVersion }),
+    ...(file?.offer === undefined ? {} : { offer: file.offer }),
   };
 }
 
