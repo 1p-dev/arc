@@ -1,0 +1,262 @@
+/**
+ * "A reply is ready", on the instance that says it.
+ *
+ * THE CASES THAT BITE are the two refusals: an address off the origin the grant
+ * was approved with is never kept, and a kept address on a private network is
+ * never reached outside two-instance test mode. The first is what stops an importer
+ * pointing this instance's POST at a third party; the second is what stops the
+ * approved origin itself being somebody's internal service.
+ *
+ * REAL STORES, A REAL SOCKET. The grant with its return origin, the hosted
+ * conversation and its task are the production rows, and the importer is a real
+ * HTTP server on loopback that records what it was sent, so "through the guarded
+ * fetch" is a fact about this test rather than about a double. The only thing
+ * scripted is the reply watch, which has its own suite.
+ */
+
+import http from "node:http";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
+import type { A2aConversationOutput } from "../conversation/reply-source.js";
+import { openA2aContext, readA2aContextReplyPokeUrl } from "../store/contexts.js";
+import { createA2aGrant, revokeA2aGrant } from "../store/grants.js";
+import { upsertA2aPeer } from "../store/peers.js";
+import { upsertA2aPublishedAgent } from "../store/publications.js";
+import { recordA2aTaskState, touchA2aTask } from "../store/tasks.js";
+import type { A2aContext } from "../store/types.js";
+import { A2A_TWO_INSTANCE_TEST_ENV } from "../two-instance-test-mode.js";
+import {
+  keepA2aReplyPokeUrl,
+  pokeA2aImporter,
+  resetA2aLateReplyWatchersForTests,
+  watchForA2aLateReply,
+} from "./late-reply-watch.js";
+
+const HARNESS_ENV = "EASY_TEST_HARNESS_PROVIDER";
+
+let env: A2aTestEnvironment;
+let importer: http.Server;
+let importerOrigin: string;
+let received: Array<{ method?: string; url?: string; body: string }>;
+let answerWith: number[];
+let previousHarness: string | undefined;
+let previousTestMode: string | undefined;
+
+const noSleep = async (): Promise<void> => {};
+
+async function hostedConversation(returnOrigin: string, role: "server" | "client" = "server"): Promise<A2aContext> {
+  const self = await upsertA2aPeer({ publicKey: createA2aTestKeys().publicKey, label: "importer" });
+  const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peerId, hostAgentId: `general-${role}` });
+  const grant = await createA2aGrant({
+    direction: A2A_INCOMING_GRANT_DIRECTION,
+    granteePeerId: self.peerId,
+    publicationId: publication.publicationId,
+    state: "active",
+    returnOrigin,
+  });
+  const context = await openA2aContext({
+    grantId: grant.grantId,
+    role,
+    peerContextId: "ctx-1",
+    localSessionKey: "agent:general:a2a:one",
+    localAgentId: "general",
+    returnRoute: { delivery: { deliver: false } },
+  });
+  await touchA2aTask({ contextKey: context.contextKey, grantId: grant.grantId, peerTaskId: "task-1", initialState: "working" });
+  return context;
+}
+
+/** A reply watch that reports one settle and ends. */
+function settling(reason: "turn_settled" | "deadline" | "unreadable") {
+  return async function* watch(): AsyncGenerator<A2aConversationOutput, void, undefined> {
+    yield { kind: "settled", reason };
+  };
+}
+
+beforeEach(async () => {
+  env = createA2aTestEnvironment("a2a-late-reply-");
+  resetA2aLateReplyWatchersForTests();
+  received = [];
+  answerWith = [];
+  previousHarness = process.env[HARNESS_ENV];
+  previousTestMode = process.env[A2A_TWO_INSTANCE_TEST_ENV];
+  process.env[HARNESS_ENV] = "1";
+  process.env[A2A_TWO_INSTANCE_TEST_ENV] = "40000";
+  importer = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk: Buffer) => {
+      body += chunk.toString("utf8");
+    });
+    req.on("end", () => {
+      received.push({ method: req.method, url: req.url, body });
+      res.writeHead(answerWith.shift() ?? 200, { "content-type": "application/json" });
+      res.end('{"ok":true}');
+    });
+  });
+  await new Promise<void>((resolve) => importer.listen(0, "127.0.0.1", resolve));
+  const address = importer.address();
+  if (!address || typeof address === "string") {
+    throw new Error("the importer double did not bind a port");
+  }
+  importerOrigin = `http://127.0.0.1:${address.port}`;
+});
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => importer.close(() => resolve()));
+  for (const [name, previous] of [
+    [HARNESS_ENV, previousHarness],
+    [A2A_TWO_INSTANCE_TEST_ENV, previousTestMode],
+  ] as const) {
+    if (previous === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = previous;
+    }
+  }
+  env.dispose();
+});
+
+describe("the address a send offers", () => {
+  it("is kept when it is on the origin the grant was approved with", async () => {
+    const conversation = await hostedConversation(importerOrigin);
+    const offered = `${importerOrigin}/webhooks/abcdefghijklmnopqrstuv`;
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered });
+
+    expect(readA2aContextReplyPokeUrl(conversation.contextKey)).toBe(offered);
+  });
+
+  it.each([
+    ["another host", "https://elsewhere.example/webhooks/x"],
+    ["another port on the approved host", "https://importer.example:8443/webhooks/x"],
+    ["the approved host over plain http", "http://importer.example/webhooks/x"],
+    ["the approved host with credentials in it", "https://user:pass@importer.example/webhooks/x"],
+    ["something that is not a URL", "importer.example/webhooks/x"],
+  ])("is refused when it names %s, and the one kept before it is cleared", async (_what, offered) => {
+    const conversation = await hostedConversation("https://importer.example");
+    await keepA2aReplyPokeUrl({
+      conversation,
+      grantId: conversation.grantId,
+      offered: "https://importer.example/webhooks/earlier",
+    });
+    expect(readA2aContextReplyPokeUrl(conversation.contextKey)).toBe("https://importer.example/webhooks/earlier");
+
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered });
+
+    expect(readA2aContextReplyPokeUrl(conversation.contextKey)).toBeNull();
+  });
+
+  it("is cleared by a send that offers none", async () => {
+    const conversation = await hostedConversation(importerOrigin);
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/x` });
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: undefined });
+
+    expect(readA2aContextReplyPokeUrl(conversation.contextKey)).toBeNull();
+  });
+
+  it("is never kept on a conversation this instance opened as the client", async () => {
+    const conversation = await hostedConversation(importerOrigin, "client");
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/x` });
+
+    expect(readA2aContextReplyPokeUrl(conversation.contextKey)).toBeNull();
+  });
+});
+
+describe("the watcher a stream leaves behind", () => {
+  it("pokes the kept address with an empty body when the turn settles", async () => {
+    const conversation = await hostedConversation(importerOrigin);
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+
+    await watchForA2aLateReply(conversation, { watchReplies: settling("turn_settled"), sleep: noSleep });
+
+    expect(received).toEqual([{ method: "POST", url: "/webhooks/late", body: "{}" }]);
+  });
+
+  it("starts one per conversation, and none when nothing is owed or there is nowhere to say so", async () => {
+    const conversation = await hostedConversation(importerOrigin);
+    // Nowhere to say so.
+    expect(watchForA2aLateReply(conversation, { watchReplies: settling("turn_settled"), sleep: noSleep })).toBeNull();
+
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    let release: (() => void) | undefined;
+    const held = async function* watch(): AsyncGenerator<A2aConversationOutput, void, undefined> {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      yield { kind: "settled", reason: "turn_settled" };
+    };
+    const first = watchForA2aLateReply(conversation, { watchReplies: held, sleep: noSleep });
+    expect(first).not.toBeNull();
+    // One already.
+    expect(watchForA2aLateReply(conversation, { watchReplies: held, sleep: noSleep })).toBeNull();
+    release?.();
+    await first;
+    expect(received).toHaveLength(1);
+
+    // Nothing owed.
+    await recordA2aTaskState({
+      contextKey: conversation.contextKey,
+      grantId: conversation.grantId,
+      peerTaskId: "task-1",
+      state: "completed",
+    });
+    expect(watchForA2aLateReply(conversation, { watchReplies: settling("turn_settled"), sleep: noSleep })).toBeNull();
+  });
+
+  it("says nothing when the day runs out with the turn still going", async () => {
+    const conversation = await hostedConversation(importerOrigin);
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+
+    await watchForA2aLateReply(conversation, { watchReplies: settling("deadline"), sleep: noSleep });
+
+    expect(received).toEqual([]);
+  });
+});
+
+describe("the poke", () => {
+  it("tries three times and then stops", async () => {
+    const conversation = await hostedConversation(importerOrigin);
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    answerWith = [500, 500, 500, 200];
+
+    expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(false);
+    expect(received).toHaveLength(3);
+  });
+
+  it("stops at once when the importer has taken the address down", async () => {
+    const conversation = await hostedConversation(importerOrigin);
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    answerWith = [404];
+
+    expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(false);
+    expect(received).toHaveLength(1);
+  });
+
+  it("goes nowhere once the grant is revoked", async () => {
+    const conversation = await hostedConversation(importerOrigin);
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    await revokeA2aGrant(conversation.grantId);
+
+    expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(false);
+    expect(received).toEqual([]);
+  });
+
+  it("never reaches a private address outside two-instance test mode, and does in it", async () => {
+    const conversation = await hostedConversation(importerOrigin);
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+
+    // The control first: the same call, in test mode, arrives.
+    expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(true);
+    expect(received).toHaveLength(1);
+
+    // THE HARNESS PROVIDER ALONE IS NOT THE MODE. A development host may run
+    // with it on, and that must open nothing.
+    delete process.env[A2A_TWO_INSTANCE_TEST_ENV];
+    expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(false);
+    // Nor is the variable alone, on an instance with no harness provider.
+    process.env[A2A_TWO_INSTANCE_TEST_ENV] = "40000";
+    delete process.env[HARNESS_ENV];
+    expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(false);
+    expect(received).toHaveLength(1);
+  });
+});

@@ -46,6 +46,7 @@ import { listA2aContextsForSession } from "../store/contexts.js";
 import { listA2aTasksForContext, markA2aTaskCancelRequested, recordA2aTaskState } from "../store/tasks.js";
 import { getA2aTransport } from "../transport/types.js";
 import type { A2aTransport } from "../transport/types.js";
+import { closeA2aReplyWindow } from "./reply-window.js";
 import { isTerminalA2aTaskState } from "./task-state.js";
 
 const log = createSubsystemLogger("a2a-conversation");
@@ -126,16 +127,29 @@ export async function cancelA2aDirectChatTurns(params: {
 }): Promise<A2aCancelSummary> {
   const now = params.now ?? Date.now;
   const summary: A2aCancelSummary = { requested: 0, settled: 0, unreachable: 0, notYours: 0 };
-  const transport = params.transport ?? getA2aTransport();
-  if (!transport) {
-    return summary;
-  }
   // The chat's own conversations, and only the ones it OWNS as client: a
   // hosted conversation is the other instance's to cancel, and a revoked or
   // deleted one has nothing running.
   const contexts = listA2aContextsForSession(params.sessionKey).filter(
     (context) => context.state === "active" && context.role === "client",
   );
+  if (contexts.length > 0) {
+    // STOP ALSO MEANS "AND I AM NOT WAITING FOR A LATE ONE". Both doors that
+    // stop a chat come through here (`chat.abort` and the stop command), so the
+    // reply window closes in one place; the next send opens it again. It needs
+    // no transport and no answer from the other instance, so it comes first.
+    await closeA2aReplyWindow(params.sessionKey).catch((error: unknown) => {
+      // Both callers fire this function and forget it, so nothing here may
+      // reject: a window that could not be closed is said, and Stop goes on.
+      log.warn(
+        `evt=a2a_reply_window_close_failed detail=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+      );
+    });
+  }
+  const transport = params.transport ?? getA2aTransport();
+  if (!transport) {
+    return summary;
+  }
   for (const context of contexts) {
     for (const task of listA2aTasksForContext(context.contextKey)) {
       if (isTerminalA2aTaskState(task.state)) {

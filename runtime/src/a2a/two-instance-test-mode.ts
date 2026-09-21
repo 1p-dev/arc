@@ -1,0 +1,28 @@
+/**
+ * The one switch for what two instances on one machine need, and nothing else.
+ *
+ * A deployed instance has a public address and watches a hosted turn for ten
+ * minutes. A two-instance test has neither luxury: both instances are on
+ * loopback, and no case can outlive a ten minute watch. Everything the product
+ * relaxes for that situation asks THIS function, so there is one place to read
+ * what a test may change and one condition under which it changes.
+ *
+ * TRUE ONLY WHEN BOTH HOLD: the test harness provider is active, AND the one
+ * test-only variable below is set. The harness provider alone is not enough,
+ * deliberately: a development host may run with it enabled, and nothing about
+ * that host should open a private address or shorten a watch. The variable is
+ * set by the two-instance harness (`test/a2a/`) and by no deployment.
+ *
+ * WHAT ASKS IT TODAY: the host's reply watch deadline
+ * (`conversation/reply-source.ts`, which reads the variable's VALUE) and the
+ * late-reply poke's private-network opening (`transport/late-reply-watch.ts`).
+ */
+
+import { isTestHarnessProviderEnabled } from "../agents/test-harness/catalog.js";
+
+/** Its value is the host's reply watch deadline in milliseconds. */
+export const A2A_TWO_INSTANCE_TEST_ENV = "EASY_A2A_TEST_REPLY_WATCH_DEADLINE_MS";
+
+export function isA2aTwoInstanceTestMode(env: NodeJS.ProcessEnv = process.env): boolean {
+  return isTestHarnessProviderEnabled(env) && Boolean(env[A2A_TWO_INSTANCE_TEST_ENV]?.trim());
+}

@@ -7,6 +7,7 @@
  * route, arriving through the share URL instead.
  */
 
+import { buildA2aOpenCard } from "../open/card.js";
 import { describe, expect, it } from "vitest";
 import { A2A_CARD_PROTOCOL_VERSION, A2A_CARD_SKILL, A2A_CARD_SURFACE_VERSION, buildA2aAgentCard } from "./card.js";
 import { loadA2aSdk } from "./sdk-load.js";
@@ -36,7 +37,10 @@ describe("the agent card", () => {
   it("advertises only what is built", () => {
     const card = buildA2aAgentCard({ endpointUrl: ENDPOINT, requestedAgentId: "general" });
     expect(card.capabilities?.streaming).toBe(true);
-    expect(card.capabilities?.pushNotifications).toBe(false);
+    // Built: a paired host tells an importer when a late reply is ready
+    // (`late-reply-watch.ts`). The open card is a different builder and says no.
+    expect(card.capabilities?.pushNotifications).toBe(true);
+    expect(buildA2aOpenCard({ endpointUrl: ENDPOINT }).capabilities?.pushNotifications).toBe(false);
     expect(card.capabilities?.extendedAgentCard ?? false).toBe(false);
     expect(card.capabilities?.extensions?.map((extension) => extension.uri)).toEqual([A2A_EASY_CARD_EXTENSION_URI]);
     expect(card.securitySchemes).toEqual({});

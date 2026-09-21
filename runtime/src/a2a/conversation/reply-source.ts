@@ -79,6 +79,7 @@ import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcr
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { readTranscriptTailBranch } from "../../sessions/transcript-tail-branch.js";
 import { projectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
+import { A2A_TWO_INSTANCE_TEST_ENV, isA2aTwoInstanceTestMode } from "../two-instance-test-mode.js";
 
 /**
  * How far back a read walks.
@@ -338,8 +339,25 @@ const DEFAULT_POLL_MS = 750;
 export const A2A_REPLY_WATCH_DEADLINE_MS = 10 * 60 * 1000;
 /** How long a chat may take to START a turn before silence is the answer. */
 export const A2A_REPLY_WATCH_START_GRACE_MS = 30_000;
-const DEFAULT_DEADLINE_MS = A2A_REPLY_WATCH_DEADLINE_MS;
 const DEFAULT_START_GRACE_MS = A2A_REPLY_WATCH_START_GRACE_MS;
+
+/**
+ * The watch deadline, which a two-instance test may lower and nothing else may.
+ *
+ * Proving that a reply arrives after the host stopped watching means outliving
+ * the watch, and ten minutes of two full instances per case is not a test
+ * anybody runs. The number is read from the one test-only variable, and only in
+ * two-instance test mode (`two-instance-test-mode.ts`, the one owner of that
+ * condition); otherwise the variable is ignored, which `reply-source.test.ts`
+ * pins. It can only lower the number.
+ */
+export function a2aReplyWatchDeadlineMs(env: NodeJS.ProcessEnv = process.env): number {
+  if (!isA2aTwoInstanceTestMode(env)) {
+    return A2A_REPLY_WATCH_DEADLINE_MS;
+  }
+  const lowered = Number.parseInt(env[A2A_TWO_INSTANCE_TEST_ENV] ?? "", 10);
+  return Number.isFinite(lowered) && lowered > 0 ? Math.min(lowered, A2A_REPLY_WATCH_DEADLINE_MS) : A2A_REPLY_WATCH_DEADLINE_MS;
+}
 
 /**
  * Watch one conversation's chat and report what its agent says, until the turn
@@ -368,7 +386,7 @@ export async function* watchA2aConversationReplies(params: {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const turnInFlight = deps.turnInFlight ?? hasPendingSessionTurn;
   const pollMs = deps.pollMs ?? DEFAULT_POLL_MS;
-  const deadlineMs = deps.deadlineMs ?? DEFAULT_DEADLINE_MS;
+  const deadlineMs = deps.deadlineMs ?? a2aReplyWatchDeadlineMs();
   const startGraceMs = deps.startGraceMs ?? DEFAULT_START_GRACE_MS;
 
   const startedAt = now();

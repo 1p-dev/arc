@@ -25,7 +25,8 @@ import { type A2aTestKeys, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_TEST_HOST_AGENT, startA2aRouteHarness, type A2aRouteHarness } from "../a2a-route.test-helpers.js";
 import { configureA2aProtocolRoute } from "../http/protocol-route.js";
 import { createA2aGrant, revokeA2aGrant } from "../store/grants.js";
-import { openA2aContext } from "../store/contexts.js";
+import { openA2aContext, readA2aContextReplyPokeUrl } from "../store/contexts.js";
+import { db } from "../store/rows.js";
 import { findA2aTask } from "../store/tasks.js";
 import { getA2aFileTransfer, recordA2aFileTransferOffer } from "../store/file-transfers.js";
 import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
@@ -147,6 +148,35 @@ describe("a message from this instance's client reaches this instance's route", 
     if (arrived?.event.envelope.ok) {
       expect(arrived.event.envelope.envelope.author).toEqual({ kind: "human", displayName: "Ada" });
     }
+  });
+
+  it("carries the late-reply address in A2A's own push notification field, and the host keeps only an approved one", async () => {
+    // The grant's return origin has no updater on purpose (it is written once,
+    // from the signed pairing body), so the fixture writes the column directly.
+    db().prepare("UPDATE a2a_grants SET return_origin = ? WHERE grant_id = ?").run("https://importer.example", harness.grantId);
+    const hostedKey = `${harness.grantId}:${PEER_CONTEXT}`;
+
+    const offered = "https://importer.example/webhooks/abcdefghijklmnopqrstuv";
+    const first = await transport.send({
+      correlation: correlation(),
+      text: "this may take an hour",
+      author: { kind: "human", displayName: "Ada" },
+      replyPokeUrl: offered,
+    });
+    expect(first.status).toBe("accepted");
+    expect(readA2aContextReplyPokeUrl(hostedKey)).toBe(offered);
+
+    // The same importer, now naming somebody else's origin. The message is
+    // still taken, and the address it carried is not: the old one goes too.
+    const second = await transport.send({
+      correlation: correlation({ messageId: "m-2" }),
+      text: "and another thing",
+      author: { kind: "human", displayName: "Ada" },
+      replyPokeUrl: "https://elsewhere.example/webhooks/abcdefghijklmnopqrstuv",
+    });
+    expect(second.status).toBe("accepted");
+    expect(received).toHaveLength(2);
+    expect(readA2aContextReplyPokeUrl(hostedKey)).toBeNull();
   });
 
   it("carries a receipt across, records it, and never reaches the ingress with it", async () => {

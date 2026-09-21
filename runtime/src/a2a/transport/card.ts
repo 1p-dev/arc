@@ -28,7 +28,10 @@
  * one would be the unauthenticated one.
  *
  * ADVERTISE ONLY WHAT IS BUILT. `streaming` is true and is implemented.
- * `pushNotifications` is false because nothing here sends one, and
+ * `pushNotifications` is true because a paired host sends one: an importer that
+ * puts an address on its send is told when a reply is ready after the stream
+ * has ended (`late-reply-watch.ts`). The OPEN card (`open/card.ts`) says false,
+ * because a visitor has no approved origin to be called back at.
  * `extendedAgentCard` is absent because there is no second card. An advertised
  * capability that is not built is a promise a peer will act on.
  *
@@ -131,7 +134,7 @@ export function buildA2aAgentCard(params: A2aAgentCardParams): AgentCard {
     version: A2A_CARD_SURFACE_VERSION,
     capabilities: {
       streaming: true,
-      pushNotifications: false,
+      pushNotifications: true,
       extensions: [
         {
           uri: A2A_EASY_CARD_EXTENSION_URI,

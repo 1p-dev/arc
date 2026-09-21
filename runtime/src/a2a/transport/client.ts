@@ -407,6 +407,21 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
     });
   }
 
+  /**
+   * The send's `configuration`, with the late-reply address when there is one.
+   *
+   * THE STANDARD FIELD, so a host that is not Easy reads it as what it is and
+   * one that predates it ignores it. `taskId` stays empty, which is what the
+   * SDK's own note asks of a configuration that rides a send.
+   */
+  function sendConfiguration(message: A2aOutboundMessage, extra?: { returnImmediately: true }): Record<string, unknown> {
+    return {
+      acceptedOutputModes: ["text/plain"],
+      ...extra,
+      ...(message.replyPokeUrl ? { taskPushNotificationConfig: { url: message.replyPokeUrl } } : {}),
+    };
+  }
+
   function sendResultFrom(sdk: A2aSdk, value: Message | Task, correlation: A2aOutboundMessage): A2aSendResult {
     if ("messageId" in value && value.messageId) {
       return {
@@ -539,7 +554,7 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
         const result = await client.sendMessage(
           sdk.SendMessageRequest.fromJSON({
             message: sdk.Message.toJSON(outboundMessageJson(sdk, message)),
-            configuration: { acceptedOutputModes: ["text/plain"], returnImmediately: true },
+            configuration: sendConfiguration(message, { returnImmediately: true }),
           }),
         );
         return sendResultFrom(sdk, result, message);
@@ -568,7 +583,7 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
           return client.sendMessageStream(
             sdk.SendMessageRequest.fromJSON({
               message: sdk.Message.toJSON(outboundMessageJson(sdk, message)),
-              configuration: { acceptedOutputModes: ["text/plain"] },
+              configuration: sendConfiguration(message),
             }),
           );
         },

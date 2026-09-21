@@ -24,6 +24,7 @@ import { ensureSelfA2aPeer } from "../../a2a/service.js";
 import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../../a2a/store/grants.js";
 import { upsertA2aPeer } from "../../a2a/store/peers.js";
 import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
+import { openA2aContext } from "../../a2a/store/contexts.js";
 import type { A2aContext } from "../../a2a/store/types.js";
 import { setA2aTransport, type A2aTransport } from "../../a2a/transport/types.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
@@ -130,7 +131,7 @@ describe("a teammate message to an agent on another instance", () => {
       deps: deps(),
     });
 
-    expect(answer.kind, JSON.stringify(answer)).toBe("sent");
+    expect(answer.kind, JSON.stringify(answer)).toBe("answered");
     expect(sends).toHaveLength(1);
     // The two that decide whether any answer ever reaches the sender.
     expect(sends[0]?.sessionKey).toBe(COORDINATOR_CHAT);
@@ -141,7 +142,7 @@ describe("a teammate message to an agent on another instance", () => {
     // requester's own key there, and a model following the contract would have
     // addressed itself. A remote teammate is named by `agentId` and has no
     // session key on this instance to give.
-    if (answer.kind !== "sent") {
+    if (answer.kind !== "answered") {
       return;
     }
     expect(answer.payload).not.toHaveProperty("sessionKey");
@@ -156,7 +157,7 @@ describe("a teammate message to an agent on another instance", () => {
       deps: deps(7),
     });
 
-    if (answer.kind !== "sent") {
+    if (answer.kind !== "answered") {
       throw new Error(`expected a send, got ${JSON.stringify(answer)}`);
     }
     // READ BACK FROM THE STORE, not taken from the object the send returned:
@@ -234,12 +235,116 @@ describe("a teammate message to an agent on another instance", () => {
   });
 });
 
+describe("waiting for an agent on another instance", () => {
+  // `wait` never blocks here: there is no local run to wait on. It says for how
+  // long a late answer is still welcome in this chat, and returns at once.
+  let windows: Array<{ sessionKey: string; forMs: number }>;
+  const HOUR_MS = 60 * 60 * 1000;
+
+  function waitDeps(until: number | null = 1_800_000_000_000) {
+    return {
+      ...deps(),
+      setReplyWindow: async (params: { sessionKey: string; forMs: number }) => {
+        windows.push(params);
+        return params.forMs === 0 ? 0 : until;
+      },
+    } as unknown as Parameters<typeof answerRemoteTeammateAction>[0]["deps"];
+  }
+
+  /** The conversation a real send would have opened from the coordinator's chat. */
+  async function conversing(): Promise<void> {
+    await openA2aContext({
+      grantId,
+      role: "client",
+      peerContextId: "ctx-teammate",
+      localSessionKey: COORDINATOR_CHAT,
+      localAgentId: COORDINATOR,
+      returnRoute: { delivery: { deliver: false } },
+    });
+  }
+
+  beforeEach(() => {
+    windows = [];
+  });
+
+  it("sets the requester's own chat's window for the hours asked, and answers at once", async () => {
+    await conversing();
+    const answer = await answerRemoteTeammateAction({
+      action: "wait",
+      args: { agentId: IMPORTED, hours: 48 },
+      context: context(),
+      deps: waitDeps(),
+    });
+
+    expect(windows).toEqual([{ sessionKey: COORDINATOR_CHAT, forMs: 48 * HOUR_MS }]);
+    expect(answer).toEqual({
+      kind: "answered",
+      payload: {
+        status: "waiting",
+        agentId: IMPORTED,
+        remote: true,
+        repliesAllowedUntil: new Date(1_800_000_000_000).toISOString(),
+        maxHours: 168,
+      },
+    });
+    expect(sends, "a wait sent something").toEqual([]);
+  });
+
+  it("asks for a day when no hours are named, and closes on zero", async () => {
+    await conversing();
+    await answerRemoteTeammateAction({ action: "wait", args: { agentId: IMPORTED }, context: context(), deps: waitDeps() });
+    const closed = await answerRemoteTeammateAction({
+      action: "wait",
+      args: { agentId: IMPORTED, hours: 0 },
+      context: context(),
+      deps: waitDeps(),
+    });
+
+    expect(windows.map((window) => window.forMs)).toEqual([24 * HOUR_MS, 0]);
+    expect(closed).toMatchObject({ kind: "answered", payload: { status: "closed", repliesAllowedUntil: null } });
+  });
+
+  it("refuses in words when this chat has not messaged that agent, and sets nothing", async () => {
+    const answer = await answerRemoteTeammateAction({
+      action: "wait",
+      args: { agentId: IMPORTED, hours: 4 },
+      context: context(),
+      deps: waitDeps(),
+    });
+
+    expect(answer.kind).toBe("refused");
+    expect(answer.kind === "refused" ? answer.error : "").toContain("has not messaged");
+    expect(windows).toEqual([]);
+  });
+
+  it("is not offered for a local teammate by the tool, whose reply wakes the sender anyway", async () => {
+    const tool = createTeammateTool({ agentSessionKey: COORDINATOR_CHAT, config: TOOL_CONFIG });
+
+    await expect(tool.execute("wait-local", { action: "wait", agentId: COORDINATOR, hours: 1 })).resolves.toMatchObject({
+      details: { status: "error", error: expect.stringContaining("connected instance") },
+    });
+  });
+
+  it("is let through by the tool for a remote agent", async () => {
+    await conversing();
+    const tool = createTeammateTool({ agentSessionKey: COORDINATOR_CHAT, config: TOOL_CONFIG });
+
+    const result = await tool.execute("wait-remote", { action: "wait", agentId: IMPORTED, hours: 2 });
+
+    // The tool's own sentence is ABSENT from the field the case above proves
+    // carries it. What the runtime then answers in this fixture is not the
+    // point: the arm's behaviour is pinned above, through the arm.
+    const details = (result.details ?? {}) as { error?: unknown };
+    expect(typeof details.error === "string" ? details.error : "").not.toContain("connected instance");
+  });
+});
+
 describe("the actions a conversation with no local thread cannot answer", () => {
   // A remote teammate exchange deliberately has no `threadId`: a thread row is
   // keyed on a local target session key, and minting one would be a second
   // owner of the conversation's identity. So these refuse, and each sentence
   // says what is true and what to do instead rather than "not supported".
-  for (const action of ["status", "open", "wait", "set-label", "post"]) {
+  for (const action of ["status", "open", "set-label", "post"]) {
     it(`refuses ${action} in words, and says why`, async () => {
       const answer = await answerRemoteTeammateAction({
         action,

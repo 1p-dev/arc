@@ -596,7 +596,7 @@ describe("the agent card", () => {
     expect(normalise(published, A2A_TEST_HOST_AGENT)).toBe(normalise(invented, "no-such-agent-here"));
   });
 
-  it("advertises streaming, the Easy extension, and no push notifications", async () => {
+  it("advertises streaming, the Easy extension, and push notifications for a late reply", async () => {
     const reply = await harness.get();
     const card = JSON.parse(reply.body) as {
       capabilities?: { streaming?: boolean; pushNotifications?: boolean; extensions?: Array<{ uri: string }> };
@@ -604,7 +604,7 @@ describe("the agent card", () => {
       skills?: Array<{ id?: string }>;
     };
     expect(card.capabilities?.streaming).toBe(true);
-    expect(card.capabilities?.pushNotifications).toBeFalsy();
+    expect(card.capabilities?.pushNotifications).toBe(true);
     expect(card.capabilities?.extensions?.[0]?.uri).toBe("https://host.example.com/a2a/ext/conversation/v1");
     expect(card.supportedInterfaces?.[0]?.protocolBinding).toBe("JSONRPC");
     expect(card.supportedInterfaces?.[0]?.url).toBe(harness.agentUrl());

@@ -60,6 +60,8 @@ import {
   settleA2aAbsorbChain,
   type A2aExchangeReconciliation,
 } from "./reconcile.js";
+import { a2aReplyPokeUrlFor } from "./reply-poke.js";
+import { extendA2aReplyWindowForSend } from "./reply-window.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
 import { isTerminalA2aTaskState } from "./task-state.js";
 
@@ -317,6 +319,15 @@ export async function sendA2aConversationMessage(params: {
     };
   }
 
+  // A LATE REPLY IS WELCOME FOR A DAY, AND HERE IS WHERE TO SAY IT IS READY.
+  // Both before the request leaves, so a reply that beats this function's own
+  // return still finds the window open. The window is the chat's and the
+  // address is the conversation's; `reply-window.ts` and `reply-poke.ts` own
+  // the two facts. An instance with no public address offers none, and the
+  // exchange is then exactly what it was before late replies existed.
+  await extendA2aReplyWindowForSend(params.sessionKey, now);
+  const replyPokeUrl = a2aReplyPokeUrlFor(context);
+
   const publishedAgentName = params.target.publication.displayName ?? params.target.publication.hostAgentId;
   const messageId = randomUUID();
   // Declared before the stream starts: the callback below chains onto it, and a
@@ -336,6 +347,7 @@ export async function sendA2aConversationMessage(params: {
         text: outboundText,
         author: resolveA2aOutboundAuthor(params.provenance ? { provenance: params.provenance } : {}),
         chain: hop.chain,
+        ...(replyPokeUrl ? { replyPokeUrl } : {}),
       },
       (event) => {
         // Serialised behind one chain: the frames arrive in the peer's order and

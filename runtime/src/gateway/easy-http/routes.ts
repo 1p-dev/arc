@@ -37,6 +37,7 @@ import { A2A_OPEN_ROUTE_PREFIX, a2aOpenHttpHandler } from "../../a2a/http/open-r
 import { admitA2aHostedContext } from "../../a2a/conversation/admission.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
+import { installA2aReplyPokeCallback } from "../../a2a/conversation/reply-poke.js";
 import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
 import { jobsHttpHandler } from "./handler.js";
@@ -212,6 +213,10 @@ export function installEasyHttpRoutes(): void {
   // conversation can never begin. Both are idempotent, which an in-process
   // gateway restart needs.
   bindA2aSdkTransport();
+  // And the one callback every "a reply is ready" address points at. The
+  // addresses are durable rows in the webhook system and the callback is in
+  // memory, so it is armed wherever the transport that answers it is bound.
+  installA2aReplyPokeCallback();
   configureA2aProtocolRoute({
     admitContext: admitA2aHostedContext,
     // The peer's cancel has to reach the run, and the run is the embedded

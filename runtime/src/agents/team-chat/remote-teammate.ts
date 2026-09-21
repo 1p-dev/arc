@@ -24,9 +24,15 @@
  * consequences, each refused in words rather than half-answered:
  *
  *   - `status` and `open` have no thread to report on;
- *   - `wait` has no local run to wait for, because the run is on the other
- *     instance and its answer arrives in the chat when it is ready;
  *   - `set-label` has no local session here to name.
+ *
+ * `wait` IS ANSWERED, AND IT NEVER BLOCKS. There is no local run to wait for:
+ * the run is on the other instance and its answer arrives in this chat when it
+ * is ready, which may be after the stream that carried the send has ended. What
+ * `wait` does here is say for how long such a late answer is still welcome. It
+ * sets the chat's reply window (`a2a/conversation/reply-window.ts`), returns at
+ * once, and the answer wakes the agent when it comes. Every send already allows
+ * a day; `wait` is for longer, for shorter, or for zero, which stops waiting.
  *
  * AND NO `TeamChatRecord` IS EMITTED, for the same reason: that record requires
  * a `threadId` (`sessions/team-chat.ts`), so the rendered teammate card a local
@@ -46,8 +52,9 @@
 import crypto from "node:crypto";
 import { a2aHopsRemaining } from "../../a2a/conversation/hop-guard.js";
 import { sendA2aConversationMessage } from "../../a2a/conversation/outbound.js";
+import { A2A_REPLY_WINDOW_MAX_MS, A2A_REPLY_WINDOW_SEND_MS, setA2aReplyWindow } from "../../a2a/conversation/reply-window.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
-import { getA2aContext } from "../../a2a/store/contexts.js";
+import { getA2aContext, listA2aContextsForSession } from "../../a2a/store/contexts.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { AgentChatToolContext } from "./target.js";
@@ -61,10 +68,12 @@ import type { AgentChatToolContext } from "./target.js";
 export type RemoteTeammateAnswer =
   | { kind: "local" }
   | { kind: "refused"; error: string }
-  | { kind: "sent"; payload: Record<string, unknown> };
+  | { kind: "answered"; payload: Record<string, unknown> };
 
 /** The actions that mean something for a conversation with no local thread. */
-const REMOTE_TEAMMATE_ACTIONS = new Set(["start", "send"]);
+const REMOTE_TEAMMATE_ACTIONS = new Set(["start", "send", "wait"]);
+
+const HOUR_MS = 60 * 60 * 1000;
 
 /** The arguments that address a session on THIS instance, which a remote agent never has. */
 const LOCAL_ADDRESS_ARGS = ["sessionKey", "label", "threadId"] as const;
@@ -82,8 +91,6 @@ const NO_LOCAL_THREAD: Record<string, (agentId: string) => string> = {
     `"${agentId}" runs on another instance, so this conversation has no local thread to report on. Send it a message with agentId="${agentId}" and its answer arrives in this chat.`,
   open: (agentId) =>
     `"${agentId}" runs on another instance, so there is no local thread to open. action=send with agentId="${agentId}" starts the conversation and continues it.`,
-  wait: (agentId) =>
-    `"${agentId}" runs on another instance, so there is no local run to wait for. Its answer arrives in this chat when it is ready.`,
   "set-label": (agentId) =>
     `"${agentId}" runs on another instance, so there is no local session here to name.`,
   post: (agentId) =>
@@ -112,7 +119,53 @@ export function namesARemoteTeammate(agentId: unknown): boolean {
 export type RemoteTeammateDeps = {
   send?: typeof sendA2aConversationMessage;
   readContext?: typeof getA2aContext;
+  setReplyWindow?: typeof setA2aReplyWindow;
 };
+
+/**
+ * `wait` for a remote agent: how long a late answer is still welcome here.
+ *
+ * `hours` is clamped by the window's owner (a week at most, zero closes), and a
+ * call that names none asks for what a send allows. Refused in words when this
+ * chat has no conversation with that agent, because there is then nothing a
+ * reply could be an answer to.
+ */
+async function answerRemoteWait(params: {
+  agentId: string;
+  grantId: string;
+  args: Record<string, unknown>;
+  context: AgentChatToolContext;
+  deps?: RemoteTeammateDeps;
+}): Promise<RemoteTeammateAnswer> {
+  const sessionKey = params.context.requesterSessionKey;
+  const conversing = listA2aContextsForSession(sessionKey).some(
+    (context) => context.grantId === params.grantId && context.state === "active" && context.role === "client",
+  );
+  if (!conversing) {
+    return {
+      kind: "refused",
+      error: `This chat has not messaged "${params.agentId}" yet, so there is no answer to wait for. Use action=send with agentId="${params.agentId}" first.`,
+    };
+  }
+  const asked = params.args.hours;
+  const forMs = typeof asked === "number" && Number.isFinite(asked) ? asked * HOUR_MS : A2A_REPLY_WINDOW_SEND_MS;
+  const until = await (params.deps?.setReplyWindow ?? setA2aReplyWindow)({ sessionKey, forMs });
+  if (until === null) {
+    return { kind: "refused", error: "This chat has no session record to keep the wait on." };
+  }
+  return {
+    kind: "answered",
+    payload: {
+      status: until === 0 ? "closed" : "waiting",
+      agentId: params.agentId,
+      remote: true,
+      // When the wait ends, or null once it has been closed. Nothing blocks and
+      // nothing fires then: a reply after it is simply not collected.
+      repliesAllowedUntil: until === 0 ? null : new Date(until).toISOString(),
+      maxHours: A2A_REPLY_WINDOW_MAX_MS / HOUR_MS,
+    },
+  };
+}
 
 /**
  * Answer a teammate call whose target runs on another instance.
@@ -171,6 +224,15 @@ export async function answerRemoteTeammateAction(params: {
       error: `"${agentId}" runs on another instance and is named by agentId alone; ${localAddress} addresses a session on this instance. Send again with agentId="${agentId}" and no ${localAddress}, or drop agentId to message the local session.`,
     };
   }
+  if (params.action === "wait") {
+    return await answerRemoteWait({
+      agentId,
+      grantId: decision.target.grant.grantId,
+      args: params.args,
+      context: params.context,
+      ...(params.deps ? { deps: params.deps } : {}),
+    });
+  }
   const message = typeof params.args.message === "string" ? params.args.message.trim() : "";
   if (!message) {
     return { kind: "refused", error: "message is required." };
@@ -204,7 +266,7 @@ export async function answerRemoteTeammateAction(params: {
   // and answering from it would tell the model it has a hop it has just spent.
   const chain = readContext(result.context.contextKey)?.chain ?? result.context.chain;
   return {
-    kind: "sent",
+    kind: "answered",
     payload: {
       status: "accepted",
       agentId,

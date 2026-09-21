@@ -263,6 +263,12 @@ export type SessionEntry = {
   memoryReminderNextAt?: number;
   /** Completed agent replies since the previous conversation-memory reminder. */
   memoryReminderReplyCount?: number;
+  /**
+   * Until when (ms) a connected instance may tell this chat that a late reply
+   * is ready. Passive: nothing fires at expiry, it is only compared with now
+   * when a poke arrives. `a2a/conversation/reply-window.ts` is the one owner.
+   */
+  a2aRepliesAllowedUntil?: number;
   cliSessionIds?: Record<string, string>;
   claudeCliSessionId?: string;
   /** Saved chat title, overlaid from the dedicated sessions.db authority column. */
