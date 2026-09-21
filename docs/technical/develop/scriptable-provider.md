@@ -41,7 +41,7 @@ The steps:
 | `malformed_body` | A 200 the client cannot use: `invalid-json`, `wrong-schema` or `empty`. |
 | `checkpoint` | A compaction checkpoint built from the request itself. |
 
-When the script runs out, the harness echoes the last user message, which is what an unscripted turn gets.
+When the script runs out, the harness echoes the last thing a party wrote, which is what an unscripted turn gets. The platform's own context arrives after the person's message as a user-role `[System message]` block, and the harness passes over it: the same rule decides which text a typed command such as `FAIL 503` is read from. It looks only at the newest input, the user-role items after the last item of any other role, so a turn the platform itself started still echoes the platform's block, and a command typed turns ago does not fire again.
 
 ## The mid-turn pause
 

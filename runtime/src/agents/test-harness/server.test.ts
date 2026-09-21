@@ -9,6 +9,7 @@ import {
   validateCheckpointStructure,
 } from "../compaction-prompt.js";
 import { wrapStreamFnRepairMalformedToolCallArguments } from "../pi-embedded-runner/run/attempt.js";
+import { SYSTEM_MESSAGE_MODEL_EXPLANATION, SYSTEM_MESSAGE_MODEL_PREFIX } from "../system-message-context.js";
 import { TEST_HARNESS_MODELS, TEST_HARNESS_PROVIDER_ID, testHarnessBaseUrl } from "./catalog.js";
 import { buildTestHarnessProviderConfig } from "./registry.js";
 import { TestHarnessState, parseTestHarnessScenario, type TestHarnessStep } from "./scenario.js";
@@ -267,6 +268,105 @@ describe("test harness HTTP provider", () => {
       input,
       output: outputTokens,
       total: input + outputTokens,
+    });
+  });
+
+  describe("the cue is what a party wrote, not the platform's trailing context", () => {
+    // The model-bound tail as a provider receives it: its own user-role block
+    // AFTER the person's message, under the adapter's label, the first one of a
+    // request carrying the one-time explanation. Built from the owner's
+    // constants, so this cannot drift from what the runtime really sends.
+    const TAIL = `${SYSTEM_MESSAGE_MODEL_PREFIX}\n${SYSTEM_MESSAGE_MODEL_EXPLANATION}\n\n[Hosted chat: a fixture of the reminder]`;
+    const ASKED = "please repeat exactly: before-e4f57197";
+
+    const chat = (messages: unknown[]) => ({ model: "chat-128k", messages });
+    const chatText = async (response: Response) => (await response.json()).choices[0].message.content as string;
+
+    it.each([
+      {
+        name: "OpenAI Chat Completions",
+        path: "/v1/chat/completions",
+        body: chat([
+          { role: "user", content: ASKED },
+          { role: "user", content: TAIL },
+        ]),
+        read: (body: any) => body.choices[0].message.content,
+      },
+      {
+        name: "OpenAI Responses",
+        path: "/v1/responses",
+        body: {
+          model: "responses-128k",
+          stream: false,
+          input: [
+            { role: "user", content: [{ type: "input_text", text: ASKED }] },
+            { role: "user", content: [{ type: "input_text", text: TAIL }] },
+          ],
+        },
+        read: (body: any) => body.output[0].content[0].text,
+      },
+      {
+        name: "Anthropic Messages",
+        path: "/v1/messages",
+        body: {
+          model: "anthropic-128k",
+          stream: false,
+          messages: [
+            { role: "user", content: ASKED },
+            { role: "user", content: [{ type: "text", text: TAIL }] },
+          ],
+        },
+        read: (body: any) => body.content[0].text,
+      },
+    ])("echoes the person's message on $name, with the platform's block after it", async ({ path, body, read }) => {
+      const { origin } = await start();
+      const response = await post(`${origin}${path}`, body);
+      expect(response.status).toBe(200);
+      const text = read(await response.json()) as string;
+      expect(text).toBe(ASKED);
+      expect(text).not.toContain(SYSTEM_MESSAGE_MODEL_PREFIX);
+    });
+
+    it("keeps its old answer when the platform started the turn: nothing a party wrote is in the newest input", async () => {
+      const { origin } = await start();
+      const response = await post(
+        `${origin}/v1/chat/completions`,
+        chat([
+          { role: "user", content: "an earlier question" },
+          { role: "assistant", content: "an earlier answer" },
+          { role: "user", content: TAIL },
+        ]),
+      );
+      expect(await chatText(response)).toBe(TAIL);
+    });
+
+    it("still takes a typed command that the platform's block follows", async () => {
+      const { origin } = await start();
+      const response = await post(
+        `${origin}/v1/chat/completions`,
+        chat([
+          { role: "user", content: "FAIL 503 typed by a person" },
+          { role: "user", content: TAIL },
+        ]),
+      );
+      expect(response.status).toBe(503);
+    });
+
+    it("does not re-fire a command typed turns ago when a later turn is the platform's own", async () => {
+      // Why the walk stops at the newest input. Reaching past the assistant row
+      // for "the last thing a party wrote" finds the FAIL again, and every later
+      // platform-driven turn of that chat would then fail too.
+      const { origin } = await start();
+      const response = await post(
+        `${origin}/v1/chat/completions`,
+        chat([
+          { role: "user", content: "FAIL 503 typed by a person" },
+          { role: "assistant", content: "that failed" },
+          { role: "user", content: TAIL },
+        ]),
+      );
+      expect(response.status).toBe(200);
+      expect(await chatText(response)).toBe(TAIL);
     });
   });
 
