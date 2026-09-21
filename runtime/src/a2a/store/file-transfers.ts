@@ -318,7 +318,19 @@ export async function startA2aFileTransferAttempt(params: {
   return row && row.state === "downloading" && row.updatedAtMs === at ? row : null;
 }
 
-/** The file arrived whole, was verified and was published. */
+/**
+ * The file arrived whole, was verified and was published.
+ *
+ * `attempts` GOES BACK TO ZERO HERE, AND ONLY HERE. The count bounds how many
+ * times this instance will ask one peer about one file, and both halves of a
+ * transfer draw on it -- the download while the row is `offered` or
+ * `downloading`, the receipt once it is settled. This state is the one place
+ * where the first half is provably over, because `startA2aFileTransferAttempt`
+ * claims only `offered` and `failed` rows, so nothing can ever spend the budget
+ * on a download again. A transfer that really arrived therefore gets a full
+ * budget for telling the other chat so, and a row that merely failed keeps the
+ * attempts it has already spent against a peer that may simply be down.
+ */
 export async function markA2aFileTransferReceived(params: {
   transferKey: string;
   publishedPath?: string;
@@ -331,12 +343,46 @@ export async function markA2aFileTransferReceived(params: {
         `UPDATE a2a_file_transfers
             SET state = 'received',
                 failure_reason = NULL,
+                attempts = 0,
                 next_attempt_at = NULL,
                 published_path = COALESCE(?, published_path),
                 updated_at = ?
           WHERE transfer_key = ?`,
       )
       .run(params.publishedPath ?? null, at, params.transferKey),
+  );
+  return getA2aFileTransfer(params.transferKey);
+}
+
+/**
+ * Put one transfer's next attempt off, or stop it for good.
+ *
+ * WHAT IT DELIBERATELY DOES NOT TOUCH: `state` and `failure_reason`. A receipt
+ * that could not be sent says nothing about whether the FILE arrived, and a row
+ * whose state moved because a courtesy message failed would tell both chats the
+ * opposite of what happened. This writes the two numbers R8 asked for and
+ * nothing else.
+ *
+ * `nextAttemptAtMs` null is the STOP half of "back off and stop": the row keeps
+ * its state, its reason and its attempt count, and no arm will pick it up
+ * again. `a2aTransferNextAttemptAt` is what decides which of the two it is.
+ */
+export async function deferA2aFileTransferAttempt(params: {
+  transferKey: string;
+  nextAttemptAtMs: number | null;
+  now?: () => number;
+}): Promise<A2aFileTransfer | null> {
+  const at = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_file_transfers
+            SET attempts = attempts + 1,
+                next_attempt_at = ?,
+                updated_at = ?
+          WHERE transfer_key = ?`,
+      )
+      .run(params.nextAttemptAtMs, at, params.transferKey),
   );
   return getA2aFileTransfer(params.transferKey);
 }

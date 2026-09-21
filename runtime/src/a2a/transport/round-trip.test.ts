@@ -27,6 +27,7 @@ import { configureA2aProtocolRoute } from "../http/protocol-route.js";
 import { createA2aGrant, revokeA2aGrant } from "../store/grants.js";
 import { openA2aContext } from "../store/contexts.js";
 import { findA2aTask } from "../store/tasks.js";
+import { getA2aFileTransfer, recordA2aFileTransferOffer } from "../store/file-transfers.js";
 import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
 import type { A2aIngressMessage, A2aIngressOutcome } from "../conversation/ingress.js";
 import type { A2aCorrelation } from "../conversation/correlation.js";
@@ -148,15 +149,43 @@ describe("a message from this instance's client reaches this instance's route", 
     }
   });
 
-  it("carries a receipt across as a member of the envelope, on a message with no text", async () => {
-    // THE DELIVERY FACT, OVER THE REAL SOCKET. Every unit test either side can
-    // pass while the two halves disagree about where the receipt lives: the
-    // writer puts it in the envelope's bag, the reader takes it out of one, and
-    // only a real crossing compares them. It rides an EXISTING exchange rather
-    // than a route of its own, which is the ruling, and it opens no task and
-    // takes no turn -- so the message it rides carries no text at all.
+  it("carries a receipt across, records it, and never reaches the ingress with it", async () => {
+    // THE DELIVERY FACT, OVER THE REAL SOCKET, END TO END. Every unit test
+    // either side can pass while the two halves disagree about where the
+    // receipt lives: the writer puts it in the envelope's bag, the reader takes
+    // it out of one, and only a real crossing compares them. What is asserted
+    // is the far end's OWN ROW rather than a stub's copy of the envelope, which
+    // is the whole chain -- the client composed it, the route authenticated it,
+    // the handler branched it and the store moved.
+    //
+    // An earlier version of this case asserted that the ingress was handed the
+    // receipt. That was true while nothing acted on one; it is the opposite of
+    // the ruling now, because a receipt that reached the ingress would be input.
+    const contextKey = `${harness.grantId}:${PEER_CONTEXT}`;
+    await openA2aContext({
+      grantId: harness.grantId,
+      role: "server",
+      peerContextId: PEER_CONTEXT,
+      localSessionKey: `agent:${A2A_TEST_HOST_AGENT}:main`,
+      localAgentId: A2A_TEST_HOST_AGENT,
+      returnRoute: { delivery: { deliver: false } },
+    });
+    const offered = await recordA2aFileTransferOffer({
+      grantId: harness.grantId,
+      contextKey,
+      localSessionKey: `agent:${A2A_TEST_HOST_AGENT}:main`,
+      direction: "outbound",
+      contentGrantId: "a2a_AAAABBBBCCCCDDDD-_",
+      sha256: "b".repeat(64),
+      lengthBytes: 4096,
+      noticeKey: "notice-round-trip",
+    });
+
     const result = await transport.send({
       correlation: correlation({ messageId: "m-receipt" }),
+      // It rides an EXISTING exchange rather than a route of its own, which is
+      // the ruling, and it opens no task and takes no turn -- so the message it
+      // rides carries no text at all.
       text: "",
       author: { kind: "agent", displayName: "the other instance" },
       receipt: {
@@ -168,26 +197,16 @@ describe("a message from this instance's client reaches this instance's route", 
     });
 
     expect(result.status).toBe("accepted");
-    const arrived = received.at(-1);
-    expect(arrived?.event.text).toBe("");
-    expect(arrived?.event.envelope.ok).toBe(true);
-    if (arrived?.event.envelope.ok) {
-      // Read out of the envelope rather than out of a second key: `easy.a2a` is
-      // the one namespace Easy writes, and a receipt under a key of its own
-      // could not be versioned with the rest of it.
-      expect(arrived.event.envelope.envelope.receipt).toEqual({
-        contentGrantId: "a2a_AAAABBBBCCCCDDDD-_",
-        sha256: "b".repeat(64),
-        verified: true,
-        contentVersion: A2A_CONTENT_VERSION,
-      });
-      // And the author still crossed, because who said a thing and what they
-      // said about a file are different facts.
-      expect(arrived.event.envelope.envelope.author).toEqual({
-        kind: "agent",
-        displayName: "the other instance",
-      });
-    }
+    // NO TASK, which is the half a peer can see: the answer is a message, so
+    // the SDK client reports a peer message id and no task id at all.
+    expect(result).toEqual({ status: "accepted", peerMessageId: expect.any(String) });
+    // NOTHING REACHED THE INGRESS. This send is the only one in the case, so an
+    // empty recorder is the proof that a delivery fact never became input.
+    expect(received).toHaveLength(0);
+    // And the row moved, which is what the receipt was for.
+    const settled = getA2aFileTransfer(offered.transferKey);
+    expect(settled?.state).toBe("received");
+    expect(settled?.receiptAtMs).toBeDefined();
   });
 
   it("records the task the server named, so a peer that restarts does not carry continuity", async () => {

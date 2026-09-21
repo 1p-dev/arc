@@ -52,10 +52,20 @@
  * pair. A lost confirmation is the worse of the two failures: the sender's chat
  * would say "not confirmed" for ever about a file that arrived.
  *
- * REUSE. `getA2aFileTransfer` / `claimA2aFileTransferReceipt` (the transfer
- * row), `getA2aContext` (the conversation), `getA2aTransport` (the bound
- * transport), `KeyedAsyncQueue` (the same serialiser the partial uses),
- * `A2A_TRANSFER_REFUSALS` (the vocabulary). New mechanism count: zero.
+ * AND THE RETRY IS BOUNDED ON THE ROW, WHICH IS THE OTHER HALF OF THAT TRADE.
+ * At-least-once is only safe if "least" has a ceiling: a peer that is down must
+ * not be asked once per boot for ever. `a2aTransferMayBeAttempted` is read
+ * before anything leaves and `deferA2aFileTransferAttempt` writes the wait
+ * afterwards, so the bound lives on the row rather than in whichever loop
+ * happens to be running, and it survives a restart. That is R8's "cap attempts
+ * per (share, digest), back off, before anything retries at all", applied to
+ * the half of the transfer R8 could not yet see.
+ *
+ * REUSE. `getA2aFileTransfer` / `claimA2aFileTransferReceipt` /
+ * `deferA2aFileTransferAttempt` (the transfer row), `getA2aContext` (the
+ * conversation), `getA2aTransport` (the bound transport), `KeyedAsyncQueue`
+ * (the same serialiser the partial uses), `A2A_TRANSFER_REFUSALS` and the retry
+ * bound (`transfer-contract.ts`). New mechanism count: zero.
  */
 
 import { randomUUID } from "node:crypto";
@@ -64,6 +74,7 @@ import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import { getA2aContext } from "../store/contexts.js";
 import {
   claimA2aFileTransferReceipt,
+  deferA2aFileTransferAttempt,
   getA2aFileTransfer,
   type A2aFileTransfer,
 } from "../store/file-transfers.js";
@@ -71,7 +82,14 @@ import { a2aOutboundMessageIsEmpty, getA2aTransport, type A2aTransport } from ".
 import type { A2aWireAuthor } from "../wire/envelope.js";
 import type { A2aWireReceipt } from "../wire/receipt.js";
 import { A2A_CONTENT_VERSION } from "./content-contract.js";
-import { A2A_TRANSFER_REFUSALS, type A2aTransferRefusal } from "./transfer-contract.js";
+import {
+  A2A_TRANSFER_MAX_ATTEMPTS,
+  A2A_TRANSFER_REFUSALS,
+  a2aTransferMayBeAttempted,
+  a2aTransferNextAttemptAt,
+  a2aTransferTag,
+  type A2aTransferRefusal,
+} from "./transfer-contract.js";
 
 const log = createSubsystemLogger("a2a-files");
 
@@ -114,13 +132,26 @@ export type A2aFileReceiptResult =
   /** There is nothing bound to carry it. A later boot can try again. */
   | { status: "no_transport" }
   /**
-   * It did not reach the peer, and the row is UNCHANGED so a later arm may try.
+   * It is not this transfer's turn yet, or it never will be again.
+   *
+   * `backoff`  a failed attempt is still inside its wait
+   * `gave_up`  the attempt budget is spent, and nothing will ask again
+   *
+   * R8's bound, read from the row rather than from a loop, so it holds whichever
+   * arm is asking and survives a restart.
+   */
+  | { status: "not_yet"; reason: "backoff" | "gave_up" }
+  /**
+   * It did not reach the peer, and the row's STATE is unchanged so a later arm
+   * may try; only the two retry numbers moved.
    *
    * Including `uncertain`, where the request left and the answer was lost: a
    * duplicate receipt changes nothing at the far end and an unsent one leaves
    * the other chat wrong for ever, so the retryable reading is the honest one.
+   *
+   * `retryAtMs` absent means this was the last attempt.
    */
-  | { status: "not_delivered"; detail: string };
+  | { status: "not_delivered"; detail: string; retryAtMs?: number };
 
 /**
  * What this transfer's row says, as a receipt.
@@ -187,6 +218,15 @@ export async function sendA2aFileReceipt(params: A2aFileReceiptParams): Promise<
     if (!receipt) {
       return { status: "not_owed", reason: "not_settled" };
     }
+    // R8's BOUND, ASKED BEFORE ANYTHING LEAVES. A sweep that asked only "is a
+    // receipt owed" would send one per boot for ever at a peer that is down.
+    const at = (params.now ?? Date.now)();
+    if (!a2aTransferMayBeAttempted({ attempts: transfer.attempts, nextAttemptAtMs: transfer.nextAttemptAtMs, now: at })) {
+      return {
+        status: "not_yet",
+        reason: transfer.attempts >= A2A_TRANSFER_MAX_ATTEMPTS ? "gave_up" : "backoff",
+      };
+    }
 
     const context = getA2aContext(transfer.contextKey);
     if (!context || context.state !== "active") {
@@ -230,19 +270,32 @@ export async function sendA2aFileReceipt(params: A2aFileReceiptParams): Promise<
       return { status: "not_owed", reason: "not_settled" };
     }
 
+    /** Back off, or stop, and say which. The state and the reason never move. */
+    const defer = async (detail: string): Promise<A2aFileReceiptResult> => {
+      const nextAttemptAtMs = a2aTransferNextAttemptAt({ attempts: transfer.attempts + 1, now: at });
+      await deferA2aFileTransferAttempt({
+        transferKey: transfer.transferKey,
+        nextAttemptAtMs,
+        ...(params.now ? { now: params.now } : {}),
+      });
+      return { status: "not_delivered", detail, ...(nextAttemptAtMs === null ? {} : { retryAtMs: nextAttemptAtMs }) };
+    };
+
     let result;
     try {
       result = await transport.send(message);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      log.warn(`evt=a2a_receipt_send_threw transfer=${transfer.transferKey} detail=${JSON.stringify(detail)}`);
-      return { status: "not_delivered", detail };
+      // THE TAG, NEVER THE KEY. The transfer key is built from the content grant
+      // id, which is a capability and stays out of every log line
+      // (`a2aTransferTag`); this line used to write the whole key out in clear.
+      log.warn(
+        `evt=a2a_receipt_send_threw transfer=${a2aTransferTag(transfer.contentGrantId)} detail=${JSON.stringify(detail)}`,
+      );
+      return await defer(detail);
     }
     if (result.status !== "accepted") {
-      return {
-        status: "not_delivered",
-        detail: result.status === "uncertain" ? result.detail : (result.detail ?? result.reason),
-      };
+      return await defer(result.status === "uncertain" ? result.detail : (result.detail ?? result.reason));
     }
 
     // THE PEER HAS IT. Only now is the row told, which is what makes a failed

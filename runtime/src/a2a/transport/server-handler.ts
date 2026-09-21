@@ -20,6 +20,9 @@
  * out of the projection, so a state the projection stops stops here too;
  * `server-handler.projection.test.ts` enumerates this object's own method names
  * and fails when one of them answers without the projection having been asked.
+ * The one answer that asks nothing is the receipt acknowledgement, and it is
+ * not an exception: it carries no parts at all, so there is no content for an
+ * allowlist to be about (`answerReceipt`).
  *
  * WHAT IS REFUSED RATHER THAN BUILT. `listTasks`, the four push-notification
  * configuration methods and the extended agent card. None of them is advertised
@@ -63,6 +66,7 @@ import { a2aTaskKey, isKeyableSegment, parseA2aContextKey } from "../conversatio
 import type { A2aExchangeRefusal } from "../conversation/native-state.js";
 import { isTerminalA2aTaskState, type A2aPublicTaskState } from "../conversation/task-state.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
+import { acceptA2aFileReceipt } from "../files/receipt-inbound.js";
 import { markA2aConversationLeaf } from "../conversation/reply-source.js";
 import type { A2aReplyWatchDeps } from "../conversation/reply-source.js";
 import { streamA2aConversationReplies, type A2aReplyWatcher } from "./reply-stream.js";
@@ -96,6 +100,37 @@ export type A2aAuthorizedCall = {
   publishedAgentName: string;
   peerId: string;
 };
+
+/**
+ * Where the handler leaves what became of a receipt, for the ROUTE and for
+ * nobody else.
+ *
+ * WHY THE ROUTE NEEDS TO BE TOLD OUT OF BAND. A refused receipt is answered
+ * exactly as a good one is -- an empty message, no `easyReason` -- because a
+ * different answer per cause would make the surface an oracle for which shares
+ * exist. That is right for the PEER and blinds the route's limiter, which can
+ * otherwise tell a refusal from a success only by that token: a forged receipt
+ * reads as an accepted request, costs nothing and clears the peer's refusal
+ * counter, so a peer nearing lockout could keep itself out of it with one
+ * forged receipt in ten (E2 in `{02er}`'s review of B1, and the reason keying
+ * the fix on `easyReason` alone would leave this branch as the one free reset).
+ *
+ * So the effect rides the call's own state bag, which the route built and
+ * holds, and never the reply. The route's rule, which is the route's to apply:
+ * `ignored` is a refusal and is charged; `recorded` is the one success;
+ * `already_known` is neither charged nor a reset, because the far end sends at
+ * least once and a duplicate of a good receipt is not an offence. ABSENT means
+ * the message was not a delivery fact and the ordinary rule applies.
+ */
+export const A2A_RECEIPT_EFFECT_STATE_KEY = "easy.a2a.receiptEffect";
+
+/** What the handler did with a receipt. The values are `files/receipt-inbound.ts`'s. */
+export type A2aReceiptEffect = "recorded" | "already_known" | "ignored";
+
+export function readA2aReceiptEffect(context: ServerCallContext): A2aReceiptEffect | null {
+  const value = context.state.get(A2A_RECEIPT_EFFECT_STATE_KEY);
+  return value === "recorded" || value === "already_known" || value === "ignored" ? value : null;
+}
 
 export function readA2aAuthorizedCall(context: ServerCallContext): A2aAuthorizedCall | null {
   const value = context.state.get(A2A_CALL_STATE_KEY);
@@ -341,6 +376,58 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     return opened;
   }
 
+  /**
+   * A receipt for a file this instance shared, or null because this is an
+   * ordinary message.
+   *
+   * ABOVE `deliver()`, WHICH IS THE POINT AND NOT A CONVENIENCE. A receipt is a
+   * DELIVERY FACT: it opens no task, takes no turn, spends no per-grant budget
+   * and no causal hop, and wakes nothing. Every one of those follows from
+   * running before `resolveContext` and before the ingress, rather than from
+   * four checks inside them that a later edit could step around.
+   *
+   * It also does not inherit `resolveContext`'s role refusal, deliberately: a
+   * receipt arrives on a conversation this instance HOSTS today, and on one it
+   * is the client of once the return arm exists. `files/receipt-inbound.ts`
+   * names both roles itself and takes its authority from the grant on the
+   * transfer row.
+   *
+   * THE ANSWER IS A MESSAGE, NOT A TASK, and it is the same message whether the
+   * receipt changed anything, named a share belonging to another peer, or could
+   * not be read. A task would be this instance claiming to have started work
+   * over a fact it merely recorded, and a different answer per cause would make
+   * the surface an oracle for which shares exist.
+   */
+  async function answerReceipt(params: SendMessageRequest, context: ServerCallContext): Promise<Message | null> {
+    const call = requireCall(context);
+    const message = params.message;
+    if (!message) {
+      // `deliver()` owns the malformed answer; there is one of it.
+      return null;
+    }
+    const outcome = await acceptA2aFileReceipt({
+      grantId: call.grantId,
+      ...(message.contextId ? { peerContextId: message.contextId } : {}),
+      metadata: message.metadata,
+      text: a2aSdkPartsText(message.parts),
+      now,
+    });
+    if (!outcome.handled) {
+      return null;
+    }
+    // FOR THE ROUTE, NEVER FOR THE PEER. See `A2A_RECEIPT_EFFECT_STATE_KEY`: the
+    // reply below is the same bytes whatever this says.
+    context.state.set(A2A_RECEIPT_EFFECT_STATE_KEY, outcome.effect satisfies A2aReceiptEffect);
+    return sdk.Message.fromJSON({
+      messageId: randomUUID(),
+      ...(message.contextId ? { contextId: message.contextId } : {}),
+      role: "ROLE_AGENT",
+      // NOTHING TO READ. The acknowledgement says the fact was taken and says
+      // nothing about what it was, which is what keeps every cause identical.
+      parts: [],
+    });
+  }
+
   async function deliver(
     params: SendMessageRequest,
     context: ServerCallContext,
@@ -435,11 +522,20 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     },
 
     async sendMessage(params, context): Promise<Message | Task> {
-      return (await deliver(params, context)).task;
+      return (await answerReceipt(params, context)) ?? (await deliver(params, context)).task;
     },
 
     sendMessageStream(params, context): AsyncGenerator<StreamResponse, void, undefined> {
       return (async function* stream() {
+        // A DELIVERY FACT ENDS THE STREAM AT ITS FIRST FRAME. There is nothing
+        // to wait for: no task was opened, so no agent is answering, and holding
+        // a streaming slot open for ten minutes over a fact would spend the one
+        // budget this path is meant not to spend.
+        const acknowledged = await answerReceipt(params, context);
+        if (acknowledged) {
+          yield sdk.StreamResponse.fromJSON({ message: sdk.Message.toJSON(acknowledged) });
+          return;
+        }
         // The SDK's stream contract: the first frame is a task or a message.
         const { task, conversation, peerTaskId, call, mark } = await deliver(params, context);
         // A STREAMING SLOT, HELD FOR AS LONG AS THE STREAM IS. Each one polls
