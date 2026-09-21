@@ -94,6 +94,7 @@ export const A2A_OPEN_ROUTE_REFUSALS = {
  */
 export function parseA2aOpenPath(rawUrl: string | undefined): string | null {
   const path = (rawUrl ?? "").split("?")[0] ?? "";
+  // path-comparison-allow: a URL route prefix on a request path, not a filesystem path; nothing here is resolved against a tree
   if (!path.startsWith(`${A2A_OPEN_ROUTE_PREFIX}/`)) {
     return null;
   }
