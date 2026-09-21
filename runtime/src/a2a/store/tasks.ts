@@ -202,6 +202,11 @@ export async function markA2aTaskCancelRequested(taskKey: string, now: () => num
  */
 export async function stampA2aTaskOrigin(params: {
   taskKey: string;
+  /**
+   * The conversation this stamp is ABOUT, which is not the same question as
+   * which row the key names. See the clause below.
+   */
+  contextKey: string;
   /** The key `noteA2aDeliveryState` writes this exchange's notices under. */
   sendIdempotencyKey: string;
   requesterDeviceId?: string;
@@ -211,10 +216,23 @@ export async function stampA2aTaskOrigin(params: {
   const at = (params.now ?? Date.now)();
   await runEasyDbWrite(() =>
     db()
+      // AND THE ROW HAS TO BE THIS CONVERSATION'S. `recordA2aTaskState` next
+      // door has carried that clause from the start and says why: a row is
+      // never updated by a conversation that does not own it. These two
+      // statements were written without it, and the key is chosen by the PEER,
+      // so a host answering a send in chat A with a task id it minted for chat
+      // B would stamp A's notice key and A's requesting device onto B's row --
+      // which puts A's delivery notices in B's chat and hands A's device the
+      // right to stop B's turn. Found by the independent review of C1b (B2).
+      //
+      // The comment is HERE rather than inside the SQL because a backtick in a
+      // template literal closes it: naming `recordA2aTaskState` in a SQL
+      // comment cost this file a parse and the whole suite a run, which is the
+      // same trap that took the schema file down on 2026-09-19.
       .prepare(
         `UPDATE a2a_tasks
             SET send_idempotency_key = ?, requester_device_id = ?, requester_conn_id = ?, updated_at = ?
-          WHERE task_key = ? AND send_idempotency_key IS NULL`,
+          WHERE task_key = ? AND context_key = ? AND send_idempotency_key IS NULL`,
       )
       .run(
         params.sendIdempotencyKey,
@@ -222,6 +240,7 @@ export async function stampA2aTaskOrigin(params: {
         params.requesterConnId ?? null,
         at,
         params.taskKey,
+        params.contextKey,
       ),
   );
   return getA2aTask(params.taskKey);
@@ -244,14 +263,28 @@ export async function stampA2aTaskOrigin(params: {
  */
 export async function recordA2aTaskReplyMark(params: {
   taskKey: string;
+  /** The conversation the mark was taken IN. The clause below is why. */
+  contextKey: string;
   replyMark: string;
   now?: () => number;
 }): Promise<A2aTask | null> {
   const at = (params.now ?? Date.now)();
   await runEasyDbWrite(() =>
     db()
-      .prepare("UPDATE a2a_tasks SET reply_mark = ?, updated_at = ? WHERE task_key = ?")
-      .run(params.replyMark, at, params.taskKey),
+      .prepare(
+        // THE SAME CLAUSE, AND HERE IT IS REACHABLE BY A PEER WITH NO
+        // PRECONDITIONS. `deliver()` honours `message.taskId` after nothing but
+        // a key-grammar check and resolves the conversation from
+        // `message.contextId` separately, so a peer holding two hosted
+        // conversations under one grant sends `contextId: A, taskId: <B's id>`
+        // and overwrites B's mark with one taken in A's chat. B's next
+        // reconnect then fails to find it, resynchronises and replays B's
+        // tail -- exactly the behaviour K5 exists to remove, on demand and for
+        // free. The harm is inside that peer's own two conversations, so it is
+        // not a leak; it is K5's guarantee made peer-revocable (B2).
+        "UPDATE a2a_tasks SET reply_mark = ?, updated_at = ? WHERE task_key = ? AND context_key = ?",
+      )
+      .run(params.replyMark, at, params.taskKey, params.contextKey),
   );
   return getA2aTask(params.taskKey);
 }

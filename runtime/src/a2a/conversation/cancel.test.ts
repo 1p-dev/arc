@@ -86,6 +86,7 @@ async function outstandingExchange(requester?: { deviceId?: string; connId?: str
   if (requester) {
     await stampA2aTaskOrigin({
       taskKey: `${context.grantId}:${TASK}`,
+      contextKey: context.contextKey,
       sendIdempotencyKey: "idem-1",
       ...(requester.deviceId ? { requesterDeviceId: requester.deviceId } : {}),
       ...(requester.connId ? { requesterConnId: requester.connId } : {}),
