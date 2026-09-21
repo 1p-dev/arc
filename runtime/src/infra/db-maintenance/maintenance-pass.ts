@@ -10,12 +10,14 @@
  * Its own module rather than a function on the domain-event store: it is not a
  * domain-events concern. It prunes `domain_events` (that chunk's table) and
  * `sync_operations` (the workspaces domain's) in `orchestration.db`, and the
- * A2A pairing leftovers and expired content grants in `easy.db`. The WAL it
+ * A2A pairing leftovers and expired content grants in `easy.db`. It also sweeps
+ * the inbound file partials nothing can finish, which are on disk rather than in
+ * a table and which the managed temp reaper structurally cannot see. The WAL it
  * truncates is the orchestration file's. The domain-events store therefore owns
  * `domain_events` and nothing else.
  */
 
-import { reapExpiredA2aContentGrants } from "../../a2a/files/reaper.js";
+import { reapAbandonedA2aPartials, reapExpiredA2aContentGrants } from "../../a2a/files/reaper.js";
 import { pruneExpiredA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
 import { checkpointOrchestrationWal } from "../../easy-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -78,6 +80,7 @@ export async function runDbMaintenance(log?: MaintenanceLogger): Promise<void> {
     checkpointOrchestrationWal();
     const pairing = await pruneA2aPairingLeftovers(log);
     const content = await reapA2aContentGrants(log);
+    const partials = await reapA2aInboundPartials(log);
     log?.info({
       evt: "db-maintenance",
       deletedEvents,
@@ -88,6 +91,8 @@ export async function runDbMaintenance(log?: MaintenanceLogger): Promise<void> {
       deletedContentGrants: content.grants,
       deletedContentTempFiles: content.tempFiles,
       skippedContentTempFiles: content.skippedTempFiles,
+      deletedInboundPartials: partials.removed,
+      failedInboundPartials: partials.failed,
     });
   } catch (err) {
     log?.warn({ evt: "db-maintenance-error", error: String(err) });
@@ -122,6 +127,32 @@ async function reapA2aContentGrants(
   } catch (err) {
     log?.warn({ evt: "db-maintenance-a2a-content-error", error: String(err) });
     return { grants: 0, tempFiles: 0, skippedTempFiles: 0 };
+  }
+}
+
+/**
+ * The partials of transfers that will never finish.
+ *
+ * ISOLATED LIKE THE TWO ABOVE, and for one more reason of its own: it is the
+ * only arm of this pass that touches the filesystem rather than a table, so a
+ * fault in it must not cost the WAL checkpoint its hour either.
+ *
+ * It exists because the managed temp reaper cannot see these. That sweep walks
+ * DIRECT CHILDREN of the managed root and skips anything whose newest identity
+ * time is inside seven days; `a2a-inbound` is the direct child and every
+ * transfer refreshes its mtime, so neither the directory nor anything in it is
+ * ever a candidate. `a2a/files/reaper.ts` owns the rule and the guards.
+ */
+async function reapA2aInboundPartials(log?: MaintenanceLogger): Promise<{ removed: number; failed: number }> {
+  try {
+    const result = await reapAbandonedA2aPartials();
+    if (result.truncated) {
+      log?.info({ evt: "db-maintenance-a2a-partials-truncated" });
+    }
+    return { removed: result.removed, failed: result.failed };
+  } catch (err) {
+    log?.warn({ evt: "db-maintenance-a2a-partials-error", error: String(err) });
+    return { removed: 0, failed: 0 };
   }
 }
 
