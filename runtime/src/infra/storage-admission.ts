@@ -88,6 +88,24 @@ export type StorageDemand = {
   label?: string;
 };
 
+/**
+ * A RECHECK NEVER RESERVES, AND THE TYPE IS HOW THAT IS ENFORCED.
+ *
+ * `revalidate` used to be the admission path called a second time, which took a
+ * SECOND reservation for the same bytes and handed back a reservation object the
+ * caller had no reason to keep -- the downloader's progress tick reads `ok` and
+ * drops it. Two gibibytes of phantom promise every two seconds is a transfer
+ * refusing itself within minutes and a device reading as full until the process
+ * restarts. The docstring on `revalidate` had said the right thing all along.
+ *
+ * So a recheck answers yes or no and hands back NOTHING to hold. There is no
+ * reservation on this shape to leak, which is a stronger guarantee than a
+ * comment telling the next caller not to.
+ */
+export type StorageRecheckResult =
+  | { ok: true }
+  | { ok: false; reason: StorageAdmissionRefusal; detail: string };
+
 export type StorageAdmissionRefusal =
   /** A peak this evaluator cannot use: not a number, negative, or not an integer. */
   | "unknown_size"
@@ -117,11 +135,12 @@ export type StorageReservation = {
    * counting them as still-to-be-written would make the check strictly stricter
    * the longer a transfer ran.
    *
-   * It does NOT move the reservation. A revalidation that shrank the held bytes
-   * would make the recheck a way of quietly admitting more, and the reservation
-   * a caller is holding is the promise other callers measure against.
+   * It does NOT move the reservation and it does not take another one. A
+   * revalidation that shrank the held bytes would make the recheck a way of
+   * quietly admitting more, and the reservation a caller is holding is the
+   * promise other callers measure against. See `StorageRecheckResult`.
    */
-  revalidate: (demands?: readonly StorageDemand[]) => Promise<StorageAdmissionResult>;
+  revalidate: (demands?: readonly StorageDemand[]) => Promise<StorageRecheckResult>;
 };
 
 export type StorageAdmissionResult =
@@ -226,17 +245,24 @@ function requiredMargin(totalBytes: number, peakBytes: number): number {
   );
 }
 
+/** What one filesystem would have to take, once a decision has been made. */
+type Decision = { key: string; peakBytes: number };
+
 /**
- * Ask whether these writes fit, and reserve the space if they do.
+ * Ask whether these writes fit. RESERVES NOTHING.
  *
  * `excludeReserved` is what a recheck passes: the bytes this caller already
  * holds, which must not be counted against it a second time.
+ *
+ * The reserving happens in `admit`, which is the only caller that may. Keeping
+ * the two apart is what makes a recheck unable to promise anything: the code
+ * that writes to `outstandingByDevice` is not on the recheck's path at all.
  */
-async function evaluate(
+async function decide(
   demands: readonly StorageDemand[],
   statfs: StatfsFn | undefined,
   excludeReserved: ReadonlyMap<string, number>,
-): Promise<StorageAdmissionResult> {
+): Promise<{ ok: true; decisions: Decision[] } | { ok: false; reason: StorageAdmissionRefusal; detail: string }> {
   if (demands.length === 0) {
     return { ok: false, reason: "unknown_size", detail: "no destination was named" };
   }
@@ -250,9 +276,10 @@ async function evaluate(
   );
   const byLabel = new Map(samples.map((sample) => [sample.label, sample] as const));
 
-  // EVERYTHING ASYNCHRONOUS IS DONE. What follows decides and reserves without
-  // yielding, which is what makes two concurrent admissions see each other.
-  const decisions: Array<{ key: string; peakBytes: number }> = [];
+  // EVERYTHING ASYNCHRONOUS IS DONE. What follows decides, and `admit` reserves
+  // on the same synchronous step, which is what makes two concurrent admissions
+  // see each other rather than both measuring the same free space.
+  const decisions: Decision[] = [];
   for (const group of grouped.groups) {
     const sample = byLabel.get(group.key);
     if (!sample) {
@@ -278,9 +305,21 @@ async function evaluate(
     }
     decisions.push({ key: group.key, peakBytes: group.peakBytes });
   }
+  return { ok: true, decisions };
+}
+
+/** Decide, and on a yes take the reservation in the same synchronous step. */
+async function admit(
+  demands: readonly StorageDemand[],
+  statfs: StatfsFn | undefined,
+): Promise<StorageAdmissionResult> {
+  const decided = await decide(demands, statfs, new Map());
+  if (!decided.ok) {
+    return decided;
+  }
 
   const reserved = new Map<string, number>();
-  for (const decision of decisions) {
+  for (const decision of decided.decisions) {
     addOutstanding(decision.key, decision.peakBytes);
     reserved.set(decision.key, (reserved.get(decision.key) ?? 0) + decision.peakBytes);
   }
@@ -300,8 +339,10 @@ async function evaluate(
     ok: true,
     reservation: {
       release,
-      revalidate: async (current?: readonly StorageDemand[]) =>
-        await evaluate(current ?? demands, statfs, releasedAll ? new Map() : new Map(reserved)),
+      revalidate: async (current?: readonly StorageDemand[]): Promise<StorageRecheckResult> => {
+        const again = await decide(current ?? demands, statfs, releasedAll ? new Map() : new Map(reserved));
+        return again.ok ? { ok: true } : again;
+      },
     },
   };
 }
@@ -319,5 +360,5 @@ export async function reserveStorage(params: {
   /** A seam for a test. Production measures the real filesystem. */
   statfs?: StatfsFn;
 }): Promise<StorageAdmissionResult> {
-  return await evaluate(params.demands, params.statfs, new Map());
+  return await admit(params.demands, params.statfs);
 }

@@ -7,6 +7,7 @@ import {
   STORAGE_ADMISSION_RESERVE_BYTES,
   resetStorageAdmissionForTests,
   reserveStorage,
+  storageOutstandingBytes,
   type StorageDemand,
 } from "./storage-admission.js";
 
@@ -31,6 +32,18 @@ afterEach(async () => {
 
 function demand(name: string, peakBytes: number): StorageDemand {
   return { path: path.join(root, name), peakBytes, label: name };
+}
+
+/**
+ * The key the evaluator files these demands under.
+ *
+ * Derived the way the module derives it rather than guessed, so a box that
+ * reports no device id groups by directory here too and the assertions below
+ * still name the same row.
+ */
+async function deviceKey(): Promise<string> {
+  const stat = await fsp.stat(root);
+  return stat.dev ? String(stat.dev) : root;
 }
 
 describe("admitting a write against a filesystem", () => {
@@ -242,5 +255,94 @@ describe("rechecking while the work runs", () => {
     expect(
       await admitted.reservation.revalidate([demand("one.bin", 1 * GIB)]),
     ).toMatchObject({ ok: true });
+  });
+});
+
+/**
+ * THE TABLE ITSELF, WHICH NOTHING USED TO LOOK AT.
+ *
+ * Every case above asserts what the evaluator ANSWERED. None asserted what it
+ * REMEMBERED, and that is the quadrant a leak lives in: a recheck that reserved
+ * a second time answered `ok` every time, so a battery reading only the answers
+ * stayed green while the device filled with promises nobody could give back.
+ * `storageOutstandingBytes` needs no seam and no filesystem; it is a property of
+ * this module alone, and asserting it is the whole of the missing test.
+ */
+describe("what the outstanding table holds", () => {
+  it("promises nothing for a recheck, however many times one runs", async () => {
+    const key = await deviceKey();
+    const statfs = fixedStatfs(100 * GIB, 50 * GIB);
+    const admitted = await reserveStorage({ demands: [demand("one.bin", 1 * GIB)], statfs });
+    expect(admitted.ok).toBe(true);
+    if (!admitted.ok) {
+      return;
+    }
+    const afterAdmission = storageOutstandingBytes(key);
+    expect(afterAdmission).toBe(1 * GIB);
+
+    for (let tick = 0; tick < 10; tick += 1) {
+      // What the downloader's progress tick asks, ten ticks of it. Each one used
+      // to add the whole demand again and hand back a reservation the caller had
+      // no reason to keep: twenty gibibytes of phantom promise by the tenth.
+      expect(await admitted.reservation.revalidate([demand("one.bin", 1 * GIB)])).toMatchObject({ ok: true });
+      expect(storageOutstandingBytes(key)).toBe(afterAdmission);
+    }
+
+    admitted.reservation.release();
+    expect(storageOutstandingBytes(key)).toBe(0);
+  });
+
+  it("is empty again after every way out", async () => {
+    const key = await deviceKey();
+    const statfs = fixedStatfs(100 * GIB, 50 * GIB);
+
+    // Out by success.
+    const succeeded = await reserveStorage({ demands: [demand("one.bin", 1 * GIB)], statfs });
+    expect(succeeded.ok).toBe(true);
+    if (succeeded.ok) {
+      succeeded.reservation.release();
+    }
+    expect(storageOutstandingBytes(key)).toBe(0);
+
+    // Out by refusal: a demand that never fitted reserved nothing to give back.
+    const refused = await reserveStorage({
+      demands: [demand("two.bin", 2 * GIB)],
+      statfs: fixedStatfs(10 * GIB, 3 * GIB),
+    });
+    expect(refused.ok).toBe(false);
+    expect(storageOutstandingBytes(key)).toBe(0);
+
+    // Out by a recheck that refused: the transfer is over, and the caller's
+    // `finally` is still the only thing that hands the bytes back.
+    let freeBytes = 50 * GIB;
+    const failing: StatfsFn = async () => ({ totalBytes: 100 * GIB, freeBytes });
+    const lost = await reserveStorage({ demands: [demand("three.bin", 1 * GIB)], statfs: failing });
+    expect(lost.ok).toBe(true);
+    if (!lost.ok) {
+      return;
+    }
+    freeBytes = 1 * GIB;
+    expect(await lost.reservation.revalidate()).toMatchObject({ ok: false });
+    expect(storageOutstandingBytes(key)).toBe(1 * GIB);
+    lost.reservation.release();
+    expect(storageOutstandingBytes(key)).toBe(0);
+  });
+
+  it("holds one transfer's bytes and not two, when the same reservation is released twice", async () => {
+    const key = await deviceKey();
+    const statfs = fixedStatfs(100 * GIB, 50 * GIB);
+    const first = await reserveStorage({ demands: [demand("first.bin", 1 * GIB)], statfs });
+    const second = await reserveStorage({ demands: [demand("second.bin", 2 * GIB)], statfs });
+    expect(storageOutstandingBytes(key)).toBe(3 * GIB);
+    if (!first.ok || !second.ok) {
+      return;
+    }
+    first.reservation.release();
+    first.reservation.release();
+    // A double release that gave the bytes back twice would leave 0 here and
+    // open a hole the size of the second transfer.
+    expect(storageOutstandingBytes(key)).toBe(2 * GIB);
+    second.reservation.release();
+    expect(storageOutstandingBytes(key)).toBe(0);
   });
 });
