@@ -25,13 +25,18 @@ import {
   markA2aFileTransferFailed,
   markA2aFileTransferReceived,
   recordA2aFileTransferOffer,
+  startA2aFileTransferAttempt,
   type A2aFileTransferDirection,
 } from "../store/file-transfers.js";
 import type { A2aOutboundMessage, A2aSendResult, A2aTransport } from "../transport/types.js";
 import { a2aOutboundMessageIsEmpty } from "../transport/types.js";
 import { A2A_CONTENT_VERSION } from "./content-contract.js";
 import { sendA2aFileReceipt } from "./receipt-sender.js";
-import { A2A_TRANSFER_REFUSALS } from "./transfer-contract.js";
+import {
+  A2A_TRANSFER_MAX_ATTEMPTS,
+  A2A_TRANSFER_REFUSALS,
+  A2A_TRANSFER_RETRY_BACKOFF_MS,
+} from "./transfer-contract.js";
 
 let env: A2aTestEnvironment;
 
@@ -198,15 +203,110 @@ describe("a receipt that did not leave", () => {
     const refusing = recordingTransport({ status: "refused", reason: "peer_unreachable", detail: "no answer" });
     const result = await sendA2aFileReceipt({ transferKey, transport: refusing, now: () => 3_000 });
 
-    expect(result).toEqual({ status: "not_delivered", detail: "no answer" });
-    expect(getA2aFileTransfer(transferKey)?.receiptAtMs).toBeUndefined();
+    expect(result).toEqual({
+      status: "not_delivered",
+      detail: "no answer",
+      retryAtMs: 3_000 + A2A_TRANSFER_RETRY_BACKOFF_MS[0],
+    });
+    const deferred = getA2aFileTransfer(transferKey);
+    expect(deferred?.receiptAtMs).toBeUndefined();
+    // The two retry numbers moved and NOTHING else did: a courtesy message that
+    // could not be sent says nothing about whether the file arrived.
+    expect(deferred?.state).toBe("received");
+    expect(deferred?.failureReason).toBeUndefined();
+    expect(deferred?.attempts).toBe(1);
 
     // THE RETRY IS THE POINT. `docs/files.md` requires these notifications to be
     // retried across disconnects; a claim taken before the send would have made
     // this transfer unconfirmable for ever.
     const later = recordingTransport();
-    expect((await sendA2aFileReceipt({ transferKey, transport: later, now: () => 6_000 })).status).toBe("sent");
+    const after = 3_000 + A2A_TRANSFER_RETRY_BACKOFF_MS[0];
+    expect((await sendA2aFileReceipt({ transferKey, transport: later, now: () => after })).status).toBe("sent");
     expect(later.sent).toHaveLength(1);
+  });
+
+  it("waits out its backoff rather than asking a peer that has just refused", async () => {
+    await openConversation();
+    const transferKey = await offerTransfer();
+    await markA2aFileTransferReceived({ transferKey, now: () => 2_000 });
+    const refusing = recordingTransport({ status: "refused", reason: "peer_unreachable", detail: "no answer" });
+    await sendA2aFileReceipt({ transferKey, transport: refusing, now: () => 3_000 });
+
+    // The inversion of the case above: one second before the wait is up, the
+    // same call sends nothing at all. Without the pair, a rule that always
+    // waited and a rule that never waited would both pass.
+    const tooSoon = recordingTransport();
+    expect(
+      await sendA2aFileReceipt({ transferKey, transport: tooSoon, now: () => 3_000 + A2A_TRANSFER_RETRY_BACKOFF_MS[0] - 1 }),
+    ).toEqual({ status: "not_yet", reason: "backoff" });
+    expect(tooSoon.sent).toHaveLength(0);
+  });
+
+  it("backs off and then STOPS, so a peer that is down is not asked for ever", async () => {
+    await openConversation();
+    const transferKey = await offerTransfer();
+    await markA2aFileTransferReceived({ transferKey, now: () => 2_000 });
+    const down = recordingTransport({ status: "refused", reason: "peer_unreachable", detail: "no answer" });
+
+    let at = 3_000;
+    for (let attempt = 0; attempt < A2A_TRANSFER_MAX_ATTEMPTS - 1; attempt += 1) {
+      const result = await sendA2aFileReceipt({ transferKey, transport: down, now: () => at });
+      expect(result.status, `attempt ${attempt + 1}`).toBe("not_delivered");
+      at = (result as { retryAtMs: number }).retryAtMs;
+    }
+    // The last attempt is the one that gives up: it still asks, and it records
+    // no next attempt.
+    const last = await sendA2aFileReceipt({ transferKey, transport: down, now: () => at });
+    expect(last).toEqual({ status: "not_delivered", detail: "no answer" });
+    expect(down.sent).toHaveLength(A2A_TRANSFER_MAX_ATTEMPTS);
+    expect(getA2aFileTransfer(transferKey)?.attempts).toBe(A2A_TRANSFER_MAX_ATTEMPTS);
+
+    // And from here nothing asks again, however long anybody waits.
+    const muchLater = recordingTransport();
+    expect(await sendA2aFileReceipt({ transferKey, transport: muchLater, now: () => at + 86_400_000 })).toEqual({
+      status: "not_yet",
+      reason: "gave_up",
+    });
+    expect(muchLater.sent).toHaveLength(0);
+  });
+
+  it("gives a transfer that arrived a full budget for saying so", async () => {
+    // `attempts` bounds how many times one peer is asked about one file, and
+    // both halves draw on it. A download that took three goes must not leave the
+    // receipt with almost none, and `received` is the one state where the
+    // download can provably never be claimed again.
+    await openConversation();
+    const transferKey = await offerTransfer();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await startA2aFileTransferAttempt({ transferKey, now: () => 1_100 + attempt });
+      await markA2aFileTransferFailed({
+        transferKey,
+        reason: A2A_TRANSFER_REFUSALS.peerUnreachable,
+        now: () => 1_200 + attempt,
+      });
+    }
+    expect(getA2aFileTransfer(transferKey)?.attempts).toBe(3);
+
+    await markA2aFileTransferReceived({ transferKey, now: () => 2_000 });
+
+    expect(getA2aFileTransfer(transferKey)?.attempts).toBe(0);
+    expect(getA2aFileTransfer(transferKey)?.nextAttemptAtMs).toBeUndefined();
+  });
+
+  it("keeps the attempts a failed transfer has already spent against the same peer", async () => {
+    // The inversion: `failed` does NOT reset, because a download retry and a
+    // receipt retry are both this instance asking the same unreachable peer
+    // about the same file.
+    await openConversation();
+    const transferKey = await offerTransfer();
+    await startA2aFileTransferAttempt({ transferKey, now: () => 1_100 });
+    await markA2aFileTransferFailed({
+      transferKey,
+      reason: A2A_TRANSFER_REFUSALS.contentChanged,
+      now: () => 1_200,
+    });
+
+    expect(getA2aFileTransfer(transferKey)?.attempts).toBe(1);
   });
 
   it("treats an uncertain send as not delivered, because a second receipt costs nothing", async () => {
@@ -217,7 +317,11 @@ describe("a receipt that did not leave", () => {
     const uncertain = recordingTransport({ status: "uncertain", detail: "the answer was lost" });
     const result = await sendA2aFileReceipt({ transferKey, transport: uncertain, now: () => 3_000 });
 
-    expect(result).toEqual({ status: "not_delivered", detail: "the answer was lost" });
+    expect(result).toEqual({
+      status: "not_delivered",
+      detail: "the answer was lost",
+      retryAtMs: 3_000 + A2A_TRANSFER_RETRY_BACKOFF_MS[0],
+    });
     expect(getA2aFileTransfer(transferKey)?.receiptAtMs).toBeUndefined();
   });
 
