@@ -748,7 +748,12 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
           : undefined;
     const legacyClientIdMatch = rawContentStr.match(/<!-- clientId:([\w-]+) -->/);
     const clientId = structuredClientId ?? legacyClientIdMatch?.[1];
-    const hiddenInput = role === "user"
+    // A peer's row is never one of this instance's own hidden inputs, whatever
+    // its text begins with: another instance could otherwise write words into
+    // the owner's chat that the owner never sees, and have them answered.
+    const fromRemotePeer =
+      ((msg as Record<string, unknown>).provenance as { kind?: unknown } | undefined)?.kind === "remote_peer";
+    const hiddenInput = role === "user" && !fromRemotePeer
       ? classifyHiddenSyntheticInput(rawContentStr)
       : undefined;
     if (

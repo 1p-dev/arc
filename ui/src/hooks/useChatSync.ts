@@ -149,6 +149,17 @@ export interface UseChatSyncOptions {
    * gateway, and no local run is started for them.
    */
   remoteAgent?: boolean;
+  /**
+   * This chat is one another instance started with a LOCAL agent
+   * (`isA2aHostedSessionKey` and a local agent, asked by the caller). The owner
+   * of this instance talks to their agent in it: every message of theirs, idle
+   * or mid-run, goes through the session-input transport (`chat.appendMessage`
+   * with `startTurn`), the one door the runtime stamps as the owner's, which
+   * decides there whether it starts a turn or joins the one running. Never
+   * `agent` and never `chat.send`: both refuse a local person in such a chat,
+   * so neither a plain send nor a steer has anywhere else to go.
+   */
+  hostedChat?: boolean;
   /** Optional streaming text transform (e.g. strip artifact blocks). May have side effects -- only called from event handlers, never during render. */
   transformAssistantText?: TransformAssistantText;
   /** Pure text-only transform for server history messages. Called inside useMemo (render phase) so it MUST NOT trigger state updates. Falls back to transformAssistantText when not provided. */
@@ -159,6 +170,14 @@ export interface UseChatSyncOptions {
   onRunComplete?: (info: RunCompleteInfo) => void;
   /** Restores user-visible text after the runtime rejects an oversized inline turn. */
   onInlineUserTurnRejected?: (text: string) => void;
+  /**
+   * The runtime refused the owner's message in a `hostedChat` for good
+   * (`no_return_channel`: the chat's agent is sandboxed, so its answer would be
+   * read on the other side). `sentence` is the runtime's own, for the caller to
+   * show as written. The message itself goes back to the person the way an
+   * inline rejection does (`onInlineUserTurnRejected`).
+   */
+  onHostedOwnerRefused?: (refusal: { sessionKey: string; sentence: string }) => void;
   /** Applies a typed settings control after the active run has ended and
    *  before the queue dispatches the following message. */
   applyQueuedSessionSettings?: (
@@ -2567,6 +2586,26 @@ function readInlineUserTurnRejection(response: {
   return null;
 }
 
+/**
+ * The runtime's sentence for refusing the owner's message in a chat another
+ * instance started, or null for any other answer. Known by its typed code and
+ * never by its words: `chat.appendMessage` answers `{ error:
+ * "no_return_channel", message }` as its payload
+ * (`runtime/src/gateway/server-methods/chat-append.ts`). Without a sentence it
+ * is not one: the page has no words of its own for this.
+ */
+const HOSTED_OWNER_REFUSAL_CODE = "no_return_channel";
+
+function readHostedOwnerRefusal(response: { error?: unknown; payload?: unknown }): string | null {
+  for (const candidate of [response.payload, response.error]) {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
+    const record = candidate as Record<string, unknown>;
+    if (record.error !== HOSTED_OWNER_REFUSAL_CODE) continue;
+    return typeof record.message === "string" && record.message.trim() ? record.message.trim() : null;
+  }
+  return null;
+}
+
 /** A rejection retries can never fix: explain it on the row, not just in a toast. */
 const UNKNOWN_AGENT_DELIVERY_ISSUE =
   "This chat’s agent no longer exists, so the message can’t be delivered. Remove it from the queue, or start a new chat with an existing agent.";
@@ -2617,6 +2656,10 @@ export function useChatSync(
   onInlineUserTurnRejectedRef.current = options?.onInlineUserTurnRejected;
   const remoteAgentRef = useRef(options?.remoteAgent === true);
   remoteAgentRef.current = options?.remoteAgent === true;
+  const hostedChatRef = useRef(options?.hostedChat === true);
+  hostedChatRef.current = options?.hostedChat === true;
+  const onHostedOwnerRefusedRef = useRef(options?.onHostedOwnerRefused);
+  onHostedOwnerRefusedRef.current = options?.onHostedOwnerRefused;
   const applyQueuedSessionSettings = options?.applyQueuedSessionSettings;
 
   // Mount-time seed: SessionContext's messages when it owns this session (the
@@ -5527,11 +5570,11 @@ export function useChatSync(
     return unsub;
   }, [sessionKey, gateway, clearAutoContinuationPending, resetStreamState, setIsRunning, setQueuePaused, syncPendingSends, syncTranscriptDelta]);
 
-  const handleInlineUserTurnRejection = useCallback((
-    pending: PendingSend,
-    response: { error?: unknown; payload?: unknown },
-  ): boolean => {
-    if (!readInlineUserTurnRejection(response)) return false;
+  // A message the runtime will never take as it stands goes back to the person
+  // who wrote it: words to the composer, and a message with files to the paused
+  // queue with the reason on its row, because the composer cannot take files
+  // back.
+  const returnRefusedSendToPerson = useCallback((pending: PendingSend, deliveryIssue: string) => {
     const visibleText = pending.displayText ?? extractAttachmentManifest(pending.text).text;
     const recoverable = {
       ...pending,
@@ -5543,7 +5586,7 @@ export function useChatSync(
       previewAnchorPending: undefined,
       steerTargetRunId: undefined,
       steerTargetGeneration: undefined,
-      deliveryIssue: "Inline text is too large. Edit this message before sending it again.",
+      deliveryIssue,
     } satisfies PendingSend;
     if (pending.sessionKey !== sessionKeyRef.current) {
       syncPendingSends(
@@ -5562,9 +5605,32 @@ export function useChatSync(
       );
       onInlineUserTurnRejectedRef.current?.(visibleText);
     }
+  }, [setQueuePaused, syncPendingSends]);
+
+  const handleInlineUserTurnRejection = useCallback((
+    pending: PendingSend,
+    response: { error?: unknown; payload?: unknown },
+  ): boolean => {
+    if (!readInlineUserTurnRejection(response)) return false;
+    returnRefusedSendToPerson(pending, "Inline text is too large. Edit this message before sending it again.");
     void syncTranscriptDelta("inline-user-turn-rejected");
     return true;
-  }, [setQueuePaused, syncPendingSends, syncTranscriptDelta]);
+  }, [returnRefusedSendToPerson, syncTranscriptDelta]);
+
+  // The owner's door into a chat another instance started is shut when the
+  // chat's agent is sandboxed. The runtime says so in a sentence, before it
+  // queues or writes anything, so there is no row to wait for and no retry that
+  // could help: the words go back to the person and the sentence to the caller.
+  const handleHostedOwnerRefusal = useCallback((
+    pending: PendingSend,
+    response: { error?: unknown; payload?: unknown },
+  ): boolean => {
+    const sentence = readHostedOwnerRefusal(response);
+    if (!sentence) return false;
+    returnRefusedSendToPerson(pending, sentence);
+    onHostedOwnerRefusedRef.current?.({ sessionKey: pending.sessionKey, sentence });
+    return true;
+  }, [returnRefusedSendToPerson]);
 
   // Slash commands have no command layer on the `agent` runtime method, so we
   // route them through `chat.send`: it intercepts the command server-side and
@@ -5847,6 +5913,11 @@ export function useChatSync(
     }
 
     const durableReferenceSend = isDurableAttachmentReferenceSend(pending);
+    // The owner's message in a chat another instance started goes through the
+    // session-input door whatever it carries and whatever is running: `agent`
+    // refuses such a chat, and a command typed here has no `chat.send` layer to
+    // go to, because that door refuses it as well.
+    const sessionInputSend = durableReferenceSend || hostedChatRef.current;
     chatDebug.log(
       "ui",
       "send-message",
@@ -5855,7 +5926,7 @@ export function useChatSync(
         runId: pending.id,
         data: {
           clientId: pending.id,
-          transport: remoteAgentRef.current ? "chat.send" : durableReferenceSend ? "session-input" : "agent",
+          transport: remoteAgentRef.current ? "chat.send" : sessionInputSend ? "session-input" : "agent",
           messageChars: pending.text.length,
           attachmentCount: pending.attachments?.length ?? 0,
         },
@@ -5869,12 +5940,12 @@ export function useChatSync(
       return;
     }
 
-    if (pending.text.trimStart().startsWith("/") && !durableReferenceSend) {
+    if (pending.text.trimStart().startsWith("/") && !sessionInputSend) {
       await sendSlashCommand(pending);
       return;
     }
 
-    if (durableReferenceSend) {
+    if (sessionInputSend) {
       const attemptId = pending.serverAttemptId ?? pending.id;
       // Label the row for what it actually carries. Testing "every attachment
       // is not audio, or is a recording" is vacuously true for an image-only
@@ -5882,17 +5953,22 @@ export function useChatSync(
       const audioAttachments = pending.attachments?.filter(
         (attachment) => attachment.mimeType.startsWith("audio/"),
       ) ?? [];
-      const fallbackDisplayText = audioAttachments.length === 0
-        ? "Attachment"
-        : audioAttachments.every((attachment) => attachment.origin === "voice-recorder")
-          ? "Voice note"
-          : "Audio attachment";
+      // Only a message that IS its attachment needs a label made for it. The
+      // owner's words are their own label, and the runtime falls back to them.
+      const fallbackDisplayText = !durableReferenceSend
+        ? undefined
+        : audioAttachments.length === 0
+          ? "Attachment"
+          : audioAttachments.every((attachment) => attachment.origin === "voice-recorder")
+            ? "Voice note"
+            : "Audio attachment";
+      const displayText = pending.displayText?.trim() || fallbackDisplayText;
       try {
         const response = await gateway.request("chat.appendMessage", {
           sessionKey: key,
           role: "user",
           message: pending.text,
-          displayText: pending.displayText?.trim() || fallbackDisplayText,
+          ...(displayText ? { displayText } : {}),
           idempotencyKey: attemptId,
           startTurn: true,
           ...(pending.extraSystemPrompt ? { extraSystemPrompt: pending.extraSystemPrompt } : {}),
@@ -5900,6 +5976,9 @@ export function useChatSync(
         });
         if (!response.ok) {
           if (handleInlineUserTurnRejection(pending, response)) {
+            return;
+          }
+          if (hostedChatRef.current && handleHostedOwnerRefusal(pending, response)) {
             return;
           }
           restoreUnpersistedSend(pending, response.error ?? response.payload);
@@ -5936,7 +6015,9 @@ export function useChatSync(
           isQueuePausedRef.current,
           editingQueuedIdRef.current,
         )) {
-          toast.error("The attachment was accepted, but this tab couldn’t save its delivery receipt. Keep this chat open while it appears.");
+          toast.error(
+            `The ${durableReferenceSend ? "attachment" : "message"} was accepted, but this tab couldn’t save its delivery receipt. Keep this chat open while it appears.`,
+          );
         }
         if (!isRunningRef.current) streamGenRef.current += 1;
         runAdoptedAtRef.current = Date.now();
@@ -6052,6 +6133,7 @@ export function useChatSync(
     }
   }, [
     gateway,
+    handleHostedOwnerRefusal,
     handleInlineUserTurnRejection,
     options?.agentId,
     parkFailedServerDeliveries,
@@ -6350,6 +6432,45 @@ export function useChatSync(
         // and it is exactly the case we must steer into. The runtime is the
         // authority on whether a live stream exists. If not, it enqueues the
         // message as a follow-up (graceful fallback).
+        //
+        // A chat another instance started never steers from here: `chat.send`
+        // refuses a local person there. Each waiting message goes through the
+        // session-input door instead, one at a time and in order, and the
+        // runtime decides there whether it joins the turn that is running.
+        if (hostedChatRef.current) {
+          let next: PendingSend | undefined;
+          for (const pending of pendingSendsRef.current) {
+            if (pending.sessionKey !== activeKey || isPendingSendInFlight(pending)) continue;
+            // A queued settings change is a boundary here as it is for a steer.
+            if (isPendingSend(pending)) next = pending;
+            break;
+          }
+          if (!next) return;
+          const ownersMessage = next;
+          syncPendingSends(pendingSendsRef.current.map((pending) =>
+            pending.id === ownersMessage.id && isPendingSend(pending)
+              ? {
+                  ...pending,
+                  status: "delivering" as const,
+                  steerTargetRunId: undefined,
+                  steerTargetGeneration: undefined,
+                  deliveryIssue: undefined,
+                }
+              : pending,
+          ));
+          if (!persistQueueBeforeTransport(
+            activeKey,
+            pendingSendsRef.current,
+            isQueuePausedRef.current,
+            editingQueuedIdRef.current,
+          )) {
+            restoreUnpersistedSend(ownersMessage, "browser outbox unavailable");
+            return;
+          }
+          await performSendMessageNow(ownersMessage);
+          dequeued = true;
+          return;
+        }
         const willSteer = isRunningRef.current && !getActiveAutoContinuationPending();
         if (willSteer) {
           void steerSendMidRun();
