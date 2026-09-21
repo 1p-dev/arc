@@ -26,7 +26,9 @@ import { A2A_OPEN_GRANTEE_PEER_ID } from "../open/types.js";
 import { openA2aContext } from "../store/contexts.js";
 import { createA2aGrant } from "../store/grants.js";
 import {
+  claimA2aFileTransferReceipt,
   getA2aFileTransfer,
+  markA2aFileTransferReceived,
   recordA2aFileTransferOffer,
   type A2aFileTransferDirection,
 } from "../store/file-transfers.js";
@@ -36,11 +38,13 @@ import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
 import {
   A2A_CALL_STATE_KEY,
   createEasyA2aRequestHandler,
+  readA2aReceiptEffect,
   type A2aAuthorizedCall,
 } from "../transport/server-handler.js";
 import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION } from "../wire/envelope.js";
 import { A2A_CONTENT_VERSION } from "./content-contract.js";
 import { A2A_TRANSFER_REFUSALS } from "./transfer-contract.js";
+import { ensureA2aTransferTestChat, readA2aTransferNotices } from "./transfer-notice.test-helpers.js";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 
 let env: A2aTestEnvironment;
@@ -387,6 +391,263 @@ describe("what is not a delivery fact", () => {
     ).rejects.toThrow("the ingress must never see a delivery fact");
     expect(ingress).toHaveBeenCalled();
     expect(getA2aFileTransfer(transferKey)?.state).toBe("offered");
+  });
+});
+
+describe("what the chat that shared the file is told", () => {
+  // A REAL CHAT, made the way production makes a conversation's chat, and read
+  // back off its transcript. The cases above run with no chat at all, which is
+  // itself a case: a receipt is recorded whether or not anybody can be told.
+  beforeEach(async () => {
+    await ensureA2aTransferTestChat({ env, sessionKey: SESSION, agentId: "general" });
+  });
+
+  it("says the file reached the other instance, once, however often the receipt arrives", async () => {
+    await offerOutbound();
+    const { handler } = handlerWith();
+    for (let repeat = 0; repeat < 3; repeat += 1) {
+      await handler.sendMessage(sendParams(receiptMetadata()), contextFor(callFor(grantId)));
+    }
+
+    const notices = readA2aTransferNotices(SESSION);
+    expect(notices.map((notice) => notice.state)).toEqual(["received"]);
+    expect(notices[0]?.data.side).toBe("sender");
+    expect(notices[0]?.text).toContain('The file "q3.csv" reached the other instance and was verified there.');
+  });
+
+  it("says why not, in the other instance's own token", async () => {
+    await offerOutbound();
+    const { handler } = handlerWith();
+    await handler.sendMessage(
+      sendParams(receiptMetadata({ verified: false, reason: A2A_TRANSFER_REFUSALS.hashMismatch })),
+      contextFor(callFor(grantId)),
+    );
+
+    const notices = readA2aTransferNotices(SESSION);
+    expect(notices.map((notice) => notice.state)).toEqual(["failed"]);
+    expect(notices[0]?.data.reason).toBe(A2A_TRANSFER_REFUSALS.hashMismatch);
+  });
+
+  it("says nothing for a forgery", async () => {
+    await offerOutbound();
+    const { handler } = handlerWith();
+    await handler.sendMessage(sendParams(receiptMetadata({ sha256: "d".repeat(64) })), contextFor(callFor(grantId)));
+    expect(readA2aTransferNotices(SESSION)).toEqual([]);
+  });
+
+  // THE ONE THAT BITES. The far end sends at least once and claims its own side
+  // only after this instance has accepted, so a process that died between the
+  // claim and the settle is sent the same receipt again -- and an arm that
+  // answered "already known" to it left the row `offered` and this chat
+  // untold, for ever.
+  it("finishes a delivery that died between its claim and its settle", async () => {
+    const transferKey = await offerOutbound();
+    // Exactly what a process that stopped there leaves behind.
+    expect(await claimA2aFileTransferReceipt({ transferKey, now: () => 2_000 })).not.toBeNull();
+    expect(getA2aFileTransfer(transferKey)?.state).toBe("offered");
+
+    const { handler } = handlerWith();
+    const context = contextFor(callFor(grantId));
+    await handler.sendMessage(sendParams(receiptMetadata()), context);
+
+    expect(getA2aFileTransfer(transferKey)?.state).toBe("received");
+    expect(readA2aReceiptEffect(context)).toBe("recorded");
+    // And the receipt stamp is the FIRST delivery's: the claim stayed write-once.
+    expect(getA2aFileTransfer(transferKey)?.receiptAtMs).toBe(2_000);
+    expect(readA2aTransferNotices(SESSION).map((notice) => notice.state)).toEqual(["received"]);
+
+    // The delivery after that is an ordinary duplicate again.
+    const settledRow = getA2aFileTransfer(transferKey);
+    const again = contextFor(callFor(grantId));
+    await handler.sendMessage(sendParams(receiptMetadata()), again);
+    expect(readA2aReceiptEffect(again)).toBe("already_known");
+    expect(getA2aFileTransfer(transferKey)).toEqual(settledRow);
+    expect(readA2aTransferNotices(SESSION)).toHaveLength(1);
+  });
+
+  it("tells the chat on a second delivery when the first settled the row and never got as far as saying so", async () => {
+    const transferKey = await offerOutbound();
+    await claimA2aFileTransferReceipt({ transferKey, now: () => 2_000 });
+    await markA2aFileTransferReceived({ transferKey, now: () => 2_001 });
+    expect(readA2aTransferNotices(SESSION)).toEqual([]);
+
+    const { handler } = handlerWith();
+    await handler.sendMessage(sendParams(receiptMetadata()), contextFor(callFor(grantId)));
+
+    expect(readA2aTransferNotices(SESSION).map((notice) => notice.state)).toEqual(["received"]);
+  });
+
+  // SUCCESS SUPERSEDES FAILURE, ONCE. A failure is reported to this chat, so a
+  // transfer that failed and was then fetched successfully sends a second
+  // receipt, and a row that could never move again would leave this chat saying
+  // the file did not arrive about a file that did.
+  it("says the file arrived after all when a success follows a reported failure", async () => {
+    const transferKey = await offerOutbound();
+    const { handler } = handlerWith();
+    await handler.sendMessage(
+      sendParams(receiptMetadata({ verified: false, reason: A2A_TRANSFER_REFUSALS.storageRefused })),
+      contextFor(callFor(grantId)),
+    );
+    expect(getA2aFileTransfer(transferKey)?.state).toBe("failed");
+
+    const context = contextFor(callFor(grantId));
+    await handler.sendMessage(sendParams(receiptMetadata()), context);
+
+    expect(readA2aReceiptEffect(context)).toBe("recorded");
+    const row = getA2aFileTransfer(transferKey);
+    expect(row?.state).toBe("received");
+    expect(row?.failureReason).toBeUndefined();
+    expect(readA2aTransferNotices(SESSION).map((notice) => notice.state)).toEqual(["failed", "recovered"]);
+
+    // ONCE. The success is final: neither a repeat of it nor a failure after it
+    // moves the row or says anything.
+    const settledRow = getA2aFileTransfer(transferKey);
+    await handler.sendMessage(sendParams(receiptMetadata()), contextFor(callFor(grantId)));
+    await handler.sendMessage(
+      sendParams(receiptMetadata({ verified: false, reason: A2A_TRANSFER_REFUSALS.hashMismatch })),
+      contextFor(callFor(grantId)),
+    );
+    expect(getA2aFileTransfer(transferKey)).toEqual(settledRow);
+    expect(readA2aTransferNotices(SESSION)).toHaveLength(2);
+  });
+
+  it("changes nothing when a second failure follows a first", async () => {
+    const transferKey = await offerOutbound();
+    const { handler } = handlerWith();
+    await handler.sendMessage(
+      sendParams(receiptMetadata({ verified: false, reason: A2A_TRANSFER_REFUSALS.storageRefused })),
+      contextFor(callFor(grantId)),
+    );
+    const settledRow = getA2aFileTransfer(transferKey);
+
+    const context = contextFor(callFor(grantId));
+    await handler.sendMessage(
+      sendParams(receiptMetadata({ verified: false, reason: A2A_TRANSFER_REFUSALS.hashMismatch })),
+      context,
+    );
+
+    expect(readA2aReceiptEffect(context)).toBe("already_known");
+    expect(getA2aFileTransfer(transferKey)).toEqual(settledRow);
+    expect(readA2aTransferNotices(SESSION).map((notice) => notice.state)).toEqual(["failed"]);
+  });
+
+  // NEVER THE REVERSE.
+  it("changes nothing when a second receipt contradicts one that settled", async () => {
+    const transferKey = await offerOutbound();
+    const { handler } = handlerWith();
+    await handler.sendMessage(sendParams(receiptMetadata()), contextFor(callFor(grantId)));
+    const settledRow = getA2aFileTransfer(transferKey);
+
+    const context = contextFor(callFor(grantId));
+    await handler.sendMessage(
+      sendParams(receiptMetadata({ verified: false, reason: A2A_TRANSFER_REFUSALS.hashMismatch })),
+      context,
+    );
+
+    expect(readA2aReceiptEffect(context)).toBe("already_known");
+    expect(getA2aFileTransfer(transferKey)).toEqual(settledRow);
+    expect(readA2aTransferNotices(SESSION).map((notice) => notice.state)).toEqual(["received"]);
+  });
+});
+
+describe("what the route is told, and the peer is not", () => {
+  /** The answer with the one member that is random by design taken out. */
+  function comparable(answer: unknown): unknown {
+    const json = sdk.Message.toJSON(answer as never) as Record<string, unknown>;
+    expect(typeof json.messageId).toBe("string");
+    return { ...json, messageId: "<random>" };
+  }
+
+  it("leaves the effect on the call for a good receipt, a duplicate and a forgery, and answers all three alike", async () => {
+    await offerOutbound();
+    const { handler } = handlerWith();
+
+    const good = contextFor(callFor(grantId));
+    const goodAnswer = await handler.sendMessage(sendParams(receiptMetadata()), good);
+    const duplicate = contextFor(callFor(grantId));
+    const duplicateAnswer = await handler.sendMessage(sendParams(receiptMetadata()), duplicate);
+    const forged = contextFor(callFor(grantId));
+    const forgedAnswer = await handler.sendMessage(sendParams(receiptMetadata({ sha256: "d".repeat(64) })), forged);
+
+    expect(readA2aReceiptEffect(good)).toBe("recorded");
+    expect(readA2aReceiptEffect(duplicate)).toBe("already_known");
+    expect(readA2aReceiptEffect(forged)).toBe("ignored");
+
+    // The whole point of putting it on the call: the REPLY cannot tell them
+    // apart. Compared as the JSON that crosses, less the random message id.
+    expect(comparable(duplicateAnswer)).toEqual(comparable(goodAnswer));
+    expect(comparable(forgedAnswer)).toEqual(comparable(goodAnswer));
+    // And nothing of ours is in it: no metadata, no reason, no part.
+    expect(comparable(goodAnswer)).not.toHaveProperty("metadata");
+    expect((comparable(goodAnswer) as { parts?: unknown[] }).parts ?? []).toEqual([]);
+  });
+
+  it("marks every refusal a refusal: another peer's share, an open publication, an unreadable receipt", async () => {
+    await offerOutbound();
+    const { handler } = handlerWith();
+
+    // Another peer's share: the right share and digest on the wrong connection.
+    await openA2aContext({
+      grantId: otherGrantId,
+      role: "server",
+      peerContextId: PEER_CONTEXT,
+      localSessionKey: SESSION,
+      localAgentId: "general",
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+      now: () => 1_000,
+    });
+    const foreign = contextFor(callFor(otherGrantId));
+    await handler.sendMessage(sendParams(receiptMetadata()), foreign);
+    expect(readA2aReceiptEffect(foreign)).toBe("ignored");
+
+    // A stranger on an open publication's grant.
+    const openGrant = await createA2aGrant({
+      direction: A2A_INCOMING_GRANT_DIRECTION,
+      granteePeerId: A2A_OPEN_GRANTEE_PEER_ID,
+      publicationId: "pub-open",
+      state: "active",
+      now: () => 900,
+    });
+    await openA2aContext({
+      grantId: openGrant.grantId,
+      role: "server",
+      peerContextId: PEER_CONTEXT,
+      localSessionKey: SESSION,
+      localAgentId: "general",
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+      now: () => 1_000,
+    });
+    const stranger = contextFor(callFor(openGrant.grantId));
+    await handler.sendMessage(sendParams(receiptMetadata()), stranger);
+    expect(readA2aReceiptEffect(stranger)).toBe("ignored");
+
+    const unreadable = contextFor(callFor(grantId));
+    await handler.sendMessage(sendParams(receiptMetadata({ verified: "yes" })), unreadable);
+    expect(readA2aReceiptEffect(unreadable)).toBe("ignored");
+  });
+
+  it("leaves no mark on a message that is not a delivery fact", async () => {
+    const { handler } = handlerWith();
+    const context = contextFor(callFor(grantId));
+    await expect(
+      handler.sendMessage(
+        sdk.SendMessageRequest.fromJSON({
+          message: { messageId: "m-1", contextId: PEER_CONTEXT, role: "ROLE_USER", parts: [{ text: "hello" }] },
+        }),
+        context,
+      ),
+    ).rejects.toThrow("the ingress must never see a delivery fact");
+    expect(readA2aReceiptEffect(context)).toBeNull();
+  });
+
+  it("marks the streaming arm the same way", async () => {
+    await offerOutbound();
+    const { handler } = handlerWith();
+    const context = contextFor(callFor(grantId));
+    for await (const _frame of handler.sendMessageStream(sendParams(receiptMetadata()), context)) {
+      // One frame; drained so the generator finishes.
+    }
+    expect(readA2aReceiptEffect(context)).toBe("recorded");
   });
 });
 

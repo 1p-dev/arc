@@ -30,6 +30,7 @@
 
 import { readA2aHopChain } from "../conversation/hop-guard.js";
 import { readA2aDisplayName } from "../peer-text.js";
+import { A2A_EASY_METADATA_KEY } from "./metadata-key.js";
 import {
   readA2aWireReceipt,
   writeA2aWireReceipt,
@@ -37,8 +38,15 @@ import {
   type A2aWireReceiptRead,
 } from "./receipt.js";
 
-/** The single key Easy writes into an A2A metadata bag. */
-export const A2A_EASY_METADATA_KEY = "easy.a2a";
+/**
+ * The single key Easy writes into an A2A metadata bag.
+ *
+ * Its owner is `metadata-key.ts`, which exists so the open route can delete the
+ * key from a stranger's body without importing this module -- the one it must
+ * provably not reach. Re-exported here because every existing caller names it
+ * through this module and a moved constant should not be a rename.
+ */
+export { A2A_EASY_METADATA_KEY } from "./metadata-key.js";
 
 /** What this build emits. */
 export const A2A_EASY_WIRE_VERSION = 1;
