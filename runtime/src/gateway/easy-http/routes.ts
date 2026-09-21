@@ -33,6 +33,7 @@ import {
   a2aProtocolHttpHandler,
   configureA2aProtocolRoute,
 } from "../../a2a/http/protocol-route.js";
+import { A2A_OPEN_ROUTE_PREFIX, a2aOpenHttpHandler } from "../../a2a/http/open-route.js";
 import { admitA2aHostedContext } from "../../a2a/conversation/admission.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
@@ -184,6 +185,19 @@ export function installEasyHttpRoutes(): void {
   api.registerHttpRoute({
     path: A2A_AGENT_ROUTE_PREFIX,
     handler: a2aProtocolHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
+  // THE SECOND ADMISSION CLASS, on a third prefix and with no code in common
+  // with the one above. A separate registration is the whole of what keeps a
+  // paired publication off the open path: the two handlers resolve a
+  // publication by different keys -- a signed peer's grant there, a token hash
+  // here -- and the URL the caller arrived at is the only discriminant nothing
+  // in the request can move. `auth: "plugin"` for the same reason the paired
+  // route uses it: an anonymous caller has no operator token and never will.
+  api.registerHttpRoute({
+    path: A2A_OPEN_ROUTE_PREFIX,
+    handler: a2aOpenHttpHandler,
     auth: "plugin",
     match: "prefix",
   });
