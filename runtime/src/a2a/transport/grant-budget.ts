@@ -43,6 +43,27 @@
  *                              above anything a person drives and well under a
  *                              runaway exchange, which the causal-hop bound
  *                              stops at 100 in any case.
+ *   concurrentFileTransfers 2  a file transfer costs a file descriptor and one
+ *                              verified chunk of resident memory per request on
+ *                              the serving side, and the same descriptor plus a
+ *                              partial file on the receiving side. The content
+ *                              route already caps two per SHARE
+ *                              (`A2A_CONTENT_MAX_CONCURRENT_PER_GRANT`), and
+ *                              that is the gap section 03 chunk A recorded and
+ *                              could not close from where it stood: a peer
+ *                              holding N shares can run 2N transfers, so the
+ *                              per-share cap bounds nothing instance-wide. Two,
+ *                              for the same reason the per-share number is two
+ *                              -- the downloader is sequential by contract, so
+ *                              one transfer is the legitimate case and the
+ *                              second exists only so a resume may overlap the
+ *                              request it replaces while that socket dies.
+ *
+ * WHY IT IS ITS OWN COUNTER AND NOT `concurrentStreams`. Chunk A's note names
+ * the reason: a stream slot is measured against transcript-tail reads and model
+ * turns, and a download's cost is a descriptor and a buffer. Sharing one counter
+ * would let a peer's file transfers starve its own conversation's streams, which
+ * is a worse failure than either cap firing.
  *
  * WHY NOT `gateway/auth-rate-limit.ts`. It was the first choice, and the reason
  * it was rejected has since been FIXED at that module rather than worked
@@ -67,6 +88,7 @@ export const A2A_GRANT_BUDGET = {
   concurrentStreams: 4,
   newConversationsPerMinute: 6,
   turnsPerMinute: 30,
+  concurrentFileTransfers: 2,
   /** The window both per-minute bounds slide over, and their cooldown. */
   windowMs: 60_000,
 } as const;
@@ -90,6 +112,7 @@ type Window = Map<string, number[]>;
 const conversationWindow: Window = new Map();
 const turnWindow: Window = new Map();
 const openStreams = new Map<string, number>();
+const openFileTransfers = new Map<string, number>();
 
 function withinWindow(window: Window, key: string, limit: number, now: () => number): boolean {
   const at = now();
@@ -176,9 +199,58 @@ export function countA2aGrantStreams(grantId: string): number {
   return openStreams.get(grantId) ?? 0;
 }
 
+/**
+ * Take a file-transfer slot on the CONNECTION, or refuse.
+ *
+ * BOTH SIDES TAKE ONE, and that is deliberate rather than accidental symmetry.
+ * The serving route takes it beside its per-share cap, which is what closes the
+ * "N shares, 2N transfers" gap; the downloader takes it before it calls, so this
+ * instance cannot open more transfers against one peer than it would serve that
+ * peer. The counter is per process, like the stream one and for the same reason:
+ * it bounds THIS process's descriptors and buffers, and a durable count would
+ * outlive the sockets it stood for and refuse a peer after a crash.
+ *
+ * The release is handed back rather than looked up, so a caller holding it in a
+ * `finally` cannot leak a slot.
+ */
+export function openA2aGrantFileTransfer(
+  grantId: string,
+): { ok: true; release: () => void } | { ok: false; detail: string } {
+  const current = openFileTransfers.get(grantId) ?? 0;
+  if (current >= A2A_GRANT_BUDGET.concurrentFileTransfers) {
+    return {
+      ok: false,
+      detail: `${current} file transfers, limit ${A2A_GRANT_BUDGET.concurrentFileTransfers}`,
+    };
+  }
+  openFileTransfers.set(grantId, current + 1);
+  let released = false;
+  return {
+    ok: true,
+    release: () => {
+      if (released) {
+        return;
+      }
+      released = true;
+      const remaining = (openFileTransfers.get(grantId) ?? 1) - 1;
+      if (remaining > 0) {
+        openFileTransfers.set(grantId, remaining);
+      } else {
+        openFileTransfers.delete(grantId);
+      }
+    },
+  };
+}
+
+/** How many transfers this grant is holding. For a test and for a log line. */
+export function countA2aGrantFileTransfers(grantId: string): number {
+  return openFileTransfers.get(grantId) ?? 0;
+}
+
 /** For a test that wants the next case to start from an empty budget. */
 export function resetA2aGrantBudgetForTests(): void {
   conversationWindow.clear();
   turnWindow.clear();
   openStreams.clear();
+  openFileTransfers.clear();
 }
