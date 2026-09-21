@@ -54,8 +54,8 @@ The address answers as soon as the link is open: any client built for the A2A pr
 
 ## Your half
 
-- This skill says where things are. What you can do for the operator (publish, start a request from a link, end an approval, remove a shared agent, open and manage a public link) goes through the `a2a_connections` tool, and the `agent-sharing` skill holds how.
-- No tool reads a pairing code, enters one, or finishes bringing an agent in. Those three are what prove a person on each side agreed. No tool turns a request down either. Name the tab, and wait for the operator.
+- This skill says where things are. What you can do for the operator (publish, start a request from a link, show its code, finish it once the other person has entered the code, end an approval, remove a shared agent, open and manage a public link) goes through the `a2a_connections` tool, and the `agent-sharing` skill holds how.
+- No tool enters a pairing code: the person who owns the shared agent types it on the Requests tab, and that is what proves they agreed. No tool turns a request down either. Name the tab, and wait for the operator.
 
 ## Related places
 
@@ -66,4 +66,4 @@ Common destinations from here, with the routes to build links from. The route is
 
 The `web-ui-pages` skill is the authority for any route not listed here. Never guess one.
 
-Coverage is partial: you explain the page and act as the `agent-sharing` skill describes; codes, approving a request and finishing an import are the operator's, on the page.
+Coverage is partial: you explain the page and act as the `agent-sharing` skill describes; entering a code to approve a request, and turning one down, are the operator's, on the page.

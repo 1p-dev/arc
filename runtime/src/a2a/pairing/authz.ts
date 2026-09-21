@@ -1,12 +1,12 @@
 /**
  * Who may drive a pairing.
  *
- * One rule, in one place, applied by every pairing operation. `docs/access.md`
- * is explicit that agents may prepare, list and manage connections under local
- * authority but cannot perform the human confirmation, and that codes and
- * credentials reach the person through authenticated UI calls rather than
- * through a transcript. Both halves of that are enforced here rather than at
- * each call site, because the call site that forgets is the one that matters.
+ * One rule, in one place, applied by every pairing operation. An agent may run
+ * the whole of a pairing under local authority EXCEPT entering the code: that
+ * is the owner's person, on the owner's Connections page, and it is the one
+ * manual step the operator's ruling of 2026-09-21 keeps ("the only thing they
+ * cant do is enter the code"). The rule is enforced here rather than at each
+ * call site, because the call site that forgets is the one that matters.
  *
  * The scope check is `roleScopesAllow` from `../../shared/operator-scope-compat.ts`,
  * the same function `device.pair.approve` reaches through, asked for the same
@@ -45,7 +45,7 @@ export type A2aPairingCaller =
   | { kind: "agent"; agentId?: string };
 
 export type A2aPairingAuthzFailure =
-  /** The caller is an agent and the operation is one only a person may do. */
+  /** The caller is an agent and the operation is entering a code. */
   | { ok: false; reason: "human_confirmation_required" }
   /** A person, but without the scope. */
   | { ok: false; reason: "missing_scope"; scope: string };
@@ -54,8 +54,9 @@ export type A2aPairingAuthz = { ok: true } | A2aPairingAuthzFailure;
 
 /**
  * Operations an agent may perform on its operator's behalf: listing, inspecting,
- * publishing, starting a request, revoking. It is still the operator's
- * instance, and an agent acting here can do nothing a person could not undo.
+ * publishing, starting a request, showing the code for a request this instance
+ * made, finishing the import, revoking. It is still the operator's instance,
+ * and an agent acting here can do nothing a person could not undo.
  */
 export function authorizeA2aPairingManagement(caller: A2aPairingCaller): A2aPairingAuthz {
   if (caller.kind === "agent") {
@@ -67,10 +68,14 @@ export function authorizeA2aPairingManagement(caller: A2aPairingCaller): A2aPair
 }
 
 /**
- * Operations only a person may perform: reading a pairing code, and confirming
- * one. A tool that reaches either has defeated the whole point of the code,
- * which exists so that a human on one instance and a human on the other agree
- * out of band. Refused for an agent caller whatever scopes its session holds.
+ * The operation only a person may perform: ENTERING a pairing code, which is
+ * what admits another instance to an agent here. A tool that reaches it has
+ * defeated the whole point of the code, which exists so that the person who
+ * owns the agent decides who gets in. Refused for an agent caller whatever
+ * scopes its session holds. `incoming.ts` holds its callers in the pairing
+ * half: approving, and turning a request down, which is as final. Reading a
+ * code and finishing an import are management (`outgoing.ts`), and
+ * `contract.ts` records what that ruling gave up.
  */
 export function authorizeA2aPairingConfirmation(caller: A2aPairingCaller): A2aPairingAuthz {
   if (caller.kind === "agent") {

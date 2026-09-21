@@ -11,24 +11,23 @@
  * Three refusals worth naming. The URL must parse to a published agent, or we
  * would be pairing with whatever the paste happened to be. The peer must not
  * be us: self-sharing is one owner's two instances, and an instance importing
- * its own publication is a loop. And reading the code is refused to anything
- * that is not an authenticated person, whatever scopes its session carries --
- * a code a model can read has stopped being the thing that makes the other
- * human agree.
+ * its own publication is a loop. And the code that can be read here is only
+ * ever the code of a request THIS instance made: an incoming request's row
+ * holds a hash, and `readOutgoingPairingCode` refuses its id before looking.
  *
- * POLLING AND CLAIMING ARE TWO THINGS, AND THE SPLIT IS THE POINT. Asking the
- * peer whether a person over there has approved is a report, and the page runs
- * it on a beat. FINISHING the import is a person's act on this side too: our
- * human confirms that the other human told them, on the same call, that the
- * code was accepted, and only that confirmation registers anything. Until the
- * independent review of the key binding, the page claimed by itself within five
- * seconds of an UNSIGNED reply saying `approved`, so the short string
- * authenticated the requester's key to the OWNER and nothing at all to the
- * requester: an attacker who owned the URL the person was given answered both
- * calls itself and the import landed while the code was still being read out.
- * RFC 6189 section 7 requires the string to be compared at BOTH ends, and
- * `m.sas.v1` will not proceed until both users confirm. This is that second
- * comparison, and it costs one click.
+ * POLLING AND CLAIMING ARE TWO THINGS. Asking the peer whether a person over
+ * there has approved is a report, and the page runs it on a beat. Claiming
+ * registers the import, and it asks the peer AGAIN rather than trusting what a
+ * poll last saw, and the answer has to carry the key the first reply carried.
+ *
+ * WHO MAY CLAIM CHANGED ON 2026-09-21, and what that cost is written down in
+ * `../contract.ts` beside `A2A_HUMAN_ONLY_RPC_METHODS`. Until then a claim was
+ * a person's act: our human confirming that the other human said the code was
+ * accepted, which is the second comparison RFC 6189 section 7 asks for. The
+ * operator's ruling is that entering the code is the ONLY manual step, so an
+ * agent may claim, under the same management authority as the request it
+ * started. The Connections page keeps its button and its sentence; the agent's
+ * tool tells it to claim when its person says the other side entered the code.
  *
  * Claiming is idempotent on the grant, so a double click or a reconnect land on
  * the registration that already exists.
@@ -67,7 +66,7 @@ import {
   upsertA2aPublishedAgent,
 } from "../store/publications.js";
 import type { A2aImportedAgent, A2aPairingRequest, A2aPeer, A2aPublishedAgent } from "../store/types.js";
-import { authorizeA2aPairingConfirmation, authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
+import { authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
 import {
   a2aProtocolUrl,
@@ -408,31 +407,39 @@ export async function startOutgoingPairingRequest(input: {
 
 export type A2aReadCodeResult =
   | { ok: true; requestId: string; code: string; expiresAtMs: number }
-  | { ok: false; reason: "human_confirmation_required" | "missing_scope" | "unknown_request"; scope?: string };
+  | { ok: false; reason: "missing_scope" | "unknown_request"; scope?: string };
 
 /**
  * The code for one of OUR outgoing requests.
  *
- * The only place a code leaves this runtime, and only to an authenticated
- * person. Formatted for reading aloud rather than for copying, because reading
- * it aloud is what it is for.
+ * The only place a code leaves this runtime: to the person on the Connections
+ * page, or to this instance's own agent, which shows it to that person in the
+ * chat (operator ruling, 2026-09-21). Management authority, the same as the
+ * request that produced it.
  *
- * IT IS NO LONGER A SECRET THIS SIDE CHOSE. It is derived from the exchange,
- * so the owner has the same string and the two people are comparing rather than
- * transferring. What a mismatch means has changed with it: it used to be a
- * typo, and it is now a typo OR somebody in the middle, which is what the page
- * should say.
+ * OUTGOING ONLY, TWICE OVER. The direction is checked before anything is read,
+ * so an incoming request's id answers `unknown_request` exactly as an id that
+ * never existed does; and the owner's row holds a salted hash, so even a read
+ * that skipped the check would find nothing to return. An agent that could read
+ * the code for a request somebody made of US would be one step from typing it.
+ *
+ * A PURE READ. It selects and returns: the expiry is whatever the owner set
+ * when the request was made, and wrong guesses are counted on the OWNER's row,
+ * which nothing here can touch.
+ *
+ * IT IS NOT A SECRET THIS SIDE CHOSE. It is derived from the exchange, so the
+ * owner has the same string and the two people are comparing rather than
+ * transferring. A mismatch is a typo OR somebody in the middle, which is what
+ * the page says.
  */
 export function readOutgoingPairingCode(input: {
   requestId: string;
   caller: A2aPairingCaller;
   now?: () => number;
 }): A2aReadCodeResult {
-  const authorized = authorizeA2aPairingConfirmation(input.caller);
+  const authorized = authorizeA2aPairingManagement(input.caller);
   if (!authorized.ok) {
-    return authorized.reason === "missing_scope"
-      ? { ok: false, reason: "missing_scope", scope: authorized.scope }
-      : { ok: false, reason: "human_confirmation_required" };
+    return { ok: false, reason: "missing_scope", ...("scope" in authorized ? { scope: authorized.scope } : {}) };
   }
   const request = getA2aPairingRequest(input.requestId, input.now ?? Date.now);
   if (!request || request.direction !== A2A_OUTGOING_GRANT_DIRECTION || !request.holdsCode) {
@@ -452,8 +459,6 @@ export function readOutgoingPairingCode(input: {
 
 export type A2aPairingProgressFailure =
   | "missing_scope"
-  /** An agent asked to finish an import. Only a person may. */
-  | "human_confirmation_required"
   | "unknown_request"
   /** The owner has nothing waiting: expired, rejected, or never there. */
   | "expired"
@@ -476,8 +481,8 @@ export type A2aPairingProgressFailure =
 export type A2aPollResult =
   | { ok: true; state: "pending" }
   /**
-   * They have approved. NOTHING IS IMPORTED BY THIS: the person still has to
-   * confirm that the other person said the code was accepted.
+   * They have approved. NOTHING IS IMPORTED BY THIS: a claim still has to
+   * follow, and it asks again.
    *
    * The peer's display name is deliberately NOT reported here. It is the
    * other side's own text, and before the two people have agreed there is
@@ -513,7 +518,7 @@ async function askPeerAboutRequest(input: {
       publication: A2aPublishedAgent;
       self: A2aPeer;
     }
-  | { ok: false; reason: Exclude<A2aPairingProgressFailure, "missing_scope" | "human_confirmation_required">; detail?: string }
+  | { ok: false; reason: Exclude<A2aPairingProgressFailure, "missing_scope">; detail?: string }
 > {
   const now = input.now;
   const request = getA2aPairingRequest(input.requestId, now);
@@ -592,11 +597,9 @@ async function askPeerAboutRequest(input: {
 /**
  * Ask the peer whether a person over there has approved. IMPORTS NOTHING.
  *
- * This is what the page runs on a beat while a code is on screen, and it is
- * deliberately management rather than confirmation: reporting an answer is not
- * acting on it. `approved` here means "they say yes, now check with them and
- * finish", and the only thing that finishes it is
- * `claimOutgoingPairingRequest`, which a person calls.
+ * This is what the page runs on a beat while a code is on screen: reporting an
+ * answer is not acting on it. `approved` here means "they say yes, now finish",
+ * and the only thing that finishes it is `claimOutgoingPairingRequest`.
  */
 export async function pollOutgoingPairingRequest(input: {
   requestId: string;
@@ -620,22 +623,21 @@ export async function pollOutgoingPairingRequest(input: {
 }
 
 /**
- * Our person confirms the code was accepted, and the import is registered.
+ * The other side has entered the code, and the import is registered.
  *
- * THE SECOND HUMAN ACT, and the reason the spoken code means anything on this
- * side. The person has read ten characters out; the other person has typed them
- * in and told them, on the same call, that they were accepted. That sentence is
- * what this call represents, and nothing else may make it: an agent caller is
- * refused whatever scopes its session holds, the same way reading and typing a
- * code are.
+ * Called by the person's press on the Connections page ("They said the code
+ * was accepted") or by this instance's own agent once its person has said the
+ * same in the chat. Management authority since the ruling of 2026-09-21;
+ * `../contract.ts` records what a person's claim used to prove and no longer
+ * does when an agent makes it.
  *
- * It asks the peer again rather than trusting what the page last polled, and
- * the answer has to carry the key the request reply carried. A person who is
- * told "there is no request here" must stop rather than press this, and the
- * page says so in those words.
+ * It asks the peer again rather than trusting what anybody last polled, and
+ * the answer has to carry the key the request reply carried. `pending` imports
+ * nothing. A person who is told "there is no request here" must stop rather
+ * than press this, and the page says so in those words.
  *
  * Safe to call repeatedly. The registration is keyed on the grant, so a second
- * confirm returns the roster row the first one made rather than a second row --
+ * claim returns the roster row the first one made rather than a second row --
  * which is the duplicate-roster defect `docs/access.md` names by hand.
  */
 export async function claimOutgoingPairingRequest(input: {
@@ -646,11 +648,9 @@ export async function claimOutgoingPairingRequest(input: {
 }): Promise<A2aClaimResult> {
   const now = input.now ?? Date.now;
 
-  const authorized = authorizeA2aPairingConfirmation(input.caller);
+  const authorized = authorizeA2aPairingManagement(input.caller);
   if (!authorized.ok) {
-    return authorized.reason === "missing_scope"
-      ? { ok: false, reason: "missing_scope" }
-      : { ok: false, reason: "human_confirmation_required" };
+    return { ok: false, reason: "missing_scope" };
   }
 
   const returnOrigin = normalizeA2aOrigin(resolveA2aExpectedOrigin()) ?? "";

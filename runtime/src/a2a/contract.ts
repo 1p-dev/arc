@@ -11,12 +11,14 @@
  * yet -- the gateway's advertised-method list is asserted to equal the
  * registered handlers exactly, so a name joins it when its handler does.
  *
- * THE LINE THAT SHAPES ALL OF IT. A pairing code is read by a person, typed by
- * a person, and agreed by BOTH of them. Three methods sit on that act --
- * `a2a.pair.code`, `a2a.pair.approve` and `a2a.pair.claim` -- and all three are
- * refused to a model-driven caller whatever scopes its session holds
- * (`pairing/authz.ts`). Everything else is management, open to an agent under
- * local authority, and safe to render in a card.
+ * THE LINE THAT SHAPES ALL OF IT. A pairing code is ENTERED by a person, on
+ * the instance that owns the agent, and by nobody else. One method sits on that
+ * act -- `a2a.pair.approve` -- and it is refused to a model-driven caller
+ * whatever scopes its session holds (`pairing/authz.ts`). Everything else is
+ * management, open to an agent under local authority: publishing, asking,
+ * showing the code for a request THIS instance made, and finishing the import
+ * once the other side has approved (operator ruling, 2026-09-21: "the only
+ * thing they cant do is enter the code").
  */
 
 import type { A2aGrantDirection } from "../canon/a2a-grant-state.js";
@@ -51,11 +53,11 @@ export const A2A_RPC_METHODS = {
 
   /** Start a request from a URL the other person sent. Returns no code. */
   pairRequest: "a2a.pair.request",
-  /** The code for one of OUR outgoing requests. A person only. */
+  /** The code for one of OUR outgoing requests. Never an incoming one's. */
   pairCode: "a2a.pair.code",
   /** Ask the peer whether a human approved. Reports; imports nothing. */
   pairPoll: "a2a.pair.poll",
-  /** Finish the import once OUR person has confirmed the code was accepted. A person only. */
+  /** Finish the import once the other side has approved. Asks the peer again; imports nothing on `pending`. */
   pairClaim: "a2a.pair.claim",
   /** Pending requests, either direction, without their secrets. */
   pairList: "a2a.pair.list",
@@ -122,28 +124,37 @@ export const A2A_RPC_METHODS = {
 export type A2aRpcMethod = (typeof A2A_RPC_METHODS)[keyof typeof A2A_RPC_METHODS];
 
 /**
- * The three methods a model-driven caller may never reach.
+ * The methods a model-driven caller may never reach.
  *
  * Stated as data so the tool, the handlers and their tests compare against one
  * list rather than three copies of a judgement.
  *
- * `pairClaim` JOINED THEM, and it is the finding that closed section 01's
- * chunk D. It used to be management, and the page called it on a five-second
- * beat, so the requester's import was completed by a machine on the peer's
- * unsigned word: an attacker who simply owned the URL the person was given
- * answered the request with its own keys and the poll with `approved`, and the
- * agent landed in the roster while the person was still reading the code out.
- * No cryptography fixes that, because in that attack the attacker IS the
- * Diffie-Hellman counterpart and knows everything the honest owner would. RFC
- * 6189 section 7 requires the short string to be compared at BOTH ends and
- * `m.sas.v1` will not proceed until both users confirm; this is the second
- * comparison. `pairPoll` reports the peer's answer and is left to the page's
- * beat, because reporting is not importing.
+ * `pairApprove` IS THE WHOLE OF THE PAIRING HALF, on the operator's ruling of
+ * 2026-09-21: "we dont need to have the agents not able to do the sharing
+ * process, the only thing they cant do is enter the code - that's the ONLY
+ * stage that requires a manual step". Each side does one thing by hand: one
+ * person gives their side the link, the other enters the code on their own
+ * Connections page. Entering it is the act that admits another instance to an
+ * agent here, so it stays with the person who owns that agent.
+ *
+ * `pairCode` AND `pairClaim` LEFT THIS LIST WITH THAT RULING. Reading the code
+ * is safe for an agent because of what the code is: derived from the exchange
+ * and bound to both instances' keys, single-use, short-lived, its wrong guesses
+ * counted by the owner, and readable only for a request THIS instance made (the
+ * owner's row holds a hash). What the ruling GAVE UP, written down so nobody
+ * rediscovers it as a surprise: `pairClaim` was a person's because it was the
+ * second comparison RFC 6189 section 7 asks for -- our human saying the other
+ * human accepted the code. An agent that claims acts on the peer's unsigned
+ * `approved`, so a link that leads to somebody else's origin can land THAT
+ * origin's agent in the roster with no code entered anywhere. The owner's side
+ * is untouched by this: nobody reaches an agent HERE without a person typing a
+ * code. What remains on the requester's side is the link itself, which a person
+ * supplied, the key pinned from the first reply, and the tool's own words,
+ * which tell an agent to claim when its person says the other side has entered
+ * the code.
  */
 export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [
-  A2A_RPC_METHODS.pairCode,
   A2A_RPC_METHODS.pairApprove,
-  A2A_RPC_METHODS.pairClaim,
   A2A_RPC_METHODS.openConfirm,
 ];
 
@@ -179,12 +190,14 @@ export function isHumanOnlyA2aRpcMethod(method: string): boolean {
 /**
  * One tool, unprefixed per the tool-naming rule, with an action argument.
  *
- * It opens, lists, inspects, manages and revokes. It has no action that reads a
- * pairing code and no action that confirms one, and that is a property of the
- * ARGUMENT UNION rather than a check inside the handler: an action that does not
- * exist cannot be called by a model that has been argued into trying.
+ * It opens, lists, inspects, manages and revokes, asks for access, shows the
+ * code for a request this instance made, and finishes the import. It has no
+ * action that ENTERS a code and no argument that carries one, and that is a
+ * property of the ARGUMENT UNION rather than a check inside the handler: an
+ * action that does not exist cannot be called by a model that has been argued
+ * into trying.
  *
- * THE FIVE `open_` ACTIONS ARE PREFIXED AND THE OTHER EIGHT ARE NOT. An open
+ * THE FIVE `open_` ACTIONS ARE PREFIXED AND THE OTHER TEN ARE NOT. An open
  * link and a paired grant are two different things that end in similar words --
  * `close` a link, `revoke` a grant, `unpublish` a publication -- and a model
  * choosing the wrong one ends the wrong access. The prefix is the cheapest way
@@ -202,11 +215,24 @@ export const A2A_MANAGEMENT_TOOL_ACTIONS = [
   /** Stop offering it, revoking its live grants. */
   "unpublish",
   /**
-   * Start an outgoing request from a URL its operator gave it. The tool gets a
-   * request id back and is told, in the response, to send its operator to the
-   * connections page for the code -- it cannot read the code itself.
+   * Start an outgoing request from a URL its operator gave it. The answer
+   * carries the request id and the code, for the agent to show its person.
    */
   "request",
+  /**
+   * The code for a request THIS instance made, to show the person in the chat.
+   *
+   * Outgoing only, and by construction as well as by check: the owner's row for
+   * an incoming request holds a salted hash, so there is no code there to read.
+   * A pure read: it moves neither the expiry nor the owner's count of wrong
+   * guesses.
+   */
+  "code",
+  /**
+   * Finish the import once the other side has entered the code. It asks their
+   * instance again and answers "not yet" until they have.
+   */
+  "claim",
   /** End one grant. */
   "revoke",
   /** Take an imported roster row away. */
@@ -263,7 +289,7 @@ export type A2aManagementToolArgs = {
   grantId?: string;
   /** `forget`: which roster row. */
   localAgentId?: string;
-  /** `inspect`: a pending request. */
+  /** `inspect`, `code`, `claim`: a pending request this instance knows by its own id. */
   requestId?: string;
   /**
    * `open`, `open_update`: turns a day this link may spend, or null for none.
@@ -286,16 +312,41 @@ export type A2aManagementToolArgs = {
 };
 
 /**
- * The refusal an agent gets if it asks for what only a person may do.
+ * Where on the Connections page a person goes, as PATHS.
+ *
+ * The owner of these addresses is the page itself
+ * (`ui/src/components/connections/tabs.ts`: the base path, the tab order and
+ * `CONNECTIONS_TAB_SLUGS`), and the runtime cannot import across that wire. So
+ * this is the pinned copy the canon rule allows, and the pin is on the owner's
+ * side: `ui/src/test/a2a-connections-assist-and-skill.test.ts` reads this file
+ * and fails when a tab is renamed or re-addressed under it.
+ *
+ * PATHS, NEVER URLS. Half of the sentences that use these are read by the
+ * person on the OTHER instance, who opens the path on their own Easy; this
+ * instance's origin in front of it would send them to a machine they cannot
+ * sign in to.
+ */
+export const A2A_CONNECTIONS_PATHS = {
+  /** Shared by you: publish, the link, who has access. */
+  sharedByYou: "/admin/connections",
+  /** Requests: where the OWNER of an agent enters the code. */
+  requests: "/admin/connections/requests",
+  /** Shared with you: requests this instance made, and the agents that arrived. */
+  sharedWithYou: "/admin/connections/shared-with-you",
+} as const;
+
+/**
+ * The refusal an agent gets if it asks for the one thing only a person may do.
  *
  * A tool refusal is a routing decision because a model reads it
  * (`dev-skills/router-coding`), so it says what to do next rather than only
- * that the answer is no.
+ * that the answer is no. The page it names comes from `A2A_CONNECTIONS_PATHS`,
+ * so the sentence cannot point at a tab that does not exist.
  */
 export const A2A_TOOL_HUMAN_ONLY_REFUSAL =
-  "a2a_human_confirmation_required: reading a pairing code out, entering one, and confirming that the other " +
-  "person accepted it are all things the person has to do. " +
-  "Tell them to open Connections in Easy; the code, the approve button and the finish button are there.";
+  "a2a_human_confirmation_required: entering a pairing code is the one step a person takes, and no tool does it. " +
+  "The person who owns the agent enters it on their own Easy, under Connections > Requests " +
+  `(${A2A_CONNECTIONS_PATHS.requests}).`;
 
 // ---------------------------------------------------------------------------
 // The pairing wire

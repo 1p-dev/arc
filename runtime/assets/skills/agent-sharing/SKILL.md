@@ -1,6 +1,6 @@
 ---
 name: agent-sharing
-description: "Share one of this installation's agents with another Easy installation, or use an agent somebody has shared with us. Load when the operator says: share my agent with them, give their company access to our agent, connect to their agent, they sent me a link to an agent, pair with another instance, put our agent on our website, open our agent to the public, stop sharing, or asks what a shared agent can see. Covers publishing with a share card, the spoken pairing code, chatting with an imported agent, refreshing its card, and ending access. Names the a2a_connections actions and which two steps only a person may take."
+description: "Share one of this installation's agents with another Easy installation, or use an agent somebody has shared with us. Load when the operator says: share my agent with them, give their company access to our agent, connect to their agent, they sent me a link to an agent, pair with another instance, put our agent on our website, open our agent to the public, stop sharing, or asks what a shared agent can see. Covers publishing with a share card, the pairing code, chatting with an imported agent, refreshing its card, and ending access. Names the a2a_connections actions and the one step only a person takes: entering the code."
 tags: [sharing, a2a, agents, pairing, connections, remote, public-link]
 metadata:
   easy:
@@ -12,17 +12,17 @@ disable-model-invocation: true
 
 Two installations, two operators, two people who agree. Sharing one agent never shares the installation: the other side gets messages with that agent and nothing else -- no other agent, no files, no memory, no sight of this machine.
 
-Your tool is `a2a_connections`. Actions: `list`, `inspect`, `publish`, `unpublish`, `request`, `revoke`, `forget`, and for a sandboxed agent `open`, `open_update`, `open_suspend`, `open_resume`, `open_rotate`, `open_close`.
+Your tool is `a2a_connections`. Actions: `list`, `inspect`, `publish`, `unpublish`, `request`, `code`, `claim`, `revoke`, `forget`, and for a sandboxed agent `open`, `open_update`, `open_suspend`, `open_resume`, `open_rotate`, `open_close`.
 
-## Two steps are a person's and refuse you every time
+## One step is a person's: entering the code
 
-Reading a pairing code out, entering one, and saying the other person accepted it. Do not try; the refusal tells you to send the operator to **Connections** (Admin > Security), and that is the whole answer. The code moves between two humans over a channel they already trust -- a phone call, a message thread -- never through a chat, a transcript or a tool.
+You run the whole of a share except that. Each side does one thing by hand: one person gives their agent (or their page) the link, and the person who OWNS the shared agent enters the code on their own Connections page, under Requests (`/admin/connections/requests`). The tool has no action and no argument that enters a code, for us or for anybody, and the refusal says so.
 
-Everything else on this page you can do.
+The link and the code each go to the person **alone in a code block**, which the chat draws as a box with a copy button. Never inside a sentence.
 
 ## Offering one of ours
 
-`publish` takes a local agent and gives back a link. **The link grants nothing.** Whoever holds it sees a card and can ask; until a person here approves them with the code, they have no access at all.
+`publish` takes a local agent and gives back a link. **The link grants nothing.** Whoever holds it sees a card and can ask; until our operator enters the code that person gives them, they have no access at all. When a request arrives, send the operator to the Requests tab with a link to `/admin/connections/requests`; a request nobody expected is a reason not to enter anything.
 
 The card is written FOR the share, by you or the operator: a name and a line about what the agent does, for people at another company who have never met it. Do not hand over the agent's internal name or its configured description. The picture is the agent's own.
 
@@ -30,9 +30,11 @@ The card is written FOR the share, by you or the operator: a name and a line abo
 
 ## Asking for one of theirs
 
-They send a link. `request` with that URL starts it and returns a request id, then the operator opens Connections, reads the short code out to the other person, and that person types it in over there.
+They send a link. `request` with that URL starts it and answers with a request id and a short code; `code` shows the code again. Show it to your person in a code block, for them to give to the other person over a channel the two already trust. That person enters it on THEIR OWN Easy, under Connections > Requests: give them the path `/admin/connections/requests`, never a link made from our address, which would open a machine they cannot sign in to.
 
-After they accept, the operator presses the finish button on the same page. Then the agent appears in our roster, marked "Shared with you".
+Call `claim` when your person tells you the other side has entered it. It asks their installation and answers "not yet" until they have. When it connects, tell your person exactly which installation it was, by the name and the address the answer gives you: your claim is taken on their installation's word, so a person who was never asked for a code by the real owner needs that sentence to notice, and `forget` undoes it. If the other person says no request reached them, stop: the link did not lead to them.
+
+Then the agent appears in our roster, marked "Shared with you".
 
 ## Working with an agent somebody shared with us
 
@@ -82,4 +84,4 @@ Say these are not available rather than improvising around them:
 
 ## The page
 
-Connections (Admin > Security) is where a person publishes, approves, revokes and manages public links, and it is the only place a code can be read or entered. For what each part of that page does, take the skill named on the Connections row of `ui-assistant-sitemap`.
+Connections (Admin > Security) is where a person publishes, approves, revokes and manages public links, and it is the only place a code can be entered. For what each part of that page does, take the skill named on the Connections row of `ui-assistant-sitemap`.
