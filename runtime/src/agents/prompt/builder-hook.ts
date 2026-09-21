@@ -1,4 +1,5 @@
 import * as nodePath from "path";
+import { buildA2aHostedTurnContext } from "../../a2a/conversation/hosted-turn.js";
 import { resolveEasyConfigPath, resolveEasyManagedSkillsDir, resolveEasyStateDir } from "../../canon/paths.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
@@ -194,6 +195,12 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // it. Session state the operator flips mid-conversation, so it travels with
     // the surfaces rather than in the cached prefix.
     const conversationModeContext = buildConversationModeContext(agentId, sessionKey);
+
+    // A chat somebody outside this instance started: one line beside the
+    // message being answered, saying the reply leaves and which loaded rules
+    // govern it. Constant for the chat, and on the tail because a reminder
+    // belongs next to what it is about, not because it moves.
+    const hostedTurnContext = buildA2aHostedTurnContext(sessionKey);
 
     // One standing line per reachable Easy Rider computer, so the model knows
     // which machines it may act on and in what mode before it plans, rather
@@ -484,7 +491,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // every agent served by the other (engram/events/2026/05/29.md, "the four
     // return paths"). Job context is joined in per path because only
     // orchestration agents compute one.
-    const volatileModelContext = [surfaceContext, riderNodeContext, conversationModeContext]
+    const volatileModelContext = [surfaceContext, riderNodeContext, conversationModeContext, hostedTurnContext]
       .filter(Boolean)
       .join("\n\n");
     const buildTrailingModelContext = (jobContextText?: string): string | undefined =>

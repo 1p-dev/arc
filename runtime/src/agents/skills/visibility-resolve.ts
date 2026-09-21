@@ -14,7 +14,8 @@
  *     to stay in the plugin;
  *   - whether the agent is jailed;
  *   - the names a live mode force-loads this turn, from the voice-call and
- *     speak-back registries;
+ *     speak-back registries, and from the store when the chat is one somebody
+ *     on another instance started;
  *   - the search index and the workspace / project discovery functions, from
  *     `skills-sync.ts`.
  *
@@ -22,6 +23,7 @@
  * change.
  */
 
+import { a2aHostedTurnForceLoadedSkills, resolveA2aHostedTurn } from "../../a2a/conversation/hosted-turn.js";
 import { a2aOpenTurnForceLoadedSkills, resolveA2aOpenTurn } from "../../a2a/open/turn.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "../../voice/conversation-modes.js";
 import { hasActiveVoiceCall, VOICE_SKILL } from "../../voice/sessions.js";
@@ -66,6 +68,11 @@ export async function resolveSkillVisibility(
   // could. The voice-bot drives the registry on connect/disconnect.
   const voiceForced = hasActiveVoiceCall(sessionKey) ? [VOICE_SKILL] : [];
   const modeForced = shouldUseSpeakBackMode(agentId, sessionKey) ? [SPEAK_BACK_SKILL] : [];
+  // A chat somebody on another instance started: every reply in it is sent to
+  // them, so the rules for that are in the prompt by the fact, the way the
+  // speech rules are during a call. Loading them was the model's choice once,
+  // and it made it in its first turn and not in the later ones.
+  const hostedForced = a2aHostedTurnForceLoadedSkills(resolveA2aHostedTurn(sessionKey));
 
   // A conversation on a public link does not carry `sandbox-remember`: it
   // instructs the model to call a tool an open turn is not given. The same
@@ -77,7 +84,7 @@ export async function resolveSkillVisibility(
     {
       effective: { ...effective, forceLoaded },
       isSandbox,
-      modeForced: [...voiceForced, ...modeForced],
+      modeForced: [...voiceForced, ...modeForced, ...hostedForced],
       searchIndex: getSearchIndex(),
       discoverWorkspaceSkills,
       discoverProjectSkills,

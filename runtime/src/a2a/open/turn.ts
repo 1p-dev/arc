@@ -14,13 +14,12 @@
  * queued before a link was closed or rotated runs after it, and it is still a
  * stranger's turn.
  *
- * The per-turn cost for every other chat on the instance is one substring test.
- * The shape is `a2aHostedSessionKey`'s (`conversation/admission.ts`), used here
- * only to skip the query, never to decide anything: `turn.test.ts` pins that a
- * key that function mints passes it.
+ * Which chat is hosted at all is `conversation/hosted-turn.ts`'s answer, and
+ * the per-turn cost it keeps for every other chat on the instance is one
+ * substring test. This module only adds whose grant is behind the row.
  */
 
-import { listA2aContextsForSession } from "../store/contexts.js";
+import { resolveA2aHostedTurn } from "../conversation/hosted-turn.js";
 import { getA2aGrant } from "../store/grants.js";
 import { getA2aOpenPublication } from "./store.js";
 import { isA2aOpenGranteePeerId } from "./types.js";
@@ -34,14 +33,15 @@ export type A2aOpenTurn = {
 export const A2A_OPEN_WITHHELD_SKILL = "sandbox-remember";
 
 export function resolveA2aOpenTurn(sessionKey: string | null | undefined): A2aOpenTurn | null {
-  if (!sessionKey?.includes(":a2a:")) {
+  const hosted = resolveA2aHostedTurn(sessionKey)?.context;
+  if (hosted === undefined) {
     return null;
   }
+  if (hosted === null) {
+    // The store would not say whose chat this is: the narrow answer.
+    return { restoreWithheldTools: false };
+  }
   try {
-    const hosted = listA2aContextsForSession(sessionKey).find((context) => context.role === "server");
-    if (!hosted) {
-      return null;
-    }
     const grant = getA2aGrant(hosted.grantId);
     if (!grant) {
       return { restoreWithheldTools: false };
