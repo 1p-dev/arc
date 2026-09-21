@@ -170,16 +170,31 @@ export async function touchA2aTask(params: {
  * disagree until the peer answers, and a late completion or a refused
  * cancellation has to stay visible.
  */
-export async function markA2aTaskCancelRequested(taskKey: string, now: () => number = Date.now): Promise<A2aTask | null> {
-  const at = now();
+export async function markA2aTaskCancelRequested(params: {
+  taskKey: string;
+  /**
+   * The conversation this request is ABOUT. The third write in this file to
+   * carry the clause, and it was the one B2 did not list: `cancelTask` stamps
+   * this from a task id the PEER chose, so without it a host naming one of the
+   * importer's own task ids writes to a row of the importer's own conversation.
+   * Nothing reads the column on a client-role row today, which is exactly why
+   * it was invisible; the handler refuses that call outright now (B1) and this
+   * is the same rule written where the row is.
+   */
+  contextKey: string;
+  now?: () => number;
+}): Promise<A2aTask | null> {
+  const at = (params.now ?? Date.now)();
   await runEasyDbWrite(() =>
     db()
       .prepare(
-        "UPDATE a2a_tasks SET cancel_requested_at = COALESCE(cancel_requested_at, ?), updated_at = ? WHERE task_key = ?",
+        `UPDATE a2a_tasks
+            SET cancel_requested_at = COALESCE(cancel_requested_at, ?), updated_at = ?
+          WHERE task_key = ? AND context_key = ?`,
       )
-      .run(at, at, taskKey),
+      .run(at, at, params.taskKey, params.contextKey),
   );
-  return getA2aTask(taskKey);
+  return getA2aTask(params.taskKey);
 }
 
 /**

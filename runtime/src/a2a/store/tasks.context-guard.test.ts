@@ -4,9 +4,10 @@
  * THE CASE THAT BITES is `leaves B's reply mark alone when A names B's task`.
  * `recordA2aTaskState` has always carried `WHERE context_key = excluded.context_key`
  * and says why in its own comment: a row is never updated by a conversation
- * that does not own it. The two writes C1b added -- `stampA2aTaskOrigin` and
- * `recordA2aTaskReplyMark` -- were written without that clause, and the key
- * they act on is `<grantId>:<peerTaskId>` where the peer chooses the task id.
+ * that does not own it. Three writes were missing it -- `stampA2aTaskOrigin`
+ * and `recordA2aTaskReplyMark`, which C1b added, and `markA2aTaskCancelRequested`,
+ * which predates both and which the review did not list -- and the key they all
+ * act on is `<grantId>:<peerTaskId>` where the peer chooses the task id.
  *
  * WHY IT IS REACHABLE RATHER THAN THEORETICAL. `deliver()` honours
  * `message.taskId` after nothing but a key-grammar check, and resolves the
@@ -35,7 +36,13 @@ import { openA2aContext } from "../store/contexts.js";
 import { createA2aGrant } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
-import { getA2aTask, recordA2aTaskReplyMark, stampA2aTaskOrigin, touchA2aTask } from "../store/tasks.js";
+import {
+  getA2aTask,
+  markA2aTaskCancelRequested,
+  recordA2aTaskReplyMark,
+  stampA2aTaskOrigin,
+  touchA2aTask,
+} from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 
 const TASK = "task-b";
@@ -114,6 +121,21 @@ describe("a task row is only ever written by the conversation that owns it", () 
     expect(answered?.requesterDeviceId, "A's device gained the right to stop B's turn").toBeUndefined();
   });
 
+  it("refuses a cancellation request from another conversation", async () => {
+    // THE THIRD WRITE, which the review's B2 did not list and which is reached
+    // the same way: `cancelTask` stamps this from a task id the PEER chose. It
+    // was invisible because nothing reads the column on a client-role row, and
+    // that is precisely how the other two stayed invisible until the return arm
+    // made them reachable (B1).
+    const answered = await markA2aTaskCancelRequested({
+      taskKey: `${grantId}:${TASK}`,
+      contextKey: chatA.contextKey,
+      now: () => 1_000,
+    });
+
+    expect(answered?.cancelRequestedAtMs, "A's cancellation landed on B's row").toBeUndefined();
+  });
+
   // THE INVERSIONS. Without these the guard could be a clause that refuses
   // everything, and the suite would still be green.
   it("writes the mark when the owning conversation asks", async () => {
@@ -123,6 +145,15 @@ describe("a task row is only ever written by the conversation that owns it", () 
       replyMark: "entry-b",
     });
     expect(answered?.replyMark).toBe("entry-b");
+  });
+
+  it("records the cancellation when the owning conversation asks", async () => {
+    const answered = await markA2aTaskCancelRequested({
+      taskKey: `${grantId}:${TASK}`,
+      contextKey: chatB.contextKey,
+      now: () => 1_000,
+    });
+    expect(answered?.cancelRequestedAtMs).toBe(1_000);
   });
 
   it("writes the origin when the owning conversation asks, once", async () => {
