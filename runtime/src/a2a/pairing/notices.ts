@@ -9,9 +9,15 @@
  * report that the agent could do nothing. Approving a pairing means typing a
  * code another person read out. No turn can do that. So these start no turn.
  *
- * What the card carries is the request id and safe facts. Never the code: the
- * transcript is a model path, and `docs/access.md` requires the secret to move
- * through authenticated UI calls only. The UI fetches it by request id.
+ * What the card carries is the request id and safe facts. Never the code: a
+ * notice is persisted and outlives a ten-minute code, and it is written on both
+ * sides, where only the requester's has a code to show. The person sees that in
+ * the copy box the tool's answer carries, or on the page.
+ *
+ * A sentence that sends a person to the page names the TAB, by the label the
+ * page gives it (`a2aConnectionsTabName`, the contract's pinned copy). The card
+ * beside the sentence carries the real link; a bare path in words a person
+ * reads would be noise.
  */
 
 import { createHash } from "node:crypto";
@@ -19,7 +25,12 @@ import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { loadConfig } from "../../config/config.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { buildAgentMainSessionKey } from "../../routing/session-key.js";
-import { A2A_PAIR_CARD_TYPES, type A2aPairCardData, type A2aPairCardProfile } from "../contract.js";
+import {
+  A2A_PAIR_CARD_TYPES,
+  a2aConnectionsTabName,
+  type A2aPairCardData,
+  type A2aPairCardProfile,
+} from "../contract.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
 import type { A2aPublishedAgent } from "../store/types.js";
 import { findA2aSharedAvatarPath } from "../profile/avatar-store.js";
@@ -140,15 +151,15 @@ function noticeText(notice: A2aPairingNotice): string {
   const agentLabel = a2aPairingNoticeAgentLabel(notice);
   if (notice.kind === "requested") {
     return notice.direction === "export"
-      ? `${notice.peerLabel} asked to use ${agentLabel}. Open Connections to review it and enter the code they send you.`
-      : `Access to ${agentLabel} on ${notice.peerLabel} has been requested. Open Connections for the code to send them.`;
+      ? `${notice.peerLabel} asked to use ${agentLabel}. Open ${a2aConnectionsTabName("requests")} to review it and enter the code they give you. If you were not expecting it, enter nothing.`
+      : `Access to ${agentLabel} on ${notice.peerLabel} has been requested. The code to give them is under ${a2aConnectionsTabName("sharedWithYou")}, and your agent can show it. They enter it on their own Easy, under ${a2aConnectionsTabName("requests")}.`;
   }
   if (notice.kind === "approved") {
     if (notice.grantee === "open") {
       return (
         `${agentLabel} is now open to anyone who has its address, with no pairing and no approval. ` +
         `${notice.openedDetail ?? ""} ` +
-        `Open Connections to see the link, suspend it, change it or close it.`
+        `Open ${a2aConnectionsTabName("publicLinks")} to see the link, suspend it, change it or close it.`
       ).replace(/\s+/g, " ");
     }
     return notice.direction === "export"
@@ -161,6 +172,11 @@ function noticeText(notice: A2aPairingNotice): string {
   return notice.direction === "export"
     ? `${notice.peerLabel} can no longer use ${agentLabel}. Anything already sent to them stays with them.`
     : `Access to ${agentLabel} on ${notice.peerLabel} has ended. Anything already sent stays with them.`;
+}
+
+/** The sentence a notice would carry, for the test that pins where it sends a person. */
+export function a2aPairingNoticeTextForTests(notice: A2aPairingNotice): string {
+  return noticeText(notice);
 }
 
 // The trio has one owner: `../contract.ts`, which the UI lane reads too.
@@ -201,7 +217,7 @@ export async function appendA2aPairingNotice(notice: A2aPairingNotice): Promise<
       type: A2A_PAIR_CARD_TYPES[notice.kind],
       text: noticeText(notice),
       severity: "info",
-      // Safe facts only. The code is never here; the UI fetches it by id.
+      // Safe facts only. The code is never here.
       data: (notice.kind === "requested"
         ? { requestId: notice.requestId, direction: notice.direction, profile: noticeProfile(notice) }
         : {

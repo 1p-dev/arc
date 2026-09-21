@@ -21,11 +21,13 @@
 
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import {
-  A2A_CONNECTIONS_PATHS,
   A2A_MANAGEMENT_TOOL_ACTIONS,
   A2A_TOOL_HUMAN_ONLY_REFUSAL,
+  a2aConnectionsTabPhrase,
+  a2aToolCopyBoxLine,
   type A2aManagementToolAction,
   type A2aManagementToolArgs,
+  type A2aToolCopyBox,
 } from "../../a2a/contract.js";
 import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import { loadA2aInstanceIdentity, type A2aInstanceIdentity } from "../../a2a/identity.js";
@@ -112,9 +114,32 @@ function openFailureText(what: string, reason: string, detail?: string): string 
   return `Could not ${what}: ${reason}${detail ? `. ${detail}` : ""}`;
 }
 
-function text(body: string): { content: Array<{ type: "text"; text: string }> } {
+type ToolAnswer = { content: Array<{ type: "text"; text: string }> };
+
+function text(body: string): ToolAnswer {
   return { content: [{ type: "text", text: body }] };
 }
+
+/**
+ * An answer that hands the person a value to copy.
+ *
+ * The words are for the model; the second block is the typed line the chat
+ * draws as a copy box beside this step (`a2a/contract.ts`,
+ * `A2A_TOOL_COPY_MARKER`). The value is in both on purpose: a channel that is
+ * not the Easy chat draws no box, and there the agent has to say it.
+ */
+function textWithCopyBox(body: string, box: A2aToolCopyBox): ToolAnswer {
+  return {
+    content: [
+      { type: "text", text: body },
+      { type: "text", text: a2aToolCopyBoxLine(box) },
+    ],
+  };
+}
+
+/** One sentence about showing a value, so the four answers that need it agree. */
+const HOW_TO_SHOW_IT =
+  "In the Easy chat your person already sees it in a copy box beside this step. On any other channel, or if you repeat it, put it alone in a code block, never inside a sentence.";
 
 /**
  * Where the OTHER person enters a code, in words they can be sent as they are.
@@ -125,18 +150,19 @@ function text(body: string): { content: Array<{ type: "text"; text: string }> } 
  * page's own tab address, never a literal here.
  */
 const WHERE_THE_OWNER_ENTERS_IT =
-  `The person who owns the agent enters it on THEIR OWN Easy, under Connections > Requests ` +
-  `(the path ${A2A_CONNECTIONS_PATHS.requests} on their address, never on this one).`;
+  `The person who owns the agent enters it on THEIR OWN Easy, under ${a2aConnectionsTabPhrase("requests")}: ` +
+  "that is a path on their address, never a link to this one.";
 
-/** How a code is shown. One sentence, so `request` and `code` cannot drift. */
-function codeAnswer(params: { requestId: string; code: string; expiresAtMs: number }): string {
-  return (
-    `The code for ${params.requestId} is:\n${params.code}\n` +
-    `Show it to your person in a code block of its own, for them to give to the person who owns the agent. ` +
-    `${WHERE_THE_OWNER_ENTERS_IT} ` +
-    `It stops working at ${new Date(params.expiresAtMs).toISOString()}. ` +
-    "Entering it is the one step no agent takes, on either side. " +
-    "When your person tells you the other side has entered it, call `claim` with this requestId."
+/** How a code is shown. One answer, so `request` and `code` cannot drift. */
+function codeAnswer(lead: string, params: { requestId: string; code: string; expiresAtMs: number }): ToolAnswer {
+  return textWithCopyBox(
+    `${lead}The code for ${params.requestId} is:\n${params.code}\n` +
+      `It is for your person to give to the person who owns the agent. ${HOW_TO_SHOW_IT} ` +
+      `${WHERE_THE_OWNER_ENTERS_IT} ` +
+      `It stops working at ${new Date(params.expiresAtMs).toISOString()}. ` +
+      "Entering it is the one step no agent takes, on either side. " +
+      "When your person tells you the other side has entered it, call `claim` with this requestId.",
+    { kind: "pairing_code", value: params.code, expiresAtMs: params.expiresAtMs },
   );
 }
 
@@ -203,7 +229,7 @@ function describeConnections(): string {
     if (theirs.length > 0) {
       lines.push(
         `Requests made of us, waiting for your operator: ${theirs.map((request) => request.requestId).join(", ")}. ` +
-          `They enter the code the other person gives them under Connections > Requests (${A2A_CONNECTIONS_PATHS.requests}). No tool enters one.`,
+          `They enter the code the other person gives them under ${a2aConnectionsTabPhrase("requests")}. No tool enters one.`,
       );
     }
   }
@@ -310,12 +336,12 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
               origin && publication.shareToken
                 ? a2aShareUrl({ origin, shareToken: publication.shareToken })
                 : null;
-            return text(
-              `${publication.hostAgentId} on peer ${publication.hostPeerId}${publication.displayName ? ` ("${publication.displayName}")` : ""}` +
-                (link
-                  ? `\n${link}`
-                  : "\nNo link: this instance has no configured public URL, or this publication has never been given one."),
-            );
+            const named = `${publication.hostAgentId} on peer ${publication.hostPeerId}${publication.displayName ? ` ("${publication.displayName}")` : ""}`;
+            return link
+              ? textWithCopyBox(`${named}\n${link}\n${HOW_TO_SHOW_IT}`, { kind: "share_link", value: link })
+              : text(
+                  `${named}\nNo link: this instance has no configured public URL, or this publication has never been given one.`,
+                );
           }
           if (args.requestId) {
             const request = listA2aPairingRequests().find((row) => row.requestId === args.requestId);
@@ -349,12 +375,14 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
             origin: resolveA2aExpectedOrigin(),
             caller: AGENT_CALLER,
           });
-          return text(
-            result.ok
-              ? `Published. The link to send the other person is:\n${result.shareUrl}\n` +
-                "Show it to your person in a code block of its own. It grants nothing by itself: nobody has access until they ask with it and your operator enters the code they are given, " +
-                `under Connections > Requests (${A2A_CONNECTIONS_PATHS.requests}). Entering that code is the one step no agent takes.`
-              : `Could not publish: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`,
+          if (!result.ok) {
+            return text(`Could not publish: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`);
+          }
+          return textWithCopyBox(
+            `Published. The link to send the other person is:\n${result.shareUrl}\n` +
+              `${HOW_TO_SHOW_IT} It grants nothing by itself: nobody has access until they ask with it and your operator enters the code they are given, ` +
+              `under ${a2aConnectionsTabPhrase("requests")}. Entering that code is the one step no agent takes.`,
+            { kind: "share_link", value: result.shareUrl },
           );
         }
 
@@ -388,11 +416,11 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
             // The owner that reads a code is `readOutgoingPairingCode`, here as
             // everywhere: outgoing only, a pure read.
             const shown = readOutgoingPairingCode({ requestId: result.request.requestId, caller: AGENT_CALLER });
-            return text(
-              shown.ok
-                ? `Asked for access. ${codeAnswer(shown)}`
-                : `Asked for access; the pairing is ${result.request.requestId}. Its code is not ready yet: call \`code\` with that requestId.`,
-            );
+            return shown.ok
+              ? codeAnswer("Asked for access. ", shown)
+              : text(
+                  `Asked for access; the pairing is ${result.request.requestId}. Its code is not ready yet: call \`code\` with that requestId.`,
+                );
           }
           if (result.reason === "already_requested" && result.requestId) {
             return text(
@@ -415,7 +443,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           const opaque = result.reason === "destination_not_allowed" || result.reason === "peer_refused";
           return text(
             opaque
-              ? "This instance would not make that call. If it is genuinely another Easy instance, ask the operator to paste the link on the Connections page."
+              ? `This instance would not make that call. If it is genuinely another Easy instance, ask the operator to paste the link themselves, under ${a2aConnectionsTabPhrase("sharedWithYou")}.`
               : `Could not ask: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`,
           );
         }
@@ -432,10 +460,10 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
             return text(
               "There is no code to show for that id. Only a request THIS instance made has one, and only until it expires. " +
                 "A request somebody made of us has no code here at all: your operator enters the one the other person gives them, " +
-                `under Connections > Requests (${A2A_CONNECTIONS_PATHS.requests}). \`list\` shows what is pending.`,
+                `under ${a2aConnectionsTabPhrase("requests")}. \`list\` shows what is pending.`,
             );
           }
-          return text(codeAnswer(shown));
+          return codeAnswer("", shown);
         }
 
         case "claim": {
@@ -470,8 +498,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
             }
             // The same opaque sentence as `request`, for the same reason.
             return text(
-              "This instance could not ask theirs. Nothing was imported. Try again shortly, or your operator can finish it on the Connections page " +
-                `(${A2A_CONNECTIONS_PATHS.sharedWithYou}).`,
+              `This instance could not ask theirs. Nothing was imported. Try again shortly, or your operator can finish it under ${a2aConnectionsTabPhrase("sharedWithYou")}.`,
             );
           }
           if (result.state === "pending") {
@@ -559,7 +586,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
                 "Tell your operator to open Connections and confirm it. Only they can turn it into a link, and only they see the address.",
             );
           }
-          return text(
+          return textWithCopyBox(
             `Open. The address is ${result.url} -- give it to your operator or put it where it was going, because it is not shown again; ` +
               `if it is lost, open_rotate mints a new one and ends the conversations on the old one. ` +
               `${describeA2aOpenProtections(result.open.caps)} ` +
@@ -567,6 +594,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
                 ? `Browsers may reach it only from ${result.open.originAllowlist.join(", ")}. `
                 : "") +
               "Your operator has been told in their own chat. Implementers talk to it with an ordinary A2A client, no pairing and no key.",
+            { kind: "open_address", value: result.url },
           );
         }
 
@@ -628,9 +656,10 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           if (!result.ok) {
             return text(openFailureText("rotate it", result.reason, result.detail));
           }
-          return text(
+          return textWithCopyBox(
             `New address: ${result.url} -- the old one stopped working and ${result.endedConversations} conversation(s) on it ended. ` +
               "It is not shown again, so put it wherever the old one was.",
+            { kind: "open_address", value: result.url },
           );
         }
 

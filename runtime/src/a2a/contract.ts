@@ -312,14 +312,15 @@ export type A2aManagementToolArgs = {
 };
 
 /**
- * Where on the Connections page a person goes, as PATHS.
+ * Where on the Connections page a person goes: each tab's PATH and its LABEL.
  *
- * The owner of these addresses is the page itself
- * (`ui/src/components/connections/tabs.ts`: the base path, the tab order and
- * `CONNECTIONS_TAB_SLUGS`), and the runtime cannot import across that wire. So
- * this is the pinned copy the canon rule allows, and the pin is on the owner's
- * side: `ui/src/test/a2a-connections-assist-and-skill.test.ts` reads this file
- * and fails when a tab is renamed or re-addressed under it.
+ * The owner of these is the page itself
+ * (`ui/src/components/connections/tabs.ts`: the base path, the default tab,
+ * `CONNECTIONS_TAB_SLUGS` and `CONNECTIONS_TAB_LABELS`), and the runtime cannot
+ * import across that wire. So this is the pinned copy the canon rule allows,
+ * and the pin is on the owner's side:
+ * `ui/src/test/a2a-connections-assist-and-skill.test.ts` reads this file and
+ * fails when a tab is renamed or re-addressed under it.
  *
  * PATHS, NEVER URLS. Half of the sentences that use these are read by the
  * person on the OTHER instance, who opens the path on their own Easy; this
@@ -333,7 +334,75 @@ export const A2A_CONNECTIONS_PATHS = {
   requests: "/admin/connections/requests",
   /** Shared with you: requests this instance made, and the agents that arrived. */
   sharedWithYou: "/admin/connections/shared-with-you",
+  /** Public links: a sandboxed agent anyone may talk to. */
+  publicLinks: "/admin/connections/public-links",
 } as const;
+
+export type A2aConnectionsTab = keyof typeof A2A_CONNECTIONS_PATHS;
+
+export const A2A_CONNECTIONS_TAB_LABELS: Record<A2aConnectionsTab, string> = {
+  sharedByYou: "Shared by you",
+  requests: "Requests",
+  sharedWithYou: "Shared with you",
+  publicLinks: "Public links",
+};
+
+/** "Connections > Requests", the way a person finds the tab by eye. */
+export function a2aConnectionsTabName(tab: A2aConnectionsTab): string {
+  return `Connections > ${A2A_CONNECTIONS_TAB_LABELS[tab]}`;
+}
+
+/**
+ * The same, with the path, for a reader that builds a link: a model.
+ *
+ * A person is shown the label and the chat's own link; an agent needs the
+ * address to make that link from, and one it was handed cannot be one it made
+ * up.
+ */
+export function a2aConnectionsTabPhrase(tab: A2aConnectionsTab): string {
+  return `${a2aConnectionsTabName(tab)} (${A2A_CONNECTIONS_PATHS[tab]})`;
+}
+
+// ---------------------------------------------------------------------------
+// What the chat draws in a copy box
+// ---------------------------------------------------------------------------
+
+/**
+ * A value the person has to get OUT of the chat and into a message to somebody:
+ * a share link, a pairing code, a public address.
+ *
+ * Operator, 2026-09-21: "when a sharing link is made that should be put in a
+ * copy box (the code exchange)". A value inside a sentence gets copied with the
+ * full stop after it. So the tool's answer carries one typed line per value,
+ * and the chat draws that line as a monospace box with a copy button beside the
+ * step that produced it, rather than hoping the model formats it.
+ *
+ * TYPED, NOT PARSED OUT OF PROSE. The line is the marker and a JSON object of
+ * this shape; the ui reads it with `ui/src/lib/a2a-copy-box.ts`, whose copy of
+ * the marker and the kinds is pinned by `contract.ui-parity.test.ts`.
+ *
+ * It rides the tool RESULT, so it appears in the chat the agent is working in.
+ * A system entry would have gone to the default agent's main chat, which is not
+ * always where the person is.
+ */
+export const A2A_TOOL_COPY_MARKER = "[[oc:a2a-copy]]";
+
+export const A2A_TOOL_COPY_KINDS = ["share_link", "pairing_code", "open_address"] as const;
+
+export type A2aToolCopyKind = (typeof A2A_TOOL_COPY_KINDS)[number];
+
+export type A2aToolCopyBox = {
+  kind: A2aToolCopyKind;
+  /** Exactly what goes on the clipboard. */
+  value: string;
+  /** `pairing_code`: when it stops working. */
+  expiresAtMs?: number;
+};
+
+/** The one line the chat reads. Its own text block in the tool's answer. */
+export function a2aToolCopyBoxLine(box: A2aToolCopyBox): string {
+  return `${A2A_TOOL_COPY_MARKER} ${JSON.stringify(box)}`;
+}
 
 /**
  * The refusal an agent gets if it asks for the one thing only a person may do.
@@ -345,8 +414,7 @@ export const A2A_CONNECTIONS_PATHS = {
  */
 export const A2A_TOOL_HUMAN_ONLY_REFUSAL =
   "a2a_human_confirmation_required: entering a pairing code is the one step a person takes, and no tool does it. " +
-  "The person who owns the agent enters it on their own Easy, under Connections > Requests " +
-  `(${A2A_CONNECTIONS_PATHS.requests}).`;
+  `The person who owns the agent enters it on their own Easy, under ${a2aConnectionsTabPhrase("requests")}.`;
 
 // ---------------------------------------------------------------------------
 // The pairing wire
@@ -532,9 +600,11 @@ export type A2aOperatorRefusalReason = (typeof A2A_OPERATOR_REFUSAL_REASONS)[num
 /**
  * What the three `a2a-pair-*` system entries carry in `data`.
  *
- * Safe facts and ids only. The code is never here: a transcript is a model path
- * and `docs/access.md` requires the secret to move through authenticated UI
- * calls. The UI resolves everything else from the id.
+ * Safe facts and ids only. The code is never here: a notice is a persisted
+ * entry that outlives a ten-minute code, and it is written on BOTH sides, where
+ * only the requester's has a code to show. The person sees the code in the copy
+ * box the tool's answer carries (`A2A_TOOL_COPY_MARKER`) or on the page. The UI
+ * resolves everything else from the id.
  */
 /**
  * The share card's safe facts, as a chat card carries them.

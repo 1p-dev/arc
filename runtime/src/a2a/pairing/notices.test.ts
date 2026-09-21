@@ -20,7 +20,12 @@
 import { describe, expect, it } from "vitest";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
 import type { A2aPublishedAgent } from "../store/types.js";
-import { a2aPairingNoticeAgentLabel, type A2aPairingNotice } from "./notices.js";
+import { A2A_CONNECTIONS_TAB_LABELS } from "../contract.js";
+import {
+  a2aPairingNoticeAgentLabel,
+  a2aPairingNoticeTextForTests,
+  type A2aPairingNotice,
+} from "./notices.js";
 
 const HOSTS_OWN_ID = "internal-research-bot";
 
@@ -99,5 +104,27 @@ describe("the agent label on a pairing notice", () => {
         notice({ direction: "import", publication: publication({ displayName: "   " }) }),
       ),
     ).toBe(A2A_NEUTRAL_SHARE_NAME);
+  });
+});
+
+describe("where a pairing notice sends a person", () => {
+  it("names the tab that holds the thing, by the page's own label, and no address", () => {
+    const asked = a2aPairingNoticeTextForTests(notice({ kind: "requested", requestId: "req-1", direction: "export" } as never));
+    // The owner enters the code under Requests. The card beside the sentence
+    // carries the real link, so the words a person reads carry no bare path and
+    // no origin of this instance.
+    expect(asked).toContain(`Connections > ${A2A_CONNECTIONS_TAB_LABELS.requests}`);
+    const made = a2aPairingNoticeTextForTests(notice({ kind: "requested", requestId: "req-1", direction: "import" } as never));
+    expect(made).toContain(`Connections > ${A2A_CONNECTIONS_TAB_LABELS.sharedWithYou}`);
+    // And the other person's step is said to be on THEIR Easy.
+    expect(made).toMatch(/on their own Easy/);
+    const opened = a2aPairingNoticeTextForTests(
+      notice({ kind: "approved", grantId: "grant-1", direction: "export", grantee: "open" } as never),
+    );
+    expect(opened).toContain(`Connections > ${A2A_CONNECTIONS_TAB_LABELS.publicLinks}`);
+    for (const said of [asked, made, opened]) {
+      expect(said).not.toMatch(/\/admin\//);
+      expect(said).not.toMatch(/https?:\/\//);
+    }
   });
 });

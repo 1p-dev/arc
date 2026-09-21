@@ -3,21 +3,35 @@ import { CheckCircle, KeyRound, ShieldOff } from "lucide-react";
 
 import { ShareCard } from "@/components/a2a/ShareCard";
 import {
+  CONNECTIONS_BASE_PATH,
+  CONNECTIONS_DEFAULT_TAB,
+  CONNECTIONS_TAB_LABELS,
+  CONNECTIONS_TAB_SLUGS,
+  type ConnectionsTab,
+} from "@/components/connections/tabs";
+import {
   A2A_GRANT_DIRECTIONS,
   type A2aGrantDirection,
   type A2aShareCard as A2aShareCardData,
 } from "@/lib/a2a-connections";
+import { tabRoutePath } from "@/lib/tab-routes";
 import { cn } from "@/lib/utils";
 
 /**
  * The three pairing notices, as chat cards.
  *
- * They carry safe facts and an id, never a code: a transcript is a model path,
- * and the secret moves only through authenticated calls the page makes
- * (`planning/a2a-agent-sharing/docs/access.md`). So the button on a card goes
- * to Connections carrying the id. It cannot submit anything, and there is
- * deliberately nowhere on a card to type a code -- a card that took one would
- * put the secret in the one place the whole design keeps it out of.
+ * They carry safe facts and an id, never a code: a notice outlives a code, and
+ * it is written on both sides where only the requester's has one to show. So
+ * the button on a card goes to Connections carrying the id. It cannot submit
+ * anything, and there is deliberately nowhere on a card to type a code:
+ * entering one is the owner's person, on the page
+ * (`planning/a2a-agent-sharing/docs/access.md`).
+ *
+ * THE BUTTON GOES TO THE TAB THAT HOLDS THE ROW, by the page's own tab list and
+ * never a literal: a request somebody made of us is under Requests, one we made
+ * and anything we were given is under Shared with you, and what we gave out is
+ * under Shared by you. An older entry carries no direction, so its link names
+ * no tab and the page finds the row from the id, as it always has.
  *
  * The sentence is the runtime's (`runtime/src/a2a/pairing/notices.ts`) and is
  * rendered as written. The card adds a heading and a way on, not a translation:
@@ -57,11 +71,15 @@ export function A2aPairCard({
    */
   direction?: A2aGrantDirection;
 }) {
+  const tab = a2aPairCardTab(kind, direction);
+  const path = tab
+    ? tabRoutePath(CONNECTIONS_BASE_PATH, CONNECTIONS_DEFAULT_TAB, tab, CONNECTIONS_TAB_SLUGS)
+    : CONNECTIONS_BASE_PATH;
   const target = requestId
-    ? `/admin/connections?request=${encodeURIComponent(requestId)}`
+    ? `${path}?request=${encodeURIComponent(requestId)}`
     : grantId
-      ? `/admin/connections?grant=${encodeURIComponent(grantId)}`
-      : "/admin/connections";
+      ? `${path}?grant=${encodeURIComponent(grantId)}`
+      : path;
 
   return (
     <div
@@ -92,11 +110,28 @@ export function A2aPairCard({
           to={target}
           className="mt-1.5 inline-flex h-7 items-center rounded-md border border-border px-2 text-[11px] text-foreground transition-colors hover:bg-muted"
         >
-          Open Connections
+          {tab ? `Open ${CONNECTIONS_TAB_LABELS[tab]}` : "Open Connections"}
         </Link>
       </div>
     </div>
   );
+}
+
+/**
+ * The tab a notice's row is on, from what the notice itself says.
+ *
+ * The same answer `tabForHighlight` reaches from the loaded lists, reached here
+ * without them, so the link is right before the page has fetched anything and
+ * stays right for a row that has since gone. `null` when the entry carries no
+ * direction: the page then finds the row from the id.
+ */
+export function a2aPairCardTab(
+  kind: A2aPairCardKind,
+  direction: A2aGrantDirection | undefined,
+): ConnectionsTab | null {
+  if (!direction) return null;
+  if (direction === "import") return "sharedWithYou";
+  return kind === "requested" ? "requests" : "sharedByYou";
 }
 
 /**

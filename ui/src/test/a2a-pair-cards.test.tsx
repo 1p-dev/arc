@@ -5,6 +5,18 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
+import { a2aPairCardTab } from "@/components/chat/A2aPairCard";
+import {
+  CONNECTIONS_BASE_PATH,
+  CONNECTIONS_DEFAULT_TAB,
+  CONNECTIONS_TAB_SLUGS,
+  tabForHighlight,
+  type ConnectionsTab,
+} from "@/components/connections/tabs";
+import { tabRoutePath } from "@/lib/tab-routes";
+
+const routeFor = (tab: ConnectionsTab) =>
+  tabRoutePath(CONNECTIONS_BASE_PATH, CONNECTIONS_DEFAULT_TAB, tab, CONNECTIONS_TAB_SLUGS);
 
 /**
  * The three pairing cards in chat.
@@ -33,10 +45,42 @@ describe("a2a pairing cards", () => {
     const card = screen.getByRole("status");
     expect(card).toHaveAttribute("data-a2a-pair-card", "requested");
     expect(card).toHaveTextContent(text);
-    expect(within(card).getByRole("link", { name: "Open Connections" })).toHaveAttribute(
+    // A request somebody made of us is answered on the Requests tab, so the
+    // button goes to that tab, by the page's own address for it.
+    expect(within(card).getByRole("link", { name: "Open Requests" })).toHaveAttribute(
       "href",
-      "/admin/connections?request=req_in",
+      `${routeFor("requests")}?request=req_in`,
     );
+    expect(routeFor("requests")).toBe("/admin/connections/requests");
+  });
+
+  it("sends a request THIS installation made to Shared with you, where its row is", () => {
+    renderCard("a2a-pair-requested", "Access to Researcher on Nordvik has been requested.", {
+      requestId: "req_out",
+      direction: "import",
+    });
+    expect(screen.getByRole("link", { name: "Open Shared with you" })).toHaveAttribute(
+      "href",
+      `${routeFor("sharedWithYou")}?request=req_out`,
+    );
+  });
+
+  it("agrees with the page about which tab holds a row, for every kind and direction", () => {
+    // The page answers the same question from its loaded lists
+    // (`tabForHighlight`); the card answers it from the notice. Two answers to
+    // one question have to be the same answer.
+    const incoming = { requestId: "r", holdsCode: false } as never;
+    const outgoing = { requestId: "r", holdsCode: true } as never;
+    expect(a2aPairCardTab("requested", "export")).toBe(tabForHighlight({ requests: [incoming], grants: [] }, { request: "r" }));
+    expect(a2aPairCardTab("requested", "import")).toBe(tabForHighlight({ requests: [outgoing], grants: [] }, { request: "r" }));
+    for (const kind of ["approved", "revoked"] as const) {
+      for (const direction of ["export", "import"] as const) {
+        const grant = { grantId: "g", direction } as never;
+        expect(a2aPairCardTab(kind, direction)).toBe(tabForHighlight({ requests: [], grants: [grant] }, { grant: "g" }));
+      }
+    }
+    // No direction on an older entry: the card names no tab and the page finds it.
+    expect(a2aPairCardTab("requested", undefined)).toBeNull();
   });
 
   it("offers no way to enter a code", () => {
@@ -52,9 +96,9 @@ describe("a2a pairing cards", () => {
       grantId: "grant_1",
       direction: "export",
     });
-    expect(screen.getByRole("link", { name: "Open Connections" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open Shared by you" })).toHaveAttribute(
       "href",
-      "/admin/connections?grant=grant_1",
+      `${routeFor("sharedByYou")}?grant=grant_1`,
     );
     cleanup();
 
@@ -78,9 +122,6 @@ describe("a2a pairing cards", () => {
     // Wire data: a card written by an older build, or one whose data was lost,
     // must not render a dead button or throw.
     renderCard("a2a-pair-approved", "A connection was approved.", {});
-    expect(screen.getByRole("link", { name: "Open Connections" })).toHaveAttribute(
-      "href",
-      "/admin/connections",
-    );
+    expect(screen.getByRole("link", { name: "Open Connections" })).toHaveAttribute("href", CONNECTIONS_BASE_PATH);
   });
 });

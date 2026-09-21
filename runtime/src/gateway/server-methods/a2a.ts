@@ -49,7 +49,11 @@ import { flushA2aOpenRefusalTally } from "../../a2a/open/refusal-tally.js";
 import { listA2aOpenPublications } from "../../a2a/open/store.js";
 import { isA2aOpenGranteePeerId, type A2aOpenPublication, type A2aOpenSettingsPatch } from "../../a2a/open/types.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
-import { isHumanOnlyA2aRpcMethod, type A2aImportUnavailableReason } from "../../a2a/contract.js";
+import {
+  a2aConnectionsTabName,
+  isHumanOnlyA2aRpcMethod,
+  type A2aImportUnavailableReason,
+} from "../../a2a/contract.js";
 import { A2A_PAIRING_CODE_MAX_ATTEMPTS } from "../../a2a/pairing-code.js";
 import { resolveImportedA2aTarget } from "../../a2a/service.js";
 import { getA2aGrant, listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
@@ -718,13 +722,15 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       invalid(respond, "invalid a2a.open.create params: publicationId is required");
       return;
     }
-    const raw = (params ?? {}) as Record<string, unknown>;
+    const raw: Record<string, unknown> = params ?? {};
     // `null` is a real answer for the three business limits and means "no
     // limit", so it is carried through rather than filtered out with the
     // absent case: `typeof x === "number"` alone would silently drop an
     // operator's deliberate "I do not want that one".
-    const limit = (key: string): number | null | undefined =>
-      typeof raw[key] === "number" || raw[key] === null ? (raw[key] as number | null) : undefined;
+    const limit = (key: string): number | null | undefined => {
+      const value = raw[key];
+      return typeof value === "number" || value === null ? value : undefined;
+    };
     const result = await createOpenPublication({
       publicationId,
       proposal: {
@@ -933,7 +939,7 @@ export const a2aHandlers: GatewayRequestHandlers = Object.fromEntries(
           refuse(
             params.respond,
             "human_confirmation_required",
-            "entering a pairing code is something the person does on the Connections page",
+            `entering a pairing code is something the person does under ${a2aConnectionsTabName("requests")}`,
           );
           return undefined;
         }

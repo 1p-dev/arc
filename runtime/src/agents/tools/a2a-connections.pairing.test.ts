@@ -19,7 +19,12 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../../a2a/a2a.test-helpers.js";
-import { A2A_CONNECTIONS_PATHS, A2A_PAIRING_WIRE_VERSION } from "../../a2a/contract.js";
+import {
+  A2A_CONNECTIONS_PATHS,
+  A2A_PAIRING_WIRE_VERSION,
+  A2A_TOOL_COPY_KINDS,
+  A2A_TOOL_COPY_MARKER,
+} from "../../a2a/contract.js";
 import {
   a2aPairingCodeCommitment,
   formatA2aPairingCode,
@@ -31,6 +36,7 @@ import { A2A_PAIRING_SCOPE } from "../../a2a/pairing/authz.js";
 import { approveIncomingPairingRequest } from "../../a2a/pairing/incoming.js";
 import { readOutgoingPairingCode } from "../../a2a/pairing/outgoing.js";
 import type { A2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
+import { listA2aPublications } from "../../a2a/pairing/publish.js";
 import { generateA2aSasKeyPair } from "../../a2a/pairing/sas.js";
 import { ensureSelfA2aPeer } from "../../a2a/service.js";
 import { listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
@@ -83,6 +89,14 @@ async function run(args: Record<string, unknown>): Promise<string> {
   const result = await definition.execute("call-1", args, undefined, undefined, {} as never);
   const content = (result as { content?: Array<{ type?: string; text?: string }> }).content ?? [];
   return content.map((part) => part.text ?? "").join("\n");
+}
+
+/** The typed copy-box lines in an answer, read the way the chat reads them. */
+function copyBoxesIn(said: string): Array<{ kind: string; value: string; expiresAtMs?: number }> {
+  return said
+    .split("\n")
+    .filter((line) => line.startsWith(A2A_TOOL_COPY_MARKER))
+    .map((line) => JSON.parse(line.slice(A2A_TOOL_COPY_MARKER.length)) as { kind: string; value: string });
 }
 
 /** The request id out of an answer, which is how an agent would carry it on. */
@@ -298,5 +312,54 @@ describe("what `list` says about pending pairings", () => {
     expect(ours).toContain("`code`");
     expect(theirs).toContain(A2A_CONNECTIONS_PATHS.requests);
     expect(theirs).not.toContain("`code`");
+  });
+});
+
+describe("what the chat draws in a copy box", () => {
+  it("carries the code as ONE typed line, with exactly what goes on the clipboard", async () => {
+    const asked = await run({ action: "request", url: SHARE_URL });
+    const owned = readOutgoingPairingCode({ requestId: requestIdIn(asked), caller: { kind: "agent" } });
+    expect(owned.ok).toBe(true);
+    for (const said of [asked, await run({ action: "code", requestId: requestIdIn(asked) })]) {
+      const boxes = copyBoxesIn(said);
+      expect(boxes).toHaveLength(1);
+      expect(boxes[0]).toMatchObject({ kind: "pairing_code", value: owned.ok ? owned.code : "no code" });
+      expect(boxes[0]?.expiresAtMs).toBe(owned.ok ? owned.expiresAtMs : -1);
+      expect(A2A_TOOL_COPY_KINDS).toContain(boxes[0]?.kind);
+    }
+  });
+
+  it("carries the share link the same way when an agent publishes, and again on inspect", async () => {
+    process.env.EASY_GATEWAY_PUBLIC_URL = "https://host.example";
+    try {
+      env.writeAgentsConfig([{ id: "main", name: "Main" }]);
+      const published = await run({ action: "publish", agentId: "main", label: "Mai" });
+      const boxes = copyBoxesIn(published);
+      expect(boxes).toHaveLength(1);
+      expect(boxes[0]?.kind).toBe("share_link");
+      expect(boxes[0]?.value.startsWith("https://host.example/__a2a__/share/")).toBe(true);
+      // The words carry the same link on a line of its own, for a channel that
+      // draws no box, and send the operator to the real Requests tab.
+      expect(published.split("\n")).toContain(boxes[0]?.value);
+      expect(published).toContain(A2A_CONNECTIONS_PATHS.requests);
+
+      const publicationId = listA2aPublications()[0]?.publicationId;
+      const inspected = copyBoxesIn(await run({ action: "inspect", publicationId }));
+      expect(inspected).toEqual([{ kind: "share_link", value: boxes[0]?.value }]);
+    } finally {
+      delete process.env.EASY_GATEWAY_PUBLIC_URL;
+    }
+  });
+
+  it("draws no box for a refusal, a not-yet or a list", async () => {
+    const asked = await run({ action: "request", url: SHARE_URL });
+    for (const said of [
+      await run({ action: "code", requestId: "no-such-request" }),
+      await run({ action: "claim", requestId: requestIdIn(asked) }),
+      await run({ action: "list" }),
+      await run({ action: "publish", agentId: "nobody-here" }),
+    ]) {
+      expect(copyBoxesIn(said)).toEqual([]);
+    }
   });
 });

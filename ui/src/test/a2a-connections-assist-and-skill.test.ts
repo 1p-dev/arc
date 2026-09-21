@@ -111,3 +111,48 @@ describe("the ui-connections skill and the directories that lead to it", () => {
     expect(readFileSync(file, "utf8")).toContain("`ui-connections`");
   });
 });
+
+describe("the runtime's copy of the page's addresses", () => {
+  // The runtime cannot import across the wire, so `a2a/contract.ts` carries a
+  // pinned copy of each tab's path and label, and everything the runtime says
+  // about "where to go" is built from that copy: the tool's answers, the
+  // refusal, the pairing notices. This is the pin. A tab renamed or
+  // re-addressed on the page turns it red before an agent sends anybody to an
+  // address that falls back to the first tab, which looks like it worked.
+  const contract = readFileSync("../runtime/src/a2a/contract.ts", "utf8");
+
+  function objectLiteral(name: string): Record<string, string> {
+    const body = new RegExp(`export const ${name}[^=]*= \\{([\\s\\S]*?)\\n\\}`).exec(contract)?.[1] ?? "";
+    return Object.fromEntries([...body.matchAll(/^\s*(\w+): "([^"]*)",$/gm)].map((match) => [match[1]!, match[2]!]));
+  }
+
+  it("has every tab at the path the page serves it at", () => {
+    const paths = objectLiteral("A2A_CONNECTIONS_PATHS");
+    expect(Object.keys(paths).sort()).toEqual([...CONNECTIONS_TABS].sort());
+    for (const tab of CONNECTIONS_TABS) {
+      expect(paths[tab], tab).toBe(
+        tabRoutePath(CONNECTIONS_BASE_PATH, CONNECTIONS_DEFAULT_TAB, tab, CONNECTIONS_TAB_SLUGS),
+      );
+    }
+  });
+
+  it("calls every tab what the page calls it", () => {
+    expect(objectLiteral("A2A_CONNECTIONS_TAB_LABELS")).toEqual({ ...CONNECTIONS_TAB_LABELS });
+  });
+
+  it.each([
+    ["the connections tool", "../runtime/src/agents/tools/a2a-connections.ts"],
+    ["the pairing notices", "../runtime/src/a2a/pairing/notices.ts"],
+    ["the gateway's a2a methods", "../runtime/src/gateway/server-methods/a2a.ts"],
+  ])("%s spells no address of the page by hand", (_name, file) => {
+    // Built from the contract's copy or not said at all: a literal here is a
+    // third copy that nothing pins.
+    expect(readFileSync(file, "utf8")).not.toMatch(/["'`(]\/admin\/connections/);
+  });
+
+  it("the agent-sharing skill names only addresses that are tabs", () => {
+    const named = namedRoutes(readFileSync("../runtime/assets/skills/agent-sharing/SKILL.md", "utf8"));
+    expect(named).toContain("/admin/connections/requests");
+    expect(named.filter((route) => !routes.includes(route))).toEqual([]);
+  });
+});

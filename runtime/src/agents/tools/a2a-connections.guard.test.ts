@@ -16,6 +16,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { A2A_CONNECTIONS_PATHS } from "../../a2a/contract.js";
 import { startOpenTestHarness, type OpenTestHarness } from "../../a2a/open/open.test-helpers.js";
 import { createA2aConnectionsTool } from "./a2a-connections.js";
 
@@ -56,7 +57,8 @@ describe("what `request` tells a model about an address", () => {
     }
     // It still routes the model: the one thing it may usefully do is ask the
     // person, which is a refusal doing its job rather than a dead end.
-    expect(refused).toContain("Connections page");
+    // ...at the tab where a person pastes a link, by its real address.
+    expect(refused).toContain(A2A_CONNECTIONS_PATHS.sharedWithYou);
   }, 30_000);
 
   it("keeps an answer that is about the ARGUMENT rather than the network", async () => {
