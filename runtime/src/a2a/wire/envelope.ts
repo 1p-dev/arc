@@ -30,6 +30,12 @@
 
 import { readA2aHopChain } from "../conversation/hop-guard.js";
 import { readA2aDisplayName } from "../peer-text.js";
+import {
+  readA2aWireReceipt,
+  writeA2aWireReceipt,
+  type A2aWireReceipt,
+  type A2aWireReceiptRead,
+} from "./receipt.js";
 
 /** The single key Easy writes into an A2A metadata bag. */
 export const A2A_EASY_METADATA_KEY = "easy.a2a";
@@ -73,6 +79,13 @@ export type A2aWireEnvelope = {
   contextId?: string;
   /** Absent when a human broke the chain, which is the loop's natural end. */
   chain?: A2aWireChain;
+  /**
+   * What the sender of this message is telling the other side about a file it
+   * RECEIVED. Absent on every ordinary message, and present only when it read
+   * cleanly -- a caller whose behaviour depends on it asks
+   * `readEasyWireReceipt` instead, which says why it did not.
+   */
+  receipt?: A2aWireReceipt;
 };
 
 export type A2aWireEnvelopeRead =
@@ -148,9 +161,21 @@ export function readEasyWireEnvelope(metadata: unknown): A2aWireEnvelopeRead {
   // Through the runtime's own normaliser, so a peer cannot post a chain shape
   // this build would read differently from the local path that made one.
   const chain = readA2aHopChain(row.chain);
+  // ATTRIBUTION DOES NOT DEPEND ON IT. A receipt that cannot be read leaves an
+  // envelope without one rather than an unreadable envelope, because who said a
+  // thing and what they said about a file are different facts and a message
+  // must not lose its author over the second. A caller whose behaviour depends
+  // on the receipt asks `readEasyWireReceipt`, which says why it did not read.
+  const receipt = readA2aWireReceipt(row.receipt);
   return {
     ok: true,
-    envelope: { version, author, ...(contextId ? { contextId } : {}), ...(chain ? { chain } : {}) },
+    envelope: {
+      version,
+      author,
+      ...(contextId ? { contextId } : {}),
+      ...(chain ? { chain } : {}),
+      ...(receipt.ok ? { receipt: receipt.receipt } : {}),
+    },
   };
 }
 
@@ -162,8 +187,37 @@ export function writeEasyWireEnvelope(envelope: Omit<A2aWireEnvelope, "version">
       author: envelope.author,
       ...(envelope.contextId ? { contextId: envelope.contextId } : {}),
       ...(envelope.chain ? { chain: envelope.chain } : {}),
+      ...(envelope.receipt ? { receipt: writeA2aWireReceipt(envelope.receipt) } : {}),
     },
   };
+}
+
+/**
+ * The receipt on a message's bag, or why there is not one.
+ *
+ * SEPARATE FROM THE ENVELOPE READ, and the split is the module's own rule:
+ * attribution degrades, a fact that decides behaviour refuses. Whether a file
+ * arrived decides what a chat says, so the caller that acts on it needs the
+ * REASON there is no receipt -- an ordinary message with none, a peer on a
+ * content contract this build does not know, or a bag that cannot be read --
+ * and not merely its absence.
+ *
+ * An envelope this build cannot read at all carries no receipt either: a
+ * receipt inside a version we do not understand is a fact stated under rules we
+ * cannot see.
+ */
+export function readEasyWireReceipt(metadata: unknown): A2aWireReceiptRead {
+  const read = readEasyWireEnvelope(metadata);
+  if (!read.ok) {
+    return read.reason === "absent"
+      ? { ok: false, reason: "absent" }
+      : { ok: false, reason: "malformed", ...(read.observedVersion === undefined ? {} : { observedVersion: read.observedVersion }) };
+  }
+  if (!metadata || typeof metadata !== "object") {
+    return { ok: false, reason: "absent" };
+  }
+  const raw = (metadata as Record<string, unknown>)[A2A_EASY_METADATA_KEY] as Record<string, unknown>;
+  return readA2aWireReceipt(raw.receipt);
 }
 
 /**
