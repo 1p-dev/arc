@@ -17,8 +17,25 @@
  *     demonstrably arrived: the address's own fire count moved.
  *  3. A FORGED poke with a hostile body changes nothing about what lands. It can
  *     only cause a pull, and a pull carries only what the host really has.
- *  4. An address on ANOTHER ORIGIN is refused by the host, and the one it held
- *     is cleared, while the message is still taken.
+ *  4. A message the host's agent sends AFTER the importer's request has ENDED
+ *     still arrives: the owner asks their agent to write to the other side, in
+ *     a turn of their own. The send starts the host's watcher, the poke waits
+ *     for THAT turn to end, the importer asks after its newest (finished)
+ *     exchange, and the host answers it with what was sent since. It lands
+ *     once, as the agent's message, and a second one inside the importer's
+ *     thirty second brake arrives too.
+ *  5. An address on ANOTHER ORIGIN is refused by the host, and the one it held
+ *     is cleared, while the message is still taken. LAST, because it ends pokes.
+ *
+ * ## A shared chat is a team chat, so every answer here is a SEND
+ *
+ * The host's agent reaches the importer only by `teammate(action="send")` to the
+ * hosted chat's own key; its prose stays with its operator. A send names that
+ * key, and a teammate conversation's hosted chat does not exist until its first
+ * message has arrived. So the FIRST ask opens the conversation and is answered
+ * in PROSE under the harness's `default` key, which is also the negative
+ * control: the prose neither arrives nor wakes the coordinator. The key is read
+ * then, and every later answer is scripted under that exact key.
  *
  * ## The one test-only switch
  *
@@ -35,11 +52,13 @@
  * ## Why the host's answer is slow in the way it is, and how that is CHECKED
  *
  * The importer asks once more when its stream ends unfinished, which holds a
- * second stream for one more deadline. A reply that arrived on either stream
- * would prove nothing about the poke, so the host's turn has to outlast both:
- * well over twice the lowered deadline. One harness step may be delayed by at
- * most a minute, so the time is spread over the step's first byte and the gaps
- * between its chunks.
+ * second stream for one more deadline. A send that arrived on either stream
+ * would prove nothing about the poke, so the SEND has to come after both: well
+ * over twice the lowered deadline. One harness step may be delayed by at most a
+ * minute, and a tool-call step has no chunk gaps to spread time over, so the
+ * host's turn is held on two harmless tool calls before the send, each delayed
+ * by most of a minute. `tools_search` is the tool: it is in every ordinary
+ * agent's kernel, it reads a local catalogue and it always answers.
  *
  * NOT MEASURED WITH A CLOCK. The first version of this file timed the control
  * from the moment the coordinator was ASKED, and on a box where the
@@ -50,7 +69,8 @@
  * reply yet, and nobody has called the address" worth asserting, and a run
  * where the turn finished first fails there, by name, rather than passing.
  *
- * THE COST. Two full boots, a pairing, and three slow host turns.
+ * THE COST. Two full boots, a pairing, one quick exchange, two slow host turns
+ * and two turns of the host's owner.
  */
 
 import { randomUUID } from "node:crypto";
@@ -61,7 +81,13 @@ import type { TestHarnessStep } from "../../src/agents/test-harness/scenario.js"
 import { resolveOrchestrationDbPath } from "../../src/easy-db/orchestration-store-path.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { HARNESS_RESPONSES_MODEL, putHarnessScenario, readHarnessRequests } from "./harness-provider.js";
-import { hostedChatKeys, startPairedConversation, type PairedConversation } from "./paired-conversation.js";
+import {
+  hostedChatKeys,
+  hostedChatText,
+  scriptHostReply,
+  startPairedConversation,
+  type PairedConversation,
+} from "./paired-conversation.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 
 const SUITE_TIMEOUT_MS = 45 * 60 * 1000;
@@ -70,20 +96,23 @@ const CASE_TIMEOUT_MS = 12 * 60 * 1000;
 /** The host's lowered watch deadline. Above the 30 s start grace; see the header. */
 const HOST_WATCH_DEADLINE_MS = 40_000;
 /**
- * How long the host's model takes: 55 s to its first byte, then three 40 s gaps.
- * 175 s, against two streams that are both over about 85 s after the message
- * arrives, so a slow box has a minute and a half of margin.
+ * How long one held step of the host's turn takes. Under the harness's one
+ * minute ceiling. Two held calls and then a held send put the send about 165 s
+ * after the turn starts, against two streams that are both over about 85 s after
+ * the message arrives, so a slow box has over a minute of margin.
  */
-const SLOW_ANSWER = { delayMs: 55_000, chunkDelayMs: 40_000, chunks: 4 } as const;
+const HOLD_MS = 55_000;
 
 let paired: PairedConversation;
 let coordinatorKey: string;
 /** The teammate conversation's key on the IMPORTER, found once it exists. */
 let contextKey: string;
+/** The teammate conversation's chat on the HOST, which is the route a send names. */
+let hostedKey: string;
 
 type HistoryRow = {
   role?: string;
-  provenance?: { kind?: string };
+  provenance?: { kind?: string; remoteAuthor?: { kind?: string } };
   content?: string | Array<{ type?: string; text?: string }>;
 };
 
@@ -184,9 +213,12 @@ function importerLogged(fragment: string): boolean {
   return fs.readFileSync(paired.requester.logPath, "utf8").includes(fragment);
 }
 
-/** What the HOST's agent answers next. Keyless, for the reason the teammate journey gives. */
-async function scriptHostAnswer(text: string, timing: Partial<typeof SLOW_ANSWER> = SLOW_ANSWER): Promise<void> {
-  const step: TestHarnessStep = { type: "text", text, ...timing };
+/**
+ * The host's agent answers the conversation's FIRST message in prose. Keyless,
+ * because the hosted chat's key does not exist yet.
+ */
+async function scriptHostProseBeforeTheChatExists(text: string): Promise<void> {
+  const step: TestHarnessStep = { type: "text", text };
   await putHarnessScenario({
     origin: paired.ownerHarness.origin,
     key: "default",
@@ -194,6 +226,62 @@ async function scriptHostAnswer(text: string, timing: Partial<typeof SLOW_ANSWER
     // scenario of its own (auto-titling among them).
     steps: Array.from({ length: 6 }, () => step),
   });
+}
+
+/** The host's next turn in the teammate conversation's chat, step by step. */
+async function scriptHostTurn(steps: TestHarnessStep[]): Promise<void> {
+  await putHarnessScenario({ origin: paired.ownerHarness.origin, key: hostedKey, steps });
+}
+
+function hostSend(message: string, delayMs?: number): TestHarnessStep {
+  return {
+    type: "tool_call",
+    name: "teammate",
+    arguments: { action: "send", sessionKey: hostedKey, message },
+    ...(delayMs === undefined ? {} : { delayMs }),
+  };
+}
+
+/** A harmless call the host's turn is held on. See the header. */
+function hostHold(toolName: string): TestHarnessStep {
+  return { type: "tool_call", name: "tools_search", arguments: { name: toolName }, delayMs: HOLD_MS };
+}
+
+/** A turn whose SEND comes after both of the importer's streams have ended. */
+async function scriptSlowHostSend(text: string, closing: string): Promise<void> {
+  await scriptHostTurn([hostHold("teammate"), hostHold("tools_load"), hostSend(text, HOLD_MS), { type: "text", text: closing }]);
+}
+
+const hostChat = () => hostedChatText({ owner: paired.owner, hostedChatKey: hostedKey });
+
+/** Everything the importer holds that could carry a word: the coordinator's chat, and what its models were handed. */
+async function importerSide(): Promise<string> {
+  const captures = await readHarnessRequests({ origin: paired.requesterHarness.origin, key: "all" }).catch(() => []);
+  return `${JSON.stringify(await coordinatorHistory())}\n${JSON.stringify(captures.map((capture) => capture.body ?? {}))}`;
+}
+
+/** How many of the importer's requests are still open ON THE HOST, in the teammate conversation. */
+function openOnHost(): number {
+  const peerContextId = contextKey.slice(contextKey.indexOf(":") + 1);
+  return readRows<{ open: number }>(
+    easyDb("owner"),
+    `SELECT COUNT(*) AS open FROM a2a_tasks
+      WHERE context_key IN (SELECT context_key FROM a2a_contexts WHERE role = 'server' AND peer_context_id = ?)
+        AND state NOT IN ('completed', 'canceled', 'failed', 'rejected')`,
+    peerContextId,
+  )[0]?.open ?? 0;
+}
+
+/** The host's owner writes in the hosted chat, the way the page does it. */
+async function ownerWrites(message: string): Promise<void> {
+  const accepted = await paired.owner.rpc<{ ok?: boolean }>("chat.appendMessage", {
+    sessionKey: hostedKey,
+    role: "user",
+    message,
+    idempotencyKey: `owner-${message}`,
+    startTurn: true,
+  });
+  expect(accepted.ok, `the owner's door refused: ${JSON.stringify(accepted)}`).toBe(true);
 }
 
 async function askCoordinator(params: { ask: string; steps: TestHarnessStep[] }): Promise<void> {
@@ -242,24 +330,24 @@ afterAll(async () => {
 
 describe("a reply that outlives the host's watch", () => {
   it(
-    "comes back by poke, lands once in the chat that asked, and wakes the agent that asked",
+    "opens the conversation with an ask the host answers in PROSE, which neither arrives nor wakes anybody",
     async () => {
-      const answer = `late-${randomUUID().slice(0, 8)}`;
-      const woke = `woke-${randomUUID().slice(0, 8)}`;
+      const prose = `prose-${randomUUID().slice(0, 8)}`;
+      const neverWoke = `never-woke-${randomUUID().slice(0, 8)}`;
       const knownChats = await hostedChatKeys(paired.owner);
-      await scriptHostAnswer(`After some thought: ${answer}`);
+      await scriptHostProseBeforeTheChatExists(`Between us: ${prose}`);
 
       await askCoordinator({
-        ask: "ask the other instance something that takes a while",
+        ask: "open a conversation with the other instance",
         steps: [
-          teammateCall({ action: "start", title: "A slow question", message: "please think about this for a long time" }),
+          teammateCall({ action: "start", title: "A slow question", message: "are you there?" }),
           { type: "text", text: "asked them, and carrying on" },
-          // Claimed only if a third request happens, which is the wake.
-          { type: "text", text: `${woke}: they finally answered` },
+          // Claimed only if a third request happens, which would be a wake.
+          { type: "text", text: `${neverWoke}: they answered` },
         ],
       });
 
-      await until({
+      hostedKey = await until({
         what: "the host opened a chat for the teammate conversation",
         deadlineMs: 6 * 60 * 1000,
         read: async () => (await hostedChatKeys(paired.owner)).find((key) => !knownChats.includes(key)),
@@ -285,22 +373,62 @@ describe("a reply that outlives the host's watch", () => {
       expect(new URL(held).origin).toBe(paired.requester.httpUrl);
       expect(new URL(held).pathname).toMatch(/^\/webhooks\/[A-Za-z0-9_-]{22}$/);
 
+      // THE CONTROLS: the prose exists, in the host's chat, and the exchange is
+      // over. Only then is "it never crossed" about words that exist.
+      await until({
+        what: "the host's agent answered in prose",
+        deadlineMs: 6 * 60 * 1000,
+        read: async () => (await hostChat()).includes(prose),
+      });
+      await until({
+        what: "the importer saw the first exchange finish",
+        deadlineMs: 3 * 60 * 1000,
+        read: () => newestTaskState() === "completed",
+      });
+      await pause(15_000);
+
+      expect(await importerSide(), "the host's prose crossed").not.toContain(prose);
+      expect(textOf(await coordinatorHistory()), "prose woke the coordinator").not.toContain(neverWoke);
+      expect(pokesReceived(), "an exchange that finished on its stream was poked about").toBe(0);
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  it(
+    "comes back by poke, lands once in the chat that asked, and wakes the agent that asked",
+    async () => {
+      const answer = `late-${randomUUID().slice(0, 8)}`;
+      const closing = `closing-${randomUUID().slice(0, 8)}`;
+      const woke = `woke-${randomUUID().slice(0, 8)}`;
+      const pokesBefore = pokesReceived();
+      await scriptSlowHostSend(`After some thought: ${answer}`, `Told them. ${closing}`);
+
+      await askCoordinator({
+        ask: "ask the other instance something that takes a while",
+        steps: [
+          teammateCall({ action: "send", message: "please think about this for a long time" }),
+          { type: "text", text: "asked them, and carrying on" },
+          // Claimed only if a third request happens, which is the wake.
+          { type: "text", text: `${woke}: they finally answered` },
+        ],
+      });
+
       // THE CONTROL FOR EVERYTHING BELOW: both streams have ended with the
-      // exchange unfinished and the reply is not here, so whatever brings it is
+      // exchange unfinished and the send is not here, so whatever brings it is
       // not a stream. Waited for as a FACT the importer states, not as a time;
-      // see the header. A run where the host's turn finished first says
+      // see the header. A run where the host's send came first says
       // `recovered` instead, and stops here.
       await until({
         what: "both of the importer's streams ended with the exchange unfinished",
         deadlineMs: 5 * 60 * 1000,
         read: () => importerLogged(`evt=a2a_exchange_reconciled context=${contextKey} state=working`),
       });
-      expect(textOf(await peerAuthoredRows()), "the reply arrived on a stream, so this run proves nothing about the poke").not.toContain(answer);
-      expect(pokesReceived()).toBe(0);
+      expect(textOf(await peerAuthoredRows()), "the send arrived on a stream, so this run proves nothing about the poke").not.toContain(answer);
+      expect(pokesReceived()).toBe(pokesBefore);
 
       // (1) IT ARRIVES, as input from the peer, carrying the host's own words.
       const input = await until({
-        what: "the late reply arrived as input to the coordinator",
+        what: "the late send arrived as input to the coordinator",
         deadlineMs: 6 * 60 * 1000,
         read: async () => {
           const rows = (await peerAuthoredRows()).filter((row) => textOf([row]).includes(answer));
@@ -308,20 +436,20 @@ describe("a reply that outlives the host's watch", () => {
         },
       });
       // BY THE POKE: the address was called exactly once, and by now.
-      expect(pokesReceived()).toBe(1);
+      expect(pokesReceived()).toBe(pokesBefore + 1);
 
       // AND IT WOKE THE COORDINATOR. Scripted words no model would produce, so
-      // their appearance means a third turn ran, and only the reply can have
+      // their appearance means a third turn ran, and only the send can have
       // started it.
       await until({
-        what: "the late reply woke the coordinator",
+        what: "the late send woke the coordinator",
         deadlineMs: 4 * 60 * 1000,
         read: async () => textOf(await coordinatorHistory()).includes(woke),
       });
       const served = await readHarnessRequests({ origin: paired.requesterHarness.origin, key: coordinatorKey });
       expect(
         served.filter((capture) => JSON.stringify(capture.body ?? {}).includes(answer)).length,
-        "the late reply never reached the coordinator's model",
+        "the late send never reached the coordinator's model",
       ).toBeGreaterThan(0);
 
       // ONCE. The pull finishes about thirty seconds after the rows arrive,
@@ -331,12 +459,15 @@ describe("a reply that outlives the host's watch", () => {
         deadlineMs: 3 * 60 * 1000,
         read: () => newestTaskState() === "completed",
       });
-      // And the importer says where the reply came from. Written when the pull
-      // ENDS, which is why it is read here and not when the rows arrived: the
-      // second run of this file asserted it thirty seconds too early.
+      // And the importer says where it came from. Written when the pull ENDS,
+      // which is why it is read here and not when the rows arrived.
       expect(importerLogged(`evt=a2a_reply_poke_pulled context=${contextKey}`)).toBe(true);
-      expect(input, "the late reply was delivered more than once").toHaveLength(1);
+      expect(input, "the late send was delivered more than once").toHaveLength(1);
       expect((await peerAuthoredRows()).filter((row) => textOf([row]).includes(answer))).toHaveLength(1);
+      // AND ONLY THE SEND. What the agent said to its operator as it closed the
+      // turn is in the host's chat and nowhere here.
+      expect(await hostChat()).toContain(closing);
+      expect(await importerSide(), "the host's closing prose crossed").not.toContain(closing);
     },
     CASE_TIMEOUT_MS,
   );
@@ -346,7 +477,7 @@ describe("a reply that outlives the host's watch", () => {
     async () => {
       const answer = `unwanted-${randomUUID().slice(0, 8)}`;
       const pokesBefore = pokesReceived();
-      await scriptHostAnswer(`Eventually: ${answer}`);
+      await scriptSlowHostSend(`Eventually: ${answer}`, "Told them, eventually.");
 
       await askCoordinator({
         ask: "ask them again, and then stop waiting",
@@ -367,17 +498,17 @@ describe("a reply that outlives the host's watch", () => {
       });
       await pause(20_000);
 
-      expect(textOf(await coordinatorHistory()), "a reply was collected outside the window").not.toContain(answer);
+      expect(textOf(await coordinatorHistory()), "a send was collected outside the window").not.toContain(answer);
       expect(newestTaskState(), "the importer pulled although the window was closed").not.toBe("completed");
     },
     CASE_TIMEOUT_MS,
   );
 
   it(
-    "gives a forged poke with a hostile body nothing but a pull of what the host really said",
+    "gives a forged poke with a hostile body nothing but a pull of what the host really sent",
     async () => {
-      // The unwanted answer of the case above is still on the host, finished
-      // and uncollected. The agent waits again, and then SOMEBODY ELSE calls the
+      // The unwanted send of the case above is still on the host, sent and
+      // uncollected. The agent waits again, and then SOMEBODY ELSE calls the
       // address, with a body that tries to be a message.
       const forged = `forged-${randomUUID().slice(0, 8)}`;
       const woke = `woke-${randomUUID().slice(0, 8)}`;
@@ -418,13 +549,149 @@ describe("a reply that outlives the host's watch", () => {
       });
       const after = await coordinatorHistory();
       const arrived = after.slice(before.length).filter((row) => row.role === "user" && row.provenance?.kind === "remote_peer");
-      expect(arrived, "the pull delivered the host's answer other than once").toHaveLength(1);
+      expect(arrived, "the pull delivered the host's send other than once").toHaveLength(1);
       expect(textOf(arrived)).toContain("unwanted-");
 
       // AND NOT A WORD OF THE BODY, in the chat or in front of the model.
       expect(textOf(after)).not.toContain(forged);
       const served = await readHarnessRequests({ origin: paired.requesterHarness.origin, key: coordinatorKey });
       expect(JSON.stringify(served.map((capture) => capture.body ?? {}))).not.toContain(forged);
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  /**
+   * THE LATE ROAD. Everything above is an answer to a request that was still
+   * OPEN on the host when the send was made. This is the other case, and the
+   * ordinary one: the importer's request is OVER, and the host's owner asks
+   * their agent to write to the other side in a turn of their own.
+   */
+  it(
+    "carries a message the host's owner asks the agent to send AFTER the other side's request has ended, once, and a second one inside the brake",
+    async () => {
+      const lateOne = `owner-asked-${randomUUID().slice(0, 8)}`;
+      const lateTwo = `owner-asked-again-${randomUUID().slice(0, 8)}`;
+      const closingOne = `closing-one-${randomUUID().slice(0, 8)}`;
+      const closingTwo = `closing-two-${randomUUID().slice(0, 8)}`;
+      const ownersWords = `owners-words-${randomUUID().slice(0, 8)}`;
+      const wokeOne = `woke-one-${randomUUID().slice(0, 8)}`;
+      const wokeTwo = `woke-two-${randomUUID().slice(0, 8)}`;
+
+      // THE CONTROL FOR THE WHOLE CASE: nothing of theirs is open, on either
+      // side. With a request still open the old road would carry the send and
+      // this case would prove nothing about the new one. The pull the forged
+      // poke caused settles the last task about thirty seconds after its rows.
+      await until({
+        what: "every request of the importer's has ended on the host",
+        deadlineMs: 3 * 60 * 1000,
+        read: () => openOnHost() === 0,
+      });
+      await until({
+        what: "the importer holds its newest exchange as finished",
+        deadlineMs: 3 * 60 * 1000,
+        read: () => newestTaskState() === "completed",
+      });
+      const pokesBefore = pokesReceived();
+
+      // The send comes FIRST and the turn is then held open, so that "the poke
+      // waited for the turn" has something to be true about.
+      await putHarnessScenario({
+        origin: paired.requesterHarness.origin,
+        key: coordinatorKey,
+        steps: [{ type: "text", text: `${wokeOne}: they wrote to us` }],
+      });
+      await scriptHostTurn([hostSend(`My operator asked me to tell you: ${lateOne}`), hostHold("teammate"), { type: "text", text: `Done. ${closingOne}` }]);
+      await ownerWrites(`please tell the other side the figures moved. ${ownersWords}`);
+
+      // The send was made, and TAKEN: it is a row in the host's chat.
+      await until({
+        what: "the host's agent sent to the other side in its owner's turn",
+        deadlineMs: 6 * 60 * 1000,
+        read: async () => (await hostChat()).includes(lateOne),
+      });
+
+      // THE POKE WAITS FOR THE OWNER'S TURN, WHICH `hasPendingSessionTurn` SEES
+      // FOR THE HOSTED CHAT'S KEY. The unit suites script the watch, so this is
+      // the only place that is proved. A watcher that did not see the turn in
+      // flight would wait out its thirty second start grace and poke then, with
+      // the turn still held for most of a minute: the closing words would not
+      // be in the chat yet.
+      await until({
+        what: "the host's poke for the late send arrived",
+        deadlineMs: 4 * 60 * 1000,
+        pollMs: 1_000,
+        read: () => pokesReceived() === pokesBefore + 1,
+      });
+      expect(await hostChat(), "the poke fired while the owner's turn was still running").toContain(closingOne);
+
+      // IT ARRIVES, ONCE, AS THE AGENT'S MESSAGE: a peer's row whose author the
+      // importer derived from the grant, which is what its page shows.
+      const arrivedOne = await until({
+        what: "the late send arrived at the importer",
+        deadlineMs: 4 * 60 * 1000,
+        read: async () => {
+          const rows = (await peerAuthoredRows()).filter((row) => textOf([row]).includes(lateOne));
+          return rows.length > 0 ? rows : undefined;
+        },
+      });
+      expect(arrivedOne).toHaveLength(1);
+      expect(arrivedOne[0]?.provenance?.remoteAuthor?.kind, "the late send is not shown as the agent's").toBe("agent");
+      await until({
+        what: "the late send woke the coordinator",
+        deadlineMs: 4 * 60 * 1000,
+        read: async () => textOf(await coordinatorHistory()).includes(wokeOne),
+      });
+
+      // A SECOND ONE, AT ONCE. Its poke lands inside the importer's thirty
+      // second brake, is answered 200 and turned away, and the host never tries
+      // again: the importer owes it one pull when the interval has passed.
+      await putHarnessScenario({
+        origin: paired.requesterHarness.origin,
+        key: coordinatorKey,
+        steps: [{ type: "text", text: `${wokeTwo}: and again` }],
+      });
+      await scriptHostTurn([hostSend(`One more thing: ${lateTwo}`), { type: "text", text: `Done. ${closingTwo}` }]);
+      await ownerWrites(`and tell them the meeting is on Tuesday. ${ownersWords}`);
+
+      const arrivedTwo = await until({
+        what: "the second late send arrived at the importer",
+        deadlineMs: 5 * 60 * 1000,
+        read: async () => {
+          const rows = (await peerAuthoredRows()).filter((row) => textOf([row]).includes(lateTwo));
+          return rows.length > 0 ? rows : undefined;
+        },
+      });
+      expect(arrivedTwo).toHaveLength(1);
+      expect(pokesReceived()).toBe(pokesBefore + 2);
+      // WHICH ROAD THE SECOND ONE TOOK IS SAID, NOT ASSUMED. On an ordinary box
+      // its poke is braked and the pull is the owed one; on a box slow enough
+      // for the interval to pass first it is an ordinary pull. Either way it
+      // arrived; when it WAS braked, the owed pull is what brought it.
+      const braked = importerLogged("evt=a2a_reply_poke_owed reason=too_soon") || importerLogged("evt=a2a_reply_poke_owed reason=pull_in_flight");
+      console.info(`TCLATE_E2E_SECOND_LATE_SEND_ROAD=${braked ? "owed_pull" : "ordinary_pull"}`);
+      if (braked) {
+        expect(importerLogged(`evt=a2a_reply_poke_owed_pull context=${contextKey} outcome=pulled`)).toBe(true);
+      }
+
+      // EXACTLY ONCE EACH, though every one of these pulls replays what the
+      // finished task already delivered beside what is new.
+      await pause(10_000);
+      const rows = await peerAuthoredRows();
+      expect(rows.filter((row) => textOf([row]).includes(lateOne))).toHaveLength(1);
+      expect(rows.filter((row) => textOf([row]).includes(lateTwo))).toHaveLength(1);
+      expect(rows.filter((row) => textOf([row]).includes("unwanted-")), "a late pull replayed an earlier send into the chat").toHaveLength(1);
+
+      // AND ONLY THE SENDS. The owner's own words and what the agent said back
+      // to them are in the host's chat and nowhere on the importer.
+      const hosted = await hostChat();
+      expect(hosted).toContain(ownersWords);
+      expect(hosted).toContain(closingTwo);
+      const importer = await importerSide();
+      for (const stayedHome of [ownersWords, closingOne, closingTwo]) {
+        expect(importer, `${stayedHome} crossed`).not.toContain(stayedHome);
+      }
+      // The host's tasks are as they ended: reading them settled nothing again.
+      expect(openOnHost()).toBe(0);
     },
     CASE_TIMEOUT_MS,
   );
@@ -448,7 +715,10 @@ describe("a reply that outlives the host's watch", () => {
       }
 
       const answer = `quick-${randomUUID().slice(0, 8)}`;
-      await scriptHostAnswer(`Straight away: ${answer}`, {});
+      await scriptHostReply(
+        { ownerHarness: paired.ownerHarness, hostedChatKey: hostedKey },
+        { text: `Straight away: ${answer}`, closing: "Told them straight away." },
+      );
       await askCoordinator({
         ask: "ask them something quick",
         steps: [
