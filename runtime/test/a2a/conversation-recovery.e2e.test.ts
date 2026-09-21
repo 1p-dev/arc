@@ -39,7 +39,7 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { waitForProvisionedAgent } from "./easy-instance.js";
-import { waitForAssistantText, waitForResponsiveInstance } from "./harness-provider.js";
+import { putHarnessScenario, waitForAssistantText, waitForResponsiveInstance } from "./harness-provider.js";
 import { scriptHostReply, startPairedConversation, type PairedConversation } from "./paired-conversation.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 
@@ -290,6 +290,20 @@ describe("what the chat says when the other instance stops answering", () => {
       // taken back. The host is up: the case before it brought it back.
       const before = await deliveryNoticeCount();
       const inFlight = `inflight-${randomUUID().slice(0, 8)}`;
+      // THE HOST'S MODEL IS HELD, so "killed while the turn is in flight" is a
+      // fact and not a race. The harness otherwise echoes in about a second,
+      // and on a quiet box the whole exchange had COMPLETED before the kill
+      // landed: the importer then had nothing to say and nothing unfinished,
+      // and this case waited four minutes for a notice that could not come
+      // (found when the removal pass re-ran this file; the kept transcript
+      // shows the echo one second after the send). The user row is written
+      // when the message is admitted, before the model is called, so the
+      // arrival wait below still sees it.
+      await putHarnessScenario({
+        origin: paired.ownerHarness.origin,
+        key: paired.hostedChatKey,
+        steps: [{ type: "text", text: `held: ${inFlight}`, delayMs: 55_000 }],
+      });
       const ack = await paired.requester.rpc<{ status?: string }>("chat.send", {
         sessionKey: paired.directChatKey,
         message: `please repeat exactly: ${inFlight}`,
