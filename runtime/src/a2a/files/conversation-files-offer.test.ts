@@ -1,0 +1,264 @@
+/**
+ * The attach path, against the REAL instance transfer component and the real access layer.
+ *
+ * Production ports, the instance's own database, real workspaces owned by two
+ * different local agents, and the adapter booted the way a gateway boots it.
+ * Nothing is fetched here: what is under test is what gets OFFERED, under whose
+ * authority, what the crossing text says, and that one assistant row is one set.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { getEasyDb } from "../../easy-db/database.js";
+import { workspaceCreate } from "../../workspaces/manager.js";
+import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a.test-helpers.js";
+import { ensureA2aLocalChat } from "../conversation/local-chat.js";
+import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
+import { ensureSelfA2aPeer } from "../service.js";
+import { openA2aContext } from "../store/contexts.js";
+import { createA2aGrant } from "../store/grants.js";
+import { upsertA2aPeer } from "../store/peers.js";
+import { upsertA2aPublishedAgent } from "../store/publications.js";
+import type { A2aContext } from "../store/types.js";
+import { A2A_TWO_INSTANCE_TEST_ENV } from "../two-instance-test-mode.js";
+import {
+  a2aFilesNamedInText,
+  a2aOfferedFilesFor,
+  prepareA2aOutgoingFiles,
+  resetA2aConversationFileOffersForTests,
+  resolveA2aTransferSendingActor,
+  rewriteA2aWorkspaceLinksForCrossing,
+} from "./conversation-files-offer.js";
+import { getA2aInstanceTransfer, resetA2aInstanceTransferForTests } from "./instance-transfer-adapter.js";
+import { readA2aTransferNotices } from "./transfer-notice.test-helpers.js";
+
+const HOST_AGENT = "files-offer-host";
+const OTHER_AGENT = "files-offer-other";
+const PEER = createA2aTestKeys();
+const ENV_NAMES = ["EASY_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "EASY_TEST_HARNESS_PROVIDER"] as const;
+
+let env: A2aTestEnvironment;
+let chatNumber = 0;
+const workspaceOf = new Map<string, { id: string; localPath: string }>();
+const previousEnv = new Map<string, string | undefined>();
+
+beforeEach(async () => {
+  env = createA2aTestEnvironment("a2a-files-offer-");
+  env.writeAgentsConfig([{ id: "main", default: true }, { id: HOST_AGENT }, { id: OTHER_AGENT }]);
+  getEasyDb();
+  const workspaces = path.resolve(resolveEasyWorkspacesDir());
+  const tempRoots = [path.resolve(os.tmpdir()), fs.realpathSync.native(os.tmpdir())];
+  if (!tempRoots.some((temp) => workspaces.startsWith(`${temp}${path.sep}`))) {
+    throw new Error("the workspaces root is not under the temp directory; refusing to provision anything here");
+  }
+  for (const agentId of [HOST_AGENT, OTHER_AGENT]) {
+    const made = await workspaceCreate({
+      name: `${agentId} workspace`,
+      localPath: path.join(env.directory, "workspaces", agentId),
+      agentId,
+      projectLinkMode: "owner-managed",
+    });
+    workspaceOf.set(agentId, { id: made.id, localPath: made.localPath });
+  }
+  for (const name of ENV_NAMES) {
+    previousEnv.set(name, process.env[name]);
+  }
+  // Nothing is fetched, so nothing listens here: an offer only needs an address to name.
+  process.env.EASY_GATEWAY_PUBLIC_URL = "http://127.0.0.1:9";
+  process.env[A2A_TWO_INSTANCE_TEST_ENV] = "1000";
+  process.env.EASY_TEST_HARNESS_PROVIDER = "1";
+});
+
+afterEach(async () => {
+  resetA2aConversationFileOffersForTests();
+  await (await getA2aInstanceTransfer())?.notices.idle();
+  await resetA2aInstanceTransferForTests();
+  for (const [name, value] of previousEnv) {
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
+  }
+  env.dispose();
+});
+
+function write(agentId: string, relativePath: string, bytes: string): { id: string; link: string } {
+  const workspace = workspaceOf.get(agentId)!;
+  const absolute = path.join(workspace.localPath, relativePath);
+  fs.mkdirSync(path.dirname(absolute), { recursive: true });
+  fs.writeFileSync(absolute, bytes);
+  return { id: workspace.id, link: `workspace://${workspace.id}/${relativePath}` };
+}
+
+async function hostedConversation(): Promise<A2aContext> {
+  chatNumber += 1;
+  const self = await ensureSelfA2aPeer();
+  if (!self.ok) {
+    throw new Error(`self peer unavailable: ${self.reason}`);
+  }
+  const peer = await upsertA2aPeer({ publicKey: PEER.publicKey, label: "importer" });
+  const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: HOST_AGENT });
+  const grant = await createA2aGrant({
+    direction: A2A_INCOMING_GRANT_DIRECTION,
+    granteePeerId: peer.peerId,
+    publicationId: publication.publicationId,
+    state: "active",
+    returnOrigin: "http://127.0.0.1:9",
+  });
+  const sessionKey = `agent:${HOST_AGENT}:a2a:files-offer-${chatNumber}`;
+  await ensureA2aLocalChat({ sessionKey, agentId: HOST_AGENT });
+  return await openA2aContext({
+    grantId: grant.grantId,
+    role: "server",
+    peerContextId: `their-context-${chatNumber}`,
+    localSessionKey: sessionKey,
+    localAgentId: HOST_AGENT,
+    returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+  });
+}
+
+async function setsOf(contextKey: string) {
+  const adapter = await getA2aInstanceTransfer();
+  return adapter?.component.list({ purpose: { kind: "a2a-conversation", ref: contextKey } }) ?? [];
+}
+
+describe("a link that only works here", () => {
+  const sent = () => true;
+  const notSent = () => false;
+
+  it("becomes the file's plain name in the crossing text, in every form an agent writes one", () => {
+    const text =
+      "Here: workspace://ws-1/kb/report.pdf. Also [the notes](workspace://ws-1/kb/notes%20v2.md), " +
+      "![](workspace://ws-1/img/chart.png), ![the shop](workspace://ws-1/img/shop.png) " +
+      "and [chart.png](workspace://ws-1/img/chart.png)!";
+    expect(rewriteA2aWorkspaceLinksForCrossing(text, sent)).toBe(
+      "Here: report.pdf. Also the notes (notes v2.md), chart.png, the shop (shop.png) and chart.png!",
+    );
+    // ONE parenthesis for a link that has a label, never two; a label that is empty or only repeats the
+    // name reads as a bare link.
+    expect(rewriteA2aWorkspaceLinksForCrossing(text, notSent)).toBe(
+      "Here: report.pdf (not sent). Also the notes (notes v2.md, not sent), chart.png (not sent), " +
+        "the shop (shop.png, not sent) and chart.png (not sent)!",
+    );
+  });
+
+  it("leaves alone what the grammar's owner does not read, and every other word", () => {
+    for (const text of ["no links at all", "workspace://", "see workspace://ws-1/../../etc/passwd", "https://example.com/a.pdf"]) {
+      expect(rewriteA2aWorkspaceLinksForCrossing(text, sent)).toBe(text);
+    }
+    expect(a2aFilesNamedInText("a workspace://ws-1/a.txt b workspace://ws-1/a.txt, c workspace://ws-2/b/c.txt")).toEqual([
+      { workspaceId: "ws-1", path: "a.txt" },
+      { workspaceId: "ws-2", path: "b/c.txt" },
+    ]);
+  });
+});
+
+describe("a hosted agent's reply", () => {
+  it("offers what it names under the AGENT's own authority, once per row, and crosses without its local links", async () => {
+    const conversation = await hostedConversation();
+    const mine = write(HOST_AGENT, "out/report.pdf", "the report");
+    const theirs = write(OTHER_AGENT, "private/secret.txt", "not the hosted agent's to share");
+    const reply = {
+      entryId: "row-1",
+      parts: [{ kind: "text" as const, text: `Done: ${mine.link} and also ${theirs.link}` }],
+    };
+    const first = await a2aOfferedFilesFor(conversation, reply);
+    expect(first.crossing).toEqual([{ kind: "text", text: "Done: report.pdf and also secret.txt (not sent)" }]);
+    expect(first.sets).toHaveLength(1);
+    expect(await setsOf(conversation.contextKey)).toMatchObject([{ direction: "outbound", state: "offered", filesTotal: 1 }]);
+
+    // THE SAME ROW AGAIN, as a reconnect and the late pull read it: the same set, the same words, no second set.
+    const again = await a2aOfferedFilesFor(conversation, reply);
+    expect(again).toEqual(first);
+    expect(await setsOf(conversation.contextKey)).toHaveLength(1);
+
+    // The sending chat is told once, with a count of what was left out and no name in the words.
+    await (await getA2aInstanceTransfer())?.notices.idle();
+    const [said] = readA2aTransferNotices(conversation.localSessionKey);
+    expect(said.data).toMatchObject({ state: "offered", side: "sender", filesTotal: 1, skipped: 1, names: ["report.pdf"] });
+    expect(said.text).toContain("1 more file that was named could not be read here and was not offered.");
+    expect(said.text).not.toContain("report");
+    expect(said.text).not.toContain("secret");
+  });
+
+  it("still crosses when nothing it names is its own to share, and offers nothing", async () => {
+    const conversation = await hostedConversation();
+    const theirs = write(OTHER_AGENT, "private/secret.txt", "not the hosted agent's to share");
+    const files = await a2aOfferedFilesFor(conversation, {
+      entryId: "row-2",
+      parts: [{ kind: "text", text: `Take ${theirs.link}` }],
+    });
+    expect(files).toEqual({ sets: [], crossing: [{ kind: "text", text: "Take secret.txt (not sent)" }] });
+    expect(await setsOf(conversation.contextKey)).toEqual([]);
+  });
+
+  it("is never read on a conversation this instance did not host, and a reply with no links is handed back as it was", async () => {
+    const conversation = await hostedConversation();
+    const mine = write(HOST_AGENT, "out/report.pdf", "the report");
+    const asClient = await a2aOfferedFilesFor(
+      { ...conversation, role: "client" },
+      { entryId: "row-3", parts: [{ kind: "text", text: mine.link }] },
+    );
+    expect(asClient).toEqual({ sets: [] });
+    const plain = await a2aOfferedFilesFor(conversation, { entryId: "row-4", parts: [{ kind: "text", text: "No files." }] });
+    expect(plain).toEqual({ sets: [], crossing: [{ kind: "text", text: "No files." }] });
+    expect(await setsOf(conversation.contextKey)).toEqual([]);
+  });
+});
+
+describe("a local person's message", () => {
+  it("offers its attachments and the files it links as ONE set, under the chat's local actor", async () => {
+    const conversation = await hostedConversation();
+    expect(resolveA2aTransferSendingActor(conversation.localSessionKey)).toBe(HOST_AGENT);
+    const attached = write(HOST_AGENT, "attachments/2026/sep/21/photo (2).jpg", "jpeg bytes");
+    const linked = write(HOST_AGENT, "kb/notes.md", "# notes");
+    const prepared = await prepareA2aOutgoingFiles({
+      contextKey: conversation.contextKey,
+      sessionKey: conversation.localSessionKey,
+      text: `Have a look, and at ${linked.link} too`,
+      attachments: [
+        { workspaceId: attached.id, path: "attachments/2026/sep/21/photo (2).jpg", fileName: "photo.jpg", mimeType: "image/jpeg" },
+      ],
+    });
+    if (!prepared.ok) {
+      throw new Error(`refused: ${prepared.reason}`);
+    }
+    expect(prepared.text).toBe("Have a look, and at notes.md too");
+    expect(prepared.offer).toMatchObject({ fileCount: 2, totalBytes: 17 });
+    await (await getA2aInstanceTransfer())?.notices.idle();
+    expect(readA2aTransferNotices(conversation.localSessionKey)[0].data).toMatchObject({
+      side: "sender",
+      names: ["photo.jpg", "kb/notes.md"],
+    });
+  });
+
+  it("is NOT sent when an attachment cannot be offered, and makes no set", async () => {
+    const conversation = await hostedConversation();
+    const theirs = write(OTHER_AGENT, "private/secret.txt", "another agent's");
+    const prepared = await prepareA2aOutgoingFiles({
+      contextKey: conversation.contextKey,
+      sessionKey: conversation.localSessionKey,
+      text: "with an attachment",
+      attachments: [{ workspaceId: theirs.id, path: "private/secret.txt", fileName: "secret.txt", mimeType: "text/plain" }],
+    });
+    expect(prepared).toEqual({ ok: false, reason: "unauthorized" });
+    expect(await setsOf(conversation.contextKey)).toEqual([]);
+  });
+
+  it("crosses unchanged, and asks the component nothing, when it carries no files", async () => {
+    const conversation = await hostedConversation();
+    expect(
+      await prepareA2aOutgoingFiles({
+        contextKey: conversation.contextKey,
+        sessionKey: conversation.localSessionKey,
+        text: "just words",
+        attachments: [],
+      }),
+    ).toEqual({ ok: true, text: "just words" });
+  });
+});

@@ -273,6 +273,27 @@ describe("chat.send and an imported agent", () => {
       );
     });
 
+    it("lifts the attachment manifest out of what crosses, and keeps the whole message for the person's own chat", async () => {
+      const manifest =
+        '<chat-attachments>[{"workspaceId":"ws-main","path":"attachments/2026/sep/21/q3.csv","fileName":"q3.csv","mimeType":"text/csv","size":2048}]</chat-attachments>';
+      const message = `the numbers, attached\n\n${manifest}`;
+      await sendTo(REMOTE_CHAT, { message, client: BROWSER });
+      expect(sendSpy).toHaveBeenCalledTimes(1);
+      const handed = sendSpy.mock.calls[0]?.[0] as { text: string; localText: string; prepareFiles?: unknown };
+      // STRUCTURE, through the manifest's one codec: what may cross holds no manifest at all.
+      expect(handed.text).toBe("the numbers, attached");
+      expect(handed.text).not.toContain("chat-attachments");
+      expect(handed.localText).toBe(message);
+      expect(handed.prepareFiles).toBeTypeOf("function");
+    });
+
+    it("hands over files with no words as an EMPTY crossing text, never as the manifest", async () => {
+      const manifest =
+        '<chat-attachments>[{"workspaceId":"ws-main","path":"a.png","fileName":"a.png","mimeType":"image/png","size":10}]</chat-attachments>';
+      await sendTo(REMOTE_CHAT, { message: manifest, client: BROWSER });
+      expect(sendSpy.mock.calls[0]?.[0]).toMatchObject({ text: "", localText: manifest });
+    });
+
     it("control: an ordinary sentence cancels nothing", async () => {
       await sendTo(REMOTE_CHAT, { client: BROWSER });
       expect(cancelSpy).not.toHaveBeenCalled();

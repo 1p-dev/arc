@@ -88,6 +88,15 @@ export type A2aExchangeRefusal =
    */
   | "nothing_to_send"
   /**
+   * The message carried files and they could not be offered, so NOTHING was sent.
+   *
+   * OUTBOUND ONLY, like the one above. A message that crossed having quietly
+   * lost its attachment is the success `docs/files.md` forbids a sender from
+   * reporting, so the person is told and the words stay with them. The detail is
+   * a transfer refusal token.
+   */
+  | "files_not_offered"
+  /**
    * The agent is reachable and this WAY IN is not built.
    *
    * After the flip a direct chat carries a turn to an imported agent and the
@@ -196,6 +205,17 @@ export type A2aArtifactNotice = {
   taskKey: string;
   localSessionKey?: string;
   atMs: number;
+  /**
+   * The delivery key of the user turn the artifact's MESSAGE became, and only when one was delivered.
+   *
+   * A person's message carries its files as parts, and the chat is told about
+   * them by entries that belong beneath that message. The message's row is
+   * written when its turn starts, so whoever writes those entries needs to know
+   * which row to wait for, and whether one is coming at all: files with no
+   * words deliver no turn, and an artifact on a reply stream has no message of
+   * its own here. Absent in both of those cases, and then nothing waits.
+   */
+  deliveredMessageKey?: string;
 } & A2aTaskArtifact;
 
 /**

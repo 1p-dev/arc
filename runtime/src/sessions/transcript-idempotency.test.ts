@@ -2,7 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "./transcript-records.js";
 import {
+  findClientMessageInTranscriptTail,
   findIdempotentEntryInTranscriptTail,
   findIdempotentEntryInTranscriptTailSync,
   IDEMPOTENCY_TAIL_BYTES,
@@ -146,5 +148,21 @@ describe("transcript idempotency window", () => {
     await expect(findIdempotentEntryInTranscriptTail(file, "k")).resolves.toEqual({});
     // The gateway twin asks a boolean of exactly this, and must still say yes.
     expect(findIdempotentEntryInTranscriptTailSync(file, "k") !== undefined).toBe(true);
+  });
+
+  it("finds a delivered message by its client id, as a user row or as a mid-turn message, and nothing else by it", async () => {
+    const file = writeTranscript([
+      { type: "message", id: "u-1", parentId: null, message: { role: "user", content: "hello", clientMessageId: "a2a:message:g:c:m-1" } },
+      // A message that joined a turn already running is a custom row, and carries the same key in its details.
+      { type: "custom_message", id: "c-1", customType: MID_TURN_MESSAGE_CUSTOM_TYPE, details: { clientMessageId: "a2a:message:g:c:m-2" } },
+      // The same string in the OTHER key's place is an idempotent entry, not a delivered message.
+      { type: "message", id: "s-1", parentId: null, message: { role: "user", idempotencyKey: "a2a:message:g:c:m-3" } },
+    ]);
+    await expect(findClientMessageInTranscriptTail(file, "a2a:message:g:c:m-1")).resolves.toEqual({ entryId: "u-1" });
+    await expect(findClientMessageInTranscriptTail(file, "a2a:message:g:c:m-2")).resolves.toEqual({ entryId: "c-1" });
+    await expect(findClientMessageInTranscriptTail(file, "a2a:message:g:c:m-3")).resolves.toBeUndefined();
+    await expect(findClientMessageInTranscriptTail(path.join(dir, "absent.jsonl"), "a2a:message:g:c:m-1")).resolves.toBeUndefined();
+    // And the idempotency question is not answered by a client id.
+    await expect(findIdempotentEntryInTranscriptTail(file, "a2a:message:g:c:m-1")).resolves.toBeUndefined();
   });
 });

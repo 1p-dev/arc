@@ -45,7 +45,14 @@ import { stampA2aTaskOrigin, touchA2aTask } from "../store/tasks.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
 import type { A2aContext } from "../store/types.js";
 import { projectForPeer } from "../projection/public.js";
-import type { A2aSendResult, A2aTransport } from "../transport/types.js";
+import {
+  a2aOutboundMessageIsEmpty,
+  assertA2aTransportCarriesFiles,
+  type A2aOutboundFilePart,
+  type A2aOutboundTransferOffer,
+  type A2aSendResult,
+  type A2aTransport,
+} from "../transport/types.js";
 import type { A2aWireAuthor } from "../wire/envelope.js";
 import { a2aTaskKey } from "./correlation.js";
 import { openA2aClientContext } from "./context-service.js";
@@ -247,6 +254,28 @@ export async function sendA2aConversationMessage(params: {
    * treats a run with no owner recorded.
    */
   requester?: { deviceId?: string; connId?: string };
+  /**
+   * What the person's own chat records, when it is more than what crosses.
+   *
+   * A message with attachments is written to the LOCAL transcript whole, with
+   * its attachment manifest and its local links, exactly as any local message
+   * is; `text` is what is left once the manifest has been lifted out.
+   */
+  localText?: string;
+  /**
+   * The files this message carries, made into an offer once the conversation
+   * is known, and the text as it may cross.
+   *
+   * INJECTED, BECAUSE THE TRANSFER GRAPH MUST NOT FOLLOW THE CONVERSATION LAYER
+   * (`plugin-graph-budget`). `files/conversation-files-offer.ts` owns it and
+   * `chat.send`'s remote branch passes it. It is handed the PROJECTED text, so
+   * nothing it returns has skipped the allowlist. A refusal stops the send: an
+   * attachment that cannot be offered must never cross as a message without it.
+   */
+  prepareFiles?: (
+    context: A2aContext,
+    crossingText: string,
+  ) => Promise<{ ok: true; text: string; offer?: A2aOutboundTransferOffer["offer"] } | { ok: false; reason: string }>;
   deps?: A2aOutboundDeps;
 }): Promise<A2aOutboundSendResult> {
   const deps = params.deps ?? {};
@@ -261,7 +290,9 @@ export async function sendA2aConversationMessage(params: {
     .map((part) => part.text)
     .join("\n")
     .trim();
-  if (!outboundText) {
+  // A message that carries files may have no words at all; what it carries is decided below,
+  // once there is a conversation to offer them in.
+  if (!outboundText && !params.prepareFiles) {
     return { status: "refused", reason: "nothing_to_send", detail: "nothing in this message may cross" };
   }
 
@@ -290,7 +321,7 @@ export async function sendA2aConversationMessage(params: {
   const { entry, storePath } = loadSessionEntry(params.sessionKey);
   if (chat.kind === "imported_agent" && entry?.sessionId) {
     appendUserTranscriptMessage({
-      message: params.text,
+      message: params.localText ?? params.text,
       savedImages: [],
       sessionKey: params.sessionKey,
       sessionId: entry.sessionId,
@@ -304,6 +335,26 @@ export async function sendA2aConversationMessage(params: {
       timestamp: now(),
       createIfMissing: true,
     });
+  }
+
+  // THE FILES, BEFORE A HOP IS SPENT ON A MESSAGE THAT MAY NOT LEAVE. The person's row is already in
+  // their chat, as it is for every refusal below: they said it.
+  let crossingText = outboundText ?? "";
+  let files: A2aOutboundFilePart[] | undefined;
+  if (params.prepareFiles) {
+    const prepared = await params.prepareFiles(context, crossingText);
+    if (!prepared.ok) {
+      return { status: "refused", reason: "files_not_offered", detail: prepared.reason };
+    }
+    crossingText = prepared.text.trim();
+    files = prepared.offer ? [{ offer: prepared.offer }] : undefined;
+  }
+  if (a2aOutboundMessageIsEmpty({ text: crossingText, ...(files ? { files } : {}) })) {
+    return { status: "refused", reason: "nothing_to_send", detail: "nothing in this message may cross" };
+  }
+  const uncarried = assertA2aTransportCarriesFiles(params.transport, files ? { files } : {});
+  if (uncarried) {
+    return { status: "refused", reason: "files_not_offered", ...(uncarried.detail ? { detail: uncarried.detail } : {}) };
   }
 
   const hop = await takeA2aOutboundHop({
@@ -344,7 +395,8 @@ export async function sendA2aConversationMessage(params: {
           peerContextId: context.peerContextId,
           messageId,
         },
-        text: outboundText,
+        text: crossingText,
+        ...(files ? { files } : {}),
         author: resolveA2aOutboundAuthor(params.provenance ? { provenance: params.provenance } : {}),
         chain: hop.chain,
         ...(replyPokeUrl ? { replyPokeUrl } : {}),

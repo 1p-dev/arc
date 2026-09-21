@@ -13,6 +13,15 @@ import { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
 import { buildRandomTempFilePath } from "../plugin-sdk/temp-path.js";
 import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "./access.js";
 import { resolveWorkspaceFileForTransfer } from "./files.js";
+import {
+  invalidWorkspaceMediaReference,
+  parseWorkspaceMediaReference,
+  WorkspaceMediaError,
+  type ParsedWorkspaceMediaReference,
+} from "./media-reference-grammar.js";
+
+// The link grammar is pure and has its own module; existing callers still see it here.
+export { parseWorkspaceMediaReference, type ParsedWorkspaceMediaReference } from "./media-reference-grammar.js";
 
 type MediaToolFields = {
   single: "image" | "pdf";
@@ -44,31 +53,6 @@ function stagingFallbackAdvice(): string {
 
 const WORKSPACE_REFERENCE_PREFIX = /^workspace:\/\//i;
 
-export type ParsedWorkspaceMediaReference = {
-  workspaceIdOrSlug: string;
-  relativePath: string;
-  basePath?: string;
-  fileName: string;
-};
-
-type WorkspaceMediaErrorCode =
-  | "workspace_media_reference_invalid"
-  | "workspace_media_access_denied"
-  | "workspace_media_stage_failed";
-
-class WorkspaceMediaError extends Error {
-  constructor(
-    readonly code: WorkspaceMediaErrorCode,
-    readonly kind: "unsupported" | "policy" | "transient",
-    message: string,
-    readonly remedy: string,
-    readonly retriable: boolean,
-  ) {
-    super(message);
-    this.name = "WorkspaceMediaError";
-  }
-}
-
 /**
  * Staging a workspace file for a media tool is a file copy, so it is carried as
  * a path rather than a Buffer.
@@ -87,62 +71,6 @@ export type WorkspaceMediaReferenceDeps = {
   stage: (file: WorkspaceMediaFile) => Promise<string>;
   remove: (stagedPath: string) => Promise<void>;
 };
-
-function invalidReference(): WorkspaceMediaError {
-  return new WorkspaceMediaError(
-    "workspace_media_reference_invalid",
-    "unsupported",
-    "Invalid workspace media reference.",
-    "Use the workspace:// link returned by a Workspace tool.",
-    false,
-  );
-}
-
-export function parseWorkspaceMediaReference(value: string): ParsedWorkspaceMediaReference {
-  const match = /^workspace:\/\/([^/?#]+)(\/[^?#]*)?(?:\?[^#]*)?(?:#.*)?$/i.exec(value.trim());
-  if (!match) {
-    throw invalidReference();
-  }
-
-  let workspaceIdOrSlug: string;
-  let relativePath: string;
-  try {
-    workspaceIdOrSlug = decodeURIComponent(match[1]).trim();
-    relativePath = decodeURIComponent((match[2] ?? "").replace(/^\/+/, ""));
-  } catch {
-    throw invalidReference();
-  }
-
-  if (
-    !workspaceIdOrSlug ||
-    workspaceIdOrSlug.includes("/") ||
-    workspaceIdOrSlug.includes("\\") ||
-    workspaceIdOrSlug.includes("\0") ||
-    !relativePath ||
-    relativePath.includes("\\") ||
-    relativePath.includes("\0")
-  ) {
-    throw invalidReference();
-  }
-
-  const segments = relativePath.split("/");
-  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
-    throw invalidReference();
-  }
-
-  const normalised = path.posix.normalize(relativePath);
-  if (normalised === "." || normalised === ".." || normalised.startsWith("../") || path.posix.isAbsolute(normalised)) {
-    throw invalidReference();
-  }
-
-  const basePathValue = path.posix.dirname(normalised);
-  return {
-    workspaceIdOrSlug,
-    relativePath: normalised,
-    ...(basePathValue === "." ? {} : { basePath: basePathValue }),
-    fileName: path.posix.basename(normalised),
-  };
-}
 
 const defaultDeps: WorkspaceMediaReferenceDeps = {
   async read(reference, context) {
@@ -274,7 +202,7 @@ export async function rewriteMediaWorkspaceReferences(
     };
   } catch (error) {
     await Promise.allSettled([...stagedByReference.values()].map((value) => deps.remove(value)));
-    const mediaError = error instanceof WorkspaceMediaError ? error : invalidReference();
+    const mediaError = error instanceof WorkspaceMediaError ? error : invalidWorkspaceMediaReference();
     return { outcome: "blocked", blockReason: toBlockReason(mediaError) };
   }
 }

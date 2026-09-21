@@ -17,7 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { useAgentsMonitor, useSessionGroup } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
-import { agentSupportsComposerMedia, canChatWithAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession, isRemoteAgent } from "@/lib/agent-detail-policy";
+import { agentSupportsComposerAttachments, agentSupportsComposerMedia, canChatWithAgent, filterChatCapableAgents, isAcpHarnessSession, isEngramSession, isRemoteAgent } from "@/lib/agent-detail-policy";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { passthroughModelLabel } from "@/lib/passthrough-model-label";
@@ -1256,7 +1256,7 @@ export default function Dashboard() {
           // the normal navigate-away / new-chat / agent-switch paths.
           onVoiceSessionCreated={handleChatStarted}
           autoSendMessage={flowAutoSend ?? welcomeAutoSend ?? kickoffAutoSend}
-          hideAttachments={hideComposerMedia}
+          hideAttachments={!agentSupportsComposerAttachments(selected)}
           hideSpeakBack={hideComposerMedia}
           hideVoiceCall={hideComposerMedia}
           hideVoiceMessage={hideComposerMedia}

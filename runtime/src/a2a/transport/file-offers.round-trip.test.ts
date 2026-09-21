@@ -33,7 +33,7 @@ import { createA2aGrant } from "../store/grants.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { a2aTransferOfferPartJson } from "../wire/transfer-offer.js";
 import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
-import type { A2aOfferedFileSet } from "./reply-stream.js";
+import type { A2aOfferedFiles, A2aOfferedFileSet } from "./reply-stream.js";
 import type { A2aInboundEvent, A2aTransport } from "./types.js";
 
 let harness: A2aRouteHarness;
@@ -67,7 +67,7 @@ const SETTLED: A2aConversationOutput = { kind: "settled", reason: "turn_settled"
 
 function configureWith(params: {
   outputs: readonly A2aConversationOutput[];
-  offeredFiles?: () => A2aOfferedFileSet[];
+  offeredFiles?: (conversation: unknown, reply?: { entryId: string }) => A2aOfferedFiles;
   ingress?: A2aIngressOutcome["state"];
 }): void {
   configureA2aProtocolRoute({
@@ -166,7 +166,7 @@ afterEach(async () => {
 
 describe("a hosted agent's files, on the stream that carries its answer", () => {
   it("offers a set as an artifact frame BEFORE the reply, once per stream, with the offer untouched", async () => {
-    configureWith({ outputs: [REPLY("e-1", "Here they are."), REPLY("e-2", "And a note."), SETTLED], offeredFiles: () => [SET] });
+    configureWith({ outputs: [REPLY("e-1", "Here they are."), REPLY("e-2", "And a note."), SETTLED], offeredFiles: () => ({ sets: [SET] }) });
     const { events, result } = await streamAndCollect("send me the files");
     expect(result).toMatchObject({ status: "accepted", taskState: "completed" });
     const kinds = events.map((event) => (event.kind === "message" ? `message:${event.text}` : event.kind));
@@ -178,12 +178,27 @@ describe("a hosted agent's files, on the stream that carries its answer", () => 
   });
 
   it("offers before the terminal frame when the turn said nothing", async () => {
-    configureWith({ outputs: [SETTLED], offeredFiles: () => [SET] });
+    configureWith({ outputs: [SETTLED], offeredFiles: () => ({ sets: [SET] }) });
     const { events } = await streamAndCollect("files only please");
     const artifactAt = events.findIndex((event) => event.kind === "task_artifact");
     const completedAt = events.findIndex((event) => event.kind === "task_status" && event.state === "completed");
     expect(artifactAt).toBeGreaterThan(-1);
     expect(artifactAt).toBeLessThan(completedAt);
+  });
+
+  it("sends the reply AS THE SOURCE SAYS IT MAY CROSS, for that row alone, and the agent's own words otherwise", async () => {
+    configureWith({
+      outputs: [REPLY("e-1", "See workspace://ws-1/kb/report.pdf for it."), REPLY("e-2", "Nothing local here."), SETTLED],
+      offeredFiles: (_conversation, reply) => ({
+        sets: [SET],
+        ...(reply?.entryId === "e-1" ? { crossing: [{ kind: "text" as const, text: "See report.pdf for it." }] } : {}),
+      }),
+    });
+    const { events } = await streamAndCollect("where is it?");
+    expect(events.filter((event) => event.kind === "message").map((event) => (event.kind === "message" ? event.text : ""))).toEqual([
+      "See report.pdf for it.",
+      "Nothing local here.",
+    ]);
   });
 
   it("carries no file when the route was given no source, which is every route but the paired one", async () => {
@@ -229,10 +244,25 @@ describe("an importer's files, on the message that carries them", () => {
       localSessionKey: LOCAL_SESSION,
     });
     expect(artifacts[0].offer).toEqual(OFFER);
-    // THE MESSAGE WAS DELIVERED AT ONCE, with this instance's own statement: a count and a size, no name.
-    expect(delivered).toHaveLength(1);
-    expect(delivered[0].text.startsWith("please read these\n\n[3 files were attached")).toBe(true);
-    expect(delivered[0].text).toContain("(5.0 MB)");
+    // THE MESSAGE WAS DELIVERED AT ONCE, AND IT IS THE PEER'S OWN TEXT, UNCHANGED: nothing of ours is written
+    // inside somebody else's words. That files are following is the set's own entry, once the offer is taken.
+    expect(delivered).toEqual([{ text: "please read these" }]);
+    // AND THE OBSERVER IS TOLD WHICH DELIVERED TURN THE FILES CAME WITH, by the ingress's own key for it, so the
+    // set's entries can land beneath that message's row.
+    expect(artifacts[0].deliveredMessageKey).toBe("k-1");
+  });
+
+  it("delivers NO turn for files with no words, and still hands the offer on under a task the peer can ask after", async () => {
+    configureWith({ outputs: [SETTLED] });
+    const { result } = await streamAndCollect("", [{ offer: OFFER }]);
+    expect(result).toMatchObject({ status: "accepted", taskState: "completed" });
+    // No words are invented for a peer, and an empty user turn is a blank bubble with nothing to answer.
+    expect(delivered).toEqual([]);
+    expect(artifacts).toHaveLength(1);
+    expect(artifacts[0].offer).toEqual(OFFER);
+    // No turn was delivered, so no message is named and nothing will wait for one.
+    expect(artifacts[0]).not.toHaveProperty("deliveredMessageKey");
+    expect(findA2aContext({ grantId: harness.grantId, peerContextId: PEER_CONTEXT })).not.toBeNull();
   });
 
   it("offers nothing on for a message the ingress refused", async () => {

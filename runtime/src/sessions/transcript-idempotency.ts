@@ -1,6 +1,8 @@
 import { Buffer } from "node:buffer";
 import fs from "node:fs";
 import fsPromises from "node:fs/promises";
+import { readClientMessageId } from "./client-message-id.js";
+import { readMidTurnClientMessageId } from "./transcript-records.js";
 
 /**
  * "Has this transcript already got an entry with this idempotency key?",
@@ -40,28 +42,36 @@ export type TranscriptIdempotencyMatch = {
   entryId?: string;
 };
 
-function matchLine(line: string, idempotencyKey: string): TranscriptIdempotencyMatch | undefined {
+/** What one parsed transcript line is asked. The window, the seek and the scan are the same for every question. */
+type EntryQuestion = (entry: Record<string, unknown>) => boolean;
+
+const carriesIdempotencyKey =
+  (idempotencyKey: string): EntryQuestion =>
+  (entry) =>
+    (entry.message as { idempotencyKey?: unknown } | undefined)?.idempotencyKey === idempotencyKey;
+
+function matchLine(line: string, asks: EntryQuestion): TranscriptIdempotencyMatch | undefined {
   const trimmed = line.trim();
   if (!trimmed) {
     return undefined;
   }
-  let parsed: { id?: unknown; message?: { idempotencyKey?: unknown } };
+  let parsed: Record<string, unknown> | null;
   try {
-    parsed = JSON.parse(trimmed) as typeof parsed;
+    parsed = JSON.parse(trimmed) as Record<string, unknown> | null;
   } catch {
     // A malformed or half-written line is not the entry we are looking for.
     // Both originals skipped it and kept scanning.
     return undefined;
   }
-  if (parsed?.message?.idempotencyKey !== idempotencyKey) {
+  if (!parsed || typeof parsed !== "object" || !asks(parsed)) {
     return undefined;
   }
   return typeof parsed.id === "string" && parsed.id ? { entryId: parsed.id } : {};
 }
 
-function scanWindow(content: string, idempotencyKey: string): TranscriptIdempotencyMatch | undefined {
+function scanWindow(content: string, asks: EntryQuestion): TranscriptIdempotencyMatch | undefined {
   for (const line of content.split(/\r?\n/)) {
-    const match = matchLine(line, idempotencyKey);
+    const match = matchLine(line, asks);
     if (match) {
       return match;
     }
@@ -96,13 +106,13 @@ export function findIdempotentEntryInTranscriptTailSync(
       // turn-path: whole-read allowed because the branch is taken only when the
       // whole file is smaller than the tail window, so the read is bounded by
       // IDEMPOTENCY_TAIL_BYTES and not by the transcript.
-      return scanWindow(fs.readFileSync(transcriptPath, "utf-8"), idempotencyKey);
+      return scanWindow(fs.readFileSync(transcriptPath, "utf-8"), carriesIdempotencyKey(idempotencyKey));
     }
     const fd = fs.openSync(transcriptPath, "r");
     try {
       const buf = Buffer.allocUnsafe(IDEMPOTENCY_TAIL_BYTES);
       const bytesRead = fs.readSync(fd, buf, 0, IDEMPOTENCY_TAIL_BYTES, size - IDEMPOTENCY_TAIL_BYTES);
-      return scanWindow(dropLeadingPartialLine(buf.toString("utf-8", 0, bytesRead)), idempotencyKey);
+      return scanWindow(dropLeadingPartialLine(buf.toString("utf-8", 0, bytesRead)), carriesIdempotencyKey(idempotencyKey));
     } finally {
       fs.closeSync(fd);
     }
@@ -120,6 +130,30 @@ export async function findIdempotentEntryInTranscriptTail(
   transcriptPath: string,
   idempotencyKey: string,
 ): Promise<TranscriptIdempotencyMatch | undefined> {
+  return await scanTail(transcriptPath, carriesIdempotencyKey(idempotencyKey));
+}
+
+/**
+ * "Is this client's message in the transcript yet?", from the same window.
+ *
+ * A DIFFERENT KEY, THE SAME QUESTION. A delivered input is written into the
+ * transcript when its turn STARTS, carrying the delivery's key as its
+ * `clientMessageId`: on the user row, or, when it was injected into a turn that
+ * was already running, on the mid-turn message. A caller that wants to write
+ * something BENEATH that message asks here whether it has landed. Both shapes
+ * are read by their own owners; this module adds only the window.
+ */
+export async function findClientMessageInTranscriptTail(
+  transcriptPath: string,
+  clientMessageId: string,
+): Promise<TranscriptIdempotencyMatch | undefined> {
+  return await scanTail(
+    transcriptPath,
+    (entry) => readClientMessageId(entry.message) === clientMessageId || readMidTurnClientMessageId(entry) === clientMessageId,
+  );
+}
+
+async function scanTail(transcriptPath: string, asks: EntryQuestion): Promise<TranscriptIdempotencyMatch | undefined> {
   let handle: fsPromises.FileHandle | undefined;
   try {
     handle = await fsPromises.open(transcriptPath, "r");
@@ -139,7 +173,7 @@ export async function findIdempotentEntryInTranscriptTail(
       offset += bytesRead;
     }
     const content = buf.toString("utf-8", 0, offset);
-    return scanWindow(position === 0 ? content : dropLeadingPartialLine(content), idempotencyKey);
+    return scanWindow(position === 0 ? content : dropLeadingPartialLine(content), asks);
   } catch {
     return undefined;
   } finally {

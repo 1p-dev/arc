@@ -511,6 +511,101 @@ describe("what the chat is told when the answer does not simply arrive", () => {
 });
 
 /** One chat's whole transcript, or "" when it has none yet. */
+describe("a message that carries files", () => {
+  const OFFER = { v: 1, setId: "f".repeat(64), manifestUrl: "https://here.example/__files__/xfer_x/manifest", fileCount: 2 };
+  const carrying = (): A2aTransport => ({ ...recordingTransport(), carriesFiles: true });
+
+  async function sendWithFiles(params: {
+    target: A2aImportedTarget;
+    text: string;
+    localText: string;
+    transport?: A2aTransport;
+    prepared: { ok: true; text: string; offer?: typeof OFFER } | { ok: false; reason: string };
+  }) {
+    const asked: Array<{ contextKey: string; crossingText: string }> = [];
+    const result = await sendA2aConversationMessage({
+      sessionKey: CHAT,
+      target: params.target,
+      transport: params.transport ?? carrying(),
+      text: params.text,
+      localText: params.localText,
+      idempotencyKey: `key-files-${params.localText.length}`,
+      provenance: { kind: "external_user", sourceChannel: "webchat" },
+      prepareFiles: async (context, crossingText) => {
+        asked.push({ contextKey: context.contextKey, crossingText });
+        return params.prepared;
+      },
+    });
+    return { result, asked };
+  }
+
+  it("sends the offer as ONE part beside the words as they may cross, and keeps the whole message in the person's own chat", async () => {
+    const target = await setUpImport();
+    const { result, asked } = await sendWithFiles({
+      target,
+      text: "see workspace://ws/kb/a.md",
+      localText: 'see workspace://ws/kb/a.md\n\n<chat-attachments>[{"fileName":"b.png"}]</chat-attachments>',
+      prepared: { ok: true, text: "see a.md", offer: OFFER },
+    });
+    expect(result.status).toBe("started");
+    const [context] = listA2aContextsForSession(CHAT);
+    // Asked once the conversation exists, with the PROJECTED text and never the manifest.
+    expect(asked).toEqual([{ contextKey: context?.contextKey, crossingText: "see workspace://ws/kb/a.md" }]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).toBe("see a.md");
+    expect(sent[0].files).toEqual([{ offer: OFFER }]);
+    // The local row is the message as the person sent it, which is what draws their attachments.
+    expect(transcriptOf(CHAT)).toContain("<chat-attachments>");
+    expect(transcriptOf(CHAT)).toContain("workspace://ws/kb/a.md");
+  });
+
+  it("crosses with files and no words at all", async () => {
+    const target = await setUpImport();
+    const { result } = await sendWithFiles({
+      target,
+      text: "",
+      localText: "<chat-attachments>[]</chat-attachments>",
+      prepared: { ok: true, text: "", offer: OFFER },
+    });
+    expect(result.status).toBe("started");
+    expect(sent[0]).toMatchObject({ text: "", files: [{ offer: OFFER }] });
+  });
+
+  it("sends NOTHING when the files could not be offered, and says why", async () => {
+    const target = await setUpImport();
+    const { result } = await sendWithFiles({
+      target,
+      text: "with a file",
+      localText: "with a file",
+      prepared: { ok: false, reason: "unauthorized" },
+    });
+    expect(result).toEqual({ status: "refused", reason: "files_not_offered", detail: "unauthorized" });
+    expect(sent).toHaveLength(0);
+    // They said it, so their chat still shows it, as it does for every refusal.
+    expect(transcriptOf(CHAT)).toContain("with a file");
+  });
+
+  it("refuses rather than dropping the files, on a transport that never said it carries them", async () => {
+    const target = await setUpImport();
+    const { result } = await sendWithFiles({
+      target,
+      text: "with a file",
+      localText: "with a file",
+      transport: recordingTransport(),
+      prepared: { ok: true, text: "with a file", offer: OFFER },
+    });
+    expect(result).toMatchObject({ status: "refused", reason: "files_not_offered" });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("still sends nothing when neither a word nor a file is left", async () => {
+    const target = await setUpImport();
+    const { result } = await sendWithFiles({ target, text: "", localText: "", prepared: { ok: true, text: "" } });
+    expect(result).toMatchObject({ status: "refused", reason: "nothing_to_send" });
+    expect(sent).toHaveLength(0);
+  });
+});
+
 function transcriptOf(sessionKey: string): string {
   const { entry, storePath } = loadSessionEntry(sessionKey);
   const sessionId = entry?.sessionId;

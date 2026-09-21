@@ -43,7 +43,12 @@
 
 import type { IncomingMessage } from "node:http";
 import { A2A_OUTGOING_GRANT_DIRECTION, isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
-import type { TransferFetchInit, TransferPurpose, TransferRefusalToken } from "../../instance-transfer/index.js";
+import {
+  TransferFetchRefusal,
+  type TransferFetchInit,
+  type TransferPurpose,
+  type TransferRefusalToken,
+} from "../../instance-transfer/index.js";
 import { resolveA2aExpectedOrigin, resolveA2aRequestUrl } from "../http/request-url.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
 import { isA2aOpenGranteePeerId } from "../open/types.js";
@@ -175,19 +180,18 @@ function capsFor(init: TransferFetchInit): A2aOutboundCaps {
 }
 
 /**
- * A refusal this side decides, in the one form the component can read.
+ * A refusal this side decides, in the one form the component reads as FINAL.
  *
- * THE PORT RETURNS A `Response` OR THROWS, and the component reads a throw as
- * `interrupted`, which it retries. A revoked grant or an address nobody approved
- * is not going to get better on a retry, so it is answered the way the other
- * instance's route answers a refusal, `{"error":"<token>"}`, which the component
- * settles as terminal without a request ever leaving this instance.
+ * THE PORT RETURNS A `Response` OR THROWS, and the component reads an ordinary
+ * throw as `interrupted`, which it retries. A revoked grant or an address nobody
+ * approved is not going to get better on a retry, so it is thrown as the
+ * component's own `TransferFetchRefusal`, which is terminal whatever the token's
+ * usual retry policy and survives a restart: a manifest refusal fails the set, a
+ * file refusal fails that entry, a receipt refusal stops the receipt. No request
+ * ever leaves this instance, and no `Response` is made up to say so.
  */
-function refusedLocally(reason: TransferRefusalToken): Response {
-  return new Response(JSON.stringify({ error: reason }), {
-    status: 403,
-    headers: { "content-type": "application/json" },
-  });
+function refuseLocally(reason: TransferRefusalToken): never {
+  throw new TransferFetchRefusal(reason);
 }
 
 /**
@@ -208,20 +212,20 @@ export function createA2aTransferSignedFetch(deps: {
     try {
       target = new URL(url);
     } catch {
-      return refusedLocally("invalid_offer");
+      return refuseLocally("invalid_offer");
     }
     const setId = SET_ID_IN_PATH.exec(target.pathname)?.[1];
     const purpose = setId ? deps.purposeOf(setId) : null;
     const conversation = purpose ? resolveA2aTransferConversation(purpose) : null;
     if (!conversation) {
-      return refusedLocally("revoked");
+      return refuseLocally("revoked");
     }
     if (conversation.counterpartyPeerId !== peerId || !conversation.destination) {
-      return refusedLocally("unauthorized");
+      return refuseLocally("unauthorized");
     }
     // Before any request: an offer may name any HTTPS address it likes.
     if (normalizeA2aOrigin(url) !== conversation.destination.origin) {
-      return refusedLocally("invalid_offer");
+      return refuseLocally("invalid_offer");
     }
     const identity = loadA2aInstanceIdentity();
     if (!identity.ok) {
@@ -244,7 +248,7 @@ export function createA2aTransferSignedFetch(deps: {
     } catch (error) {
       if (error instanceof A2aOutboundBlockedError) {
         // The guard will refuse this address every time it is asked.
-        return refusedLocally("unauthorized");
+        return refuseLocally("unauthorized");
       }
       throw error;
     }

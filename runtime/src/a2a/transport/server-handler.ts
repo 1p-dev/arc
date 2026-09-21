@@ -70,7 +70,6 @@ import { notifyA2aArtifact, type A2aExchangeRefusal } from "../conversation/nati
 import { isTerminalA2aTaskState, type A2aPublicTaskState } from "../conversation/task-state.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import { acceptA2aFileReceipt } from "../files/receipt-inbound.js";
-import { a2aTextWithArrivalStatement } from "../files/transfer-arrival-statement.js";
 import { markA2aConversationLeaf } from "../conversation/reply-source.js";
 import type { A2aReplyWatchDeps } from "../conversation/reply-source.js";
 import { keepA2aReplyPokeUrl, watchForA2aLateReply } from "./late-reply-watch.js";
@@ -467,13 +466,23 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     }
     const peerTaskId = message.taskId || randomUUID();
     // FILE SETS THE OTHER SIDE ATTACHED, one part each, carried as they arrived.
-    // The message is delivered AT ONCE and says, in this instance's own words,
-    // that files are following (`files/transfer-arrival-statement.ts`); nothing
-    // waits for them.
+    // The message is delivered AT ONCE, with the peer's own text UNCHANGED:
+    // nothing of ours is ever written inside a peer's words. That files are
+    // following is said by the set's own typed entry, beneath the message, once
+    // the offer is taken (`files/transfer-notice.ts`), and their arrival wakes
+    // the agent. Nothing waits for them.
     const offers = a2aSdkFileParts(message.parts)
       .map((part) => part.offer)
       .filter((offer) => offer !== undefined);
-    const outcome = await receive(
+    const text = a2aSdkPartsText(message.parts);
+    // FILES AND NO WORDS IS NOT A TURN. Words are never invented for a peer, and
+    // an empty user turn is a blank bubble with nothing to answer. So no input
+    // is delivered at all: the conversation and the task exist, the set's entry
+    // says what is arriving, and its arrival is what wakes the agent.
+    const wordless = text.length === 0 && offers.length > 0;
+    const outcome = wordless
+      ? null
+      : await receive(
       {
         grantId: call.grantId,
         event: {
@@ -481,14 +490,14 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
           peerMessageId: message.messageId,
           peerContextId: conversation.peerContextId,
           peerTaskId,
-          text: a2aTextWithArrivalStatement(a2aSdkPartsText(message.parts), offers),
+          text,
           envelope: readEasyWireEnvelope(message.metadata),
         },
         publishedAgentName: call.publishedAgentName,
       },
       { now },
     );
-    if (outcome.state.status === "refused" || outcome.state.status === "failed") {
+    if (outcome && (outcome.state.status === "refused" || outcome.state.status === "failed")) {
       // NOTHING DURABLE ON A REFUSAL. The row is written only once the ingress
       // has accepted, so a refused message leaves no task behind for a later
       // reader to mistake for work that was started.
@@ -510,6 +519,9 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     // the transfer graph. The GRANT is the authenticated call's, and it is the
     // only thing the observer reads the sending peer from; nothing in a part
     // says who sent it. A redelivered message offers again, which is one set.
+    // The observer is also told WHICH delivered turn these files came with, so
+    // its entries can land beneath that message's row; a wordless message
+    // delivered none, names none, and nothing waits for it.
     offers.forEach((offer, index) => {
       notifyA2aArtifact({
         grantId: call.grantId,
@@ -519,6 +531,7 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
         atMs: now(),
         artifactId: `${message.messageId}:${index}`,
         offer,
+        ...(outcome ? { deliveredMessageKey: outcome.correlationKey } : {}),
       });
     });
     // WHERE THIS TASK'S ANSWER BEGINS, KEPT WHERE A RECONNECT CAN FIND IT.

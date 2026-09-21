@@ -199,6 +199,61 @@ describe("a plain SendMessage, over the route", () => {
   });
 });
 
+describe("a link that only works on this instance, over the route", () => {
+  const WORKSPACE_ID = "5f0c2a9e-7b1d-4c3a-9e8f-2d6b4a1c0e7f";
+  const SAID =
+    `The prices are in [our price list](workspace://${WORKSPACE_ID}/out/q3/price-list.pdf), ` +
+    `the terms are at workspace://${WORKSPACE_ID}/legal/terms.docx, ` +
+    `and here is the shop: ![the shop](workspace://${WORKSPACE_ID}/img/shop%20front.png)`;
+  const CROSSES =
+    "The prices are in our price list (price-list.pdf, not sent), " +
+    "the terms are at terms.docx (not sent), " +
+    "and here is the shop: the shop (shop front.png, not sent)";
+
+  const script = () =>
+    (lit.script = [
+      { kind: "reply", reply: { entryId: "entry-1", parts: [{ kind: "text", text: SAID }] } },
+      { kind: "settled", reason: "turn_settled", rowsRead: 1, projected: 1 },
+    ]);
+
+  /** No link, none of the three targets, and no workspace id, anywhere in what a stranger is sent. */
+  function expectNothingLocal(body: string): void {
+    expect(body).not.toContain("workspace://");
+    expect(body).not.toContain(WORKSPACE_ID);
+    for (const target of ["out/q3", "legal/terms", "img/shop"]) {
+      expect(body).not.toContain(target);
+    }
+  }
+
+  it("leaves a STREAM as plain names that say the files were not sent: a markdown link, a bare link and an image", async () => {
+    script();
+    const answer = await rpc("SendStreamingMessage", message());
+
+    expect(answer.status).toBe(200);
+    type Said = { statusUpdate?: { status?: { message?: { parts?: Array<{ text?: string }> } } } };
+    const said = sseEvents(answer.body)
+      .flatMap((event) => (event.result as Said).statusUpdate?.status?.message?.parts ?? [])
+      .map((part) => part.text);
+    // THE CONTROL: the agent's words crossed, whole, with every link replaced where it stood.
+    expect(said).toEqual([CROSSES]);
+    expectNothingLocal(answer.body);
+  });
+
+  it("leaves a plain SendMessage and a later SubscribeToTask the same way", async () => {
+    script();
+    const answer = await rpc("SendMessage", message({}, {}));
+
+    expect(answer.body).toContain("our price list (price-list.pdf, not sent)");
+    expectNothingLocal(answer.body);
+
+    script();
+    const opened = taskOf(await rpc("SendMessage", message()));
+    const again = await rpc("SubscribeToTask", { id: opened.id });
+    expect(again.body).toContain("terms.docx (not sent)");
+    expectNothingLocal(again.body);
+  });
+});
+
 describe("the stream, over the route", () => {
   it("sends every frame with the visitor's ids, with CORS, and leaves only digests behind", async () => {
     lit.script = [

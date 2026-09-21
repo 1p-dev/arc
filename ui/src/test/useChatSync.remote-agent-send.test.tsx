@@ -25,6 +25,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { useChatSync } from "@/hooks/useChatSync";
+import { appendAttachmentManifest } from "@/lib/chat-attachment-store";
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
@@ -163,6 +164,52 @@ describe("sending to an agent on another installation", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
     // Still the browser's own copy: accepted is not acknowledged.
     expect(JSON.stringify(result.current.messages).match(/are the numbers ready\?/g)).toHaveLength(1);
+  });
+
+  it("sends a message WITH AN ATTACHMENT through chat.send, manifest and all, and refuses nothing", async () => {
+    // Files travel to an agent on another installation. The browser's part is the ordinary one: the file
+    // is already uploaded as a workspace reference, the message text carries the `<chat-attachments>`
+    // manifest exactly as in a local chat, and the GATEWAY lifts it out and offers the set.
+    const gateway = new RemoteChatGateway();
+    const sessionKey = "agent:acme-researcher:aa:remote-attachment";
+    const { result } = mount(gateway, sessionKey, true);
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    const ref = {
+      workspaceId: "ws-main",
+      path: "attachments/2026/sep/21/q3.csv",
+      fileName: "q3.csv",
+      mimeType: "text/csv",
+      size: 2048,
+    };
+    const text = appendAttachmentManifest("the numbers, attached", [ref]);
+    await act(async () => {
+      await result.current.sendMessage(text, undefined, [{ ...ref }]);
+    });
+
+    const sends = gateway.calls("chat.send");
+    expect(sends).toHaveLength(1);
+    // The manifest leaves in the message text, and NO attachment bytes or `attachments` field ride the RPC.
+    expect(sends[0]).toEqual({ sessionKey, message: text, idempotencyKey: expect.any(String) });
+    expect((sends[0] as { message: string }).message).toContain("<chat-attachments>");
+    expect(gateway.calls("agent")).toHaveLength(0);
+    expect(gateway.calls("chat.appendMessage")).toHaveLength(0);
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(result.current.isRunning).toBe(false);
+  });
+
+  it("sends an attachment with no words at all", async () => {
+    const gateway = new RemoteChatGateway();
+    const sessionKey = "agent:acme-researcher:aa:remote-attachment-only";
+    const { result } = mount(gateway, sessionKey, true);
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    const ref = { workspaceId: "ws-main", path: "attachments/2026/sep/21/a.png", fileName: "a.png", mimeType: "image/png", size: 10 };
+    const text = appendAttachmentManifest("", [ref]);
+    await act(async () => {
+      await result.current.sendMessage(text, undefined, [{ ...ref }]);
+    });
+    expect(gateway.calls("chat.send")).toEqual([{ sessionKey, message: text, idempotencyKey: expect.any(String) }]);
+    expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
   it("retires its own copy on the durable row, and then a second message simply sends", async () => {
