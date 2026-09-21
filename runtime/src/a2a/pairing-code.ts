@@ -96,6 +96,85 @@ export function formatA2aPairingCode(code: string): string {
   return groups.join("-");
 }
 
+// ---------------------------------------------------------------------------
+// Pairing wire 4: the code is a SECRET one person copies to another
+// ---------------------------------------------------------------------------
+
+/**
+ * How many characters the copied secret has: thirty, so 150 bits.
+ *
+ * THE LENGTH IS THE SECURITY, AND THE FLOOR IS 128 BITS. Under wire 4 the
+ * asking installation proves knowledge of this secret with a MAC
+ * (`pairing/proof.ts`), and it proves FIRST: that MAC reaches whatever answered
+ * the link before anything has been verified, and the owner's MAC reaches
+ * whoever made a request. A MAC is a value anybody holding it can test guesses
+ * against offline, at any speed, with no attempt counter in the way. At 150
+ * bits there is nothing to search. At the fifty bits the spoken code had, a
+ * forged link recovers the secret in minutes (the independent review of section
+ * 01 measured that search against a bare hash) and completes the pairing it was
+ * built to be unable to complete. So this number is never shortened to be
+ * friendlier: the code is COPIED, not read aloud, and a person pastes thirty
+ * characters as easily as ten. `pairing-code.test.ts` holds the floor.
+ */
+export const A2A_PAIRING_SECRET_LENGTH = 30;
+
+/** The floor the length above is held to, in bits. */
+export const A2A_PAIRING_SECRET_MIN_BITS = 128;
+
+/** A fresh secret: thirty symbols of the alphabet above, one unbiased byte each. */
+export function generateA2aPairingSecret(): string {
+  const bytes = crypto.randomBytes(A2A_PAIRING_SECRET_LENGTH);
+  let secret = "";
+  for (const byte of bytes) {
+    secret += CODE_ALPHABET[byte % CODE_ALPHABET.length];
+  }
+  return secret;
+}
+
+/**
+ * What a chat app does to a pasted string, folded away with the hyphens.
+ *
+ * The secret travels through somebody's messenger, and messengers wrap lines,
+ * turn a hyphen between groups into a dash, and leave zero-width characters in
+ * what a person copies back out. None of that is the person's mistake, and each
+ * would otherwise cost them one of five attempts.
+ */
+const SECRET_SEPARATORS = /[\s\-‐-―−​-‍⁠]/u;
+
+/**
+ * The canonical form of whatever a person pasted, or null.
+ *
+ * Case, every kind of white space, hyphens and dashes, zero-width characters
+ * and the four confusable letters fold away. Anything else, and any length but
+ * the whole secret, is null, which every caller treats as a wrong code rather
+ * than as a distinct error.
+ */
+export function normalizeA2aPairingSecret(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  let out = "";
+  for (const character of raw.toUpperCase()) {
+    if (SECRET_SEPARATORS.test(character)) {
+      continue;
+    }
+    const mapped = CONFUSABLES[character] ?? character;
+    if (!CODE_ALPHABET.includes(mapped)) {
+      return null;
+    }
+    out += mapped;
+    if (out.length > A2A_PAIRING_SECRET_LENGTH) {
+      return null;
+    }
+  }
+  return out.length === A2A_PAIRING_SECRET_LENGTH ? out : null;
+}
+
+/** The secret as a person sees it: six groups of five. */
+export function formatA2aPairingSecret(secret: string): string {
+  return formatA2aPairingCode(secret);
+}
+
 /** Bytes of randomness the commitment is bound to. Sent beside it. */
 export const A2A_PAIRING_CODE_SALT_BYTES = 16;
 
