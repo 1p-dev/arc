@@ -769,6 +769,80 @@ describe("POST /__a2a__/pair/prove", () => {
   });
 });
 
+describe("what the friend's correct code is bound to, over the real route", () => {
+  // Adopted from the independent review of wire 4. Dropping the requester's key
+  // or the share token from the proof's input left every BEHAVIOUR test green:
+  // only `pairing/proof.test.ts`, which compares MACs, noticed. These two say
+  // what each field is for in terms a person would recognise, against the real
+  // owner half behind a real socket.
+  it("is refused on a request a MIDDLE re-signed under its own key, and granted on the asker's own", async () => {
+    const researcher = await publish("researcher", "Rae");
+    const token = researcher.shareToken ?? "";
+    const asker = createA2aTestKeys();
+    const middle = createA2aTestKeys();
+    const secret = generateA2aPairingSecret();
+
+    // The middle cannot sign as the asker, so the owner's row is the MIDDLE's.
+    // Everything else it relays untouched, both ways, including the asker's
+    // proof, which was made over the pairing as the ASKER sees it: its own key.
+    const viaMiddle = await post("/__a2a__/pair/request", middle, { publicKey: middle.publicKey, shareToken: token });
+    const asAskerSeesIt: Omit<A2aPairingProofTranscript, "role"> = {
+      wireVersion: A2A_PAIRING_WIRE_VERSION,
+      requesterPublicKey: asker.publicKey,
+      ownerPublicKey: String(viaMiddle.body.peerPublicKey),
+      requestId: String(viaMiddle.body.requestId),
+      shareToken: token,
+      hostAgentId: String(viaMiddle.body.hostAgentId),
+      returnOrigin: "",
+    };
+    const relayed = await post("/__a2a__/pair/prove", middle, {
+      publicKey: middle.publicKey,
+      requestId: asAskerSeesIt.requestId,
+      shareToken: token,
+      proof: a2aPairingProof({ secret, transcript: { role: "requester", ...asAskerSeesIt } }),
+    });
+    expect(relayed.body).toMatchObject({ state: "waiting" });
+
+    // The friend enters the RIGHT code, on the only row there is.
+    expect(await enter(asAskerSeesIt.requestId, secret)).toMatchObject({ ok: false, reason: "invalid_code" });
+    expect(getA2aPairingRequest(asAskerSeesIt.requestId)?.attempts).toBe(1);
+    expect(listA2aGrants({ direction: A2A_INCOMING_GRANT_DIRECTION })).toHaveLength(0);
+
+    // THE CONTROL: the asker itself, the same code, the same everything but who signed.
+    const direct = await post("/__a2a__/pair/request", asker, { publicKey: asker.publicKey, shareToken: token });
+    await post("/__a2a__/pair/prove", asker, {
+      publicKey: asker.publicKey,
+      requestId: String(direct.body.requestId),
+      shareToken: token,
+      proof: a2aPairingProof({
+        secret,
+        transcript: { role: "requester", ...asAskerSeesIt, requestId: String(direct.body.requestId) },
+      }),
+    });
+    expect((await enter(String(direct.body.requestId), secret)).ok).toBe(true);
+    expect(listA2aGrants({ direction: A2A_INCOMING_GRANT_DIRECTION })).toHaveLength(1);
+  });
+
+  it("is refused once the link it was asked under has been rotated", async () => {
+    // Rotating the link is how an owner stops honouring one that was forwarded
+    // somewhere it should not have been. A request already made under the old
+    // one must stop with it, however right the code.
+    const researcher = await publish("researcher", "Rae");
+    const asker = createA2aTestKeys();
+    const asked = await ask(asker, researcher.shareToken ?? "");
+    expect(asked.proved.body).toMatchObject({ state: "waiting" });
+
+    await upsertA2aPublishedAgent({
+      hostPeerId: researcher.hostPeerId,
+      hostAgentId: "researcher",
+      shareToken: mintA2aShareToken(),
+    });
+
+    expect((await enter(asked.requestId, asked.secret)).ok).toBe(false);
+    expect(listA2aGrants({ direction: A2A_INCOMING_GRANT_DIRECTION })).toHaveLength(0);
+  });
+});
+
 describe("the owner's proof, on an approved status answer", () => {
   it("is there once a person has entered the code, and verifies as the ASKING side sees the pairing", async () => {
     const researcher = await publish("researcher", "Rae");
@@ -843,5 +917,43 @@ describe("the owner's proof, on an approved status answer", () => {
     expect(wrongAgent.body.state).toBe("unknown");
     expect(wrongAgent.body.proof).toBeUndefined();
     expect(JSON.stringify([asOther.body, wrongAgent.body])).not.toContain(String(ours));
+  });
+
+  it("is not handed to a peer approved for TWO agents that quotes one request under the other's link", async () => {
+    // The case above never decides on the publication binding: that caller
+    // holds no grant on the second agent, so the grant check answers first.
+    // Here ONE peer is approved for both, so the grant check passes and only
+    // the binding of a request's row to the publication its token names stands
+    // between the caller and a proof made for another agent. Found unpinned by
+    // the independent review of wire 4.
+    const researcher = await publish("researcher", "Rae");
+    const secretary = await publish("secretary");
+    const keys = createA2aTestKeys();
+    const forResearcher = await ask(keys, researcher.shareToken ?? "");
+    expect((await enter(forResearcher.requestId, forResearcher.secret)).ok).toBe(true);
+    const forSecretary = await ask(keys, secretary.shareToken ?? "");
+    expect((await enter(forSecretary.requestId, forSecretary.secret)).ok).toBe(true);
+    const researcherProof = getA2aPairingRequest(forResearcher.requestId)?.ownerProof;
+    expect(researcherProof).toBeTruthy();
+
+    const crossed = await post("/__a2a__/pair/status", keys, {
+      publicKey: keys.publicKey,
+      requestId: forResearcher.requestId,
+      shareToken: secretary.shareToken,
+    });
+
+    // Approved, truthfully, for the agent the TOKEN names, and no proof at all:
+    // the request it quoted is not a request for that agent.
+    expect(crossed.body).toMatchObject({ state: "approved", hostAgentId: "secretary" });
+    expect(crossed.body.proof).toBeUndefined();
+    expect(JSON.stringify(crossed.body)).not.toContain(String(researcherProof));
+
+    // THE CONTROL: quoted under its own link, the same request carries it.
+    const straight = await post("/__a2a__/pair/status", keys, {
+      publicKey: keys.publicKey,
+      requestId: forResearcher.requestId,
+      shareToken: researcher.shareToken,
+    });
+    expect(straight.body.proof).toBe(researcherProof);
   });
 });
