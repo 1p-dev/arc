@@ -35,12 +35,23 @@ const A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION = A2A_PAIRING_SAS_SCHEMA_VERSION + 
 const A2A_SHARE_PROFILE_SCHEMA_VERSION = A2A_GRANT_RETURN_ORIGIN_SCHEMA_VERSION + 1;
 const A2A_OPEN_PUBLICATIONS_SCHEMA_VERSION = A2A_SHARE_PROFILE_SCHEMA_VERSION + 1;
 /**
+ * The three open caps an operator CHOOSES stop being NOT NULL.
+ *
+ * Operator ruling, 2026-09-20: "the skill for sandboxed agents should ask if
+ * the users want that kind of limit protection first, maybe they don't". So the
+ * daily allowance, the per-conversation turn cap and the retention window are
+ * nullable, null means unlimited, and null is what a link opens with. The
+ * previous version created all three `NOT NULL`, so a database that already ran
+ * it refuses every open with a raw constraint error.
+ */
+const A2A_OPEN_NULLABLE_LIMITS_SCHEMA_VERSION = A2A_OPEN_PUBLICATIONS_SCHEMA_VERSION + 1;
+/**
  * The version a boot migrates to. Exported so a test reads it rather than
  * restating it: the chain above is the one owner of this number, and a literal
  * copy of it in a test goes stale on the next migration and reads as a
  * regression in whatever else that commit touched.
  */
-export const EASY_DB_SCHEMA_VERSION = A2A_OPEN_PUBLICATIONS_SCHEMA_VERSION;
+export const EASY_DB_SCHEMA_VERSION = A2A_OPEN_NULLABLE_LIMITS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -515,7 +526,80 @@ function ensureA2aShareProfileColumns(db: DatabaseSync): void {
  * row, so re-opening mints a fresh grant and a fresh token rather than reviving
  * an approval a person ended.
  */
+/**
+ * Drop NOT NULL from the three caps an operator chooses, on a database that
+ * already has the older shape.
+ *
+ * SQLite cannot alter a column's nullability, so this is the rename-create-copy
+ * rebuild, and it is written this way for one reason: **the table's shape has
+ * exactly one definition**, the `CREATE TABLE` below. A rebuild that spelled
+ * twenty-eight columns a second time would be a copy that goes stale the first
+ * time a later migration adds one, and the copy is the one that would survive.
+ * So the old table is renamed OUT of the way, the one definition creates the
+ * new one, and the rows are copied back with `SELECT *` -- safe here precisely
+ * because both tables were created by the same statement in the same build, so
+ * their column order cannot differ.
+ *
+ * Runs only when a column that should be nullable is not, so it is a no-op on a
+ * fresh database and on every boot after the first, and it leaves no temporary
+ * table behind on the path that does nothing.
+ */
+const A2A_OPEN_REBUILD_TABLE = "a2a_open_publications_pre_nullable_limits";
+
+function a2aOpenLimitsNeedRebuild(db: DatabaseSync): boolean {
+  const columns = db.prepare("PRAGMA table_info(a2a_open_publications)").all() as Array<{
+    name: string;
+    notnull: number;
+  }>;
+  if (columns.length === 0) {
+    // No table yet: the CREATE below makes it with the right shape.
+    return false;
+  }
+  const mustBeNullable = new Set(["cap_turns_per_conversation", "cap_daily_allowance", "cap_retention_days"]);
+  return columns.some((column) => mustBeNullable.has(column.name) && column.notnull === 1);
+}
+
 function ensureA2aOpenPublications(db: DatabaseSync): void {
+  // ALL FOUR STEPS IN ONE TRANSACTION, or a crash between them leaves an
+  // instance with its open publications in a table called
+  // `..._pre_nullable_limits` and nothing pointing at it -- which no later boot
+  // would repair, because the check above would find no table and do nothing.
+  // `BEGIN IMMEDIATE` is the spelling the rest of this file uses.
+  const rebuilding = a2aOpenLimitsNeedRebuild(db);
+  if (rebuilding) {
+    db.exec("BEGIN IMMEDIATE");
+  }
+  try {
+    if (rebuilding) {
+      // Rename the old-shaped table OUT of the way so the one definition below
+      // builds the new shape rather than finding the old one. The only index on
+      // this table is the implicit UNIQUE autoindex on `token_hash`, which
+      // travels with it under a generated name, so nothing collides with the
+      // index the new table makes for itself. An explicit index here would
+      // need dropping first, which is why this comment exists.
+      db.exec(`ALTER TABLE a2a_open_publications RENAME TO ${A2A_OPEN_REBUILD_TABLE}`);
+    }
+    ensureA2aOpenTables(db);
+    if (rebuilding) {
+      // `SELECT *` is safe here and nowhere else: both tables were created by
+      // the same statement in the same build, so their column order cannot
+      // differ. Naming twenty-eight columns would be the copy that goes stale.
+      db.exec(`
+        INSERT INTO a2a_open_publications SELECT * FROM ${A2A_OPEN_REBUILD_TABLE};
+        DROP TABLE ${A2A_OPEN_REBUILD_TABLE};
+      `);
+      db.exec("COMMIT");
+    }
+  } catch (error) {
+    if (rebuilding) {
+      db.exec("ROLLBACK");
+    }
+    throw error;
+  }
+}
+
+/** The ONE definition of both open tables and their indexes. */
+function ensureA2aOpenTables(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS a2a_open_publications (
       publication_id                         TEXT PRIMARY KEY,
@@ -526,7 +610,13 @@ function ensureA2aOpenPublications(db: DatabaseSync): void {
       -- SHA-256 of the open token, hex. Never the token.
       token_hash                             TEXT UNIQUE,
       token_rotated_at                       INTEGER,
-      cap_turns_per_conversation             INTEGER NOT NULL,
+      -- NULLABLE, AND NULL MEANS UNLIMITED. This and the two below are the
+      -- three the operator CHOOSES (ruling, 2026-09-20); the guards under them
+      -- are abuse protection and stay NOT NULL, because a public endpoint with
+      -- no flood guard at all is not a choice anybody should be able to make by
+      -- passing a null. a2a/open/limits.ts owns the question "is a limit set"
+      -- (no backticks in here: this comment lives inside a template literal).
+      cap_turns_per_conversation             INTEGER,
       cap_turns_per_minute_conversation      INTEGER NOT NULL,
       cap_new_conversations_per_hour_address INTEGER NOT NULL,
       cap_concurrent_conversations           INTEGER NOT NULL,
@@ -536,8 +626,8 @@ function ensureA2aOpenPublications(db: DatabaseSync): void {
       cap_concurrent_streams_per_address     INTEGER NOT NULL,
       cap_round_trip_ceiling                 INTEGER NOT NULL,
       cap_stream_deadline_ms                 INTEGER NOT NULL,
-      cap_daily_allowance                    INTEGER NOT NULL,
-      cap_retention_days                     INTEGER NOT NULL,
+      cap_daily_allowance                    INTEGER,
+      cap_retention_days                     INTEGER,
       -- Web origins a browser request must arrive from, as a JSON array. NULL
       -- or empty means any: it is a misconfiguration guard, not a cost control.
       origin_allowlist_json                  TEXT,

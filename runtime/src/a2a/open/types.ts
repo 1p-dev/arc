@@ -22,16 +22,30 @@
  * not a release. The values below are the DEFAULTS a publication is created
  * with; the row is the authority afterwards.
  *
- * ONE NUMBER IS DERIVED RATHER THAN CHOSEN. An open conversation has no local
- * human in it, so nothing ever resets the host's causal chain, and its own
- * `chain_hop` climbs one per turn until replies stop crossing for ever at
- * `TEAM_CHAT_MAX_CAUSAL_HOPS`. The per-conversation turn cap is therefore
- * bounded BELOW that hop limit at validation, so an operator cannot raise it
- * into a conversation that dies silently.
+ * NO BUSINESS LIMIT IS ON UNLESS THE OPERATOR CHOSE IT (operator ruling,
+ * 2026-09-20): "the skill for sandboxed agents should ask if the users want
+ * that kind of limit protection first, maybe they don't - imagine a customer
+ * gets cut off because of an arbitrrary limit during a sales call!" and "the
+ * system should allow a share to be re-used indefinitely if needed, for the
+ * sandboxed agents.. that's the point". So the three caps that are about spend
+ * and privacy rather than abuse -- the daily allowance, the turns a conversation
+ * may take and the retention window -- are NULLABLE, null MEANS UNLIMITED, and
+ * null is what a link is opened with. The flood, concurrency and runaway guards
+ * below stay on always, because they are abuse protection rather than a business
+ * limit, and they are sized so an ordinary conversation never meets one.
+ *
+ * A NUMBER THAT USED TO BE DERIVED AND IS NOT ANY MORE. The per-conversation
+ * turn cap was bounded below `TEAM_CHAT_MAX_CAUSAL_HOPS` at validation, on the
+ * reasoning that an open conversation never resets its causal chain and would
+ * silently stop answering at the hop bound. The same ruling settles that the
+ * other way: the hop bound is for agent loops, each visitor message starts a
+ * fresh chain, and a conversation with a person is never ended by it. So there
+ * is no derived ceiling here, the 101st and the 1000th turn of an open
+ * conversation are admitted when no limit is set, and `limits.ts` owns the one
+ * question "is a limit set, and is it met".
  */
 
 import { A2A_INCOMING_GRANT_DIRECTION, type A2aGrantDirection } from "../../canon/a2a-grant-state.js";
-import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 
 /**
  * The grantee id of every open grant, and it is not a peer id.
@@ -132,14 +146,24 @@ export function isA2aOpenSuspensionReason(value: unknown): value is A2aOpenSuspe
  * open publication already has a per-visitor token that it did not have to
  * invent, the server-issued conversation id.
  *
+ * THREE OF THEM ARE NULLABLE AND NULL MEANS UNLIMITED. They are the three that
+ * bound a bill or a retention window rather than an abuser, and the operator
+ * chooses each one or does not. Everything else is a number always.
+ *
  * Message text per turn is deliberately NOT here: it is the existing inline
  * user-turn limit, which belongs to the receiving queue, and a column would be
  * a second owner of somebody else's number.
  */
 export type A2aOpenCaps = {
-  /** Turns over one conversation's whole life. Bounded below the hop limit. */
-  turnsPerConversation: number;
-  /** Turns a minute inside one conversation. */
+  /**
+   * Turns over one conversation's whole life, or null for as many as it takes.
+   *
+   * Null by default. A customer mid-sales-call is not cut off by a number
+   * nobody chose, and the causal-hop bound does not end the conversation
+   * either: each visitor message starts a fresh chain.
+   */
+  turnsPerConversation: number | null;
+  /** Turns a minute inside one conversation. A flood guard, always on. */
   turnsPerMinutePerConversation: number;
   /** New conversations an hour from one address, IPv6 bucketed by /64. */
   newConversationsPerHourPerAddress: number;
@@ -153,14 +177,26 @@ export type A2aOpenCaps = {
   concurrentStreams: number;
   /** Streams held open at once from one address. */
   concurrentStreamsPerAddress: number;
-  /** Model and tool round trips inside one turn. */
+  /** Model and tool round trips inside one turn. A runaway guard, always on. */
   roundTripCeiling: number;
   /** How long one open stream may be held, in milliseconds. */
   streamDeadlineMs: number;
-  /** Accepted turns in one rolling twenty-four hours from first use. */
-  dailyAllowance: number;
-  /** Days a conversation with no message survives before it is deleted. */
-  retentionDays: number;
+  /**
+   * Accepted turns in one rolling twenty-four hours from first use, or null for
+   * no daily bound at all. Null by default: this is the operator's bill and
+   * their choice, and nobody else's guess.
+   */
+  dailyAllowance: number | null;
+  /**
+   * Days a conversation with no message survives before it is deleted, or null
+   * to keep it until the operator says otherwise.
+   *
+   * Null by default, which is the honest reading of "a share is reusable
+   * indefinitely": a returning visitor's conversation continues for as long as
+   * the operator keeps conversations. It also means a stranger's transcript is
+   * kept until somebody sets a window, and the page has to say so.
+   */
+  retentionDays: number | null;
 };
 
 /**
@@ -214,48 +250,104 @@ export const A2A_OPEN_CAP_KEYS = [
 ] as const satisfies readonly (keyof A2aOpenCaps)[];
 
 /**
+ * WHICH CAPS ARE THE OPERATOR'S CHOICE AND WHICH ARE ALWAYS ON.
+ *
+ * The split is the operator's ruling stated as data, because the notice they
+ * get when a link opens has to say which protections are on and which are off,
+ * and a page that derived that from a list of names would drift from the one
+ * that derived it from the defaults.
+ *
+ * A BUSINESS LIMIT bounds a bill or a retention window. It is nullable, it is
+ * null unless the operator chose a number, and it is the thing that would cut a
+ * customer off mid-conversation if somebody guessed it for them.
+ *
+ * AN ALWAYS-ON GUARD bounds abuse. It cannot be turned off, only adjusted, and
+ * every default below is sized so that an ordinary conversation -- a long sales
+ * call included -- never meets one.
+ */
+export const A2A_OPEN_BUSINESS_LIMITS = ["turnsPerConversation", "dailyAllowance", "retentionDays"] as const;
+
+export type A2aOpenBusinessLimit = (typeof A2A_OPEN_BUSINESS_LIMITS)[number];
+
+export function isA2aOpenBusinessLimit(key: keyof A2aOpenCaps): key is A2aOpenBusinessLimit {
+  return (A2A_OPEN_BUSINESS_LIMITS as readonly string[]).includes(key);
+}
+
+export const A2A_OPEN_ALWAYS_ON_GUARDS = A2A_OPEN_CAP_KEYS.filter(
+  (key): key is Exclude<keyof A2aOpenCaps, A2aOpenBusinessLimit> => !isA2aOpenBusinessLimit(key),
+);
+
+/**
  * What a publication is opened with unless somebody says otherwise.
  *
- * Every one of these is an operator decision the design records with its
- * reasoning; the ones worth knowing at a glance are 100 turns a day rolling from
- * first use, 12 round trips inside a turn, and 30 days of retention.
+ * THE THREE BUSINESS LIMITS ARE NULL, which is the ruling: no daily allowance,
+ * no per-conversation turn cap, no retention window until an operator asks for
+ * one. The agent's job is to ASK before it opens the link, with the trade-off
+ * in plain words, and to open it with exactly what they answered.
+ *
+ * THE GUARDS ARE SIZED SO AN ORDINARY CONVERSATION NEVER MEETS ONE, and every
+ * one of them was raised from the number the design chose when the allowance
+ * was doing the bounding:
+ *
+ *   turnsPerMinutePerConversation  6 -> 30. Six is one message every ten
+ *                                  seconds, which a person in a hurry beats. A
+ *                                  message every two seconds, sustained, is not
+ *                                  a person.
+ *   newConversationsPerHourPerAddress
+ *                                  10 -> 120. An office, a school or a cafe is
+ *                                  one address and more than ten people.
+ *   concurrentConversations        50 -> 500. Fifty live chats is an ordinary
+ *                                  busy hour on a website, not an attack.
+ *   newConversationsPerMinute      20 -> 120.
+ *   turnsPerMinute                 60 -> 600, across the whole publication.
+ *   concurrentStreams              50 -> 500, one per live conversation.
+ *   concurrentStreamsPerAddress    2 -> 8. Two tabs and a retry is three.
+ *   roundTripCeiling               12 -> 64. Twelve was half of a
+ *                                  multiplication with the daily allowance, and
+ *                                  that allowance is gone; what is left is a
+ *                                  runaway guard, so it is set where no honest
+ *                                  answer reaches it and a loop still stops.
+ *   streamDeadlineMs               120 s -> 300 s. An agent that thinks for two
+ *                                  minutes is working, not abandoned; the
+ *                                  socket's own `close` is what ends an
+ *                                  abandoned stream, and this is the backstop.
  */
 export const A2A_OPEN_DEFAULT_CAPS: A2aOpenCaps = {
-  turnsPerConversation: 20,
-  turnsPerMinutePerConversation: 6,
-  newConversationsPerHourPerAddress: 10,
-  concurrentConversations: 50,
-  newConversationsPerMinute: 20,
-  turnsPerMinute: 60,
-  concurrentStreams: 50,
-  concurrentStreamsPerAddress: 2,
-  roundTripCeiling: 12,
-  streamDeadlineMs: 120_000,
-  dailyAllowance: 100,
-  retentionDays: 30,
+  turnsPerConversation: null,
+  turnsPerMinutePerConversation: 30,
+  newConversationsPerHourPerAddress: 120,
+  concurrentConversations: 500,
+  newConversationsPerMinute: 120,
+  turnsPerMinute: 600,
+  concurrentStreams: 500,
+  concurrentStreamsPerAddress: 8,
+  roundTripCeiling: 64,
+  streamDeadlineMs: 300_000,
+  dailyAllowance: null,
+  retentionDays: null,
 };
 
 /**
  * The ceiling on each cap, and why each one has the value it has.
  *
- * Three of them mean something and the rest are a generous guard against a
- * fat finger or a model that proposed a number with too many zeroes in it.
+ * A ceiling is a guard against a fat finger or a model that proposed a number
+ * with too many zeroes in it, and nothing more. It is NOT where a business
+ * limit comes from: a business limit that is not set has no ceiling to hit,
+ * because it is not a number at all.
  *
- *   turnsPerConversation  DERIVED. Below `TEAM_CHAT_MAX_CAUSAL_HOPS`, because an
- *                         open conversation never resets its causal chain and a
- *                         cap at or above the hop bound buys an operator a chat
- *                         that stops answering for ever with nothing to say why.
- *   dailyAllowance        The bill. Multiplied by the round-trip ceiling it is
- *                         the worst case an operator pays in a day.
- *   roundTripCeiling      The other half of that multiplication.
+ *   turnsPerConversation  No longer derived from `TEAM_CHAT_MAX_CAUSAL_HOPS`.
+ *                         The hop bound is for agent loops; a visitor's message
+ *                         starts a fresh chain, so a long conversation with a
+ *                         person does not walk into it. An operator may set any
+ *                         number, and setting none is the default.
  *   streamDeadlineMs      Ten minutes is the reply watcher's own deadline
  *                         (`conversation/reply-source.ts:249`), so a longer open
  *                         deadline bounds nothing that is not already bounded.
  */
 export const A2A_OPEN_CAP_GENERAL_MAXIMUM = 10_000;
 
-export const A2A_OPEN_CAP_MAXIMA: A2aOpenCaps = {
-  turnsPerConversation: TEAM_CHAT_MAX_CAUSAL_HOPS - 1,
+export const A2A_OPEN_CAP_MAXIMA: Readonly<Record<keyof A2aOpenCaps, number>> = {
+  turnsPerConversation: A2A_OPEN_CAP_GENERAL_MAXIMUM,
   turnsPerMinutePerConversation: A2A_OPEN_CAP_GENERAL_MAXIMUM,
   newConversationsPerHourPerAddress: A2A_OPEN_CAP_GENERAL_MAXIMUM,
   concurrentConversations: A2A_OPEN_CAP_GENERAL_MAXIMUM,
@@ -263,10 +355,10 @@ export const A2A_OPEN_CAP_MAXIMA: A2aOpenCaps = {
   turnsPerMinute: A2A_OPEN_CAP_GENERAL_MAXIMUM,
   concurrentStreams: A2A_OPEN_CAP_GENERAL_MAXIMUM,
   concurrentStreamsPerAddress: A2A_OPEN_CAP_GENERAL_MAXIMUM,
-  roundTripCeiling: 100,
+  roundTripCeiling: 1_000,
   streamDeadlineMs: 600_000,
-  dailyAllowance: 10_000,
-  retentionDays: 365,
+  dailyAllowance: A2A_OPEN_CAP_GENERAL_MAXIMUM,
+  retentionDays: 3_650,
 };
 
 /**
@@ -362,21 +454,26 @@ export type A2aOpenPublication = {
 };
 
 /**
- * What an AGENT may propose when it prepares an open publication.
+ * What the CALLER OPENING THE LINK says about it, agent or person alike.
  *
- * Deliberately the four terms the design says an operator sets when they open
- * the link, and not the other nine caps: an agent proposing a per-minute rate
- * teaches a person nothing and widens what a model can be argued into asking
- * for. Everything else takes its default and is the operator's to edit.
+ * Deliberately the three business limits plus the two browser-facing settings,
+ * and not the always-on guards: the guards are abuse protection an operator
+ * adjusts on the page when they have a reason, while these are the questions the
+ * skill tells an agent to ASK before it opens anything. Omitting one leaves it
+ * at its default, and the default for all three limits is none.
+ *
+ * `null` is a real answer here and it is the common one: it means the operator
+ * was asked and said they did not want that limit.
  */
 export type A2aOpenProposal = {
-  dailyAllowance?: number;
-  retentionDays?: number;
+  dailyAllowance?: number | null;
+  turnsPerConversation?: number | null;
+  retentionDays?: number | null;
   originAllowlist?: readonly string[];
   visitorNotice?: string;
 };
 
-/** What a PERSON may change, which is everything. */
+/** What anybody may change afterwards, which is everything. */
 export type A2aOpenSettingsPatch = Partial<A2aOpenCaps> & {
   originAllowlist?: readonly string[];
   visitorNotice?: string | null;

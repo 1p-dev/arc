@@ -1,35 +1,35 @@
 /**
- * An agent PREPARES an open publication and a person CONFIRMS it.
+ * Opening a sandboxed agent to anyone, which takes ONE step and no approval.
  *
- * Publishing already works the other way round, and correctly: an agent may
- * publish because publishing grants nothing. Opening is different in kind,
- * because it is the act that admits the public and commits the model budget, so
- * it takes the pattern this feature already built for pairing and the closest
- * existing surface already uses, where no agent tool issues an API key and the
- * assistant can only take the operator to the page.
+ * THE RULING THIS IMPLEMENTS (operator, 2026-09-20): a sandboxed public share needs no approval, as it serves website chats and third-party systems. This module used to work another way: an agent PREPARED an open publication and a person
+ * CONFIRMED it with one click.
  *
- * THE HUMAN-ONLY HALF IS A PROPERTY OF THE SURFACE, NOT A CHECK IN A HANDLER,
- * AND THERE ARE TWO MECHANISMS, ONE PER PATH. On the gateway path, `confirm` is
- * on `A2A_HUMAN_ONLY_RPC_METHODS` and the wrapper refuses any connection that is
- * not a person's page. On the in-process tool path, the management tool's
- * ARGUMENT UNION contains no action that reaches this, and the pairing
- * authoriser below refuses an agent caller outright.
+ * So `createOpenPublication` is the whole of it. A sandboxed agent's operator
+ * gets a working address out of one call, the agent hands it to them or puts it
+ * on the website, and the operator is TOLD through the notice rather than asked
+ * through a card. Eligibility is unchanged and is still the thing that decides:
+ * `=== "sandboxed"`, asked here and again on every request.
  *
- * WHAT THIS MODULE'S OWN CHECK IS WORTH, EXACTLY, because the comment here used
- * to claim a third layer it does not have: `callerFor` in the gateway handlers
- * returns `{kind: "human"}` unconditionally, so `authorizeA2aPairingConfirmation`
- * is satisfied by construction for every gateway-dispatched call and only the
- * client-mode gate stands between a caller and this function. It is a real
- * boundary on the tool path and a scope check on the gateway path. Two
- * mechanisms, one per path, is still defence in depth; three on one path was
- * never true, and a comment that overstates a security property is how the next
- * reader decides not to look.
+ * THE CLICK SURVIVES BEHIND ONE INSTANCE SETTING. With
+ * `a2a.open.requireConfirmation` on (`confirmation.ts`, default off), this
+ * creates the `pending` row it used to and `confirmOpenPublication` below is the
+ * person's click, human-only on the gateway path and refused to an agent caller
+ * here, behaving exactly as it was built. Both paths mint the link through
+ * `mintOpenLink`, so there is one owner of "a grant, a token and the state move"
+ * rather than two that can drift.
  *
- * THE TOKEN LEAVES THIS MODULE EXACTLY ONCE, from `confirmOpenPublication` and
- * from `rotateOpenPublicationToken` beside it. Only its hash is stored, so an
- * operator who loses the link rotates rather than reads it back, and nothing
- * that reads the row later can leak it. That is the same trade section 01 makes
- * for a pairing code, taken for a credential that is strictly stronger.
+ * WHAT THE AUTHORISERS HERE ARE WORTH, because the comment used to claim a
+ * third layer that does not exist: `callerFor` in the gateway handlers returns
+ * `{kind: "human"}` unconditionally, so `authorizeA2aPairingConfirmation` is
+ * satisfied by construction for every gateway-dispatched call and only the
+ * client-mode gate stands between a caller and the confirm. It is a real
+ * boundary on the in-process tool path and a scope check on the gateway path.
+ *
+ * THE TOKEN LEAVES THIS MODULE EXACTLY ONCE PER LINK, from whichever of the two
+ * entry points opened it, and once more from `rotateOpenPublicationToken` next
+ * door. Only its hash is stored, so an operator who loses the address rotates
+ * rather than reads it back. That is the same trade section 01 makes for a
+ * pairing code, taken for a credential that is strictly stronger.
  */
 
 import { A2A_OPEN_GRANT_DIRECTION, type A2aOpenPublication } from "./types.js";
@@ -41,6 +41,8 @@ import {
   updateA2aOpenPublicationSettings,
 } from "./store.js";
 import { a2aOpenIneligibilityDetail, resolveA2aOpenEligibility } from "./eligibility.js";
+import { resolveA2aOpenRequiresConfirmation } from "./confirmation.js";
+import { appendA2aOpenedNotice } from "./notices.js";
 import { mintA2aOpenToken } from "./token.js";
 import { A2A_OPEN_GRANTEE_PEER_ID, a2aOpenUrl, type A2aOpenProposal, type A2aOpenSettingsPatch } from "./types.js";
 import {
@@ -126,26 +128,141 @@ export function requireOpenEligibility(publication: A2aPublishedAgent): A2aOpenR
   return refuse("not_sandboxed", { detail: a2aOpenIneligibilityDetail(eligibility.principal) });
 }
 
-export type A2aOpenPrepareResult =
-  | { ok: true; open: A2aOpenPublication; publication: A2aPublishedAgent }
+/** The address, and everything that had to exist for there to be one. */
+export type A2aOpenLink = {
+  open: A2aOpenPublication;
+  grant: A2aGrant;
+  /**
+   * THE CREDENTIAL, RETURNED ONCE AND NEVER AGAIN.
+   *
+   * Only its hash is stored. A caller that does not show this to the person in
+   * front of it, or put it where it was going, has lost the link, and the
+   * answer to that is `rotate`.
+   */
+  token: string;
+  /** The address to send somebody. It contains the token. */
+  url: string;
+};
+
+/**
+ * Mint the grant, mint the token, move the row to open, and tell the operator.
+ *
+ * ONE OWNER FOR ALL FOUR, because there are now two ways in -- the one-step open
+ * and the confirm click behind the instance setting -- and every one of these
+ * steps has a failure mode that was paid for once already. Two copies would
+ * have to keep the grant reuse, the write check and the notice in step for ever.
+ *
+ * The caller has already decided this publication may be opened: it resolved the
+ * publication as local, asked the eligibility question, and checked the row is
+ * `pending`. This does the irreversible half.
+ */
+async function mintOpenLink(input: {
+  publicationId: string;
+  origin: string;
+  now?: () => number;
+}): Promise<A2aOpenLink | A2aOpenRefusal> {
+  // REUSE A LIVE OPEN GRANT RATHER THAN MINTING A SECOND.
+  //
+  // Two opens arriving together both pass the state check above, because there
+  // are awaits between it and the insert and the gateway dispatches each request
+  // on its own task. `createA2aGrant` is a bare INSERT under the partial unique
+  // index, so the loser used to throw SQLITE_CONSTRAINT_UNIQUE out of the
+  // handler and the operator saw a raw error for a double-click. It also makes
+  // this self-healing: a crash between the insert and the state move used to
+  // leave a live `@open` grant with nothing pointing at it, and every later
+  // attempt threw on the index for ever with nothing to say why.
+  const existingGrant = findLiveA2aGrant({
+    direction: A2A_OPEN_GRANT_DIRECTION,
+    granteePeerId: A2A_OPEN_GRANTEE_PEER_ID,
+    publicationId: input.publicationId,
+  });
+  const grant =
+    existingGrant ??
+    (await createA2aGrant({
+      direction: A2A_OPEN_GRANT_DIRECTION,
+      granteePeerId: A2A_OPEN_GRANTEE_PEER_ID,
+      publicationId: input.publicationId,
+      state: "active",
+      // No return origin, and nothing may ever write one: the column is set once
+      // from an approved pairing, and there is no approved pairing here. A
+      // visitor cannot be called back, pushed to, or given a webhook.
+      returnOrigin: null,
+      now: input.now,
+    }));
+  const minted = mintA2aOpenToken();
+  const open = await markA2aOpenPublicationOpen({
+    publicationId: input.publicationId,
+    grantId: grant.grantId,
+    tokenHash: minted.tokenHash,
+    now: input.now,
+  });
+  if (!open) {
+    // The row moved under us: a concurrent open won, or a close deleted it.
+    // Take the grant back IF THIS CALL MINTED IT, so nothing is left live with
+    // nothing pointing at it. A grant we merely found belongs to whoever opened
+    // it and must not be revoked on their behalf.
+    if (!existingGrant) {
+      await revokeA2aGrant(grant.grantId, input.now ?? Date.now);
+    }
+    return refuse("not_open", { detail: "the link changed while it was being opened" });
+  }
+  // THE OPERATOR IS TOLD, NOT ASKED. This is the moment they find out, so it
+  // happens before the address is handed back rather than after: a caller that
+  // fails between the two must not leave a live public link nobody was told
+  // about. The notice never throws and never carries the address.
+  await appendA2aOpenedNotice({ open, grantId: grant.grantId });
+  return { open, grant, token: minted.token, url: a2aOpenUrl({ origin: input.origin, token: minted.token }) };
+}
+
+export type A2aOpenCreateResult =
+  | ({
+      ok: true;
+      /** True when this call opened the link; false when a person must still confirm. */
+      opened: true;
+      publication: A2aPublishedAgent;
+    } & A2aOpenLink)
+  | {
+      ok: true;
+      opened: false;
+      open: A2aOpenPublication;
+      publication: A2aPublishedAgent;
+    }
   | A2aOpenRefusal;
 
 /**
- * Propose an open publication, in a state that admits nobody.
+ * Open a sandboxed agent to anyone, in one call.
  *
- * Management authority, so an agent may do it on its operator's behalf: the row
- * it creates has no grant and no token, so it is a request with the terms filled
- * in rather than a link. Running it again while the proposal is still pending
- * replaces the terms; running it against a link that is already live or
- * suspended is refused, because re-terming a live public link is not something
- * an agent gets to do while nobody is looking.
+ * MANAGEMENT AUTHORITY, which is the ruling: an agent may do this on its
+ * operator's behalf. What bounds it is not a person's click but the eligibility
+ * question -- only an agent whose local resource principal is exactly
+ * `sandboxed` can be opened at all, and it is asked here, again on every
+ * request, and again at the turn.
+ *
+ * Running it against a link that is already live or suspended is refused rather
+ * than silently re-terming it: an agent quietly changing the terms of a public
+ * link while nobody is looking is the one thing the confirmation card used to
+ * stop, and `update` is the honest way to change them.
+ *
+ * With `a2a.open.requireConfirmation` on this creates the `pending` row instead
+ * and answers `opened: false`, and the caller's own words send the person to
+ * the page.
  */
-export async function prepareOpenPublication(input: {
+export async function createOpenPublication(input: {
   publicationId: string;
   proposal?: A2aOpenProposal;
+  /**
+   * The origin to build the address from. The caller resolves it.
+   *
+   * Required for the one-step open and unused when a person will confirm, so a
+   * caller that has no origin is refused at the moment there would have been an
+   * address rather than after the link exists.
+   */
+  origin: string | null;
   caller: A2aPairingCaller;
   now?: () => number;
-}): Promise<A2aOpenPrepareResult> {
+  /** Test seam: the instance setting, when a caller already holds the config. */
+  config?: unknown;
+}): Promise<A2aOpenCreateResult> {
   const authorized = authorizeA2aPairingManagement(input.caller);
   if (!authorized.ok) {
     return refuse("missing_scope", { scope: "scope" in authorized ? authorized.scope : undefined });
@@ -166,58 +283,69 @@ export async function prepareOpenPublication(input: {
   const existing = getA2aOpenPublication(input.publicationId);
   if (existing && existing.state !== "pending") {
     return refuse("already_open", {
-      detail: "this publication already has a public link; suspend or close it before proposing another",
+      detail: "this publication already has a public link; suspend, update or close it rather than opening a second",
     });
   }
+
+  const wantsConfirmation = resolveA2aOpenRequiresConfirmation(input.config);
+  if (!wantsConfirmation && !input.origin) {
+    return refuse("no_origin", {
+      detail:
+        "this instance has no configured public URL (EASY_GATEWAY_PUBLIC_URL), so there is no address a visitor could reach",
+    });
+  }
+
+  let open: A2aOpenPublication;
   if (existing) {
     const updated = await updateA2aOpenPublicationSettings({
       publicationId: input.publicationId,
       patch: proposed.patch,
       now: input.now,
     });
-    return updated
-      ? { ok: true, open: updated, publication: resolved.publication }
-      : refuse("not_open", { detail: "the proposal went away while it was being written" });
+    if (!updated) {
+      return refuse("not_open", { detail: "the proposal went away while it was being written" });
+    }
+    open = updated;
+  } else {
+    open = await createPendingA2aOpenPublication({
+      publicationId: input.publicationId,
+      caps: proposed.caps,
+      ...(proposed.patch.originAllowlist ? { originAllowlist: proposed.patch.originAllowlist } : {}),
+      ...(typeof proposed.patch.visitorNotice === "string" ? { visitorNotice: proposed.patch.visitorNotice } : {}),
+      now: input.now,
+    });
   }
-  const open = await createPendingA2aOpenPublication({
+
+  if (wantsConfirmation) {
+    return { ok: true, opened: false, open, publication: resolved.publication };
+  }
+
+  const link = await mintOpenLink({
     publicationId: input.publicationId,
-    caps: proposed.caps,
-    ...(proposed.patch.originAllowlist ? { originAllowlist: proposed.patch.originAllowlist } : {}),
-    ...(typeof proposed.patch.visitorNotice === "string" ? { visitorNotice: proposed.patch.visitorNotice } : {}),
-    now: input.now,
+    origin: input.origin as string,
+    ...(input.now ? { now: input.now } : {}),
   });
-  return { ok: true, open, publication: resolved.publication };
+  if ("ok" in link) {
+    return link;
+  }
+  return { ok: true, opened: true, publication: resolved.publication, ...link };
 }
 
-export type A2aOpenConfirmResult =
-  | {
-      ok: true;
-      open: A2aOpenPublication;
-      publication: A2aPublishedAgent;
-      grant: A2aGrant;
-      /**
-       * THE CREDENTIAL, RETURNED ONCE AND NEVER AGAIN.
-       *
-       * Only its hash is stored. A caller that does not show this to the person
-       * in front of it has lost the link, and the answer to that is `rotate`.
-       */
-      token: string;
-      /** The address to send somebody. It contains the token. */
-      url: string;
-    }
-  | A2aOpenRefusal;
+export type A2aOpenConfirmResult = ({ ok: true; publication: A2aPublishedAgent } & A2aOpenLink) | A2aOpenRefusal;
 
 /**
- * A person opens the link.
+ * A person opens the link, on an instance that asked for the click back.
+ *
+ * Unreachable in the default configuration, because nothing creates a `pending`
+ * row unless `a2a.open.requireConfirmation` is on. It is kept whole rather than
+ * reduced to a branch of the one-step path, because the operators who turn that
+ * setting on are the ones who want exactly what was built and reviewed: the
+ * freshness check, the human-only surface, and a card whose contents are the
+ * whole of their consent.
  *
  * The eligibility question is asked again here rather than trusted from the
- * proposal, because minutes or days may have passed since an agent prepared it
- * and an operator can take an agent out of the jail at any moment.
- *
- * The grant is minted here and only here: one `a2a_grants` row, `export`,
- * `active`, grantee `@open`, with no return origin because there is no approved
- * pairing to take one from. The partial unique index on the grant table then
- * gives one live open grant per publication for free.
+ * proposal, because minutes or days may have passed and an operator can take an
+ * agent out of the jail at any moment.
  */
 export async function confirmOpenPublication(input: {
   publicationId: string;
@@ -225,12 +353,12 @@ export async function confirmOpenPublication(input: {
    * THE `updatedAtMs` THE PAGE READ, and the whole of what makes the
    * confirmation card mean what it says.
    *
-   * `prepare` is management authority, so an AGENT may call it, and it replaces
-   * the terms of a pending proposal. Between the operator's page reading the
-   * proposal and their click, an agent could therefore change the allowance, the
-   * retention, the allowlist and the visitor notice, and the person would
-   * rubber-stamp terms they never read. That window is the human's decision
-   * time, which is the longest one in the flow.
+   * `createOpenPublication` is management authority, so an AGENT may call it,
+   * and it replaces the terms of a pending proposal. Between the operator's page
+   * reading the proposal and their click, an agent could therefore change the
+   * allowance, the retention, the allowlist and the visitor notice, and the
+   * person would rubber-stamp terms they never read. That window is the human's
+   * decision time, which is the longest one in the flow.
    *
    * Required rather than optional: an optional freshness check is one a caller
    * forgets to pass. The page re-reads and asks again.
@@ -290,57 +418,13 @@ export async function confirmOpenPublication(input: {
     });
   }
 
-  // REUSE A LIVE OPEN GRANT RATHER THAN MINTING A SECOND.
-  //
-  // Two confirms arriving together both pass the `pending` check above, because
-  // there are awaits between it and the insert and the gateway dispatches each
-  // request on its own task. `createA2aGrant` is a bare INSERT under the partial
-  // unique index, so the loser used to throw SQLITE_CONSTRAINT_UNIQUE out of the
-  // handler and the operator saw a raw error for a double-click. It also makes
-  // this self-healing: a crash between the insert and the state move used to
-  // leave a live `@open` grant with nothing pointing at it, and every later
-  // confirm threw on the index for ever with nothing to say why.
-  const existingGrant = findLiveA2aGrant({
-    direction: A2A_OPEN_GRANT_DIRECTION,
-    granteePeerId: A2A_OPEN_GRANTEE_PEER_ID,
+  const link = await mintOpenLink({
     publicationId: input.publicationId,
+    origin: input.origin,
+    ...(input.now ? { now: input.now } : {}),
   });
-  const grant =
-    existingGrant ??
-    (await createA2aGrant({
-      direction: A2A_OPEN_GRANT_DIRECTION,
-      granteePeerId: A2A_OPEN_GRANTEE_PEER_ID,
-      publicationId: input.publicationId,
-      state: "active",
-      // No return origin, and nothing may ever write one: the column is set once
-      // from an approved pairing, and there is no approved pairing here. A
-      // visitor cannot be called back, pushed to, or given a webhook.
-      returnOrigin: null,
-      now: input.now,
-    }));
-  const minted = mintA2aOpenToken();
-  const open = await markA2aOpenPublicationOpen({
-    publicationId: input.publicationId,
-    grantId: grant.grantId,
-    tokenHash: minted.tokenHash,
-    now: input.now,
-  });
-  if (!open) {
-    // The row moved under us: a concurrent confirm won, or a close deleted it.
-    // Take the grant back IF THIS CALL MINTED IT, so nothing is left live with
-    // nothing pointing at it. A grant we merely found belongs to whoever opened
-    // it and must not be revoked on their behalf.
-    if (!existingGrant) {
-      await revokeA2aGrant(grant.grantId, input.now ?? Date.now);
-    }
-    return refuse("not_open", { detail: "the proposal changed while it was being confirmed" });
+  if ("ok" in link) {
+    return link;
   }
-  return {
-    ok: true,
-    open,
-    publication: resolved.publication,
-    grant,
-    token: minted.token,
-    url: a2aOpenUrl({ origin: input.origin, token: minted.token }),
-  };
+  return { ok: true, publication: resolved.publication, ...link };
 }

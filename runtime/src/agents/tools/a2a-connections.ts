@@ -31,8 +31,16 @@ import { a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairin
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
 import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
-import { prepareOpenPublication } from "../../a2a/open/lifecycle.js";
-import { isA2aOpenGranteePeerId } from "../../a2a/open/types.js";
+import { createOpenPublication } from "../../a2a/open/lifecycle.js";
+import {
+  closeOpenPublication,
+  resumeOpenPublication,
+  rotateOpenPublicationToken,
+  suspendOpenPublication,
+  updateOpenPublicationSettings,
+} from "../../a2a/open/manage.js";
+import { describeA2aOpenProtections } from "../../a2a/open/limits.js";
+import { isA2aOpenGranteePeerId, type A2aOpenProposal } from "../../a2a/open/types.js";
 import { resolveImportedA2aTarget } from "../../a2a/service.js";
 import { listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
 import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
@@ -55,6 +63,40 @@ const TOOL_NAME = "a2a_connections";
 
 /** Every call from this tool is an agent, by construction. */
 const AGENT_CALLER: A2aPairingCaller = { kind: "agent" };
+
+/**
+ * The open terms out of the tool's arguments, for `open` and `open_update`.
+ *
+ * `null` SURVIVES AND `undefined` DOES NOT, which is the whole reason this is a
+ * function. The three business limits are the operator's choice, so "they said
+ * no" and "nobody asked" are different answers: a null is written and turns the
+ * limit off, an absent argument leaves it alone. A `typeof x === "number"` test
+ * would collapse both into the second and silently ignore an operator who said
+ * they did not want a limit.
+ */
+function openProposalFrom(args: A2aManagementToolArgs): A2aOpenProposal {
+  return {
+    ...(args.dailyAllowance !== undefined ? { dailyAllowance: args.dailyAllowance } : {}),
+    ...(args.turnsPerConversation !== undefined ? { turnsPerConversation: args.turnsPerConversation } : {}),
+    ...(args.retentionDays !== undefined ? { retentionDays: args.retentionDays } : {}),
+    ...(args.originAllowlist ? { originAllowlist: args.originAllowlist } : {}),
+    ...(args.visitorNotice ? { visitorNotice: args.visitorNotice } : {}),
+  };
+}
+
+/** One refusal sentence for the open verbs, because a model reads it. */
+function openFailureText(what: string, reason: string, detail?: string): string {
+  if (reason === "not_open") {
+    return `There is no public link on that publication to ${what}. \`list\` shows which of this instance's agents have one.`;
+  }
+  if (reason === "no_origin") {
+    return `Could not ${what}: this instance has no configured public URL, so there is no address a visitor could reach. Your operator sets that up.`;
+  }
+  if (reason === "invalid_settings") {
+    return `Could not ${what}: ${detail ?? "one of the settings was not something a person could have typed"}.`;
+  }
+  return `Could not ${what}: ${reason}${detail ? `. ${detail}` : ""}`;
+}
 
 function text(body: string): { content: Array<{ type: "text"; text: string }> } {
   return { content: [{ type: "text", text: body }] };
@@ -110,8 +152,10 @@ export function createA2aConnectionsTool() {
       "`publish` offers one of this instance's agents and returns the URL to send someone; `unpublish` stops it and ends its access. " +
       "`request` starts a pairing from a URL somebody sent. " +
       "`revoke` ends one grant; `forget` removes an imported agent's roster row. " +
-      "`open` proposes opening a SANDBOXED agent to anyone on a public A2A endpoint, with no pairing and no approval needed from the caller: it prepares the terms and sends your operator to Connections to confirm it. " +
-      "PAIRING CODES ARE NOT AVAILABLE HERE, AND NEITHER IS CONFIRMING AN OPEN LINK: reading a code, entering one, and turning a proposal into a public link are things the person does on the Connections page, and this tool has no action for any of them.",
+      "`open` puts a SANDBOXED agent on a public A2A endpoint anybody can talk to, in one step and with no approval, and returns the address once: give it to your operator or put it where it was going, because it is not shown again. " +
+      "ASK YOUR OPERATOR FIRST whether they want a daily turn allowance, a per-conversation turn cap or a retention window; all three are off unless they say otherwise, because an arbitrary limit can cut a customer off mid-conversation. Flood protection is always on either way. " +
+      "`open_update` changes those, `open_suspend` stops the link, `open_resume` starts it again, `open_rotate` gives it a new address and ends the conversations on the old one, `open_close` ends it for good. " +
+      "PAIRING CODES ARE NOT AVAILABLE HERE: reading a code and entering one are things the person does on the Connections page, and this tool has no action for either.",
     parameters: {
       type: "object",
       properties: {
@@ -121,7 +165,10 @@ export function createA2aConnectionsTool() {
           description: "What to do.",
         },
         agentId: { type: "string", description: "publish: a local agent id." },
-        publicationId: { type: "string", description: "unpublish, inspect: a published agent." },
+        publicationId: {
+          type: "string",
+          description: "unpublish, inspect, open and every open_* action: a published agent.",
+        },
         url: { type: "string", description: "request: the URL the other person sent." },
         label: {
           type: "string",
@@ -139,16 +186,30 @@ export function createA2aConnectionsTool() {
         grantId: { type: "string", description: "revoke: which grant to end." },
         localAgentId: { type: "string", description: "forget: which imported roster row." },
         requestId: { type: "string", description: "inspect: a pending pairing." },
-        dailyAllowance: { type: "number", description: "open: turns a day this link may spend. Default 100." },
-        retentionDays: { type: "number", description: "open: days a visitor's chat is kept. Default 30." },
+        dailyAllowance: {
+          type: ["number", "null"],
+          description:
+            "open, open_update: turns a day this link may spend. Omit or null for no daily limit, which is the default. Ask your operator before setting one.",
+        },
+        turnsPerConversation: {
+          type: ["number", "null"],
+          description:
+            "open, open_update: turns one visitor's conversation may take. Omit or null for no limit, which is the default and is what keeps a long sales call from being cut off.",
+        },
+        retentionDays: {
+          type: ["number", "null"],
+          description:
+            "open, open_update: days a visitor's chat is kept before it is deleted. Omit or null to keep them until your operator deletes them, which is the default.",
+        },
         originAllowlist: {
           type: "array",
           items: { type: "string" },
-          description: "open: web origins a browser may reach it from, e.g. https://example.com. Empty means any.",
+          description:
+            "open, open_update: web origins a browser may reach it from, e.g. https://example.com. Empty means any.",
         },
         visitorNotice: {
           type: "string",
-          description: "open: one line your operator's visitors see when a cap refuses them.",
+          description: "open, open_update: one line your operator's visitors see when a guard refuses them.",
         },
       },
       required: ["action"],
@@ -285,14 +346,10 @@ export function createA2aConnectionsTool() {
           if (!args.publicationId) {
             return text("open needs the publicationId of one of this instance's own published agents. `list` shows them.");
           }
-          const result = await prepareOpenPublication({
+          const result = await createOpenPublication({
             publicationId: args.publicationId,
-            proposal: {
-              ...(typeof args.dailyAllowance === "number" ? { dailyAllowance: args.dailyAllowance } : {}),
-              ...(typeof args.retentionDays === "number" ? { retentionDays: args.retentionDays } : {}),
-              ...(args.originAllowlist ? { originAllowlist: args.originAllowlist } : {}),
-              ...(args.visitorNotice ? { visitorNotice: args.visitorNotice } : {}),
-            },
+            proposal: openProposalFrom(args),
+            origin: resolveA2aExpectedOrigin(),
             caller: AGENT_CALLER,
           });
           if (!result.ok) {
@@ -305,18 +362,101 @@ export function createA2aConnectionsTool() {
               );
             }
             if (result.reason === "already_open") {
-              return text("That publication already has a public link. Your operator can suspend, rotate or close it on the Connections page.");
+              return text(
+                "That publication already has a public link. Use open_update to change its limits, open_rotate for a new address, or open_close to end it.",
+              );
             }
+            return text(openFailureText("open it", result.reason, result.detail));
+          }
+          if (!result.opened) {
             return text(
-              `Could not prepare it: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`,
+              "Prepared, and it admits nobody yet: this instance is set to ask a person before a link opens. " +
+                "Tell your operator to open Connections and confirm it. Only they can turn it into a link, and only they see the address.",
             );
           }
           return text(
-            `Prepared, and it admits nobody yet. Tell your operator to open Connections and confirm it: ` +
-              `${result.open.caps.dailyAllowance} turns a day, up to ${result.open.caps.roundTripCeiling} model round trips in a turn, ` +
-              `${result.open.caps.turnsPerConversation} turns per conversation, chats kept ${result.open.caps.retentionDays} days` +
-              `${result.open.originAllowlist.length > 0 ? `, browsers only from ${result.open.originAllowlist.join(", ")}` : ""}. ` +
-              "Only they can turn it into a link, and only they see the address. Implementers then talk to it with an ordinary A2A client.",
+            `Open. The address is ${result.url} -- give it to your operator or put it where it was going, because it is not shown again; ` +
+              `if it is lost, open_rotate mints a new one and ends the conversations on the old one. ` +
+              `${describeA2aOpenProtections(result.open.caps)} ` +
+              `${result.open.originAllowlist.length > 0 ? `Browsers may reach it only from ${result.open.originAllowlist.join(", ")}. ` : ""}` +
+              "Your operator has been told in their own chat. Implementers talk to it with an ordinary A2A client, no pairing and no key.",
+          );
+        }
+
+        case "open_update": {
+          if (!args.publicationId) {
+            return text("open_update needs the publicationId of the link to change. `list` shows them.");
+          }
+          const result = await updateOpenPublicationSettings({
+            publicationId: args.publicationId,
+            settings: openProposalFrom(args),
+            caller: AGENT_CALLER,
+          });
+          if (!result.ok) {
+            return text(openFailureText("change it", result.reason, result.detail));
+          }
+          return text(`Changed. ${describeA2aOpenProtections(result.open.caps)}`);
+        }
+
+        case "open_suspend": {
+          if (!args.publicationId) {
+            return text("open_suspend needs the publicationId of the link to stop. `list` shows them.");
+          }
+          const result = await suspendOpenPublication({ publicationId: args.publicationId, caller: AGENT_CALLER });
+          if (!result.ok) {
+            return text(openFailureText("suspend it", result.reason, result.detail));
+          }
+          return text(
+            "Suspended. Nobody is admitted at that address from the next request, the conversations it was holding are kept, " +
+              "and open_resume puts it back if the agent is still sandboxed.",
+          );
+        }
+
+        case "open_resume": {
+          if (!args.publicationId) {
+            return text("open_resume needs the publicationId of the link to start again. `list` shows them.");
+          }
+          const result = await resumeOpenPublication({ publicationId: args.publicationId, caller: AGENT_CALLER });
+          if (!result.ok) {
+            if (result.reason === "not_sandboxed") {
+              return text(
+                `Not resumed: ${result.detail ?? "the agent behind it is no longer sandboxed"}. ` +
+                  "Put the agent back in the jail and try again; a link that admits strangers to an unjailed agent is the one thing this refuses.",
+              );
+            }
+            return text(openFailureText("resume it", result.reason, result.detail));
+          }
+          return text("Open again, at the same address. Nothing about the conversations it was holding changed.");
+        }
+
+        case "open_rotate": {
+          if (!args.publicationId) {
+            return text("open_rotate needs the publicationId of the link to re-address. `list` shows them.");
+          }
+          const result = await rotateOpenPublicationToken({
+            publicationId: args.publicationId,
+            origin: resolveA2aExpectedOrigin(),
+            caller: AGENT_CALLER,
+          });
+          if (!result.ok) {
+            return text(openFailureText("rotate it", result.reason, result.detail));
+          }
+          return text(
+            `New address: ${result.url} -- the old one stopped working and ${result.endedConversations} conversation(s) on it ended. ` +
+              "It is not shown again, so put it wherever the old one was.",
+          );
+        }
+
+        case "open_close": {
+          if (!args.publicationId) {
+            return text("open_close needs the publicationId of the link to end. `list` shows them.");
+          }
+          const result = await closeOpenPublication({ publicationId: args.publicationId, caller: AGENT_CALLER });
+          if (!result.ok) {
+            return text(openFailureText("close it", result.reason, result.detail));
+          }
+          return text(
+            "Closed for good. The address answers nobody, its conversations have ended, and opening it again mints a fresh link with a different address.",
           );
         }
 

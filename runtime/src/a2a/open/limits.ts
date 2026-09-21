@@ -1,0 +1,135 @@
+/**
+ * "Is a limit set, and has it been met" -- asked in one place.
+ *
+ * The operator's ruling of 2026-09-20 makes a business limit optional: "the
+ * skill for sandboxed agents should ask if the users want that kind of limit
+ * protection first, maybe they don't - imagine a customer gets cut off because
+ * of an arbitrrary limit during a sales call!". So every cap reader has to tell
+ * "no limit" apart from "a limit of zero", and a module that each wrote for
+ * itself would get that wrong once and quietly cut somebody off.
+ *
+ * `null` is no limit. It is not a large number, it is not `Infinity`, and it is
+ * not zero: a counter still counts, because the page shows an operator what
+ * their link is doing whether or not they bounded it. What changes is only
+ * whether anything refuses.
+ *
+ * THE COUNTER AND THE LIMIT ARE DIFFERENT THINGS and this file is where that is
+ * stated. `store.ts` owns the durable per-conversation count and keeps counting
+ * past any number; this decides whether the count matters. That is what makes
+ * the 101st and the 1000th turn of an open conversation admissible when nobody
+ * set a cap, which the ruling requires and a test pins.
+ */
+
+import {
+  A2A_OPEN_BUSINESS_LIMITS,
+  isA2aOpenBusinessLimit,
+  type A2aOpenCaps,
+  type A2aOpenBusinessLimit,
+} from "./types.js";
+
+/** Whether this cap bounds anything at all. */
+export function isA2aOpenLimitSet(limit: number | null | undefined): limit is number {
+  return typeof limit === "number" && Number.isFinite(limit);
+}
+
+/**
+ * Whether one more unit would cross the limit, given what has been used.
+ *
+ * False whenever no limit is set, which is the whole point. `used` is what has
+ * already been spent, so the comparison is `>=`: with a limit of 20 the
+ * twenty-first turn is the one refused.
+ */
+export function a2aOpenLimitMet(used: number, limit: number | null | undefined): boolean {
+  return isA2aOpenLimitSet(limit) && used >= limit;
+}
+
+/** The business limits this publication actually has, in cap order. */
+export function a2aOpenLimitsInForce(caps: A2aOpenCaps): A2aOpenBusinessLimit[] {
+  return A2A_OPEN_BUSINESS_LIMITS.filter((key) => isA2aOpenLimitSet(caps[key]));
+}
+
+/** The business limits nobody set, in cap order. */
+export function a2aOpenLimitsNotSet(caps: A2aOpenCaps): A2aOpenBusinessLimit[] {
+  return A2A_OPEN_BUSINESS_LIMITS.filter((key) => !isA2aOpenLimitSet(caps[key]));
+}
+
+/**
+ * What an operator is told a link is protected by, and what it is not.
+ *
+ * The ruling says the notice lists "which protections are on and which are
+ * off", so the sentences live beside the split rather than in whichever surface
+ * happened to need them first. Each line names the number, because a protection
+ * an operator cannot see the size of is one they cannot judge.
+ */
+const BUSINESS_LIMIT_WORDS: Record<A2aOpenBusinessLimit, { on: (value: number) => string; off: string }> = {
+  turnsPerConversation: {
+    on: (value) => `each conversation stops after ${value} turns`,
+    off: "a conversation may run as long as it needs to",
+  },
+  dailyAllowance: {
+    on: (value) => `${value} turns a day, rolling from first use`,
+    off: "no daily turn allowance",
+  },
+  retentionDays: {
+    on: (value) => `a visitor's chat is deleted after ${value} days of silence`,
+    off: "visitors' chats are kept until you delete them",
+  },
+};
+
+export type A2aOpenProtectionSummary = {
+  /** Business limits the operator chose, said plainly. */
+  on: string[];
+  /** Business limits nobody chose, said just as plainly. */
+  off: string[];
+};
+
+export function describeA2aOpenBusinessLimits(caps: A2aOpenCaps): A2aOpenProtectionSummary {
+  const on: string[] = [];
+  const off: string[] = [];
+  for (const key of A2A_OPEN_BUSINESS_LIMITS) {
+    const value = caps[key];
+    if (isA2aOpenLimitSet(value)) {
+      on.push(BUSINESS_LIMIT_WORDS[key].on(value));
+    } else {
+      off.push(BUSINESS_LIMIT_WORDS[key].off);
+    }
+  }
+  return { on, off };
+}
+
+/**
+ * The one sentence that says what is always true, whatever the operator chose.
+ *
+ * Kept beside the summary so a surface cannot show the "off" list without it
+ * and leave a reader thinking the link has no protection at all. The guards
+ * named here are the ones the ruling puts outside the operator's yes-or-no:
+ * they are adjustable, not removable.
+ */
+export function describeA2aOpenAlwaysOnGuards(caps: A2aOpenCaps): string {
+  return (
+    `Flood protection is always on and is not affected by any of that: ` +
+    `${caps.turnsPerMinutePerConversation} turns a minute in one conversation, ` +
+    `${caps.turnsPerMinute} a minute across the link, ` +
+    `${caps.newConversationsPerHourPerAddress} new conversations an hour from one address, ` +
+    `${caps.concurrentConversations} conversations and ${caps.concurrentStreams} replies in flight at once, ` +
+    `and ${caps.roundTripCeiling} model round trips inside a single turn.`
+  );
+}
+
+/** Both halves, as the one paragraph a notice and a tool answer both carry. */
+export function describeA2aOpenProtections(caps: A2aOpenCaps): string {
+  const { on, off } = describeA2aOpenBusinessLimits(caps);
+  const chosen = on.length > 0 ? `Limits you chose: ${on.join("; ")}.` : "You chose no limits.";
+  const absent = off.length > 0 ? ` Off: ${off.join("; ")}.` : "";
+  return `${chosen}${absent} ${describeA2aOpenAlwaysOnGuards(caps)}`;
+}
+
+/**
+ * Which caps a cap key may be null for.
+ *
+ * Exported so the validator and the store agree with the type rather than each
+ * carrying its own copy of the list.
+ */
+export function a2aOpenCapMayBeUnlimited(key: keyof A2aOpenCaps): boolean {
+  return isA2aOpenBusinessLimit(key);
+}
