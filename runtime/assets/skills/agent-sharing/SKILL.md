@@ -30,9 +30,9 @@ The card is written FOR the share, by you or the operator: a name and a line abo
 
 ## Asking for one of theirs
 
-They send a link. `request` with that URL starts it and answers with a request id and a short code; `code` shows the code again. Show it to your person in a code block, for them to give to the other person over a channel the two already trust. That person enters it on THEIR OWN Easy, under Connections > Requests: give them the path `/admin/connections/requests`, never a link made from our address, which would open a machine they cannot sign in to.
+They send a link. `request` with that URL starts it and answers with a request id and a code; `code` shows the code again. The code is a long secret this installation made and never sends to the other one. Show it to your person in a code block, for them to send whole to the other person over a channel the two already trust: whoever enters it is who gets connected, so never put it in a message to an agent over there. That person enters it on THEIR OWN Easy, under Connections > Requests: give them the path `/admin/connections/requests`, never a link made from our address, which would open a machine they cannot sign in to.
 
-Call `claim` when your person tells you the other side has entered it. It asks their installation and answers "not yet" until they have. When it connects, tell your person exactly which installation it was, by the name and the address the answer gives you: your claim is taken on their installation's word, so a person who was never asked for a code by the real owner needs that sentence to notice, and `forget` undoes it. If the other person says no request reached them, stop: the link did not lead to them.
+Call `claim` when your person tells you the other side has entered it. It asks their installation and answers "not yet" until they have. It imports nothing unless their installation proves it holds the code, so a link that led to the wrong place cannot complete: if `claim` answers that the other side could not prove it, stop, tell your person in those words, and have them get the link again from the other person directly. When it connects, tell your person which installation it was, by the name and the address the answer gives you; `forget` undoes it.
 
 Then the agent appears in our roster, marked "Shared with you".
 
@@ -82,7 +82,7 @@ What the link is, what the code proves and does not, what the other side can rea
 
 Say these are not available rather than improvising around them:
 
-- A shared agent cannot be given work as a teammate or a subagent. Chat with it directly.
+- A shared agent cannot take job tasks or be started as a subagent. You can chat with it directly, or consult it with `teammate` by its `agentId` (the `delegate` skill says how).
 - Sending files to or from a shared agent is not something an operator can use yet.
 - There is no way to change a shared agent's model, tools, workspace or memory from here. Those belong to the installation that hosts it.
 

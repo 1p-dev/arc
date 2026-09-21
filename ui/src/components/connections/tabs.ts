@@ -1,4 +1,5 @@
 import type { A2aGrantRow, A2aPairingRequestRow } from "@/lib/a2a-connections";
+import { tabRoutePath } from "@/lib/tab-routes";
 
 /**
  * The Connections page's tabs, and which tab a given row lives on.
@@ -48,6 +49,18 @@ export const CONNECTIONS_TAB_LABELS: Record<ConnectionsTab, string> = {
   requests: "Requests",
   publicLinks: "Public links",
 };
+
+/**
+ * Where a pairing code is entered, as a path. Built from the list above and
+ * never a literal, for the two places that hand it to a person as TEXT: the
+ * other person is on another installation, so it is a path and not a link.
+ */
+export const CONNECTIONS_REQUESTS_PATH = tabRoutePath(
+  CONNECTIONS_BASE_PATH,
+  CONNECTIONS_DEFAULT_TAB,
+  "requests",
+  CONNECTIONS_TAB_SLUGS,
+);
 
 /** A request somebody here has to answer, as opposed to one this side started. */
 export function isIncomingRequest(row: A2aPairingRequestRow): boolean {

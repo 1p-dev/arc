@@ -19,6 +19,7 @@
  * tool is real: the pairing functions, the store, a temp `easy.db`.
  */
 
+import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../../a2a/a2a.test-helpers.js";
 import {
@@ -28,6 +29,7 @@ import {
   A2A_TOOL_COPY_MARKER,
 } from "../../a2a/contract.js";
 import {
+  A2A_PAIRING_CODE_MAX_ATTEMPTS,
   formatA2aPairingSecret,
   generateA2aPairingSecret,
   normalizeA2aPairingSecret,
@@ -40,6 +42,7 @@ import {
 } from "../../a2a/pairing/incoming.js";
 import { readOutgoingPairingCode } from "../../a2a/pairing/outgoing.js";
 import { type HonestA2aOwner, honestA2aOwner } from "../../a2a/pairing/pairing.test-helpers.js";
+import type { A2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
 import { a2aPairingProof } from "../../a2a/pairing/proof.js";
 import { listA2aPublications } from "../../a2a/pairing/publish.js";
 import { ensureSelfA2aPeer } from "../../a2a/service.js";
@@ -72,8 +75,10 @@ function theirPersonEntersTheCode(requestId: string): void {
 type AnyTool = Parameters<typeof toToolDefinitions>[0][number];
 
 /** As the runner calls it, and what the model reads back. */
-async function run(args: Record<string, unknown>): Promise<string> {
-  const tool = createA2aConnectionsTool({ pairingTransport: () => owner.transport }) as unknown as AnyTool;
+async function run(args: Record<string, unknown>, transport?: A2aPeerPairingTransport): Promise<string> {
+  const tool = createA2aConnectionsTool({
+    pairingTransport: () => transport ?? owner.transport,
+  }) as unknown as AnyTool;
   const [definition] = toToolDefinitions([tool]);
   if (!definition) {
     throw new Error("missing tool definition");
@@ -298,14 +303,90 @@ describe("finishing the import", () => {
     const imported = listA2aImportedAgents();
     expect(imported).toHaveLength(1);
     expect(said).toContain("Connected");
-    // An agent's claim is not a person's second comparison, so the answer has
-    // to give the person something to notice: the address and the key.
+    // Which installation, by name and address. A courtesy under wire 4 and not
+    // the safeguard it was for a day: the import happened because the owner
+    // PROVED it holds the code, and the answer says that instead of asking the
+    // person to be the check.
     expect(said).toContain("acme.example");
+    expect(said).toContain("proved it holds the code");
+    expect(said).not.toMatch(/say so if it is not who/);
     expect(said).toContain(imported[0]?.localAgentId ?? "no roster row");
     expect(said).toContain("`forget`");
     // Consumed: a second claim has nothing to act on and says so in words.
     const again = await run({ action: "claim", requestId: requestIdIn(asked) });
     expect(again).toContain("no such pending request");
+    expect(listA2aImportedAgents()).toHaveLength(1);
+  }, 30_000);
+
+  it("imports NOTHING from a link whose answerer says approved and cannot prove it, and says so in words", async () => {
+    // THE FORGED LINK, through the runner's calling convention. Whatever
+    // answers it takes the request and this side's proof exactly as an owner
+    // would, never learns the code (our person sends that to their friend, not
+    // to the link), and says `approved` anyway. Three spellings: no proof, a
+    // made-up one of the right shape, and this side's own proof handed back.
+    let spelling: () => string | undefined = () => undefined;
+    const forged: A2aPeerPairingTransport = {
+      ...owner.transport,
+      pollPairing: async () => {
+        const proof = spelling();
+        return {
+          ok: true,
+          reply: {
+            v: A2A_PAIRING_WIRE_VERSION,
+            state: "approved",
+            peerPublicKey: OWNER.publicKey,
+            hostAgentId: "researcher",
+            ...(proof ? { proof } : {}),
+          },
+        };
+      },
+    };
+    const asked = await run({ action: "request", url: SHARE_URL }, forged);
+    const requestId = requestIdIn(asked);
+    expect(requestId).not.toBe("");
+    const spellings: Array<() => string | undefined> = [
+      () => undefined,
+      () => randomBytes(32).toString("base64url"),
+      () => owner.bodies.prove.at(-1)?.proof,
+    ];
+    // The reflected one is a real proof, so the refusal below is the ROLE in
+    // the transcript doing its work and not a malformed string being dropped.
+    expect(owner.bodies.prove.at(-1)?.proof).toBeTruthy();
+    for (const [index, next] of spellings.entries()) {
+      spelling = next;
+      const said = await run({ action: "claim", requestId }, forged);
+      expect(said, `spelling ${index}`).toContain("STOP");
+      expect(said).toContain("could not prove it holds the code");
+      expect(said).toContain("Nothing was imported");
+      expect(said).not.toContain("Connected");
+      expect(listA2aImportedAgents()).toHaveLength(0);
+      expect(listA2aGrants()).toHaveLength(0);
+      // Counted on OUR row, which is what ends a link that keeps lying.
+      expect(listA2aPairingRequests().find((row) => row.requestId === requestId)?.attempts).toBe(index + 1);
+    }
+    // The secret never went to whatever answered the link, in any body.
+    const shown = readOutgoingPairingCode({ requestId, caller: { kind: "agent" } });
+    expect(shown.ok).toBe(true);
+    const sent = JSON.stringify(owner.bodies);
+    expect(sent).toContain("r".repeat(43));
+    expect(sent).not.toContain(shown.ok ? shown.code : "");
+    expect(sent.toUpperCase()).not.toContain(shown.ok ? (normalizeA2aPairingSecret(shown.code) ?? "no secret") : "");
+
+    // The last try ends the request, in words, and still imports nothing.
+    let last = "";
+    for (let attempt = spellings.length; attempt < A2A_PAIRING_CODE_MAX_ATTEMPTS; attempt += 1) {
+      last = await run({ action: "claim", requestId }, forged);
+    }
+    expect(last).toContain("the request is gone");
+    expect(listA2aPairingRequests()).toHaveLength(0);
+    expect(listA2aImportedAgents()).toHaveLength(0);
+    expect(await run({ action: "claim", requestId }, forged)).toContain("no such pending request");
+
+    // THE CONTROL: the same link, answered honestly, completes. So every
+    // refusal above was the missing proof and not a fixture that cannot pair.
+    const again = await run({ action: "request", url: SHARE_URL });
+    theirPersonEntersTheCode(requestIdIn(again));
+    expect(await run({ action: "claim", requestId: requestIdIn(again) })).toContain("Connected");
     expect(listA2aImportedAgents()).toHaveLength(1);
   }, 30_000);
 

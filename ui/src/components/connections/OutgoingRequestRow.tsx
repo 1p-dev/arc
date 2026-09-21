@@ -1,6 +1,7 @@
-import { Check, Copy, KeyRound, RefreshCw } from "lucide-react";
+import { KeyRound, RefreshCw } from "lucide-react";
 
 import { ShareCard } from "@/components/a2a/ShareCard";
+import { PairingCodeHandover } from "@/components/connections/PairingCodeHandover";
 import {
   publicationCard,
   shortKeyId,
@@ -8,7 +9,6 @@ import {
   type A2aPeerRow,
   type A2aPublicationRow,
 } from "@/lib/a2a-connections";
-import { copyText } from "@/lib/copy-text";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 
 import { RowAction } from "./RowAction";
@@ -36,11 +36,11 @@ function originOnly(address: string | undefined): string | null {
 
 /**
  * One request this installation started: the card that was asked for, the code
- * to read out, and the press that finishes it.
+ * to send, and where the other person pastes it.
  *
- * Drawing only. Where the code comes from, why asking and finishing are two
- * calls with a person between them, and what a refusal on the beat means are
- * all in `RequestAccessSection`, which owns the state this row is handed.
+ * Drawing only. Where the code comes from, why the page finishes by itself and
+ * what a refusal on the beat means are all in `RequestAccessSection`, which
+ * owns the state this row is handed.
  */
 export function OutgoingRequestRow({
   row,
@@ -50,12 +50,10 @@ export function OutgoingRequestRow({
   now,
   askedUrl,
   shown,
-  theySaidYes,
   warning,
   busy,
   onReveal,
   onPoll,
-  onConfirm,
 }: {
   row: A2aPairingRequestRow;
   /** The installation that was asked, which hosts the agent. */
@@ -68,13 +66,11 @@ export function OutgoingRequestRow({
   askedUrl: string | undefined;
   /** The code, once the person has asked to see it. Never on the list row. */
   shown: { code: string; expiresAtMs: number } | undefined;
-  /** The other side says it approved. Nothing is imported until the person confirms. */
-  theySaidYes: boolean;
   warning: string | undefined;
   busy: boolean;
   onReveal: () => void;
+  /** Ask the other installation now; it finishes the import when they have proved a yes. */
   onPoll: () => void;
-  onConfirm: () => void;
 }) {
   const remaining = formatTimeUntil(row.expiresAtMs, now);
   const where = originOnly(askedUrl ?? publication?.cardUrl);
@@ -110,41 +106,13 @@ export function OutgoingRequestRow({
       <div role="status" aria-live="polite" className="mt-2">
         {shown ? (
           <div className="rounded-md bg-muted/50 p-3">
-            <p className="text-[11px] text-muted-foreground">Read this out to them</p>
-            <p className="font-mono text-xl font-semibold tracking-[0.2em] text-foreground" translate="no">
-              {shown.code}
+            <p className="mb-1 text-[11px] text-muted-foreground">Your code for this request</p>
+            <PairingCodeHandover code={shown.code} />
+            <p className="mt-1.5 text-[11px] text-muted-foreground" title={formatLocalInstant(shown.expiresAtMs)}>
+              {codeRemaining
+                ? `Runs out in ${codeRemaining}. When they have pasted it in, the agent arrives here by itself.`
+                : "Run out. Ask again for a new one."}
             </p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground" title={formatLocalInstant(shown.expiresAtMs)}>
-              {codeRemaining ? `Runs out in ${codeRemaining}` : "Run out. Ask again for a new one."}
-            </p>
-            {/* WHAT TO ASK THEM, in the words to use. The code is only worth
-                anything if it is compared at both ends, and this is the
-                sentence that makes the person do the comparing rather than
-                watch a spinner. */}
-            <p className="mt-2 text-[11px] text-muted-foreground">
-              Stay on the call. Ask them: did a request from you arrive, and did this code go in? If they say there
-              is no request waiting on their side, stop here and do not finish it -- you are not talking to their
-              installation.
-            </p>
-          </div>
-        ) : null}
-      </div>
-
-      {/* The other side has said yes. Nothing has been imported: the press
-          below is the second half of the comparison, and the text says what it
-          is confirming rather than "continue". The region is here before it
-          has anything to say, for the same reason the code's is. */}
-      <div role="status" aria-live="polite">
-        {theySaidYes ? (
-          <div className="mt-2 rounded-md border border-emerald-500/40 bg-emerald-500/5 p-3">
-            <p className="text-xs font-medium text-foreground">They have approved on their side.</p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Only finish this if they have told you, on this call, that the code you read out is the one they
-              accepted. Nothing is added to your list until you do.
-            </p>
-            <RowAction primary icon={Check} busy={busy} disabled={busy} className="mt-2" onClick={onConfirm}>
-              They said the code was accepted
-            </RowAction>
           </div>
         ) : null}
       </div>
@@ -155,16 +123,12 @@ export function OutgoingRequestRow({
         </p>
       ) : null}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {shown ? (
-          <RowAction icon={Copy} onClick={() => copyText(shown.code, "Code")}>
-            Copy code
-          </RowAction>
-        ) : (
+        {shown ? null : (
           <RowAction primary icon={KeyRound} busy={busy} disabled={busy} onClick={onReveal}>
             Show the code
           </RowAction>
         )}
-        <RowAction icon={RefreshCw} onClick={onPoll}>
+        <RowAction icon={RefreshCw} busy={shown !== undefined && busy} disabled={busy} onClick={onPoll}>
           Check if they approved
         </RowAction>
       </div>

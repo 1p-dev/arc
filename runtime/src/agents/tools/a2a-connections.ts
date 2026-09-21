@@ -8,6 +8,12 @@
  * Connections page. So this tool publishes, asks, shows the code for a request
  * THIS instance made, and finishes the import once the other side has approved.
  *
+ * FINISHING IS SAFE FOR AN AGENT BY CONSTRUCTION (pairing wire 4). The code is
+ * a secret this instance minted and never sends to the other one; `claim`
+ * imports nothing until the other installation has PROVED it holds that secret
+ * (`a2a/pairing/proof.ts`). A link that led anywhere but where the person sent
+ * the code cannot make the proof, so it cannot complete, whoever calls `claim`.
+ *
  * What it cannot do is not a check inside this file -- it is the ACTION UNION
  * and the PARAMETERS. There is no action that approves and no argument that
  * carries a code, so a model that has been argued into trying cannot name
@@ -157,8 +163,9 @@ const WHERE_THE_OWNER_ENTERS_IT =
 function codeAnswer(lead: string, params: { requestId: string; code: string; expiresAtMs: number }): ToolAnswer {
   return textWithCopyBox(
     `${lead}The code for ${params.requestId} is:\n${params.code}\n` +
-      `It is for your person to give to the person who owns the agent. ${HOW_TO_SHOW_IT} ` +
-      `${WHERE_THE_OWNER_ENTERS_IT} ` +
+      `It is for your person to send to the person who owns the agent, whole, over a channel the two already trust: ` +
+      `whoever receives it is who gets connected. It never goes to the other installation any other way, so do not put it in a message to an agent there. ${HOW_TO_SHOW_IT} ` +
+      `${WHERE_THE_OWNER_ENTERS_IT} They can paste it as it is: the grouping, spaces and capitals do not matter. ` +
       `It stops working at ${new Date(params.expiresAtMs).toISOString()}. ` +
       "Entering it is the one step no agent takes, on either side. " +
       "When your person tells you the other side has entered it, call `claim` with this requestId.",
@@ -246,7 +253,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
       "`list` shows peers, published agents, imports and pending pairings; `inspect` shows one in full. " +
       "`publish` offers one of this instance's agents and returns the URL to send someone; `unpublish` stops it and ends its access. " +
       "`request` starts a pairing from a URL somebody sent and answers with the code to show your person; it reaches public addresses only, so a link naming this machine's own network is refused and the person has to paste it themselves. " +
-      "`code` shows that code again, for a request THIS instance made and no other. `claim` finishes the import: call it when your person says the other side has entered the code, and it answers not yet until they have. " +
+      "`code` shows that code again, for a request THIS instance made and no other. `claim` finishes the import: call it when your person says the other side has entered the code. It answers not yet until they have, and it imports nothing unless their installation proves it holds that code, so a link that led to the wrong place cannot complete. " +
       "`revoke` ends one grant; `forget` removes an imported agent's roster row. " +
       "`open` puts a SANDBOXED agent on a public A2A endpoint anybody can talk to, in one step and with no approval, and returns the address once: give it to your operator or put it where it was going, because it is not shown again. " +
       "ASK YOUR OPERATOR FIRST whether they want a daily turn allowance, a per-conversation turn cap or a retention window; all three are off unless they say otherwise, because an arbitrary limit can cut a customer off mid-conversation. Flood protection is always on either way. " +
@@ -424,7 +431,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           }
           if (result.reason === "already_requested" && result.requestId) {
             return text(
-              `There is already a live request for that link: ${result.requestId}. \`code\` shows its code; a second request would carry a code the other side can never accept.`,
+              `There is already a live request for that link: ${result.requestId}. \`code\` shows its code, which is the one to use; a second request would stop the code your person may already have sent from working.`,
             );
           }
           // ONE ANSWER FOR BOTH, AND NO DETAIL, and the separation was the
@@ -496,6 +503,19 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
                 "Their instance has nothing waiting for that request: it ran out or was turned down. Nothing was imported and our row is gone. If your person still wants it, start again with `request`.",
               );
             }
+            if (result.reason === "peer_unproven" || result.reason === "peer_unproven_ended") {
+              // The refusal wire 4 exists to make. A typo cannot cause it: a
+              // mistyped code dies on the owner's side and never says approved.
+              return text(
+                "STOP. Whatever answered that link said it had approved and could not prove it holds the code your person sent, " +
+                  "so it is not the installation the code was entered on: the link led somewhere else, or something sits between the two. " +
+                  "Nothing was imported. " +
+                  (result.reason === "peer_unproven_ended"
+                    ? "That was the last try and the request is gone. "
+                    : "Do not keep retrying: a few of these end the request. ") +
+                  "Tell your person in those words, and ask them to get the link again from the other person directly.",
+              );
+            }
             // The same opaque sentence as `request`, for the same reason.
             return text(
               `This instance could not ask theirs. Nothing was imported. Try again shortly, or your operator can finish it under ${a2aConnectionsTabPhrase("sharedWithYou")}.`,
@@ -509,17 +529,19 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           }
           // WHICH installation, by the two things a person can check: the name
           // its operator wrote for the share and the address it answered at.
-          // An agent's claim is not a person's second comparison
-          // (`a2a/contract.ts`), so this sentence is what gives a person who
-          // was never asked for a code by the real owner something to notice.
+          // A courtesy and no longer a safeguard: the import happened because
+          // that installation proved it holds the code (`a2a/contract.ts`
+          // records the day this sentence was all that stood against a forged
+          // link).
           const origin = normalizeA2aOrigin(result.publication.cardUrl);
           const host = origin ? new URL(origin).host : null;
           const name = result.publication.displayName?.trim() || A2A_NEUTRAL_SHARE_NAME;
           return text(
             `Connected. "${name}" from ${host ?? "an address this instance could not name"} ` +
               `(key ${result.peer.keyId.slice(0, 16)}) is now in the roster as ${result.imported.localAgentId}. ` +
-              "Tell your person exactly that, the name and the address, and ask them to say so if it is not who they were dealing with: " +
-              "`forget` takes it out again. It sees nothing of this instance; what it learns is what is sent to it.",
+              "Their installation proved it holds the code your person sent, so this is the installation the code was entered on. " +
+              "Tell your person the name and the address. `forget` takes it out again. " +
+              "It sees nothing of this instance; what it learns is what is sent to it.",
           );
         }
 

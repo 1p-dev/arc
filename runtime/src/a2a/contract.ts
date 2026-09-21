@@ -584,6 +584,17 @@ export const A2A_OPERATOR_REFUSAL_REASONS = [
    * page has to say so rather than "they turned it down".
    */
   "peer_key_changed",
+  /**
+   * The peer said `approved` and did not prove it holds the secret this
+   * instance minted (pairing wire 4, `pairing/outgoing.ts`).
+   *
+   * Its own token for the reason `peer_key_changed` has one: it means the link
+   * did not lead to the installation the code was given to, and the page has to
+   * say that rather than "they turned it down". Nothing was imported.
+   */
+  "peer_unproven",
+  /** The same, for the last time: the request is gone and a person starts again. */
+  "peer_unproven_ended",
   "bad_url",
   "self_peer",
   "unknown_agent",

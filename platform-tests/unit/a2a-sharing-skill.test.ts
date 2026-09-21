@@ -82,7 +82,14 @@ describe("the agent-sharing skill", () => {
 
   it("tells an agent to show the link and the code in a copy box, and to say which installation it connected to", () => {
     expect(skill).toMatch(/alone in a code block/i);
-    expect(skill).toMatch(/exactly which installation/i);
+    // Naming the installation is a courtesy since pairing wire 4, not the
+    // safeguard it was for a day: what the skill has to teach now is that
+    // `claim` imports nothing without the other side's proof, and what to do
+    // when it says so.
+    expect(skill).toMatch(/tell your person which installation it was/i);
+    expect(skill).toMatch(/imports nothing unless their installation proves it holds the code/i);
+    expect(skill).toMatch(/never put it in a message to an agent over there/i);
+    expect(skill).not.toMatch(/taken on their installation's word/i);
     // Where the OTHER person goes is a path on their own Easy.
     expect(skill).toMatch(/never a link made from our address/i);
   });
@@ -122,7 +129,10 @@ describe("the agent-sharing skill", () => {
   it("still says the three unbuilt things are unbuilt", () => {
     // Each becomes one deletion when it lands, and the list shrinks rather than
     // rotting into a record of things that were true once.
-    expect(skill).toMatch(/cannot be given work as a teammate or a subagent/i);
+    // Consulting one with `teammate` IS built (`delegate` owns how), so the
+    // sentence says what is not: job tasks and subagents.
+    expect(skill).toMatch(/cannot take job tasks or be started as a subagent/i);
+    expect(skill).toMatch(/consult it with `teammate` by its `agentId`/);
     expect(skill).toMatch(/Sending files to or from a shared agent is not something an operator can use yet/i);
     expect(skill).toMatch(/no way to change a shared agent's model, tools, workspace or memory/i);
   });

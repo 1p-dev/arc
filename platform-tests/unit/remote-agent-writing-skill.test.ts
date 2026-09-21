@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   A2A_PAIRING_CODE_MAX_ATTEMPTS,
   A2A_PAIRING_CODE_TTL_MS,
+  A2A_PAIRING_SECRET_MIN_BITS,
 } from "../../runtime/src/a2a/pairing-code.js";
 import {
   VISITOR_AUTHOR_MODEL_MARKER,
@@ -22,10 +23,11 @@ import {
  * loaded again and nothing fails. So the trigger is compared with the marker's
  * owner.
  *
- * "Is this safe?" restates two numbers and must not promise what is planned
- * and not built (`planning/a2a-agent-sharing/docs/pairing-security.md`). Both
- * are pinned, so the lane that builds the planned wire finds the sentence it
- * has to change named here.
+ * "Is this safe?" restates two numbers, and promises that a wrong link cannot
+ * complete. That promise was refused here by name until pairing wire 4 was
+ * built (`planning/a2a-agent-sharing/docs/pairing-security.md`); it is pinned
+ * now beside what makes it true, so a change that takes the proof away finds
+ * the sentence it has to take back.
  */
 
 const root = join(__dirname, "../..");
@@ -135,12 +137,22 @@ describe("what an agent answers when somebody asks whether sharing is safe", () 
     expect(section).toMatch(/no request reached them/);
   });
 
-  it("does not promise the planned property, which is not built", () => {
-    // Today a wrong link CAN complete on the asking side; what catches it is
-    // the two people talking. The lane that builds pairing wire 4 changes this
-    // sentence and this pin together.
-    expect(section).toMatch(/The real check is the two people confirming with each other/);
-    expect(section).toMatch(/does not prove to the asking side/);
-    expect(section).not.toMatch(/cannot complete|wrong link (can ?not|cannot|will not)|mechanically/i);
+  it("promises that a wrong link cannot complete, which pairing wire 4 built", () => {
+    // Until wire 4 a wrong link COULD complete on the asking side, and this pin
+    // refused the promise by name. The proof of knowledge makes it true: the
+    // asking side imports nothing until the owner has proved it holds a secret
+    // that was never sent to it (`runtime/src/a2a/pairing/proof.ts`,
+    // `outgoing.ts`). The section says so, and says what is still the two
+    // people's part. The old sentences are refused, because both are false now.
+    expect(section).toMatch(/A wrong link cannot complete/);
+    expect(section).toMatch(/is never sent to the other one/);
+    expect(section).toMatch(/nothing is added on the asking side/);
+    expect(section).toMatch(/whoever enters it is who gets connected/);
+    expect(section).not.toMatch(/does not prove to the asking side/);
+    expect(section).not.toMatch(/If the agent was already brought in/);
+    // What the promise stands on: the secret exists and is long enough that
+    // nobody guesses it in five tries.
+    expect(existsSync(join(root, "runtime/src/a2a/pairing/proof.ts"))).toBe(true);
+    expect(A2A_PAIRING_SECRET_MIN_BITS).toBeGreaterThanOrEqual(128);
   });
 });
