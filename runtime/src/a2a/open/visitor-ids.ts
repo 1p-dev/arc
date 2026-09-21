@@ -60,7 +60,6 @@
 import { isKeyableSegment } from "../conversation/correlation.js";
 import {
   a2aOpenDigestHandle,
-  a2aOpenServerSecretDigestMatches,
   hashA2aOpenServerSecret,
   mintA2aOpenServerSecret,
 } from "./server-secret.js";
@@ -102,17 +101,6 @@ export function storedA2aOpenVisitorId(presented: unknown): string | null {
     return null;
   }
   return digest;
-}
-
-/**
- * Do a presented id and a stored one match, in constant time?
- *
- * Every production lookup is a point lookup on the digest, so this can only
- * fail on a read that raced a write. It exists so the day somebody scans
- * instead of looking up, the compare is already the right one.
- */
-export function a2aOpenVisitorIdMatches(presentedDigest: string | null, storedDigest: string | undefined): boolean {
-  return a2aOpenServerSecretDigestMatches(presentedDigest, storedDigest);
 }
 
 /**

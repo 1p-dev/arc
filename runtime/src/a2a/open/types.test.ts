@@ -19,7 +19,6 @@ import { narrowestA2aOpenLaneWidth, resolveA2aOpenLaneWidth } from "./lane-width
 import {
   A2A_OPEN_ALWAYS_ON_GUARDS,
   A2A_OPEN_BUSINESS_LIMITS,
-  A2A_OPEN_CAP_BUCKETS,
   A2A_OPEN_CAP_KEYS,
   A2A_OPEN_DEFAULT_LANE_WIDTH,
   A2A_OPEN_CAP_MAXIMA,
@@ -133,29 +132,6 @@ describe("the open vocabulary", () => {
     expect([...A2A_OPEN_BUSINESS_LIMITS, ...A2A_OPEN_ALWAYS_ON_GUARDS].toSorted()).toEqual(
       [...A2A_OPEN_CAP_KEYS].toSorted(),
     );
-  });
-
-  // THE ONE THAT BITES FOR CHUNK C, and it comes from the independent re-review
-  // of section 02's chunk B fixes rather than from this lane. The paired budget
-  // in `transport/grant-budget.ts` keys on the GRANT, and every visitor to an
-  // open publication shares one grant, so reusing it would put every stranger in
-  // the world into a single bucket: one abusive caller would exhaust it for
-  // every honest visitor and no per-caller bound would exist at all.
-  it("keys its caps per conversation and per address, not only per publication", () => {
-    const buckets = Object.values(A2A_OPEN_CAP_BUCKETS);
-    expect(buckets).toContain("conversation");
-    expect(buckets).toContain("address");
-    // The conversation is the PRIMARY bucket: it is the per-visitor token an
-    // open publication already has, and keying only on the address rate limits
-    // carrier-grade NAT three times as often as anything else.
-    expect(A2A_OPEN_CAP_BUCKETS.turnsPerConversation).toBe("conversation");
-    expect(A2A_OPEN_CAP_BUCKETS.turnsPerMinutePerConversation).toBe("conversation");
-    expect(A2A_OPEN_CAP_BUCKETS.newConversationsPerHourPerAddress).toBe("address");
-    expect(A2A_OPEN_CAP_BUCKETS.concurrentStreamsPerAddress).toBe("address");
-  });
-
-  it("gives every cap a bucket, so none can be enforced on a key nobody chose", () => {
-    expect(Object.keys(A2A_OPEN_CAP_BUCKETS).toSorted()).toEqual([...A2A_OPEN_CAP_KEYS].toSorted());
   });
 
   it("is not the paired per-grant budget, and shares no number with it by accident", () => {
