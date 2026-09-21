@@ -64,7 +64,9 @@ The link never expires by itself. It ends when somebody closes or rotates it, or
 
 The address answers at once. It is a plain A2A endpoint: a website or a third-party system talks to it with any client built for the protocol, and needs nothing of ours. The address is the credential, so anybody who has it can use the agent; hand it over the way you would a password.
 
-**For whoever builds the website:** the conversation id and the task id the endpoint returns are that one visitor's session secrets. Whoever holds them is that visitor. Keep them in the page's memory, and never put them in a URL. The agent's reply arrives on the stream, so send with the streaming call (`SendStreamingMessage`); a plain `SendMessage` answers a task that is still working, and its reply is read by subscribing to that task.
+**For whoever builds the website:** the conversation id and the task id the endpoint returns are that one visitor's session secrets. Whoever holds them is that visitor. Keep them in the page's memory, and never put them in a URL.
+
+**Sending.** A plain `SendMessage` waits for the agent and answers with its reply as a message, for up to about 45 seconds. Past that it answers a task that is still working; the reply is then read by subscribing to that task (`SubscribeToTask`), and the task shows as finished only once somebody has. A caller that does not want to wait sets `returnImmediately`. For anything that may take longer, use the streaming call (`SendStreamingMessage`), which is kept alive while the agent thinks.
 
 A visitor who meets a limit, or sends too fast, gets an ordinary message saying so, in the operator's own words when they gave you a line for it (`visitorNotice`). Their conversation is not ended by it.
 

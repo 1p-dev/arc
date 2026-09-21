@@ -128,6 +128,18 @@ import {
 
 const log = createSubsystemLogger("a2a-open");
 
+/**
+ * How long a plain `SendMessage` waits, INSIDE the request, for the agent's
+ * answer.
+ *
+ * A2A's `SendMessage` is blocking unless the caller sets `returnImmediately`,
+ * and the simplest third-party integration is exactly that call. Forty-five
+ * seconds because a JSON response cannot carry a keep-alive and a reverse
+ * proxy commonly cuts an idle connection at sixty. Past it the caller gets the
+ * task, still working, and reads the answer by subscribing to it.
+ */
+export const A2A_OPEN_BLOCKING_SEND_CEILING_MS = 45_000;
+
 /** The key the open route stamps its admitted call under. Ours, not the SDK's. */
 export const A2A_OPEN_CALL_STATE_KEY = "easy.a2a.open.call";
 
@@ -179,6 +191,8 @@ export type A2aOpenHandlerDeps = {
   markLeaf?: (localSessionKey: string) => string | undefined;
   /** Stop the turn running in a visitor's chat. Injected across the graph edge. */
   stopLocalTurn?: (localSessionKey: string) => boolean;
+  /** For a test that cannot wait forty-five seconds. Production leaves it unset. */
+  blockingSendCeilingMs?: number;
   now?: () => number;
 };
 
@@ -608,7 +622,11 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
     taskStoredId: string;
     call: A2aOpenAuthorizedCall;
     sinceEntryId?: string;
+    /** Stop watching after this long and leave the task un-terminal. */
+    deadlineMs?: number;
   }): AsyncGenerator<StreamResponse, void, undefined> {
+    const watchDeps =
+      params.deadlineMs === undefined ? deps.replyWatchDeps : { ...deps.replyWatchDeps, deadlineMs: params.deadlineMs };
     const frames = streamA2aConversationReplies({
       conversation: conversationForFrames(params.conversation, params.contextId),
       // THE DIGEST. See this file's header for what the plaintext does here.
@@ -620,8 +638,21 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
         sdk,
         project,
         now,
+        // EVERY VISITOR'S MESSAGE STARTS A FRESH CAUSAL CHAIN (operator ruling,
+        // 2026-09-20: "a conversation with a person is never ended by the
+        // causal-hop bound"). The shared generator charges the conversation's
+        // DURABLE chain one hop for each turn whose reply crosses, and on the
+        // paired wire only a person's send resets that count. Here the sender
+        // IS a person and no envelope ever arrives to say so, so the count
+        // climbed one a turn until the hundred-and-first reply of a long chat
+        // was refused `hop_limit_exceeded`, and every reply after it. So this
+        // door hands the generator its own answer: hop one of a chain of this
+        // turn's own, and the row is never written. Nothing is lost by it. The
+        // chain exists to ride the Easy envelope, and the envelope is deleted
+        // from every frame below before it leaves.
+        advanceChain: async () => ({ ok: true, chain: { id: randomUUID(), hop: 1 } }),
         ...(deps.watchReplies ? { watchReplies: deps.watchReplies } : {}),
-        ...(deps.replyWatchDeps ? { watchDeps: deps.replyWatchDeps } : {}),
+        ...(watchDeps ? { watchDeps } : {}),
       },
     });
     for await (const frame of frames) {
@@ -649,6 +680,62 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       }
       yield sdk.StreamResponse.fromJSON(json);
     }
+  }
+
+  /**
+   * A plain `SendMessage`: wait for the agent's answer inside the request, up
+   * to the ceiling, and give it back as the agent's `Message`.
+   *
+   * THE SAME REPLY SOURCE THE STREAM USES, drained here instead of by the
+   * caller, so nothing is decided twice: the projection, the visitor's ids on
+   * the frames, the envelope strip, and the SETTLE. When the turn finishes in
+   * time the task is settled on its true row by the generator, exactly as a
+   * stream would have settled it, and a later `GetTask` says so.
+   *
+   * IT SPENDS NOTHING A STREAM WOULD NOT HAVE. The acceptance point was passed
+   * once, in `deliver`, before this began.
+   *
+   * AT THE CEILING the watch ends ITSELF (the reply source's own `deadlineMs`)
+   * and leaves the task un-terminal ON PURPOSE, and the caller gets the working
+   * task it would have got with `returnImmediately`. Its answer is read by
+   * subscribing, which replays from the mark this message left. NOTHING settles
+   * that task until somebody subscribes, and that is deliberate: a finished task
+   * is answered with one frame and no replay, so settling it behind the
+   * caller's back would make the reply unreadable.
+   *
+   * A turn that ended with no words, or did not end well, answers the task in
+   * its terminal state rather than an empty message.
+   */
+  async function answerInsideTheRequest(delivery: Exclude<Delivery, { refusal: Message }>): Promise<Message | Task> {
+    const { conversation, exchange, call, mark } = delivery;
+    const said: unknown[] = [];
+    for await (const frame of framesForVisitor({
+      conversation,
+      contextId: exchange.contextId,
+      taskId: exchange.taskId,
+      taskStoredId: exchange.taskStoredId,
+      call,
+      deadlineMs: deps.blockingSendCeilingMs ?? A2A_OPEN_BLOCKING_SEND_CEILING_MS,
+      ...(mark ? { sinceEntryId: mark } : {}),
+    })) {
+      const update = (
+        sdk.StreamResponse.toJSON(frame) as {
+          statusUpdate?: { status?: { state?: unknown; message?: { parts?: unknown[] } } };
+        }
+      ).statusUpdate;
+      said.push(...(update?.status?.message?.parts ?? []));
+    }
+    const state = getA2aTask(a2aTaskKey(call.grantId, exchange.taskStoredId))?.state ?? "working";
+    if (state === "completed" && said.length > 0) {
+      return sdk.Message.fromJSON({
+        messageId: randomUUID(),
+        role: "ROLE_AGENT",
+        contextId: exchange.contextId,
+        taskId: exchange.taskId,
+        parts: said,
+      });
+    }
+    return taskFor({ taskId: exchange.taskId, contextId: exchange.contextId, state });
   }
 
   /**
@@ -709,7 +796,27 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
 
     async sendMessage(params, context): Promise<Message | Task> {
       const delivery = await deliver(params, context);
-      return "refusal" in delivery ? delivery.refusal : delivery.task;
+      if ("refusal" in delivery) {
+        return delivery.refusal;
+      }
+      if (params.configuration?.returnImmediately) {
+        // The caller asked not to wait, in the specification's own field.
+        return delivery.task;
+      }
+      // A wait inside the request holds a transcript watch exactly as a stream
+      // does, so it takes one of the address's stream slots. With none free the
+      // message has still been TAKEN: the caller gets the working task, as if
+      // it had asked not to wait, rather than a refusal for something it never
+      // asked for.
+      const release = delivery.call.flood.holdStream(delivery.call.open.caps.concurrentStreamsPerAddress);
+      if (!release) {
+        return delivery.task;
+      }
+      try {
+        return await answerInsideTheRequest(delivery);
+      } finally {
+        release();
+      }
     },
 
     sendMessageStream(params, context): AsyncGenerator<StreamResponse, void, undefined> {
