@@ -28,7 +28,7 @@
  */
 
 export type UiTeamChatRemoteAuthor = {
-  kind: "human" | "agent";
+  kind: "human" | "agent" | "visitor";
   displayName: string;
   peerId: string;
   avatarRef?: string;
@@ -48,7 +48,7 @@ function trimmed(value: unknown): string | undefined {
 export function readTeamChatRemoteAuthor(value: unknown): UiTeamChatRemoteAuthor | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const row = value as Record<string, unknown>;
-  if (row.kind !== "human" && row.kind !== "agent") return undefined;
+  if (row.kind !== "human" && row.kind !== "agent" && row.kind !== "visitor") return undefined;
   const displayName = trimmed(row.displayName);
   const peerId = trimmed(row.peerId);
   if (!displayName || !peerId) return undefined;
@@ -117,6 +117,13 @@ export type RemoteAuthorPresentation = {
 };
 
 export function remoteAuthorPresentation(author: UiTeamChatRemoteAuthor): RemoteAuthorPresentation {
+  // A VISITOR IS NEITHER OF THE OTHER TWO, and both flags below are false for
+  // one. `remoteAgent` draws the "Shared with you" badge, which is a statement
+  // about an imported agent's controls and says nothing true about a stranger;
+  // `preferLocalAgentIdentity` would look the author up in this instance's own
+  // roster, which cannot contain them. So a visitor renders as its own name on
+  // the left of the chat, with the deterministic face its peer-scoped seed
+  // gives it, and is never confused with an agent the operator imported.
   const remoteAgent = author.kind === "agent";
   return {
     displayName: author.displayName,

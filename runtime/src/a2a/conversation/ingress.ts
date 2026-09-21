@@ -63,6 +63,7 @@ import { findA2aContext, markA2aContextDeleted, recordA2aContextChain } from "..
 import { getA2aGrant } from "../store/grants.js";
 import { touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
+import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import type { A2aInboundEvent } from "../transport/types.js";
 import { resolveA2aWireAuthor, type A2aWireAuthor } from "../wire/envelope.js";
 import { resolveA2aGrantPeerId, toTeamChatRemoteAuthor } from "./authorship.js";
@@ -111,6 +112,27 @@ export type A2aIngressMessage = {
    * operator.
    */
   publishedAgentName: string;
+  /**
+   * Who said it, when the CALLER already knows and the envelope must not decide.
+   *
+   * The open route's caller is a stranger who controls the whole request body,
+   * so its handler builds the author from the publication alone and passes it
+   * here. Given one, nothing below asks the envelope about authorship at all.
+   *
+   * THIS IS THE SECOND OF TWO INDEPENDENT DEFENCES, not a convenience. The
+   * first is that the open route deletes `metadata["easy.a2a"]` from the body
+   * before anything parses it, so the envelope this function sees is already
+   * absent. A strip is one careless edit away from being bypassed and the
+   * failure is silent -- nothing throws when a stranger becomes a named person
+   * in the operator's chat -- so the door that faces the caller does not
+   * inherit the rule, it carries it. Both halves are pinned separately: the
+   * strip removes the envelope, and with the strip mutated away the author is
+   * still the visitor.
+   *
+   * Absent on the paired route, where the envelope is the point and a peer's
+   * own instance vouched for the name in it.
+   */
+  author?: TeamChatRemoteAuthor;
 };
 
 export type A2aIngressOutcome = {
@@ -121,8 +143,16 @@ export type A2aIngressOutcome = {
   correlationKey: string;
   contextKey: string;
   localSessionKey?: string;
-  /** Who the message is attributed to, after the degrade rule has run. */
-  author: A2aWireAuthor;
+  /**
+   * Who the message is attributed to, after the degrade rule has run.
+   *
+   * Two vocabularies meet here and neither is wrong. A peer's message is
+   * attributed from its envelope, which speaks `A2aWireAuthor`; a caller that
+   * already knows who is speaking passes a `TeamChatRemoteAuthor` and gets it
+   * back unchanged. This field is REPORTED rather than acted on: what reaches
+   * the model and the chat is the `remoteAuthor` on the delivered provenance.
+   */
+  author: A2aWireAuthor | TeamChatRemoteAuthor;
 };
 
 /**
@@ -149,7 +179,9 @@ export async function receiveA2aPeerMessage(
   // author it puts on the row is derived from the grant the signed request
   // arrived on rather than from anything the sender said about itself.
   const deliverSessionInput = deps.deliverSessionInput ?? deliverA2aPeerSessionInput;
-  const author = resolveA2aWireAuthor(message.event.envelope, message.publishedAgentName);
+  // THE ENVELOPE IS NOT ASKED WHEN THE CALLER ALREADY KNOWS. See `author` on
+  // the parameter type for why the open route does not merely strip it.
+  const author = message.author ?? resolveA2aWireAuthor(message.event.envelope, message.publishedAgentName);
 
   const correlationFor = (kind: A2aCorrelationKind): A2aCorrelation => ({
     kind,
@@ -345,9 +377,15 @@ export async function receiveA2aPeerMessage(
 
   const correlation = onReturnPath;
   const peerId = resolveA2aGrantPeerId(grant);
-  const remoteAuthor = peerId
-    ? toTeamChatRemoteAuthor({ envelope: message.event.envelope, peerId, publishedAgentName: message.publishedAgentName })
-    : undefined;
+  // An explicit author short-circuits the conversion AND the peer lookup it
+  // needs: the caller that built it already knows which link the visitor is on,
+  // and `toTeamChatRemoteAuthor` is the one call that reads the envelope for a
+  // name.
+  const remoteAuthor = message.author
+    ? message.author
+    : peerId
+      ? toTeamChatRemoteAuthor({ envelope: message.event.envelope, peerId, publishedAgentName: message.publishedAgentName })
+      : undefined;
   if (!remoteAuthor) {
     // A BROKEN CHAIN, REFUSED WITH A TOKEN RATHER THAN DELIVERED UNATTRIBUTED.
     // `resolveA2aGrantPeerId` answers null only when an import grant's
