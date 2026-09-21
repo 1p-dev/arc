@@ -97,6 +97,20 @@ describe("remoteAuthorPresentation", () => {
     expect(presentation.remoteAgent).toBe(true);
     expect(presentation.preferLocalAgentIdentity).toBe(true);
   });
+
+  it("draws this instance's own notice as a quiet line, never as anybody's bubble", () => {
+    const notice = readTeamChatRemoteAuthor({ kind: "notice", displayName: "Acme", peerId: "peer-1" });
+    expect(notice).toEqual({ kind: "notice", displayName: "Acme", peerId: "peer-1", avatarRef: undefined });
+    if (!notice) throw new Error("the notice block was refused");
+    const presentation = remoteAuthorPresentation(notice);
+    expect(presentation.quietNotice).toBe(true);
+    // Nobody spoke: not an imported agent to badge, and no roster row to look up.
+    expect(presentation.remoteAgent).toBe(false);
+    expect(presentation.preferLocalAgentIdentity).toBe(false);
+    // And only a notice is quiet.
+    expect(remoteAuthorPresentation(human).quietNotice).toBe(false);
+    expect(remoteAuthorPresentation(agent).quietNotice).toBe(false);
+  });
 });
 
 describe("the composer's external audience line", () => {

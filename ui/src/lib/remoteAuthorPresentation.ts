@@ -28,7 +28,7 @@
  */
 
 export type UiTeamChatRemoteAuthor = {
-  kind: "human" | "agent" | "visitor";
+  kind: "human" | "agent" | "visitor" | "notice";
   displayName: string;
   peerId: string;
   avatarRef?: string;
@@ -48,7 +48,9 @@ function trimmed(value: unknown): string | undefined {
 export function readTeamChatRemoteAuthor(value: unknown): UiTeamChatRemoteAuthor | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const row = value as Record<string, unknown>;
-  if (row.kind !== "human" && row.kind !== "agent" && row.kind !== "visitor") return undefined;
+  if (row.kind !== "human" && row.kind !== "agent" && row.kind !== "visitor" && row.kind !== "notice") {
+    return undefined;
+  }
   const displayName = trimmed(row.displayName);
   const peerId = trimmed(row.peerId);
   if (!displayName || !peerId) return undefined;
@@ -114,6 +116,14 @@ export type RemoteAuthorPresentation = {
    * agent.
    */
   preferLocalAgentIdentity: boolean;
+  /**
+   * True only for a `notice`: this instance's own runtime telling the chat's
+   * agent about a connected instance (today, that a set of files arrived or did
+   * not). NOBODY on the other instance said it, so it is drawn as a quiet line
+   * and never as a person's or an agent's bubble, and `displayName` is the
+   * label of the instance it is ABOUT, not a speaker.
+   */
+  quietNotice: boolean;
 };
 
 export function remoteAuthorPresentation(author: UiTeamChatRemoteAuthor): RemoteAuthorPresentation {
@@ -130,5 +140,6 @@ export function remoteAuthorPresentation(author: UiTeamChatRemoteAuthor): Remote
     avatarSubject: remoteAuthorAvatarSubject(author),
     remoteAgent,
     preferLocalAgentIdentity: remoteAgent,
+    quietNotice: author.kind === "notice",
   };
 }

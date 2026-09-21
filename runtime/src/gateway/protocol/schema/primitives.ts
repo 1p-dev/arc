@@ -41,7 +41,12 @@ const RemoteAuthorSchema = Type.Object(
     // `visitor` is a stranger on an open publication's public link, where
     // nobody authenticated and the display name is this instance's own
     // constant. Its owner is `sessions/remote-author.ts`; this is the wire copy.
-    kind: Type.Union([Type.Literal("human"), Type.Literal("agent"), Type.Literal("visitor")]),
+    kind: Type.Union([
+      Type.Literal("human"),
+      Type.Literal("agent"),
+      Type.Literal("visitor"),
+      Type.Literal("notice"),
+    ]),
     displayName: NonEmptyString,
     peerId: NonEmptyString,
     avatarRef: Type.Optional(NonEmptyString),
