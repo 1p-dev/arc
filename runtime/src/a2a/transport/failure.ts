@@ -19,8 +19,14 @@
  * TLS handshake that never completed. Everything after the request bytes have
  * been written -- a socket reset, a header or body timeout, an abort -- may have
  * been processed on the other side.
+ *
+ * ONE CASE IS NEITHER: a 2xx from something in FRONT of the peer, which is what
+ * a reverse proxy answers while the instance behind it restarts. Nothing
+ * arrived, and it is still `uncertain`, because what a caller must do with it
+ * is retry rather than settle. The arm below says why at length.
  */
 
+import { A2aWrongAnswerError } from "../answer-media-type.js";
 import { A2aOutboundBlockedError } from "../outbound-fetch.js";
 import type { A2aTransportRefusal } from "./types.js";
 
@@ -104,6 +110,24 @@ export function classifyA2aCallFailure(error: unknown, observed: A2aCallObservat
     // this instance did not reach the peer. The honest sentence travels in
     // `detail`, where it says nothing about the address.
     return { kind: "refused", reason: "peer_unreachable", detail };
+  }
+  if (error instanceof A2aWrongAnswerError) {
+    // A 200 FROM SOMETHING IN FRONT OF THE PEER, and it is `uncertain` on
+    // purpose rather than `peer_unreachable`, although nothing arrived.
+    //
+    // The two arms differ in what a CALLER does with them, not in how sure we
+    // are. `peer_unreachable` is a refusal, and `conversation/outbound.ts`
+    // settles a refusal as a terminal `failed` notice: "that message did not
+    // reach the other instance", written once and never revisited. The window
+    // this fires in is one container restart wide, so that sentence would be
+    // wrong within seconds and nothing would ever correct it. `uncertain`
+    // reconciles, which is the retry: the exchange is chased against the peer
+    // and lands on `recovered` or `unknown` from what the peer itself says.
+    //
+    // It is named here rather than left to fall through the status arm below,
+    // which reaches the same answer today for the reason a 5xx does. These are
+    // different facts, and a future edit to that arm must not decide this one.
+    return { kind: "uncertain", detail };
   }
   if (observed.answered && typeof observed.status === "number") {
     if (observed.status >= 400 && observed.status < 500) {

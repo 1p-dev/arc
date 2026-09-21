@@ -36,6 +36,7 @@ import { A2A_SHARED_AVATAR_URL_PREFIX, findA2aSharedAvatar } from "./avatar-stor
 /** The key on this path, or null when the path is not this route's. */
 export function parseA2aSharedAvatarPath(rawUrl: string | undefined): string | null {
   const path = (rawUrl ?? "").split("?")[0] ?? "";
+  // path-comparison-allow: a URL route prefix on a request path, not a filesystem path; nothing here is resolved against a tree
   if (!path.startsWith(`${A2A_SHARED_AVATAR_URL_PREFIX}/`)) {
     return null;
   }

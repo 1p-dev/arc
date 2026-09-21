@@ -149,6 +149,7 @@ type SharePath =
 /** Which of this route's two paths, and the token on it. */
 export function parseA2aSharePath(rawUrl: string | undefined): SharePath {
   const path = (rawUrl ?? "").split("?")[0] ?? "";
+  // path-comparison-allow: a URL route prefix on a request path, not a filesystem path; nothing here is resolved against a tree
   if (!path.startsWith(`${A2A_SHARE_ROUTE_PREFIX}/`)) {
     return null;
   }

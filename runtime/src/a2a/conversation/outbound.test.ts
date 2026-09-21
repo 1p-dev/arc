@@ -466,6 +466,35 @@ describe("what the chat is told when the answer does not simply arrive", () => {
     expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "recovered"]);
   });
 
+  it("says pending then unknown, never failed, while the other instance is being redeployed", async () => {
+    // WHAT A REDEPLOY LOOKS LIKE FROM HERE. The peer's reverse proxy answers
+    // every path with its single-page app's index under a 200, so the send
+    // reports `uncertain` and the reconciliation's own `getTask` cannot be
+    // answered either. The window is one container restart wide, which is
+    // exactly why the chat must not be told the message failed: that sentence
+    // is written once, is wrong within seconds, and nothing ever corrects it.
+    // `redeploy-html-answer.test.ts` proves the transport really produces this
+    // pair of answers against a real socket; this is what the person sees.
+    const target = await setUpImport();
+    const wrongAnswer = "the other instance answered text/html where application/json was expected";
+    // The stream had started and the peer went down mid-turn, so a task id IS
+    // known and the reconciliation has something to ask about. Asking meets the
+    // same proxy.
+    const transport: A2aTransport = {
+      ...recordingTransport({ status: "accepted", peerTaskId: "peer-task-1", taskState: "working" }),
+      fetchTask: async () => {
+        fetched += 1;
+        return { status: "unavailable", reason: "uncertain", detail: wrongAnswer };
+      },
+    };
+    await send({ target, text: "mid-redeploy", transport, settled: true });
+
+    expect(deliveryNotices().map((notice) => notice.state)).toEqual(["pending", "unknown"]);
+    expect(deliveryNotices()[1]?.text).toContain("could not be asked");
+    expect(fetched, "the exchange was not chased at all").toBe(1);
+    expect(sent, "reconciliation resent the message").toHaveLength(1);
+  });
+
   it("still says failed when the send was refused outright", async () => {
     const target = await setUpImport();
     const transport = recordingTransport({ status: "refused", reason: "peer_unreachable", detail: "ENOTFOUND" });

@@ -21,6 +21,11 @@
  */
 
 import crypto from "node:crypto";
+import {
+  A2A_CONTENT_CHUNK_BYTES_HEADER,
+  A2A_CONTENT_SHA256_HEADER,
+  A2A_CONTENT_VERSION_HEADER,
+} from "../../canon/wire-headers.js";
 
 /**
  * The version of everything Easy-specific this transfer puts on the wire: the
@@ -146,20 +151,21 @@ export const A2A_CONTENT_IDLE_TIMEOUT_MS = 30_000;
 export const A2A_CONTENT_TOTAL_TIMEOUT_MS = 60 * 60_000;
 
 /**
- * The response headers that are ours rather than HTTP's, in one place.
+ * The response headers that are ours rather than HTTP's, named from the canon.
  *
- * `wire-headers.ts` owns the header PAIRS Easy accepts in two spellings on its
- * own wire. These are none of those: they were born on the A2A file route, have
- * no OpenClaw twin and are read only by another Easy instance, so a pair would
- * be inventing a legacy that never existed.
+ * THEY WERE SPELLED OUT HERE AND THAT WAS THE DEFECT. `canon/wire-headers.ts`
+ * is the one answer to "what names are on our wire", and
+ * `check-wire-header-names.mjs` has been naming these three as unregistered
+ * since chunk A landed. Having no OpenClaw twin is the reason they are born-Easy
+ * entries rather than pairs; it was never a reason to live outside the table.
  */
 export const A2A_CONTENT_HEADERS = {
   /** The contract version. A receiver that does not know it refuses. */
-  version: "x-easy-a2a-content-version",
+  version: A2A_CONTENT_VERSION_HEADER,
   /** Lower-case hex SHA-256 of the WHOLE file, never of the part being sent. */
-  sha256: "x-easy-a2a-content-sha256",
+  sha256: A2A_CONTENT_SHA256_HEADER,
   /** The manifest's chunk size. Advisory: it lets a resume land on a boundary. */
-  chunkBytes: "x-easy-a2a-chunk-bytes",
+  chunkBytes: A2A_CONTENT_CHUNK_BYTES_HEADER,
 } as const;
 
 /**
