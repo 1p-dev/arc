@@ -23,10 +23,13 @@
  * so the guarantee is "once within the trailing megabyte", which is every
  * retry a peer makes of a recent delivery and is not a promise about a reply
  * from long ago. WHAT KEEPS THAT BOUND COMFORTABLE is on the other side of the
- * wire: a host reconnecting sends from the mark stored on the task row, so what
- * crosses again is this task's own reply rather than the conversation's last
- * sixty rows, and a finished task sends nothing at all. Both were added for
- * this reason (`transport/server-handler.ts`, K5 and K7). This is also why
+ * wire: a host asked again sends from the mark stored on the task row, so what
+ * crosses again is this task's own reply and what was sent after it, rather
+ * than the conversation's last sixty rows (`transport/server-handler.ts`, K5).
+ * A FINISHED task is read from its mark too, since that is how a message sent
+ * after our request ended is collected, so every such pull replays that task's
+ * sends and this key is what makes each one land once
+ * (`reconcile.test.ts`). This is also why
  * `chat.inject` could not be used:
  * its schema forbids an idempotency key, so a retry would append twice.
  *
