@@ -36,6 +36,7 @@ export const A2A_RPC = {
   grantRevoke: "a2a.grant.revoke",
   importedList: "a2a.imported.list",
   importedRemove: "a2a.imported.remove",
+  importedRefresh: "a2a.imported.refresh",
   openCreate: "a2a.open.create",
   openConfirm: "a2a.open.confirm",
   openUpdate: "a2a.open.update",
@@ -336,6 +337,15 @@ export type A2aImportedListResult = {
   publications: A2aPublicationRow[];
 };
 export type A2aImportedRemoveResult = { localAgentId: string; revokedGrant: boolean };
+/**
+ * The card after a refresh, with `fetched` saying whether this one reached the
+ * other installation.
+ *
+ * `fetched: false` is not an error and must not be drawn as one: the card it
+ * carries is what the row already held, so a surface that blanked it would take
+ * away a name the operator approved because a peer was switched off.
+ */
+export type A2aImportedRefreshResult = { localAgentId: string; card: A2aShareCard };
 
 // ---------------------------------------------------------------------------
 // Words for the page

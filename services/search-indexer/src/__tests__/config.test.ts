@@ -7,10 +7,23 @@ function requiredEnvironment(stateDir: string): NodeJS.ProcessEnv {
     SEARCH_INDEXER_DB_PATH: path.join(stateDir, "search-indexer.db"),
     SEARCH_INDEXER_OPENCLAW_CONFIG_PATH: path.join(stateDir, "openclaw.json"),
     SEARCH_INDEXER_OPENCLAW_STATE_DIR: stateDir,
+    SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: path.join(stateDir, "config-home"),
     SEARCH_INDEXER_PLUGIN_DB_PATH: path.join(stateDir, "orchestration.db"),
     SEARCH_INDEXER_WORKSPACE_BASE_PATH: path.join(stateDir, "workspaces"),
+    SEARCH_INDEXER_HOME_DIR: path.join(stateDir, "home"),
   };
 }
+
+/** Every path the launcher must supply, and the whole of that list. */
+const REQUIRED_PATH_VARIABLES = [
+  "SEARCH_INDEXER_DB_PATH",
+  "SEARCH_INDEXER_OPENCLAW_CONFIG_PATH",
+  "SEARCH_INDEXER_OPENCLAW_STATE_DIR",
+  "SEARCH_INDEXER_OPENCLAW_CONFIG_HOME",
+  "SEARCH_INDEXER_PLUGIN_DB_PATH",
+  "SEARCH_INDEXER_WORKSPACE_BASE_PATH",
+  "SEARCH_INDEXER_HOME_DIR",
+] as const;
 
 describe("search indexer gateway configuration", () => {
   it("defaults to the colocated gateway and its state-directory credential", () => {
@@ -45,5 +58,48 @@ describe("search indexer gateway configuration", () => {
         SEARCH_INDEXER_FULL_SWEEP_RETRY_DELAY_MS: "0",
       }).fullSweepRetryDelayMs,
     ).toBe(0);
+  });
+});
+
+describe("the paths this service is told", () => {
+  const stateDir = path.join(process.cwd(), "test-state");
+
+  it.each(REQUIRED_PATH_VARIABLES)("refuses to start without %s, naming it", (name) => {
+    // A missing root is the failure mode to fear here, because it does not
+    // throw downstream: a directory that is not on disk reads as "nothing to
+    // index", which is #751 wearing a different hat. The operator has to be
+    // told which variable the launcher forgot, at boot, by name.
+    const env = { ...requiredEnvironment(stateDir) };
+    delete env[name];
+    expect(() => loadConfig(env)).toThrow(new RegExp(name));
+  });
+
+  it("refuses a variable that is present but blank", () => {
+    // `path.resolve("")` is the working directory, so a blank value used to
+    // pass a non-empty check and name whatever directory the container started
+    // in. That is a guess, and it is the one this service must never make.
+    expect(() =>
+      loadConfig({ ...requiredEnvironment(stateDir), SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: "   " }),
+    ).toThrow(/SEARCH_INDEXER_OPENCLAW_CONFIG_HOME/);
+  });
+
+  it("takes the config home the launcher gives it, verbatim", () => {
+    const configHome = path.join(stateDir, "somewhere", "else");
+    const config = loadConfig({
+      ...requiredEnvironment(stateDir),
+      SEARCH_INDEXER_OPENCLAW_CONFIG_HOME: ` ${configHome} `,
+    });
+
+    expect(config.easyConfigHome).toBe(configHome);
+    // The inversion: it is never derived from the state dir, which is a
+    // different directory on every container deploy.
+    expect(config.easyConfigHome).not.toBe(config.easyStateDir);
+  });
+
+  it("takes the runtime's home the same way, rather than this process's own", () => {
+    const homeDir = path.join(stateDir, "runtime-home");
+    expect(loadConfig({ ...requiredEnvironment(stateDir), SEARCH_INDEXER_HOME_DIR: homeDir }).homeDir).toBe(
+      homeDir,
+    );
   });
 });

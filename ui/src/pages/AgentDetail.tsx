@@ -24,6 +24,8 @@ import type { AgentEntry, AgentProfile, AgentsState } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
 import type { GatewayClient } from "@/gateway/client";
 import { useGatewayStatus } from "@/gateway/hooks";
+import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
+import { ImportedProfileRefresh } from "@/components/agents/ImportedProfileRefresh";
 import type { ChatKickoffState } from "@/lib/chatKickoff";
 import { useSession } from "@/contexts/SessionContext";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
@@ -42,7 +44,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { canManageAgentProjects, isSystemAgentTag } from "@/lib/agent-project-policy";
 import { PROJECT_MANAGE_SKILLS_ROUTE } from "@/lib/project-routes";
 import { AgentChatButton } from "@/components/AgentChatButton";
-import { agentDetailAccess, remoteAgentControlPolicy } from "@/lib/agent-detail-policy";
+import { agentDetailAccess, isRemoteAgent, remoteAgentControlPolicy } from "@/lib/agent-detail-policy";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
@@ -516,6 +518,11 @@ function AgentDetailContent({
               onCancel={() => setEditingName(false)}
               editable={detailAccess.editableIdentity}
             />
+            {/* The one page that is ABOUT this agent said nothing about whose
+                it is. The tabs it withholds and the notice below explain the
+                consequence; this says the fact, in the same words and the same
+                component the roster, the pickers and the chat cards use. */}
+            {isRemoteAgent(agent) && <RemoteAgentBadge />}
             {isEngram && (
               <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">
                 <Shield className="h-3 w-3" />
@@ -584,13 +591,17 @@ function AgentDetailContent({
       <div className={`shrink-0 px-6 w-full transition-all duration-150 ease-in-out ${compactHeader ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
         {agentHeaderJSX}
         {remoteControls.reason ? (
-          <p
-            className="rounded-lg border border-border border-l-4 border-l-blue-400 bg-card px-3 py-2 text-xs text-muted-foreground dark:border-l-blue-500"
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border border-l-4 border-l-blue-400 bg-card px-3 py-2 dark:border-l-blue-500"
             role="status"
             data-remote-agent-notice="true"
           >
-            {remoteControls.reason}
-          </p>
+            <p className="min-w-0 text-xs text-muted-foreground">{remoteControls.reason}</p>
+            {/* Only for an agent the roster SAID runs elsewhere. An undescribed
+                one takes the same withheld tabs and the same banner, but there
+                is no other installation to ask, so there is no button. */}
+            {remoteControls.remote && agent?.id ? <ImportedProfileRefresh localAgentId={agent.id} /> : null}
+          </div>
         ) : null}
         {tabBarJSX(false)}
       </div>

@@ -299,14 +299,32 @@ export async function sendA2aDirectChatMessage(params: {
           // notices are a sequence keyed on the message, so a boot sweep with
           // no key has a task it cannot talk about (K6). The requester rides
           // along because it belongs to the same message (K8).
+          //
+          // NOT AWAITED, AND THAT IS THE POINT. This chain is what
+          // `settleA2aAbsorbChain` waits on before the outcome is reported, so
+          // anything awaited here sits between the peer's answer and the
+          // person being told what happened to their message. A rejection was
+          // already caught; a chain that never settles is not a rejection, and
+          // it would produce silence with nothing logged. This is bookkeeping
+          // about a task id, it needs no ordering against the frames, and it
+          // has no business gating whether a chat says anything.
           if (!stamped && event.kind === "task_status") {
             stamped = true;
-            await stampA2aTaskOrigin({
+            void stampA2aTaskOrigin({
               taskKey: a2aTaskKey(context.grantId, event.peerTaskId),
+              contextKey: context.contextKey,
               sendIdempotencyKey: params.idempotencyKey,
               ...(params.requester?.deviceId ? { requesterDeviceId: params.requester.deviceId } : {}),
               ...(params.requester?.connId ? { requesterConnId: params.requester.connId } : {}),
               now,
+            }).catch((error: unknown) => {
+              // Best effort, and said out loud: the only cost of losing it is
+              // that a boot sweep cannot name this exchange, which it reports
+              // as `unkeyed` rather than guessing.
+              log.warn(
+                `evt=a2a_task_origin_stamp_failed context=${context.contextKey}` +
+                  ` detail=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+              );
             });
           }
         });
@@ -335,6 +353,7 @@ export async function sendA2aDirectChatMessage(params: {
         // above and this one cannot disagree about whose exchange it is.
         await stampA2aTaskOrigin({
           taskKey: a2aTaskKey(context.grantId, result.peerTaskId),
+          contextKey: context.contextKey,
           sendIdempotencyKey: params.idempotencyKey,
           ...(params.requester?.deviceId ? { requesterDeviceId: params.requester.deviceId } : {}),
           ...(params.requester?.connId ? { requesterConnId: params.requester.connId } : {}),

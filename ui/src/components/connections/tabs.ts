@@ -1,0 +1,73 @@
+import type { A2aGrantRow, A2aPairingRequestRow } from "@/lib/a2a-connections";
+
+/**
+ * The Connections page's tabs, and which tab a given row lives on.
+ *
+ * The split follows the two questions a person arrives with: "what have I let
+ * out" and "what have I been given". Requests get a tab of their own because
+ * they are the one thing on the page that waits on a person and runs out, so
+ * the strip can say there is one from wherever the person is. Public links are
+ * apart because they are the other kind of sharing: no pairing, no code, and a
+ * different list of controls.
+ *
+ * Here rather than in the page so the page, its tests and anything that has to
+ * answer "where is this row" read one list.
+ */
+export type ConnectionsTab = "sharedByYou" | "sharedWithYou" | "requests" | "publicLinks";
+
+export const CONNECTIONS_BASE_PATH = "/admin/connections";
+
+export const CONNECTIONS_TABS: readonly ConnectionsTab[] = [
+  "sharedByYou",
+  "sharedWithYou",
+  "requests",
+  "publicLinks",
+];
+
+/** The tab at the bare path. */
+export const CONNECTIONS_DEFAULT_TAB: ConnectionsTab = "sharedByYou";
+
+/** camelCase keys would make ugly URLs; the panels keep their keys. */
+export const CONNECTIONS_TAB_SLUGS: Partial<Record<ConnectionsTab, string>> = {
+  sharedByYou: "shared-by-you",
+  sharedWithYou: "shared-with-you",
+  publicLinks: "public-links",
+};
+
+export const CONNECTIONS_TAB_LABELS: Record<ConnectionsTab, string> = {
+  sharedByYou: "Shared by you",
+  sharedWithYou: "Shared with you",
+  requests: "Requests",
+  publicLinks: "Public links",
+};
+
+/** A request somebody here has to answer, as opposed to one this side started. */
+export function isIncomingRequest(row: A2aPairingRequestRow): boolean {
+  return !row.holdsCode;
+}
+
+/**
+ * The tab a highlighted row is on, or `null` when the id matches nothing loaded.
+ *
+ * A pairing card in chat links to the page with `?request=` or `?grant=` and no
+ * tab, because the card cannot know how the page is laid out and should not
+ * have to. The page asks here once the lists are in and moves to the tab that
+ * holds the row. `null` means "stay where you are": an id that has expired or
+ * been cleared is not a reason to bounce the person around.
+ */
+export function tabForHighlight(
+  rows: { requests: readonly A2aPairingRequestRow[]; grants: readonly A2aGrantRow[] },
+  highlight: { request?: string | null; grant?: string | null },
+): ConnectionsTab | null {
+  if (highlight.request) {
+    const row = rows.requests.find((entry) => entry.requestId === highlight.request);
+    if (!row) return null;
+    return isIncomingRequest(row) ? "requests" : "sharedWithYou";
+  }
+  if (highlight.grant) {
+    const row = rows.grants.find((entry) => entry.grantId === highlight.grant);
+    if (!row) return null;
+    return row.direction === "export" ? "sharedByYou" : "sharedWithYou";
+  }
+  return null;
+}

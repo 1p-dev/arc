@@ -161,23 +161,45 @@ afterEach(() => {
   cleanup();
 });
 
+/**
+ * The page is tabbed, so the lists are spread over four routes and each has to
+ * be drawn to be checked. Every tab is visited, including the two this fixture
+ * leaves empty: a tab added later with a list of its own is then covered by the
+ * warning check the moment somebody gives this fixture a row for it.
+ */
+const TABS: ReadonlyArray<readonly [name: string, path: string, rows: Record<string, number>]> = [
+  ["Shared by you", "/admin/connections", {}],
+  ["Shared with you", "/admin/connections/shared-with-you", { "[data-a2a-imported]": 2, "[data-a2a-grant]": 2 }],
+  ["Requests", "/admin/connections/requests", { "[data-a2a-request]": 2 }],
+  ["Public links", "/admin/connections/public-links", {}],
+];
+
 describe("the Connections page's list keys", () => {
-  it("logs no duplicate-key warning when two peers publish the same agent id", async () => {
+  it.each(TABS)("logs no duplicate-key warning on %s when two peers publish the same agent id", async (_name, path, rows) => {
     render(
-      <MemoryRouter initialEntries={["/admin/connections"]}>
+      <MemoryRouter initialEntries={[path]}>
         <Connections />
       </MemoryRouter>,
     );
 
     // The control: both rows of each list actually rendered, so a page that
     // showed one of them, or none, cannot pass this by being quiet.
-    await waitFor(() => expect(screen.getAllByText("Researcher").length).toBeGreaterThanOrEqual(2));
-    await waitFor(() => expect(document.querySelectorAll("[data-a2a-imported]")).toHaveLength(2));
-    expect(document.querySelectorAll("[data-a2a-request]")).toHaveLength(2);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+    for (const [selector, count] of Object.entries(rows)) {
+      await waitFor(() => expect(document.querySelectorAll(selector)).toHaveLength(count));
+    }
+    if (rows["[data-a2a-imported]"]) {
+      expect(screen.getAllByText("Researcher").length).toBeGreaterThanOrEqual(2);
+    }
 
     const warnings = consoleError.mock.calls
       .map((call) => call.map((part) => String(part)).join(" "))
       .filter((line) => /same key|duplicate key|Encountered two children/i.test(line));
     expect(warnings, warnings.join("\n")).toEqual([]);
+  });
+
+  it("draws every keyed list somewhere, so no list escapes the check above", () => {
+    const covered = new Set(TABS.flatMap(([, , rows]) => Object.keys(rows)));
+    expect([...covered].sort()).toEqual(["[data-a2a-grant]", "[data-a2a-imported]", "[data-a2a-request]"]);
   });
 });
