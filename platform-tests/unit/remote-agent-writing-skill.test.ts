@@ -94,14 +94,18 @@ describe("the remote-agent-writing skill", () => {
     expect(skill).toMatch(/The reader sees only the message/);
   });
 
-  it("promises nothing about files that is not true today, and stays true when they land", () => {
-    // Files between installations are being wired and are not something an
-    // operator can use yet; `agent-sharing` owns that statement. This skill
-    // defers to it rather than restating it, so it needs no edit on the day.
-    expect(skill).toMatch(/only as an attachment that travels with the message/);
-    expect(skill).toContain("The `agent-sharing` skill says whether that is available yet");
+  it("says the one way a file is sent back, and that a public link sends none", () => {
+    // Files travel between paired installations. A hosted agent sends one by
+    // naming it as a `workspace://` link in its reply, which is the ONE use of
+    // such a link in a message that crosses; `agent-sharing` owns the rest.
+    expect(skill).toMatch(/only by travelling beside the message/);
+    expect(skill).toMatch(/name a file of your own workspace in the reply as a `workspace:\/\/` link/);
+    expect(skill).toMatch(/On a public link nothing is sent/);
+    expect(skill).toContain("`(not sent)`");
+    expect(skill).toContain("The `agent-sharing` skill, under \"Files\"");
     expect(skill).not.toMatch(/you can attach|attach it with|use the .* tool to attach/i);
-    expect(sharing).toMatch(/Sending files to or from a shared agent is not something an operator can use yet/i);
+    expect(sharing).toMatch(/^## Files$/m);
+    expect(sharing).not.toMatch(/Sending files to or from a shared agent is not something/i);
   });
 
   it("stays brief", () => {
