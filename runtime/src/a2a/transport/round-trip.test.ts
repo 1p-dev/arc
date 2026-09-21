@@ -25,6 +25,7 @@ import { type A2aTestKeys, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_TEST_HOST_AGENT, startA2aRouteHarness, type A2aRouteHarness } from "../a2a-route.test-helpers.js";
 import { configureA2aProtocolRoute } from "../http/protocol-route.js";
 import { createA2aGrant, revokeA2aGrant } from "../store/grants.js";
+import { openA2aContext } from "../store/contexts.js";
 import { findA2aTask } from "../store/tasks.js";
 import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
 import type { A2aIngressMessage, A2aIngressOutcome } from "../conversation/ingress.js";
@@ -72,18 +73,22 @@ beforeEach(async () => {
   });
 
   configureA2aProtocolRoute({
-    admitContext: async ({ call, peerContextId }) => ({
-      contextKey: `${call.grantId}:${peerContextId}`,
-      grantId: call.grantId,
-      role: "server",
-      peerContextId,
-      localSessionKey: `agent:${call.localAgentId}:main`,
-      localAgentId: call.localAgentId,
-      returnRoute: { delivery: { deliver: false } },
-      state: "active",
-      createdAtMs: 1,
-      updatedAtMs: 1,
-    }),
+    // THE ROW IS WRITTEN, not fabricated. This double used to return a context
+    // OBJECT and store nothing, which no assertion noticed until `getTask` and
+    // `cancelTask` started asking the store whether the conversation behind a
+    // task is one this instance hosts (B1). Production always writes it --
+    // `admitA2aHostedContext` goes through `admitA2aServerContext` to
+    // `openA2aContext` -- so a double that does not is a double telling a
+    // different story from the code.
+    admitContext: async ({ call, peerContextId }) =>
+      await openA2aContext({
+        grantId: call.grantId,
+        role: "server",
+        peerContextId,
+        localSessionKey: `agent:${call.localAgentId}:main`,
+        localAgentId: call.localAgentId,
+        returnRoute: { delivery: { deliver: false } },
+      }),
     receiveMessage: async (message): Promise<A2aIngressOutcome> => {
       received.push(message);
       return {

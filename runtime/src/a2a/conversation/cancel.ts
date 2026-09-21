@@ -192,7 +192,7 @@ export async function cancelA2aDirectChatTurns(params: {
       // `requested` and `uncertain` both leave the work possibly still running,
       // and both are recorded the same way: the request is a fact, the outcome
       // is not yet one.
-      await markA2aTaskCancelRequested(task.taskKey, now);
+      await markA2aTaskCancelRequested({ taskKey: task.taskKey, contextKey: context.contextKey, now });
       summary.requested += 1;
       if (outcome.status === "uncertain") {
         log.info(

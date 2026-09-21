@@ -272,7 +272,7 @@ describe("task rows", () => {
   it("keeps a requested cancellation apart from the state the peer reports", async () => {
     const key = a2aTaskKey("grant-a", "task-1");
     await recordA2aTaskState({ contextKey: CONTEXT, grantId: "grant-a", peerTaskId: "task-1", state: "working" });
-    await markA2aTaskCancelRequested(key, () => 1_000);
+    await markA2aTaskCancelRequested({ taskKey: key, contextKey: CONTEXT, now: () => 1_000 });
     // The peer completes it anyway. Both facts survive, which is what makes a
     // refused cancellation visible instead of reading as success.
     await recordA2aTaskState({ contextKey: CONTEXT, grantId: "grant-a", peerTaskId: "task-1", state: "completed" });
@@ -280,7 +280,7 @@ describe("task rows", () => {
     expect(task?.cancelRequestedAtMs).toBe(1_000);
     expect(task?.state).toBe("completed");
     // Asking twice does not move the first time of asking.
-    await markA2aTaskCancelRequested(key, () => 9_000);
+    await markA2aTaskCancelRequested({ taskKey: key, contextKey: CONTEXT, now: () => 9_000 });
     expect(getA2aTask(key)?.cancelRequestedAtMs).toBe(1_000);
   });
 
