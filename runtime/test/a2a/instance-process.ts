@@ -9,9 +9,10 @@
  * transpile per boot, about thirteen seconds warm, and no build at all.
  */
 
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { type ChildProcessByStdio, spawn } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
+import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { sleep } from "../../src/utils.js";
 
@@ -22,8 +23,11 @@ const STOP_TIMEOUT_MS = 15_000;
 export const POLL_MS = 100;
 const PORT_RELEASE_TIMEOUT_MS = 10_000;
 
+/** A gateway child as it is spawned here: stdin ignored, stdout and stderr piped. */
+export type GatewayChild = ChildProcessByStdio<null, Readable, Readable>;
+
 /** Every child this process started, so a crash cannot leave a gateway behind. */
-const liveChildren = new Set<ChildProcessWithoutNullStreams>();
+const liveChildren = new Set<GatewayChild>();
 let exitHookInstalled = false;
 
 function installExitHook(): void {
@@ -95,7 +99,7 @@ export async function spawnGateway(params: {
   stdout: string[];
   stderr: string[];
   startTimeoutMs: number;
-}): Promise<ChildProcessWithoutNullStreams> {
+}): Promise<GatewayChild> {
   installExitHook();
   const { name, port, env, stdout, stderr } = params;
   const child = spawn(
@@ -106,7 +110,7 @@ export async function spawnGateway(params: {
     // itself about a minute after a first full boot, and anything it forks is
     // in its group. Not unref'd -- the parent still owns its lifetime.
     { cwd: runtimeRoot, env, stdio: ["ignore", "pipe", "pipe"], detached: true },
-  ) as ChildProcessWithoutNullStreams;
+  );
   liveChildren.add(child);
   child.stdout.setEncoding("utf8");
   child.stderr.setEncoding("utf8");
@@ -145,7 +149,7 @@ export async function spawnGateway(params: {
  * the guard below is not decoration: a negative pid that is not a real group
  * would be a signal to something else, and `-0` is this process's own group.
  */
-function signalGroup(child: ChildProcessWithoutNullStreams, signal: NodeJS.Signals): void {
+function signalGroup(child: GatewayChild, signal: NodeJS.Signals): void {
   const { pid } = child;
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 1) {
     return;
@@ -176,7 +180,7 @@ function signalGroup(child: ChildProcessWithoutNullStreams, signal: NodeJS.Signa
  * Waiting for the exit is not enough either: a restart rebinds the same port,
  * and the listener is released when the process is really gone.
  */
-export async function stopGateway(child: ChildProcessWithoutNullStreams, port: number): Promise<void> {
+export async function stopGateway(child: GatewayChild, port: number): Promise<void> {
   if (child.exitCode === null && !child.killed) {
     signalGroup(child, "SIGTERM");
   }

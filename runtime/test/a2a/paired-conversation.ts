@@ -153,6 +153,14 @@ export async function startPairedConversation(options: {
    * watch deadline this way. The fixture's own variables win.
    */
   ownerEnv?: Record<string, string>;
+  /**
+   * The same for the REQUESTER's process.
+   *
+   * The file journey needs it: `isA2aTwoInstanceTestMode()` takes the test-only
+   * variable as well as the harness provider, and an importer that offers or
+   * accepts files on loopback has to be in that mode just as the host is.
+   */
+  requesterEnv?: Record<string, string>;
 }): Promise<PairedConversation> {
   const [ownerName, requesterName] = options.names ?? ["owner", "requester"];
   const capture = options.capture ?? false;
@@ -180,7 +188,7 @@ export async function startPairedConversation(options: {
       name: requesterName,
       boot: "full",
       startTimeoutMs: options.timeoutMs,
-      env: ({ httpUrl }) => ({ EASY_GATEWAY_PUBLIC_URL: httpUrl, ...requesterHarness.env }),
+      env: ({ httpUrl }) => ({ ...options.requesterEnv, EASY_GATEWAY_PUBLIC_URL: httpUrl, ...requesterHarness.env }),
     }),
   ]);
   proxy.setTarget(owner.httpUrl);

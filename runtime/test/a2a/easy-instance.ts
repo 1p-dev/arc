@@ -24,10 +24,9 @@
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
-import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { GatewayClient } from "../../src/gateway/client.js";
 import { connectOperatorClient } from "./instance-clients.js";
-import { START_TIMEOUT_MS, describeChild, getFreePort, spawnGateway, stopGateway } from "./instance-process.js";
+import { type GatewayChild, START_TIMEOUT_MS, describeChild, getFreePort, spawnGateway, stopGateway } from "./instance-process.js";
 import { type InstanceBootMode, type InstanceEnv, createInstanceRoots, writeInstanceConfig } from "./instance-roots.js";
 
 export { tryConnectWithToken, waitForProvisionedAgent } from "./instance-clients.js";
@@ -54,8 +53,13 @@ export type EasyInstanceOptions = {
    * fixture's own before the first boot. For what no RPC can set up without a
    * restart or a real machine: an agent registered as sandboxed, for one. The
    * fixture's own keys (`gateway`, `hooks`, `logging`) win.
+   *
+   * A function receives where THIS instance keeps its workspaces, which is the
+   * only honest way to write an agent's `workspace` path: boot registers an
+   * agent's own workspace row only for a config entry that names one, and the
+   * root is a fresh temp directory nobody can know beforehand.
    */
-  config?: Record<string, unknown>;
+  config?: Record<string, unknown> | ((roots: { workspacesDir: string }) => Record<string, unknown>);
   startTimeoutMs?: number;
 };
 
@@ -77,7 +81,7 @@ export type EasyInstance = {
   configHome: string;
   configPath: string;
   workspacesDir: string;
-  child: ChildProcessWithoutNullStreams;
+  child: GatewayChild;
   stdout: string[];
   stderr: string[];
   /** A fresh operator client bound to a device identity under THIS instance's home. */
@@ -107,12 +111,14 @@ export async function startEasyInstance(options: EasyInstanceOptions): Promise<E
   const gatewayToken = `gateway-${name}-${randomUUID()}`;
   const hookToken = `hook-${name}-${randomUUID()}`;
   const roots = await createInstanceRoots({ name, port, boot: options.boot, extraEnv: options.env });
-  await writeInstanceConfig({ roots, port, gatewayToken, hookToken, extra: options.config });
+  const extraConfig =
+    typeof options.config === "function" ? options.config({ workspacesDir: roots.workspacesDir }) : options.config;
+  await writeInstanceConfig({ roots, port, gatewayToken, hookToken, extra: extraConfig });
 
   const stdout: string[] = [];
   const stderr: string[] = [];
   const startTimeoutMs = options.startTimeoutMs ?? START_TIMEOUT_MS;
-  let child: ChildProcessWithoutNullStreams;
+  let child: GatewayChild;
   try {
     child = await spawnGateway({ name, port, env: roots.env, stdout, stderr, startTimeoutMs });
   } catch (error) {
