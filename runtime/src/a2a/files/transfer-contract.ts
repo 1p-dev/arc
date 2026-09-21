@@ -57,6 +57,20 @@ export const A2A_TRANSFER_REFUSALS = {
   storageRefused: "storage_refused",
   /** A 200 to a range request, or a `Content-Range` that is not the one asked for. */
   rangeNotHonoured: "range_not_honoured",
+  /**
+   * Something answered, and it was not the share.
+   *
+   * A 200 or 206 carrying NONE of this transfer's headers. The case that named
+   * it is real and was seen on a live pair: during a peer's redeploy its reverse
+   * proxy briefly answers everything with the UI's index page under 200, the
+   * content route included. Those bytes are not the file and are not a refusal
+   * either, so this is a TRANSPORT failure and retryable -- the peer is coming
+   * back up, and ending the reference over a redeploy would need a new share for
+   * a file that never changed. Distinct from `unsupported_content_version`,
+   * which is an Easy route on a contract this build does not know and IS
+   * terminal.
+   */
+  notTheContentRoute: "not_the_content_route",
   /** What the route says the file is, is not what the offer said. */
   lengthMismatch: "length_mismatch",
   /** The whole file did not hash to what was pinned. Nothing is published. */
@@ -86,6 +100,9 @@ const RETRYABLE: ReadonlySet<string> = new Set<string>([
   A2A_TRANSFER_REFUSALS.peerUnreachable,
   A2A_TRANSFER_REFUSALS.transferInterrupted,
   A2A_TRANSFER_REFUSALS.transferBudgetExceeded,
+  // A peer mid-redeploy, whose proxy is answering for a route that is not up
+  // yet. Asking again in a minute is exactly the right thing to do.
+  A2A_TRANSFER_REFUSALS.notTheContentRoute,
   // Somebody freeing space, or another transfer finishing, makes this work
   // without the sharer doing anything. It is still reported in both chats: a
   // retry that nobody asked for is not what "retryable" licenses here.

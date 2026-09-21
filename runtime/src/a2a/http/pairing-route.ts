@@ -32,6 +32,7 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { A2A_REFUSAL_HEADER } from "../../canon/wire-headers.js";
 import {
   A2A_PAIRING_WIRE_VERSION,
   A2A_UNSUPPORTED_WIRE_VERSION,
@@ -119,6 +120,12 @@ function refuse(res: ServerResponse, status: number, reason: string, detail?: st
   if (detail) {
     log.info(`a2a pairing refused: ${reason} (${detail})`);
   }
+  // The same token the body carries, on the header every A2A surface now sets,
+  // so a caller that cannot read a body -- a HEAD, or a client that only looks
+  // at headers -- meets one refusal vocabulary rather than a bare status.
+  // Exactly the body's token and nothing more, so nothing here is newly
+  // probeable: `transport/refusals.ts` carries the whole argument.
+  res.setHeader(A2A_REFUSAL_HEADER, reason);
   sendJson(res, status, { error: reason });
 }
 

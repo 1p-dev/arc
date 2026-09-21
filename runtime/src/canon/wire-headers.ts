@@ -180,6 +180,25 @@ export const PROXY_UNSUPPORTED_HEADER = `${EASY_PREFIX}proxy-unsupported`;
  * name out and `wire-headers.extension-parity.test.ts` pins the copy.
  */
 export const EMAIL_WEBHOOK_TOKEN_HEADER = `${EASY_PREFIX}email-token`;
+/**
+ * The A2A content route's own response headers, and its refusal token.
+ *
+ * BORN EASY, ALL FOUR: they were minted on the file route between two Easy
+ * instances, have no OpenClaw twin and are read by nothing else. They arrive
+ * here rather than staying spelled out in `a2a/files/content-contract.ts`
+ * because the guard's whole point is that "what names are on our wire" has ONE
+ * answer, and three of them were unregistered -- the guard has been naming them
+ * since chunk A landed.
+ *
+ * `A2A_REFUSAL_HEADER` is the newest and the only one on every A2A surface. It
+ * carries the SAME token the refusal body carries and nothing more, because a
+ * refusal to a HEAD has no body at all (HTTP forbids one), so without it seven
+ * different 403s on the content route are one bare status to the caller.
+ */
+export const A2A_CONTENT_VERSION_HEADER = `${EASY_PREFIX}a2a-content-version`;
+export const A2A_CONTENT_SHA256_HEADER = `${EASY_PREFIX}a2a-content-sha256`;
+export const A2A_CONTENT_CHUNK_BYTES_HEADER = `${EASY_PREFIX}a2a-chunk-bytes`;
+export const A2A_REFUSAL_HEADER = `${EASY_PREFIX}a2a-refusal`;
 
 /** Every born-Easy header. */
 export const EASY_ONLY_WIRE_HEADERS: readonly string[] = [
@@ -193,6 +212,10 @@ export const EASY_ONLY_WIRE_HEADERS: readonly string[] = [
   HOST_SITE_POST_TOKEN_HEADER,
   PROXY_UNSUPPORTED_HEADER,
   EMAIL_WEBHOOK_TOKEN_HEADER,
+  A2A_CONTENT_VERSION_HEADER,
+  A2A_CONTENT_SHA256_HEADER,
+  A2A_CONTENT_CHUNK_BYTES_HEADER,
+  A2A_REFUSAL_HEADER,
 ];
 
 /**
