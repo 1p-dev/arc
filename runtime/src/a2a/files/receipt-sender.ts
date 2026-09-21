@@ -87,6 +87,7 @@ import {
   A2A_TRANSFER_REFUSALS,
   a2aTransferMayBeAttempted,
   a2aTransferNextAttemptAt,
+  a2aTransferTag,
   type A2aTransferRefusal,
 } from "./transfer-contract.js";
 
@@ -285,7 +286,12 @@ export async function sendA2aFileReceipt(params: A2aFileReceiptParams): Promise<
       result = await transport.send(message);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      log.warn(`evt=a2a_receipt_send_threw transfer=${transfer.transferKey} detail=${JSON.stringify(detail)}`);
+      // THE TAG, NEVER THE KEY. The transfer key is built from the content grant
+      // id, which is a capability and stays out of every log line
+      // (`a2aTransferTag`); this line used to write the whole key out in clear.
+      log.warn(
+        `evt=a2a_receipt_send_threw transfer=${a2aTransferTag(transfer.contentGrantId)} detail=${JSON.stringify(detail)}`,
+      );
       return await defer(detail);
     }
     if (result.status !== "accepted") {

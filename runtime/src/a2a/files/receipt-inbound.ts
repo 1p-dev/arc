@@ -39,13 +39,20 @@
  *
  * IDEMPOTENT ON (CONTENT GRANT ID, SHA256), which is the ruling's own pair.
  * `claimA2aFileTransferReceipt` is a write-once conditional UPDATE whose row is
- * read back and compared, so the second delivery of one receipt moves nothing,
- * says nothing and is answered exactly as the first was.
+ * read back and compared, so the second delivery of a receipt that was SETTLED
+ * moves nothing, says nothing new and is answered exactly as the first was. The
+ * one thing a second delivery may do is finish a first that died between its
+ * claim and its settle, because the far end sends at least once and a receipt
+ * claimed and never settled would otherwise never reach this chat.
+ *
+ * THE CHAT IS TOLD HERE, through `transfer-notice.ts`'s one door, because this
+ * is the only place on the sending instance that learns a file arrived.
  *
  * REUSE. `readEasyWireEnvelope` / `readEasyWireReceipt` (the wire),
  * `findA2aFileTransferByContent` / `claimA2aFileTransferReceipt` /
- * `markA2aFileTransfer{Received,Failed}` (the transfer row), `findA2aContext`
- * (the conversation), `getA2aGrant` and `isA2aGrantUsable` (01's authority),
+ * `markA2aFileTransfer{Received,Failed}` (the transfer row),
+ * `noteA2aTransferState` (what the chat is told), `findA2aContext` (the
+ * conversation), `getA2aGrant` and `isA2aGrantUsable` (01's authority),
  * `isA2aOpenGranteePeerId` (08's marker). New mechanism count: zero.
  */
 
@@ -57,6 +64,7 @@ import { findA2aContext } from "../store/contexts.js";
 import {
   claimA2aFileTransferReceipt,
   findA2aFileTransferByContent,
+  getA2aFileTransfer,
   markA2aFileTransferFailed,
   markA2aFileTransferReceived,
   type A2aFileTransfer,
@@ -64,6 +72,7 @@ import {
 import { getA2aGrant } from "../store/grants.js";
 import { readEasyWireEnvelope, readEasyWireReceipt } from "../wire/envelope.js";
 import { A2A_TRANSFER_REFUSALS, a2aTransferTag } from "./transfer-contract.js";
+import { noteA2aTransferState } from "./transfer-notice.js";
 
 const log = createSubsystemLogger("a2a-files");
 
@@ -192,12 +201,27 @@ export async function acceptA2aFileReceipt(params: A2aInboundReceiptParams): Pro
     transferKey: transfer.transferKey,
     ...(params.now ? { now: params.now } : {}),
   });
-  if (!claimed) {
-    // THE SECOND DELIVERY OF ONE RECEIPT. The conditional UPDATE matched
-    // nothing, the row was read back and it did not move, so nothing is written
-    // and nothing is said -- and the peer is answered exactly as it was the
-    // first time.
-    return settle("already_known", "receipt_already_recorded", receipt.contentGrantId, transfer);
+  // The row as it stands NOW, not as it stood before the claim: the claim's own
+  // read-back, or for a second delivery the row an earlier one left behind.
+  const current = claimed ?? getA2aFileTransfer(transfer.transferKey) ?? transfer;
+
+  // THREE WRITES, SO THREE PLACES TO DIE. The claim, the settle and the notice
+  // are separate statements, and the far end sends at least once: it claims its
+  // own side only after this instance has ACCEPTED, so a process that stopped
+  // after the claim and before the answer is sent the same receipt again. If
+  // that second delivery only ever said "already known", a receipt claimed and
+  // never settled would leave the row `offered` for ever and this chat never
+  // told -- the one fact a receipt exists to deliver. So a receipt no delivery
+  // has SETTLED is finished by whichever delivery finds it. A row a receipt has
+  // already settled is past this point, and a second receipt that contradicts
+  // the first changes nothing.
+  const unsettled = current.state === "offered" || current.state === "downloading";
+  if (!claimed && !unsettled) {
+    // THE SECOND DELIVERY OF ONE RECEIPT. Nothing moves. The notice is asked
+    // again because it may be the step the first delivery never reached; it
+    // says nothing a chat has already been told.
+    await noteA2aTransferState({ transfer: current, ...(params.now ? { now: params.now } : {}) });
+    return settle("already_known", "receipt_already_recorded", receipt.contentGrantId, current);
   }
 
   const settled = receipt.verified
@@ -212,10 +236,25 @@ export async function acceptA2aFileReceipt(params: A2aInboundReceiptParams): Pro
         ...(params.now ? { now: params.now } : {}),
       });
 
+  // AND THE SENDER'S CHAT IS TOLD, which is the whole reason a receipt exists:
+  // `docs/files.md` forbids a sender showing an attachment as received merely
+  // because it published a URL or finished serving bytes. This is the only
+  // thing on this instance that can say otherwise. Awaited rather than fired
+  // off, so the notice is written before the peer is answered; it answers
+  // rather than throws, so a chat that cannot take it costs the peer nothing,
+  // and a notice that was not taken is asked again by the next delivery.
+  if (settled) {
+    await noteA2aTransferState({ transfer: settled, ...(params.now ? { now: params.now } : {}) });
+  }
+
   return settle(
     "recorded",
-    receipt.verified ? "verified" : "not_verified",
+    claimed
+      ? receipt.verified
+        ? "verified"
+        : "not_verified"
+      : "completed_after_an_interrupted_delivery",
     receipt.contentGrantId,
-    settled ?? transfer,
+    settled ?? current,
   );
 }

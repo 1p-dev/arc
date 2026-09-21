@@ -101,6 +101,37 @@ export type A2aAuthorizedCall = {
   peerId: string;
 };
 
+/**
+ * Where the handler leaves what became of a receipt, for the ROUTE and for
+ * nobody else.
+ *
+ * WHY THE ROUTE NEEDS TO BE TOLD OUT OF BAND. A refused receipt is answered
+ * exactly as a good one is -- an empty message, no `easyReason` -- because a
+ * different answer per cause would make the surface an oracle for which shares
+ * exist. That is right for the PEER and blinds the route's limiter, which can
+ * otherwise tell a refusal from a success only by that token: a forged receipt
+ * reads as an accepted request, costs nothing and clears the peer's refusal
+ * counter, so a peer nearing lockout could keep itself out of it with one
+ * forged receipt in ten (E2 in `{02er}`'s review of B1, and the reason keying
+ * the fix on `easyReason` alone would leave this branch as the one free reset).
+ *
+ * So the effect rides the call's own state bag, which the route built and
+ * holds, and never the reply. The route's rule, which is the route's to apply:
+ * `ignored` is a refusal and is charged; `recorded` is the one success;
+ * `already_known` is neither charged nor a reset, because the far end sends at
+ * least once and a duplicate of a good receipt is not an offence. ABSENT means
+ * the message was not a delivery fact and the ordinary rule applies.
+ */
+export const A2A_RECEIPT_EFFECT_STATE_KEY = "easy.a2a.receiptEffect";
+
+/** What the handler did with a receipt. The values are `files/receipt-inbound.ts`'s. */
+export type A2aReceiptEffect = "recorded" | "already_known" | "ignored";
+
+export function readA2aReceiptEffect(context: ServerCallContext): A2aReceiptEffect | null {
+  const value = context.state.get(A2A_RECEIPT_EFFECT_STATE_KEY);
+  return value === "recorded" || value === "already_known" || value === "ignored" ? value : null;
+}
+
 export function readA2aAuthorizedCall(context: ServerCallContext): A2aAuthorizedCall | null {
   const value = context.state.get(A2A_CALL_STATE_KEY);
   return value && typeof value === "object" ? (value as A2aAuthorizedCall) : null;
@@ -384,6 +415,9 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     if (!outcome.handled) {
       return null;
     }
+    // FOR THE ROUTE, NEVER FOR THE PEER. See `A2A_RECEIPT_EFFECT_STATE_KEY`: the
+    // reply below is the same bytes whatever this says.
+    context.state.set(A2A_RECEIPT_EFFECT_STATE_KEY, outcome.effect satisfies A2aReceiptEffect);
     return sdk.Message.fromJSON({
       messageId: randomUUID(),
       ...(message.contextId ? { contextId: message.contextId } : {}),
