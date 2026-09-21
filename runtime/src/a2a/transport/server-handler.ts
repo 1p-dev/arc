@@ -66,14 +66,15 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { AgentCard, Message, SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { a2aTaskKey, isKeyableSegment, parseA2aContextKey } from "../conversation/correlation.js";
-import type { A2aExchangeRefusal } from "../conversation/native-state.js";
+import { notifyA2aArtifact, type A2aExchangeRefusal } from "../conversation/native-state.js";
 import { isTerminalA2aTaskState, type A2aPublicTaskState } from "../conversation/task-state.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import { acceptA2aFileReceipt } from "../files/receipt-inbound.js";
+import { a2aTextWithArrivalStatement } from "../files/transfer-arrival-statement.js";
 import { markA2aConversationLeaf } from "../conversation/reply-source.js";
 import type { A2aReplyWatchDeps } from "../conversation/reply-source.js";
 import { keepA2aReplyPokeUrl, watchForA2aLateReply } from "./late-reply-watch.js";
-import { streamA2aConversationReplies, type A2aReplyWatcher } from "./reply-stream.js";
+import { streamA2aConversationReplies, type A2aReplyStreamDeps, type A2aReplyWatcher } from "./reply-stream.js";
 import { projectForPeer as realProjectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
 import { findA2aContext } from "../store/contexts.js";
 import {
@@ -87,7 +88,13 @@ import { getA2aTask, markA2aTaskCancelRequested, recordA2aTaskReplyMark, touchA2
 import type { A2aContext } from "../store/types.js";
 import { readEasyWireEnvelope } from "../wire/envelope.js";
 import { a2aExchangeRefusalToken, logA2aRefusal } from "./refusals.js";
-import { A2A_SDK_TASK_STATE_UNSPECIFIED, a2aSdkPartsText, a2aSdkTaskStateName, mapA2aSdkTaskStateName } from "./sdk-mapping.js";
+import {
+  A2A_SDK_TASK_STATE_UNSPECIFIED,
+  a2aSdkFileParts,
+  a2aSdkPartsText,
+  a2aSdkTaskStateName,
+  mapA2aSdkTaskStateName,
+} from "./sdk-mapping.js";
 import type { A2aSdk } from "./sdk-load.js";
 
 const log = createSubsystemLogger("a2a-protocol");
@@ -212,6 +219,17 @@ export type A2aServerHandlerDeps = {
    * keeps saying what the task is actually doing.
    */
   stopLocalTurn?: (localSessionKey: string) => boolean;
+  /**
+   * The file sets a hosted conversation has on offer, for its reply streams.
+   *
+   * INJECTED FOR THE SAME REASON AS THE ABORT: the source is the instance
+   * transfer adapter, and importing it here would put the whole transfer graph
+   * behind every process that answers A2A. The gateway passes it where the
+   * PAIRED route is configured and nowhere else, which is also what keeps a
+   * public link's stream free of files by construction (`reply-stream.ts`).
+   * With none, a hosted conversation's files simply do not travel.
+   */
+  offeredFiles?: A2aReplyStreamDeps["offeredFiles"];
   now?: () => number;
 };
 
@@ -448,6 +466,13 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       throw refuse("unknown_context", "resolve_task", "the peer's task id is not one a key may be built from");
     }
     const peerTaskId = message.taskId || randomUUID();
+    // FILE SETS THE OTHER SIDE ATTACHED, one part each, carried as they arrived.
+    // The message is delivered AT ONCE and says, in this instance's own words,
+    // that files are following (`files/transfer-arrival-statement.ts`); nothing
+    // waits for them.
+    const offers = a2aSdkFileParts(message.parts)
+      .map((part) => part.offer)
+      .filter((offer) => offer !== undefined);
     const outcome = await receive(
       {
         grantId: call.grantId,
@@ -456,7 +481,7 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
           peerMessageId: message.messageId,
           peerContextId: conversation.peerContextId,
           peerTaskId,
-          text: a2aSdkPartsText(message.parts),
+          text: a2aTextWithArrivalStatement(a2aSdkPartsText(message.parts), offers),
           envelope: readEasyWireEnvelope(message.metadata),
         },
         publishedAgentName: call.publishedAgentName,
@@ -478,6 +503,23 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       peerTaskId,
       initialState: "working",
       now,
+    });
+    // AND ONLY NOW ARE ITS FILES OFFERED ON, because only now has the ingress
+    // taken the message: a refused one leaves no set behind. To the passive
+    // observers and no further (`native-state.ts`): this file must not reach
+    // the transfer graph. The GRANT is the authenticated call's, and it is the
+    // only thing the observer reads the sending peer from; nothing in a part
+    // says who sent it. A redelivered message offers again, which is one set.
+    offers.forEach((offer, index) => {
+      notifyA2aArtifact({
+        grantId: call.grantId,
+        contextKey: conversation.contextKey,
+        taskKey: a2aTaskKey(call.grantId, peerTaskId),
+        localSessionKey: conversation.localSessionKey,
+        atMs: now(),
+        artifactId: `${message.messageId}:${index}`,
+        offer,
+      });
     });
     // WHERE THIS TASK'S ANSWER BEGINS, KEPT WHERE A RECONNECT CAN FIND IT.
     // The live stream below reads from `mark` out of its own closure; a
@@ -571,6 +613,7 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
               now,
               ...(deps.watchReplies ? { watchReplies: deps.watchReplies } : {}),
               ...(deps.replyWatchDeps ? { watchDeps: deps.replyWatchDeps } : {}),
+              ...(deps.offeredFiles ? { offeredFiles: deps.offeredFiles } : {}),
             },
           });
         } finally {
@@ -742,6 +785,7 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
               advanceChain: reattachA2aChain,
               ...(deps.watchReplies ? { watchReplies: deps.watchReplies } : {}),
               ...(deps.replyWatchDeps ? { watchDeps: deps.replyWatchDeps } : {}),
+              ...(deps.offeredFiles ? { offeredFiles: deps.offeredFiles } : {}),
             },
           });
         } finally {

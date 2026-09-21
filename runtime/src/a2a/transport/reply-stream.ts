@@ -29,6 +29,7 @@
 import type { StreamResponse } from "@a2a-js/sdk";
 import {
   type A2aConversationOutput,
+  type A2aConversationReply,
   type A2aReplyWatchDeps,
   watchA2aConversationReplies,
 } from "../conversation/reply-source.js";
@@ -63,7 +64,37 @@ export type A2aReplyStreamDeps = {
   /** Advance the conversation's durable chain, so the loop is bounded outbound too. */
   advanceChain?: (contextKey: string) => Promise<A2aHopAdvance>;
   watchDeps?: A2aReplyWatchDeps;
+  /**
+   * The file sets this conversation has on offer and the peer has not yet
+   * answered for, each as ONE ready-made file part.
+   *
+   * ABSENT MEANS NOTHING IS EMITTED, AND ONLY THE PAIRED HANDLER PASSES IT, so a
+   * public link's stream carries no file by construction rather than by a check
+   * somebody has to remember (`open/request-handler.ts` builds its own deps and
+   * names none of this). The part arrives in the SDK's JSON, which is what keeps
+   * this module free of any import from the file transfer graph.
+   *
+   * Asked before every frame, WITH THE REPLY THAT FRAME WILL CARRY when it is
+   * one, so files the agent named in that very reply are on offer before the
+   * peer reads it. An offer is yielded once per STREAM. A later stream of the
+   * same conversation (a reconnect, the late-reply pull, the next message) is
+   * handed it again for as long as the source still names it, which is safe:
+   * accepting the same offer twice is one set at the far end.
+   */
+  offeredFiles?: (
+    conversation: A2aContext,
+    reply?: A2aConversationReply,
+  ) => A2aOfferedFileSet[] | Promise<A2aOfferedFileSet[]>;
   now?: () => number;
+};
+
+/** One set on offer, as the artifact frame that carries it. */
+export type A2aOfferedFileSet = {
+  /** Stable for one set, so a stream yields it once and a peer can deduplicate. */
+  artifactId: string;
+  name: string;
+  /** The part, already in the SDK's JSON (`wire/transfer-offer.ts`). */
+  part: Record<string, unknown>;
 };
 
 function sdkParts(parts: readonly A2aPublicPart[]): Array<Record<string, unknown>> {
@@ -171,12 +202,53 @@ export async function* streamA2aConversationReplies(params: {
     return statusFrame(a2aSdkTaskStateName(state) ?? "TASK_STATE_UNSPECIFIED", undefined);
   };
 
+  /**
+   * The offers not yet put on THIS stream, as artifact frames.
+   *
+   * Never fails the stream: a file that cannot be offered right now must not
+   * cost the peer the agent's answer, and the source offers it again next time.
+   */
+  const offered = new Set<string>();
+  const offerFrames = async (reply?: A2aConversationReply): Promise<StreamResponse[]> => {
+    if (!params.deps.offeredFiles) {
+      return [];
+    }
+    try {
+      const frames: StreamResponse[] = [];
+      for (const set of await params.deps.offeredFiles(params.conversation, reply)) {
+        if (offered.has(set.artifactId)) {
+          continue;
+        }
+        offered.add(set.artifactId);
+        frames.push(
+          sdk.StreamResponse.fromJSON({
+            artifactUpdate: {
+              taskId: params.peerTaskId,
+              contextId: params.conversation.peerContextId,
+              artifact: { artifactId: set.artifactId, name: set.name, parts: [set.part] },
+            },
+          }),
+        );
+      }
+      return frames;
+    } catch (error) {
+      log.warn(
+        `evt=a2a_reply_stream_offers_failed grant=${params.grantId} context=${params.conversation.contextKey}` +
+          ` detail=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+      );
+      return [];
+    }
+  };
+
   for await (const output of watch({
     localSessionKey: params.conversation.localSessionKey,
     ...(params.sinceEntryId ? { sinceEntryId: params.sinceEntryId } : {}),
     ...(params.deps.project ? { project: params.deps.project } : {}),
     ...(params.deps.watchDeps ? { deps: params.deps.watchDeps } : {}),
   })) {
+    // BEFORE the frame this output becomes, the terminal one included: a peer
+    // stops reading at a terminal state, so an offer after it is never seen.
+    yield* await offerFrames(output.kind === "reply" ? output.reply : undefined);
     if (output.kind === "settled") {
       rowsRead = output.rowsRead ?? rowsRead;
       if (output.resynced) {

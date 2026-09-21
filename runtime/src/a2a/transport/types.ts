@@ -53,7 +53,22 @@ import type { A2aWireReceipt } from "../wire/receipt.js";
  * impossible. It is what the receiver admits storage against, before it asks
  * for a byte.
  */
-export type A2aOutboundFilePart = {
+export type A2aOutboundFilePart = A2aOutboundTransferOffer | A2aOutboundPerFilePart;
+
+/**
+ * A SET of files on offer: the instance transfer component's offer, carried whole.
+ *
+ * One part per set, however many files it holds. Its shape on the wire is
+ * `wire/transfer-offer.ts`'s, and nothing between the component that made the
+ * offer and the one that accepts it reads a field of it but the manifest
+ * address the part's `url` must name.
+ */
+export type A2aOutboundTransferOffer = {
+  offer: { manifestUrl: string } & Record<string, unknown>;
+};
+
+/** The per-file reference of the first implementation. Deleted with the per-file path. */
+export type A2aOutboundPerFilePart = {
   /** Absolute, on this instance's own content route. The projection is what proves that. */
   uri: string;
   /** Display only, and untrusted at the far end. */
@@ -232,6 +247,13 @@ export type A2aTaskArtifact = {
   length?: number;
   sha256?: string;
   contentVersion?: number;
+  /**
+   * A transfer set's offer, exactly as the peer sent it (`wire/transfer-offer.ts`).
+   *
+   * `unknown` ON PURPOSE: the instance transfer component's `accept()` is its
+   * only validator, and nothing on the way there reads a field of it.
+   */
+  offer?: unknown;
 };
 
 export type A2aTaskSnapshot = {

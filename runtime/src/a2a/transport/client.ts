@@ -64,6 +64,7 @@ import { isTerminalA2aTaskState } from "../conversation/task-state.js";
 import type { A2aWireChain } from "../wire/envelope.js";
 import { readEasyWireEnvelope, writeEasyWireEnvelope } from "../wire/envelope.js";
 import { writeA2aWireFileMetadata } from "../wire/file-metadata.js";
+import { a2aTransferOfferPartJson } from "../wire/transfer-offer.js";
 import { classifyA2aCallFailure, type A2aCallObservation } from "./failure.js";
 import { loadA2aSdk, type A2aSdk } from "./sdk-load.js";
 import { a2aSdkArtifact, a2aSdkPartsText, a2aSdkTaskArtifacts, mapA2aSdkTaskStateName } from "./sdk-mapping.js";
@@ -172,6 +173,10 @@ function refusedResult(reason: A2aSendResult & { status: "refused" }): A2aSendRe
  * parser without standing a transport up.
  */
 export function a2aOutboundFilePartJson(file: A2aOutboundFilePart): Record<string, unknown> {
+  if ("offer" in file) {
+    // A SET, which is one part however many files it holds. `wire/transfer-offer.ts` owns the shape.
+    return a2aTransferOfferPartJson(file.offer);
+  }
   return {
     filename: file.name,
     mediaType: file.mediaType,

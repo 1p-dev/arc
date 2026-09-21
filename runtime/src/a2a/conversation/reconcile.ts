@@ -47,7 +47,9 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { recordA2aTaskState } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 import type { A2aInboundEvent, A2aTransport } from "../transport/types.js";
+import { a2aTaskKey, isKeyableSegment } from "./correlation.js";
 import { receiveA2aPeerMessage } from "./ingress.js";
+import { notifyA2aArtifact } from "./native-state.js";
 import { isTerminalA2aTaskState } from "./task-state.js";
 
 const log = createSubsystemLogger("a2a-conversation");
@@ -56,8 +58,15 @@ const log = createSubsystemLogger("a2a-conversation");
  * Feed one frame from the peer to the ingress, or record what it was.
  *
  * Only a message is conversational. A status is the task moving and an artifact
- * is section 03's; both are recorded or ignored and neither wakes anything,
- * which is `docs/conversations.md`'s rule that a receipt is not a message.
+ * is section 03's; neither wakes anything, which is `docs/conversations.md`'s
+ * rule that a receipt is not a message.
+ *
+ * AN ARTIFACT IS HANDED ON, NEVER HANDLED. Its id and the set offer it carries,
+ * untouched, go to the passive observers (`native-state.ts`), and what an offer
+ * is worth is decided there: this layer must not reach the file transfer graph,
+ * and nothing else a peer's artifact says is of use to anybody. Because both the
+ * live stream and the reconnect come through here, a reply that arrives late by
+ * the pull carries its files the same way the stream would have.
  */
 export async function absorbA2aInboundEvent(params: {
   event: A2aInboundEvent;
@@ -83,6 +92,19 @@ export async function absorbA2aInboundEvent(params: {
       state: event.state,
       ...(event.seq === undefined ? {} : { seq: event.seq }),
       now: params.now,
+    });
+    return;
+  }
+  if (event.kind === "task_artifact" && isKeyableSegment(event.peerTaskId)) {
+    // The conversation is THIS instance's row, never the frame's own context id.
+    notifyA2aArtifact({
+      grantId: params.grantId,
+      contextKey: params.context.contextKey,
+      taskKey: a2aTaskKey(params.grantId, event.peerTaskId),
+      localSessionKey: params.context.localSessionKey,
+      atMs: params.now(),
+      artifactId: event.artifactId,
+      ...(event.offer === undefined ? {} : { offer: event.offer }),
     });
   }
 }

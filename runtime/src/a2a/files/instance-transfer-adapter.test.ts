@@ -331,9 +331,18 @@ describe("boot", () => {
     expect(self).not.toBeNull();
     // The identity was there AT CONSTRUCTION: the component knows its own peer id.
     const chat = await hostedConversation();
+    expect(
+      await booted.component.offer({
+        toPeerId: self?.peerId ?? "",
+        purpose: { kind: "a2a-conversation", ref: chat.contextKey },
+        files: [{ sourceRef: "never opened", relativePath: "a.txt" }],
+      }),
+    ).toEqual({ ok: false, reason: "self_transfer" });
+    // And the adapter never lets this instance's own id reach the component as a sender: it is
+    // not the peer on the other end of any conversation.
     expect(await booted.accept({ ...chat, fromPeerId: self?.peerId ?? "", offer: offer() })).toEqual({
       ok: false,
-      reason: "self_transfer",
+      reason: "unauthorized",
     });
     expect(booted.timerArmed()).toBe(true);
 
