@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isLoopbackIpAddress } from "../shared/net/ip.js";
 import { LIMITS, ROUTE_PREFIX, SET_ID, SHA256, type Manifest, type TransferOffer } from "./contract.js";
 
 export const digest = (bytes: string | Buffer): string => createHash("sha256").update(bytes).digest("hex");
@@ -34,10 +35,11 @@ export function safeMediaType(value: unknown): value is string {
   return typeof value === "string" && value.length <= 127 && /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(value);
 }
 
-export function publicOrigin(value: string | null): string | null {
+export function publicOrigin(value: string | null, allowLoopbackHttp = false): string | null {
   try {
     const url = new URL(value ?? "");
-    return url.protocol === "https:" &&
+    return (url.protocol === "https:" ||
+      (allowLoopbackHttp && url.protocol === "http:" && isLoopbackIpAddress(url.hostname))) &&
       !url.username &&
       !url.password &&
       url.pathname === "/" &&
@@ -50,7 +52,7 @@ export function publicOrigin(value: string | null): string | null {
   }
 }
 
-export function parseOffer(value: unknown): TransferOffer | null {
+export function parseOffer(value: unknown, allowLoopbackHttp = false): TransferOffer | null {
   if (
     !object(value) ||
     value.v !== 1 ||
@@ -68,7 +70,7 @@ export function parseOffer(value: unknown): TransferOffer | null {
   try {
     const url = new URL(value.manifestUrl);
     if (
-      !publicOrigin(url.origin) ||
+      !publicOrigin(url.origin, allowLoopbackHttp) ||
       url.username ||
       url.password ||
       url.search ||

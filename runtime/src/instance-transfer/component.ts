@@ -100,7 +100,7 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
 
   return {
     handleRequest: createRoute(ports, store),
-    offer: (p: Parameters<typeof offerFiles>[2]) => offerFiles(ports, store, p),
+    offer: (p: Parameters<typeof offerFiles>[2]) => offerFiles(ports, store, p, options.allowLoopbackHttp),
     async accept(p: {
       fromPeerId: string;
       offer: unknown;
@@ -110,7 +110,7 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
       if (p.fromPeerId === ports.localPeerId()) {
         return refuse("self_transfer");
       }
-      const offer = parseOffer(p.offer);
+      const offer = parseOffer(p.offer, options.allowLoopbackHttp);
       if (!offer) {
         return refuse("invalid_offer");
       }

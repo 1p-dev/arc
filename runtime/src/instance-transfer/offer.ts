@@ -24,12 +24,13 @@ export async function offerFiles(
     files: Array<{ sourceRef: string; relativePath: string; mediaType?: string }>;
     ttlMs?: number;
   },
+  allowLoopbackHttp = false,
 ): Promise<{ ok: true; offer: TransferOffer } | TransferRefusal> {
   const now = ports.now ?? Date.now;
   if (p.toPeerId === ports.localPeerId()) {
     return refuse("self_transfer");
   }
-  const origin = publicOrigin(ports.publicBaseUrl());
+  const origin = publicOrigin(ports.publicBaseUrl(), allowLoopbackHttp);
   if (!origin) {
     return refuse("no_public_address");
   }

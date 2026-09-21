@@ -9,6 +9,7 @@ import { reserveStorage } from "../infra/storage-admission.js";
 import {
   createInstanceTransfer,
   type InstanceTransferPorts,
+  type InstanceTransferOptions,
   type TransferEvent,
   type TransferFetchInit,
   type TransferOffer,
@@ -18,7 +19,13 @@ export const PURPOSE = { kind: "test", ref: "conversation" };
 export type Component = ReturnType<typeof createInstanceTransfer>;
 export type TestPeer = Awaited<ReturnType<typeof testPeer>>;
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-export async function testPeer(id: string, secret: Buffer, addresses: Map<string, string>, existingRoot?: string) {
+export async function testPeer(
+  id: string,
+  secret: Buffer,
+  addresses: Map<string, string>,
+  existingRoot?: string,
+  options: Pick<InstanceTransferOptions, "allowLoopbackHttp"> = {},
+) {
   const root = existingRoot ?? (await fsp.mkdtemp(path.join(os.tmpdir(), "instance-transfer-test-")));
   const tempRoot = path.join(root, "temp");
   const destination = path.join(root, "destination");
@@ -45,7 +52,7 @@ export async function testPeer(id: string, secret: Buffer, addresses: Map<string
       .digest("hex");
   const ports: InstanceTransferPorts = {
     localPeerId: () => id,
-    publicBaseUrl: () => `https://${id}.example`,
+    publicBaseUrl: () => (options.allowLoopbackHttp ? (addresses.get(id) ?? null) : `https://${id}.example`),
     now: () => clock,
     verifyRequest: async (req, body) => {
       const peerId = req.headers["x-test-peer"];
@@ -59,7 +66,7 @@ export async function testPeer(id: string, secret: Buffer, addresses: Map<string
     signedFetch: async (peerId, url, init) => {
       const target = new URL(url);
       // The production transport pins the paired origin. This consumer enforces the same port contract.
-      if (target.origin !== `https://${peerId}.example`) {
+      if (target.origin !== (options.allowLoopbackHttp ? addresses.get(peerId) : `https://${peerId}.example`)) {
         throw new Error("wrong_origin");
       }
       const local = addresses.get(peerId);
@@ -126,7 +133,7 @@ export async function testPeer(id: string, secret: Buffer, addresses: Map<string
       events.push(event);
     },
   };
-  let component = createInstanceTransfer(ports, { db, tempRoot });
+  let component = createInstanceTransfer(ports, { ...options, db, tempRoot });
   const server = createServer((req, res) => {
     requests.push({ method: req.method ?? "GET", path: req.url ?? "/", range: req.headers.range });
     if (onRequest?.(req, res)) {
@@ -167,7 +174,7 @@ export async function testPeer(id: string, secret: Buffer, addresses: Map<string
       db.close();
       db = new DatabaseSync(path.join(root, "easy.db"));
       db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;");
-      component = createInstanceTransfer(ports, { db, tempRoot });
+      component = createInstanceTransfer(ports, { ...options, db, tempRoot });
     },
     advance(ms = 60_001) {
       clock += ms;
@@ -209,11 +216,11 @@ export async function testPeer(id: string, secret: Buffer, addresses: Map<string
     },
   };
 }
-export async function pair() {
+export async function pair(options: Pick<InstanceTransferOptions, "allowLoopbackHttp"> = {}) {
   const secret = randomBytes(32);
   const addresses = new Map<string, string>();
-  const a = await testPeer("alpha", secret, addresses);
-  const b = await testPeer("beta", secret, addresses);
+  const a = await testPeer("alpha", secret, addresses, undefined, options);
+  const b = await testPeer("beta", secret, addresses, undefined, options);
   return {
     a,
     b,

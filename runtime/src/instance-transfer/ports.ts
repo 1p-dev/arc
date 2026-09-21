@@ -37,4 +37,4 @@ export type InstanceTransferPorts = {
   onEvent(e: TransferEvent): void;
   now?: () => number;
 };
-export type InstanceTransferOptions = { db?: DatabaseSync; tempRoot?: string };
+export type InstanceTransferOptions = { db?: DatabaseSync; tempRoot?: string; allowLoopbackHttp?: boolean };
