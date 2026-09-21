@@ -34,9 +34,8 @@ import {
   resetA2aOpenRefusalTallyForTests,
 } from "./refusal-tally.js";
 import {
-  a2aOpenConversationTurnsUsed,
   acceptA2aOpenTurn,
-  countA2aOpenConversations,
+  getA2aOpenConversation,
   getA2aOpenPublication,
 } from "./store.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
@@ -65,7 +64,7 @@ describe("A1 -- the per-conversation turn count is durable", () => {
     for (let turn = 0; turn < 3; turn += 1) {
       await acceptA2aOpenTurn({ contextKey, publicationId: harness.publicationId });
     }
-    expect(a2aOpenConversationTurnsUsed(contextKey)).toBe(3);
+    expect(getA2aOpenConversation(contextKey)?.turnsUsed).toBe(3);
 
     // ASK THE DATABASE, NOT THE ACCESSOR. `env.restart()` closes and reopens the
     // database file and leaves module memory alone, so an implementation holding
@@ -80,7 +79,7 @@ describe("A1 -- the per-conversation turn count is durable", () => {
 
     harness.env.restart();
 
-    expect(a2aOpenConversationTurnsUsed(contextKey)).toBe(3);
+    expect(getA2aOpenConversation(contextKey)?.turnsUsed).toBe(3);
     // And it keeps counting from where it was rather than starting again.
     expect(await acceptA2aOpenTurn({ contextKey, publicationId: harness.publicationId })).toEqual({
       accepted: true,
@@ -97,10 +96,10 @@ describe("A1 -- the per-conversation turn count is durable", () => {
     await acceptA2aOpenTurn({ contextKey: "g:a", publicationId: harness.publicationId });
     await acceptA2aOpenTurn({ contextKey: "g:a", publicationId: harness.publicationId });
     await acceptA2aOpenTurn({ contextKey: "g:b", publicationId: harness.publicationId });
-    expect(a2aOpenConversationTurnsUsed("g:a")).toBe(2);
-    expect(a2aOpenConversationTurnsUsed("g:b")).toBe(1);
-    expect(a2aOpenConversationTurnsUsed("g:never")).toBe(0);
-    expect(countA2aOpenConversations(harness.publicationId)).toBe(2);
+    expect(getA2aOpenConversation("g:a")?.turnsUsed).toBe(2);
+    expect(getA2aOpenConversation("g:b")?.turnsUsed).toBe(1);
+    expect(getA2aOpenConversation("g:never")).toBeNull();
+    expect(getA2aOpenPublication(harness.publicationId)?.counters).toMatchObject({ conversations: 2, turnsUsed: 3 });
   });
 });
 

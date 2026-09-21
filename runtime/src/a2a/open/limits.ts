@@ -44,16 +44,6 @@ export function a2aOpenLimitMet(used: number, limit: number | null | undefined):
   return isA2aOpenLimitSet(limit) && used >= limit;
 }
 
-/** The business limits this publication actually has, in cap order. */
-export function a2aOpenLimitsInForce(caps: A2aOpenCaps): A2aOpenBusinessLimit[] {
-  return A2A_OPEN_BUSINESS_LIMITS.filter((key) => isA2aOpenLimitSet(caps[key]));
-}
-
-/** The business limits nobody set, in cap order. */
-export function a2aOpenLimitsNotSet(caps: A2aOpenCaps): A2aOpenBusinessLimit[] {
-  return A2A_OPEN_BUSINESS_LIMITS.filter((key) => !isA2aOpenLimitSet(caps[key]));
-}
-
 /**
  * What an operator is told a link is protected by, and what it is not.
  *
