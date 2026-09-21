@@ -505,3 +505,83 @@ describe("what the chat is told when the answer does not simply arrive", () => {
     expect(fetched, "a refused send was reconciled").toBe(0);
   });
 });
+
+/** One chat's whole transcript, or "" when it has none yet. */
+function transcriptOf(sessionKey: string): string {
+  const { entry, storePath } = loadSessionEntry(sessionKey);
+  const sessionId = entry?.sessionId;
+  if (!sessionId) {
+    return "";
+  }
+  const path = resolveTranscriptPath({ sessionId, storePath, sessionFile: entry?.sessionFile });
+  return path && fs.existsSync(path) ? fs.readFileSync(path, "utf8") : "";
+}
+
+describe("whose chat the conversation lives in", () => {
+  /**
+   * THE ONE FACT THE TEAMMATE ARM TURNS ON, pinned on BOTH sides of it.
+   *
+   * `resolveA2aInboundDisposition` reads `context.localAgentId` to decide
+   * whether a peer's answer is that agent's own output (projected) or input
+   * that wakes an agent running here. A direct chat names the IMPORTED agent,
+   * so the answer is a projection; a teammate conversation names the LOCAL
+   * agent that sent the message, so the answer wakes it -- which is what a
+   * teammate reply does locally.
+   *
+   * A single-sided case would pass against code that always named one of them,
+   * which is why the pair is here rather than one case about the new arm.
+   */
+  const COORDINATOR = "wanda";
+  const COORDINATOR_CHAT = `agent:${COORDINATOR}:main`;
+
+  it("names the IMPORTED agent for a direct chat, and writes the person's turn there", async () => {
+    const target = await setUpImport();
+    await send({ target, text: "a question in their own chat" });
+
+    const [context] = listA2aContextsForSession(CHAT);
+    expect(context?.localAgentId, "a direct chat did not name the imported agent").toBe(LOCAL_AGENT);
+    expect(context?.role).toBe("client");
+    // The person said it, so their chat shows it.
+    expect(transcriptOf(CHAT)).toContain("a question in their own chat");
+  });
+
+  it("names the LOCAL sender for a teammate conversation, and writes no turn in its own chat", async () => {
+    const target = await setUpImport();
+    await sendA2aDirectChatMessage({
+      sessionKey: COORDINATOR_CHAT,
+      target,
+      transport: recordingTransport(),
+      text: "a question from one agent to another",
+      idempotencyKey: "key-teammate",
+      chat: { kind: "local_agent", localAgentId: COORDINATOR },
+      provenance: { kind: "inter_session", sourceChannel: "webchat" },
+    });
+
+    const [context] = listA2aContextsForSession(COORDINATOR_CHAT);
+    expect(context?.localAgentId, "a teammate conversation did not name the sending agent").toBe(COORDINATOR);
+    expect(context?.role).toBe("client");
+    // An agent's own transcript must not gain a USER row for words it SENT:
+    // that reads as somebody having prompted it. The tool records the outgoing
+    // teammate message, the way the local arm already does.
+    expect(transcriptOf(COORDINATOR_CHAT), "the sending agent was prompted with its own words").not.toContain(
+      "a question from one agent to another",
+    );
+  });
+
+  it("still crosses the wire for a teammate conversation, which is the control", async () => {
+    // Without this the case above would pass against an arm that refused
+    // everything before it reached the transport.
+    const target = await setUpImport();
+    await sendA2aDirectChatMessage({
+      sessionKey: COORDINATOR_CHAT,
+      target,
+      transport: recordingTransport(),
+      text: "please look this up",
+      idempotencyKey: "key-teammate-control",
+      chat: { kind: "local_agent", localAgentId: COORDINATOR },
+      provenance: { kind: "inter_session", sourceChannel: "webchat" },
+    });
+
+    expect(sent.map((message) => message.text)).toEqual(["please look this up"]);
+  });
+});
