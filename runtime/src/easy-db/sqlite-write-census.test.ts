@@ -365,6 +365,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // Section 03's content grants, on the same reasoning as the seven below.
   "a2a/store/content-grants.ts": { store: "easy.db", route: "slot" },
   "a2a/store/contexts.ts": { store: "easy.db", route: "slot" },
+  "a2a/store/file-transfers.ts": { store: "easy.db", route: "slot" },
   "a2a/store/grants.ts": { store: "easy.db", route: "slot" },
   "a2a/store/nonces.ts": { store: "easy.db", route: "slot" },
   "a2a/store/pairing-requests.ts": { store: "easy.db", route: "slot" },
