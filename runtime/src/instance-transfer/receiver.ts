@@ -1,5 +1,13 @@
 import { reserveStorage, type StorageReservation } from "../infra/storage-admission.js";
-import { LIMITS, TransferError, backoff, retryable, safeReason, type Receipt } from "./contract.js";
+import {
+  LIMITS,
+  TransferError,
+  TransferFetchRefusal,
+  backoff,
+  retryable,
+  safeReason,
+  type Receipt,
+} from "./contract.js";
 import { downloadFile } from "./download.js";
 import { request, requestSignal, responseBytes, responseFailure, transferUrl } from "./network.js";
 import { observe } from "./observation.js";
@@ -183,7 +191,8 @@ export class Receiver {
                 : error instanceof TransferError
                   ? safeReason(error.reason)
                   : "interrupted";
-              const terminal = !retryable(reason) || row.attempts >= LIMITS.attempts;
+              const terminal =
+                error instanceof TransferFetchRefusal || !retryable(reason) || row.attempts >= LIMITS.attempts;
               await this.store.changeFile(row.setId, file.index, (entry, state) => {
                 if (state === "cancelled") {
                   return false;
@@ -231,7 +240,11 @@ export class Receiver {
         : error instanceof TransferError
           ? safeReason(error.reason)
           : "interrupted";
-      await this.fail(row.setId, reason, !retryable(reason) || row.attempts >= LIMITS.attempts);
+      await this.fail(
+        row.setId,
+        reason,
+        error instanceof TransferFetchRefusal || !retryable(reason) || row.attempts >= LIMITS.attempts,
+      );
     } finally {
       destinationReservation?.release();
       tempReservation?.release();
@@ -278,6 +291,7 @@ export class Receiver {
       current.receiptAttempts++;
     });
     let confirmed = false;
+    let refused = false;
     try {
       const response = await request(this.ports, row.peerId, transferUrl(row.offer.manifestUrl, "receipt"), {
         method: "POST",
@@ -287,13 +301,14 @@ export class Receiver {
       });
       confirmed = response.status === 204;
       await response.body?.cancel();
-    } catch {
-      /* The durable pending receipt is retried only by touch(). */
+    } catch (error) {
+      refused = error instanceof TransferFetchRefusal;
+      /* Other transport failures leave the durable receipt for touch(). */
     }
     await this.store.change(row.setId, (current) => {
       current.receiptState = confirmed
         ? "confirmed"
-        : current.receiptAttempts >= LIMITS.attempts
+        : refused || current.receiptAttempts >= LIMITS.attempts
           ? "stopped"
           : "pending";
       current.receiptNextAt = this.now() + backoff(current.receiptAttempts);
