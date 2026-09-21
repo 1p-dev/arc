@@ -76,7 +76,7 @@ Stateful repairs are where this bites -- logins, pairings, connected services, a
 
 `oc_agents_list` also lists agents that run on a connected instance. They show `dispatchable: false`, because they cannot take job tasks or be started as a helper here, and the reason says so. You can still CONSULT one with `teammate`, always named by `agentId`: `action: "start"` with a `title` opens the conversation, and `action: "send"` with the same `agentId` continues it. The result carries `remote: true` and no `sessionKey`, because that agent has no session on this instance.
 
-- It sees nothing local: no files, workspaces, chats or memory of this instance. Put everything it needs in the message.
+- It sees nothing local: no files, workspaces, chats or memory of this instance. Put everything it needs in the message, and load `remote-agent-writing` before you write it: what may go in a message that leaves this instance is different from a brief to a local helper.
 - Its answer arrives in this chat and wakes you, as a local helper's does. There is no transcript here to inspect and nothing to poll.
 - It may take a long time. Each send lets its answer arrive for a day. `teammate({ action: "wait", agentId, hours })` sets how long a late answer is still welcome, up to a week, and `hours: 0` stops waiting. `wait` returns at once and never blocks, so carry on with other work.
 - Stop in this chat also stops waiting for it.

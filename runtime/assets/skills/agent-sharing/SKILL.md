@@ -40,7 +40,7 @@ Then the agent appears in our roster, marked "Shared with you".
 
 Chat with it exactly as with any other agent: open a chat and send. The turn runs on their machine, so its model, tools, files and memory are theirs and none of ours -- our settings pages do not offer them for it, and neither should you.
 
-**Everything typed in that chat is read by their operator.** Say so before the operator puts anything sensitive in one.
+**Everything typed in that chat is read by their operator.** Say so before the operator puts anything sensitive in one. When you are the one writing, to their agent or as our shared agent answering them, `remote-agent-writing` holds what may go in the message.
 
 Its name and picture are a copy taken at the moment of pairing and kept, so a face cannot change behind the person who approved it. **Refresh card** on the agent's own page asks their installation for the current one. When their installation cannot be reached it says so and keeps what we have.
 
@@ -73,6 +73,10 @@ The address answers at once. It is a plain A2A endpoint: a website or a third-pa
 A visitor who meets a limit, or sends too fast, gets an ordinary message saying so, in the operator's own words when they gave you a line for it (`visitorNotice`). Their conversation is not ended by it.
 
 `open_suspend` stops it admitting and keeps its conversations. `open_rotate` gives a new address and ends every conversation the old one was carrying. `open_close` ends it for good; opening again later gives a different address.
+
+## When they ask whether it is safe
+
+What the link is, what the code proves and does not, what the other side can reach, how to end it, a request nobody expected: the answer is written for a person in the `ui-connections` skill, under "Is this safe?". Load it and answer from there, in their words.
 
 ## What is not built
 
