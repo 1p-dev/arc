@@ -118,6 +118,23 @@ async function expectTab(page: Page, label: TabLabel): Promise<void> {
 /** The phone the mobile project is pinned to (`playwright.config.ts`), so these shots compare with its. */
 const PHONE = { width: 430, height: 932 };
 
+/**
+ * The page at phone size, with the PAGE showing.
+ *
+ * On a phone the assist panel does not sit beside the page, it takes its place
+ * behind a "Page or chat" switch, and a panel that was open at desktop width
+ * stays open through the resize. A shot taken then is a picture of the chat.
+ */
+async function capturePhone(page: Page, name: string): Promise<void> {
+  const desktop = page.viewportSize() ?? { width: 1280, height: 720 };
+  await page.setViewportSize(PHONE);
+  const pageSide = page.getByRole("tablist", { name: "Page or chat" }).getByRole("tab").first();
+  if (await pageSide.isVisible()) await pageSide.click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await capture(page, name);
+  await page.setViewportSize(desktop);
+}
+
 /** Where each tab lives, for the steps that arrive by address rather than by the strip. */
 const TAB_PATHS = {
   "shared-by-you": "/admin/connections",
@@ -235,9 +252,6 @@ async function openInstance(
   );
 
   const page = await context.newPage();
-  // Every confirm on this page is a deliberate "yes, do it" -- Playwright
-  // dismisses dialogs by default, which would silently skip the action.
-  page.on("dialog", (dialog) => void dialog.accept());
   await page.goto("/admin/connections");
   await expect(
     page.getByRole("heading", { name: "Agents you share" }),
@@ -350,6 +364,12 @@ test.describe("two instances pair through the Connections page", () => {
 
     await test.step("beta pastes the link and is given a code to read out", async () => {
       await beta.getByRole("button", { name: "Ask for access" }).click();
+      // WHERE IT WENT, as the installation and nothing after it: the address
+      // behind the request names alpha's private id for its agent, and the link
+      // beta was given deliberately does not.
+      const where = beta.locator("[data-a2a-request-origin]").first();
+      await expect(where).toHaveText(new URL(shareUrl).origin, { timeout: 30_000 });
+      await expect(beta.locator("[data-a2a-request]").first()).not.toContainText("__a2a__");
       const codeBlock = beta.getByText("Read this out to them");
       await expect(codeBlock).toBeVisible({ timeout: 60_000 });
       code = (await beta.locator("p.font-mono").first().innerText()).trim();
@@ -510,7 +530,6 @@ test.describe("two instances pair through the Connections page", () => {
     });
 
     await test.step("every tab has an address that survives a reload, at desktop and phone width", async () => {
-      const desktop = alpha.viewportSize() ?? { width: 1280, height: 720 };
       const labels: Record<keyof typeof TAB_PATHS, TabLabel> = {
         "shared-by-you": "Shared by you",
         "shared-with-you": "Shared with you",
@@ -523,22 +542,25 @@ test.describe("two instances pair through the Connections page", () => {
         await expectTab(alpha, labels[slug]);
         await expect(alpha.getByRole("button", { name: "Refresh" })).toBeEnabled({ timeout: 60_000 });
         await capture(alpha, `alpha-tab-${slug}-desktop`);
-        await alpha.setViewportSize(PHONE);
-        await capture(alpha, `alpha-tab-${slug}-phone`);
-        await alpha.setViewportSize(desktop);
+        await capturePhone(alpha, `alpha-tab-${slug}-phone`);
       }
       // Beta's side of the same page has the rows alpha's lacks.
       await beta.goto(TAB_PATHS["shared-with-you"], { waitUntil: "domcontentloaded" });
       await expect(beta.locator("[data-a2a-imported]").first()).toBeVisible({ timeout: 60_000 });
       await capture(beta, "beta-tab-shared-with-you-desktop");
-      await beta.setViewportSize(PHONE);
-      await capture(beta, "beta-tab-shared-with-you-phone");
-      await beta.setViewportSize(desktop);
+      await capturePhone(beta, "beta-tab-shared-with-you-phone");
     });
 
     await test.step("alpha ends the access", async () => {
       await alpha.goto("/admin/connections");
       await alpha.getByRole("button", { name: "End access" }).click();
+      // ASKED FIRST, in Easy's own dialog, which says what ending costs. The
+      // same verb is on the button that goes ahead, so it is looked for inside
+      // the dialog.
+      const confirmEnd = alpha.getByRole("alertdialog");
+      await expect(confirmEnd).toContainText("This ends only this one connection");
+      await capture(alpha, "alpha-end-access-confirm");
+      await confirmEnd.getByRole("button", { name: "End access" }).click();
       await expect(alpha.getByText("Ended").first()).toBeVisible({ timeout: 60_000 });
       await capture(alpha, "alpha-revoked");
     });

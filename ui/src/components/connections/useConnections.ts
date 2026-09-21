@@ -51,6 +51,12 @@ export type ConnectionsData = {
 export type ConnectionsState = {
   data: ConnectionsData;
   loading: boolean;
+  /**
+   * The lists have been read at least once. Until they have, `data` is empty
+   * because nothing has answered, and a page that drew its empty states from it
+   * would be saying "nobody has access" about a question it had not yet asked.
+   */
+  loaded: boolean;
   /** The runtime's own words, rendered as given. Never matched on. */
   error: string | null;
   reload: (options?: { quiet?: boolean }) => Promise<void>;
@@ -76,6 +82,7 @@ export function useConnections(): ConnectionsState {
   const [peerRows, setPeerRows] = useState<A2aPeerRow[]>([]);
   const [publicationRows, setPublicationRows] = useState<A2aPublicationRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(
@@ -104,6 +111,7 @@ export function useConnections(): ConnectionsState {
           ...(imported.publications ?? []),
         ]);
         setError(null);
+        setLoaded(true);
       } catch (e) {
         setError(e instanceof A2aRpcError || e instanceof Error ? e.message : String(e));
       } finally {
@@ -128,5 +136,5 @@ export function useConnections(): ConnectionsState {
     [raw, peerRows, publicationRows],
   );
 
-  return { data, loading, error, reload };
+  return { data, loading, loaded, error, reload };
 }

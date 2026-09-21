@@ -4,12 +4,8 @@ import { Link2, Loader2, RefreshCw } from "lucide-react";
 
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
-import { GrantsSection } from "@/components/connections/GrantsSection";
-import { ImportedAgentsSection } from "@/components/connections/ImportedAgentsSection";
-import { IncomingRequestsSection } from "@/components/connections/IncomingRequestsSection";
-import { OpenLinksSection } from "@/components/connections/OpenLinksSection";
-import { PublishSection } from "@/components/connections/PublishSection";
-import { RequestAccessSection } from "@/components/connections/RequestAccessSection";
+import { ConnectionsLoading } from "@/components/connections/ConnectionsSection";
+import { ConnectionsPanels } from "@/components/connections/ConnectionsPanels";
 import {
   CONNECTIONS_BASE_PATH,
   CONNECTIONS_DEFAULT_TAB,
@@ -23,7 +19,6 @@ import {
 import { useConnections } from "@/components/connections/useConnections";
 import { Button } from "@/components/ui/button";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
-import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { useTabRoute } from "@/lib/tab-routes";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
@@ -110,7 +105,7 @@ const TAB_HEADERS: Record<ConnectionsTab, { description: string; prompt: string 
 
 export default function Connections() {
   useAssistDefinition(CONNECTIONS_ASSIST_DEF, "page");
-  const { data, loading, error, reload } = useConnections();
+  const { data, loading, loaded, error, reload } = useConnections();
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -162,8 +157,13 @@ export default function Connections() {
 
   // No actions in the strip: it reserves their width before it counts tabs, and
   // on this page that folded Requests away behind "more".
+  //
+  // A named navigation landmark. Each tab is a place with an address, so the
+  // strip is navigation with the open one marked current, which is what the
+  // shared strip's buttons already say; the landmark gives a screen reader a
+  // way to reach it and a name to reach it by.
   const stickyHeader = (
-    <ResponsiveTabHeader>
+    <ResponsiveTabHeader role="navigation" aria-label="Connections sections">
       {CONNECTIONS_TABS.map((value) => (
         <ResponsiveTab
           key={value}
@@ -239,50 +239,14 @@ export default function Connections() {
           ) : null}
         </div>
 
-        <Tabs value={tab} onValueChange={(next) => selectTab(next as ConnectionsTab)} className="w-full">
-          <TabsContent value="sharedByYou" className="mt-0 space-y-8">
-            <PublishSection publications={data.publications} onChanged={changed} />
-            <GrantsSection
-              direction="export"
-              grants={data.grants}
-              peerById={data.peerById}
-              publicationById={data.publicationById}
-              onChanged={changed}
-            />
-          </TabsContent>
-          <TabsContent value="sharedWithYou" className="mt-0 space-y-8">
-            <RequestAccessSection
-              requests={data.requests}
-              peerById={data.peerById}
-              publicationById={data.publicationById}
-              onChanged={changed}
-            />
-            <ImportedAgentsSection
-              imported={data.imported}
-              peerById={data.peerById}
-              publicationById={data.publicationById}
-              onChanged={changed}
-            />
-            <GrantsSection
-              direction="import"
-              grants={data.grants}
-              peerById={data.peerById}
-              publicationById={data.publicationById}
-              onChanged={changed}
-            />
-          </TabsContent>
-          <TabsContent value="requests" className="mt-0 space-y-8">
-            <IncomingRequestsSection
-              requests={data.requests}
-              peerById={data.peerById}
-              publicationById={data.publicationById}
-              onChanged={changed}
-            />
-          </TabsContent>
-          <TabsContent value="publicLinks" className="mt-0 space-y-8">
-            <OpenLinksSection open={data.open} publications={data.publications} onChanged={changed} />
-          </TabsContent>
-        </Tabs>
+        {/* Nothing is drawn from lists that have not been read: an empty state
+            shown meanwhile would be an answer to a question not yet asked. After
+            a failed first read the error above stands alone, with Refresh. */}
+        {loaded ? (
+          <ConnectionsPanels tab={tab} data={data} onChanged={changed} onSelectTab={selectTab} />
+        ) : loading ? (
+          <ConnectionsLoading />
+        ) : null}
       </div>
     </PageShell>
   );

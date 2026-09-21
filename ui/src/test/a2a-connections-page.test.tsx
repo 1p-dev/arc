@@ -174,6 +174,20 @@ function paramsFor(method: string): Record<string, unknown> | undefined {
   return call?.[1] as Record<string, unknown> | undefined;
 }
 
+/** An outgoing request whose publication carries the other side's protocol address. */
+function listsWithCardUrl() {
+  const publication = {
+    ...THEIR_PUBLICATION,
+    cardUrl: "https://theirs.example/__a2a__/agent/secret-internal-name",
+  };
+  answers["a2a.pair.list"] = {
+    ok: true,
+    payload: { requests: [INCOMING, OUTGOING], peers: [PEER], publications: [OUR_PUBLICATION, publication] },
+  };
+  answers["a2a.publication.list"] = { ok: true, payload: { publications: [OUR_PUBLICATION, publication] } };
+  answers["a2a.imported.list"] = { ok: true, payload: { imported: [IMPORTED], peers: [PEER], publications: [publication] } };
+}
+
 /** Where each tab lives. Spelled out rather than derived, so a slug that moves fails here. */
 const TAB = {
   sharedByYou: "/admin/connections",
@@ -216,7 +230,6 @@ beforeEach(() => {
     if (LISTS[method]) return { ok: true, payload: LISTS[method] };
     return { ok: true, payload: {} };
   });
-  vi.spyOn(window, "confirm").mockReturnValue(true);
   // jsdom lays nothing out and has no scrollIntoView; the page calls it to land
   // a linked row in view.
   Element.prototype.scrollIntoView = h.scrollIntoView;
@@ -422,8 +435,9 @@ describe("Connections page", () => {
     expect(screen.queryByText(/Anyone with the link sees this card/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /^Researcher/ }));
-    fireEvent.change(screen.getByLabelText("Name they see"), { target: { value: "Rae" } });
-    fireEvent.change(screen.getByLabelText("Description they see"), {
+    // Labelled in words on the page, not by a placeholder that goes when you type.
+    fireEvent.change(screen.getByLabelText(/^Name they see/), { target: { value: "Rae" } });
+    fireEvent.change(screen.getByLabelText(/^Description they see/), {
       target: { value: "Reads long documents." },
     });
 
@@ -487,6 +501,13 @@ describe("Connections page", () => {
     await settled();
 
     fireEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
+    // Asked in Easy's own dialog, which says what it costs, and nothing has
+    // happened until the person answers it.
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Stop sharing Researcher?");
+    expect(dialog).toHaveTextContent(/loses access straight away/);
+    expect(methodsCalled()).not.toContain("a2a.unpublish");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stop sharing" }));
 
     await waitFor(() => expect(methodsCalled()).toContain("a2a.unpublish"));
     expect(paramsFor("a2a.unpublish")).toEqual({ publicationId: "pub_1" });
@@ -501,9 +522,114 @@ describe("Connections page", () => {
     await settled();
 
     fireEvent.click(screen.getByRole("button", { name: "End access" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("End Nordvik's access to Researcher?");
+    fireEvent.click(within(dialog).getByRole("button", { name: "End access" }));
 
     await waitFor(() => expect(methodsCalled()).toContain("a2a.grant.revoke"));
     expect(paramsFor("a2a.grant.revoke")).toEqual({ grantId: "grant_1" });
+  });
+
+  it("ends nothing when the person cancels", async () => {
+    renderPage(TAB.sharedByYou);
+    await settled();
+
+    fireEvent.click(screen.getByRole("button", { name: "End access" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(methodsCalled()).not.toContain("a2a.grant.revoke");
+  });
+
+  it("turns a request down only after the person confirms, then puts focus back on the block", async () => {
+    answers["a2a.pair.reject"] = { ok: true, payload: { requestId: INCOMING.requestId } };
+    renderPage(TAB.requests);
+    await screen.findByText(/Nordvik wants this agent/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Turn down" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Turn down the request from Nordvik?");
+    expect(methodsCalled()).not.toContain("a2a.pair.reject");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Turn down" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.pair.reject"));
+    expect(paramsFor("a2a.pair.reject")).toEqual({ requestId: INCOMING.requestId });
+    // The answered row goes and takes its buttons with it. Focus lands on the
+    // block's heading rather than being dropped at the top of the document.
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Waiting for you" })).toHaveFocus());
+  });
+
+  it("shows where a request went as the installation only, never the path behind it", async () => {
+    // The address the runtime echoes is the other side's protocol endpoint, and
+    // its path names the OWNER's private id for their agent. The share link
+    // names no agent on purpose, so the row must not either.
+    listsWithCardUrl();
+    renderPage(TAB.sharedWithYou);
+    await settled();
+
+    const where = document.querySelector(`[data-a2a-request-origin="${OUTGOING.requestId}"]`);
+    expect(where?.textContent).toBe("https://theirs.example");
+    expect(document.body).not.toHaveTextContent("secret-internal-name");
+    expect(document.body.innerHTML).not.toContain("secret-internal-name");
+  });
+
+  it("offers the way to a shared agent's own page, and the roster's refresh, on its row", async () => {
+    renderPage(TAB.sharedWithYou);
+    await settled();
+
+    const row = document.querySelector(`[data-a2a-imported="${IMPORTED.localAgentId}"]`) as HTMLElement;
+    expect(within(row).getByRole("link", { name: "View agent" })).toHaveAttribute(
+      "href",
+      `/agents/${encodeURIComponent(IMPORTED.localAgentId)}`,
+    );
+    // The roster's own control, so the sentences about a card that could not be
+    // fetched have one owner.
+    expect(row.querySelector(`[data-a2a-profile-refresh="${IMPORTED.localAgentId}"]`)).not.toBeNull();
+  });
+
+  it("draws no empty state before the lists have answered", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    h.request.mockImplementation(async (method: string) => {
+      await held;
+      return { ok: true, payload: LISTS[method] ?? {} };
+    });
+    renderPage(TAB.requests);
+
+    expect(await screen.findByText("Loading connections…")).toBeVisible();
+    // "Nothing is waiting for you" here would be an answer to a question that
+    // has not been asked yet, and there IS a request waiting.
+    expect(screen.queryByText("Nothing is waiting for you")).toBeNull();
+
+    release();
+    expect(await screen.findByText(/Nordvik wants this agent/)).toBeVisible();
+    expect(screen.queryByText("Loading connections…")).toBeNull();
+  });
+
+  it("shows only the runtime's words when the first read fails", async () => {
+    const refusal = "Tilkoblingen ble brutt.";
+    h.request.mockImplementation(async () => ({ ok: false, error: { code: "UNAVAILABLE", message: refusal } }));
+    renderPage(TAB.sharedByYou);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(refusal);
+    expect(screen.queryByText("You are not sharing any agents")).toBeNull();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+
+  it("says what to do next where a list is empty", async () => {
+    for (const method of Object.keys(LISTS)) answers[method] = { ok: true, payload: {} };
+    renderPage(TAB.sharedByYou);
+    await settled();
+    expect(screen.getByText("You are not sharing any agents")).toBeVisible();
+    expect(screen.getByText(/Choose an agent above and publish it/)).toBeVisible();
+
+    cleanup();
+    renderPage(TAB.requests);
+    await settled();
+    expect(screen.getByText("Nothing is waiting for you")).toBeVisible();
+    expect(screen.getByText(/their request appears here/)).toBeVisible();
   });
 
   it("says plainly why a shared agent cannot be reached from this installation", async () => {
@@ -540,8 +666,11 @@ describe("Connections page tabs", () => {
     expect(screen.queryByRole("heading", { name: "Agents shared with you" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Public links" })).toBeNull();
 
+    // In a landmark with a name, so a screen reader can reach the strip and
+    // knows what it is a strip of.
+    const strip = screen.getByRole("navigation", { name: "Connections sections" });
     for (const name of ["Shared by you", "Shared with you", /^Requests/, "Public links"]) {
-      expect(screen.getByRole("button", { name })).toBeVisible();
+      expect(within(strip).getByRole("button", { name })).toBeVisible();
     }
     expect(screen.getByRole("button", { name: "Shared by you" })).toHaveAttribute("aria-current", "page");
   });

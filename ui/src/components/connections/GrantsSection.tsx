@@ -1,13 +1,13 @@
-import { useMemo, useState } from "react";
-import { Loader2, ShieldOff } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { ShieldCheck, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
-import { Button } from "@/components/ui/button";
+import { RowAction } from "@/components/connections/RowAction";
+import { useConfirmDialog } from "@/components/connections/useConfirmDialog";
 import { a2aGrantRevoke } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import {
-  directionWords,
   grantStateWords,
   peerName,
   publicationName,
@@ -20,16 +20,21 @@ import {
 import { cn } from "@/lib/utils";
 
 /** The words for each direction: one owner, so the heading, its line and the empty state agree. */
-const WORDS: Record<A2aGrantDirection, { title: string; description: string; empty: string }> = {
+const WORDS: Record<
+  A2aGrantDirection,
+  { title: string; description: string; empty: string; next: string }
+> = {
   export: {
     title: "Who has access",
     description: "Every installation you have approved for one of your agents. Ending one leaves any access they have given you alone.",
-    empty: "Nobody has access to your agents yet.",
+    empty: "Nobody has access to your agents yet",
+    next: "Send somebody a link from above. Once they ask and you approve them, they are listed here.",
   },
   import: {
     title: "Access you have been given",
     description: "Every approval another installation has given you. Ending one leaves any access you have given them alone.",
-    empty: "No other installation has approved you yet.",
+    empty: "No other installation has approved you yet",
+    next: "Paste a link above and ask. Once they approve you, the approval is listed here.",
   },
 };
 
@@ -63,6 +68,8 @@ export function GrantsSection({
   onChanged: () => Promise<void>;
 }) {
   const gateway = useGateway();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { confirm, dialog } = useConfirmDialog();
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const rows = useMemo(
@@ -80,22 +87,19 @@ export function GrantsSection({
   const revoke = async (row: A2aGrantRow) => {
     const who = peerName(peerById.get(row.granteePeerId), row.granteePeerId);
     const what = publicationName(publicationById.get(row.publicationId), row.publicationId);
-    const sentence =
-      row.direction === "export"
-        ? `End ${who}'s access to ${what}?`
-        : `End your access to ${what} on ${who}?`;
-    if (
-      !window.confirm(
-        `${sentence}\n\nThis ends only this one connection. Anything already sent stays where it went.`,
-      )
-    ) {
-      return;
-    }
+    const go = await confirm({
+      title: row.direction === "export" ? `End ${who}'s access to ${what}?` : `End your access to ${what} on ${who}?`,
+      description: "This ends only this one connection. Anything already sent stays where it went.",
+      action: "End access",
+    });
+    if (!go) return;
     setBusyId(row.grantId);
     try {
       await a2aGrantRevoke(gateway, row.grantId);
       toast.success("Access ended.");
       await onChanged();
+      // The row stays, marked Ended, but its control is gone.
+      heading.current?.focus();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -104,9 +108,11 @@ export function GrantsSection({
   };
 
   return (
-    <ConnectionsSection title={WORDS[direction].title} description={WORDS[direction].description}>
+    <ConnectionsSection title={WORDS[direction].title} description={WORDS[direction].description} headingRef={heading}>
       {rows.length === 0 ? (
-        <ConnectionsEmpty>{WORDS[direction].empty}</ConnectionsEmpty>
+        <ConnectionsEmpty icon={ShieldCheck} title={WORDS[direction].empty}>
+          {WORDS[direction].next}
+        </ConnectionsEmpty>
       ) : (
         <ul className="space-y-2">
           {rows.map((row) => {
@@ -116,7 +122,7 @@ export function GrantsSection({
               <li
                 key={row.grantId}
                 className={cn(
-                  "flex items-start gap-2 rounded-lg border border-border p-3",
+                  "flex flex-wrap items-start gap-2 rounded-lg border border-border p-3",
                   ended ? "bg-muted/30" : "bg-card",
                 )}
                 data-a2a-grant={row.grantId}
@@ -129,31 +135,29 @@ export function GrantsSection({
                     {peerName(peer, row.granteePeerId)}
                     {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
                   </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {directionWords(row.direction).noun} · {grantStateWords(row.state)}
+                  {/* The state only. Which way it runs is the heading's to say,
+                      now that a block holds one direction. */}
+                  <p className="text-[11px] text-muted-foreground" data-a2a-grant-state={row.state}>
+                    {grantStateWords(row.state)}
                   </p>
                 </div>
                 {ended ? null : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 shrink-0 border-destructive/40 text-xs text-destructive hover:bg-destructive/5 hover:text-destructive"
+                  <RowAction
+                    destructive
+                    icon={ShieldOff}
+                    busy={busyId === row.grantId}
                     disabled={busyId === row.grantId}
                     onClick={() => void revoke(row)}
                   >
-                    {busyId === row.grantId ? (
-                      <Loader2 className="animate-spin" aria-hidden="true" />
-                    ) : (
-                      <ShieldOff aria-hidden="true" />
-                    )}
                     End access
-                  </Button>
+                  </RowAction>
                 )}
               </li>
             );
           })}
         </ul>
       )}
+      {dialog}
     </ConnectionsSection>
   );
 }
