@@ -18,10 +18,13 @@
  *  2. Files with NO words deliver no user turn on the host. The entry says what
  *     is arriving and the arrival is what wakes the agent.
  *  3. A file comes BACK: the hosted agent names it as a `workspace://` link in
- *     its reply, the crossing text carries the plain name, the host's own
- *     transcript keeps the link, and the file lands in the importer's DEFAULT
- *     agent's inbox, because a person's chat with an imported agent has no
- *     local agent. Nobody is woken there.
+ *     the message it SENDS, which is the only thing of its that crosses since a
+ *     shared chat became a team chat (operator, 2026-09-21). The crossing text
+ *     carries the plain name, the host's own transcript keeps the link, and the
+ *     file lands in the importer's DEFAULT agent's inbox, because a person's
+ *     chat with an imported agent has no local agent. Nobody is woken there.
+ *     And a file the agent names only in PROSE goes nowhere: the prose stays
+ *     with its operator, and so does the file.
  *  4. A PUBLIC LINK carries no files either way: an offer on a stranger's
  *     message makes no set and no entry, and a hosted reply naming a
  *     `workspace://` file makes no set and no artifact frame, and reaches the
@@ -70,7 +73,12 @@ import {
   reserveHarnessProvider,
   waitForResponsiveInstance,
 } from "./harness-provider.js";
-import { sessionKeysOf, startPairedConversation, type PairedConversation } from "./paired-conversation.js";
+import {
+  scriptHostReply,
+  sessionKeysOf,
+  startPairedConversation,
+  type PairedConversation,
+} from "./paired-conversation.js";
 import { personRpc } from "./person-client.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 
@@ -340,7 +348,11 @@ describe("files between two paired instances", () => {
     await paired?.stop({ keepHome: anyCaseFailed });
   }, 300_000);
 
-  /** What the HOST's agent says next in the hosted chat, one step per provider request. */
+  /**
+   * What the HOST's agent says next in the hosted chat, IN PROSE, one step per
+   * provider request. Prose stays in that chat, which is where the cases that
+   * use this look for it; the case that needs something to cross scripts a send.
+   */
   async function scriptHost(texts: string[]): Promise<void> {
     await putHarnessScenario({
       origin: paired.ownerHarness.origin,
@@ -553,7 +565,7 @@ describe("files between two paired instances", () => {
   );
 
   it(
-    "brings a file back from the hosted agent's reply: the plain name crosses, the link stays home, the file lands with the default agent",
+    "brings a file back from the message the hosted agent sends: the plain name crosses, the link stays home, the file lands with the default agent, and a file named only in prose goes nowhere",
     async () => {
       const nonce = randomUUID().slice(0, 8);
       const report = Buffer.from(`%PDF-1.4 journey ${nonce}\n`);
@@ -563,10 +575,26 @@ describe("files between two paired instances", () => {
         contentBase64: report.toString("base64"),
       });
       const link = `workspace://${ownerWorkspace.id}/out/${nonce}/report.pdf`;
+      // A SECOND FILE, WHICH THE AGENT NAMES ONLY IN PROSE. It is what the
+      // negative control at the end of this case is about.
+      await personRpc(paired.owner, "workspace.files.upload", {
+        workspaceId: ownerWorkspace.id,
+        path: `out/${nonce}/private-note.txt`,
+        contentBase64: Buffer.from(`between us ${nonce}\n`).toString("base64"),
+      });
+      const proseLink = `workspace://${ownerWorkspace.id}/out/${nonce}/private-note.txt`;
+      const closing = `host-only-${nonce}`;
       const knownOnImporter = setTagsIn(await history(paired.requester, paired.directChatKey));
       const hostedBefore = await history(paired.owner, paired.hostedChatKey);
       const knownOnHost = setTagsIn(hostedBefore);
-      await scriptHost([`Here it is ${nonce}: ${link}`]);
+      const outboundBefore = transferSets(paired.owner).filter((set) => set.direction === "outbound").length;
+      // THE FILE GOES BACK BECAUSE THE SEND'S TEXT CARRIES THE LINK. The agent
+      // reaches the other side by `teammate(action="send")` to the hosted chat's
+      // own key and by nothing else, so that message is where the link has to be.
+      await scriptHostReply(paired, {
+        text: `Here it is ${nonce}: ${link}`,
+        closing: `I have sent the report. ${closing} My own note is ${proseLink}`,
+      });
 
       const ack = await personRpc<{ status?: string }>(paired.requester, "chat.send", {
         sessionKey: paired.directChatKey,
@@ -588,11 +616,14 @@ describe("files between two paired instances", () => {
       expect(JSON.stringify(reply)).not.toContain("workspace://");
       expect(JSON.stringify(reply)).not.toContain(ownerWorkspace.id);
 
-      // THE HOST'S OWN TRANSCRIPT KEEPS THE LINK, in the agent's own row.
-      const hostedReply = (await history(paired.owner, paired.hostedChatKey))
+      // THE HOST'S OWN TRANSCRIPT KEEPS THE LINK, in what the agent sent. Read
+      // off the serialised rows and not off one role: a send is kept as the tool
+      // call that made it and as a row of its own, and either is the host's copy.
+      const hostedSend = (await history(paired.owner, paired.hostedChatKey))
         .slice(hostedBefore.length)
-        .find((row) => row.role === "assistant" && textOf([row]).includes(`Here it is ${nonce}`));
-      expect(textOf(hostedReply ? [hostedReply] : [])).toContain(link);
+        .filter((row) => JSON.stringify(row).includes(`Here it is ${nonce}`));
+      expect(hostedSend.length, "the host's chat does not hold what its agent sent").toBeGreaterThan(0);
+      expect(JSON.stringify(hostedSend)).toContain(link);
 
       // IT LANDS IN THE DEFAULT AGENT'S INBOX (destination rule 3): the chat's agent runs elsewhere.
       const importerSet = await until({
@@ -633,6 +664,20 @@ describe("files between two paired instances", () => {
       // A set that ARRIVED at the other end wakes nobody at this one.
       const hosted = (await history(paired.owner, paired.hostedChatKey)).slice(hostedBefore.length);
       expect(hosted.filter((row) => row.provenance?.remoteAuthor?.kind === "notice")).toHaveLength(0);
+
+      // THE NEGATIVE CONTROL: PROSE DOES NOT CROSS, AND NEITHER DOES A FILE IT
+      // NAMES. The control first: the agent's closing line, link and all, is in
+      // the host's own chat. Read now, after the report's set was confirmed at
+      // both ends, so the turn is long over and anything that was going to
+      // follow it has had minutes to.
+      expect(textOf(hosted), "the host's closing prose is not in its own chat").toContain(closing);
+      expect(textOf(hosted)).toContain(proseLink);
+      const importerRows = JSON.stringify(await history(paired.requester, paired.directChatKey));
+      expect(importerRows, "the host's prose reached the importer").not.toContain(closing);
+      expect(importerRows, "a file named only in prose was spoken of on the importer").not.toContain("private-note");
+      // ONE set left the host in this case, the report's, and one file landed.
+      expect(transferSets(paired.owner).filter((set) => set.direction === "outbound")).toHaveLength(outboundBefore + 1);
+      expect(fs.existsSync(landed(requesterWorkspace, `inbox/${importerSet}`, "private-note.txt"))).toBe(false);
     },
     CASE_TIMEOUT_MS,
   );
