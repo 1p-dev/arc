@@ -110,6 +110,8 @@ export type LitOpenRoute = {
   script: A2aConversationOutput[];
   /** Awaited before the script is yielded: an agent that is still thinking. */
   thinking?: Promise<void>;
+  /** Every chat a cancel asked the native side to stop the turn in. */
+  stopped: string[];
 };
 
 let litSessions = 0;
@@ -127,7 +129,7 @@ let litSessions = 0;
  * The caller owns `resetA2aOpenRouteForTests()` in its `afterEach`.
  */
 export function lightOpenRouteForTest(options?: { keepAliveMs?: number }): LitOpenRoute {
-  const lit: LitOpenRoute = { delivered: [], script: [{ kind: "settled", reason: "turn_settled" }] };
+  const lit: LitOpenRoute = { delivered: [], script: [{ kind: "settled", reason: "turn_settled" }], stopped: [] };
   configureA2aOpenRoute({
     admitContext: async ({ call: admitted, peerContextId }) =>
       await openA2aContext({
@@ -153,6 +155,10 @@ export function lightOpenRouteForTest(options?: { keepAliveMs?: number }): LitOp
       }
     },
     markLeaf: () => "entry-0",
+    stopLocalTurn: (localSessionKey) => {
+      lit.stopped.push(localSessionKey);
+      return true;
+    },
     ...(options?.keepAliveMs ? { keepAliveMs: options.keepAliveMs } : {}),
   });
   return lit;
