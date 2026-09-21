@@ -41,6 +41,18 @@ export type GuardedFetchOptions = {
    */
   dangerouslyAllowEnvProxyWithoutPinnedDns?: boolean;
   auditContext?: string;
+  /**
+   * What the audit line may say about the destination, when the URL itself is
+   * not safe to write down.
+   *
+   * The line below logs origin plus pathname, which is right for almost every
+   * caller and wrong when the PATH carries a secret: an A2A share URL holds an
+   * unguessable share token in it, documented as "never logged" where it is
+   * minted, and a blocked preview wrote it into the runtime log. Callers whose
+   * paths are secret pass the origin alone. Found by the independent review of
+   * the A2A outbound guard.
+   */
+  auditTarget?: string;
 };
 
 export type GuardedFetchResult = {
@@ -255,9 +267,8 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
     } catch (err) {
       if (err instanceof SsrFBlockedError) {
         const context = params.auditContext ?? "url-fetch";
-        logWarn(
-          `security: blocked URL fetch (${context}) target=${parsedUrl.origin}${parsedUrl.pathname} reason=${err.message}`,
-        );
+        const target = params.auditTarget ?? `${parsedUrl.origin}${parsedUrl.pathname}`;
+        logWarn(`security: blocked URL fetch (${context}) target=${target} reason=${err.message}`);
       }
       await release(dispatcher);
       throw err;

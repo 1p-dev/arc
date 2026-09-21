@@ -176,9 +176,29 @@ export const A2A_OUTBOUND_CAPS: {
   pairing: A2aOutboundCaps;
   unary: A2aOutboundCaps;
   stream: A2aOutboundCaps;
+  card: A2aOutboundCaps;
+  picture: A2aOutboundCaps;
 } = {
   pairing: { totalMs: 10_000, maxBytes: 64 * 1024 },
   unary: { totalMs: 30_000, maxBytes: 1024 * 1024 },
+  /**
+   * The share card, from `{card}`'s lane and kept with its reasoning.
+   *
+   * A card is a name, a sentence and a boolean; sixteen kilobytes is two
+   * orders of magnitude more than one needs and small enough that a hostile
+   * peer cannot spend this instance's memory with it. Five seconds because a
+   * person is watching a paste step and a slow peer should produce a neutral
+   * card quickly rather than a spinner -- which is why this is shorter than a
+   * pairing call, where a timeout is the pairing not starting.
+   */
+  card: { totalMs: 5_000, maxBytes: 16 * 1024 },
+  /**
+   * And its picture. Half a megabyte is generous for a face the publishing
+   * side has already bounded to 250 pixels, and it is the cap that holds when
+   * the other side is NOT Easy. Ten seconds because an image is bigger than a
+   * card and nobody is staring at the network while it lands.
+   */
+  picture: { totalMs: 10_000, maxBytes: 512 * 1024 },
   stream: {
     totalMs: 12 * 60_000,
     idleMs: 11 * 60_000,
@@ -542,6 +562,14 @@ export function createA2aGuardedFetch(params: {
         ...(signal ? { signal } : {}),
         ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
         auditContext: params.auditContext ?? "a2a-outbound",
+        // THE ORIGIN ALONE, NEVER THE PATH. A share URL carries the share
+        // token in its path, and that token is documented as a secret where it
+        // is minted ("never logged, never a filename"); the guard's audit line
+        // wrote origin plus pathname, so a blocked preview or a blocked
+        // refresh put it in the runtime log. The origin is what an operator
+        // needs from that line, and it is the whole of what the destination
+        // rules act on. Found by the independent review.
+        auditTarget: pinned,
       });
     } catch (error) {
       throw asOutboundFailure(error);
