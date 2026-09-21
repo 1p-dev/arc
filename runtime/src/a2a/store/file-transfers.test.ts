@@ -138,6 +138,41 @@ describe("claiming a transfer for an attempt", () => {
     expect(getA2aFileTransfer(written.transferKey)?.attempts).toBe(1);
   });
 
+  // THE ONE THAT BITES. The case above gives its two callers different clocks,
+  // which is the only arrangement the first version of the claim got right: it
+  // read the row back and compared `updated_at` with the caller's own time, so
+  // a loser in the SAME millisecond read a row saying `downloading` at the time
+  // it had also written and believed it had won. The clock is injected, so this
+  // needs no luck.
+  it("lets exactly one caller in when both arrive in the same millisecond", async () => {
+    const written = await offer();
+
+    const first = await startA2aFileTransferAttempt({ transferKey: written.transferKey, now: () => 2_000 });
+    const second = await startA2aFileTransferAttempt({ transferKey: written.transferKey, now: () => 2_000 });
+
+    expect(first?.state).toBe("downloading");
+    expect(second).toBeNull();
+    expect(getA2aFileTransfer(written.transferKey)?.attempts).toBe(1);
+  });
+
+  it("clears the receipt stamp on a new attempt, so the new outcome owes a new receipt", async () => {
+    // A failure is reported to the other chat, so a failed row carries a stamp.
+    // Success supersedes failure once, which it could never do if the stamp left
+    // over from the failure said a receipt had already gone.
+    const written = await offer();
+    await startA2aFileTransferAttempt({ transferKey: written.transferKey, now: () => 2_000 });
+    await markA2aFileTransferFailed({ transferKey: written.transferKey, reason: "peer_unreachable", now: () => 3_000 });
+    expect(await claimA2aFileTransferReceipt({ transferKey: written.transferKey, now: () => 4_000 })).not.toBeNull();
+
+    const again = await startA2aFileTransferAttempt({ transferKey: written.transferKey, now: () => 5_000 });
+
+    expect(again?.receiptAtMs).toBeUndefined();
+    await markA2aFileTransferReceived({ transferKey: written.transferKey, now: () => 6_000 });
+    expect((await claimA2aFileTransferReceipt({ transferKey: written.transferKey, now: () => 7_000 }))?.receiptAtMs).toBe(
+      7_000,
+    );
+  });
+
   it("lets a failed transfer be claimed again, and counts the attempt", async () => {
     const written = await offer();
     await startA2aFileTransferAttempt({ transferKey: written.transferKey, now: () => 2_000 });
@@ -222,6 +257,19 @@ describe("the receipt, which happens once", () => {
     expect(first?.receiptAtMs).toBe(3_000);
     expect(second).toBeNull();
     expect(getA2aFileTransfer(written.transferKey)?.receiptAtMs).toBe(3_000);
+  });
+
+  it("is claimed by exactly one caller when both arrive in the same millisecond", async () => {
+    // The same defect as the attempt's, and the same pin: a loser that compared
+    // the stamp with its own clock found them equal and sent a second receipt.
+    const written = await offer();
+    await markA2aFileTransferReceived({ transferKey: written.transferKey, now: () => 2_000 });
+
+    const first = await claimA2aFileTransferReceipt({ transferKey: written.transferKey, now: () => 3_000 });
+    const second = await claimA2aFileTransferReceipt({ transferKey: written.transferKey, now: () => 3_000 });
+
+    expect(first?.receiptAtMs).toBe(3_000);
+    expect(second).toBeNull();
   });
 
   it("is found by the pair the ruling names, on the right half", async () => {

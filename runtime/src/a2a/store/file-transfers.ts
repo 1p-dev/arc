@@ -21,13 +21,14 @@
  * row's own addition: one instance can hold both halves of one transfer, and
  * without it the second half would find the first half's row.
  *
- * A CONDITIONAL UPDATE IS ONLY HALF A WRITE. Every statement here that can fail
- * to match returns the row it read back afterwards, and the callers compare what
- * came back with what they asked for. A row that did not move is not a row that
- * moved, and SQLite will not say so: `run()` answers with a change count that
- * nothing in this feature has ever read. That rule is chunk B's, recorded for
- * chunk C, and it is why `startA2aFileTransferAttempt` and
- * `claimA2aFileTransferReceipt` hand back the row rather than a boolean.
+ * A CONDITIONAL UPDATE IS ONLY HALF A WRITE. A row that did not move is not a
+ * row that moved, so the two statements here that CLAIM something --
+ * `startA2aFileTransferAttempt` and `claimA2aFileTransferReceipt` -- hand back
+ * the row only when their own statement moved it, and null otherwise. They ask
+ * SQLite, whose change count is exact; they do not infer it from a timestamp
+ * read back afterwards, which is what the first version did and which two
+ * callers in one millisecond both pass. That rule is chunk B's, recorded for
+ * chunk C.
  *
  * STATE IS THE TRANSFER'S, NOT THE CHAT'S. `offered`, `downloading`,
  * `received`, `failed`. Whether a chat should hear `recovered` is a fact about
@@ -289,19 +290,30 @@ export async function recordA2aFileTransferOffer(params: RecordA2aFileTransferPa
 /**
  * Claim a transfer for an attempt, or answer null because somebody else has it.
  *
- * THE CONDITIONAL UPDATE, AND THE COMPARE AFTER IT. Only a row that is
- * `offered` or `failed` may be claimed, so two arms that both want to fetch one
- * share cannot both start: the second's UPDATE matches nothing. SQLite says so
- * only in a change count nothing reads, so the row is read back and the caller
- * is handed it only if it really moved -- a row that did not move is not a row
+ * THE CONDITIONAL UPDATE, AND WHO WON IT. Only a row that is `offered` or
+ * `failed` may be claimed, so two arms that both want to fetch one share cannot
+ * both start: the second's UPDATE matches nothing, and the caller is handed the
+ * row only if ITS statement moved it -- a row that did not move is not a row
  * that moved.
+ *
+ * THE STATEMENT'S OWN CHANGE COUNT IS THE ANSWER. This used to read the row back
+ * and compare its `updated_at` with the caller's own timestamp, which cannot
+ * tell two callers in one millisecond apart: the loser read a row that said
+ * `downloading` at the time it had also written, and believed it had won.
+ * SQLite says exactly who matched, in the result of the statement that did.
+ *
+ * A NEW ATTEMPT OWES A NEW RECEIPT, so `receipt_at` is cleared here. A receipt
+ * is sent for every settled outcome, a failure included, and success supersedes
+ * failure once (`{a80}`'s ruling): a transfer that failed, was reported, and is
+ * then fetched successfully has to be able to say so, which a write-once stamp
+ * left over from the failure would forbid. An `offered` row has none to clear.
  */
 export async function startA2aFileTransferAttempt(params: {
   transferKey: string;
   now?: () => number;
 }): Promise<A2aFileTransfer | null> {
   const at = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  const result = await runEasyDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_file_transfers
@@ -309,13 +321,13 @@ export async function startA2aFileTransferAttempt(params: {
                 attempts = attempts + 1,
                 failure_reason = NULL,
                 next_attempt_at = NULL,
+                receipt_at = NULL,
                 updated_at = ?
           WHERE transfer_key = ? AND state IN ('offered', 'failed')`,
       )
       .run(at, params.transferKey),
   );
-  const row = getA2aFileTransfer(params.transferKey);
-  return row && row.state === "downloading" && row.updatedAtMs === at ? row : null;
+  return Number(result.changes) === 1 ? getA2aFileTransfer(params.transferKey) : null;
 }
 
 /**
@@ -442,19 +454,22 @@ export async function markA2aFileTransferNotified(params: {
 /**
  * Say, once, that a receipt for this transfer has been sent or acted on.
  *
- * WRITE-ONCE, AND THE COMPARE IS WHAT MAKES IT USEFUL. The ruling is idempotent
- * on (content grant id, sha256): a receipt re-sent after a restart, or a peer
- * repeating one, must change nothing. `receipt_at IS NULL` in the WHERE is the
- * claim, and the row read back is how the caller knows whether it made it --
- * null means somebody else already did, which is the caller's signal to do
- * nothing rather than to do it again.
+ * WRITE-ONCE PER ATTEMPT, AND THE CHANGE COUNT IS WHAT MAKES IT USEFUL. The
+ * ruling is idempotent on (content grant id, sha256): a receipt re-sent after a
+ * restart, or a peer repeating one, must change nothing. `receipt_at IS NULL` in
+ * the WHERE is the claim, and the statement's own change count is how the caller
+ * knows whether it made it -- null means somebody else already did, which is the
+ * caller's signal to do nothing rather than to do it again. (It used to compare
+ * the row's stamp with the caller's own timestamp, which two callers in one
+ * millisecond both pass.) On the receiving side a new attempt clears the stamp;
+ * see `startA2aFileTransferAttempt`.
  */
 export async function claimA2aFileTransferReceipt(params: {
   transferKey: string;
   now?: () => number;
 }): Promise<A2aFileTransfer | null> {
   const at = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
+  const result = await runEasyDbWrite(() =>
     db()
       .prepare(
         `UPDATE a2a_file_transfers
@@ -463,6 +478,5 @@ export async function claimA2aFileTransferReceipt(params: {
       )
       .run(at, at, params.transferKey),
   );
-  const row = getA2aFileTransfer(params.transferKey);
-  return row && row.receiptAtMs === at ? row : null;
+  return Number(result.changes) === 1 ? getA2aFileTransfer(params.transferKey) : null;
 }

@@ -477,6 +477,61 @@ describe("what the chat that shared the file is told", () => {
     expect(readA2aTransferNotices(SESSION).map((notice) => notice.state)).toEqual(["received"]);
   });
 
+  // SUCCESS SUPERSEDES FAILURE, ONCE. A failure is reported to this chat, so a
+  // transfer that failed and was then fetched successfully sends a second
+  // receipt, and a row that could never move again would leave this chat saying
+  // the file did not arrive about a file that did.
+  it("says the file arrived after all when a success follows a reported failure", async () => {
+    const transferKey = await offerOutbound();
+    const { handler } = handlerWith();
+    await handler.sendMessage(
+      sendParams(receiptMetadata({ verified: false, reason: A2A_TRANSFER_REFUSALS.storageRefused })),
+      contextFor(callFor(grantId)),
+    );
+    expect(getA2aFileTransfer(transferKey)?.state).toBe("failed");
+
+    const context = contextFor(callFor(grantId));
+    await handler.sendMessage(sendParams(receiptMetadata()), context);
+
+    expect(readA2aReceiptEffect(context)).toBe("recorded");
+    const row = getA2aFileTransfer(transferKey);
+    expect(row?.state).toBe("received");
+    expect(row?.failureReason).toBeUndefined();
+    expect(readA2aTransferNotices(SESSION).map((notice) => notice.state)).toEqual(["failed", "recovered"]);
+
+    // ONCE. The success is final: neither a repeat of it nor a failure after it
+    // moves the row or says anything.
+    const settledRow = getA2aFileTransfer(transferKey);
+    await handler.sendMessage(sendParams(receiptMetadata()), contextFor(callFor(grantId)));
+    await handler.sendMessage(
+      sendParams(receiptMetadata({ verified: false, reason: A2A_TRANSFER_REFUSALS.hashMismatch })),
+      contextFor(callFor(grantId)),
+    );
+    expect(getA2aFileTransfer(transferKey)).toEqual(settledRow);
+    expect(readA2aTransferNotices(SESSION)).toHaveLength(2);
+  });
+
+  it("changes nothing when a second failure follows a first", async () => {
+    const transferKey = await offerOutbound();
+    const { handler } = handlerWith();
+    await handler.sendMessage(
+      sendParams(receiptMetadata({ verified: false, reason: A2A_TRANSFER_REFUSALS.storageRefused })),
+      contextFor(callFor(grantId)),
+    );
+    const settledRow = getA2aFileTransfer(transferKey);
+
+    const context = contextFor(callFor(grantId));
+    await handler.sendMessage(
+      sendParams(receiptMetadata({ verified: false, reason: A2A_TRANSFER_REFUSALS.hashMismatch })),
+      context,
+    );
+
+    expect(readA2aReceiptEffect(context)).toBe("already_known");
+    expect(getA2aFileTransfer(transferKey)).toEqual(settledRow);
+    expect(readA2aTransferNotices(SESSION).map((notice) => notice.state)).toEqual(["failed"]);
+  });
+
+  // NEVER THE REVERSE.
   it("changes nothing when a second receipt contradicts one that settled", async () => {
     const transferKey = await offerOutbound();
     const { handler } = handlerWith();
