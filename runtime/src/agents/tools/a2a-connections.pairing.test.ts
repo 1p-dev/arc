@@ -119,7 +119,6 @@ async function incomingRequest(options?: { plantPlaintext?: boolean }): Promise<
   const asker = createA2aTestKeys();
   const raised = await recordIncomingPairingRequest({
     requesterPublicKey: asker.publicKey,
-    requesterLabel: "asker",
     shareToken,
   });
   if (!raised.ok) {

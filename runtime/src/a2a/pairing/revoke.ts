@@ -16,14 +16,14 @@
  * separately; the direction is on the grant, so it is read from there.
  */
 
-import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
+import { A2A_INCOMING_GRANT_DIRECTION, isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { a2aGranteeLabel, isA2aOpenGranteePeerId } from "../open/types.js";
 import { revokeA2aGrantById } from "../service.js";
 import { getA2aGrant, getA2aImportedAgentByGrant } from "../store/grants.js";
 import { getA2aPeer } from "../store/peers.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aGrant } from "../store/types.js";
-import { a2aGranteeLabel, isA2aOpenGranteePeerId } from "../open/types.js";
 import { authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
 
@@ -58,7 +58,12 @@ export async function revokeA2aGrantForCaller(input: {
     await appendA2aPairingNotice({
       kind: "revoked",
       grantId: grant.grantId,
-      peerLabel: a2aGranteeLabel(grant.granteePeerId, peer),
+      // Only an export's return address is the grantee's; an import's is ours.
+      peerLabel: a2aGranteeLabel(
+        grant.granteePeerId,
+        peer,
+        grant.direction === A2A_INCOMING_GRANT_DIRECTION ? grant.returnOrigin : undefined,
+      ),
       publication,
       direction: grant.direction,
       ...(isOpen ? { grantee: "open" as const } : {}),

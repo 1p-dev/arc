@@ -23,17 +23,10 @@
  */
 
 import { A2A_JSON_ANSWER, A2aWrongAnswerError, refuseA2aWrongAnswer } from "../answer-media-type.js";
-import {
-  A2A_PAIRING_WIRE_VERSION,
-  isSupportedA2aPairingWireVersion,
-} from "../contract.js";
-import {
-  A2A_OUTBOUND_CAPS,
-  A2aOutboundBlockedError,
-  A2aOutboundCapError,
-} from "../outbound-fetch.js";
-import { createA2aSignedFetch } from "../signed-fetch.js";
+import { A2A_PAIRING_WIRE_VERSION, isSupportedA2aPairingWireVersion } from "../contract.js";
 import type { A2aInstanceIdentity } from "../identity.js";
+import { A2A_OUTBOUND_CAPS, A2aOutboundBlockedError, A2aOutboundCapError } from "../outbound-fetch.js";
+import { createA2aSignedFetch } from "../signed-fetch.js";
 
 /**
  * Where a published agent lives, as the person who pasted the link knows it.
@@ -137,8 +130,7 @@ export function parseA2aShareUrl(raw: string): A2aPeerTarget | null {
   }
   const segments = url.pathname.split("/").filter(Boolean);
   const marker = segments.indexOf(A2A_HTTP_ROUTE_PREFIX.replaceAll("/", ""));
-  const shareToken =
-    marker >= 0 && segments[marker + 1] === A2A_SHARE_ROUTE_SEGMENT ? segments[marker + 2] : undefined;
+  const shareToken = marker >= 0 && segments[marker + 1] === A2A_SHARE_ROUTE_SEGMENT ? segments[marker + 2] : undefined;
   if (!shareToken) {
     return null;
   }
@@ -174,8 +166,16 @@ export type A2aPairingWireEnvelope = { v: number };
 export type A2aPairingRequestBody = A2aPairingWireEnvelope & {
   /** The requester's raw Ed25519 public key, base64url. Proved by the signature. */
   publicKey: string;
-  /** What the requester calls itself. Advisory; the owner may rename it. */
-  label?: string;
+  /**
+   * NOT SENT, AND IGNORED WHEN AN OLDER ASKER STILL SENDS IT.
+   *
+   * It carried the asking person's own name for the OTHER instance, and the
+   * owner stored it as the name of the asking one, so two instances paired
+   * both ways ended up calling each other by the same word ("Test" on the two
+   * test instances, 2026-09-22). The owner names an unlabelled connection by
+   * the host it calls back, and its person can rename it.
+   */
+  label?: never;
   /**
    * THE SHARE TOKEN, exactly as the requester's person pasted it.
    *
@@ -355,10 +355,7 @@ export type A2aPeerPairingTransport = {
     target: A2aPeerTarget,
     body: A2aPairingRequestBody,
   ): Promise<A2aPeerCallResult<A2aPairingRequestReply>>;
-  provePairing(
-    target: A2aPeerTarget,
-    body: A2aPairingProveBody,
-  ): Promise<A2aPeerCallResult<A2aPairingProveReply>>;
+  provePairing(target: A2aPeerTarget, body: A2aPairingProveBody): Promise<A2aPeerCallResult<A2aPairingProveReply>>;
   pollPairing(target: A2aPeerTarget, body: A2aPairingStatusBody): Promise<A2aPeerCallResult<A2aPairingStatusReply>>;
 };
 

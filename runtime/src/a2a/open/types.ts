@@ -72,11 +72,27 @@ export const A2A_OPEN_GRANTEE_LABEL = "the public link";
 export function a2aGranteeLabel(
   granteePeerId: string,
   peer: { label?: string; keyId: string } | null | undefined,
+  returnOrigin?: string,
 ): string {
   if (isA2aOpenGranteePeerId(granteePeerId)) {
     return A2A_OPEN_GRANTEE_LABEL;
   }
-  return peer?.label ?? peer?.keyId.slice(0, 12) ?? "a peer";
+  // THE HOST BEFORE THE KEY. An instance that asked us sends no name for
+  // itself (`pairing/peer-client.ts`, `A2aPairingRequestBody.label`), so unless
+  // our person has named it, the address it asked to be called back at is what
+  // names it, as the Connections page names it.
+  return peer?.label ?? originHost(returnOrigin) ?? peer?.keyId.slice(0, 12) ?? "a peer";
+}
+
+function originHost(origin: string | undefined): string | undefined {
+  if (!origin) {
+    return undefined;
+  }
+  try {
+    return new URL(origin).host || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

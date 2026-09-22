@@ -34,8 +34,9 @@
 
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
-import { A2A_PAIRING_CODE_MAX_ATTEMPTS, A2A_PAIRING_CODE_TTL_MS } from "../pairing-code.js";
+import { a2aGranteeLabel } from "../open/types.js";
 import { normalizeA2aOrigin } from "../origin.js";
+import { A2A_PAIRING_CODE_MAX_ATTEMPTS, A2A_PAIRING_CODE_TTL_MS } from "../pairing-code.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant, findLiveA2aGrant } from "../store/grants.js";
 import {
@@ -84,8 +85,6 @@ export type A2aIncomingRequestResult =
 export type RecordIncomingPairingRequestInput = {
   /** Raw Ed25519 public key, base64url, as presented and proved by the signature. */
   requesterPublicKey: string;
-  /** Operator-facing name for the peer. Mutable, never identity. */
-  requesterLabel?: string;
   /**
    * THE SHARE TOKEN the requester presented, from its SIGNED body.
    *
@@ -154,7 +153,10 @@ export async function recordIncomingPairingRequest(
   const existingPeer = getA2aPeerByKeyId(keyId);
   const peer =
     existingPeer ??
-    (await upsertA2aPeer({ publicKey: input.requesterPublicKey, label: input.requesterLabel, now }));
+    // No label: nothing the asker sends is a name for itself (see
+    // `A2aPairingRequestBody.label`). The page names it by its host until our
+    // person gives it one.
+    (await upsertA2aPeer({ publicKey: input.requesterPublicKey, now }));
 
   if (
     findLiveA2aGrant({
@@ -201,7 +203,7 @@ export async function recordIncomingPairingRequest(
     await appendA2aPairingNotice({
       kind: "requested",
       requestId: request.requestId,
-      peerLabel: peer.label ?? peer.keyId.slice(0, 12),
+      peerLabel: a2aGranteeLabel(peer.peerId, peer, returnOrigin),
       publication,
       direction: "export",
     });
@@ -436,7 +438,7 @@ export async function approveIncomingPairingRequest(input: {
   await appendA2aPairingNotice({
     kind: "approved",
     grantId: grant.grantId,
-    peerLabel: peer.label ?? peer.keyId.slice(0, 12),
+    peerLabel: a2aGranteeLabel(peer.peerId, peer, request.returnOrigin),
     publication,
     direction: "export",
   });

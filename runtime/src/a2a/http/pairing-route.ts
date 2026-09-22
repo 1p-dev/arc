@@ -39,30 +39,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { A2A_REFUSAL_HEADER } from "../../canon/wire-headers.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   A2A_PAIRING_WIRE_VERSION,
   A2A_UNSUPPORTED_WIRE_VERSION,
   isSupportedA2aPairingWireVersion,
 } from "../contract.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
-import { a2aShareTokenFingerprint } from "../share-token.js";
-import { a2aPairingDecoyFor } from "./pairing-decoy.js";
-import {
-  A2A_PEER_RATE_LIMIT_SCOPES,
-  chargeA2aPeerRateLimit,
-  checkA2aPeerRateLimit,
-  resetA2aPeerRateLimitsForTests,
-} from "./peer-rate-limit.js";
-import { a2aShareHttpHandler } from "./share-route.js";
-import { readA2aRequestBody } from "./request-body.js";
-import { verifyA2aRequestSignature } from "../request-auth.js";
-import { ensureSelfA2aPeer } from "../service.js";
-import { findLiveA2aGrant } from "../store/grants.js";
-import { getA2aPairingRequest } from "../store/pairing-requests.js";
-import { deriveA2aPeerKeyId, getA2aPeerByKeyId } from "../store/peers.js";
-import { listA2aPublishedAgents } from "../store/publications.js";
-import type { A2aPublishedAgent } from "../store/types.js";
 import { recordIncomingPairingProof, recordIncomingPairingRequest } from "../pairing/incoming.js";
 import type {
   A2aPairingProveBody,
@@ -73,7 +56,24 @@ import type {
   A2aPairingStatusReply,
 } from "../pairing/peer-client.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../pairing/peer-client.js";
+import { verifyA2aRequestSignature } from "../request-auth.js";
+import { ensureSelfA2aPeer } from "../service.js";
+import { a2aShareTokenFingerprint } from "../share-token.js";
+import { findLiveA2aGrant } from "../store/grants.js";
+import { getA2aPairingRequest } from "../store/pairing-requests.js";
+import { deriveA2aPeerKeyId, getA2aPeerByKeyId } from "../store/peers.js";
+import { listA2aPublishedAgents } from "../store/publications.js";
+import type { A2aPublishedAgent } from "../store/types.js";
+import { a2aPairingDecoyFor } from "./pairing-decoy.js";
+import {
+  A2A_PEER_RATE_LIMIT_SCOPES,
+  chargeA2aPeerRateLimit,
+  checkA2aPeerRateLimit,
+  resetA2aPeerRateLimitsForTests,
+} from "./peer-rate-limit.js";
+import { readA2aRequestBody } from "./request-body.js";
 import { resolveA2aRequestUrl, type A2aOriginResolution } from "./request-url.js";
+import { a2aShareHttpHandler } from "./share-route.js";
 
 const log = createSubsystemLogger("a2a-pairing");
 
@@ -139,7 +139,10 @@ const MAX_BODY_BYTES = 8 * 1024;
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   const body = JSON.stringify(payload);
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(body) });
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": Buffer.byteLength(body),
+  });
   res.end(body);
 }
 
@@ -162,7 +165,6 @@ function refuse(res: ServerResponse, status: number, reason: string, detail?: st
   res.setHeader(A2A_REFUSAL_HEADER, reason);
   sendJson(res, status, { error: reason });
 }
-
 
 type VerifiedPeerRequest<TBody> = {
   body: TBody;
@@ -330,7 +332,8 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
 
   const recorded = await recordIncomingPairingRequest({
     requesterPublicKey: verified.publicKey,
-    ...(typeof body.label === "string" ? { requesterLabel: body.label } : {}),
+    // An older asker still sends `label`, and it is read by nobody: it was that
+    // person's name for THIS instance, not a name for theirs.
     shareToken: body.shareToken,
     // Where this caller may be called back. It is part of the SIGNED body, so
     // it is the caller's own claim proved with the caller's own key, and it is

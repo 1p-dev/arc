@@ -118,6 +118,14 @@ export const A2aGrantRowSchema = Type.Object(
     approvedAtMs: Type.Optional(Timestamp),
     revokedAtMs: Type.Optional(Timestamp),
     createdAtMs: Timestamp,
+    /**
+     * Where the other instance is called back, on a grant approved for it: the
+     * address its signed request carried and its person was shown before
+     * approving. The page names an unlabelled connection by its host, since
+     * the asking side sends no name for itself. Not a secret, for the reason
+     * the request row's field gives.
+     */
+    returnOrigin: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );
@@ -276,10 +284,7 @@ export const A2aShareCardSchema = Type.Object(
  * pasted. Management rather than confirmation, so the page may call it the
  * moment a link is pasted and an agent may call it too.
  */
-export const A2aSharePreviewParamsSchema = Type.Object(
-  { url: NonEmptyString },
-  { additionalProperties: false },
-);
+export const A2aSharePreviewParamsSchema = Type.Object({ url: NonEmptyString }, { additionalProperties: false });
 
 export const A2aSharePreviewResultSchema = Type.Object(
   {
@@ -297,10 +302,7 @@ export const A2aSharePreviewResultSchema = Type.Object(
  * `docs/access.md` keeps removal separate from revocation. The result says how
  * many grants ended so the operator sees the blast radius they just caused.
  */
-export const A2aUnpublishParamsSchema = Type.Object(
-  { publicationId: NonEmptyString },
-  { additionalProperties: false },
-);
+export const A2aUnpublishParamsSchema = Type.Object({ publicationId: NonEmptyString }, { additionalProperties: false });
 
 export const A2aUnpublishResultSchema = Type.Object(
   { publicationId: NonEmptyString, revokedGrants: Type.Integer({ minimum: 0 }) },
@@ -472,10 +474,7 @@ export const A2aPairApproveResultSchema = Type.Object(
 
 export const A2aPairRejectParamsSchema = Type.Object({ requestId: NonEmptyString }, { additionalProperties: false });
 
-export const A2aPairRejectResultSchema = Type.Object(
-  { requestId: NonEmptyString },
-  { additionalProperties: false },
-);
+export const A2aPairRejectResultSchema = Type.Object({ requestId: NonEmptyString }, { additionalProperties: false });
 
 // ---------------------------------------------------------------------------
 // Connections
@@ -791,10 +790,7 @@ export const A2aOpenRotateResultSchema = Type.Object(
  * reviving an approval a person ended, which is what keeps `revoked` meaning
  * revoked.
  */
-export const A2aOpenCloseParamsSchema = Type.Object(
-  { publicationId: NonEmptyString },
-  { additionalProperties: false },
-);
+export const A2aOpenCloseParamsSchema = Type.Object({ publicationId: NonEmptyString }, { additionalProperties: false });
 
 export const A2aOpenCloseResultSchema = Type.Object(
   { publicationId: NonEmptyString, revokedGrant: Type.Boolean() },

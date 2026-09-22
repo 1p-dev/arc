@@ -13,25 +13,25 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
-import { resetA2aPairingDecoysForTests } from "./pairing-decoy.js";
-import { a2aHttpHandler, resetA2aPairingRateLimitForTests } from "./pairing-route.js";
-import { signA2aRequest } from "../request-auth.js";
-import { ensureSelfA2aPeer } from "../service.js";
-import { createA2aGrant, listA2aGrants } from "../store/grants.js";
-import { listA2aPeers, upsertA2aPeer } from "../store/peers.js";
-import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { clearConfigCache } from "../../config/io.js";
+import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
-import { mintA2aShareToken } from "../share-token.js";
 import { A2A_PAIRING_CODE_MAX_ATTEMPTS, generateA2aPairingSecret } from "../pairing-code.js";
 import { A2A_PAIRING_SCOPE } from "../pairing/authz.js";
 import { approveIncomingPairingRequest } from "../pairing/incoming.js";
-import { a2aPairingProof, a2aPairingProofMatches, type A2aPairingProofTranscript } from "../pairing/proof.js";
-import { deleteA2aPairingRequest, getA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
-import { pruneUnapprovedA2aPeers } from "../store/peers.js";
 import { setA2aPairingNoticeSinkForTests } from "../pairing/notices.js";
-import { clearConfigCache } from "../../config/io.js";
+import { a2aPairingProof, a2aPairingProofMatches, type A2aPairingProofTranscript } from "../pairing/proof.js";
+import { signA2aRequest } from "../request-auth.js";
+import { ensureSelfA2aPeer } from "../service.js";
+import { mintA2aShareToken } from "../share-token.js";
+import { createA2aGrant, listA2aGrants } from "../store/grants.js";
+import { deleteA2aPairingRequest, getA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
+import { listA2aPeers, upsertA2aPeer } from "../store/peers.js";
+import { pruneUnapprovedA2aPeers } from "../store/peers.js";
+import { upsertA2aPublishedAgent } from "../store/publications.js";
+import { resetA2aPairingDecoysForTests } from "./pairing-decoy.js";
+import { a2aHttpHandler, resetA2aPairingRateLimitForTests } from "./pairing-route.js";
 
 let env: A2aTestEnvironment;
 let server: http.Server;
@@ -533,9 +533,7 @@ describe("POST /__a2a__/pair/request", () => {
     // fresh ones meant "not" -- two probes per name, inside the ten-a-minute
     // budget. Measured by the independent review of the key binding.
     for (const field of ["requestId", "expiresAtMs", "hostAgentId"] as const) {
-      expect(publishedAgain.body[field], `a published agent moved its ${field}`).toEqual(
-        publishedFirst.body[field],
-      );
+      expect(publishedAgain.body[field], `a published agent moved its ${field}`).toEqual(publishedFirst.body[field]);
       expect(decoyAgain.body[field], `the decoy's ${field} is a tell`).toEqual(decoyFirst.body[field]);
     }
     // And still nothing behind the decoy.
@@ -584,7 +582,7 @@ describe("POST /__a2a__/pair/request", () => {
       const reply = await post("/__a2a__/pair/request", keys, {
         publicKey: keys.publicKey,
         shareToken: researcher.shareToken,
-        });
+      });
       statuses.push(reply.status);
     }
     // Fourteen fresh keypairs from one address: a stranger minting an identity
@@ -593,6 +591,33 @@ describe("POST /__a2a__/pair/request", () => {
     expect(statuses.filter((status) => status === 429).length).toBeGreaterThan(0);
     // And the table stops growing when the answers stop.
     expect(listA2aPeers().length).toBeLessThan(14);
+  });
+
+  it("takes an older asker's label and ignores it, because it named THIS instance", async () => {
+    // An asker from before the label stopped crossing still sends its person's
+    // word for us. Stored as the asker's name, it made two instances paired
+    // both ways call each other by the same word.
+    const researcher = await publish("researcher", "Rae");
+    const keys = createA2aTestKeys();
+    const notices: string[] = [];
+    const unhook = setA2aPairingNoticeSinkForTests((notice) => notices.push(notice.peerLabel));
+    try {
+      const requested = await post("/__a2a__/pair/request", keys, {
+        publicKey: keys.publicKey,
+        label: "Test",
+        shareToken: researcher.shareToken,
+        returnOrigin: "https://asker.example",
+      });
+      expect(requested.status).toBe(200);
+    } finally {
+      unhook();
+    }
+
+    const asker = listA2aPeers().find((peer) => peer.keyId === keys.keyId);
+    expect(asker).toBeDefined();
+    expect(asker?.label).toBeUndefined();
+    // Named by where it asked to be called back, which is what the page shows too.
+    expect(notices).toEqual(["asker.example"]);
   });
 
   it("keeps no peer row once an unapproved request has gone", async () => {
@@ -622,7 +647,7 @@ describe("POST /__a2a__/pair/request", () => {
         await post("/__a2a__/pair/request", keys, {
           publicKey: keys.publicKey,
           shareToken,
-            });
+        });
       }
     } finally {
       unhook();
@@ -663,7 +688,10 @@ describe("POST /__a2a__/pair/request", () => {
 
   it("no longer answers the wire 3 reveal at all", async () => {
     const keys = createA2aTestKeys();
-    const gone = await postRaw("/__a2a__/pair/reveal", keys, { v: A2A_PAIRING_WIRE_VERSION, publicKey: keys.publicKey });
+    const gone = await postRaw("/__a2a__/pair/reveal", keys, {
+      v: A2A_PAIRING_WIRE_VERSION,
+      publicKey: keys.publicKey,
+    });
     expect(gone.status).toBe(404);
   });
 
@@ -682,7 +710,6 @@ describe("POST /__a2a__/pair/request", () => {
     expect(reply.body).toMatchObject({ error: "body_too_large" });
   });
 });
-
 
 describe("POST /__a2a__/pair/prove", () => {
   it("keeps the asking side's proof and says a person has to act", async () => {
@@ -710,7 +737,10 @@ describe("POST /__a2a__/pair/prove", () => {
     // The limiter counts every request from an address, and the setup above
     // spent six of ten. It is not what this case is about.
     resetA2aPairingRateLimitForTests();
-    const proof = a2aPairingProof({ secret: generateA2aPairingSecret(), transcript: { role: "requester", ...mine.seen } });
+    const proof = a2aPairingProof({
+      secret: generateA2aPairingSecret(),
+      transcript: { role: "requester", ...mine.seen },
+    });
     const body = (requestId: string, shareToken: string | undefined) => ({
       v: A2A_PAIRING_WIRE_VERSION,
       publicKey: keys.publicKey,
@@ -858,7 +888,10 @@ describe("the owner's proof, on an approved status answer", () => {
     expect(before.body.proof).toBeUndefined();
 
     // A wrong code changes nothing a peer can see.
-    expect(await enter(asked.requestId, generateA2aPairingSecret())).toMatchObject({ ok: false, reason: "invalid_code" });
+    expect(await enter(asked.requestId, generateA2aPairingSecret())).toMatchObject({
+      ok: false,
+      reason: "invalid_code",
+    });
     const still = await post("/__a2a__/pair/status", keys, {
       publicKey: keys.publicKey,
       requestId: asked.requestId,
