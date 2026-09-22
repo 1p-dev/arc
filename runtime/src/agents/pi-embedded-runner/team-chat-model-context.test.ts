@@ -23,8 +23,7 @@ const REMOTE_AGENT = { kind: "agent" as const, displayName: "Rae", peerId: "peer
 
 const REMOTE_HUMAN_MARKER =
   '[Connected instance: message from "Dana", a person on another instance, not the operator here]';
-const REMOTE_AGENT_MARKER =
-  '[Connected instance: message from agent "Rae" on another instance, not the operator here]';
+const REMOTE_AGENT_MARKER = '[Connected instance: message from agent "Rae" on another instance, not the operator here]';
 
 /** A peer's message as an idle turn persists it: text clean, author on the provenance. */
 function peerTurn(text: string, remoteAuthor: typeof REMOTE_HUMAN | typeof REMOTE_AGENT): AgentMessage {
@@ -453,5 +452,71 @@ describe("the owner's private message in a hosted chat", () => {
 
     // The same array back: nothing was allocated for a payload with no such row.
     expect(annotateIncomingTeamChatMessagesForModel(messages)).toBe(messages);
+  });
+});
+
+/**
+ * The agent's own teammate send is a user-role row with a record, because the
+ * card is drawn from it. Unmarked, it read to the model as its operator: live on
+ * 2026-09-22 the agent took its own "please pass on my hello" for the owner's
+ * words and sent the owner's question across.
+ */
+describe("the agent's own teammate send", () => {
+  const outgoing: TeamChatRecord = { ...incoming, direction: "outgoing" };
+  const OUTGOING_MARKER = '[Sent by you with teammate to agent "general"; already delivered]';
+  const PEER_SEND_MARKER = "[Sent by you with teammate to the other side of this conversation; already delivered]";
+  const HOSTED_KEY = "agent:main:a2a:hosted-1";
+  const peerSend: TeamChatRecord = {
+    threadId: HOSTED_KEY,
+    replyId: "reply-1",
+    fromAgentId: "main",
+    fromSessionKey: HOSTED_KEY,
+    toAgentId: "main",
+    toSessionKey: HOSTED_KEY,
+    deliveryMode: "wake",
+    direction: "outgoing",
+  };
+
+  /** As the tool-result guard writes it: plain string content, the record, the teammate provenance. */
+  function sendRow(text: string, record: TeamChatRecord): AgentMessage {
+    return {
+      role: "user",
+      content: text,
+      teamChat: record,
+      provenance: { kind: "inter_session", sourceSessionKey: record.fromSessionKey, sourceTool: "teammate" },
+    } as unknown as AgentMessage;
+  }
+
+  it("is marked as sent by the agent, to the agent it went to", () => {
+    const annotated = annotateIncomingTeamChatMessagesForModel([sendRow("Please check the logs", outgoing)]);
+    expect((annotated[0] as unknown as { content: string }).content).toBe(
+      `${OUTGOING_MARKER}\n\nPlease check the logs`,
+    );
+  });
+
+  it("says a send across a shared chat went to the other side, not to the chat's own agent", () => {
+    const annotated = annotateIncomingTeamChatMessagesForModel([
+      peerTurn("Hi, can you say hello to Frank?", REMOTE_HUMAN),
+      sendRow("Hello, Easy. Please pass Frank my hello too.", peerSend),
+    ]);
+    expect(firstText(annotated[0])).toBe(`${REMOTE_HUMAN_MARKER}\n\nHi, can you say hello to Frank?`);
+    expect((annotated[1] as unknown as { content: string }).content).toBe(
+      `${PEER_SEND_MARKER}\n\nHello, Easy. Please pass Frank my hello too.`,
+    );
+  });
+
+  it("is never marked twice, and the stored row is untouched", () => {
+    const stored = sendRow("Please check the logs", outgoing);
+    const once = annotateIncomingTeamChatMessagesForModel([stored]);
+    const twice = annotateIncomingTeamChatMessagesForModel(once);
+    expect(twice).toBe(once);
+    expect((stored as unknown as { content: string }).content).toBe("Please check the logs");
+  });
+
+  it("leaves the operator's own turns beside it exactly as they were", () => {
+    const operator = { role: "user", content: [{ type: "text", text: "ask general" }] } as unknown as AgentMessage;
+    const annotated = annotateIncomingTeamChatMessagesForModel([operator, sendRow("Please check the logs", outgoing)]);
+    expect(annotated[0]).toBe(operator);
+    expect(firstText(annotated[0])).toBe("ask general");
   });
 });

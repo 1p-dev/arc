@@ -54,6 +54,22 @@ export function buildA2aPeerSendRecord(params: {
 }
 
 /**
+ * Is this record a send to the other side of a chat another instance started?
+ *
+ * The shape alone answers it, with no conversation in hand: sender and
+ * recipient session are the same key, which the local teammate path refuses
+ * before anything is recorded. The model boundary asks it to say where such a
+ * send went (`agents/pi-embedded-runner/team-chat-model-context.ts`).
+ */
+export function isA2aPeerSendRecord(record: TeamChatRecord | undefined): boolean {
+  return (
+    record?.direction === "outgoing" &&
+    record.toSessionKey !== undefined &&
+    record.fromSessionKey === record.toSessionKey
+  );
+}
+
+/**
  * The words of a send to this conversation's other side, or null for any other row.
  *
  * `message` is the pi message inside a transcript entry, not the entry.
@@ -70,11 +86,7 @@ export function readA2aPeerSendText(
     return null;
   }
   const record = normalizeTeamChatRecord(row.teamChat);
-  if (
-    record?.direction !== "outgoing" ||
-    record.fromSessionKey !== conversation.localSessionKey ||
-    record.toSessionKey !== conversation.localSessionKey
-  ) {
+  if (!isA2aPeerSendRecord(record) || record?.fromSessionKey !== conversation.localSessionKey) {
     return null;
   }
   return row.content.trim() ? row.content : null;

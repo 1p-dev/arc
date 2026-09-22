@@ -355,6 +355,30 @@ export function buildTeamChatModelMarker(teamChat: {
 }
 
 /**
+ * The line the agent's OWN teammate send carries in the provider copy.
+ *
+ * An outgoing row is a user-role row, because that is where the card is drawn
+ * from, so without a line of its own it reaches the model as a bare user turn:
+ * its operator speaking. Found live in a hosted shared chat on the two test
+ * instances on 2026-09-22: the agent's sends sat unmarked between marked rows,
+ * the model read its own "please pass on my hello" as the owner's words, took
+ * the owner for the other side's person, and answered the owner's question by sending it across. "Already delivered" is there so the model does
+ * not send it again.
+ *
+ * `toOtherSide` is a send to the other side of a chat another instance started
+ * (`a2a/conversation/peer-send.ts`), whose record names this chat's own agent at
+ * both ends, so the agent id in it is no recipient.
+ */
+export function buildTeamChatOutgoingModelMarker(params: { toAgentId: string; toOtherSide: boolean }): string {
+  const to = params.toOtherSide ? "the other side of this conversation" : `agent ${JSON.stringify(params.toAgentId)}`;
+  return `[Sent by you with teammate to ${to}; already delivered]`;
+}
+
+/** Recognises any line the function above produces, and nothing else. */
+export const TEAM_CHAT_OUTGOING_MARKER_LINE =
+  /^\[Sent by you with teammate to (?:agent "[^"\r\n]+"|the other side of this conversation); already delivered\]$/;
+
+/**
  * Route and etiquette are different things and only one of them may be rationed.
  *
  * The route is transport: without it a worker does not know where its answer
@@ -452,7 +476,11 @@ const RESERVED_TEAM_CHAT_METADATA_RE =
 const RESERVED_TEAM_CHAT_REPLY_ROUTE_RE = /^\[Team chat reply route: [^\r\n]*\]$/;
 
 function isReservedModelEnvelopeHeader(line: string): boolean {
-  return RESERVED_TEAM_CHAT_HEADER_RE.test(line) || REMOTE_AUTHOR_MARKER_LINE.test(line);
+  return (
+    RESERVED_TEAM_CHAT_HEADER_RE.test(line) ||
+    REMOTE_AUTHOR_MARKER_LINE.test(line) ||
+    TEAM_CHAT_OUTGOING_MARKER_LINE.test(line)
+  );
 }
 
 function stripTeamChatReplyRouteFooter(text: string): string {
