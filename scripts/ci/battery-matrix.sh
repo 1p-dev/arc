@@ -52,6 +52,8 @@ DEFAULT_SCALE=1
 
 args=(--list)
 [ -n "$FILTER" ] && args+=("--lanes=$FILTER")
+# The e2e lane is opt-in in test-all.sh, so the battery asks for it the same way.
+[ "${BATTERY_WITH_E2E:-}" = "1" ] && args+=(--with-e2e)
 
 list="$(bash "$ROOT/scripts/test-all.sh" "${args[@]}")"
 

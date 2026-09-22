@@ -60,7 +60,10 @@ mkdir -p "$OUT_DIR" "$ROWS_DIR"
 
 transcript="$SCRATCH/battery-lane-$LANE.out"
 rc=0
-TEST_ALL_OUT="$OUT_DIR" bash "$ROOT/scripts/test-all.sh" --no-lock "--lanes=$LANE" \
+# runtime-e2e exists only under --with-e2e; any other lane is unaffected by it.
+extra=()
+[ "$LANE" = "runtime-e2e" ] && extra+=(--with-e2e)
+TEST_ALL_OUT="$OUT_DIR" bash "$ROOT/scripts/test-all.sh" --no-lock "--lanes=$LANE" "${extra[@]}" \
   > "$transcript" 2>&1 || rc=$?
 cat "$transcript"
 
