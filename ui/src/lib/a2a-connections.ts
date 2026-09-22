@@ -764,6 +764,21 @@ export function sharedChatComposerNotice(agentDisplayName: string, otherSideName
  */
 export const A2A_TRANSFER_ENTRY_TYPE = "a2a-transfer";
 
+/**
+ * A message this side sent that could not be announced to the other
+ * installation.
+ *
+ * UNLIKE `a2a-delivery-failed`, nothing went wrong with the message: it is a
+ * finished task here and the other installation collects it on its next check
+ * in. The entry exists because without it the chat showed the outgoing row with
+ * nothing beside it, and the agent had already said it was done.
+ *
+ * THE SENTENCE IS THE RUNTIME'S, as written, the way the transfer entry's is: it
+ * is composed on this instance from nobody else's words. `data` carries the
+ * reason as a token for a surface that wants to say it differently.
+ */
+export const A2A_UNDELIVERED_ENTRY_TYPE = "a2a-undelivered";
+
 export type A2aTransferCardNotice = {
   side: "receiver" | "sender";
   state: "arrived" | "failed";

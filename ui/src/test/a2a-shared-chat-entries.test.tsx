@@ -178,6 +178,30 @@ describe("files that arrived from another installation", () => {
   });
 });
 
+/**
+ * THE FALLBACK FOR A TYPE NOBODY HANDLES IS `null`, so a typed entry with no
+ * case here is a line the runtime wrote and nobody ever sees. That is the
+ * regression this locks: the runtime's sentence, drawn as a muted system row.
+ */
+describe("a message that could not be announced to the other installation", () => {
+  const UNDELIVERED_TEXT =
+    "Not delivered yet: the other side could not be reached. It will arrive when they next check in.";
+
+  it("shows the runtime's sentence, with nothing to press", () => {
+    render(
+      <Frame>
+        <SystemNoticeCard
+          system={{ type: "a2a-undelivered", severity: "warn", data: { a2aUndelivered: { reason: "unreachable" } } }}
+          text={UNDELIVERED_TEXT}
+        />
+      </Frame>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(UNDELIVERED_TEXT);
+    // Nothing here can hurry the message along, so the row offers no action.
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
 const SANDBOXED_SENTENCE =
   "This conversation's agent is sandboxed, so everything it says in this chat goes to the other side. Your message was not sent.";
 
