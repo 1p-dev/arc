@@ -60,9 +60,10 @@ import { InlineUserTurnRejectedError } from "../../gateway/inline-user-turn-limi
 import { deliverA2aPeerSessionInput } from "../../gateway/session-input-runtime.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import { resolveA2aExecution } from "../dispatch/remote-execution.js";
+import { findA2aSharedAvatarPath } from "../profile/avatar-store.js";
 import { type A2aPeerPictureDeps, resolveA2aPeerAuthorAvatar } from "../profile/peer-picture.js";
 import { findA2aContext, markA2aContextDeleted, recordA2aContextChain } from "../store/contexts.js";
-import { getA2aGrant } from "../store/grants.js";
+import { getA2aGrant, getA2aImportedAgentByGrant } from "../store/grants.js";
 import { touchA2aTask } from "../store/tasks.js";
 import type { A2aContext, A2aGrant } from "../store/types.js";
 import type { A2aInboundEvent } from "../transport/types.js";
@@ -104,12 +105,22 @@ export type A2aIngressDeps = {
 };
 
 /**
- * The local copy of the speaking agent's picture, importing it on first sight.
+ * The local copy of the speaking agent's picture.
  *
- * Only on a connection this instance HOSTS, because the path is joined to the
- * grant's return origin and that column is the asking side's address only on
- * an export grant. Only for an agent, because a person's face does not travel
- * this round. See `profile/peer-picture.ts` for the key and the wait.
+ * ON A CONNECTION THIS INSTANCE HOSTS it is imported on first sight, because
+ * the path is joined to the grant's return origin and that column is the asking
+ * side's address only on an export grant. See `profile/peer-picture.ts` for the
+ * key and the wait.
+ *
+ * ON ONE IT IMPORTED the speaker is the shared agent, whose picture was stored
+ * at import under its local agent id: the same file the roster and the
+ * Connections page draw it with. So nothing is fetched, and a reply that comes
+ * back into a local agent's chat after a teammate consult wears that face
+ * instead of a generated stand-in. No stored picture, no face.
+ *
+ * Only for an agent either way, because a person's face does not travel this
+ * round. An envelope this instance cannot read degrades to the published agent
+ * (`resolveA2aWireAuthor`), so on the importing side it is that agent's face.
  */
 async function peerAuthorAvatarRef(
   grant: A2aGrant,
@@ -117,7 +128,15 @@ async function peerAuthorAvatarRef(
   envelope: A2aWireEnvelopeRead,
   deps: A2aPeerPictureDeps | undefined,
 ): Promise<string | undefined> {
-  if (grant.direction !== A2A_INCOMING_GRANT_DIRECTION || !grant.returnOrigin || !envelope.ok) {
+  if (grant.direction !== A2A_INCOMING_GRANT_DIRECTION) {
+    if (envelope.ok && envelope.envelope.author.kind !== "agent") {
+      return undefined;
+    }
+    const imported = getA2aImportedAgentByGrant(grant.grantId);
+    const stored = imported ? findA2aSharedAvatarPath(imported.localAgentId) : null;
+    return stored ?? undefined;
+  }
+  if (!grant.returnOrigin || !envelope.ok) {
     return undefined;
   }
   const author = envelope.envelope.author;
