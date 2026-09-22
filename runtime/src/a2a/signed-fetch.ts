@@ -70,7 +70,7 @@ export function createA2aSignedFetch(params: A2aSignedFetchParams): typeof fetch
     caps: params.caps,
     ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
   });
-  return async function signedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const signedFetch = async function signedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     if (params.assertGrantUsable && !(await params.assertGrantUsable())) {
       throw new A2aGrantRevokedError();
     }
@@ -101,4 +101,7 @@ export function createA2aSignedFetch(params: A2aSignedFetchParams): typeof fetch
       signal: request.signal,
     });
   };
+  // `typeof fetch` carries `preconnect` in some lib typings; this wrapper has
+  // nothing to warm ahead of the call it makes.
+  return Object.assign(signedFetch, { preconnect: () => {} });
 }

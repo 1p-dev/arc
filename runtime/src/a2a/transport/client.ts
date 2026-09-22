@@ -127,12 +127,15 @@ export function forgetA2aPeerCard(grantId?: string): void {
 
 /** A fetch that records what the peer answered, so a failure can be classified. */
 function observingFetch(underlying: typeof fetch, observed: A2aCallObservation): typeof fetch {
-  return async function observe(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const observe = async function observe(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const response = await underlying(input as RequestInfo, init);
     observed.answered = true;
     observed.status = response.status;
     return response;
   };
+  // `typeof fetch` carries `preconnect` in some lib typings; this wrapper has
+  // nothing to warm ahead of the call it makes.
+  return Object.assign(observe, { preconnect: () => {} });
 }
 
 function refusedResult(reason: A2aSendResult & { status: "refused" }): A2aSendResult {
