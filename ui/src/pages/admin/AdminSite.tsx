@@ -22,7 +22,8 @@ const BRANDING_ASSIST_DEF = defineAssist({
     notes: "The name, logo and colours are config you can change with confirmation.",
   },
   summary:
-    "Admin > Branding: the installation name and description, the dashboard display logo and the app icon, " +
+    "Admin > Branding: the installation name and description, the display logo (sign-in screen, dashboard, " +
+    "link previews) and the app icon, " +
     "and the topbar, accent and topbar-icon colours. The operator's own name, picture and theme are on " +
     "Admin > User.",
   skills: ["ui-site"],
