@@ -160,7 +160,13 @@ describe("the agent-sharing skill", () => {
     expect(skill).not.toMatch(/Sending files to or from a shared agent is not something/i);
     expect(skill).toMatch(/^## Files$/m);
     expect(skill).toMatch(/under `inbox\/<8 characters>\/`/);
-    expect(skill).toMatch(/names a file of its own workspace in its reply as a `workspace:\/\/` link/);
+    // A shared chat is a team chat (operator, 2026-09-21), so the text that
+    // crosses is the agent's explicit `teammate` send, and the file offer is
+    // read out of THAT text (`a2a/files/conversation-files-offer.ts`, driven by
+    // `reply-source.ts`'s `local_message` arm). A link in an ordinary reply
+    // makes no set, which the file-transfer journey proved between two real
+    // instances, so the skill may not send an agent looking for one there.
+    expect(skill).toMatch(/names a file of its own workspace as a `workspace:\/\/` link in the message it sends/);
     expect(skill).toMatch(/lands in the inbox of the DEFAULT agent/);
     expect(skill).toMatch(/A public link carries no files/);
     expect(skill).toMatch(/no way to change a shared agent's model, tools, workspace or memory/i);
