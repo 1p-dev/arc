@@ -640,7 +640,12 @@ describe("the row a teammate message to another instance leaves", () => {
       const sent = whatCrossed();
       expect(sent.text).toBe("Here's the random test file: mai-random-test.txt");
       expect(sent.files).toHaveLength(1);
-      expect(sent.files?.[0]?.offer).toMatchObject({ fileCount: 1, totalBytes: "random bytes".length });
+      const part = sent.files?.[0];
+      // A set is offered whole: the part is the transfer offer, not a per-file part.
+      expect(part && "offer" in part ? part.offer : undefined).toMatchObject({
+        fileCount: 1,
+        totalBytes: "random bytes".length,
+      });
       // What the agent wrote, link and all, in its own chat.
       expect(outgoingRows(rows)).toMatchObject([{ content: message }]);
     });
