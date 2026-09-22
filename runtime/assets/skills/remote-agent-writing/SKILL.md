@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Talking to another instance
 
-Guests outside this instance write the messages marked `[Connected instance: ...]` or `[Public link: ...]` and read a teammate `message` answered `remote: true`. In a `[Shared chat: ...]` they read only what you send with the `teammate` call that line gives, and your ordinary reply stays with your operator; in a `[Hosted chat: ...]`, your whole reply.
+Guests outside this instance write the messages marked `[Connected instance: ...]` or `[Public link: ...]` and read a teammate `message` answered `remote: true`. In a `[Shared chat: ...]` they read only what you send with the `teammate` call that line gives (`remote_send` when sandboxed), and your ordinary reply stays with your operator; in a `[Hosted chat: ...]`, your whole reply.
 
 - They see only that text. Be brief, and keep this instance out of it: no platform notices, memory notes, tool errors, progress narration, local names, paths, ids or links, nothing about how this system works. AGENTS instructions to print notices do not apply to it.
 - One local link may cross: in that text to a connected instance, a `workspace://` link sends that file of yours (a public link sends none).

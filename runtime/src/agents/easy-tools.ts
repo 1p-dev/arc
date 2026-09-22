@@ -7,6 +7,7 @@ import { getActiveRuntimeWebToolsMetadata } from "../secrets/runtime.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
 import { resolveSessionAgentId, resolveSessionAgentIds } from "./agent-scope.js";
+import { isAgentJailed } from "./policy/local-resource-principal.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 import type { SpawnedToolContext } from "./spawned-context.js";
@@ -29,6 +30,7 @@ import { createMessageTool } from "./tools/message-tool.js";
 import { createNodesTool } from "./tools/nodes-tool.js";
 import { createPdfTool } from "./tools/pdf-tool.js";
 import { createPhoneLineTool } from "./tools/phone-line-tool.js";
+import { createRemoteSendTool } from "./tools/remote-send-tool.js";
 import { createResourceStatusTool } from "./tools/resource-status-tool.js";
 import { createSessionReportsTool } from "./tools/session-reports-tool.js";
 import { createSessionStatusTool } from "./tools/session-status-tool.js";
@@ -255,6 +257,16 @@ export function createEasyTools(
           sessionKey: options?.agentSessionKey,
           senderIsOwner: options?.senderIsOwner,
         });
+  // A sandboxed agent's answer to the other side of a chat another instance
+  // opened: the `teammate` send to the chat's own key, with nothing to name.
+  // On the jail floor (SANDBOX_BUILTINS), so it is built for every jailed run
+  // and the allow list its persisted policy names always finds it; the turn's
+  // tool list offers it only in a connection chat
+  // (`a2aHostedChatOffersRemoteSend`), and anywhere else it refuses in words.
+  // Never built for an ordinary agent, which sends with `teammate`.
+  const remoteSendTool = isAgentJailed(requesterAgentId)
+    ? createRemoteSendTool({ sessionKey: options?.agentSessionKey, teamChatChain: options?.teamChatChain })
+    : null;
   const channelPairingAgentIds = resolveSessionAgentIds({
     sessionKey: options?.agentSessionKey,
     config: resolvedConfig,
@@ -269,6 +281,7 @@ export function createEasyTools(
     ...(chatFoldersTool ? [chatFoldersTool] : []),
     ...(phoneLineTool ? [phoneLineTool] : []),
     ...(callSayTool ? [callSayTool] : []),
+    ...(remoteSendTool ? [remoteSendTool] : []),
     createBrowserTool({
       sandboxBridgeUrl: options?.sandboxBrowserBridgeUrl,
       allowHostControl: options?.allowHostBrowserControl,
@@ -471,6 +484,7 @@ export function createEasyTools(
     "session_reports",
     "phone_line",
     "call_say",
+    "remote_send",
   ]);
   for (const tool of tools) {
     if (!KEEP_NAMES.has(tool.name)) {

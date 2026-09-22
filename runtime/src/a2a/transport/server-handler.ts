@@ -783,10 +783,10 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
         // asking it to write. A task that finished while the importer's stream
         // was lost gets its own reply back the same way, which it never did.
         //
-        // ONLY WHERE SENDS ARE WHAT CROSSES. In a jailed agent's chat every
-        // assistant row since the mark would cross, which is wider than this
-        // road needs: such an agent has no `teammate` tool and cannot send
-        // late at all. There a finished task keeps the answer it has always
+        // ONLY WHERE SENDS ARE WHAT CROSSES. In a `capture` chat (a jailed
+        // agent's public link) every assistant row since the mark would cross,
+        // which is wider than this road needs: such a turn has no send and
+        // cannot send late at all. There a finished task keeps the answer it has always
         // had, the frame above and nothing more.
         const finished = isTerminalA2aTaskState(row.state);
         if (finished && a2aHostedCrossing(conversation.localSessionKey) === "capture") {

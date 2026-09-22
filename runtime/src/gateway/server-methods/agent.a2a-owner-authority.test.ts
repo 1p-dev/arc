@@ -23,9 +23,10 @@ const commandSpy = vi.hoisted(() => vi.fn());
 const sessionEntry = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 const principal = vi.hoisted(() => ({ jailed: false }));
 
-// Whether the hosted agent is jailed decides the chat's crossing: a jailed
-// agent's reply crosses by itself (`capture`), anyone else's only by an
-// explicit `teammate` send (`send`). See `a2a/conversation/hosted-turn.ts`.
+// Whether the hosted agent is jailed, with whose grant is behind the chat,
+// decides its crossing: a jailed agent's reply on a public link crosses by
+// itself (`capture`); everywhere else only an explicit send crosses (`send`).
+// See `a2a/conversation/hosted-turn.ts`.
 vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/policy/local-resource-principal.js")>()),
   isAgentJailed: () => principal.jailed,
@@ -61,6 +62,7 @@ const { openA2aContext } = await import("../../a2a/store/contexts.js");
 const { A2A_LOCAL_ONLY_RETURN_ROUTE } = await import("../../a2a/conversation/return-route.js");
 const { upsertA2aPeer } = await import("../../a2a/store/peers.js");
 const { upsertA2aPublishedAgent } = await import("../../a2a/store/publications.js");
+const { A2A_OPEN_GRANTEE_PEER_ID } = await import("../../a2a/open/types.js");
 
 type A2aTestEnvironment = ReturnType<typeof createA2aTestEnvironment>;
 
@@ -117,8 +119,12 @@ function dispatchedRun(): { senderIsOwner?: boolean; ownerAuthoritySource?: stri
   return ingressOpts;
 }
 
-/** A hosted conversation on this instance, as a peer's first message opens one. */
-async function openHostedConversation(): Promise<void> {
+/**
+ * A hosted conversation on this instance, as a peer's first message opens one.
+ * `publicLink` puts the reserved `@open` grantee behind it, which is what a
+ * visitor's chat on a public link is.
+ */
+async function openHostedConversation(options: { publicLink?: boolean } = {}): Promise<void> {
   const self = await ensureSelfA2aPeer();
   if (!self.ok) {
     throw new Error("self peer unavailable");
@@ -127,7 +133,7 @@ async function openHostedConversation(): Promise<void> {
   const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: "general" });
   const grant = await createA2aGrant({
     direction: "export",
-    granteePeerId: peer.peerId,
+    granteePeerId: options.publicLink ? A2A_OPEN_GRANTEE_PEER_ID : peer.peerId,
     publicationId: publication.publicationId,
     state: "active",
   });
@@ -391,14 +397,27 @@ describe("a hosted conversation's chat", () => {
       expect(dispatchedRun().senderIsOwner).toBe(false);
     });
 
-    it("is refused where the chat's agent is jailed, because its answer to the teammate would cross", async () => {
+    it("is refused on a public link, where the jailed agent's answer to the teammate would cross", async () => {
       principal.jailed = true;
-      await openHostedConversation();
+      await openHostedConversation({ publicLink: true });
 
       const respond = await invokeAgent(teammateTurn, { internal: { allowRemoteAuthorAttribution: true } });
 
       expect(refusal(respond)?.details?.reason).toBe("no_return_channel");
       expect(commandSpy).not.toHaveBeenCalled();
+    });
+
+    it("is taken in a jailed agent's CONNECTION chat, which is a team chat like any other agent's", async () => {
+      // A jailed agent has no `teammate`, so no local teammate answers it in
+      // practice; what is pinned is that the guard reads the one crossing, and
+      // a connection chat's crossing is `send` since `remote_send` (2026-09-23).
+      principal.jailed = true;
+      await openHostedConversation();
+
+      await invokeAgent(teammateTurn, { internal: { allowRemoteAuthorAttribution: true } });
+
+      expect(commandSpy).toHaveBeenCalled();
+      expect(dispatchedRun().senderIsOwner).toBe(false);
     });
 
     it("is refused from a connection that merely DECLARES the team-chat record", async () => {

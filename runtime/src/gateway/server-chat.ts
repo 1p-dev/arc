@@ -58,6 +58,9 @@ const TEAM_CHAT_TOOL_NAMES = new Set([
   "oc_sessions_send",
   "teammate_message",
   "teammate_broadcast",
+  // A sandboxed agent's send to the other side of a connection chat: the same
+  // row a `teammate` send to that chat's key writes, so it reaches the chat live.
+  "remote_send",
 ]);
 
 function appendRunBoundSystemEntry(

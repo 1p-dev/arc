@@ -32,6 +32,11 @@ describe("the sandbox jail floor", () => {
       "oc_context_usage",
       "operator_notify",
       "read",
+      // Added 2026-09-23: the send to the other side of a chat another Easy
+      // instance opened. Jail-safe because it names nothing: the route is the
+      // run's own session key, it refuses in any other chat, and it writes the
+      // row an ordinary agent's `teammate` send to that key writes.
+      "remote_send",
       "sandbox_memory_search",
       "sandbox_search",
       "sandbox_search_get_file",

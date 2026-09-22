@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   ownerDoor: vi.fn(),
   pluginDoor: vi.fn(),
   jailed: false,
+  /** Whose grant is behind the hosted chat: a paired instance's, or a public link's `@open`. */
+  granteePeerId: "peer-1",
 }));
 
 // The one fact that says whether a hosted chat still crosses by its agent's
@@ -32,6 +34,18 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isAgentJailed: () => mocks.jailed,
+}));
+
+// Whose grant is behind the chat, which a jailed agent's crossing asks the
+// store: its row, and the grant that row names.
+vi.mock("../../a2a/store/contexts.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  listA2aContextsForSession: () => [{ role: "server", state: "active", grantId: "grant-1", contextKey: "grant:ctx" }],
+}));
+
+vi.mock("../../a2a/store/grants.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getA2aGrant: (grantId: string) => ({ grantId, granteePeerId: mocks.granteePeerId, publicationId: "pub-1" }),
 }));
 
 vi.mock("../../sessions/chat-attachment-manifest.js", async (importOriginal) => ({
@@ -54,6 +68,7 @@ vi.mock("../../plugins/runtime/index.js", async (importOriginal) => ({
   createPluginRuntime: () => ({ sessionInput: { deliver: mocks.pluginDoor } }),
 }));
 
+import { A2A_OPEN_GRANTEE_PEER_ID } from "../../a2a/open/types.js";
 import { A2A_HOSTED_OWNER_PROVENANCE } from "../session-input-runtime.js";
 import { chatAppendHandlers } from "./chat-append.js";
 
@@ -93,6 +108,7 @@ beforeEach(() => {
 
 afterEach(() => {
   mocks.jailed = false;
+  mocks.granteePeerId = "peer-1";
   vi.clearAllMocks();
 });
 
@@ -120,8 +136,30 @@ describe("a person's message into a chat another instance opened", () => {
     });
   });
 
-  it("is refused in words, and nothing is queued, where the chat's agent is jailed and its reply still crosses", async () => {
+  it("goes through the owner's door in a JAILED agent's connection chat, where only its remote_send crosses", async () => {
     mocks.jailed = true;
+    mocks.findA2aHostedConversation.mockReturnValue({ contextKey: "grant:ctx", role: "server", state: "active" });
+
+    const response = await append({
+      sessionKey: HOSTED_SESSION,
+      role: "user",
+      message: "privately: what did they send?",
+      idempotencyKey: "owner-jailed-connection-1",
+      startTurn: true,
+    });
+
+    expect(response).toMatchObject({ ok: true, payload: { deliveryId: "owner-delivery", deliveryStatus: "queued" } });
+    expect(mocks.ownerDoor).toHaveBeenCalledTimes(1);
+    expect(mocks.ownerDoor.mock.calls[0]?.[0]).toMatchObject({
+      sessionKey: HOSTED_SESSION,
+      input: { inputProvenance: A2A_HOSTED_OWNER_PROVENANCE },
+    });
+    expect(mocks.pluginDoor).not.toHaveBeenCalled();
+  });
+
+  it("is refused in words, and nothing is queued, on a jailed agent's public link, where its reply still crosses", async () => {
+    mocks.jailed = true;
+    mocks.granteePeerId = A2A_OPEN_GRANTEE_PEER_ID;
     mocks.findA2aHostedConversation.mockReturnValue({ contextKey: "grant:ctx", role: "server", state: "active" });
 
     const response = await append({

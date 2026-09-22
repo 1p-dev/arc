@@ -6,6 +6,7 @@
  * are the parameters.
  */
 import * as nodeFs from "node:fs";
+import { a2aHostedChatOffersRemoteSend } from "../../a2a/conversation/hosted-turn.js";
 import { resolveA2aOpenTurn } from "../../a2a/open/turn.js";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
 import { readAgentEntryFile } from "../../config/agent-files.js";
@@ -67,6 +68,12 @@ export async function buildToolsPhaseResult(params: {
     // question, asked again here, where the turn starts).
     if (openTurn) {
       visibilityInputs.openTurn = openTurn;
+    }
+    // A CONNECTION chat another instance opened with a jailed agent: its one
+    // send to the other side stays on the kernel. Asked of the same owner the
+    // chat's crossing is, so the tool and the rule for what crosses agree.
+    if (isSandbox && a2aHostedChatOffersRemoteSend(sessionKey)) {
+      visibilityInputs.connectionChat = true;
     }
     if (isSandbox) {
       // The jail floor lives on the agent's config entry. The tools-phase

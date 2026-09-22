@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { SANDBOX_BUILTINS } from "./agent-groups-access.js";
 import {
+  CONNECTION_CHAT_ONLY_TOOLS,
   OPEN_TURN_NOT_SANDBOXED_ALLOW,
   OPEN_TURN_TOOLS,
   OPEN_TURN_WITHHELD_TOOLS,
@@ -34,13 +35,45 @@ const turn = (over: Partial<ToolVisibilityTurnInputs>): ToolVisibilityTurnInputs
   ...over,
 });
 
-describe("the two lists are the whole floor, so a floor addition is a decision", () => {
-  it("names every built-in on the jail floor exactly once, in one list or the other", () => {
+describe("the three lists are the whole floor, so a floor addition is a decision", () => {
+  it("names every built-in on the jail floor exactly once, in one list or another", () => {
     // A tool added to `SANDBOX_BUILTINS` reddens this until somebody chooses.
     // At RUNTIME it is already absent from a public link, which is the point
     // of an allow-list: this pin is what makes the absence deliberate.
-    expect([...OPEN_TURN_TOOLS, ...OPEN_TURN_WITHHELD_TOOLS].toSorted()).toEqual([...SANDBOX_BUILTINS].toSorted());
-    expect(new Set([...OPEN_TURN_TOOLS, ...OPEN_TURN_WITHHELD_TOOLS]).size).toBe(SANDBOX_BUILTINS.length);
+    const classified = [...OPEN_TURN_TOOLS, ...OPEN_TURN_WITHHELD_TOOLS, ...CONNECTION_CHAT_ONLY_TOOLS];
+    expect(classified.toSorted()).toEqual([...SANDBOX_BUILTINS].toSorted());
+    expect(new Set(classified).size).toBe(SANDBOX_BUILTINS.length);
+  });
+});
+
+describe("remote_send, the jailed agent's send to the other side of a connection chat", () => {
+  it("is on the jailed kernel in a connection chat, and off it in every other chat", () => {
+    expect(CONNECTION_CHAT_ONLY_TOOLS).toEqual(["remote_send"]);
+    expect(resolveTurnAllowList(turn({ connectionChat: true }))).toContain("remote_send");
+    // THE CONTROL: the same agent, the same floor, its own chat.
+    const own = resolveTurnAllowList(turn({}));
+    expect(own).not.toContain("remote_send");
+    expect(own).toContain("call_say");
+  });
+
+  it("is never on a public link, whatever else the turn is told", () => {
+    for (const restoreWithheldTools of [false, true]) {
+      const open = resolveTurnAllowList(turn({ connectionChat: true, openTurn: { restoreWithheldTools } }));
+      expect(open, `restore=${restoreWithheldTools}`).not.toContain("remote_send");
+    }
+  });
+
+  it("is dispatchable exactly where it is declared", () => {
+    const connection = resolveTurnToolDispatch(turn({ connectionChat: true }));
+    expect(connection.dispatchable).toContain("remote_send");
+    expect(resolveTurnToolDispatch(turn({ loadedTools: ["remote_send"] })).dispatchable).not.toContain("remote_send");
+  });
+
+  it("still loses to the jail's own deny", () => {
+    const denied = resolveTurnAllowList(
+      turn({ connectionChat: true, sandboxFloor: { persistedAllow: [...SANDBOX_BUILTINS], deny: ["remote_send"] } }),
+    );
+    expect(denied).not.toContain("remote_send");
   });
 });
 
@@ -79,7 +112,9 @@ describe("a turn on a public link", () => {
 
   it("gets the seven back, together, when the publication's switch restores them", () => {
     const restored = resolveTurnAllowList(turn({ openTurn: { restoreWithheldTools: true } }));
-    expect(restored.toSorted()).toEqual(FLOOR_AND_DYNAMICS.toSorted());
+    expect(restored.toSorted()).toEqual(
+      FLOOR_AND_DYNAMICS.filter((name) => !CONNECTION_CHAT_ONLY_TOOLS.includes(name)).toSorted(),
+    );
   });
 
   it("narrows the jail and never widens it: a tool the jail denies stays denied with the switch on", () => {

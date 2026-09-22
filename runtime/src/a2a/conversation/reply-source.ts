@@ -18,10 +18,10 @@
  * set below are what they were. No audience test is needed: whoever's turn a
  * send was made in, it was meant for the other side, and prose never is.
  *
- * ONE EXCEPTION, BY A FACT AND NOT BY A ROUTE: a chat whose agent is JAILED
- * still crosses by its assistant rows, because a jailed agent has no `teammate`
- * tool to send with (`hosted-turn.ts` `a2aHostedCrossing` owns the fact and the
- * reason). Everything below that speaks of "what the agent said" and of a chat
+ * ONE EXCEPTION, BY A FACT AND NOT BY A ROUTE: a JAILED agent's chat on a
+ * public link still crosses by its assistant rows, because that turn has no
+ * send to make (`hosted-turn.ts` `a2aHostedCrossing` owns the fact and the
+ * reason; a jailed agent's connection chat sends with `remote_send`). Everything below that speaks of "what the agent said" and of a chat
  * with one writer describes THAT source; the owner's door stays shut in such a
  * chat, so it still has one.
  *
@@ -284,7 +284,7 @@ export function readA2aConversationReplies(params: {
 
   const replies: A2aConversationReply[] = [];
   // Asked once per read, of the one owner: the agent's sends, or a jailed
-  // agent's assistant rows.
+  // agent's assistant rows on a public link.
   const crossing = a2aHostedCrossing(params.localSessionKey);
   // Oldest first: the walk was backwards, and a peer reads a conversation in the
   // order it happened.

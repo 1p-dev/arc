@@ -324,6 +324,13 @@ export const SANDBOX_BUILTINS = [
   // provider's response bytes. A jailed agent that answers the phone has to be
   // able to answer in speech; text alone is silence on a call.
   "call_say",
+  // Sends one message to the other side of the chat another Easy instance
+  // opened with the caller, and nowhere else: the route is the run's OWN
+  // session key, never an argument, and anywhere but such a chat it refuses.
+  // The same arm and row as an ordinary agent's `teammate` send to that key
+  // (operator, 2026-09-23). The turn's tool list offers it only in that chat,
+  // and never on a public link (`CONNECTION_CHAT_ONLY_TOOLS`).
+  "remote_send",
 ] as const;
 
 /**

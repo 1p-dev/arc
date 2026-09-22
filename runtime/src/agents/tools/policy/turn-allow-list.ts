@@ -61,6 +61,13 @@ export interface ToolVisibilityTurnInputs {
    * names when the publication's switch restores them.
    */
   openTurn?: { restoreWithheldTools: boolean };
+  /**
+   * Jailed agents only: true when this session is a CONNECTION chat another
+   * Easy instance opened (`a2a/conversation/hosted-turn.ts`,
+   * `a2aHostedChatOffersRemoteSend`). The names in
+   * `CONNECTION_CHAT_ONLY_TOOLS` stay on the jailed kernel only then.
+   */
+  connectionChat?: boolean;
 }
 
 /**
@@ -101,6 +108,15 @@ export const OPEN_TURN_WITHHELD_TOOLS: readonly string[] = [
   "suggestion_record",
   "call_say",
 ];
+
+/**
+ * On the floor, and offered ONLY in a jailed agent's connection chat: the send
+ * to the other side of that chat. Absent from its own chats, where there is no
+ * other side, and from a public link, where its reply is what crosses and a
+ * send would be recorded and never read. Named for the pin that keeps the
+ * three lists here equal to `SANDBOX_BUILTINS`.
+ */
+export const CONNECTION_CHAT_ONLY_TOOLS: readonly string[] = ["remote_send"];
 
 /**
  * The allow list of an open turn whose agent has LEFT THE JAIL: one name that
@@ -167,7 +183,9 @@ function decideTurn(
   });
   const forceLoadedNames = visibility.forceLoaded.map((tool) => tool.name);
   const sandboxFloor = inputs.isSandbox ? inputs.sandboxFloor : undefined;
-  const floorKernel = sandboxFloor ? resolveJailedTurnAllowList(sandboxFloor, forceLoadedNames) : forceLoadedNames;
+  const floorKernel = sandboxFloor
+    ? resolveJailedTurnAllowList(sandboxFloor, forceLoadedNames, inputs.connectionChat === true)
+    : forceLoadedNames;
   const kernel = inputs.openTurn
     ? resolveOpenTurnAllowList(inputs.openTurn, sandboxFloor ? floorKernel : null)
     : floorKernel;
@@ -303,6 +321,7 @@ function resolveOpenTurnAllowList(
 function resolveJailedTurnAllowList(
   sandboxFloor: NonNullable<ToolVisibilityTurnInputs["sandboxFloor"]>,
   forceLoadedNames: string[],
+  connectionChat: boolean,
 ): string[] {
   // Jailed agents: advertise the actual jail allowlist, not a role kernel.
   // When the persisted jail allowlist is readable it is the authority: clamp
@@ -316,5 +335,8 @@ function resolveJailedTurnAllowList(
   const kernel = forceLoadedNames.filter(
     (n) => persistedAllowSet.size === 0 || persistedAllowSet.has(n) || n.startsWith("sandbox_"),
   );
-  return [...new Set([...kernel, ...persistedAllow])].filter((n) => !deny.has(n));
+  // The connection chat's send is on the floor for every jailed run, and on
+  // the kernel only in a chat another instance opened.
+  const sessionOnly = new Set(connectionChat ? [] : CONNECTION_CHAT_ONLY_TOOLS);
+  return [...new Set([...kernel, ...persistedAllow])].filter((n) => !deny.has(n) && !sessionOnly.has(n));
 }
