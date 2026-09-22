@@ -332,7 +332,8 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
 
   const recorded = await recordIncomingPairingRequest({
     requesterPublicKey: verified.publicKey,
-    ...(typeof body.label === "string" ? { requesterLabel: body.label } : {}),
+    // An older asker still sends `label`, and it is read by nobody: it was that
+    // person's name for THIS instance, not a name for theirs.
     shareToken: body.shareToken,
     // Where this caller may be called back. It is part of the SIGNED body, so
     // it is the caller's own claim proved with the caller's own key, and it is

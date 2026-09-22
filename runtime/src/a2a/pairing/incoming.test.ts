@@ -68,7 +68,6 @@ afterEach(() => {
 async function raise(overrides?: { publicKey?: string; shareToken?: string; returnOrigin?: string }) {
   return await recordIncomingPairingRequest({
     requesterPublicKey: overrides?.publicKey ?? REMOTE.publicKey,
-    requesterLabel: "acme",
     shareToken: overrides?.shareToken ?? SHARE_TOKEN,
     ...(overrides?.returnOrigin ? { returnOrigin: overrides.returnOrigin } : {}),
   });

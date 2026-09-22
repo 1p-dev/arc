@@ -279,7 +279,7 @@ export async function unpublishLocalAgent(input: {
     await appendA2aPairingNotice({
       kind: "revoked",
       grantId: grant.grantId,
-      peerLabel: a2aGranteeLabel(grant.granteePeerId, peer),
+      peerLabel: a2aGranteeLabel(grant.granteePeerId, peer, grant.returnOrigin),
       publication,
       direction: "export",
       ...(isOpen ? { grantee: "open" as const } : {}),

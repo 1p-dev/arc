@@ -17,7 +17,9 @@
  * behaviour is pinned through the real collaborator.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
 import { resolveA2aOutboundAuthor } from "../../a2a/conversation/outbound.js";
 import { ensureSelfA2aPeer } from "../../a2a/service.js";
@@ -29,9 +31,25 @@ import type { A2aContext } from "../../a2a/store/types.js";
 import { setA2aTransport, type A2aTransport } from "../../a2a/transport/types.js";
 import type { EasyConfig } from "../../config/config.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
+import { guardSessionManager } from "../session-tool-result-guard-wrapper.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
 import { answerRemoteTeammateAction, namesARemoteTeammate } from "./remote-teammate.js";
 import { resolveAgentChatToolContext } from "./target.js";
+
+/**
+ * The real send, unless a case stands one in. Only the tool-level cases below
+ * do: the tool builds its own runtime and takes no deps, and what they pin is
+ * what the tool's answer leaves in the chat, not what the send does.
+ */
+const outbound = vi.hoisted(() => ({ send: undefined as undefined | ((params: unknown) => Promise<unknown>) }));
+vi.mock("../../a2a/conversation/outbound.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../a2a/conversation/outbound.js")>();
+  return {
+    ...actual,
+    sendA2aConversationMessage: (params: Parameters<typeof actual.sendA2aConversationMessage>[0]) =>
+      outbound.send ? outbound.send(params) : actual.sendA2aConversationMessage(params),
+  };
+});
 
 /** What the `teammate` tool needs to be built at all; the arm reads none of it. */
 const TOOL_CONFIG = {
@@ -119,6 +137,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  outbound.send = undefined;
   setA2aTransport(null);
   env.dispose();
 });
@@ -468,5 +487,95 @@ describe("the actions a conversation with no local thread cannot answer", () => 
         details: { status: "error", error: expect.stringContaining("send does not accept agentId.") },
       });
     });
+  });
+});
+
+/**
+ * What a remote send leaves in the sender's own chat: the outgoing row a local
+ * send leaves, written by the same tool-result guard from the same descriptor,
+ * so the teammate card draws "<sender> → <imported agent>". Live on 2026-09-22
+ * the chat showed the other side's answers and never what was asked.
+ */
+describe("the row a teammate message to another instance leaves", () => {
+  /** The tool's answer as the session writes it, and the rows that land. */
+  async function rowsAfter(args: Record<string, unknown>): Promise<AgentMessage[]> {
+    // The sender has to be a registered agent to use the tool at all.
+    const config = {
+      ...TOOL_CONFIG,
+      agents: { list: [{ id: COORDINATOR }, { id: IMPORTED, runtime: { type: "a2a" } }] },
+    } as EasyConfig;
+    const tool = createTeammateTool({ agentSessionKey: COORDINATOR_CHAT, config });
+    const result = await tool.execute("call-remote", args);
+    const sm = guardSessionManager(SessionManager.inMemory());
+    const append = sm.appendMessage.bind(sm) as unknown as (message: AgentMessage) => void;
+    append({
+      role: "assistant",
+      content: [{ type: "toolCall", id: "call-remote", name: "teammate", arguments: args }],
+    } as AgentMessage);
+    append({
+      role: "toolResult",
+      toolCallId: "call-remote",
+      toolName: "teammate",
+      content: result.content,
+      details: result.details,
+    } as AgentMessage);
+    return sm
+      .getEntries()
+      .filter((entry) => entry.type === "message")
+      .map((entry) => (entry as { message: AgentMessage }).message);
+  }
+
+  function outgoingRows(rows: AgentMessage[]) {
+    return rows.filter(
+      (row) =>
+        row.role === "user" &&
+        (row as unknown as { teamChat?: { direction?: string } }).teamChat?.direction === "outgoing",
+    );
+  }
+
+  for (const [action, extra] of [
+    ["start", { title: "Looking something up" }],
+    ["send", {}],
+  ] as const) {
+    it(`leaves exactly one outgoing row naming the imported agent on ${action}`, async () => {
+      outbound.send = async () => ({ status: "started", context: contextRow(1) });
+
+      const rows = await rowsAfter({ action, agentId: IMPORTED, message: "please look this up", ...extra });
+
+      const sent = outgoingRows(rows);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({
+        content: "please look this up",
+        teamChat: {
+          fromAgentId: COORDINATOR,
+          fromSessionKey: COORDINATOR_CHAT,
+          toAgentId: IMPORTED,
+          direction: "outgoing",
+        },
+        provenance: { kind: "inter_session", sourceSessionKey: COORDINATOR_CHAT, sourceTool: "teammate" },
+      });
+      // No session here for the imported agent, so none is named: a card never
+      // links into a chat that does not exist.
+      expect((sent[0] as unknown as { teamChat: Record<string, unknown> }).teamChat.toSessionKey).toBeUndefined();
+    });
+  }
+
+  it("leaves no row for a send the connection refused", async () => {
+    outbound.send = async () => ({ status: "refused", reason: "grant_revoked" });
+
+    const rows = await rowsAfter({ action: "send", agentId: IMPORTED, message: "please look this up" });
+
+    expect(rows.map((row) => row.role)).toEqual(["assistant", "toolResult"]);
+    expect(outgoingRows(rows)).toHaveLength(0);
+  });
+
+  it("leaves no row for a send that failed: the tool answers no result to write one from", async () => {
+    outbound.send = async () => {
+      throw new Error("the transport fell over");
+    };
+
+    await expect(rowsAfter({ action: "send", agentId: IMPORTED, message: "please look this up" })).rejects.toThrow(
+      "the transport fell over",
+    );
   });
 });

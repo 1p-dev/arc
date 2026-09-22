@@ -593,6 +593,33 @@ describe("POST /__a2a__/pair/request", () => {
     expect(listA2aPeers().length).toBeLessThan(14);
   });
 
+  it("takes an older asker's label and ignores it, because it named THIS instance", async () => {
+    // An asker from before the label stopped crossing still sends its person's
+    // word for us. Stored as the asker's name, it made two instances paired
+    // both ways call each other by the same word.
+    const researcher = await publish("researcher", "Rae");
+    const keys = createA2aTestKeys();
+    const notices: string[] = [];
+    const unhook = setA2aPairingNoticeSinkForTests((notice) => notices.push(notice.peerLabel));
+    try {
+      const requested = await post("/__a2a__/pair/request", keys, {
+        publicKey: keys.publicKey,
+        label: "Test",
+        shareToken: researcher.shareToken,
+        returnOrigin: "https://asker.example",
+      });
+      expect(requested.status).toBe(200);
+    } finally {
+      unhook();
+    }
+
+    const asker = listA2aPeers().find((peer) => peer.keyId === keys.keyId);
+    expect(asker).toBeDefined();
+    expect(asker?.label).toBeUndefined();
+    // Named by where it asked to be called back, which is what the page shows too.
+    expect(notices).toEqual(["asker.example"]);
+  });
+
   it("keeps no peer row once an unapproved request has gone", async () => {
     const researcher = await publish("researcher", "Rae");
     const keys = createA2aTestKeys();

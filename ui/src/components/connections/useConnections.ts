@@ -136,7 +136,7 @@ export function useConnections(): ConnectionsState {
       ...raw,
       peerById: new Map(peerRows.map((peer) => [peer.peerId, peer])),
       publicationById: new Map(publicationRows.map((row) => [row.publicationId, row])),
-      peerHostById: peerHosts(publicationRows, raw.requests),
+      peerHostById: peerHosts(publicationRows, raw.requests, raw.grants),
     }),
     [raw, peerRows, publicationRows],
   );

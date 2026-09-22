@@ -178,6 +178,7 @@ function grantRow(grant: A2aGrant) {
     ...(grant.approvedAtMs === undefined ? {} : { approvedAtMs: grant.approvedAtMs }),
     ...(grant.revokedAtMs === undefined ? {} : { revokedAtMs: grant.revokedAtMs }),
     createdAtMs: grant.createdAtMs,
+    ...(grant.returnOrigin ? { returnOrigin: grant.returnOrigin } : {}),
   };
 }
 

@@ -162,6 +162,11 @@ export type A2aGrantRow = {
   approvedAtMs?: number;
   revokedAtMs?: number;
   createdAtMs: number;
+  /**
+   * Where the other installation is called back, on a grant approved for it:
+   * the address in its signed request. Absent when it gave none.
+   */
+  returnOrigin?: string;
 };
 
 /** A pending request WITHOUT its secret. There is no code field, by design. */
@@ -388,17 +393,21 @@ function hostOf(address: string | undefined): string | undefined {
 /**
  * Where each known installation answers, from what the lists already carry.
  *
- * Two facts and no new one. An installation that HOSTS an agent shared with us
- * is known by that agent's protocol address, of which only the host is read:
+ * Three facts and no new one. An installation that HOSTS an agent shared with
+ * us is known by that agent's protocol address, of which only the host is read:
  * the path names the owner's private id for their agent. One that is ASKING for
- * ours is known by the reply address in its signed request. An installation we
- * have already approved is in neither once its request is answered, because the
- * approval row the page receives does not carry the address the runtime keeps
- * for it, so it falls back to its key.
+ * ours is known by the reply address in its signed request, and one we have
+ * APPROVED by the same address, kept on its grant.
+ *
+ * THE HOST IS WHAT NAMES AN INSTANCE THAT ASKED US, because it sends no name
+ * for itself. The label it once sent was its person's word for US, and stored
+ * as its own name it left two instances paired both ways calling each other the
+ * same thing.
  */
 export function peerHosts(
   publications: readonly A2aPublicationRow[],
   requests: readonly A2aPairingRequestRow[],
+  grants: readonly A2aGrantRow[] = [],
 ): Map<string, string> {
   const hosts = new Map<string, string>();
   for (const publication of publications) {
@@ -408,6 +417,10 @@ export function peerHosts(
   for (const request of requests) {
     const host = request.direction === "export" ? hostOf(request.returnOrigin) : undefined;
     if (host && !hosts.has(request.granteePeerId)) hosts.set(request.granteePeerId, host);
+  }
+  for (const grant of grants) {
+    const host = grant.direction === "export" && grant.granteeKind === "peer" ? hostOf(grant.returnOrigin) : undefined;
+    if (host && !hosts.has(grant.granteePeerId)) hosts.set(grant.granteePeerId, host);
   }
   return hosts;
 }

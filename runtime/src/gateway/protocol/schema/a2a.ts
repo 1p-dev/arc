@@ -118,6 +118,14 @@ export const A2aGrantRowSchema = Type.Object(
     approvedAtMs: Type.Optional(Timestamp),
     revokedAtMs: Type.Optional(Timestamp),
     createdAtMs: Timestamp,
+    /**
+     * Where the other instance is called back, on a grant approved for it: the
+     * address its signed request carried and its person was shown before
+     * approving. The page names an unlabelled connection by its host, since
+     * the asking side sends no name for itself. Not a secret, for the reason
+     * the request row's field gives.
+     */
+    returnOrigin: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

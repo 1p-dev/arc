@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { HostedChatView } from "@/components/chat/hosted-chat-context";
 import { a2aPeerList } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
-import { a2aSharedChatPeerId, peerName } from "@/lib/a2a-connections";
+import { a2aSharedChatPeerId, peerHosts, peerName } from "@/lib/a2a-connections";
 import type { RawChatMessage } from "@/lib/message-converter";
 
 const NO_LABELS: ReadonlyMap<string, string> = new Map();
@@ -17,9 +17,12 @@ const NO_LABELS: ReadonlyMap<string, string> = new Map();
  * claim the same one. What tells them apart is what THIS instance calls the
  * connection, which only this instance knows: the peer list the Connections
  * page reads, named by that page's own rule (`peerName`: the label somebody
- * gave it, else the start of its key). One read when a shared chat opens and no
- * poll: a label changes when a person renames a connection, not while they
- * chat. A failed read costs the label and nothing else.
+ * gave it, else the host its grant calls back, else the start of its key). The
+ * host comes off the same read, and it is usually what names the other side:
+ * an instance that opened a chat here sends no name for itself. One read when a
+ * shared chat opens and no poll: a label changes when a person renames a
+ * connection, not while they chat. A failed read costs the label and nothing
+ * else.
  *
  * THE OTHER SIDE OF THE CHAT is the peer its rows came from. The agent's send
  * to them carries no author from their instance, so the card that draws it and
@@ -45,10 +48,15 @@ export function useHostedChatView(params: {
     const read = () => {
       if (gateway.status !== "connected") return;
       a2aPeerList(gateway)
-        .then(({ peers }) => {
+        .then(({ peers, grants }) => {
           if (cancelled) return;
+          const hosts = peerHosts([], [], grants ?? []);
           setConnectionLabels(
-            new Map(peers.filter((peer) => !peer.isSelf).map((peer) => [peer.peerId, peerName(peer, peer.peerId)])),
+            new Map(
+              peers
+                .filter((peer) => !peer.isSelf)
+                .map((peer) => [peer.peerId, peerName(peer, peer.peerId, hosts.get(peer.peerId))]),
+            ),
           );
         })
         .catch(() => {

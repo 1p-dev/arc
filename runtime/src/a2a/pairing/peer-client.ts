@@ -166,8 +166,16 @@ export type A2aPairingWireEnvelope = { v: number };
 export type A2aPairingRequestBody = A2aPairingWireEnvelope & {
   /** The requester's raw Ed25519 public key, base64url. Proved by the signature. */
   publicKey: string;
-  /** What the requester calls itself. Advisory; the owner may rename it. */
-  label?: string;
+  /**
+   * NOT SENT, AND IGNORED WHEN AN OLDER ASKER STILL SENDS IT.
+   *
+   * It carried the asking person's own name for the OTHER instance, and the
+   * owner stored it as the name of the asking one, so two instances paired
+   * both ways ended up calling each other by the same word ("Test" on the two
+   * test instances, 2026-09-22). The owner names an unlabelled connection by
+   * the host it calls back, and its person can rename it.
+   */
+  label?: never;
   /**
    * THE SHARE TOKEN, exactly as the requester's person pasted it.
    *

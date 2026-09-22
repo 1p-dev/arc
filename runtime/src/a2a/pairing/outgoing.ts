@@ -241,7 +241,9 @@ export async function startOutgoingPairingRequest(input: {
   const sent = await input.transport.requestPairing(target, {
     v: A2A_PAIRING_WIRE_VERSION,
     publicKey: self.peer.publicKey,
-    ...(input.label ? { label: input.label } : {}),
+    // NO LABEL. `input.label` is our person's word for THEM, and on their side
+    // it was stored as the name of US (`A2aPairingRequestBody.label`). It stays
+    // here, on the claimed owner and the notice, where it means what it says.
     shareToken: target.shareToken,
     ...(returnOrigin ? { returnOrigin } : {}),
   });

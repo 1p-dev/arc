@@ -1,11 +1,18 @@
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
+import { isA2aPeerSendRecord } from "../../a2a/conversation/peer-send.js";
 import { isHostedOwnerInputProvenance, readRemotePeerAuthor } from "../../sessions/input-provenance.js";
 import {
   buildRemoteAuthorModelMarker,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
   REMOTE_AUTHOR_MARKER_LINE,
 } from "../../sessions/remote-author.js";
-import { buildTeamChatModelMarker, normalizeTeamChatRecord, type TeamChatRecord } from "../../sessions/team-chat.js";
+import {
+  buildTeamChatModelMarker,
+  buildTeamChatOutgoingModelMarker,
+  normalizeTeamChatRecord,
+  TEAM_CHAT_OUTGOING_MARKER_LINE,
+  type TeamChatRecord,
+} from "../../sessions/team-chat.js";
 
 /**
  * Attribution for incoming teammate turns, applied to the provider copy only.
@@ -50,6 +57,12 @@ import { buildTeamChatModelMarker, normalizeTeamChatRecord, type TeamChatRecord 
  * reads records alone. A payload carrying no incoming record is returned as the
  * same array, so a session that has never had a teammate turn sends the bytes
  * it always sent.
+ *
+ * THE AGENT'S OWN SENDS ARE MARKED TOO, though they are not incoming. An
+ * outgoing row is a user-role row carrying a record, because the card is drawn
+ * from it, and unmarked it read to the model as its operator speaking
+ * (`buildTeamChatOutgoingModelMarker` says what that cost live). Same rule as
+ * above: the row's own record decides, and nothing else.
  */
 
 const TEAM_CHAT_MARKER_LINE =
@@ -59,15 +72,26 @@ const TEAM_CHAT_MARKER_LINE =
 const LEADING_ENVELOPE_SEGMENTS = 3;
 
 function hasLeadingTeamChatMarker(text: string): boolean {
-  return text
-    .split("\n\n", LEADING_ENVELOPE_SEGMENTS)
-    .some((segment) => TEAM_CHAT_MARKER_LINE.test(segment.trim()) || REMOTE_AUTHOR_MARKER_LINE.test(segment.trim()));
+  return text.split("\n\n", LEADING_ENVELOPE_SEGMENTS).some((segment) => {
+    const line = segment.trim();
+    return (
+      TEAM_CHAT_MARKER_LINE.test(line) ||
+      REMOTE_AUTHOR_MARKER_LINE.test(line) ||
+      TEAM_CHAT_OUTGOING_MARKER_LINE.test(line)
+    );
+  });
 }
 
-/** The message's own persisted incoming record, when it carries one. */
-function ownIncomingTeamChatRecord(message: Record<string, unknown>): TeamChatRecord | undefined {
-  const record = normalizeTeamChatRecord(message.teamChat);
-  return record?.direction === "incoming" ? record : undefined;
+/** The line a message's own persisted record calls for, when it calls for one. */
+function ownTeamChatRecordMarker(message: Record<string, unknown>): string | undefined {
+  const record: TeamChatRecord | undefined = normalizeTeamChatRecord(message.teamChat);
+  if (record?.direction === "incoming") {
+    return buildTeamChatModelMarker(record);
+  }
+  if (record?.direction === "outgoing") {
+    return buildTeamChatOutgoingModelMarker({ toAgentId: record.toAgentId, toOtherSide: isA2aPeerSendRecord(record) });
+  }
+  return undefined;
 }
 
 type MessageText = { text: string; apply: (annotated: string) => AgentMessage };
@@ -126,18 +150,14 @@ export function annotateIncomingTeamChatMessagesForModel(messages: AgentMessage[
     // stronger claim about who actually spoke, and a record beside it names
     // this instance's handle for the conversation rather than the speaker.
     const remoteAuthor = readRemotePeerAuthor(provenance);
-    const record = remoteAuthor ? undefined : ownIncomingTeamChatRecord(message);
+    const recordMarker = remoteAuthor ? undefined : ownTeamChatRecordMarker(message);
     // And the one voice in such a chat that IS the operator here: the owner,
     // writing privately in a chat another instance opened. Without a line of
     // its own it reaches the model bare, between two messages that each say
     // "not the operator here", and was read as the other person's.
     const marker = remoteAuthor
       ? buildRemoteAuthorModelMarker(remoteAuthor)
-      : record
-        ? buildTeamChatModelMarker(record)
-        : isHostedOwnerInputProvenance(provenance)
-          ? OWNER_PRIVATE_AUTHOR_MODEL_MARKER
-          : undefined;
+      : (recordMarker ?? (isHostedOwnerInputProvenance(provenance) ? OWNER_PRIVATE_AUTHOR_MODEL_MARKER : undefined));
     if (!marker) {
       continue;
     }

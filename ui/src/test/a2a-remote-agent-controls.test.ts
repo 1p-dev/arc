@@ -199,6 +199,34 @@ describe("the wire vocabulary the UI copies", () => {
     expect(JSON.stringify([...hosts])).not.toContain("secret-internal-name");
   });
 
+  it("knows an approved installation by the address on its grant, which is what names one that asked us", () => {
+    const approved = {
+      grantId: "grant_1",
+      direction: "export" as const,
+      granteePeerId: "peer_7",
+      granteeKind: "peer" as const,
+      publicationId: "pub_1",
+      state: "active" as const,
+      createdAtMs: 0,
+      returnOrigin: "https://asker.example",
+    };
+    const hosts = peerHosts(
+      [],
+      [],
+      [
+        approved,
+        // Our own import names this installation as grantee, and an open link
+        // names nobody: neither is an address for a peer.
+        { ...approved, grantId: "grant_2", direction: "import", granteePeerId: "peer_self", returnOrigin: "https://self.example" },
+        { ...approved, grantId: "grant_3", granteePeerId: "@open", granteeKind: "open", returnOrigin: "https://open.example" },
+      ],
+    );
+    expect(Object.fromEntries(hosts)).toEqual({ peer_7: "asker.example" });
+    expect(peerName({ peerId: "peer_7", keyId: "k7", isSelf: false, createdAtMs: 0 }, "peer_7", hosts.get("peer_7"))).toBe(
+      "asker.example",
+    );
+  });
+
   it("knows which installation a row is about: the grantee of an import is this one", () => {
     const theirs = { publicationId: "pub_2", hostPeerId: "peer_1", hostAgentId: "planner", isLocal: false, createdAtMs: 0 };
     expect(counterpartPeerId({ direction: "export", granteePeerId: "peer_1" }, undefined)).toBe("peer_1");

@@ -66,6 +66,17 @@ describe("the open vocabulary", () => {
     expect(a2aGranteeLabel("peer-1", null)).toBe("a peer");
   });
 
+  it("names a peer that sent no name by the host it is called back at, before its key", () => {
+    // The asking instance sends no label for itself any more: the one it sent
+    // was its person's word for US.
+    const unnamed = { keyId: "abcdef0123456789" };
+    expect(a2aGranteeLabel("peer-1", unnamed, "https://asker.example:8443")).toBe("asker.example:8443");
+    // Our person's own name for it still wins, and an unreadable address names nobody.
+    expect(a2aGranteeLabel("peer-1", { ...unnamed, label: "Acme" }, "https://asker.example")).toBe("Acme");
+    expect(a2aGranteeLabel("peer-1", unnamed, "not an address")).toBe("abcdef012345");
+    expect(a2aGranteeLabel(A2A_OPEN_GRANTEE_PEER_ID, null, "https://asker.example")).toBe(A2A_OPEN_GRANTEE_LABEL);
+  });
+
   // THE CEILING THAT USED TO BE DERIVED FROM THE HOP BOUND IS GONE, on the
   // operator's ruling of 2026-09-20: "a conversation with a person is never
   // ended by the causal-hop bound", because each visitor message starts a fresh

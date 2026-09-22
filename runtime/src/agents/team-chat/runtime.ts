@@ -172,7 +172,7 @@ export function createAgentChatRuntime(
       return jsonResult({ status: "error", error: remote.error });
     }
     if (remote.kind === "answered") {
-      return publicResult(remote.payload);
+      return publicResult(remote.payload, remote.teamChatMessages);
     }
 
     // THE SHARING SIDE'S ARM, ABOVE THE SAME LOOKUPS FOR THE SAME REASON. In a

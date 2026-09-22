@@ -29,7 +29,7 @@ import {
 import { ensureSelfA2aPeer } from "../service.js";
 import { listA2aGrants, listA2aImportedAgents } from "../store/grants.js";
 import { createA2aPairingRequest, getA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
-import { upsertA2aPeer } from "../store/peers.js";
+import { listA2aPeers, upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
 import {
@@ -329,6 +329,33 @@ describe("startOutgoingPairingRequest", () => {
       expect(again.requestId).toBe(first.ok ? first.request.requestId : undefined);
     }
     expect(listA2aPairingRequests()).toHaveLength(1);
+  });
+
+  it("sends the other side no label, and keeps our person's word for them here", async () => {
+    // The label is what OUR person calls the instance they are pairing with.
+    // Sent, the owner stored it as the name of US, and two instances paired
+    // both ways ended up calling each other by the same word.
+    const owner = honestOwner();
+    const started = await startOutgoingPairingRequest({
+      url: SHARE_URL,
+      caller: HUMAN,
+      label: "Frank's box",
+      transport: owner.transport,
+    });
+    expect(started.ok).toBe(true);
+    expect(owner.bodies.request[0]).not.toHaveProperty("label");
+
+    if (!started.ok) {
+      return;
+    }
+    expect(owner.enter(shownCode(started.request.requestId))).toBe(true);
+    const claimed = await claimOutgoingPairingRequest({
+      requestId: started.request.requestId,
+      caller: HUMAN,
+      transport: owner.transport,
+    });
+    expect(claimed).toMatchObject({ ok: true, state: "approved" });
+    expect(listA2aPeers().find((peer) => !peer.isSelf)?.label).toBe("Frank's box");
   });
 
   it("does not ask the owner twice", async () => {
