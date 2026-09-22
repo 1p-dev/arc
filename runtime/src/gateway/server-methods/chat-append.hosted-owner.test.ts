@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * A person writes to their own agent inside the chat ANOTHER INSTANCE opened.
  *
  * `chat.appendMessage` with `startTurn` is the one way in. It must reach the
- * queue through the owner's own door, carrying the owner's block, in the
- * queue's ordinary mode (`allow`): it starts a turn when the chat is idle and
- * joins the turn that is running when one is, the other instance's included
- * (operator, 2026-09-21). An ordinary chat must be left exactly as it was: the
+ * queue through the owner's own door, carrying the owner's block, in
+ * `interrupt` mode: it starts a turn when the chat is idle and joins the turn
+ * that is running when one is, the other instance's included (operator,
+ * 2026-09-21). `allow` could not: the peer's row holds the chat's head for the
+ * whole turn it started, so an ordinary row behind it waited for that turn to
+ * end (mai, 2026-09-22). An ordinary chat must be left exactly as it was: the
  * plugin door, a dedicated turn (`defer`), and no provenance of this module's
  * making.
  *
@@ -111,7 +113,7 @@ describe("a person's message into a chat another instance opened", () => {
     expect(delivered).toMatchObject({
       sessionKey: HOSTED_SESSION,
       idempotencyKey: "owner-1",
-      steerMode: "allow",
+      steerMode: "interrupt",
       input: { kind: "user", text: "privately: what did they send?", inputProvenance: A2A_HOSTED_OWNER_PROVENANCE },
     });
   });

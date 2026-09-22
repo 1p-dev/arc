@@ -126,11 +126,12 @@ function createHarness(options: { prepareMs?: number; runMs?: number } = {}) {
         return false;
       }
       return steerIntoActiveRun(SESSION_ID, input.text, {
-        source: "inter_session",
+        source: input.inputProvenance?.kind === "inter_session" ? "inter_session" : "user",
         steerId: item.deliveryId,
         clientMessageId: item.idempotencyKey,
         displayText: input.text,
-        teamChat: incoming,
+        ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+        ...(input.teamChat ? { teamChat: input.teamChat.record } : {}),
         ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
         onDrained: callbacks.onDrained,
         onLost: callbacks.onLost,
@@ -314,7 +315,7 @@ describe("a teammate reply into a receiver with several queued turns", () => {
     expect(harness.store.countQueued()).toBe(0);
   });
 
-  it("refuses steer-first for input that is neither a system entry nor inter-session", async () => {
+  it("refuses steer-first for an ordinary person's input", async () => {
     const harness = createHarness();
     harnesses.push(harness);
 
@@ -326,5 +327,74 @@ describe("a teammate reply into a receiver with several queued turns", () => {
         steerMode: "interrupt",
       }),
     ).toThrow(/inter-session/);
+  });
+});
+
+/**
+ * The owner writes to their agent inside a chat ANOTHER INSTANCE opened, while
+ * the turn the peer's message started is running.
+ *
+ * mai, 2026-09-22 (`agent:main:a2a:e843bb51d0c266f3`): the peer's row
+ * (`a2a:return_input:…`) held the chat's head from 20:55:55 until its turn
+ * ended at 20:56:18.801, the owner's row was first looked at 45 ms later, and
+ * it ran as a turn of its own after four tool calls it should have joined. It
+ * had been delivered `allow`, which only means something once a row reaches the
+ * head.
+ */
+describe("the owner's message in a chat a peer's turn is running in", () => {
+  const OWNER = { kind: "external_user", sourceChannel: "webchat", localAuthor: { kind: "owner" } } as const;
+
+  function deliverPeer(harness: Harness) {
+    harness.service.deliver({
+      sessionKey: SESSION_KEY,
+      idempotencyKey: "a2a:return_input:peer-1",
+      input: {
+        kind: "user",
+        text: "please check the maltese weather",
+        inputProvenance: { kind: "remote_peer", remoteAuthor: { kind: "agent", displayName: "Rae", peerId: "peer-rae" } },
+      },
+      steerMode: "interrupt",
+    });
+  }
+
+  function deliverOwner(harness: Harness) {
+    harness.service.deliver({
+      sessionKey: SESSION_KEY,
+      idempotencyKey: "owner-1",
+      input: { kind: "user", text: "tell me what they're asking about now", inputProvenance: OWNER },
+      steerMode: "interrupt",
+    });
+  }
+
+  it("joins the running turn instead of waiting behind the peer's row", async () => {
+    const harness = createHarness({ runMs: 400 });
+    harnesses.push(harness);
+
+    deliverPeer(harness);
+    await harness.service.drainNow();
+    await vi.waitFor(() => expect(harness.streaming).toBe(true));
+    // The peer's row is still the head: its turn is what is running.
+    expect(harness.store.countQueued()).toBe(1);
+
+    deliverOwner(harness);
+    await harness.service.waitForIdle();
+
+    const owner = harness.injected.filter((row) => row.content.includes("tell me what they're asking about now"));
+    expect(owner).toHaveLength(1);
+    expect(owner[0]?.runLabel).toBe("turn-1");
+    expect(harness.dispatched).toEqual(["a2a:return_input:peer-1"]);
+    expect(harness.store.countQueued()).toBe(0);
+  });
+
+  it("starts its own turn when the chat is idle", async () => {
+    const harness = createHarness();
+    harnesses.push(harness);
+
+    deliverOwner(harness);
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(harness.dispatched).toEqual(["owner-1"]);
+    expect(harness.injected).toHaveLength(0);
   });
 });

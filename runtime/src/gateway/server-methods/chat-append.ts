@@ -307,9 +307,13 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
             ...(forwardedAttachments ? { attachments: forwardedAttachments } : {}),
             ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
           },
-          // `allow` is the queue's ordinary mode. Every other caller of this
-          // method keeps the dedicated turn it has always reserved.
-          steerMode: hostedOwner ? "allow" : "defer",
+          // `interrupt`, not `allow`: the peer's row holds the chat's head for
+          // the whole turn it started, and an ordinary row behind it is not
+          // looked at until that turn ends, so `allow` never joined anything.
+          // `interrupt` claims this row by id and offers it to the running turn.
+          // Every other caller of this method keeps the dedicated turn it has
+          // always reserved.
+          steerMode: hostedOwner ? "interrupt" : "defer",
         });
         respond(true, {
           ok: true,

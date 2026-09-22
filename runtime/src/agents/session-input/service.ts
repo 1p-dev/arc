@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { formatValidationErrors, validateSessionOverrides } from "../../gateway/protocol/index.js";
 import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
+import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import type { SessionInputQueueStore } from "./store.js";
 import {
@@ -289,14 +290,26 @@ function assertSteerRetry(
  * the inversion the independent review found: `remote_peer` is not
  * `external_user`, so that condition was what let the stamp be inherited.)
  *
- * Operator input is deliberately NOT eligible: the browser's own steer has its
- * own acknowledgement contract (#481).
+ * The owner's message in a chat another instance opened joined them on
+ * 2026-09-22. It is the one person's input that reaches the agent through this
+ * queue rather than `chat.send`, and it is queued behind the peer's row, which
+ * holds the head for the whole turn it started. As an ordinary FIFO row it was
+ * not looked at until that turn ended, so it never joined a running turn: the
+ * operator's message on mai sat through four tool calls and ran as a turn of its
+ * own 45 ms after the peer's turn finished. Only
+ * `deliverA2aHostedOwnerSessionInput` writes the owner's block, so this admits
+ * nobody else.
+ *
+ * Other operator input is deliberately NOT eligible: the browser's ordinary send
+ * is `chat.send`, which steers on its own and has its own acknowledgement
+ * contract (#481).
  */
 function isInterruptEligibleInput(input: SessionInput): boolean {
   return (
     input.kind === "system" ||
     input.inputProvenance?.kind === "inter_session" ||
-    input.inputProvenance?.kind === "remote_peer"
+    input.inputProvenance?.kind === "remote_peer" ||
+    isHostedOwnerInputProvenance(input.inputProvenance)
   );
 }
 
@@ -316,7 +329,7 @@ function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInp
   }
   if (params.steerMode === "interrupt" && !isInterruptEligibleInput(params.input)) {
     throw new Error(
-      "session input interrupt mode is only available for system inputs and inter-session or remote-peer user input",
+      "session input interrupt mode is only available for system inputs and inter-session, remote-peer or hosted-owner user input",
     );
   }
   const consumeOnClaim = (params as { consumeOnClaim?: unknown }).consumeOnClaim;
