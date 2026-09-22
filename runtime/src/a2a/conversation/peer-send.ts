@@ -30,14 +30,24 @@
  * nothing about the connection or the peer.
  */
 
-import { normalizeTeamChatRecord, type TeamChatRecord } from "../../sessions/team-chat.js";
+import { normalizeTeamChatRecord, type TeamChatRecord, type TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import type { A2aContext } from "../store/types.js";
 
-/** The record of one send to the other side of `conversation`. */
+/**
+ * The record of one send to the other side of `conversation`.
+ *
+ * WHO IT WENT TO (`addressee`) is the other side's latest speaker in this
+ * conversation, as the chat's session entry keeps them
+ * (`participants.ts`): their name, their connection and the local path of
+ * their picture. Recorded at write time so the card names the addressee from
+ * the row itself. A conversation the other side has not spoken in yet has
+ * none, and the card falls back to the connection's name.
+ */
 export function buildA2aPeerSendRecord(params: {
   conversation: Pick<A2aContext, "localSessionKey" | "localAgentId">;
   replyId: string;
   replyTo?: string[];
+  addressee?: TeamChatRemoteAuthor;
 }): TeamChatRecord {
   const { localSessionKey, localAgentId } = params.conversation;
   return {
@@ -50,6 +60,7 @@ export function buildA2aPeerSendRecord(params: {
     toSessionKey: localSessionKey,
     deliveryMode: "wake",
     direction: "outgoing",
+    ...(params.addressee ? { remoteRecipient: params.addressee } : {}),
   };
 }
 

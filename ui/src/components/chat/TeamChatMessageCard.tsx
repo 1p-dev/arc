@@ -207,13 +207,20 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // its author claims: two people on two instances may claim the same one. Only
   // in a chat another instance started, and only for a peer this instance has
   // in its list.
-  const connectionLabel =
-    hosted && resolvedRemoteAuthor ? hosted.connectionLabels.get(resolvedRemoteAuthor.peerId) : undefined;
-  const connectionLabelMark = connectionLabel ? (
-    <span className="min-w-0 truncate font-normal text-muted-foreground" data-connection-label="true">
-      {connectionLabel}
-    </span>
-  ) : null;
+  const connectionLabelMarkFor = (peerId: string | undefined) => {
+    const label = hosted && peerId ? hosted.connectionLabels.get(peerId) : undefined;
+    return label ? (
+      <span className="min-w-0 truncate font-normal text-muted-foreground" data-connection-label="true">
+        {label}
+      </span>
+    ) : null;
+  };
+  const connectionLabelMark = connectionLabelMarkFor(resolvedRemoteAuthor?.peerId);
+  // "Shared with you" says an agent was shared WITH this instance. In a chat
+  // another instance started, this instance did the sharing, so the other
+  // side's agent was never shared with it and the badge would say the opposite
+  // of the truth. Everywhere else it stays.
+  const showRemoteAgentBadge = senderIsRemoteAgent && !hosted;
   // THE AGENT'S SEND TO THE OTHER SIDE OF A SHARED CHAT. The record names this
   // chat's agent at both ends (`isA2aPeerSendRecord`), so drawn as any other
   // outgoing card it would read "Wanda to Wanda" over a link back into this very
@@ -221,6 +228,13 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // calls it: a name with no face and no page here, and no conversation to open.
   const peerSend = isA2aPeerSendRecord(teamChat);
   const peerSendRecipientName = peerSend ? (hosted?.otherSideName ?? peerName(undefined, "")) : undefined;
+  // WHO IT WENT TO, when the row says: the other side's latest speaker as the
+  // runtime recorded them when this send was written (`remoteRecipient`), drawn
+  // with the name and face their own card is drawn with and the same muted
+  // connection mark. A row written before they had spoken, or before the
+  // record carried it, keeps the connection's name above.
+  const peerSendRecipient =
+    peerSend && teamChat?.remoteRecipient ? remoteAuthorPresentation(teamChat.remoteRecipient) : null;
   const destinationAgent = agentsById.get(destinationAgentId ?? "") ?? {
     id: destinationAgentId ?? "agent",
   };
@@ -303,7 +317,20 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             {/* Avatar and name open the AGENT's page like every other avatar;
                 the footer's "to conversation" link carries the session redirect. */}
-            {peerSendRecipientName ? (
+            {peerSendRecipient ? (
+              // A face and a name with no page here, so neither is a link.
+              <span className="flex min-w-0 items-center gap-1.5" data-a2a-peer-send-to="true">
+                <img
+                  src={getAgentAvatarUrl(peerSendRecipient.avatarSubject)}
+                  alt={`${peerSendRecipient.displayName} avatar`}
+                  onError={handleAvatarError(peerSendRecipient.avatarSubject)}
+                  className="h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-card shadow-sm"
+                  draggable={false}
+                />
+                <span className="ml-1.5 min-w-0 truncate">{peerSendRecipient.displayName}</span>
+                {connectionLabelMarkFor(teamChat?.remoteRecipient?.peerId)}
+              </span>
+            ) : peerSendRecipientName ? (
               <span className="min-w-0 truncate" data-a2a-peer-send-to="true">
                 {peerSendRecipientName}
               </span>
@@ -350,13 +377,13 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
               {senderDisplayName}
             </button>
             {connectionLabelMark}
-            {senderIsRemoteAgent ? <RemoteAgentBadge /> : null}
+            {showRemoteAgentBadge ? <RemoteAgentBadge /> : null}
           </>
         ) : (
           <>
             <span className="truncate">{senderDisplayName}</span>
             {connectionLabelMark}
-            {senderIsRemoteAgent ? <RemoteAgentBadge /> : null}
+            {showRemoteAgentBadge ? <RemoteAgentBadge /> : null}
           </>
         )}
       </div>

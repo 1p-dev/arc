@@ -44,7 +44,12 @@ import { createSessionTranscriptHeader } from "../../config/sessions.js";
 import { getEasyDb } from "../../easy-db/database.js";
 import { validateAgentParams } from "../../gateway/protocol/index.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
-import { A2A_SHARED_AVATAR_TYPES, findA2aSharedAvatar } from "../profile/avatar-store.js";
+import {
+  A2A_SHARED_AVATAR_TYPES,
+  findA2aSharedAvatar,
+  findA2aSharedAvatarPath,
+  writeA2aSharedAvatar,
+} from "../profile/avatar-store.js";
 import { resetA2aPeerPictureMemory } from "../profile/peer-picture.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { advanceA2aContextChain, getA2aContext, openA2aContext } from "../store/contexts.js";
@@ -637,6 +642,137 @@ describe("receiving a peer's message", () => {
     const key = /\/shared\/([^?]+)/.exec(refs[0] ?? "")?.[1] ?? "";
     expect(findA2aSharedAvatar(key)).not.toBeNull();
     resetA2aPeerPictureMemory();
+  });
+
+  /**
+   * THE IMPORTING SIDE WEARS THE FACE IT ALREADY KEEPS. A local agent asked
+   * an imported one with `teammate`, and the reply comes back into the LOCAL
+   * agent's chat as a remote author. The imported agent's picture was stored
+   * at import under its local id and the roster already draws it from there,
+   * so the row points at that same served path and nothing is fetched.
+   */
+  describe("a reply from an imported agent into a local agent's chat", () => {
+    async function setUpTeammateReply() {
+      const self = await ensureSelfA2aPeer();
+      if (!self.ok) {
+        throw new Error("self peer unavailable");
+      }
+      const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
+      const publication = await upsertA2aPublishedAgent({ hostPeerId: peer.peerId, hostAgentId: "researcher" });
+      const grant = await createA2aGrant({
+        direction: "import",
+        granteePeerId: self.peer.peerId,
+        publicationId: publication.publicationId,
+        state: "active",
+      });
+      await registerA2aImportedAgent({ localAgentId: "acme-researcher", grantId: grant.grantId });
+      env.writeAgentsConfig([{ id: "wanda" }, { id: "acme-researcher", runtime: { type: "a2a" } }]);
+      // The CALLER's chat: a local agent's, which is what makes this the input
+      // arm rather than the imported agent's own direct chat.
+      await openA2aContext({
+        grantId: grant.grantId,
+        role: "client",
+        peerContextId: "ctx-1",
+        localSessionKey: "agent:wanda:main",
+        localAgentId: "wanda",
+        returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+      });
+      return { grant };
+    }
+
+    const noFetch = {
+      fetchPicture: async () => {
+        throw new Error("the importing side fetched a picture it already keeps");
+      },
+    };
+
+    function deliveredAuthor() {
+      const input = delivered[0]?.input;
+      return input?.kind === "user" ? input.inputProvenance?.remoteAuthor : undefined;
+    }
+
+    it("carries the stored picture's local path", async () => {
+      const { grant } = await setUpTeammateReply();
+      await writeA2aSharedAvatar({ key: "acme-researcher", bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0] });
+      const outcome = await receiveA2aPeerMessage(
+        { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Researcher" },
+        { deliverSessionInput: fakeDeliver(), peerPicture: noFetch },
+      );
+      expect(outcome.disposition).toBe("input");
+      const author = deliveredAuthor();
+      expect(author).toMatchObject({ kind: "agent", displayName: "Rae" });
+      // The same path the roster and the Connections page draw it with: local,
+      // beginning with one slash, never a peer's address.
+      expect(author?.avatarRef).toBe(findA2aSharedAvatarPath("acme-researcher"));
+      expect(author?.avatarRef).toMatch(/^\/(?!\/)/);
+    });
+
+    it("carries none when no picture was stored", async () => {
+      const { grant } = await setUpTeammateReply();
+      await receiveA2aPeerMessage(
+        { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Researcher" },
+        { deliverSessionInput: fakeDeliver(), peerPicture: noFetch },
+      );
+      expect(deliveredAuthor()).toMatchObject({ kind: "agent", displayName: "Rae" });
+      expect(deliveredAuthor()).not.toHaveProperty("avatarRef");
+    });
+
+    it("does not put the agent's face on a person from the other side", async () => {
+      const { grant } = await setUpTeammateReply();
+      await writeA2aSharedAvatar({ key: "acme-researcher", bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0] });
+      const fromAPerson = readEasyWireEnvelope({
+        [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName: "Dana" } },
+      });
+      await receiveA2aPeerMessage(
+        { grantId: grant.grantId, event: peerMessage({ envelope: fromAPerson }), publishedAgentName: "Researcher" },
+        { deliverSessionInput: fakeDeliver(), peerPicture: noFetch },
+      );
+      expect(deliveredAuthor()).toMatchObject({ kind: "human", displayName: "Dana" });
+      expect(deliveredAuthor()).not.toHaveProperty("avatarRef");
+    });
+  });
+
+  /**
+   * WHO THE OTHER SIDE IS, KEPT FOR A SEND BACK TO THEM. The author the ingress
+   * builds is handed to the chat's participant record, whose own tests pin
+   * that an unchanged speaker costs no write (`participants.test.ts`). What is
+   * pinned here is that it is the SAME block the row carries, for the
+   * conversation it arrived in, before the turn it wakes; and that a store
+   * which cannot be written costs the message nothing.
+   */
+  it("hands the delivered author to the chat's participant record before the turn, and delivers if that fails", async () => {
+    const { grant, context } = await setUpPublished();
+    const order: string[] = [];
+    const recorded: Array<{ contextKey: string; author: unknown }> = [];
+    await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      {
+        deliverSessionInput: async (params) => {
+          order.push("deliver");
+          return await fakeDeliver()(params);
+        },
+        recordParticipant: async (conversation, author) => {
+          order.push("participant");
+          recorded.push({ contextKey: conversation.contextKey, author });
+          return true;
+        },
+      },
+    );
+    const input = delivered[0]?.input;
+    const author = input?.kind === "user" ? input.inputProvenance?.remoteAuthor : undefined;
+    expect(order).toEqual(["participant", "deliver"]);
+    expect(recorded).toEqual([{ contextKey: context.contextKey, author }]);
+
+    const failing = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage({ peerMessageId: "msg-2" }), publishedAgentName: "Rae" },
+      {
+        deliverSessionInput: fakeDeliver(),
+        recordParticipant: async () => {
+          throw new Error("the session store is not writable");
+        },
+      },
+    );
+    expect(failing.state).toMatchObject({ status: "delivered" });
   });
 
   it("attributes an envelope it cannot read to the published agent, never to a person", async () => {

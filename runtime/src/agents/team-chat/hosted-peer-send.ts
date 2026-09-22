@@ -57,6 +57,7 @@
 import crypto from "node:crypto";
 import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
 import { a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
+import { readA2aConversationAddressee } from "../../a2a/conversation/participants.js";
 import { buildA2aPeerSendRecord } from "../../a2a/conversation/peer-send.js";
 import { isTerminalA2aTaskState } from "../../a2a/conversation/task-state.js";
 import { readA2aContextReplyPokeUrl } from "../../a2a/store/contexts.js";
@@ -73,6 +74,7 @@ export type HostedPeerSendAnswer =
 export type HostedPeerSendDeps = {
   findConversation?: typeof findA2aHostedConversation;
   listTasks?: typeof listA2aTasksForContext;
+  readAddressee?: typeof readA2aConversationAddressee;
 };
 
 /** The arguments that would name a second target beside the route. */
@@ -141,6 +143,9 @@ export function answerHostedPeerSend(params: {
 
   const replyTo = Array.isArray(params.args.replyTo) ? [...new Set(params.args.replyTo.map(text).filter(Boolean))] : [];
   const replyId = crypto.randomUUID();
+  // Who it goes to, point-read from the chat's own entry, so the card names
+  // them from the row rather than by reading the chat back.
+  const addressee = (params.deps?.readAddressee ?? readA2aConversationAddressee)(conversation);
   return {
     kind: "answered",
     payload: {
@@ -156,7 +161,7 @@ export function answerHostedPeerSend(params: {
     teamChatMessages: [
       {
         message,
-        teamChat: buildA2aPeerSendRecord({ conversation, replyId, replyTo }),
+        teamChat: buildA2aPeerSendRecord({ conversation, replyId, replyTo, ...(addressee ? { addressee } : {}) }),
         provenance: { kind: "inter_session", sourceSessionKey: route, sourceTool: "teammate" },
       },
     ],

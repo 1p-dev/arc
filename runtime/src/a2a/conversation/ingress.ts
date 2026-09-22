@@ -58,11 +58,13 @@ import {
 import { A2A_INCOMING_GRANT_DIRECTION, isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
 import { InlineUserTurnRejectedError } from "../../gateway/inline-user-turn-limit.js";
 import { deliverA2aPeerSessionInput } from "../../gateway/session-input-runtime.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import { resolveA2aExecution } from "../dispatch/remote-execution.js";
+import { findA2aSharedAvatarPath } from "../profile/avatar-store.js";
 import { type A2aPeerPictureDeps, resolveA2aPeerAuthorAvatar } from "../profile/peer-picture.js";
 import { findA2aContext, markA2aContextDeleted, recordA2aContextChain } from "../store/contexts.js";
-import { getA2aGrant } from "../store/grants.js";
+import { getA2aGrant, getA2aImportedAgentByGrant } from "../store/grants.js";
 import { touchA2aTask } from "../store/tasks.js";
 import type { A2aContext, A2aGrant } from "../store/types.js";
 import type { A2aInboundEvent } from "../transport/types.js";
@@ -76,6 +78,7 @@ import {
   isKeyableSegment,
 } from "./correlation.js";
 import { type A2aExchangeState, notifyA2aExchangeState } from "./native-state.js";
+import { recordA2aConversationParticipant } from "./participants.js";
 import { appendA2aProjectedReply } from "./projection-append.js";
 
 /** The tool name stamped on every remote turn's provenance. */
@@ -83,6 +86,8 @@ export const A2A_INGRESS_SOURCE_TOOL = "a2a-adapter";
 
 /** The channel name stamped on every remote turn's provenance. */
 export const A2A_INGRESS_SOURCE_CHANNEL = "a2a";
+
+const log = createSubsystemLogger("a2a-conversation");
 
 export type A2aInboundDisposition = "input" | "projection";
 
@@ -101,15 +106,27 @@ export type A2aIngressDeps = {
   now: () => number;
   /** How a speaking peer agent's picture is fetched and how long it is waited for. */
   peerPicture: A2aPeerPictureDeps;
+  /** Where the other side's latest speaker is kept for a send back to them. */
+  recordParticipant: typeof recordA2aConversationParticipant;
 };
 
 /**
- * The local copy of the speaking agent's picture, importing it on first sight.
+ * The local copy of the speaking agent's picture.
  *
- * Only on a connection this instance HOSTS, because the path is joined to the
- * grant's return origin and that column is the asking side's address only on
- * an export grant. Only for an agent, because a person's face does not travel
- * this round. See `profile/peer-picture.ts` for the key and the wait.
+ * ON A CONNECTION THIS INSTANCE HOSTS it is imported on first sight, because
+ * the path is joined to the grant's return origin and that column is the asking
+ * side's address only on an export grant. See `profile/peer-picture.ts` for the
+ * key and the wait.
+ *
+ * ON ONE IT IMPORTED the speaker is the shared agent, whose picture was stored
+ * at import under its local agent id: the same file the roster and the
+ * Connections page draw it with. So nothing is fetched, and a reply that comes
+ * back into a local agent's chat after a teammate consult wears that face
+ * instead of a generated stand-in. No stored picture, no face.
+ *
+ * Only for an agent either way, because a person's face does not travel this
+ * round. An envelope this instance cannot read degrades to the published agent
+ * (`resolveA2aWireAuthor`), so on the importing side it is that agent's face.
  */
 async function peerAuthorAvatarRef(
   grant: A2aGrant,
@@ -117,7 +134,15 @@ async function peerAuthorAvatarRef(
   envelope: A2aWireEnvelopeRead,
   deps: A2aPeerPictureDeps | undefined,
 ): Promise<string | undefined> {
-  if (grant.direction !== A2A_INCOMING_GRANT_DIRECTION || !grant.returnOrigin || !envelope.ok) {
+  if (grant.direction !== A2A_INCOMING_GRANT_DIRECTION) {
+    if (envelope.ok && envelope.envelope.author.kind !== "agent") {
+      return undefined;
+    }
+    const imported = getA2aImportedAgentByGrant(grant.grantId);
+    const stored = imported ? findA2aSharedAvatarPath(imported.localAgentId) : null;
+    return stored ?? undefined;
+  }
+  if (!grant.returnOrigin || !envelope.ok) {
     return undefined;
   }
   const author = envelope.envelope.author;
@@ -445,6 +470,15 @@ export async function receiveA2aPeerMessage(
       context.localSessionKey,
       disposition,
     );
+  }
+  // Who the other side is, kept on the chat's entry when it changed, so a send
+  // back to them names its addressee (`participants.ts`). Before the delivery,
+  // so the turn this wakes already sees it. A display fact: a store that cannot
+  // be written costs the card its name and never the message.
+  try {
+    await (deps.recordParticipant ?? recordA2aConversationParticipant)(context, remoteAuthor);
+  } catch (error) {
+    log.warn(`evt=a2a_participant_not_recorded context=${context.contextKey} error=${JSON.stringify(String(error))}`);
   }
   try {
     const delivery = await deliverSessionInput({

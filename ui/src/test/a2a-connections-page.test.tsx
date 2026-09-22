@@ -743,6 +743,64 @@ describe("Connections page", () => {
     expect(paramsFor("a2a.grant.revoke")).toEqual({ grantId: "grant_1" });
   });
 
+  /**
+   * NAMING A CONNECTION AFTER THE PAIRING. The name is this installation's
+   * own and lives on the peer, so it goes through `a2a.peer.rename` with the
+   * peer's id, and the page reads the lists again to show it. Clearing sends
+   * null, which the runtime reads as "name it by its address again".
+   */
+  it("renames a connection in place through a2a.peer.rename, and reads the lists again", async () => {
+    answers["a2a.peer.rename"] = { ok: true, payload: { peer: { ...PEER, label: "Nordvik office" } } };
+    renderPage(TAB.sharedByYou);
+    await settled();
+    const row = document.querySelector<HTMLElement>('[data-a2a-grant="grant_1"]');
+    expect(row).not.toBeNull();
+    const reads = methodsCalled().filter((method) => method === "a2a.peer.list").length;
+
+    fireEvent.click(within(row!).getByRole("button", { name: "Rename" }));
+    const box = within(row!).getByLabelText("Your name for them");
+    expect(box).toHaveValue("Nordvik");
+    expect(box).toHaveAttribute("maxLength", "64");
+    fireEvent.change(box, { target: { value: "  Nordvik office  " } });
+    fireEvent.click(within(row!).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.peer.rename"));
+    expect(paramsFor("a2a.peer.rename")).toEqual({ peerId: "peer_1", label: "Nordvik office" });
+    await waitFor(() =>
+      expect(methodsCalled().filter((method) => method === "a2a.peer.list").length).toBeGreaterThan(reads),
+    );
+    await waitFor(() => expect(within(row!).queryByLabelText("Your name for them")).toBeNull());
+  });
+
+  it("clears a connection's name with null", async () => {
+    answers["a2a.peer.rename"] = { ok: true, payload: { peer: { ...PEER, label: undefined } } };
+    renderPage(TAB.sharedByYou);
+    await settled();
+    const row = document.querySelector<HTMLElement>('[data-a2a-grant="grant_1"]')!;
+
+    fireEvent.click(within(row).getByRole("button", { name: "Rename" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Clear name" }));
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.peer.rename"));
+    expect(paramsFor("a2a.peer.rename")).toEqual({ peerId: "peer_1", label: null });
+  });
+
+  it("says the runtime's refusal when a name cannot be used, and keeps the box open", async () => {
+    answers["a2a.peer.rename"] = {
+      ok: false,
+      error: { code: "INVALID_REQUEST", message: "invalid_label", details: { reason: "invalid_label" } },
+    };
+    renderPage(TAB.sharedByYou);
+    await settled();
+    const row = document.querySelector<HTMLElement>('[data-a2a-grant="grant_1"]')!;
+
+    fireEvent.click(within(row).getByRole("button", { name: "Rename" }));
+    fireEvent.change(within(row).getByLabelText("Your name for them"), { target: { value: "x" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(h.toastError).toHaveBeenCalled());
+    expect(String(h.toastError.mock.calls[0]?.[0])).not.toBe("invalid_label");
+    expect(within(row).getByLabelText("Your name for them")).toBeInTheDocument();
+  });
+
   it("ends nothing when the person cancels", async () => {
     renderPage(TAB.sharedByYou);
     await settled();

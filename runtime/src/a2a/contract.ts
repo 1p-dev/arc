@@ -70,6 +70,11 @@ export const A2A_RPC_METHODS = {
 
   /** Paired peers and every grant, live or ended. */
   peerList: "a2a.peer.list",
+  /**
+   * This instance's own name for a connection, or null to clear it. Stays
+   * here: the other side never sees it.
+   */
+  peerRename: "a2a.peer.rename",
   /** End one grant. Terminal and idempotent. */
   grantRevoke: "a2a.grant.revoke",
   /** Imported agents, each with whether it may currently be dispatched. */
@@ -244,6 +249,11 @@ export const A2A_MANAGEMENT_TOOL_ACTIONS = [
   /** Take an imported roster row away. */
   "forget",
   /**
+   * This instance's own name for a connection, or clear it. The same function
+   * as `a2a.peer.rename`, and the name never leaves this instance.
+   */
+  "rename",
+  /**
    * Open a sandboxed agent to anyone, and get the address back once.
    *
    * The second admission class, in one step and with no approval: the operator's
@@ -289,8 +299,13 @@ export type A2aManagementToolArgs = {
   publicationId?: string;
   /** `request`: the URL the other person sent. */
   url?: string;
-  /** `request`: our own name for the peer. */
-  label?: string;
+  /**
+   * `request`: our own name for the peer. `rename`: the new one, where empty or
+   * null clears it.
+   */
+  label?: string | null;
+  /** `rename`: which connection, by the peer id `list` shows. */
+  peerId?: string;
   /** `revoke`: which grant. */
   grantId?: string;
   /** `forget`: which roster row. */
@@ -611,6 +626,10 @@ export const A2A_OPERATOR_REFUSAL_REASONS = [
   "not_local",
   "not_imported",
   "unknown_grant",
+  /** No such connection to rename, or it is this instance's own row. */
+  "unknown_peer",
+  /** A connection's name that is too long, or not text a person would type on one line. */
+  "invalid_label",
   /** This instance cannot read its own key, so it cannot pair with anything. */
   "identity_unavailable",
   /** Only a sandboxed agent may be opened to anyone. */

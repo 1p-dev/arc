@@ -33,6 +33,7 @@ export const A2A_RPC = {
   pairApprove: "a2a.pair.approve",
   pairReject: "a2a.pair.reject",
   peerList: "a2a.peer.list",
+  peerRename: "a2a.peer.rename",
   grantRevoke: "a2a.grant.revoke",
   importedList: "a2a.imported.list",
   importedRemove: "a2a.imported.remove",
@@ -262,6 +263,7 @@ export type A2aPairApproveResult = {
   publication: A2aPublicationRow;
 };
 export type A2aPeerListResult = { peers: A2aPeerRow[]; grants: A2aGrantRow[] };
+export type A2aPeerRenameResult = { peer: A2aPeerRow };
 
 /**
  * An open publication: a sandboxed agent anybody may talk to.
@@ -510,6 +512,9 @@ export function importedLocalAgent<T extends { id: string }>(
  */
 export const A2A_SHARE_NAME_MAX_CHARS = 128;
 export const A2A_SHARE_DESCRIPTION_MAX_CHARS = 280;
+
+/** How long this installation's own name for a connection may be. Pinned the same way. */
+export const A2A_PEER_LABEL_MAX_CHARS = 64;
 
 /** Plain words for the authorization direction, from this instance's side. */
 export function directionWords(direction: A2aGrantDirection): { noun: string; sentence: string } {

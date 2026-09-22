@@ -45,6 +45,16 @@ export const A2A_DISPLAY_NAME_MAX_CHARS = 128;
 export const A2A_SHARE_DESCRIPTION_MAX_CHARS = 280;
 
 /**
+ * How long this instance's own name for a connection may be.
+ *
+ * Shorter than a share name because it is drawn beside one: in a shared chat
+ * it follows the other side's name, and on the Connections page it sits on the
+ * line under a shared agent's. It is a nickname, and a nickname that needs more
+ * than this is a description.
+ */
+export const A2A_PEER_LABEL_MAX_CHARS = 64;
+
+/**
  * Characters text may not contain.
  *
  * C0 and C1 controls, because one of them would break the single line this is

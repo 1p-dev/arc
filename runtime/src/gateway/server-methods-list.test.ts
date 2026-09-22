@@ -61,6 +61,7 @@ const ADVERTISED = [
   "a2a.open.suspend",
   "a2a.open.update",
   "a2a.peer.list",
+  "a2a.peer.rename",
   "a2a.publication.list",
   "a2a.share.preview",
   "a2a.publish",

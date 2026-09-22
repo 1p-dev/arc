@@ -2,7 +2,7 @@
 name: ui-connections
 parent: ui-admin
 description: "The Connections page (/admin/connections): share an agent with another Easy installation, or open one to the public. Tabs: Shared by you, Requests, Shared with you, Public links. Load when the operator asks where to share an agent, about a link or a code, who has access, or if sharing is safe."
-tags: [connections, share, sharing, shared, publish, link, share-link, pairing, pair, code, approve, turn-down, request, requests, waiting, access, who-has-access, end-access, revoke, stop-sharing, new-link, remove, refresh-card, imported, remote-agent, another-installation, other-instance, shared-chat, remote-operator, received-files, public, public-link, public-links, open-to-anyone, sandboxed, website-chat, chat-bot, support-bot, limits, turns, retention, suspend, resume, new-address, rotate, close, copy-link, view-agent, review-requests, security, safe, safety, is-it-safe, trust, unexpected-request]
+tags: [connections, share, sharing, shared, publish, link, share-link, pairing, pair, code, approve, turn-down, request, requests, waiting, access, who-has-access, end-access, revoke, rename, rename-connection, stop-sharing, new-link, remove, refresh-card, imported, remote-agent, another-installation, other-instance, shared-chat, remote-operator, received-files, public, public-link, public-links, open-to-anyone, sandboxed, website-chat, chat-bot, support-bot, limits, turns, retention, suspend, resume, new-address, rotate, close, copy-link, view-agent, review-requests, security, safe, safety, is-it-safe, trust, unexpected-request]
 metadata:
   easy:
     emoji: "\U0001F517"
@@ -54,7 +54,7 @@ Somebody who opened a link and asked. The tab carries a count while anyone is wa
 - **Agents shared with you** lists what arrived, each with the card its owner wrote and the installation it runs on. **View agent** opens its own page. **Refresh card** asks that installation for the name, description and picture again; when it cannot be reached the row keeps what it had and says so. **Remove** takes the agent out of the agent list and ends the access with it. A row that cannot be used right now says why.
 - **Access you have been given** ends an approval and keeps the row.
 - The agent itself sits in the Agents list with a **Shared with you** badge, and its chat says that messages leave this installation. While the other installation has not answered, the chat says it is waiting for the agent by name, and **Stop** ends the wait. A message that did not go through gets one plain line saying so. Files cannot be attached in that chat yet.
-- Another installation is called by the name the operator gave it when they asked, otherwise by the address it answers at, otherwise by the start of its key. The short fingerprint of its key is always beside the name, because two installations can be given the same one.
+- Another installation is called by the name the operator gave it when they asked, otherwise by the address it answers at, otherwise by the start of its key. The short fingerprint of its key is always beside the name, because two installations can be given the same one. **Rename** beside that name, on a row under Who has access or Access you have been given, sets the operator's own name for that installation or clears it; the name stays on this installation and the other side never sees it.
 
 ## Public links
 

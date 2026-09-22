@@ -203,12 +203,20 @@ describe("the other person's message in a shared chat", () => {
 });
 
 describe("the other instance's AGENT in a shared chat", () => {
-  it("shows the agent under its name, marked as one, with the connection's label", () => {
+  it("shows the agent under its name with the connection's label, and no \"Shared with you\"", () => {
     renderRow(fromPeer({ kind: "agent", displayName: "Planner", peerId: "peer-1" }));
     expect(screen.getByText("Planner")).toBeInTheDocument();
     expect(document.querySelector("[data-connection-label]")).toHaveTextContent("Acme Ltd");
-    expect(document.querySelector("[data-remote-agent-badge]")).not.toBeNull();
+    // This instance shared with THEM, so their agent was never shared with it:
+    // the badge would say the opposite of the truth here.
+    expect(document.querySelector("[data-remote-agent-badge]")).toBeNull();
     expect(screen.queryByText("Operator")).toBeNull();
+  });
+
+  it("CONTROL: on the importing side, outside a shared chat, the agent keeps its badge", () => {
+    renderRow(fromPeer({ kind: "agent", displayName: "Planner", peerId: "peer-1" }), null);
+    expect(screen.getByText("Planner")).toBeInTheDocument();
+    expect(document.querySelector("[data-remote-agent-badge]")).not.toBeNull();
   });
 
   it('shows a nameless one as "Remote Agent", which is what the runtime stores for it', () => {
@@ -236,6 +244,42 @@ describe("this agent's send to the other side", () => {
     expect(screen.queryByText("to conversation")).toBeNull();
     expect(screen.getByText("sent to the other installation").closest("button")).toBeNull();
     expect(screen.getByText("sent to the other installation")).not.toHaveAttribute("title");
+  });
+
+  /**
+   * WHO IT WENT TO, FROM THE ROW. The runtime writes the other side's latest
+   * speaker onto the send's record when it is sent (`remoteRecipient`), so the
+   * card reads like a local teammate card: from the agent, to a face and a name,
+   * with the connection's mark beside it as their own cards carry.
+   */
+  it("names the other side's latest speaker with their face and the connection's label, when the row says", () => {
+    renderRow(
+      sendToTheirSide({
+        remoteRecipient: {
+          kind: "agent",
+          displayName: "Easy",
+          peerId: "peer-1",
+          avatarRef: "/__avatars__/shared/peer-abc?v=1",
+        },
+      }),
+    );
+    const recipient = document.querySelector("[data-a2a-peer-send-to]");
+    expect(recipient).toHaveTextContent("Easy");
+    expect(recipient?.closest("button")).toBeNull();
+    const face = screen.getByAltText("Easy avatar");
+    expect(recipient?.contains(face)).toBe(true);
+    expect(face.getAttribute("src")).toContain("/__avatars__/shared/peer-abc");
+    expect(recipient?.querySelector("[data-connection-label]")).toHaveTextContent("Acme Ltd");
+    // Still from this chat's own agent, and still no link back into this chat.
+    expect(screen.getByRole("button", { name: "Wanda" })).toBeInTheDocument();
+    expect(screen.queryByText("to conversation")).toBeNull();
+  });
+
+  it("draws a person on the other side the way their own card does, with the generated face", () => {
+    renderRow(sendToTheirSide({ remoteRecipient: { kind: "human", displayName: "Operator", peerId: "peer-1" } }));
+    const recipient = document.querySelector("[data-a2a-peer-send-to]");
+    expect(recipient).toHaveTextContent("Remote Operator");
+    expect(screen.getByAltText("Remote Operator avatar")).toBeInTheDocument();
   });
 
   it("names the other side generically when the chat's view has no label for it", () => {
