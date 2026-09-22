@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { PauseCircle, PlayCircle, RefreshCw, Sliders, Trash2 } from "lucide-react";
 
 import { RowAction } from "@/components/connections/RowAction";
@@ -35,6 +35,7 @@ import { OpenLinkLimitsForm, type OpenLinkLimits } from "./OpenLinkLimitsForm";
 export function OpenLinkCard({
   row,
   name,
+  face,
   busy,
   onConfirm,
   onSuspend,
@@ -46,6 +47,8 @@ export function OpenLinkCard({
   row: A2aOpenPublicationRow;
   /** What the publication is called, resolved by the section. */
   name: string;
+  /** The agent's face, drawn by the section the same way for every row. */
+  face?: ReactNode;
   busy: boolean;
   onConfirm: () => void;
   onSuspend: () => void;
@@ -79,12 +82,15 @@ export function OpenLinkCard({
       data-a2a-open={row.publicationId}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-foreground">{name}</p>
-          <p className="text-[11px] text-muted-foreground" data-a2a-open-state={row.state}>
-            {a2aOpenStateWords(row.state)}
-            {row.hasLink ? " · anyone with the address can talk to it" : " · no address exists yet"}
-          </p>
+        <div className="flex min-w-0 items-start gap-2.5">
+          {face}
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium text-foreground">{name}</p>
+            <p className="text-[11px] text-muted-foreground" data-a2a-open-state={row.state}>
+              {a2aOpenStateWords(row.state)}
+              {row.hasLink ? " · anyone with the address can talk to it" : " · no address exists yet"}
+            </p>
+          </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           {row.state === "pending" ? (
