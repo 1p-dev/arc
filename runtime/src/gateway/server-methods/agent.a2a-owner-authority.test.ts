@@ -21,6 +21,15 @@ import type { GatewayRequestContext } from "./types.js";
 
 const commandSpy = vi.hoisted(() => vi.fn());
 const sessionEntry = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+const principal = vi.hoisted(() => ({ jailed: false }));
+
+// Whether the hosted agent is jailed decides the chat's crossing: a jailed
+// agent's reply crosses by itself (`capture`), anyone else's only by an
+// explicit `teammate` send (`send`). See `a2a/conversation/hosted-turn.ts`.
+vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: () => principal.jailed,
+}));
 
 vi.mock("../../commands/agent.js", () => ({
   agentCommand: commandSpy,
@@ -136,6 +145,7 @@ beforeEach(() => {
   commandSpy.mockReset();
   commandSpy.mockResolvedValue({ runId: "run-1" });
   sessionEntry.value = {};
+  principal.jailed = false;
   env = createA2aTestEnvironment("a2a-owner-authority-");
   env.writeAgentsConfig([{ id: "general", default: true }]);
 });
@@ -346,6 +356,61 @@ describe("a hosted conversation's chat", () => {
 
     expect(refusal(reEntry)?.details?.reason).not.toBe("no_return_channel");
     expect(commandSpy).toHaveBeenCalled();
+  });
+
+  describe("a local teammate's message", () => {
+    // What the durable queue dispatches when a teammate on this instance
+    // answers the hosted agent (`agents/team-chat/runtime-thread.ts`): the
+    // teammate's words, `inter_session` provenance and an incoming record.
+    const teammateTurn = {
+      sessionKey: HOSTED_SESSION_KEY,
+      message: "the quarterly figure is 42",
+      inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", sourceTool: "teammate" },
+      teamChat: {
+        record: {
+          threadId: "thread-1",
+          fromAgentId: "main",
+          fromSessionKey: "agent:main:main",
+          toAgentId: "general",
+          toSessionKey: HOSTED_SESSION_KEY,
+          deliveryMode: "wake",
+          direction: "incoming",
+        },
+      },
+    };
+
+    it("is taken from the queue's own dispatch in a team chat, where nothing crosses unless the agent sends it", async () => {
+      // Live on 2026-09-23: the hosted agent consulted a local teammate, the
+      // teammate answered, and the answer was refused here three times and
+      // dropped, so the agent never heard it.
+      await openHostedConversation();
+
+      await invokeAgent(teammateTurn, { internal: { allowRemoteAuthorAttribution: true } });
+
+      expect(commandSpy).toHaveBeenCalled();
+      expect(dispatchedRun().senderIsOwner).toBe(false);
+    });
+
+    it("is refused where the chat's agent is jailed, because its answer to the teammate would cross", async () => {
+      principal.jailed = true;
+      await openHostedConversation();
+
+      const respond = await invokeAgent(teammateTurn, { internal: { allowRemoteAuthorAttribution: true } });
+
+      expect(refusal(respond)?.details?.reason).toBe("no_return_channel");
+      expect(commandSpy).not.toHaveBeenCalled();
+    });
+
+    it("is refused from a connection that merely DECLARES the team-chat record", async () => {
+      // The door and not the declaration: `teamChat` and `inter_session` are
+      // both on the wire schema, so an admin connection can say them.
+      await openHostedConversation();
+
+      const respond = await invokeAgent(teammateTurn, { connect: { scopes: ["operator.admin"] } });
+
+      expect(refusal(respond)?.details?.reason).toBe("no_return_channel");
+      expect(commandSpy).not.toHaveBeenCalled();
+    });
   });
 
   it("leaves the same agent's ordinary chat alone", async () => {

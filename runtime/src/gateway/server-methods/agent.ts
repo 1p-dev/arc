@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
+import { a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { isRegisteredAgentId } from "../../agents/agent-scope.js";
@@ -810,12 +811,31 @@ export const agentHandlers: GatewayRequestHandlers = {
     // refused above from any connection but the durable queue's, and the one
     // door that writes such a row is `chat.appendMessage`'s. A CLI, a channel,
     // a flow, cron and a webhook are refused as before.
+    //
+    // A FOURTH FACT, 2026-09-23: A LOCAL TEAMMATE, IN A TEAM CHAT. In a `send`
+    // chat the agent may consult a teammate on this instance, and the
+    // teammate's answer comes back as a team-chat delivery: a durable row
+    // carrying an incoming `TeamChatRecord` with no remote author and
+    // `inter_session` provenance (`agents/team-chat/runtime-thread.ts`). It was
+    // refused here, dropped after three attempts, and the agent never heard the
+    // answer it asked for. It is safe because nothing crosses in a `send` chat
+    // unless the agent sends it with `teammate`, so the teammate's words stay
+    // on this instance like the owner's. The same rule holds: the queue's own
+    // dispatch, never a connection declaring the record. In a `capture` chat
+    // the agent's reply to the teammate would itself cross, so there it is
+    // still refused.
     if (requestedSessionKeyRaw && findA2aHostedConversation(requestedSessionKeyRaw)) {
       const fromQueue = resolveAllowRemoteAuthorFromClient(client);
       const fromPeer = declaredInputProvenance?.kind === "remote_peer" && fromQueue;
       const fromOwner = declaredInputProvenance?.localAuthor?.kind === "owner" && fromQueue;
+      const fromLocalTeammate =
+        fromQueue &&
+        declaredInputProvenance?.kind === "inter_session" &&
+        teamChat?.record.direction === "incoming" &&
+        teamChat.record.remoteAuthor === undefined &&
+        a2aHostedCrossing(requestedSessionKeyRaw) === "send";
       const platformReEntry = inputSystemEntry !== undefined && allowInternalSystemEntry;
-      if (!fromPeer && !fromOwner && !platformReEntry) {
+      if (!fromPeer && !fromOwner && !fromLocalTeammate && !platformReEntry) {
         const hostedAgentId = resolveAgentIdFromSessionKey(requestedSessionKeyRaw) ?? "";
         respond(
           false,
