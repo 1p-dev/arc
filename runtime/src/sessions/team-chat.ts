@@ -80,6 +80,18 @@ export type TeamChatRecord = {
    * carries its author on the input provenance instead, and not here.
    */
   remoteAuthor?: TeamChatRemoteAuthor;
+  /**
+   * Who an OUTGOING send to another instance was addressed to: the other
+   * side's latest speaker, as this instance attributed them when they last
+   * wrote (`a2a/conversation/peer-send.ts`).
+   *
+   * Its own field because `remoteAuthor` is the SENDER, and every reader --
+   * the model marker, the card -- takes it as the one who spoke. The addressee
+   * is only ever drawn: it names nobody to the model and routes nothing.
+   * Absent on every local send and on a send written before the other side
+   * had said anything.
+   */
+  remoteRecipient?: TeamChatRemoteAuthor;
 };
 
 export type TeamChatReplyRoute = {
@@ -184,6 +196,7 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
     taskId: readOptionalString(record.taskId),
     chain: normalizeTeamChatCausalChain(record.chain),
     remoteAuthor: normalizeTeamChatRemoteAuthor(record.remoteAuthor),
+    remoteRecipient: normalizeTeamChatRemoteAuthor(record.remoteRecipient),
   };
 }
 

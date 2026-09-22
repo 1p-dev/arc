@@ -289,6 +289,12 @@ export type UiTeamChatRecord = {
    * honest way: as the agent the record already names.
    */
   remoteAuthor?: UiTeamChatRemoteAuthor;
+  /**
+   * Who an OUTGOING send to another instance went to: the other side's latest
+   * speaker when the send was written. Only ever drawn, beside the send; never
+   * read as the sender, which is `remoteAuthor`'s job. Absent on older rows.
+   */
+  remoteRecipient?: UiTeamChatRemoteAuthor;
 };
 
 /** UI-side mirror of the runtime's SystemEntryMeta (kept loose -- the UI only
@@ -367,6 +373,7 @@ function readTeamChatRecord(value: unknown): UiTeamChatRecord | undefined {
     taskId: optionalString(record.taskId),
     chain,
     remoteAuthor: readTeamChatRemoteAuthor(record.remoteAuthor),
+    remoteRecipient: readTeamChatRemoteAuthor(record.remoteRecipient),
   };
 }
 

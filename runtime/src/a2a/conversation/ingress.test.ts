@@ -732,6 +732,49 @@ describe("receiving a peer's message", () => {
     });
   });
 
+  /**
+   * WHO THE OTHER SIDE IS, KEPT FOR A SEND BACK TO THEM. The author the ingress
+   * builds is handed to the chat's participant record, whose own tests pin
+   * that an unchanged speaker costs no write (`participants.test.ts`). What is
+   * pinned here is that it is the SAME block the row carries, for the
+   * conversation it arrived in, before the turn it wakes; and that a store
+   * which cannot be written costs the message nothing.
+   */
+  it("hands the delivered author to the chat's participant record before the turn, and delivers if that fails", async () => {
+    const { grant, context } = await setUpPublished();
+    const order: string[] = [];
+    const recorded: Array<{ contextKey: string; author: unknown }> = [];
+    await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage(), publishedAgentName: "Rae" },
+      {
+        deliverSessionInput: async (params) => {
+          order.push("deliver");
+          return await fakeDeliver()(params);
+        },
+        recordParticipant: async (conversation, author) => {
+          order.push("participant");
+          recorded.push({ contextKey: conversation.contextKey, author });
+          return true;
+        },
+      },
+    );
+    const input = delivered[0]?.input;
+    const author = input?.kind === "user" ? input.inputProvenance?.remoteAuthor : undefined;
+    expect(order).toEqual(["participant", "deliver"]);
+    expect(recorded).toEqual([{ contextKey: context.contextKey, author }]);
+
+    const failing = await receiveA2aPeerMessage(
+      { grantId: grant.grantId, event: peerMessage({ peerMessageId: "msg-2" }), publishedAgentName: "Rae" },
+      {
+        deliverSessionInput: fakeDeliver(),
+        recordParticipant: async () => {
+          throw new Error("the session store is not writable");
+        },
+      },
+    );
+    expect(failing.state).toMatchObject({ status: "delivered" });
+  });
+
   it("attributes an envelope it cannot read to the published agent, never to a person", async () => {
     const { grant } = await setUpPublished();
     const fromTheFuture = readEasyWireEnvelope({

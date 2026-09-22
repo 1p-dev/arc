@@ -58,6 +58,7 @@ import {
 import { A2A_INCOMING_GRANT_DIRECTION, isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
 import { InlineUserTurnRejectedError } from "../../gateway/inline-user-turn-limit.js";
 import { deliverA2aPeerSessionInput } from "../../gateway/session-input-runtime.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import { resolveA2aExecution } from "../dispatch/remote-execution.js";
 import { findA2aSharedAvatarPath } from "../profile/avatar-store.js";
@@ -77,6 +78,7 @@ import {
   isKeyableSegment,
 } from "./correlation.js";
 import { type A2aExchangeState, notifyA2aExchangeState } from "./native-state.js";
+import { recordA2aConversationParticipant } from "./participants.js";
 import { appendA2aProjectedReply } from "./projection-append.js";
 
 /** The tool name stamped on every remote turn's provenance. */
@@ -84,6 +86,8 @@ export const A2A_INGRESS_SOURCE_TOOL = "a2a-adapter";
 
 /** The channel name stamped on every remote turn's provenance. */
 export const A2A_INGRESS_SOURCE_CHANNEL = "a2a";
+
+const log = createSubsystemLogger("a2a-conversation");
 
 export type A2aInboundDisposition = "input" | "projection";
 
@@ -102,6 +106,8 @@ export type A2aIngressDeps = {
   now: () => number;
   /** How a speaking peer agent's picture is fetched and how long it is waited for. */
   peerPicture: A2aPeerPictureDeps;
+  /** Where the other side's latest speaker is kept for a send back to them. */
+  recordParticipant: typeof recordA2aConversationParticipant;
 };
 
 /**
@@ -464,6 +470,15 @@ export async function receiveA2aPeerMessage(
       context.localSessionKey,
       disposition,
     );
+  }
+  // Who the other side is, kept on the chat's entry when it changed, so a send
+  // back to them names its addressee (`participants.ts`). Before the delivery,
+  // so the turn this wakes already sees it. A display fact: a store that cannot
+  // be written costs the card its name and never the message.
+  try {
+    await (deps.recordParticipant ?? recordA2aConversationParticipant)(context, remoteAuthor);
+  } catch (error) {
+    log.warn(`evt=a2a_participant_not_recorded context=${context.contextKey} error=${JSON.stringify(String(error))}`);
   }
   try {
     const delivery = await deliverSessionInput({

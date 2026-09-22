@@ -93,6 +93,27 @@ export type AcpSessionRuntimeOptions = {
   backendExtras?: Record<string, string>;
 };
 
+/**
+ * Somebody on the other side of a conversation this chat holds with another
+ * instance, as this instance last attributed them.
+ *
+ * One per conversation, keyed by the conversation's context key: the other
+ * side's latest speaker there. Written by the A2A ingress only when the name,
+ * the kind or the picture changed (`a2a/conversation/participants.ts`), and read
+ * by a send back to them to name its addressee. A display fact: it confers no
+ * authority and routes nothing.
+ */
+export type SessionParticipant = {
+  /** The conversation's context key (`<grantId>:<peerContextId>`). */
+  id: string;
+  kind: "agent" | "human" | "visitor";
+  displayName: string;
+  /** This instance's id for the connection they spoke over. */
+  peerId: string;
+  /** A same-origin path to a picture this instance keeps, never a peer's URL. */
+  avatarRef?: string;
+};
+
 export type SessionEntry = {
   /**
    * Last delivered heartbeat payload (used to suppress duplicate heartbeat notifications).
@@ -269,6 +290,12 @@ export type SessionEntry = {
    * when a poke arrives. `a2a/conversation/reply-window.ts` is the one owner.
    */
   a2aRepliesAllowedUntil?: number;
+  /**
+   * Who this chat's conversations with other instances are with, one per
+   * conversation. Kept on the entry's JSON document, so it needed no migration;
+   * never projected into `sessions.list` or the catalogue.
+   */
+  participants?: SessionParticipant[];
   cliSessionIds?: Record<string, string>;
   claudeCliSessionId?: string;
   /** Saved chat title, overlaid from the dedicated sessions.db authority column. */

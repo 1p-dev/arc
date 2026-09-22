@@ -41,6 +41,7 @@ vi.mock("../../a2a/transport/late-reply-watch.js", async (importOriginal) => ({
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
 import { a2aHostedSessionKey } from "../../a2a/conversation/admission.js";
 import { a2aContextKey } from "../../a2a/conversation/correlation.js";
+import { recordA2aConversationParticipant } from "../../a2a/conversation/participants.js";
 import { readA2aPeerSendText } from "../../a2a/conversation/peer-send.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../../a2a/conversation/return-route.js";
 import { ensureSelfA2aPeer } from "../../a2a/service.js";
@@ -50,6 +51,8 @@ import { upsertA2aPeer } from "../../a2a/store/peers.js";
 import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
 import { recordA2aTaskState, touchA2aTask } from "../../a2a/store/tasks.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
@@ -147,6 +150,46 @@ describe("a send to the other side of a shared chat", () => {
     // model are shown of the record.
     expect(JSON.stringify(descriptor?.teamChat)).not.toContain(grantId);
     expect(JSON.stringify(descriptor?.teamChat)).not.toContain(PEER_CONTEXT);
+  });
+
+  /**
+   * WHO IT WENT TO, AT WRITE TIME. The card for this send names its addressee
+   * from the row, so the row carries the other side's latest speaker as the
+   * chat's own session entry keeps them: one point read, no transcript.
+   */
+  it("names the other side's latest speaker as the addressee, and nobody before they have spoken", async () => {
+    await openTask();
+    const loaded = loadSessionEntry(hostedChat);
+    await upsertSessionStoreEntry({
+      storePath: loaded.storePath,
+      sessionKey: loaded.canonicalKey,
+      entry: { sessionId: "hosted-session", updatedAt: 1 },
+    });
+    const before = send({});
+    if (before.kind !== "answered") {
+      throw new Error(JSON.stringify(before));
+    }
+    expect(before.teamChatMessages[0]?.teamChat).not.toHaveProperty("remoteRecipient");
+
+    const rae = {
+      kind: "agent" as const,
+      displayName: "Rae",
+      peerId: "peer-acme",
+      avatarRef: "/__avatars__/shared/peer-abc?v=1",
+    };
+    await recordA2aConversationParticipant({ contextKey, localSessionKey: hostedChat }, rae);
+    const after = send({});
+    if (after.kind !== "answered") {
+      throw new Error(JSON.stringify(after));
+    }
+    expect(after.teamChatMessages[0]?.teamChat.remoteRecipient).toEqual(rae);
+    // It survives the normaliser every writer goes through, and it is not the
+    // sender: the row's author is still this chat's own agent.
+    const written = buildTeamChatTranscriptMessage(after.teamChatMessages[0]) as unknown as {
+      teamChat?: Record<string, unknown>;
+    };
+    expect(written.teamChat?.remoteRecipient).toEqual(rae);
+    expect(written.teamChat?.remoteAuthor).toBeUndefined();
   });
 
   it("writes a row the conversation's reader knows, and a local send's row is not one", async () => {
