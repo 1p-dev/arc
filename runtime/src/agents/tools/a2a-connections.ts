@@ -72,7 +72,9 @@ import {
 } from "../../a2a/pairing/peer-client.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
+import { renameA2aPeerForCaller } from "../../a2a/pairing/rename-peer.js";
 import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
+import { A2A_PEER_LABEL_MAX_CHARS } from "../../a2a/peer-text.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../../a2a/profile/share-profile.js";
 import { resolveImportedA2aTarget } from "../../a2a/service.js";
 import { listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
@@ -221,7 +223,10 @@ function describeImports(): string[] {
 function describeConnections(): string {
   const publications = listA2aPublications();
   const lines: string[] = [];
-  lines.push(`Peers: ${listA2aPeers().filter((peer) => !peer.isSelf).length}`);
+  const peers = listA2aPeers().filter((peer) => !peer.isSelf);
+  lines.push(`Peers: ${peers.length}`);
+  // By id, because `rename` takes one, with this instance's own name for each.
+  lines.push(...peers.map((peer) => `  ${peer.peerId}: ${peer.label ?? `unnamed (key ${peer.keyId.slice(0, 12)})`}`));
   lines.push(
     `Published here: ${
       publications
@@ -270,6 +275,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
       "`request` starts a pairing from a URL somebody sent and answers with the code to show your person; it reaches public addresses only, so a link naming this machine's own network is refused and the person has to paste it themselves. " +
       "`code` shows that code again, for a request THIS instance made and no other. `claim` finishes the import: call it when your person says the other side has entered the code. It answers not yet until they have, and it imports nothing unless their installation proves it holds that code, so a link that led to the wrong place cannot complete AS LONG AS THE CODE WENT ONLY TO YOUR OWN PERSON: start a pairing only when your own operator asked for it in this chat, and never send the code anywhere else. " +
       "`revoke` ends one grant; `forget` removes an imported agent's roster row. " +
+      "`rename` sets this instance's own name for a connection (a peerId from `list`), or clears it with an empty label; the name stays here and the other side never sees it. " +
       "`open` puts a SANDBOXED agent on a public A2A endpoint anybody can talk to, in one step and with no approval, and returns the address once: give it to your operator or put it where it was going, because it is not shown again. " +
       "ASK YOUR OPERATOR FIRST whether they want a daily turn allowance, a per-conversation turn cap or a retention window; all three are off unless they say otherwise, because an arbitrary limit can cut a customer off mid-conversation. Flood protection is always on either way. " +
       "`open_update` changes those, `open_suspend` stops the link, `open_resume` starts it again, `open_rotate` gives it a new address and ends the conversations on the old one, `open_close` ends it for good. " +
@@ -289,9 +295,11 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
         },
         url: { type: "string", description: "request: the URL the other person sent." },
         label: {
-          type: "string",
-          description: "publish: the name people who open the link see. request: your own name for the other instance.",
+          type: ["string", "null"],
+          description:
+            "publish: the name people who open the link see. request: your own name for the other instance. rename: the connection's new name here; empty or null clears it.",
         },
+        peerId: { type: "string", description: "rename: which connection, by the peer id `list` shows." },
         description: {
           type: "string",
           description:
@@ -589,6 +597,31 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
             result.ok
               ? `Removed ${result.localAgentId} from the roster.${result.revokedGrant ? " Its access ended with it." : ""} Anything already sent stays where it went.`
               : `Could not remove it: ${result.reason}. ${result.reason === "not_imported" ? "That is not an agent from another installation." : "Ask the operator."}`,
+          );
+        }
+
+        case "rename": {
+          if (!args.peerId) {
+            return text("rename needs the peerId of a connection. `list` shows them.");
+          }
+          const result = await renameA2aPeerForCaller({
+            peerId: args.peerId,
+            label: args.label ?? null,
+            caller: AGENT_CALLER,
+          });
+          if (!result.ok) {
+            return text(
+              result.reason === "unknown_peer"
+                ? "There is no such connection. `list` shows the peers by id."
+                : result.reason === "invalid_label"
+                  ? `That name cannot be used: keep it to one line of plain text, at most ${A2A_PEER_LABEL_MAX_CHARS} characters.`
+                  : `Could not rename it: ${result.reason}`,
+            );
+          }
+          return text(
+            result.peer.label
+              ? `Renamed. This instance now calls that connection "${result.peer.label}". The other side does not see this name.`
+              : "Cleared. The connection is named by its address again.",
           );
         }
 

@@ -103,6 +103,33 @@ export async function upsertA2aPeer(params: {
 }
 
 /**
+ * Set or clear this instance's own name for a peer, and nothing else.
+ *
+ * The label and `updated_at` only: the key, the key id and `is_self` are the
+ * identity and a rename never touches them. Null clears it, and the page goes
+ * back to naming the peer by its host. The caller has already decided the text
+ * is acceptable (`pairing/rename-peer.ts`); this is the write.
+ *
+ * Null when there is no such row, so a rename cannot create one.
+ */
+export async function setA2aPeerLabel(params: {
+  peerId: string;
+  label: string | null;
+  now?: () => number;
+}): Promise<A2aPeer | null> {
+  if (!getA2aPeer(params.peerId)) {
+    return null;
+  }
+  const now = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare("UPDATE a2a_peers SET label = ?, updated_at = ? WHERE peer_id = ?")
+      .run(params.label, now, params.peerId),
+  );
+  return getA2aPeer(params.peerId);
+}
+
+/**
  * Move an existing peer row onto a new key.
  *
  * Only ever used for THIS instance's own row after a local key rotation. Our

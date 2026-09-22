@@ -89,6 +89,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "a2a.pair.approve",
     "a2a.pair.reject",
     "a2a.peer.list",
+    "a2a.peer.rename",
     "a2a.grant.revoke",
     "a2a.imported.list",
     "a2a.imported.remove",

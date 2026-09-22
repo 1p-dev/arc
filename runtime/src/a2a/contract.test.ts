@@ -191,6 +191,8 @@ describe("the management tool", () => {
       "open_suspend",
       "open_update",
       "publish",
+      // NAMES a connection here. The name never leaves this instance.
+      "rename",
       "request",
       "revoke",
       "unpublish",

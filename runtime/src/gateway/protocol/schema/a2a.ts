@@ -488,6 +488,22 @@ export const A2aPeerListResultSchema = Type.Object(
 );
 
 /**
+ * This instance's own name for a connection.
+ *
+ * Trimmed, and null or empty clears it so the page names the connection by its
+ * host again. The length bound is the runtime's (`a2a/peer-text.ts`) and is not
+ * restated here; a name over it is refused with `invalid_label`. This
+ * instance's own row, or a peer it does not know, is `unknown_peer`. The name
+ * is never sent to the other side.
+ */
+export const A2aPeerRenameParamsSchema = Type.Object(
+  { peerId: NonEmptyString, label: Type.Union([Type.String(), Type.Null()]) },
+  { additionalProperties: false },
+);
+
+export const A2aPeerRenameResultSchema = Type.Object({ peer: A2aPeerRowSchema }, { additionalProperties: false });
+
+/**
  * End one grant. Terminal, idempotent, and narrower than it may look: the
  * peer's other grants and the opposite-direction grant of a reciprocal pair are
  * untouched, and nothing already delivered comes back.

@@ -35,6 +35,7 @@ import {
   type A2aPairListResult,
   type A2aPairRequestResult,
   type A2aPeerListResult,
+  type A2aPeerRenameResult,
   type A2aPublicationListResult,
   type A2aPublishResult,
   type A2aSharePreviewResult,
@@ -177,6 +178,15 @@ export function a2aPairReject(gateway: GatewayClient, requestId: string): Promis
 
 export function a2aPeerList(gateway: GatewayClient): Promise<A2aPeerListResult> {
   return call<A2aPeerListResult>(gateway, A2A_RPC.peerList);
+}
+
+/** This installation's own name for a connection; null or empty clears it. It never leaves here. */
+export function a2aPeerRename(
+  gateway: GatewayClient,
+  peerId: string,
+  label: string | null,
+): Promise<A2aPeerRenameResult> {
+  return call<A2aPeerRenameResult>(gateway, A2A_RPC.peerRename, { peerId, label });
 }
 
 export function a2aGrantRevoke(gateway: GatewayClient, grantId: string): Promise<A2aGrantRevokeResult> {

@@ -48,6 +48,7 @@ import {
 import { a2aProtocolUrl, a2aShareUrl, createHttpA2aPeerPairingTransport } from "../../a2a/pairing/peer-client.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
+import { renameA2aPeerForCaller } from "../../a2a/pairing/rename-peer.js";
 import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
 import { findA2aSharedAvatarPath } from "../../a2a/profile/avatar-store.js";
 import { previewA2aShareLink, refreshImportedA2aProfile } from "../../a2a/profile/service.js";
@@ -638,6 +639,24 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
 
   "a2a.peer.list": ({ respond }) => {
     respond(true, { peers: listA2aPeers().map(peerRow), grants: listA2aGrants().map(grantRow) }, undefined);
+  },
+
+  // This instance's own name for a connection. Through the same function the
+  // tool's `rename` uses, which carries the management authorisation, the text
+  // rule and the refusals of the self row and an unknown peer.
+  "a2a.peer.rename": async ({ params, respond, client }) => {
+    const peerId = stringParam(params, "peerId");
+    const label = (params as { label?: unknown } | undefined)?.label;
+    if (!peerId || (label !== null && typeof label !== "string")) {
+      invalid(respond, "invalid a2a.peer.rename params: peerId and label (a string, or null to clear) are required");
+      return;
+    }
+    const result = await renameA2aPeerForCaller({ peerId, label, caller: callerFor(client) });
+    if (!result.ok) {
+      refuse(respond, result.reason);
+      return;
+    }
+    respond(true, { peer: peerRow(result.peer) }, undefined);
   },
 
   "a2a.grant.revoke": async ({ params, respond, client }) => {

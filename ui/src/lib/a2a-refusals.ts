@@ -67,6 +67,8 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
   not_local: "That agent is not one of ours.",
   not_imported: "That agent did not come from another installation.",
   unknown_grant: "The approval behind this is gone, so there is nothing to act on.",
+  unknown_peer: "That installation is not one this one is connected to any more.",
+  invalid_label: "That name cannot be used. Keep it to one line of plain text, within the length the box allows.",
   identity_unavailable:
     "This installation cannot read its own identity, so it cannot pair with anything. Whoever runs it needs to look at that.",
   corrupt_identity_file:

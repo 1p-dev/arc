@@ -24,7 +24,7 @@ import {
   a2aToolCopyBoxLine,
   type A2aToolCopyBox,
 } from "./contract.js";
-import { A2A_DISPLAY_NAME_MAX_CHARS, A2A_SHARE_DESCRIPTION_MAX_CHARS } from "./peer-text.js";
+import { A2A_DISPLAY_NAME_MAX_CHARS, A2A_PEER_LABEL_MAX_CHARS, A2A_SHARE_DESCRIPTION_MAX_CHARS } from "./peer-text.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "./profile/share-profile.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -37,6 +37,7 @@ type UiConnections = {
   A2A_GRANT_DIRECTIONS: readonly string[];
   A2A_SHARE_NAME_MAX_CHARS: number;
   A2A_SHARE_DESCRIPTION_MAX_CHARS: number;
+  A2A_PEER_LABEL_MAX_CHARS: number;
   A2A_NEUTRAL_SHARE_NAME: string;
   importedUnavailableReason: (row: { dispatchable: boolean; reason?: string }) => string | null;
 };
@@ -90,6 +91,8 @@ describe("the A2A contract and the UI copy agree", () => {
     // mid-sentence for no reason.
     expect(connections.A2A_SHARE_NAME_MAX_CHARS).toBe(A2A_DISPLAY_NAME_MAX_CHARS);
     expect(connections.A2A_SHARE_DESCRIPTION_MAX_CHARS).toBe(A2A_SHARE_DESCRIPTION_MAX_CHARS);
+    // And the rename box on a connection, for the same reason.
+    expect(connections.A2A_PEER_LABEL_MAX_CHARS).toBe(A2A_PEER_LABEL_MAX_CHARS);
   });
 
   it("agrees on what a card says when nobody wrote a name", () => {
