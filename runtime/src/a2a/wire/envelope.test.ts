@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  A2A_AVATAR_PATH_MAX_CHARS,
   A2A_DISPLAY_NAME_MAX_CHARS,
   A2A_EASY_METADATA_KEY,
   A2A_EASY_WIRE_MIN_READABLE_VERSION,
@@ -36,7 +37,12 @@ describe("the Easy A2A wire envelope", () => {
       { [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "operator", displayName: "Dana" } } },
       { [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName: "  " } } },
       { [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION + 1, author: { kind: "human", displayName: "Dana" } } },
-      { [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_MIN_READABLE_VERSION - 1, author: { kind: "human", displayName: "Dana" } } },
+      {
+        [A2A_EASY_METADATA_KEY]: {
+          v: A2A_EASY_WIRE_MIN_READABLE_VERSION - 1,
+          author: { kind: "human", displayName: "Dana" },
+        },
+      },
     ];
     for (const metadata of cases) {
       expect(resolveA2aWireAuthor(readEasyWireEnvelope(metadata), "Rae")).toEqual({
@@ -100,7 +106,9 @@ describe("the Easy A2A wire envelope", () => {
    */
   it("refuses a label that is not a name rather than repairing it into one", () => {
     const withName = (displayName: unknown) =>
-      readEasyWireEnvelope({ [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName } } });
+      readEasyWireEnvelope({
+        [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName } },
+      });
 
     expect(withName("Dana").ok).toBe(true);
     expect(withName("  Dana  ")).toMatchObject({ ok: true, envelope: { author: { displayName: "Dana" } } });
@@ -121,5 +129,55 @@ describe("the Easy A2A wire envelope", () => {
     // And a refused label degrades to the honest remote agent, never to an
     // invented person and never to the operator.
     expect(resolveA2aWireAuthor(withName("Da\nna"), "Rae")).toEqual({ kind: "agent", displayName: "Rae" });
+  });
+
+  /**
+   * The picture path an agent's own instance serves its face at.
+   *
+   * It is joined to an origin this instance stored at pairing, so anything
+   * that could name another host or climb out of the path is dropped. Dropped
+   * rather than refused: who spoke matters more than what they look like, so a
+   * bad path leaves the author standing without one.
+   */
+  it("keeps an agent's plain picture path and drops any path that could leave it", () => {
+    const withPath = (avatarPath: unknown, kind = "agent") =>
+      readEasyWireEnvelope({
+        [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind, displayName: "Rae", avatarPath } },
+      });
+
+    expect(withPath("/__avatars__/rae")).toMatchObject({
+      ok: true,
+      envelope: { author: { kind: "agent", displayName: "Rae", avatarPath: "/__avatars__/rae" } },
+    });
+    const refused = [
+      "https://evil.example/x.png",
+      "javascript:alert(1)",
+      "//evil.example/x.png",
+      "/__avatars__/../secrets",
+      "/__avatars__/%2e%2e/secrets",
+      "/__avatars__/./rae",
+      "/__avatars__\\..\\x",
+      "/__avatars__/rae?v=1",
+      "/__avatars__/rae#top",
+      "__avatars__/rae",
+      `/${"a".repeat(A2A_AVATAR_PATH_MAX_CHARS)}`,
+      42,
+    ];
+    for (const avatarPath of refused) {
+      const read = withPath(avatarPath);
+      expect(read, `a path that could leave the origin was kept: ${String(avatarPath)}`).toMatchObject({
+        ok: true,
+        envelope: { author: { kind: "agent", displayName: "Rae" } },
+      });
+      expect(read.ok && read.envelope.author.avatarPath).toBeFalsy();
+    }
+    // A person's picture does not travel this round, whatever they send.
+    const person = withPath("/__avatars__/dana", "human");
+    expect(person.ok && person.envelope.author.avatarPath).toBeFalsy();
+    // And the writer carries it as it was given.
+    const written = readEasyWireEnvelope(
+      writeEasyWireEnvelope({ author: { kind: "agent", displayName: "Rae", avatarPath: "/__avatars__/rae" } }),
+    );
+    expect(written.ok && written.envelope.author.avatarPath).toBe("/__avatars__/rae");
   });
 });

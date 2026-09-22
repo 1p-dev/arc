@@ -31,12 +31,7 @@
 import { readA2aHopChain } from "../conversation/hop-guard.js";
 import { readA2aDisplayName } from "../peer-text.js";
 import { A2A_EASY_METADATA_KEY } from "./metadata-key.js";
-import {
-  readA2aWireReceipt,
-  writeA2aWireReceipt,
-  type A2aWireReceipt,
-  type A2aWireReceiptRead,
-} from "./receipt.js";
+import { readA2aWireReceipt, writeA2aWireReceipt, type A2aWireReceipt, type A2aWireReceiptRead } from "./receipt.js";
 
 /**
  * The single key Easy writes into an A2A metadata bag.
@@ -78,7 +73,56 @@ export type A2aWireAuthor = {
   kind: "human" | "agent";
   /** What to show. Never an identity and never a local principal. */
   displayName: string;
+  /**
+   * Where the SENDING instance serves this agent's picture, as a bare path on
+   * its own public origin. Agents only, and only when the agent has one.
+   *
+   * A PATH, NEVER A URL. The receiver joins it to the origin it stored when the
+   * pairing was approved, so a peer can say which of its own pictures is meant
+   * and nothing about where to fetch it from. A URL here would be a peer
+   * choosing where this instance connects, which is the request forgery the
+   * guard exists to refuse.
+   */
+  avatarPath?: string;
 };
+
+/** Longer than any agent picture path the sender builds, short of a payload. */
+export const A2A_AVATAR_PATH_MAX_CHARS = 256;
+
+/**
+ * A plain absolute path, or nothing.
+ *
+ * Refused rather than repaired, like a display name: a scheme or a leading
+ * `//` would name another host, `..` or a backslash would climb out of the path
+ * the sender meant, and a query or fragment is more than a path. The character
+ * set is what `encodeURIComponent` leaves plus the separators, which covers
+ * every path the sending side builds.
+ */
+export function readA2aWireAvatarPath(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > A2A_AVATAR_PATH_MAX_CHARS) {
+    return undefined;
+  }
+  if (!/^\/[A-Za-z0-9._~%!'()*/-]+$/.test(value) || value.startsWith("//")) {
+    return undefined;
+  }
+  // Decoded as well, because a server decodes `%2e%2e` into the same climb. A
+  // lone `.` is refused too: it means nothing a sender would write, and the
+  // URL parser would quietly fold it away.
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+  if (
+    decoded.split("/").some((segment) => segment === ".." || segment === ".") ||
+    decoded.includes("\\") ||
+    decoded.startsWith("//")
+  ) {
+    return undefined;
+  }
+  return value;
+}
 
 export type A2aWireEnvelope = {
   version: number;
@@ -133,7 +177,10 @@ function readAuthor(value: unknown): A2aWireAuthor | null {
   if (!displayName) {
     return null;
   }
-  return { kind: row.kind, displayName };
+  // A picture that cannot be read leaves an author without one, never an
+  // unreadable author: who spoke matters more than what they look like.
+  const avatarPath = row.kind === "agent" ? readA2aWireAvatarPath(row.avatarPath) : undefined;
+  return { kind: row.kind, displayName, ...(avatarPath ? { avatarPath } : {}) };
 }
 
 /**
@@ -219,7 +266,11 @@ export function readEasyWireReceipt(metadata: unknown): A2aWireReceiptRead {
   if (!read.ok) {
     return read.reason === "absent"
       ? { ok: false, reason: "absent" }
-      : { ok: false, reason: "malformed", ...(read.observedVersion === undefined ? {} : { observedVersion: read.observedVersion }) };
+      : {
+          ok: false,
+          reason: "malformed",
+          ...(read.observedVersion === undefined ? {} : { observedVersion: read.observedVersion }),
+        };
   }
   if (!metadata || typeof metadata !== "object") {
     return { ok: false, reason: "absent" };

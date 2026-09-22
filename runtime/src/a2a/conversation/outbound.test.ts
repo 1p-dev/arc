@@ -18,17 +18,18 @@
  */
 
 import fs from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer, resolveImportedA2aTarget, type A2aImportedTarget } from "../service.js";
+import { getA2aContext, listA2aContextsForSession, recordA2aContextChain } from "../store/contexts.js";
 import { createA2aGrant, registerA2aImportedAgent } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
-import { getA2aContext, listA2aContextsForSession, recordA2aContextChain } from "../store/contexts.js";
-import { A2A_MAX_CAUSAL_HOPS } from "./hop-guard.js";
 import type { A2aOutboundMessage, A2aSendResult, A2aTransport } from "../transport/types.js";
+import { A2A_MAX_CAUSAL_HOPS } from "./hop-guard.js";
 import { sendA2aConversationMessage, type A2aOutboundDeps } from "./outbound.js";
 
 const REMOTE = createA2aTestKeys();
@@ -100,8 +101,9 @@ function deliveryNotices(): Array<{ state: string; text: string }> {
     } catch {
       continue;
     }
-    const message = (parsed as { message?: { openclawSystem?: { type?: string; data?: { a2aDelivery?: string } }; content?: unknown } })
-      ?.message;
+    const message = (
+      parsed as { message?: { openclawSystem?: { type?: string; data?: { a2aDelivery?: string } }; content?: unknown } }
+    )?.message;
     const system = message?.openclawSystem;
     if (system?.type !== "a2a-delivery-failed") {
       continue;
@@ -512,7 +514,12 @@ describe("what the chat is told when the answer does not simply arrive", () => {
 
 /** One chat's whole transcript, or "" when it has none yet. */
 describe("a message that carries files", () => {
-  const OFFER = { v: 1, setId: "f".repeat(64), manifestUrl: "https://here.example/__files__/xfer_x/manifest", fileCount: 2 };
+  const OFFER = {
+    v: 1,
+    setId: "f".repeat(64),
+    manifestUrl: "https://here.example/__files__/xfer_x/manifest",
+    fileCount: 2,
+  };
   const carrying = (): A2aTransport => ({ ...recordingTransport(), carriesFiles: true });
 
   async function sendWithFiles(params: {
@@ -667,6 +674,44 @@ describe("whose chat the conversation lives in", () => {
     expect(transcriptOf(COORDINATOR_CHAT), "the sending agent was prompted with its own words").not.toContain(
       "a question from one agent to another",
     );
+  });
+
+  /**
+   * THE ASKING SIDE NAMES ITS AGENT'S PICTURE, and only when there is one. A
+   * path to an agent with no picture would send the other side to a route that
+   * answers with somebody's fallback, and a person's send carries none at all.
+   */
+  it("tells the other side where the sending agent's picture is served, only when it has one", async () => {
+    const target = await setUpImport();
+    const workspace = path.join(env.directory, "wanda-workspace");
+    fs.mkdirSync(workspace, { recursive: true });
+    env.writeAgentsConfig([
+      { id: COORDINATOR, workspace },
+      { id: LOCAL_AGENT, runtime: { type: "a2a" } },
+    ]);
+    const teammateSend = (idempotencyKey: string) =>
+      sendA2aConversationMessage({
+        sessionKey: COORDINATOR_CHAT,
+        target,
+        transport: recordingTransport(),
+        text: "please look this up",
+        idempotencyKey,
+        chat: { kind: "local_agent", localAgentId: COORDINATOR },
+        provenance: { kind: "inter_session", sourceChannel: "webchat" },
+      });
+
+    await teammateSend("key-no-picture");
+    expect(sent[0]?.author.kind).toBe("agent");
+    expect(sent[0]?.author.avatarPath, "a path went out for an agent with no picture").toBeUndefined();
+
+    fs.writeFileSync(path.join(workspace, "avatar.webp"), Buffer.from("RIFF0000WEBPVP8 ", "latin1"));
+    await teammateSend("key-picture");
+    expect(sent[1]?.author).toMatchObject({ kind: "agent", avatarPath: `/__avatars__/${COORDINATOR}` });
+
+    // A person in a direct chat sends none, whatever pictures exist here.
+    await send({ target, text: "a person asking" });
+    expect(sent[2]?.author.kind).toBe("human");
+    expect(sent[2]?.author.avatarPath).toBeUndefined();
   });
 
   it("still crosses the wire for a teammate conversation, which is the control", async () => {

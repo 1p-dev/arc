@@ -16,7 +16,7 @@
  * that matters: whether an agent here can talk to an agent there and be woken by
  * the answer.
  *
- * ## The five things it proves, and where each is decided
+ * ## The six things it proves, and where each is decided
  *
  *  1. A coordinator names the imported agent BY `agentId` -- the only form that
  *     can reach the remote arm, because a sessionKey, a label and a threadId all
@@ -34,6 +34,8 @@
  *     person in the path.
  *  5. The way out is `a2a/outbound-fetch.ts`, proved by the one thing only that
  *     module can produce.
+ *  6. The host draws the coordinator with the coordinator's own picture, from a
+ *     copy it imported once (`a2a/profile/peer-picture.ts`).
  *
  * ## The host answers by sending, and its prose wakes nobody
  *
@@ -116,9 +118,11 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../src/sessions/team-chat.js";
-import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import { A2A_REPLY_WATCH_DEADLINE_MS } from "../../src/a2a/conversation/reply-source.js";
+import { A2A_TWO_INSTANCE_TEST_ENV } from "../../src/a2a/two-instance-test-mode.js";
 import type { TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
+import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../src/sessions/team-chat.js";
 import { HARNESS_RESPONSES_MODEL, putHarnessScenario, readHarnessRequests } from "./harness-provider.js";
 import {
   hostedChatKeys,
@@ -377,7 +381,15 @@ async function coordinatorCaptures(): Promise<string[]> {
 }
 
 beforeAll(async () => {
-  paired = await startPairedConversation({ timeoutMs: SUITE_TIMEOUT_MS, names: ["host", "coordinator"] });
+  paired = await startPairedConversation({
+    timeoutMs: SUITE_TIMEOUT_MS,
+    names: ["host", "coordinator"],
+    // The host fetches the coordinator's picture from the coordinator's return
+    // origin, which is loopback here, and only two-instance test mode opens
+    // that. The value is the production watch deadline, so nothing else about
+    // the host's timing changes.
+    ownerEnv: { [A2A_TWO_INSTANCE_TEST_ENV]: String(A2A_REPLY_WATCH_DEADLINE_MS) },
+  });
 
   // NOTHING IS SET ON THE HOST'S AGENT, and the first run of this file proved
   // it needs nothing: the second hosted chat resolved a harness model of its
@@ -596,6 +608,19 @@ describe("an agent here talking to an agent on the other instance", () => {
       const conversation = teammateConversation();
       expect(conversation.local_agent_id).toBe(PROVISIONED_AGENT_ID);
       expect(conversation.local_agent_id).not.toBe(paired.paired.importedAgentId);
+
+      // (6) THE HOST DRAWS THE COORDINATOR WITH ITS OWN FACE. The provisioned
+      // agent has a picture, so its messages name where this instance serves
+      // it, and the host imports a copy and puts the LOCAL path on the row.
+      // Asserted on the SECOND message: the first may land before the import
+      // does, by design (`a2a/profile/peer-picture.ts`), and the second is the
+      // one that proves the copy was kept rather than fetched again.
+      const secondOnHost = (await history({ which: "owner", sessionKey: teammateHostedKey })).find(
+        (row) => row.role === "user" && textOf([row]).includes(second),
+      );
+      expect(JSON.stringify(secondOnHost ?? {}), "the host's row for the coordinator carries no local picture").toMatch(
+        /"avatarRef":"\/__avatars__\/shared\/peer-[0-9a-f]{40}\?v=/,
+      );
     },
     // Two exchanges, the first of them on a cold coordinator.
     20 * 60 * 1000,
@@ -760,7 +785,11 @@ describe("an agent here talking to an agent on the other instance", () => {
       const logBefore = fs.existsSync(paired.requester.logPath)
         ? fs.readFileSync(paired.requester.logPath, "utf8").length
         : 0;
-      writeRequesterRow("UPDATE a2a_published_agents SET card_url = ? WHERE publication_id = ?", blocked, publication.publication_id);
+      writeRequesterRow(
+        "UPDATE a2a_published_agents SET card_url = ? WHERE publication_id = ?",
+        blocked,
+        publication.publication_id,
+      );
 
       try {
         const tried = `tried-${randomUUID().slice(0, 8)}`;
