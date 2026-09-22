@@ -43,12 +43,20 @@
  * key, the same choice `a2a/conversation/peer-send.ts` makes on the other side;
  * it has no `toSessionKey`, because the imported agent has no session here.
  *
+ * ITS FILES CROSS AS A DIRECT CHAT'S DO. A `workspace://` link in the message
+ * is offered with it through `prepareA2aOutgoingFiles`, the same preparation
+ * `chat.send`'s remote branch hands `sendA2aConversationMessage`, and the words
+ * that cross carry the file's plain name. The outgoing row keeps the original,
+ * as a person's own chat does. Found live on 2026-09-23: this arm passed the
+ * raw text and the host read a link it could not open.
+ *
  * REUSE. `resolveA2aExecution` and `describeA2aExecutionRefusal` (the one
  * resolver that owns "does this agent run here", the same one the direct-chat
  * dispatch branch and `checkAgentChatTargetAccess` ask), `sendA2aConversationMessage`
  * and `a2aHopsRemaining` (chunk C part 1), `getA2aContext` (the store),
- * `TEAM_CHAT_MAX_CAUSAL_HOPS` (the one bound, shared with the local arm). New
- * mechanism count: zero.
+ * `TEAM_CHAT_MAX_CAUSAL_HOPS` (the one bound, shared with the local arm),
+ * `prepareA2aOutgoingFiles` (the direct chat's file preparation). New mechanism
+ * count: zero.
  */
 
 import crypto from "node:crypto";
@@ -60,6 +68,7 @@ import {
   setA2aReplyWindow,
 } from "../../a2a/conversation/reply-window.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
+import { prepareA2aOutgoingFiles } from "../../a2a/files/conversation-files-offer.js";
 import { getA2aContext, listA2aContextsForSession } from "../../a2a/store/contexts.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS, type TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
@@ -271,6 +280,17 @@ export async function answerRemoteTeammateAction(params: {
     target: decision.target,
     transport: decision.transport,
     text: message,
+    // ITS FILES, THE WAY A PERSON'S DIRECT CHAT SENDS THEM (`chat.send`'s remote
+    // branch): each `workspace://` link is offered with the message under this
+    // agent's own authority, and what crosses says the file's plain name, or
+    // `<name> (not sent)`. The outgoing row below keeps what the agent wrote.
+    prepareFiles: (conversation, crossingText) =>
+      prepareA2aOutgoingFiles({
+        contextKey: conversation.contextKey,
+        sessionKey: params.context.requesterSessionKey,
+        text: crossingText,
+        attachments: [],
+      }),
     idempotencyKey:
       typeof params.args.idempotencyKey === "string" && params.args.idempotencyKey.trim()
         ? params.args.idempotencyKey.trim()

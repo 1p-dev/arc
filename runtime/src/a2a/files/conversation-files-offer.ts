@@ -66,6 +66,7 @@ import type { A2aPublicPart } from "../projection/public.js";
 import type { A2aContext } from "../store/types.js";
 import type { A2aOfferedFiles } from "../transport/reply-stream.js";
 import { getA2aInstanceTransfer } from "./instance-transfer-adapter.js";
+import { a2aTransferTag } from "./transfer-contract.js";
 import { a2aSafeTransferRelativePaths } from "./transfer-relative-paths.js";
 import { encodeA2aTransferSourceRef, openA2aTransferSource } from "./transfer-storage.js";
 import { a2aWorkspaceLinkedFiles, rewriteA2aWorkspaceLinksForCrossing } from "./workspace-links-crossing.js";
@@ -97,10 +98,18 @@ export type A2aConversationFile = {
   required?: boolean;
 };
 
+/** Why one file is not in a set: the access layer's word, or `over_limit` past the most a set may hold. */
+export type A2aConversationFileLeftOut = TransferRefusalToken | "over_limit";
+
 export type A2aConversationFilesOffer =
-  /** `sent[i]` says whether `files[i]` is in the set. */
-  | { ok: true; offer: TransferOffer; sent: boolean[] }
-  | { ok: false; reason: TransferRefusalToken | "nothing_readable" };
+  /** `sent[i]` says whether `files[i]` is in the set, and `leftOut[i]` why not when it is not. */
+  | { ok: true; offer: TransferOffer; sent: boolean[]; leftOut: Array<A2aConversationFileLeftOut | undefined> }
+  | {
+      ok: false;
+      reason: TransferRefusalToken | "nothing_readable";
+      /** For `nothing_readable`: why each file could not be read. */
+      leftOut?: Array<A2aConversationFileLeftOut | undefined>;
+    };
 
 const fileKey = (file: Pick<A2aConversationFile, "workspaceId" | "path">): string =>
   `${file.workspaceId}\n${file.path}`;
@@ -132,6 +141,9 @@ export async function offerA2aConversationFiles(p: {
     }),
   }));
   const sent: boolean[] = p.files.map(() => false);
+  const leftOut: Array<A2aConversationFileLeftOut | undefined> = p.files.map((_, index) =>
+    index < candidates.length ? undefined : "over_limit",
+  );
   const readable: Array<(typeof candidates)[number] & { index: number }> = [];
   for (const [index, candidate] of candidates.entries()) {
     // Asked of the one owner, exactly as the component will ask it, and handed straight back.
@@ -139,12 +151,16 @@ export async function offerA2aConversationFiles(p: {
     if (opened && "handle" in opened) {
       await opened.handle.close().catch(() => {});
       readable.push({ ...candidate, index });
-    } else if (candidate.file.required) {
-      return { ok: false, reason: opened && "reason" in opened ? opened.reason : "unavailable" };
+      continue;
     }
+    const reason = opened && "reason" in opened ? opened.reason : "unavailable";
+    if (candidate.file.required) {
+      return { ok: false, reason };
+    }
+    leftOut[index] = reason;
   }
   if (readable.length === 0) {
-    return { ok: false, reason: "nothing_readable" };
+    return { ok: false, reason: "nothing_readable", leftOut };
   }
   const skipped = p.files.length - readable.length;
   const relativePaths = a2aSafeTransferRelativePaths(
@@ -168,12 +184,38 @@ export async function offerA2aConversationFiles(p: {
   for (const { index } of readable) {
     sent[index] = true;
   }
-  return { ok: true, offer: made.offer, sent };
+  return { ok: true, offer: made.offer, sent, leftOut };
 }
 
 /** The files a text names as `workspace://` links, once each, in order, cut at the most a set may hold. */
 export function a2aFilesNamedInText(text: string): A2aConversationFile[] {
   return a2aWorkspaceLinkedFiles(text, A2A_CONVERSATION_FILES_MAX);
+}
+
+/**
+ * ONE JOURNAL LINE PER FILE a message attached or named, on the sending side:
+ * `offered` in which set, or `not_sent` and why. Keyed by the context key and
+ * the set's tag (the digest the component logs), and by the file's place in the
+ * message, never by its path or name. What became of the set afterwards is the
+ * adapter's line (`evt=a2a_transfer_settled`).
+ */
+function logWhatBecameOfEachFile(
+  contextKey: string,
+  files: readonly A2aConversationFile[],
+  offered: A2aConversationFilesOffer,
+): void {
+  const set = offered.ok ? a2aTransferTag(offered.offer.setId) : "none";
+  for (const [index, file] of files.entries()) {
+    const why = offered.ok ? offered.leftOut[index] : (offered.leftOut?.[index] ?? offered.reason);
+    const said =
+      `evt=a2a_conversation_file context=${contextKey} set=${set} file=${index + 1}/${files.length}` +
+      ` as=${file.required ? "attachment" : "link"}`;
+    if (offered.ok && offered.sent[index]) {
+      log.info(`${said} outcome=offered`);
+    } else {
+      log.warn(`${said} outcome=not_sent reason=${why ?? "unavailable"}`);
+    }
+  }
 }
 
 /** What became of the files one text named: the set, and the text as it may cross. */
@@ -200,12 +242,10 @@ async function offerAndRewrite(p: {
     );
     offered = { ok: false, reason: "unavailable" };
   }
+  logWhatBecameOfEachFile(p.contextKey, files, offered);
   if (!offered.ok && attachments.length > 0) {
     // An ATTACHMENT that cannot be offered stops the message. See the header.
     return { ok: false, reason: offered.reason };
-  }
-  if (!offered.ok) {
-    log.info(`evt=a2a_named_files_not_offered context=${p.contextKey} named=${files.length} reason=${offered.reason}`);
   }
   const sent = new Set(offered.ok ? files.filter((_, index) => offered.sent[index]).map(fileKey) : []);
   return {

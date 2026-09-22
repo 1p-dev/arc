@@ -17,20 +17,28 @@
  * behaviour is pinned through the real collaborator.
  */
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
 import { resolveA2aOutboundAuthor } from "../../a2a/conversation/outbound.js";
+import { getA2aInstanceTransfer, resetA2aInstanceTransferForTests } from "../../a2a/files/instance-transfer-adapter.js";
 import { ensureSelfA2aPeer } from "../../a2a/service.js";
 import { openA2aContext } from "../../a2a/store/contexts.js";
 import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../../a2a/store/grants.js";
 import { upsertA2aPeer } from "../../a2a/store/peers.js";
 import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
 import type { A2aContext } from "../../a2a/store/types.js";
-import { setA2aTransport, type A2aTransport } from "../../a2a/transport/types.js";
+import { setA2aTransport, type A2aOutboundMessage, type A2aTransport } from "../../a2a/transport/types.js";
+import { A2A_TWO_INSTANCE_TEST_ENV } from "../../a2a/two-instance-test-mode.js";
+import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
 import type { EasyConfig } from "../../config/config.js";
+import { getEasyDb } from "../../easy-db/database.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
+import { workspaceCreate } from "../../workspaces/manager.js";
 import { guardSessionManager } from "../session-tool-result-guard-wrapper.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
 import { answerRemoteTeammateAction, namesARemoteTeammate } from "./remote-teammate.js";
@@ -554,6 +562,108 @@ describe("the row a teammate message to another instance leaves", () => {
       expect((sent[0] as unknown as { teamChat: Record<string, unknown> }).teamChat.toSessionKey).toBeUndefined();
     });
   }
+
+  /**
+   * ITS FILES, THE WAY A DIRECT CHAT SENDS THEM. Live on 2026-09-23 this arm
+   * handed the raw text to the send, and the host read a `workspace://` link it
+   * could not open. The REAL preparation, the real transfer component and the
+   * agent's real workspace; only the peer is a double, which records what it
+   * was handed and has not answered yet.
+   */
+  describe("a message that names a file", () => {
+    const ENV_NAMES = ["EASY_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "EASY_TEST_HARNESS_PROVIDER"] as const;
+    const previousEnv = new Map<string, string | undefined>();
+    let crossed: A2aOutboundMessage[];
+    let workspace: { id: string; localPath: string };
+
+    beforeEach(async () => {
+      crossed = [];
+      getEasyDb();
+      const root = path.resolve(resolveEasyWorkspacesDir());
+      const temps = [path.resolve(os.tmpdir()), fs.realpathSync.native(os.tmpdir())];
+      if (!temps.some((temp) => root.startsWith(`${temp}${path.sep}`))) {
+        throw new Error("the workspaces root is not under the temp directory; refusing to provision anything here");
+      }
+      workspace = await workspaceCreate({
+        name: "coordinator workspace",
+        localPath: path.join(env.directory, "workspaces", COORDINATOR),
+        agentId: COORDINATOR,
+        projectLinkMode: "owner-managed",
+      });
+      for (const name of ENV_NAMES) {
+        previousEnv.set(name, process.env[name]);
+      }
+      // Nothing is fetched, so nothing listens here: an offer only needs an address to name.
+      process.env.EASY_GATEWAY_PUBLIC_URL = "http://127.0.0.1:9";
+      process.env[A2A_TWO_INSTANCE_TEST_ENV] = "1000";
+      process.env.EASY_TEST_HARNESS_PROVIDER = "1";
+      setA2aTransport({
+        carriesFiles: true,
+        stream: (message: A2aOutboundMessage) => {
+          crossed.push(message);
+          return new Promise(() => {});
+        },
+      } as unknown as A2aTransport);
+    });
+
+    afterEach(async () => {
+      await (await getA2aInstanceTransfer())?.notices.idle();
+      await resetA2aInstanceTransferForTests();
+      for (const [name, value] of previousEnv) {
+        if (value === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = value;
+        }
+      }
+    });
+
+    function writeFile(relativePath: string, bytes: string): string {
+      const absolute = path.join(workspace.localPath, relativePath);
+      fs.mkdirSync(path.dirname(absolute), { recursive: true });
+      fs.writeFileSync(absolute, bytes);
+      return `workspace://${workspace.id}/${relativePath}`;
+    }
+
+    /** The one message the peer was handed. The send hands it over before the tool answers. */
+    function whatCrossed(): A2aOutboundMessage {
+      expect(crossed).toHaveLength(1);
+      return crossed[0];
+    }
+
+    it("offers the file with the message and sends its name, and the outgoing row keeps the link", async () => {
+      const link = writeFile("out/mai-random-test.txt", "random bytes");
+      const message = `Here's the random test file: [mai-random-test.txt](${link})`;
+
+      const rows = await rowsAfter({ action: "send", agentId: IMPORTED, message });
+
+      const sent = whatCrossed();
+      expect(sent.text).toBe("Here's the random test file: mai-random-test.txt");
+      expect(sent.files).toHaveLength(1);
+      expect(sent.files?.[0]?.offer).toMatchObject({ fileCount: 1, totalBytes: "random bytes".length });
+      // What the agent wrote, link and all, in its own chat.
+      expect(outgoingRows(rows)).toMatchObject([{ content: message }]);
+    });
+
+    it("says a file that cannot be offered is not sent, sends no set, and keeps the words", async () => {
+      const message = `See workspace://${workspace.id}/out/never-written.txt please`;
+
+      const rows = await rowsAfter({ action: "send", agentId: IMPORTED, message });
+
+      const sent = whatCrossed();
+      expect(sent.text).toBe("See never-written.txt (not sent) please");
+      expect(sent.files).toBeUndefined();
+      expect(outgoingRows(rows)).toMatchObject([{ content: message }]);
+    });
+
+    it("sends a message that names no file exactly as written, with no set", async () => {
+      await rowsAfter({ action: "start", agentId: IMPORTED, message: "no files here", title: "Asking" });
+
+      const sent = whatCrossed();
+      expect(sent.text).toBe("no files here");
+      expect(sent.files).toBeUndefined();
+    });
+  });
 
   it("leaves no row for a send the connection refused", async () => {
     setA2aTransport(THINKING_PEER);

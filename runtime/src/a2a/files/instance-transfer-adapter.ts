@@ -70,6 +70,7 @@ import {
   type InstanceTransferOptions,
   type InstanceTransferPorts,
   type TransferOffer,
+  type TransferEvent,
   type TransferPurpose,
   type TransferRefusal,
 } from "../../instance-transfer/index.js";
@@ -83,6 +84,7 @@ import type { A2aOfferedFileSet } from "../transport/reply-stream.js";
 import { isA2aTwoInstanceTestMode } from "../two-instance-test-mode.js";
 import { a2aTransferOfferPartJson } from "../wire/transfer-offer.js";
 import {
+  A2A_TRANSFER_PURPOSE_KIND,
   a2aTransferMayServe,
   a2aTransferPublicBaseUrl,
   a2aTransferPurpose,
@@ -90,6 +92,7 @@ import {
   resolveA2aTransferConversation,
   verifyA2aTransferRequest,
 } from "./transfer-authority.js";
+import { a2aTransferTag } from "./transfer-contract.js";
 import {
   A2A_TRANSFER_NOTICE_REMEMBERED_SETS,
   createA2aTransferNoticeQueue,
@@ -167,6 +170,36 @@ export type A2aInstanceTransferAdapter = {
   timerArmed(): boolean;
   notices: A2aTransferNoticeQueue;
 };
+
+/**
+ * ONE JOURNAL LINE PER SET THAT SETTLES, on each side. The component's own line
+ * (`instance-transfer/observation.ts`) says a set arrived or failed and knows
+ * nothing of conversations or reasons, on purpose. This says which
+ * conversation and why: the set's tag (the same digest the component logs), the
+ * context key, the counts and the refusal words. Never a path, a name or a byte
+ * of content. Synchronous and never throws, as `onEvent` must be (N13).
+ */
+function logA2aTransferSettled(event: TransferEvent): void {
+  try {
+    if ((event?.type !== "arrived" && event?.type !== "failed") || event.purpose?.kind !== A2A_TRANSFER_PURPOSE_KIND) {
+      return;
+    }
+    const fileReasons = [...new Set(event.files.flatMap((file) => (file.reason ? [file.reason] : [])))];
+    const line =
+      `evt=a2a_transfer_settled set=${a2aTransferTag(event.setId)} context=${event.purpose.ref}` +
+      ` side=${event.direction === "outbound" ? "sender" : "receiver"} state=${event.type}` +
+      ` files=${event.filesDone}/${event.filesTotal} failed=${event.filesFailed}` +
+      (event.reason ? ` reason=${event.reason}` : "") +
+      (fileReasons.length > 0 ? ` fileReasons=${fileReasons.join(",")}` : "");
+    if (event.type === "failed" || event.filesFailed > 0) {
+      log.warn(line);
+    } else {
+      log.info(line);
+    }
+  } catch {
+    // A line that cannot be written must not cost the set its notice.
+  }
+}
 
 export function createA2aInstanceTransferAdapter(deps: {
   /** This instance's own peer id, which the caller has ALREADY ensured exists. */
@@ -278,6 +311,7 @@ export function createA2aInstanceTransferAdapter(deps: {
       if (event?.type === "offered" && event.direction === "outbound" && typeof event.setId === "string") {
         rememberNames(event.setId, namesBeingOffered);
       }
+      logA2aTransferSettled(event);
       notices.onEvent(event);
     },
   };
@@ -487,7 +521,10 @@ export async function acceptA2aOfferedArtifact(
   if (taken.ok) {
     return;
   }
-  log.warn(`evt=a2a_transfer_offer_refused context=${notice.contextKey} reason=${taken.reason}`);
+  log.warn(
+    `evt=a2a_transfer_offer_refused context=${notice.contextKey} reason=${taken.reason}` +
+      (typeof offeredSetId === "string" ? ` set=${a2aTransferTag(offeredSetId)}` : ""),
+  );
   // A conversation that may carry no files is told nothing about them either.
   const claims = taken.reason === "unauthorized" ? null : a2aTransferOfferClaims(notice.offer);
   if (!claims || !adapter?.component || !adapter.notices || adapter.component.status(claims.setId)) {

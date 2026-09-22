@@ -42,6 +42,7 @@ import {
   type A2aReplyWatchDeps,
   watchA2aConversationReplies,
 } from "../conversation/reply-source.js";
+import { withoutA2aWorkspaceLinksLeft } from "../files/workspace-links-crossing.js";
 import type { A2aPublicPart, A2aProjectable } from "../projection/public.js";
 import { advanceA2aContextChain } from "../store/contexts.js";
 import { recordA2aTaskState } from "../store/tasks.js";
@@ -331,12 +332,31 @@ export async function* streamA2aConversationReplies(params: {
     }
 
     projected += 1;
+    // THE LAST LINE, on the PAIRED route, whose preparation is `offeredFiles`: a
+    // link it did not rewrite (it threw, or a path skipped it) crosses as
+    // `<name> (not sent)`, never raw. The open route has no `offeredFiles` and
+    // its own door rewrites every link on the frame (`open/request-handler.ts`).
+    const crossing = files.crossing ?? output.reply.parts;
+    const parts = params.deps.offeredFiles
+      ? crossing.map((part) =>
+          part.kind === "text"
+            ? {
+                ...part,
+                text: withoutA2aWorkspaceLinksLeft(part.text, (count) => {
+                  log.warn(
+                    `evt=a2a_local_links_caught context=${params.conversation.contextKey} count=${count} side=reply`,
+                  );
+                }),
+              }
+            : part,
+        )
+      : crossing;
     yield statusFrame(params.finishedStateName ?? a2aSdkTaskStateName("working") ?? "TASK_STATE_WORKING", {
       messageId: output.reply.entryId,
       contextId: params.conversation.peerContextId,
       taskId: params.peerTaskId,
       role: "ROLE_AGENT",
-      parts: sdkParts(files.crossing ?? output.reply.parts),
+      parts: sdkParts(parts),
       metadata: writeEasyWireEnvelope({
         author: { kind: "agent", displayName: params.publishedAgentName },
         contextId: params.conversation.peerContextId,
