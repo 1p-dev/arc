@@ -235,21 +235,13 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       // Optional plugin surfaces may not be available -- continue gracefully.
     }
 
-    const httpBase = gw.httpBaseUrl;
-
     const agents: AgentEntry[] = (payload.agents ?? []).map((row) => ({
       id: row.id,
       name: row.name ?? row.identity?.name,
       isDefault: row.id === payload.defaultId,
-      identity: row.identity
-        ? {
-            ...row.identity,
-            avatarUrl:
-              row.identity.avatarUrl?.startsWith("/") && httpBase
-                ? `${httpBase}${row.identity.avatarUrl}`
-                : row.identity.avatarUrl,
-          }
-        : row.identity,
+      // The path as the runtime gave it: `resolveAvatarRef` makes it a URL
+      // where it is drawn, and nowhere earlier.
+      identity: row.identity,
       model: row.model ?? agentModelMap.get(row.id) ?? readLocalModel(row.id),
       profile: profileMap.get(row.id),
       sessions: { count: 0 },

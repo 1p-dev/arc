@@ -4,7 +4,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { JobStateBadge } from "@/components/JobStateBadge";
 import { useProject } from "@/contexts/ProjectContext";
 import { useProjectLinks } from "@/hooks/useProjectLinks";
-import { handleAvatarError } from "@/lib/agentAvatar";
+import { handleAvatarError, resolveAvatarRef } from "@/lib/agentAvatar";
 import { jobActionAvailability } from "@/lib/jobState";
 import type { JobSummary } from "@/gateway/jobsApi";
 import type { AgentEntry } from "@/monitors/agents";
@@ -151,7 +151,7 @@ export function JobDetailsPanel({
         <div className="flex flex-wrap items-center gap-1.5">
           {teamMembers.map((m) => {
             const agent = agentMap?.get(m.agentId);
-            const avatarUrl = agent?.identity?.avatarUrl;
+            const avatarUrl = resolveAvatarRef(agent?.identity?.avatarUrl);
             const emoji = agent?.identity?.emoji;
             const initial = (agent?.name ?? m.agentId)[0]?.toUpperCase() ?? "?";
             return (

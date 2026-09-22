@@ -38,7 +38,7 @@ import { AgentMemoryAccess } from "@/components/agent-memory/AgentMemoryAccess";
 import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
-import { handleAvatarError } from "@/lib/agentAvatar";
+import { handleAvatarError, resolveAvatarRef } from "@/lib/agentAvatar";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
 import { canManageAgentProjects, isSystemAgentTag } from "@/lib/agent-project-policy";
@@ -460,7 +460,7 @@ function AgentDetailContent({
   };
 
   const emoji = agent?.identity?.emoji;
-  const avatarUrl = agent?.identity?.avatarUrl;
+  const avatarUrl = resolveAvatarRef(agent?.identity?.avatarUrl);
   const color = cardColor(agentIndex >= 0 ? agentIndex : 0);
 
   // `compactHeader` shrinks the agent header + hides strengths/tags; applies

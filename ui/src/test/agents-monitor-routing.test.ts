@@ -269,3 +269,32 @@ describe("AgentsMonitor health merge, on an agent the roster has not described",
     }
   });
 });
+
+describe("AgentsMonitor picture paths", () => {
+  it("keeps the runtime's bare avatar path even when the gateway is on another origin", async () => {
+    // The monitor used to join httpBaseUrl on at load time, so every surface
+    // that checks for a same-origin PATH (the share card, a peer's author)
+    // threw the picture away and drew the generated face (2026-09-23). The
+    // one resolver, `resolveAvatarRef`, adds the address where it is drawn.
+    const request = vi.fn(async (method: string) => {
+      if (method === "agents.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultId: "alpha",
+            mainKey: "agent:alpha:main",
+            agents: [{ id: "alpha", identity: { name: "Alpha", avatarUrl: "/__avatars__/alpha?v=k1" } }],
+          },
+        };
+      }
+      if (method === "agents.profiles") return { ok: true, payload: { profiles: [] } };
+      if (method === "routing.get") return { ok: true, payload: { table: { rules: [], default: { models: [] } } } };
+      if (method === "agent-tags.bulk") return { ok: true, payload: { agentTags: {} } };
+      if (method === "agent.sandbox.list") return { ok: true, payload: { sandboxed: [] } };
+      return { ok: false, error: { message: `Unexpected method: ${method}` } };
+    });
+    const gateway = { request, httpBaseUrl: "https://gateway.test", snapshot: undefined } as unknown as GatewayClient;
+    const result = await new TestAgentsMonitor().fetch(gateway);
+    expect(result.agents[0].identity?.avatarUrl).toBe("/__avatars__/alpha?v=k1");
+  });
+});

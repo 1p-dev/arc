@@ -58,15 +58,27 @@ export function getAgentAvatarFallback(agent: AgentLike): string {
   return `https://api.dicebear.com/9.x/personas/svg?seed=${seed}&radius=50&scale=110&backgroundColor=${bg}`;
 }
 
+/**
+ * THE ONE PLACE A PICTURE REFERENCE BECOMES A URL. Data carries a bare
+ * `/__avatars__/...` path (agents, imported agents, a peer's author, projects);
+ * this adds the gateway's address when the page is not on the runtime's origin
+ * (the dev server, the Rider panel). Nothing upstream should do it earlier: a
+ * URL made at load time fails every check that expects a path.
+ */
+export function resolveAvatarRef(ref: string | undefined | null): string | undefined {
+  if (!ref) return undefined;
+  if (/^https?:\/\//i.test(ref) || ref.startsWith("data:") || ref.startsWith("blob:")) {
+    return ref;
+  }
+  if (ref.startsWith("/") && gatewayBaseUrl) {
+    return `${gatewayBaseUrl}${ref}`;
+  }
+  return ref;
+}
+
 export function getAgentAvatarUrl(agent: AgentLike): string {
-  const uploaded = agent.identity?.avatarUrl;
-  if (uploaded && uploaded.length > 0) {
-    if (/^https?:\/\//i.test(uploaded) || uploaded.startsWith("data:") || uploaded.startsWith("blob:")) {
-      return uploaded;
-    }
-    if (uploaded.startsWith("/") && gatewayBaseUrl) {
-      return `${gatewayBaseUrl}${uploaded}`;
-    }
+  const uploaded = resolveAvatarRef(agent.identity?.avatarUrl);
+  if (uploaded) {
     return uploaded;
   }
 

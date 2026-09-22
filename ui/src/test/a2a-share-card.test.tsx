@@ -13,7 +13,7 @@ import {
   publicationCard,
   type A2aPublicationRow,
 } from "@/lib/a2a-connections";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { getAgentAvatarUrl, setGatewayBaseUrl } from "@/lib/agentAvatar";
 
 /**
  * The one card, and the rule that keeps it safe to render.
@@ -139,6 +139,20 @@ describe("whose face the share card draws", () => {
     expect(face()).toBe("/__avatars__/researcher?v=k1");
     // The one owner's answer, whatever that is: the card does not have its own.
     expect(face()).toBe(getAgentAvatarUrl(agent));
+  });
+
+  it("draws our agent's picture when the page is not on the gateway's origin (dev server, Rider panel)", () => {
+    // The roster row carries the runtime's bare path; the one resolver adds the
+    // gateway address. The agents monitor used to add it at load time, and the
+    // card's same-origin check then threw every picture away (2026-09-23).
+    setGatewayBaseUrl("https://gateway.test");
+    try {
+      const agent = { id: "researcher", name: "Researcher", identity: { avatarUrl: "/__avatars__/researcher?v=k1" } };
+      render(<ShareCard card={{ displayName: "Rae", fetched: true }} agent={agent} direction="export" />);
+      expect(face()).toBe("https://gateway.test/__avatars__/researcher?v=k1");
+    } finally {
+      setGatewayBaseUrl("");
+    }
   });
 
   it("gives an agent with no picture the face every other surface gives it, not one made from the share's name", () => {

@@ -6,7 +6,7 @@ import remarkGfm from "remark-gfm";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useJobsApi, type Run, type Task } from "@/gateway/jobsApi";
 import type { AgentEntry } from "@/monitors/agents";
-import { handleAvatarError } from "@/lib/agentAvatar";
+import { handleAvatarError, resolveAvatarRef } from "@/lib/agentAvatar";
 
 interface Column {
   id: string;
@@ -340,7 +340,7 @@ export default function JobTaskBoard({
                             <div className="flex items-center gap-2 mt-2 flex-wrap">
                               {task.assignedTo && (() => {
                                 const agent = agentMap?.get(task.assignedTo);
-                                const avatarUrl = agent?.identity?.avatarUrl;
+                                const avatarUrl = resolveAvatarRef(agent?.identity?.avatarUrl);
                                 const emoji = agent?.identity?.emoji;
                                 const initial = (agent?.name ?? task.assignedTo)[0]?.toUpperCase() ?? "?";
                                 return (
