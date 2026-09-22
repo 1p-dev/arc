@@ -40,6 +40,7 @@ import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { UNNAMED_REMOTE_HUMAN_WIRE_NAME } from "../../sessions/remote-author.js";
+import { withoutA2aWorkspaceLinksLeft } from "../files/workspace-links-crossing.js";
 import { a2aOwnAgentPicturePath } from "../profile/own-picture.js";
 import { projectForPeer } from "../projection/public.js";
 import type { A2aImportedTarget } from "../service.js";
@@ -372,6 +373,10 @@ export async function sendA2aConversationMessage(params: {
     crossingText = prepared.text.trim();
     files = prepared.offer ? [{ offer: prepared.offer }] : undefined;
   }
+  // THE LAST LINE: no `workspace://` link crosses, whichever caller forgot to prepare it (`workspace-links-crossing.ts`).
+  crossingText = withoutA2aWorkspaceLinksLeft(crossingText, (count) => {
+    log.warn(`evt=a2a_local_links_caught context=${context.contextKey} count=${count} side=send`);
+  });
   if (a2aOutboundMessageIsEmpty({ text: crossingText, ...(files ? { files } : {}) })) {
     return { status: "refused", reason: "nothing_to_send", detail: "nothing in this message may cross" };
   }

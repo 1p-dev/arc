@@ -226,6 +226,26 @@ describe("a hosted agent's files, on the stream that carries its answer", () => 
     expect(events.some((event) => event.kind === "message" && event.text === "The answer.")).toBe(true);
   });
 
+  it("never lets a local link cross raw, when the source threw or left the row alone", async () => {
+    configureWith({
+      outputs: [
+        REPLY("e-1", "See workspace://ws-1/kb/report.pdf for it."),
+        REPLY("e-2", "And [the notes](workspace://ws-1/kb/notes.md)."),
+        SETTLED,
+      ],
+      offeredFiles: (_conversation, reply) => {
+        if (reply?.entryId === "e-1") {
+          throw new Error("the transfer component is not up");
+        }
+        return { sets: [] };
+      },
+    });
+    const { events } = await streamAndCollect("where are they?");
+    expect(
+      events.filter((event) => event.kind === "message").map((event) => (event.kind === "message" ? event.text : "")),
+    ).toEqual(["See report.pdf (not sent) for it.", "And the notes (notes.md, not sent)."]);
+  });
+
   it("names neither the offers source nor the observer in the open handler, and both in the paired one", () => {
     const here = path.dirname(fileURLToPath(import.meta.url));
     const open = fs.readFileSync(path.join(here, "../open/request-handler.ts"), "utf8");

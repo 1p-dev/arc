@@ -18,10 +18,12 @@
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer, resolveImportedA2aTarget, type A2aImportedTarget } from "../service.js";
 import { getA2aContext, listA2aContextsForSession, recordA2aContextChain } from "../store/contexts.js";
@@ -192,7 +194,27 @@ async function send(params: {
   return result;
 }
 
+/** Every journal record, off the logger's own transport seam (`open/log.route.test.ts` says why not the console). */
+const records: string[] = [];
+let logDirectory: string;
+let unregisterLog: () => void;
+
+beforeAll(() => {
+  logDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "a2a-outbound-log-"));
+  setLoggerOverride({ level: "info", file: path.join(logDirectory, "gateway.log") });
+  unregisterLog = registerLogTransport((record) => {
+    records.push(JSON.stringify(record));
+  });
+});
+
+afterAll(() => {
+  unregisterLog();
+  resetLogger();
+  fs.rmSync(logDirectory, { recursive: true, force: true });
+});
+
 beforeEach(() => {
+  records.length = 0;
   sent = [];
   fetched = 0;
   resubscribed = 0;
@@ -610,6 +632,34 @@ describe("a message that carries files", () => {
     const { result } = await sendWithFiles({ target, text: "", localText: "", prepared: { ok: true, text: "" } });
     expect(result).toMatchObject({ status: "refused", reason: "nothing_to_send" });
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("the last line before the wire", () => {
+  it("rewrites a `workspace://` link a caller forgot to prepare as not sent, and says so in the journal", async () => {
+    const target = await setUpImport();
+    // No `prepareFiles`: the send that skipped preparation, which is what the teammate arm was on 2026-09-23.
+    const result = await send({
+      target,
+      text: "Here's the file: [notes](workspace://ws-1/kb/notes.md), and workspace://ws-1/a.txt",
+    });
+    expect(result.status).toBe("started");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).toBe("Here's the file: notes (notes.md, not sent), and a.txt (not sent)");
+    expect(sent[0].text).not.toContain("workspace://");
+    const [context] = listA2aContextsForSession(CHAT);
+    const caught = records.filter((record) => record.includes("evt=a2a_local_links_caught"));
+    expect(caught).toHaveLength(1);
+    expect(caught[0]).toContain(`evt=a2a_local_links_caught context=${context?.contextKey} count=2 side=send`);
+    // The person's own chat keeps what they wrote.
+    expect(transcriptOf(CHAT)).toContain("workspace://ws-1/kb/notes.md");
+  });
+
+  it("writes nothing and changes nothing for a text with no local link", async () => {
+    const target = await setUpImport();
+    await send({ target, text: "see https://example.com/a.md" });
+    expect(sent[0].text).toBe("see https://example.com/a.md");
+    expect(records.filter((record) => record.includes("evt=a2a_local_links_caught"))).toEqual([]);
   });
 });
 

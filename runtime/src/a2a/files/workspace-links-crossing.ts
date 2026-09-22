@@ -11,6 +11,8 @@
  * says `<name>` for each one that is in the set and `<name> (not sent)` for each
  * that is not (`conversation-files-offer.ts`). A public link never carries
  * files, so its door says `(not sent)` for every one (`open/request-handler.ts`).
+ * Behind both, a last line catches a link some path forgot to prepare
+ * (`withoutA2aWorkspaceLinksLeft`, below).
  *
  * A LEAF, ON PURPOSE. Pure text work over the grammar's own pure parser: no
  * transfer adapter, no store, no envelope, no workspace access layer. The open
@@ -90,4 +92,23 @@ export function rewriteA2aWorkspaceLinksForCrossing(
       const reference = referenceOf(token);
       return reference ? `${shown(reference)}${token.slice(reference.token.length)}` : token;
     });
+}
+
+/**
+ * THE LAST LINE, at the boundary a paired conversation's words pass on their
+ * way out: `conversation/outbound.ts` for the importer's send and
+ * `transport/reply-stream.ts` for the host's. Each path's own preparation has
+ * run by then, so a link still here is one a path skipped. Live on 2026-09-23
+ * the importer's teammate send had no preparation at all, and the host read a
+ * `workspace://` link it could not open. Whatever is left reads
+ * `<name> (not sent)`, and `caught` hears how many links that was, once, for
+ * the caller to log. A text with none is handed back as it was.
+ */
+export function withoutA2aWorkspaceLinksLeft(text: string, caught: (count: number) => void): string {
+  const left = (text.match(WORKSPACE_REFERENCE_TOKEN) ?? []).filter((token) => referenceOf(token) !== null).length;
+  if (left === 0) {
+    return text;
+  }
+  caught(left);
+  return rewriteA2aWorkspaceLinksForCrossing(text, () => false);
 }

@@ -10,10 +10,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
 import { getEasyDb } from "../../easy-db/database.js";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { workspaceCreate } from "../../workspaces/manager.js";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { ensureA2aLocalChat } from "../conversation/local-chat.js";
@@ -34,6 +35,7 @@ import {
   rewriteA2aWorkspaceLinksForCrossing,
 } from "./conversation-files-offer.js";
 import { getA2aInstanceTransfer, resetA2aInstanceTransferForTests } from "./instance-transfer-adapter.js";
+import { a2aTransferTag } from "./transfer-contract.js";
 import { readA2aTransferNotices } from "./transfer-notice.test-helpers.js";
 
 const HOST_AGENT = "files-offer-host";
@@ -43,10 +45,40 @@ const ENV_NAMES = ["EASY_GATEWAY_PUBLIC_URL", A2A_TWO_INSTANCE_TEST_ENV, "EASY_T
 
 let env: A2aTestEnvironment;
 let chatNumber = 0;
+/** Every journal record, read off the logger's own transport seam (`open/log.route.test.ts` says why not the console). */
+const records: string[] = [];
+let logDirectory: string;
+let unregisterLog: () => void;
 const workspaceOf = new Map<string, { id: string; localPath: string }>();
 const previousEnv = new Map<string, string | undefined>();
 
+beforeAll(() => {
+  // Before the first line any module here writes: a sub-logger takes its transports when it is built.
+  logDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "a2a-files-offer-log-"));
+  setLoggerOverride({ level: "info", file: path.join(logDirectory, "gateway.log") });
+  unregisterLog = registerLogTransport((record) => {
+    records.push(JSON.stringify(record));
+  });
+});
+
+afterAll(() => {
+  unregisterLog();
+  resetLogger();
+  fs.rmSync(logDirectory, { recursive: true, force: true });
+});
+
+/** The journal lines with this event name, as written. */
+function journal(event: string): string[] {
+  return records
+    .filter((record) => record.includes(`evt=${event} `))
+    .map((record) => {
+      const line = /evt=[^"\\]*/.exec(record)?.[0];
+      return line ?? record;
+    });
+}
+
 beforeEach(async () => {
+  records.length = 0;
   env = createA2aTestEnvironment("a2a-files-offer-");
   env.writeAgentsConfig([{ id: "main", default: true }, { id: HOST_AGENT }, { id: OTHER_AGENT }]);
   getEasyDb();
@@ -285,5 +317,54 @@ describe("a local person's message", () => {
         attachments: [],
       }),
     ).toEqual({ ok: true, text: "just words" });
+  });
+});
+
+describe("the journal, on the sending side", () => {
+  it("leaves one line per file: offered in which set, or not sent and why, and never a path or a name", async () => {
+    const conversation = await hostedConversation();
+    const mine = write(HOST_AGENT, "out/report.pdf", "the report");
+    const theirs = write(OTHER_AGENT, "private/secret.txt", "not the hosted agent's to share");
+    const files = await a2aOfferedFilesFor(conversation, {
+      entryId: "row-journal",
+      parts: [{ kind: "text", text: `Done: ${mine.link} and ${theirs.link}` }],
+    });
+    const set = a2aTransferTag(files.sets[0]?.artifactId ?? "none");
+    const lines = journal("a2a_conversation_file");
+    expect(lines).toEqual([
+      `evt=a2a_conversation_file context=${conversation.contextKey} set=${set} file=1/2 as=link outcome=offered`,
+      `evt=a2a_conversation_file context=${conversation.contextKey} set=${set} file=2/2 as=link outcome=not_sent reason=unauthorized`,
+    ]);
+    const all = records.join("\n");
+    expect(all).not.toContain("secret");
+    expect(all).not.toContain("report.pdf");
+    expect(all).not.toContain(mine.id);
+  });
+
+  it("says not sent, and why, for a message whose every link could not be read", async () => {
+    const conversation = await hostedConversation();
+    const theirs = write(OTHER_AGENT, "private/secret.txt", "another agent's");
+    const prepared = await prepareA2aOutgoingFiles({
+      contextKey: conversation.contextKey,
+      sessionKey: conversation.localSessionKey,
+      text: `Here: ${theirs.link} and workspace://${theirs.id}/nowhere/gone.txt`,
+      attachments: [],
+    });
+    expect(prepared).toEqual({ ok: true, text: "Here: secret.txt (not sent) and gone.txt (not sent)" });
+    expect(journal("a2a_conversation_file")).toEqual([
+      `evt=a2a_conversation_file context=${conversation.contextKey} set=none file=1/2 as=link outcome=not_sent reason=unauthorized`,
+      `evt=a2a_conversation_file context=${conversation.contextKey} set=none file=2/2 as=link outcome=not_sent reason=unauthorized`,
+    ]);
+  });
+
+  it("writes nothing for a message that names no file", async () => {
+    const conversation = await hostedConversation();
+    await prepareA2aOutgoingFiles({
+      contextKey: conversation.contextKey,
+      sessionKey: conversation.localSessionKey,
+      text: "just words",
+      attachments: [],
+    });
+    expect(journal("a2a_conversation_file")).toEqual([]);
   });
 });

@@ -16,7 +16,7 @@
  * that matters: whether an agent here can talk to an agent there and be woken by
  * the answer.
  *
- * ## The six things it proves, and where each is decided
+ * ## The seven things it proves, and where each is decided
  *
  *  1. A coordinator names the imported agent BY `agentId` -- the only form that
  *     can reach the remote arm, because a sessionKey, a label and a threadId all
@@ -36,6 +36,10 @@
  *     module can produce.
  *  6. The host draws the coordinator with the coordinator's own picture, from a
  *     copy it imported once (`a2a/profile/peer-picture.ts`).
+ *  7. A file the coordinator names as a `workspace://` link travels with its
+ *     message: the host reads the file's name, never the link, and the set
+ *     arrives (`agents/team-chat/remote-teammate.ts` hands the send the direct
+ *     chat's own file preparation).
  *
  * ## The host answers by sending, and its prose wakes nobody
  *
@@ -230,6 +234,33 @@ function writeRequesterRow(sql: string, ...params: unknown[]): number {
   }
 }
 
+/** An agent's own workspace, ASKED of the instance: its id and where it is on disk. Never a guessed path. */
+async function agentWorkspace(
+  which: "requester" | "owner",
+  agentId: string,
+): Promise<{ id: string; localPath: string }> {
+  const instance = which === "requester" ? paired.requester : paired.owner;
+  const list = await instance.rpc<Array<{ id: string; localPath?: string; agentId?: string; kind?: string }>>(
+    "workspace.list",
+    {},
+  );
+  const found = list.find((workspace) => workspace.agentId === agentId && workspace.kind === "agent");
+  if (!found?.localPath) {
+    throw new Error(`"${which}" has no workspace of its own for agent "${agentId}": ${JSON.stringify(list)}`);
+  }
+  return { id: found.id, localPath: found.localPath };
+}
+
+/** How many sets the host has taken in and finished, from the component's own rows. */
+function hostArrivedSets(): number {
+  return (
+    readRows<{ n: number }>(
+      "owner",
+      "SELECT COUNT(*) AS n FROM instance_transfer_sets WHERE direction = 'inbound' AND state = 'arrived'",
+    )[0]?.n ?? 0
+  );
+}
+
 /** This instance's own conversation row for the teammate exchange. */
 function teammateConversation(): { context_key: string; chain_hop: number | null; local_agent_id: string } {
   const rows = readRows<{ context_key: string; chain_hop: number | null; local_agent_id: string }>(
@@ -389,6 +420,10 @@ beforeAll(async () => {
     // that. The value is the production watch deadline, so nothing else about
     // the host's timing changes.
     ownerEnv: { [A2A_TWO_INSTANCE_TEST_ENV]: String(A2A_REPLY_WATCH_DEADLINE_MS) },
+    // And the coordinator's side too, for the file its second message names:
+    // the host fetches it from the coordinator's loopback address. The same
+    // production deadline, so nothing else about the timing changes.
+    requesterEnv: { [A2A_TWO_INSTANCE_TEST_ENV]: String(A2A_REPLY_WATCH_DEADLINE_MS) },
   });
 
   // NOTHING IS SET ON THE HOST'S AGENT, and the first run of this file proved
@@ -523,10 +558,23 @@ describe("an agent here talking to an agent on the other instance", () => {
       const closing = `host-only-${randomUUID().slice(0, 8)}`;
       const woke = `woke-${randomUUID().slice(0, 8)}`;
       await scriptHostSend({ text: `Quite so: ${answer}`, closing: `I have told them. ${closing}` });
+      // (7) A FILE NAMED IN A TEAMMATE MESSAGE TRAVELS WITH IT. The coordinator
+      // names one of its own files as a `workspace://` link, as an agent gives a
+      // file anywhere; live on 2026-09-23 the raw link crossed and the host
+      // could not open it. The host must read the file's name, never the link,
+      // and must receive the file.
+      const brief = `brief-${randomUUID().slice(0, 8)}.txt`;
+      const coordinatorWorkspace = await agentWorkspace("requester", PROVISIONED_AGENT_ID);
+      fs.mkdirSync(path.join(coordinatorWorkspace.localPath, "out"), { recursive: true });
+      fs.writeFileSync(path.join(coordinatorWorkspace.localPath, "out", brief), `the brief for ${second}\n`);
+      const arrivedBefore = hostArrivedSets();
       await askCoordinator({
         ask: `ask them again, about ${second}`,
         steps: [
-          teammateCall({ action: "send", message: `and what about ${second}` }),
+          teammateCall({
+            action: "send",
+            message: `and what about ${second}, see workspace://${coordinatorWorkspace.id}/out/${brief}`,
+          }),
           { type: "text", text: `asked them about ${second}` },
           // And the turn the PEER'S ANSWER wakes. A third step is only claimed
           // if a third request happens, which is the observable this case is
@@ -621,6 +669,17 @@ describe("an agent here talking to an agent on the other instance", () => {
       expect(JSON.stringify(secondOnHost ?? {}), "the host's row for the coordinator carries no local picture").toMatch(
         /"avatarRef":"\/__avatars__\/shared\/peer-[0-9a-f]{40}\?v=/,
       );
+
+      // (7) The host read the file's NAME where the link was, and the file came with it.
+      const secondOnHostText = textOf(secondOnHost ? [secondOnHost] : []);
+      expect(secondOnHostText, "the file's name did not reach the host").toContain(brief);
+      expect(secondOnHostText, "a local link crossed to the host").not.toContain("workspace://");
+      expect(secondOnHostText).not.toContain(`${brief} (not sent)`);
+      await until({
+        what: "the file the coordinator named arrived on the host",
+        deadlineMs: 4 * 60 * 1000,
+        read: async () => hostArrivedSets() > arrivedBefore,
+      });
     },
     // Two exchanges, the first of them on a cold coordinator.
     20 * 60 * 1000,
