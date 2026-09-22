@@ -60,8 +60,6 @@
  * remote-author marker's quoting rule. New mechanism count: zero.
  */
 
-import { A2A_INGRESS_SOURCE_CHANNEL, A2A_INGRESS_SOURCE_TOOL } from "../conversation/ingress.js";
-import { resolveA2aGrantPeerId } from "../conversation/authorship.js";
 import { agentHasLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
 import { sanitizeForPromptLiteral } from "../../agents/sanitize-for-prompt.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
@@ -72,12 +70,14 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { formatPayloadBytes } from "../../plugin-sdk/tool-payload-bounds.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { buildNoticeRemoteAuthor } from "../../sessions/remote-author.js";
+import { resolveA2aGrantPeerId } from "../conversation/authorship.js";
+import { A2A_INGRESS_SOURCE_CHANNEL, A2A_INGRESS_SOURCE_TOOL } from "../conversation/ingress.js";
 import { readA2aDisplayName } from "../peer-text.js";
 import { getA2aContext } from "../store/contexts.js";
+import { markA2aFileTransferNotified, type A2aFileTransfer } from "../store/file-transfers.js";
 import { getA2aGrant } from "../store/grants.js";
 import { getA2aPeer } from "../store/peers.js";
 import type { A2aContext } from "../store/types.js";
-import { markA2aFileTransferNotified, type A2aFileTransfer } from "../store/file-transfers.js";
 import { A2A_TRANSFER_PURPOSE_KIND } from "./transfer-authority.js";
 import { a2aTransferInboxFolder, a2aTransferSetTag, resolveA2aTransferDestination } from "./transfer-destination.js";
 
@@ -382,8 +382,13 @@ export async function noteA2aTransferState(params: {
 /** The five states a chat is told. The component's other event types are not news for a chat. */
 export type A2aTransferSetState = "offered" | "fetching" | "arrived" | "failed" | "recovered";
 
-const SET_STATES: readonly string[] = ["offered", "fetching", "arrived", "failed", "recovered"] satisfies
-  A2aTransferSetState[];
+const SET_STATES: readonly string[] = [
+  "offered",
+  "fetching",
+  "arrived",
+  "failed",
+  "recovered",
+] satisfies A2aTransferSetState[];
 
 /** The state an event tells a chat, or null for an event that is not news for one (`retrying`). */
 export function a2aTransferSetStateOf(event: TransferEvent): A2aTransferSetState | null {
@@ -750,7 +755,7 @@ export function createA2aTransferNoticeQueue(
           }
         });
       } catch {
-        log.warn("evt=a2a_transfer_set_notice_failed detail=\"the event could not be read\"");
+        log.warn('evt=a2a_transfer_set_notice_failed detail="the event could not be read"');
       }
     },
     holdForMessage(setId, message) {

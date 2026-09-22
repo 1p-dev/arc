@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { safeEqualSecret } from "../security/secret-equal.js";
+import { recordFailedPairingAttempt } from "./pairing-attempts.js";
 import {
   createAsyncLock,
   pruneExpiredPending,
@@ -8,7 +9,6 @@ import {
   resolvePairingPaths,
   writeJsonAtomic,
 } from "./pairing-files.js";
-import { recordFailedPairingAttempt } from "./pairing-attempts.js";
 import { generatePairingToken, verifyPairingToken } from "./pairing-token.js";
 
 /**

@@ -112,7 +112,11 @@ function transcriptPathOf(sessionKey: string): string | null {
  * message earlier, and only now does a row carry the delivery's key as its
  * `clientMessageId`. A test calls this late to stand in for a slow turn start.
  */
-export function appendA2aDeliveredMessageRow(params: { sessionKey: string; clientMessageId: string; text: string }): void {
+export function appendA2aDeliveredMessageRow(params: {
+  sessionKey: string;
+  clientMessageId: string;
+  text: string;
+}): void {
   const transcriptPath = transcriptPathOf(params.sessionKey);
   if (!transcriptPath) {
     throw new Error(`no transcript for ${params.sessionKey}`);
@@ -136,7 +140,9 @@ export function readA2aTransferChatOrder(sessionKey: string): string[] {
   }
   const order: string[] = [];
   for (const line of fs.readFileSync(transcriptPath, "utf8").split("\n")) {
-    let message: { clientMessageId?: unknown; openclawSystem?: { type?: string; data?: { a2aTransfer?: { state?: unknown } } } } | undefined;
+    let message:
+      | { clientMessageId?: unknown; openclawSystem?: { type?: string; data?: { a2aTransfer?: { state?: unknown } } } }
+      | undefined;
     try {
       message = (JSON.parse(line) as { message?: typeof message })?.message;
     } catch {

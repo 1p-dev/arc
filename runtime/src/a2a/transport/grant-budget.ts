@@ -145,9 +145,7 @@ export function admitA2aGrantTurn(grantId: string, now: () => number = Date.now)
  * hold a slot is to be holding the function that frees it, and a caller that
  * puts that call in a `finally` cannot leak one.
  */
-export function openA2aGrantStream(
-  grantId: string,
-): { ok: true; release: () => void } | { ok: false; detail: string } {
+export function openA2aGrantStream(grantId: string): { ok: true; release: () => void } | { ok: false; detail: string } {
   const current = openStreams.get(grantId) ?? 0;
   if (current >= A2A_GRANT_BUDGET.concurrentStreams) {
     return { ok: false, detail: `${current} open streams, limit ${A2A_GRANT_BUDGET.concurrentStreams}` };

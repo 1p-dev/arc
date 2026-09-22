@@ -15,8 +15,13 @@
  * neither fails here.
  */
 
+import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
+import type { A2aConversationOutput } from "../conversation/reply-source.js";
+import { projectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
+import { openA2aContext } from "../store/contexts.js";
+import { touchA2aTask } from "../store/tasks.js";
 import { buildA2aAgentCard } from "./card.js";
 import { loadA2aSdk, type A2aSdk } from "./sdk-load.js";
 import {
@@ -26,11 +31,6 @@ import {
   createEasyA2aRequestHandler,
   type A2aAuthorizedCall,
 } from "./server-handler.js";
-import { projectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
-import type { A2aConversationOutput } from "../conversation/reply-source.js";
-import { openA2aContext } from "../store/contexts.js";
-import { touchA2aTask } from "../store/tasks.js";
-import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 
 const CALL: A2aAuthorizedCall = {
   grantId: "11111111-1111-1111-1111-111111111111",
@@ -172,7 +172,9 @@ describe("the request handler's outbound surface", () => {
     // Two kinds and no others: a task state, and a transcript row on the reply
     // stream. Anything else reaching a peer would be a surface nobody has
     // decided the allowlist for.
-    expect(spy.mock.calls.every(([item]) => item.kind === "task_state" || item.kind === "transcript_message")).toBe(true);
+    expect(spy.mock.calls.every(([item]) => item.kind === "task_state" || item.kind === "transcript_message")).toBe(
+      true,
+    );
   });
 
   it.each(A2A_REFUSING_HANDLER_METHODS)("refuses %s rather than answering emptily", async (method) => {

@@ -21,11 +21,11 @@
  * agent.
  */
 
-import { agentHasLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 import { promises as fsp, readFileSync, statSync } from "node:fs";
 import { resolveEasyConfigPath } from "../../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../../config/mutate.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
+import { agentHasLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
 import { isActiveSandboxMode } from "../../sandbox/sandboxed-agents.js";
 import type { AgentToolPolicy } from "./visibility.js";

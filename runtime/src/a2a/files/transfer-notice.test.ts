@@ -40,12 +40,14 @@ const SESSION = "agent:general:main";
 const SHARE = "a2a_share_notice";
 const DIGEST = "e".repeat(64);
 
-async function offer(overrides: {
-  direction?: A2aFileTransferDirection;
-  fileName?: string | null;
-  sessionKey?: string;
-  share?: string;
-} = {}): Promise<A2aFileTransfer> {
+async function offer(
+  overrides: {
+    direction?: A2aFileTransferDirection;
+    fileName?: string | null;
+    sessionKey?: string;
+    share?: string;
+  } = {},
+): Promise<A2aFileTransfer> {
   return await recordA2aFileTransferOffer({
     grantId: "grant-1",
     contextKey: "grant-1:ctx-1",

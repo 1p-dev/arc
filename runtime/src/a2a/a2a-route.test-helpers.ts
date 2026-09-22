@@ -17,15 +17,24 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../canon/a2a-grant-state.js";
-import { type A2aTestEnvironment, type A2aTestKeys, createA2aTestEnvironment, createA2aTestKeys } from "./a2a.test-helpers.js";
-import { A2A_AGENT_ROUTE_PREFIX, a2aProtocolHttpHandler, resetA2aProtocolRateLimitForTests } from "./http/protocol-route.js";
+import type { A2aGrantState } from "../canon/a2a-grant-state.js";
+import {
+  type A2aTestEnvironment,
+  type A2aTestKeys,
+  createA2aTestEnvironment,
+  createA2aTestKeys,
+} from "./a2a.test-helpers.js";
+import {
+  A2A_AGENT_ROUTE_PREFIX,
+  a2aProtocolHttpHandler,
+  resetA2aProtocolRateLimitForTests,
+} from "./http/protocol-route.js";
 import { signA2aRequest } from "./request-auth.js";
 import { ensureSelfA2aPeer } from "./service.js";
 import { createA2aGrant } from "./store/grants.js";
 import { upsertA2aPeer } from "./store/peers.js";
 import { upsertA2aPublishedAgent } from "./store/publications.js";
 import { resetA2aGrantBudgetForTests } from "./transport/grant-budget.js";
-import type { A2aGrantState } from "../canon/a2a-grant-state.js";
 
 export const A2A_TEST_HOST_AGENT = "general";
 
@@ -99,7 +108,8 @@ export async function startA2aRouteHarness(options?: {
     throw new Error(`self peer unavailable: ${selfResult.reason}`);
   }
   const peerKeys = createA2aTestKeys();
-  const peer = options?.knownPeer === false ? null : await upsertA2aPeer({ publicKey: peerKeys.publicKey, label: "harness" });
+  const peer =
+    options?.knownPeer === false ? null : await upsertA2aPeer({ publicKey: peerKeys.publicKey, label: "harness" });
   const hostAgentId = options?.hostAgentId === undefined ? A2A_TEST_HOST_AGENT : options.hostAgentId;
   const publication = hostAgentId
     ? await upsertA2aPublishedAgent({ hostPeerId: selfResult.peer.peerId, hostAgentId })
@@ -155,7 +165,14 @@ export async function startA2aRouteHarness(options?: {
         ...params.headers,
       };
       const headers = signer
-        ? await signA2aRequest({ method: "POST", url, body: params.body, keyId: signer.keyId, privateKeyPem: signer.privateKeyPem, headers: base })
+        ? await signA2aRequest({
+            method: "POST",
+            url,
+            body: params.body,
+            keyId: signer.keyId,
+            privateKeyPem: signer.privateKeyPem,
+            headers: base,
+          })
         : base;
       return await read(await fetch(url, { method: "POST", headers, body: params.body }));
     },
@@ -207,7 +224,11 @@ export function a2aRpcBody(params: {
 }
 
 /** The Easy envelope a well-behaved peer sends. */
-export function a2aTestEnvelope(overrides?: { v?: number; chain?: { id: string; hop: number }; displayName?: string }): Record<string, unknown> {
+export function a2aTestEnvelope(overrides?: {
+  v?: number;
+  chain?: { id: string; hop: number };
+  displayName?: string;
+}): Record<string, unknown> {
   return {
     "easy.a2a": {
       v: overrides?.v ?? 1,

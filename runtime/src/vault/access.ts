@@ -1,4 +1,3 @@
-import { isImportedAgentId } from "../agents/policy/imported-agents.js";
 import { resolveAgentLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
 import { resolveActiveProjectId } from "../agents/skills/resolution.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";

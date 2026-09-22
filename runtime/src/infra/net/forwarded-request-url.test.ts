@@ -87,9 +87,9 @@ describe("reconstructForwardedRequestUrl", () => {
     // that on the first colon left an empty host and the reconstruction emitted
     // `http://::1:8080`, which is not a URL, so an instance on an IPv6 address
     // refused every peer request.
-    expect(
-      reconstructForwardedRequestUrl({ headers: { host: "[::1]:8080" }, url: "/p" }, { preservePort: true }),
-    ).toBe("https://[::1]:8080/p");
+    expect(reconstructForwardedRequestUrl({ headers: { host: "[::1]:8080" }, url: "/p" }, { preservePort: true })).toBe(
+      "https://[::1]:8080/p",
+    );
     expect(reconstructForwardedRequestUrl({ headers: { host: "[::1]" }, url: "/p" })).toBe("https://[::1]/p");
   });
 

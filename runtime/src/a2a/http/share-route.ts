@@ -72,23 +72,19 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { resolveAvatarCacheHeaders } from "../../agents/avatar-cache.js";
 import { loadAgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
 import { resolveAgentAvatarFile } from "../../agents/identity-avatar.js";
-import { resolveAvatarCacheHeaders } from "../../agents/avatar-cache.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
 import { A2A_HTTP_ROUTE_PREFIX, A2A_SHARE_ROUTE_SEGMENT } from "../pairing/peer-client.js";
 import { A2A_SHARED_AVATAR_TYPES } from "../profile/avatar-store.js";
 import { buildA2aShareCardBody, type A2aShareCardBody } from "../profile/share-profile.js";
-import { findA2aPublishedAgentByShareToken } from "../store/publications.js";
 import { getA2aPeerByKeyId } from "../store/peers.js";
+import { findA2aPublishedAgentByShareToken } from "../store/publications.js";
 import type { A2aPublishedAgent } from "../store/types.js";
-import {
-  A2A_PEER_RATE_LIMIT_SCOPES,
-  chargeA2aPeerRateLimit,
-  checkA2aPeerRateLimit,
-} from "./peer-rate-limit.js";
+import { A2A_PEER_RATE_LIMIT_SCOPES, chargeA2aPeerRateLimit, checkA2aPeerRateLimit } from "./peer-rate-limit.js";
 
 const log = createSubsystemLogger("a2a-share");
 
@@ -141,10 +137,7 @@ const NEUTRAL_BODY: A2aShareCardBody = buildA2aShareCardBody({
   picture: false,
 });
 
-type SharePath =
-  | { kind: "card"; token: string }
-  | { kind: "picture"; token: string }
-  | null;
+type SharePath = { kind: "card"; token: string } | { kind: "picture"; token: string } | null;
 
 /** Which of this route's two paths, and the token on it. */
 export function parseA2aSharePath(rawUrl: string | undefined): SharePath {

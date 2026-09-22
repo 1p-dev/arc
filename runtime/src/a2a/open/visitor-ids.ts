@@ -58,11 +58,7 @@
  */
 
 import { isKeyableSegment } from "../conversation/correlation.js";
-import {
-  a2aOpenDigestHandle,
-  hashA2aOpenServerSecret,
-  mintA2aOpenServerSecret,
-} from "./server-secret.js";
+import { a2aOpenDigestHandle, hashA2aOpenServerSecret, mintA2aOpenServerSecret } from "./server-secret.js";
 
 /**
  * A server-issued id and the form the row keeps.

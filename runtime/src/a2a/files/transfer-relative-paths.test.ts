@@ -90,7 +90,9 @@ describe("a set's relative paths", () => {
       `a${"\u{1F600}".repeat(200)}`,
       "\ud800lone-surrogate.txt",
     ];
-    const paths = a2aSafeTransferRelativePaths(hostile.map((fileName, index) => ({ path: `attachments/${index}`, fileName })));
+    const paths = a2aSafeTransferRelativePaths(
+      hostile.map((fileName, index) => ({ path: `attachments/${index}`, fileName })),
+    );
     expect(paths).toHaveLength(hostile.length);
     expectOfferable(paths);
     // The same names as DIRECTORIES, which are refused by the same rules.

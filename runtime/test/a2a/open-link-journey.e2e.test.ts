@@ -39,14 +39,16 @@ import {
   SubscribeToTaskRequest,
   type Task,
 } from "@a2a-js/sdk";
-import { ClientFactory, ClientFactoryOptions, DefaultAgentCardResolver, JsonRpcTransportFactory } from "@a2a-js/sdk/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  OPEN_TURN_TOOLS,
-  OPEN_TURN_WITHHELD_TOOLS,
-} from "../../src/agents/tools/policy/turn-allow-list.js";
+  ClientFactory,
+  ClientFactoryOptions,
+  DefaultAgentCardResolver,
+  JsonRpcTransportFactory,
+} from "@a2a-js/sdk/client";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { A2A_OPEN_VISITOR_REFUSALS } from "../../src/a2a/open/limits.js";
 import { A2A_OPEN_ROUTE_PREFIX } from "../../src/a2a/open/types.js";
+import { OPEN_TURN_TOOLS, OPEN_TURN_WITHHELD_TOOLS } from "../../src/agents/tools/policy/turn-allow-list.js";
 import { scaleTestTimeout } from "../helpers/timeout-scale.js";
 import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "./easy-instance.js";
 import {
@@ -80,11 +82,18 @@ type Sent = { url: string; method: string; headers: Record<string, string>; body
 function recordingFetch(sent: Sent[]): typeof fetch {
   return async (input, init) => {
     const request = new Request(input, init);
+    // The A2A client sends its JSON-RPC as a string. Anything else would be
+    // recorded as "" or "[object ...]", and the wire assertions below would
+    // pass against a body nobody read.
+    const body = init?.body ?? "";
+    if (typeof body !== "string") {
+      throw new Error(`recordingFetch reads text bodies only, and was handed ${Object.prototype.toString.call(body)}`);
+    }
     sent.push({
       url: request.url,
       method: request.method,
       headers: Object.fromEntries(request.headers.entries()),
-      body: init?.body ? String(init.body) : "",
+      body,
     });
     return await fetch(input, init);
   };
@@ -238,9 +247,11 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
       // ---- STREAM: the same conversation, and the agent's own words back ---
       const reply2 = `second-${randomUUID()}`;
       await putHarnessScenario({ origin: harness.origin, key: chat, steps: [{ type: "text", text: reply2 }] });
-      const streamed = await drain(client.sendMessageStream(say("And to Portugal?", { contextId: firstTask.contextId })));
-      expect(payloadOf(streamed[0] as StreamResponse).$case).toBe("task");
-      const streamedTask = payloadOf(streamed[0] as StreamResponse).value as Task;
+      const streamed = await drain(
+        client.sendMessageStream(say("And to Portugal?", { contextId: firstTask.contextId })),
+      );
+      expect(payloadOf(streamed[0]).$case).toBe("task");
+      const streamedTask = payloadOf(streamed[0]).value as Task;
       expect(streamedTask.contextId).toBe(firstTask.contextId);
       expect(textOf(streamed)).toContain(reply2);
       // NO EASY ENVELOPE LEAVES BY THIS DOOR, on any frame.
@@ -251,7 +262,7 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
       expect(read.id).toBe(streamedTask.id);
       expect(read.contextId).toBe(firstTask.contextId);
       const again = await drain(client.resubscribeTask(subscribe(streamedTask.id)));
-      expect((payloadOf(again[0] as StreamResponse).value as Task).id).toBe(streamedTask.id);
+      expect((payloadOf(again[0]).value as Task).id).toBe(streamedTask.id);
 
       // ---- A PLAIN, BLOCKING SEND: the words come back in the response ------
       // No stream, no subscribe, no configuration: what the simplest

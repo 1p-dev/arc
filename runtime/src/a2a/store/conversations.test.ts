@@ -194,7 +194,7 @@ describe("conversation rows", () => {
     });
     const { getEasyDb } = await import("../../easy-db/database.js");
     getEasyDb()
-      .prepare("UPDATE a2a_contexts SET return_route_json = '{\"delivery\":\"nonsense\"}' WHERE context_key = ?")
+      .prepare('UPDATE a2a_contexts SET return_route_json = \'{"delivery":"nonsense"}\' WHERE context_key = ?')
       .run(a2aContextKey("grant-a", "ctx-1"));
     const context = findA2aContext({ grantId: "grant-a", peerContextId: "ctx-1" });
     expect(context).not.toBeNull();
@@ -327,7 +327,13 @@ describe("task rows", () => {
   it("does not let an unsequenced update reopen a finished task", async () => {
     await openBoth();
     const key = a2aContextKey("grant-a", "ctx-1");
-    await recordA2aTaskState({ contextKey: key, grantId: "grant-a", peerTaskId: "task-2", state: "completed", seq: 10 });
+    await recordA2aTaskState({
+      contextKey: key,
+      grantId: "grant-a",
+      peerTaskId: "task-2",
+      state: "completed",
+      seq: 10,
+    });
 
     // No sequence, so it is ordered by nothing: a poll's answer and a replayed
     // old event look the same. Applying it would take a finished task back to

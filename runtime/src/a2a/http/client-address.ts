@@ -25,9 +25,9 @@
  */
 
 import type { IncomingMessage } from "node:http";
+import { loadConfig } from "../../config/config.js";
 import { normalizeRateLimitClientIp, type RateLimitSubject } from "../../gateway/auth-rate-limit.js";
 import { resolveRequestClientIp } from "../../gateway/net.js";
-import { loadConfig } from "../../config/config.js";
 
 /**
  * The key for a caller whose address a trusted proxy did not vouch for.

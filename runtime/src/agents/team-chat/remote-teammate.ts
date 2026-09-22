@@ -52,12 +52,16 @@
 import crypto from "node:crypto";
 import { a2aHopsRemaining } from "../../a2a/conversation/hop-guard.js";
 import { sendA2aConversationMessage } from "../../a2a/conversation/outbound.js";
-import { A2A_REPLY_WINDOW_MAX_MS, A2A_REPLY_WINDOW_SEND_MS, setA2aReplyWindow } from "../../a2a/conversation/reply-window.js";
+import {
+  A2A_REPLY_WINDOW_MAX_MS,
+  A2A_REPLY_WINDOW_SEND_MS,
+  setA2aReplyWindow,
+} from "../../a2a/conversation/reply-window.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { getA2aContext, listA2aContextsForSession } from "../../a2a/store/contexts.js";
-import { getAgentProfile } from "../registry/profiles.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
+import { getAgentProfile } from "../registry/profiles.js";
 import type { AgentChatToolContext } from "./target.js";
 
 /**
@@ -92,8 +96,7 @@ const NO_LOCAL_THREAD: Record<string, (agentId: string) => string> = {
     `"${agentId}" runs on another instance, so this conversation has no local thread to report on. Send it a message with agentId="${agentId}" and its answer arrives in this chat.`,
   open: (agentId) =>
     `"${agentId}" runs on another instance, so there is no local thread to open. action=send with agentId="${agentId}" starts the conversation and continues it.`,
-  "set-label": (agentId) =>
-    `"${agentId}" runs on another instance, so there is no local session here to name.`,
+  "set-label": (agentId) => `"${agentId}" runs on another instance, so there is no local session here to name.`,
   post: (agentId) =>
     `"${agentId}" runs on another instance, which has no queue of this instance's to post into. Use action=send with agentId="${agentId}".`,
 };

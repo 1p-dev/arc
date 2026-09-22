@@ -122,7 +122,11 @@ async function sendAndLeaveUnfinished(
       text,
       idempotencyKey: `key-${text}`,
       provenance: { kind: "external_user", sourceChannel: "webchat" },
-      deps: { now, onSettled: () => resolve(), reconcile: async () => ({ state: "unknown", detail: "not chased here" }) },
+      deps: {
+        now,
+        onSettled: () => resolve(),
+        reconcile: async () => ({ state: "unknown", detail: "not chased here" }),
+      },
     }).then((result) => {
       if (result.status !== "started") {
         reject(new Error(`the fixture's send was refused: ${result.reason}`));
@@ -143,7 +147,13 @@ function conversation(): A2aContext {
 /** The host ended this exchange, and this instance has heard so. */
 async function finish(peerTaskId: string): Promise<void> {
   const context = conversation();
-  await recordA2aTaskState({ contextKey: context.contextKey, grantId: context.grantId, peerTaskId, state: "completed", now });
+  await recordA2aTaskState({
+    contextKey: context.contextKey,
+    grantId: context.grantId,
+    peerTaskId,
+    state: "completed",
+    now,
+  });
 }
 
 function pokeName(): string {
@@ -622,4 +632,3 @@ describe("the boot sweep", () => {
     await expect.poll(() => pulled.length).toBe(1);
   });
 });
-

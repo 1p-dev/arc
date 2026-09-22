@@ -203,7 +203,9 @@ describe("the pairing code", () => {
       entered.push(wrong, secret);
       answers.push(
         JSON.stringify(await approveIncomingPairingRequest({ requestId: reply.requestId, code: wrong, caller: HUMAN })),
-        JSON.stringify(await approveIncomingPairingRequest({ requestId: reply.requestId, code: secret, caller: AGENT })),
+        JSON.stringify(
+          await approveIncomingPairingRequest({ requestId: reply.requestId, code: secret, caller: AGENT }),
+        ),
       );
       const approved = await approveIncomingPairingRequest({
         requestId: reply.requestId,

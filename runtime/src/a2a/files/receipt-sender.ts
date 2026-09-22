@@ -221,7 +221,9 @@ export async function sendA2aFileReceipt(params: A2aFileReceiptParams): Promise<
     // R8's BOUND, ASKED BEFORE ANYTHING LEAVES. A sweep that asked only "is a
     // receipt owed" would send one per boot for ever at a peer that is down.
     const at = (params.now ?? Date.now)();
-    if (!a2aTransferMayBeAttempted({ attempts: transfer.attempts, nextAttemptAtMs: transfer.nextAttemptAtMs, now: at })) {
+    if (
+      !a2aTransferMayBeAttempted({ attempts: transfer.attempts, nextAttemptAtMs: transfer.nextAttemptAtMs, now: at })
+    ) {
       return {
         status: "not_yet",
         reason: transfer.attempts >= A2A_TRANSFER_MAX_ATTEMPTS ? "gave_up" : "backoff",
@@ -303,7 +305,10 @@ export async function sendA2aFileReceipt(params: A2aFileReceiptParams): Promise<
     // claimed it between the read above and this write, which the queue makes
     // impossible in one process and which is still the safe answer: the receipt
     // went, and the row says so.
-    await claimA2aFileTransferReceipt({ transferKey: transfer.transferKey, ...(params.now ? { now: params.now } : {}) });
+    await claimA2aFileTransferReceipt({
+      transferKey: transfer.transferKey,
+      ...(params.now ? { now: params.now } : {}),
+    });
     return { status: "sent" };
   });
 }

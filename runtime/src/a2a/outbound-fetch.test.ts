@@ -26,10 +26,7 @@ import net from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { resolvePinnedHostnameWithPolicy, SsrFBlockedError } from "../infra/net/ssrf.js";
 import { withEnvAsync } from "../test-utils/env.js";
-import {
-  A2A_REPLY_WATCH_DEADLINE_MS,
-  A2A_REPLY_WATCH_START_GRACE_MS,
-} from "./conversation/reply-source.js";
+import { A2A_REPLY_WATCH_DEADLINE_MS, A2A_REPLY_WATCH_START_GRACE_MS } from "./conversation/reply-source.js";
 import {
   A2A_OUTBOUND_CAPS,
   A2aOutboundBlockedError,
@@ -216,24 +213,27 @@ describe("the outbound policy", () => {
       "http://192.0.0.192",
       "http://metadata.google.internal",
     ]) {
-      expect(a2aOutboundFetchPolicy({ origin: host, personApprovedOrigin: true }).allowedHostnames, host).toBeUndefined();
+      expect(
+        a2aOutboundFetchPolicy({ origin: host, personApprovedOrigin: true }).allowedHostnames,
+        host,
+      ).toBeUndefined();
     }
   });
 
   it("still opens an ordinary unique-local address, which is where a home IPv6 LAN is", () => {
     // The control for the line above: the fix must be one address, not the
     // range it sits in.
-    expect(
-      a2aOutboundFetchPolicy({ origin: "http://[fd00::1]", personApprovedOrigin: true }).allowedHostnames,
-    ).toEqual(["[fd00::1]"]);
+    expect(a2aOutboundFetchPolicy({ origin: "http://[fd00::1]", personApprovedOrigin: true }).allowedHostnames).toEqual(
+      ["[fd00::1]"],
+    );
   });
 
   it("pins nothing for an origin it cannot parse", () => {
     // A space, because `new URL("http://a b/")` throws and `normalizeHostname`
     // only trims and lower-cases: no hostname the guard is handed can equal it.
-    expect(
-      a2aOutboundFetchPolicy({ origin: "not a url", personApprovedOrigin: true }).hostnameAllowlist,
-    ).toEqual(["no such host"]);
+    expect(a2aOutboundFetchPolicy({ origin: "not a url", personApprovedOrigin: true }).hostnameAllowlist).toEqual([
+      "no such host",
+    ]);
   });
 });
 
@@ -263,7 +263,10 @@ describe("what the guard's own resolver does with a name", () => {
       resolvePinnedHostnameWithPolicy("peer.example", { lookupFn: lookupReturning("93.184.216.34") as never, policy }),
     ).resolves.toMatchObject({ addresses: ["93.184.216.34"] });
     await expect(
-      resolvePinnedHostnameWithPolicy("peer.example", { lookupFn: lookupReturning("169.254.169.254") as never, policy }),
+      resolvePinnedHostnameWithPolicy("peer.example", {
+        lookupFn: lookupReturning("169.254.169.254") as never,
+        policy,
+      }),
     ).rejects.toBeInstanceOf(SsrFBlockedError);
   });
 

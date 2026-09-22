@@ -1,11 +1,7 @@
 import crypto from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { recordFailedPairingAttempt } from "../../infra/pairing-attempts.js";
-import {
-  A2A_PAIRING_CODE_MAX_ATTEMPTS,
-  formatA2aPairingSecret,
-  generateA2aPairingSecret,
-} from "../pairing-code.js";
+import { A2A_PAIRING_CODE_MAX_ATTEMPTS, formatA2aPairingSecret, generateA2aPairingSecret } from "../pairing-code.js";
 import {
   a2aPairingProof,
   a2aPairingProofMatches,

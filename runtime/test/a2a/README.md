@@ -7,7 +7,7 @@ There is no A2A production code here and no pairing or message assertion. Those 
 ## What is here
 
 | File | What it is |
-|---|---|
+| --- | --- |
 | [easy-instance.ts](easy-instance.ts) | `startEasyInstance`, `startEasyInstancePair`. Composes the three below into one handle. |
 | [instance-roots.ts](instance-roots.ts) | Where an instance keeps things: the temp roots, the child's environment, and the canon's answer for the rest. |
 | [instance-process.ts](instance-process.ts) | `spawnGateway`, `stopGateway`, `getFreePort`. Boot, readiness and teardown of one child. |

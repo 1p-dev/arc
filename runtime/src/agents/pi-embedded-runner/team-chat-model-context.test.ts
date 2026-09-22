@@ -23,8 +23,7 @@ const REMOTE_AGENT = { kind: "agent" as const, displayName: "Rae", peerId: "peer
 
 const REMOTE_HUMAN_MARKER =
   '[Connected instance: message from "Dana", a person on another instance, not the operator here]';
-const REMOTE_AGENT_MARKER =
-  '[Connected instance: message from agent "Rae" on another instance, not the operator here]';
+const REMOTE_AGENT_MARKER = '[Connected instance: message from agent "Rae" on another instance, not the operator here]';
 
 /** A peer's message as an idle turn persists it: text clean, author on the provenance. */
 function peerTurn(text: string, remoteAuthor: typeof REMOTE_HUMAN | typeof REMOTE_AGENT): AgentMessage {

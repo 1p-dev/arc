@@ -25,7 +25,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { resetA2aOpenRouteForTests } from "../http/open-route.js";
 import { closeOpenPublication, rotateOpenPublicationToken, suspendOpenPublication } from "./manage.js";
@@ -40,7 +39,12 @@ import {
 import { call, lightOpenRouteForTest, type LitOpenRoute } from "./route.test-helpers.js";
 import { a2aOpenTokenHandle } from "./token.js";
 import { A2A_OPEN_ROUTE_PREFIX } from "./types.js";
-import { a2aOpenVisitorIdHandle, mintA2aOpenTaskId, mintA2aOpenVisitorId, storedA2aOpenVisitorId } from "./visitor-ids.js";
+import {
+  a2aOpenVisitorIdHandle,
+  mintA2aOpenTaskId,
+  mintA2aOpenVisitorId,
+  storedA2aOpenVisitorId,
+} from "./visitor-ids.js";
 
 let logDirectory: string;
 let unregister: () => void;
@@ -122,7 +126,12 @@ describe("what the journal holds after a stranger has tried everything", () => {
     // resubscribe and a cancel, all on ids the server issued.
     const streamed = await rpc("SendStreamingMessage", message());
     const first = (
-      JSON.parse(streamed.split("\n").find((line) => line.startsWith("data:"))?.slice(5) ?? "{}") as {
+      JSON.parse(
+        streamed
+          .split("\n")
+          .find((line) => line.startsWith("data:"))
+          ?.slice(5) ?? "{}",
+      ) as {
         result: { task: { id: string; contextId: string } };
       }
     ).result.task;

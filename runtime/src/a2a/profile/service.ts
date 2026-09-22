@@ -236,9 +236,7 @@ async function refreshProfileOnto(params: {
     card: {
       displayName: card.displayName,
       ...(card.description ? { description: card.description } : {}),
-      ...(stored && params.avatarKey
-        ? { avatarPath: a2aSharedAvatarPath(params.avatarKey, stored.modifiedMs) }
-        : {}),
+      ...(stored && params.avatarKey ? { avatarPath: a2aSharedAvatarPath(params.avatarKey, stored.modifiedMs) } : {}),
       fetched: true,
     },
   };

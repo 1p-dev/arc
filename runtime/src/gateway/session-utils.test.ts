@@ -1803,10 +1803,14 @@ describe("listAgentsForGateway execution kinds", () => {
   test("reads each kind off its own entry, and an imported agent is not local", () => {
     const cfg = {
       agents: {
-        list: [{ id: "main", default: true }, { id: "harness", runtime: { type: "acp" } }, {
-          id: "acme-researcher",
-          runtime: { type: "a2a" },
-        }],
+        list: [
+          { id: "main", default: true },
+          { id: "harness", runtime: { type: "acp" } },
+          {
+            id: "acme-researcher",
+            runtime: { type: "a2a" },
+          },
+        ],
       },
     } as EasyConfig;
 
@@ -1837,7 +1841,10 @@ describe("listAgentsForGateway execution kinds", () => {
     // lane was sent after.
     await withStateDirEnv("easy-agent-files-kinds-", async ({ stateDir }) => {
       withEnv({ EASY_AGENT_FILES: "only" }, () => {
-        for (const entry of [{ id: "main", default: true }, { id: "acme-researcher", runtime: { type: "a2a" } }]) {
+        for (const entry of [
+          { id: "main", default: true },
+          { id: "acme-researcher", runtime: { type: "a2a" } },
+        ]) {
           const dir = path.join(stateDir, "agents", entry.id);
           fs.mkdirSync(dir, { recursive: true });
           fs.writeFileSync(
@@ -1854,7 +1861,9 @@ describe("listAgentsForGateway execution kinds", () => {
 
         // Sorted, because composition appends file-only agents in id order and
         // this case is about the kinds, not the ordering.
-        expect(agents.map((agent) => [agent.id, agent.executionKind]).toSorted()).toEqual([
+        expect(
+          agents.toSorted((a, b) => a.id.localeCompare(b.id)).map((agent) => [agent.id, agent.executionKind]),
+        ).toEqual([
           ["acme-researcher", "a2a"],
           ["main", "embedded"],
         ]);

@@ -2,6 +2,7 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import type { EasyPluginApi } from "../../plugins/types.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 import {
   FORCE_DISABLED_FILES,
   STANDARD_BOOTSTRAP_FILES,
@@ -11,7 +12,6 @@ import {
 } from "../prompt-config/config.js";
 import { rendersInstructionHierarchy } from "../prompt-config/instruction-files.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
 
 /**
  * Filter and inject bootstrap files based on each agent's prompt config.

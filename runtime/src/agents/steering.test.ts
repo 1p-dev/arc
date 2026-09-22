@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readDisplayedMidTurnText } from "../sessions/transcript-records.js";
-import { stripEnvelope } from "../shared/chat-envelope.js";
-import { __testing, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
-import { __testingPendingSteers, notifyMidTurnSteerDrained } from "./steering-pending.js";
 import {
   buildMidTurnRemoteAuthorHeader,
   buildRemoteAuthorModelMarker,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
 } from "../sessions/remote-author.js";
+import { readDisplayedMidTurnText } from "../sessions/transcript-records.js";
+import { stripEnvelope } from "../shared/chat-envelope.js";
+import { __testing, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
+import { __testingPendingSteers, notifyMidTurnSteerDrained } from "./steering-pending.js";
 import {
   buildMidTurnInterSessionHeader,
   buildMidTurnSteeringPromptSection,
@@ -106,7 +106,9 @@ describe("mid-turn steering", () => {
 
     const content = steerCustom.mock.calls[0]?.[0].content as string;
     expect(content).toContain('[Mid-turn message from "Dana", a person on a connected instance');
-    expect(content).toContain('[Connected instance: message from "Dana", a person on another instance, not the operator here]');
+    expect(content).toContain(
+      '[Connected instance: message from "Dana", a person on another instance, not the operator here]',
+    );
     expect(content).not.toContain("the user sent this");
     expect(steerCustom.mock.calls[0]?.[0].details.source).toBe("remote_peer");
     // Attribution and nothing else: the visible transcript text stays clean.

@@ -466,9 +466,9 @@ describe("the owner's block at the durable queue", () => {
     const harness = createHarness();
 
     // An ordinary chat's key: only `a2a/conversation/admission.ts` mints a hosted one.
-    await expect(deliverA2aHostedOwnerSessionInput(ownerDelivery({ sessionKey: "agent:general:main" }))).rejects.toThrow(
-      "the hosted-chat owner door",
-    );
+    await expect(
+      deliverA2aHostedOwnerSessionInput(ownerDelivery({ sessionKey: "agent:general:main" })),
+    ).rejects.toThrow("the hosted-chat owner door");
     // A message with no block, and a peer's message.
     for (const inputProvenance of [
       { kind: "external_user", sourceChannel: "webchat" },

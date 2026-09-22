@@ -10,7 +10,6 @@
 import { runEasyDbWrite } from "../../easy-db/database.js";
 import { db } from "./rows.js";
 
-
 /**
  * Record a signature nonce and report whether it was fresh.
  *

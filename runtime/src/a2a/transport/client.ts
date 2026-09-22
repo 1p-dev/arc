@@ -51,16 +51,12 @@
 
 import type { AgentCard, Message, StreamResponse, Task } from "@a2a-js/sdk";
 import type { Client } from "@a2a-js/sdk/client";
-import { loadA2aInstanceIdentity } from "../identity.js";
 import { A2A_EVENT_STREAM_ANSWER, A2A_JSON_ANSWER, refuseA2aWrongAnswer } from "../answer-media-type.js";
-import {
-  A2A_OUTBOUND_CAPS,
-  type A2aOutboundCaps,
-  type A2aOutboundDestination,
-} from "../outbound-fetch.js";
-import { A2aGrantRevokedError, createA2aSignedFetch } from "../signed-fetch.js";
 import type { A2aPublicTaskState } from "../conversation/task-state.js";
 import { isTerminalA2aTaskState } from "../conversation/task-state.js";
+import { loadA2aInstanceIdentity } from "../identity.js";
+import { A2A_OUTBOUND_CAPS, type A2aOutboundCaps, type A2aOutboundDestination } from "../outbound-fetch.js";
+import { A2aGrantRevokedError, createA2aSignedFetch } from "../signed-fetch.js";
 import type { A2aWireChain } from "../wire/envelope.js";
 import { readEasyWireEnvelope, writeEasyWireEnvelope } from "../wire/envelope.js";
 import { writeA2aWireFileMetadata } from "../wire/file-metadata.js";
@@ -69,13 +65,7 @@ import { classifyA2aCallFailure, type A2aCallObservation } from "./failure.js";
 import { loadA2aSdk, type A2aSdk } from "./sdk-load.js";
 import { a2aSdkArtifact, a2aSdkPartsText, a2aSdkTaskArtifacts, mapA2aSdkTaskStateName } from "./sdk-mapping.js";
 import { isA2aGrantStillUsable, resolveA2aClientTarget } from "./target.js";
-import type {
-  A2aInboundEvent,
-  A2aOutboundFilePart,
-  A2aOutboundMessage,
-  A2aSendResult,
-  A2aTransport,
-} from "./types.js";
+import type { A2aInboundEvent, A2aOutboundFilePart, A2aOutboundMessage, A2aSendResult, A2aTransport } from "./types.js";
 
 /**
  * A transport failure on a method whose return type cannot carry one.
@@ -213,7 +203,11 @@ export function a2aInboundFromMessage(sdk: A2aSdk, value: Message, fallbackConte
  * `null` is the refusal: the peer sent a payload case this build does not
  * know, which is a dialect it cannot read rather than a frame to skip.
  */
-export function a2aInboundFromStreamFrame(sdk: A2aSdk, frame: StreamResponse, contextId: string): A2aInboundEvent[] | null {
+export function a2aInboundFromStreamFrame(
+  sdk: A2aSdk,
+  frame: StreamResponse,
+  contextId: string,
+): A2aInboundEvent[] | null {
   const payload = frame.payload;
   if (!payload) {
     return null;
@@ -226,7 +220,12 @@ export function a2aInboundFromStreamFrame(sdk: A2aSdk, frame: StreamResponse, co
     case "task": {
       const task = payload.value;
       const events: A2aInboundEvent[] = [
-        { kind: "task_status", peerTaskId: task.id, peerContextId: task.contextId || contextId, state: a2aStreamTaskState(sdk, task) },
+        {
+          kind: "task_status",
+          peerTaskId: task.id,
+          peerContextId: task.contextId || contextId,
+          state: a2aStreamTaskState(sdk, task),
+        },
       ];
       const carried = task.status?.message;
       if (carried) {
@@ -240,7 +239,9 @@ export function a2aInboundFromStreamFrame(sdk: A2aSdk, frame: StreamResponse, co
     case "statusUpdate": {
       const update = payload.value;
       const state =
-        typeof update.status?.state === "number" ? mapA2aSdkTaskStateName(sdk.taskStateToJSON(update.status.state)) : "unknown";
+        typeof update.status?.state === "number"
+          ? mapA2aSdkTaskStateName(sdk.taskStateToJSON(update.status.state))
+          : "unknown";
       const events: A2aInboundEvent[] = [
         { kind: "task_status", peerTaskId: update.taskId, peerContextId: update.contextId || contextId, state },
       ];
@@ -420,7 +421,10 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
    * one that predates it ignores it. `taskId` stays empty, which is what the
    * SDK's own note asks of a configuration that rides a send.
    */
-  function sendConfiguration(message: A2aOutboundMessage, extra?: { returnImmediately: true }): Record<string, unknown> {
+  function sendConfiguration(
+    message: A2aOutboundMessage,
+    extra?: { returnImmediately: true },
+  ): Record<string, unknown> {
     return {
       acceptedOutputModes: ["text/plain"],
       ...extra,
@@ -556,7 +560,13 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
       const loadedSdk = await loadA2aSdk();
       try {
         const sdk = loadedSdk;
-        const client = await clientFor(sdk, message.correlation.grantId, resolution.target.cardUrl, A2A_OUTBOUND_CAPS.unary, observed);
+        const client = await clientFor(
+          sdk,
+          message.correlation.grantId,
+          resolution.target.cardUrl,
+          A2A_OUTBOUND_CAPS.unary,
+          observed,
+        );
         const result = await client.sendMessage(
           sdk.SendMessageRequest.fromJSON({
             message: sdk.Message.toJSON(outboundMessageJson(sdk, message)),
@@ -585,7 +595,13 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
         onEvent,
         open: async () => {
           const sdk = loadedSdk;
-          const client = await clientFor(sdk, message.correlation.grantId, resolution.target.cardUrl, A2A_OUTBOUND_CAPS.stream, observed);
+          const client = await clientFor(
+            sdk,
+            message.correlation.grantId,
+            resolution.target.cardUrl,
+            A2A_OUTBOUND_CAPS.stream,
+            observed,
+          );
           return client.sendMessageStream(
             sdk.SendMessageRequest.fromJSON({
               message: sdk.Message.toJSON(outboundMessageJson(sdk, message)),
@@ -641,7 +657,13 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
       const observed: A2aCallObservation = { answered: false };
       const sdk = await loadA2aSdk();
       try {
-        const client = await clientFor(sdk, params.correlation.grantId, resolution.target.cardUrl, A2A_OUTBOUND_CAPS.unary, observed);
+        const client = await clientFor(
+          sdk,
+          params.correlation.grantId,
+          resolution.target.cardUrl,
+          A2A_OUTBOUND_CAPS.unary,
+          observed,
+        );
         const task = await client.cancelTask({ tenant: "", id: params.peerTaskId, metadata: undefined });
         const state = a2aStreamTaskState(sdk, task);
         // A requested cancellation is not a terminal success
@@ -674,7 +696,13 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
       const observed: A2aCallObservation = { answered: false };
       const sdk = await loadA2aSdk();
       try {
-        const client = await clientFor(sdk, params.correlation.grantId, resolution.target.cardUrl, A2A_OUTBOUND_CAPS.unary, observed);
+        const client = await clientFor(
+          sdk,
+          params.correlation.grantId,
+          resolution.target.cardUrl,
+          A2A_OUTBOUND_CAPS.unary,
+          observed,
+        );
         // `historyLength: 0` asks the peer for no messages at all: this instance
         // keeps its own transcript and must not pull the peer's.
         const task = await client.getTask({ tenant: "", id: params.peerTaskId, historyLength: 0 });

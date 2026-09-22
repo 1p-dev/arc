@@ -137,7 +137,11 @@ describe("where a received set lands", () => {
     it("lets the writer in through the chat's own project link, as a non-owner", async () => {
       const { project } = await createProvisionedProject({ name: "Destination project two" });
       const destination = resolved(await chatOf(HOST_AGENT, project.id));
-      const access = await ask(destination, { agentId: destination.actorAgentId, sessionKey: destination.sessionKey }, "manage");
+      const access = await ask(
+        destination,
+        { agentId: destination.actorAgentId, sessionKey: destination.sessionKey },
+        "manage",
+      );
       expect(access.access).toMatchObject({ manage: true, scope: "project" });
     });
 
@@ -164,9 +168,9 @@ describe("where a received set lands", () => {
       const other = await createProvisionedProject({ name: "Destination project six" });
       const destination = resolved(await chatOf(HOST_AGENT, mine.project.id));
       const elsewhere = await chatOf(HOST_AGENT, other.project.id);
-      await expect(ask(destination, { agentId: destination.actorAgentId, sessionKey: elsewhere }, "manage")).rejects.toThrow(
-        /^workspace_in_another_project:/,
-      );
+      await expect(
+        ask(destination, { agentId: destination.actorAgentId, sessionKey: elsewhere }, "manage"),
+      ).rejects.toThrow(/^workspace_in_another_project:/);
       await expect(ask(destination, { agentId: HOST_AGENT, sessionKey: elsewhere }, "use")).rejects.toThrow(
         /^workspace_in_another_project:/,
       );
@@ -191,13 +195,13 @@ describe("where a received set lands", () => {
     // there nor could the host read them out of the default agent's.
     it("keeps the default agent out of it, and the chat's agent out of the default agent's", async () => {
       const destination = resolved(await chatOf(HOST_AGENT));
-      await expect(ask(destination, { agentId: DEFAULT_AGENT, sessionKey: destination.sessionKey }, "manage")).rejects.toThrow(
-        /^workspace_owned_by_another_agent:/,
-      );
+      await expect(
+        ask(destination, { agentId: DEFAULT_AGENT, sessionKey: destination.sessionKey }, "manage"),
+      ).rejects.toThrow(/^workspace_owned_by_another_agent:/);
       const defaultAgents = { ...destination, workspaceId: workspaceOf.get(DEFAULT_AGENT)?.id ?? "" };
-      await expect(ask(defaultAgents, { agentId: HOST_AGENT, sessionKey: destination.sessionKey }, "use")).rejects.toThrow(
-        /^workspace_owned_by_another_agent:/,
-      );
+      await expect(
+        ask(defaultAgents, { agentId: HOST_AGENT, sessionKey: destination.sessionKey }, "use"),
+      ).rejects.toThrow(/^workspace_owned_by_another_agent:/);
     });
 
     // THE ACCESS LAYER'S HALF OF "a jailed agent can open its own inbox". What
@@ -252,9 +256,9 @@ describe("where a received set lands", () => {
     it("never writes as the imported agent, which holds nothing on this instance", async () => {
       const destination = resolved(await chatOf(IMPORTED_AGENT));
       expect(destination.actorAgentId).not.toBe(IMPORTED_AGENT);
-      await expect(ask(destination, { agentId: IMPORTED_AGENT, sessionKey: destination.sessionKey }, "manage")).rejects.toThrow(
-        /imported_agent_no_local_resources/,
-      );
+      await expect(
+        ask(destination, { agentId: IMPORTED_AGENT, sessionKey: destination.sessionKey }, "manage"),
+      ).rejects.toThrow(/imported_agent_no_local_resources/);
     });
   });
 

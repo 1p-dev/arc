@@ -57,7 +57,9 @@ describe("a receipt on the wire", () => {
   });
 
   it("refuses a content version it does not know rather than half-reading it", () => {
-    expect(readA2aWireReceipt({ ...writeA2aWireReceipt({ contentGrantId: SHARE, sha256: SHA, verified: true }), cv: 99 })).toEqual({
+    expect(
+      readA2aWireReceipt({ ...writeA2aWireReceipt({ contentGrantId: SHARE, sha256: SHA, verified: true }), cv: 99 }),
+    ).toEqual({
       ok: false,
       reason: "unsupported_version",
       observedVersion: 99,
@@ -134,7 +136,13 @@ describe("the receipt inside the conversation envelope", () => {
   });
 
   it("carries no receipt out of an envelope version this build cannot read", () => {
-    const bag = { "easy.a2a": { v: 99, author: AUTHOR, receipt: writeA2aWireReceipt({ contentGrantId: SHARE, sha256: SHA, verified: true }) } };
+    const bag = {
+      "easy.a2a": {
+        v: 99,
+        author: AUTHOR,
+        receipt: writeA2aWireReceipt({ contentGrantId: SHARE, sha256: SHA, verified: true }),
+      },
+    };
     expect(readEasyWireReceipt(bag)).toMatchObject({ ok: false, reason: "malformed" });
   });
 });

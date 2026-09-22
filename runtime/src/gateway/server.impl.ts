@@ -1,9 +1,9 @@
 import path from "node:path";
+import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { scheduleDurableWakeReload } from "../agents/durable-wake-ledger.js";
-import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";

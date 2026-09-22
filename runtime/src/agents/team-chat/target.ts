@@ -1,7 +1,4 @@
-import {
-  describeA2aExecutionRefusal,
-  resolveA2aExecution,
-} from "../../a2a/dispatch/remote-execution.js";
+import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import type { EasyConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";

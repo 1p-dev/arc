@@ -14,6 +14,8 @@ import {
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
+import { answerHostedPeerSend } from "./hosted-peer-send.js";
+import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import {
   queueTeamChatPost,
   resolveTeamChatThread,
@@ -28,8 +30,6 @@ import {
   resolveAgentChatToolContext,
   type AgentChatRuntimeOptions,
 } from "./target.js";
-import { answerHostedPeerSend } from "./hosted-peer-send.js";
-import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import { findPairTeamChatThread } from "./thread-store.js";
 
 const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "status", "set-label"]);

@@ -17,20 +17,15 @@
  * is the mechanism underneath it.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { A2A_MAX_KEY_SEGMENT_CHARS, a2aContextKey, a2aTaskKey, isKeyableSegment } from "../conversation/correlation.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { findA2aContext, openA2aContext } from "../store/contexts.js";
+import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
 import { A2A_OPEN_SECRET_MAX_LENGTH, A2A_OPEN_UNHASHABLE_HANDLE } from "./server-secret.js";
 import { hashA2aOpenToken, mintA2aOpenToken } from "./token.js";
-import {
-  a2aOpenVisitorIdHandle,
-  mintA2aOpenVisitorId,
-  storedA2aOpenVisitorId,
-} from "./visitor-ids.js";
-import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
+import { a2aOpenVisitorIdHandle, mintA2aOpenVisitorId, storedA2aOpenVisitorId } from "./visitor-ids.js";
 
 let harness: OpenTestHarness;
 

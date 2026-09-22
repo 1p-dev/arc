@@ -7,7 +7,11 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { invalidWorkspaceMediaReference, parseWorkspaceMediaReference, WorkspaceMediaError } from "./media-reference-grammar.js";
+import {
+  invalidWorkspaceMediaReference,
+  parseWorkspaceMediaReference,
+  WorkspaceMediaError,
+} from "./media-reference-grammar.js";
 import { parseWorkspaceMediaReference as parseThroughTheOldDoor } from "./media-references.js";
 
 const ID = "5f0c2a9e-7b1d-4c3a-9e8f-2d6b4a1c0e7f";

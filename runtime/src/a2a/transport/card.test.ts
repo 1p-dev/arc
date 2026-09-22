@@ -7,11 +7,11 @@
  * route, arriving through the share URL instead.
  */
 
-import { buildA2aOpenCard } from "../open/card.js";
 import { describe, expect, it } from "vitest";
+import { buildA2aOpenCard } from "../open/card.js";
+import { A2A_EASY_CARD_EXTENSION_URI } from "../wire/envelope.js";
 import { A2A_CARD_PROTOCOL_VERSION, A2A_CARD_SKILL, A2A_CARD_SURFACE_VERSION, buildA2aAgentCard } from "./card.js";
 import { loadA2aSdk } from "./sdk-load.js";
-import { A2A_EASY_CARD_EXTENSION_URI } from "../wire/envelope.js";
 
 const endpointFor = (id: string): string => `https://host.example/__a2a__/agent/${id}`;
 const ENDPOINT = endpointFor("general");
@@ -22,7 +22,9 @@ describe("the agent card", () => {
     // other byte has to be identical, or one request per guess enumerates the
     // instance's agents.
     const card = (id: string): string =>
-      JSON.stringify(buildA2aAgentCard({ endpointUrl: endpointFor(id), requestedAgentId: id })).split(id).join("<id>");
+      JSON.stringify(buildA2aAgentCard({ endpointUrl: endpointFor(id), requestedAgentId: id }))
+        .split(id)
+        .join("<id>");
     expect(card("general")).toBe(card("finance-bot"));
     expect(card("general")).toBe(card("a-name-nobody-has-published"));
   });
@@ -78,7 +80,9 @@ describe("the agent card", () => {
     // the codec does not express: section 5.7's required arrays are non-empty.
     // `examples` is not among them, which is why it is absent below.
     const sdk = await loadA2aSdk();
-    const restored = sdk.AgentCard.fromJSON(sdk.AgentCard.toJSON(buildA2aAgentCard({ endpointUrl: ENDPOINT, requestedAgentId: "general" })));
+    const restored = sdk.AgentCard.fromJSON(
+      sdk.AgentCard.toJSON(buildA2aAgentCard({ endpointUrl: ENDPOINT, requestedAgentId: "general" })),
+    );
     expect(restored.skills.length).toBeGreaterThan(0);
     expect(restored.defaultInputModes.length).toBeGreaterThan(0);
     expect(restored.defaultOutputModes.length).toBeGreaterThan(0);

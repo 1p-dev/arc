@@ -410,7 +410,9 @@ export function a2aReplyWatchDeadlineMs(env: NodeJS.ProcessEnv = process.env): n
     return A2A_REPLY_WATCH_DEADLINE_MS;
   }
   const lowered = Number.parseInt(env[A2A_TWO_INSTANCE_TEST_ENV] ?? "", 10);
-  return Number.isFinite(lowered) && lowered > 0 ? Math.min(lowered, A2A_REPLY_WATCH_DEADLINE_MS) : A2A_REPLY_WATCH_DEADLINE_MS;
+  return Number.isFinite(lowered) && lowered > 0
+    ? Math.min(lowered, A2A_REPLY_WATCH_DEADLINE_MS)
+    : A2A_REPLY_WATCH_DEADLINE_MS;
 }
 
 /**
@@ -499,14 +501,26 @@ export async function* watchA2aConversationReplies(params: {
     }
 
     if (seenInFlight && !pending) {
-      yield { kind: "settled", reason: "turn_settled", rowsRead, projected: sent.size, ...(resynced ? { resynced } : {}) };
+      yield {
+        kind: "settled",
+        reason: "turn_settled",
+        rowsRead,
+        projected: sent.size,
+        ...(resynced ? { resynced } : {}),
+      };
       return;
     }
     if (!seenInFlight && now() - startedAt >= startGraceMs) {
       // The chat never started a turn. That is a settled conversation as far as
       // this exchange is concerned: the message was accepted and produced no
       // work, which a peer is entitled to be told rather than left waiting for.
-      yield { kind: "settled", reason: "turn_settled", rowsRead, projected: sent.size, ...(resynced ? { resynced } : {}) };
+      yield {
+        kind: "settled",
+        reason: "turn_settled",
+        rowsRead,
+        projected: sent.size,
+        ...(resynced ? { resynced } : {}),
+      };
       return;
     }
     if (now() - startedAt >= deadlineMs) {

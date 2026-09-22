@@ -1,3 +1,4 @@
+import type { TSchema } from "@sinclair/typebox";
 import {
   A2aPeerRowSchema,
   A2aPublicationRowSchema,
@@ -60,7 +61,6 @@ import {
   A2aOpenCloseParamsSchema,
   A2aOpenCloseResultSchema,
 } from "./a2a.js";
-import type { TSchema } from "@sinclair/typebox";
 import {
   AgentEventSchema,
   AgentIdentityParamsSchema,

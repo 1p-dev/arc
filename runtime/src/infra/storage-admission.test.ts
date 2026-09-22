@@ -252,9 +252,7 @@ describe("rechecking while the work runs", () => {
     }
     freeBytes = 9 * GIB;
     expect(await admitted.reservation.revalidate()).toMatchObject({ ok: false });
-    expect(
-      await admitted.reservation.revalidate([demand("one.bin", 1 * GIB)]),
-    ).toMatchObject({ ok: true });
+    expect(await admitted.reservation.revalidate([demand("one.bin", 1 * GIB)])).toMatchObject({ ok: true });
   });
 });
 

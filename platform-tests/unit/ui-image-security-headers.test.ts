@@ -187,7 +187,7 @@ describe("the generated policy is the one the gateway sends", () => {
     // includes it, and the variable is spliced into frame-ancestors by
     // buildControlUiCspHeader itself, so this file never edits a CSP string.
     expect(OUT.maps).toContain("include  /etc/nginx/easy/extra.d/*.conf;");
-    expect(evaluate(cspMap, "1")).toContain(`${RIDER_EXTENSION_ORIGINS[0]} ${TENANT_ANCESTORS_VAR}`);
+    expect(evaluate(cspMap, "1")).toContain(`${RIDER_EXTENSION_ORIGINS.join(" ")} ${TENANT_ANCESTORS_VAR}`);
     // The locked branch has no tenant variable at all: no chart can widen it.
     expect(cspMap.fallback).not.toContain(TENANT_ANCESTORS_VAR);
     expect(cspMap.fallback).toContain("frame-ancestors 'none'");

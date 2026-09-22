@@ -124,10 +124,9 @@ describe("the A2A contract and the UI copy agree", () => {
 
   it("still cannot say the refusals on the gap list", () => {
     for (const reason of NOT_YET_IN_THE_UI) {
-      expect(
-        refusals.a2aRefusalSentence(reason),
-        `${reason} is rendered now: take it off NOT_YET_IN_THE_UI`,
-      ).toBe(reason);
+      expect(refusals.a2aRefusalSentence(reason), `${reason} is rendered now: take it off NOT_YET_IN_THE_UI`).toBe(
+        reason,
+      );
     }
   });
 

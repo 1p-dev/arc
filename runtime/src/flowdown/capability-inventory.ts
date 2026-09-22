@@ -1,5 +1,5 @@
-import { getAgentProfile } from "../agents/registry/profiles.js";
 import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
+import { getAgentProfile } from "../agents/registry/profiles.js";
 import { resolveSkillWithContext } from "../agents/skills/resolution.js";
 import { readAgentToolAllowlist } from "../agents/tools/policy/allowlist.js";
 import { getTool } from "../agents/tools/registry/catalog.js";

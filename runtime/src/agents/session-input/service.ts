@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { formatValidationErrors, validateSessionOverrides } from "../../gateway/protocol/index.js";
-import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js";
+import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import type { SessionInputQueueStore } from "./store.js";
 import {

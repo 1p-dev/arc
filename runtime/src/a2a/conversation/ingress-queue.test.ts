@@ -52,8 +52,8 @@ vi.mock("../../agents/steering.js", async (importOriginal) => ({
 import { createGatewaySessionInputDeliveryService } from "../../agents/session-input/gateway.js";
 import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
-import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { getEasyDb } from "../../easy-db/database.js";
+import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { openA2aContext } from "../store/contexts.js";
@@ -62,15 +62,18 @@ import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import type { A2aInboundEvent } from "../transport/types.js";
 import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION, readEasyWireEnvelope } from "../wire/envelope.js";
-import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
-import { clearA2aConversationObservers } from "./native-state.js";
 import { receiveA2aPeerMessage } from "./ingress.js";
+import { clearA2aConversationObservers } from "./native-state.js";
+import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
 
 const REMOTE = createA2aTestKeys();
 
 const AGENTS_CONFIG = {
   agents: {
-    list: [{ id: "wanda", default: true }, { id: "acme-researcher", runtime: { type: "a2a" } }],
+    list: [
+      { id: "wanda", default: true },
+      { id: "acme-researcher", runtime: { type: "a2a" } },
+    ],
   },
 };
 
@@ -218,16 +221,22 @@ describe("a peer's message through the real session-input queue", () => {
     const { grant } = await setUpPublished();
     const harness = startService();
 
-    const human = await receiveA2aPeerMessage({
-      grantId: grant.grantId,
-      event: peerMessage({ peerMessageId: "msg-human", envelope: fromHuman("Dana") }),
-      publishedAgentName: "Rae",
-    }, { deliverSessionInput: harness.deliver });
-    const agent = await receiveA2aPeerMessage({
-      grantId: grant.grantId,
-      event: peerMessage({ peerMessageId: "msg-agent" }),
-      publishedAgentName: "Rae",
-    }, { deliverSessionInput: harness.deliver });
+    const human = await receiveA2aPeerMessage(
+      {
+        grantId: grant.grantId,
+        event: peerMessage({ peerMessageId: "msg-human", envelope: fromHuman("Dana") }),
+        publishedAgentName: "Rae",
+      },
+      { deliverSessionInput: harness.deliver },
+    );
+    const agent = await receiveA2aPeerMessage(
+      {
+        grantId: grant.grantId,
+        event: peerMessage({ peerMessageId: "msg-agent" }),
+        publishedAgentName: "Rae",
+      },
+      { deliverSessionInput: harness.deliver },
+    );
     await harness.settle();
 
     // The whole point: no throw, and the queue took both.
@@ -252,17 +261,23 @@ describe("a peer's message through the real session-input queue", () => {
     const harness = startService();
     idleSession();
 
-    const human = await receiveA2aPeerMessage({
-      grantId: grant.grantId,
-      event: peerMessage({ peerMessageId: "msg-human", envelope: fromHuman("Dana") }),
-      publishedAgentName: "Rae",
-    }, { deliverSessionInput: harness.deliver });
+    const human = await receiveA2aPeerMessage(
+      {
+        grantId: grant.grantId,
+        event: peerMessage({ peerMessageId: "msg-human", envelope: fromHuman("Dana") }),
+        publishedAgentName: "Rae",
+      },
+      { deliverSessionInput: harness.deliver },
+    );
     await harness.settle();
-    const agent = await receiveA2aPeerMessage({
-      grantId: grant.grantId,
-      event: peerMessage({ peerMessageId: "msg-agent" }),
-      publishedAgentName: "Rae",
-    }, { deliverSessionInput: harness.deliver });
+    const agent = await receiveA2aPeerMessage(
+      {
+        grantId: grant.grantId,
+        event: peerMessage({ peerMessageId: "msg-agent" }),
+        publishedAgentName: "Rae",
+      },
+      { deliverSessionInput: harness.deliver },
+    );
     await harness.settle();
 
     expect(human.state).toMatchObject({ status: "delivered" });
@@ -289,11 +304,14 @@ describe("a peer's message through the real session-input queue", () => {
     const { grant, context } = await setUpPublished();
     const harness = startService();
 
-    const outcome = await receiveA2aPeerMessage({
-      grantId: grant.grantId,
-      event: peerMessage({ text: "x".repeat(31 * 1024) }),
-      publishedAgentName: "Rae",
-    }, { deliverSessionInput: harness.deliver });
+    const outcome = await receiveA2aPeerMessage(
+      {
+        grantId: grant.grantId,
+        event: peerMessage({ text: "x".repeat(31 * 1024) }),
+        publishedAgentName: "Rae",
+      },
+      { deliverSessionInput: harness.deliver },
+    );
     await harness.settle();
 
     // The limit is the platform's own `INLINE_USER_TURN_LIMIT_BYTES`, 30 KiB,
@@ -302,27 +320,28 @@ describe("a peer's message through the real session-input queue", () => {
     expect(outcome.state).toMatchObject({ status: "refused", reason: "message_too_large" });
     expect(harness.steers).toEqual([]);
     expect(harness.runs).toEqual([]);
-    expect(
-      getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
-    ).toEqual({ state: "active" });
+    expect(getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
+      { state: "active" },
+    );
   });
 
   it("queues a remote agent's own reply nowhere, because a projection is not input", async () => {
     const { grant } = await setUpImportedDirectChat();
     const harness = startService();
 
-    const outcome = await receiveA2aPeerMessage({
-      grantId: grant.grantId,
-      event: peerMessage({ text: "here they are" }),
-      publishedAgentName: "Rae",
-    }, { deliverSessionInput: harness.deliver });
+    const outcome = await receiveA2aPeerMessage(
+      {
+        grantId: grant.grantId,
+        event: peerMessage({ text: "here they are" }),
+        publishedAgentName: "Rae",
+      },
+      { deliverSessionInput: harness.deliver },
+    );
     await harness.settle();
 
     expect(outcome.disposition).toBe("projection");
     expect(harness.steers).toEqual([]);
     expect(harness.runs).toEqual([]);
-    expect(
-      getEasyDb().prepare("SELECT count(*) AS n FROM session_input_queue").get(),
-    ).toEqual({ n: 0 });
+    expect(getEasyDb().prepare("SELECT count(*) AS n FROM session_input_queue").get()).toEqual({ n: 0 });
   });
 });

@@ -32,9 +32,9 @@ import {
   type A2aPairCardData,
   type A2aPairCardProfile,
 } from "../contract.js";
+import { findA2aSharedAvatarPath } from "../profile/avatar-store.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
 import type { A2aPublishedAgent } from "../store/types.js";
-import { findA2aSharedAvatarPath } from "../profile/avatar-store.js";
 
 /**
  * What a card needs to draw the shared agent, beyond the sentence.

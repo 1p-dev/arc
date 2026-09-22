@@ -10,9 +10,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProject, linkEntity } from "../../projects/store.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
+import { isA2aShareTokenShape } from "../share-token.js";
 import { getA2aPublicationProjectId } from "../store/publications.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
-import { isA2aShareTokenShape } from "../share-token.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "./publish.js";
 
 const OPERATOR: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
@@ -53,7 +53,12 @@ describe("the share link and the profile on its card", () => {
   });
 
   it("keeps the link when the profile is edited, and rotates it only when asked", async () => {
-    const first = await publishLocalAgent({ agentId: "researcher", displayName: "Rae", origin: ORIGIN, caller: OPERATOR });
+    const first = await publishLocalAgent({
+      agentId: "researcher",
+      displayName: "Rae",
+      origin: ORIGIN,
+      caller: OPERATOR,
+    });
     // Fixing a typo must not silently break a link somebody is already holding.
     const edited = await publishLocalAgent({
       agentId: "researcher",
@@ -72,7 +77,12 @@ describe("the share link and the profile on its card", () => {
 
   it("clears a description with the empty string, rather than reading it as absent", async () => {
     await publishLocalAgent({ agentId: "researcher", description: "Temporary.", origin: ORIGIN, caller: OPERATOR });
-    const cleared = await publishLocalAgent({ agentId: "researcher", description: "", origin: ORIGIN, caller: OPERATOR });
+    const cleared = await publishLocalAgent({
+      agentId: "researcher",
+      description: "",
+      origin: ORIGIN,
+      caller: OPERATOR,
+    });
     expect(cleared.ok && cleared.publication.description).toBeUndefined();
   });
 
@@ -110,9 +120,7 @@ describe("the share link and the profile on its card", () => {
     const before = published.publication.shareToken;
     const stopped = await unpublishLocalAgent({ publicationId: published.publication.publicationId, caller: OPERATOR });
     expect(stopped.ok).toBe(true);
-    const after = listA2aPublications().find(
-      (row) => row.publicationId === published.publication.publicationId,
-    );
+    const after = listA2aPublications().find((row) => row.publicationId === published.publication.publicationId);
     expect(after?.shareToken).not.toBe(before);
     expect(isA2aShareTokenShape(after?.shareToken)).toBe(true);
   });

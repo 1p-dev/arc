@@ -24,16 +24,18 @@ import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { loadConfig } from "../../config/config.js";
 import { getProject, listProjectsForEntity } from "../../projects/store.js";
-import { ensureSelfA2aPeer } from "../service.js";
-import { listA2aGrants, revokeA2aGrant } from "../store/grants.js";
-import { getA2aPeer } from "../store/peers.js";
+import { deleteA2aOpenPublication } from "../open/store.js";
+import { a2aGranteeLabel, isA2aOpenGranteePeerId } from "../open/types.js";
 import {
   A2A_DISPLAY_NAME_MAX_CHARS,
   A2A_SHARE_DESCRIPTION_MAX_CHARS,
   readA2aDisplayName,
   readA2aShareDescription,
 } from "../peer-text.js";
+import { ensureSelfA2aPeer } from "../service.js";
 import { mintA2aShareToken } from "../share-token.js";
+import { listA2aGrants, revokeA2aGrant } from "../store/grants.js";
+import { getA2aPeer } from "../store/peers.js";
 import {
   findA2aPublishedAgent,
   getA2aPublishedAgent,
@@ -41,8 +43,6 @@ import {
   upsertA2aPublishedAgent,
 } from "../store/publications.js";
 import type { A2aPublishedAgent } from "../store/types.js";
-import { deleteA2aOpenPublication } from "../open/store.js";
-import { a2aGranteeLabel, isA2aOpenGranteePeerId } from "../open/types.js";
 import { authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
 import { a2aShareUrl } from "./peer-client.js";
@@ -180,9 +180,10 @@ export async function publishLocalAgent(input: {
  * clears a field the operator had written, which is how they remove a
  * description. `undefined` leaves what is there.
  */
-function readProfileInput(input: { displayName?: string; description?: string }):
-  | { ok: true; displayName?: string; description?: string }
-  | { ok: false; detail: string } {
+function readProfileInput(input: {
+  displayName?: string;
+  description?: string;
+}): { ok: true; displayName?: string; description?: string } | { ok: false; detail: string } {
   const result: { ok: true; displayName?: string; description?: string } = { ok: true };
   if (input.displayName !== undefined) {
     if (input.displayName.trim() === "") {

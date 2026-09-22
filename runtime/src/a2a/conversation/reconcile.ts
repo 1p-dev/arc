@@ -220,29 +220,23 @@ export async function reconcileA2aExchange(params: {
   // Declared before the stream starts: the callback chains onto it, and a frame
   // can arrive before the call that created the stream has returned.
   let pending: Promise<void> = Promise.resolve();
-  const resumed = await params.transport.resubscribe(
-    { correlation, peerTaskId: params.peerTaskId },
-    (event) => {
-      // Serialised behind one chain for the reason the live path serialises:
-      // the frames arrive in the peer's order and the ingress must see them in
-      // it, and an async callback per frame would interleave a status with the
-      // message it belongs to.
-      pending = pending.then(async () => {
-        await absorbA2aInboundEvent({
-          event,
-          context,
-          grantId: context.grantId,
-          publishedAgentName: params.publishedAgentName,
-          receive,
-          now,
-        });
+  const resumed = await params.transport.resubscribe({ correlation, peerTaskId: params.peerTaskId }, (event) => {
+    // Serialised behind one chain for the reason the live path serialises:
+    // the frames arrive in the peer's order and the ingress must see them in
+    // it, and an async callback per frame would interleave a status with the
+    // message it belongs to.
+    pending = pending.then(async () => {
+      await absorbA2aInboundEvent({
+        event,
+        context,
+        grantId: context.grantId,
+        publishedAgentName: params.publishedAgentName,
+        receive,
+        now,
       });
-    },
-  );
-  const pendingSettled = await settleA2aAbsorbChain(
-    pending,
-    `context=${context.contextKey} task=${params.peerTaskId}`,
-  );
+    });
+  });
+  const pendingSettled = await settleA2aAbsorbChain(pending, `context=${context.contextKey} task=${params.peerTaskId}`);
 
   if (resumed.status === "refused") {
     return {
@@ -251,7 +245,10 @@ export async function reconcileA2aExchange(params: {
     };
   }
   if (resumed.status === "uncertain") {
-    return { state: "unknown", detail: `the other instance has it and its answer could not be read back: ${resumed.detail}` };
+    return {
+      state: "unknown",
+      detail: `the other instance has it and its answer could not be read back: ${resumed.detail}`,
+    };
   }
   const finalState = resumed.taskState ?? fetched.task.state;
   if (!pendingSettled) {

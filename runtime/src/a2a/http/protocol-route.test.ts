@@ -28,18 +28,18 @@ import {
   type A2aRouteHarness,
 } from "../a2a-route.test-helpers.js";
 import { createA2aTestKeys } from "../a2a.test-helpers.js";
+import { A2A_MAX_CAUSAL_HOPS } from "../conversation/hop-guard.js";
+import type { A2aIngressOutcome } from "../conversation/ingress.js";
+import { loadA2aInstanceIdentity } from "../identity.js";
+import { signA2aRequest } from "../request-auth.js";
+import { revokeA2aGrant } from "../store/grants.js";
+import { writeA2aWireReceipt } from "../wire/receipt.js";
 import {
   A2A_MAX_MESSAGE_TEXT_BYTES,
   A2A_MAX_RPC_BODY_BYTES,
   a2aPeerLimiterVerdict,
   configureA2aProtocolRoute,
 } from "./protocol-route.js";
-import { writeA2aWireReceipt } from "../wire/receipt.js";
-import { loadA2aInstanceIdentity } from "../identity.js";
-import { signA2aRequest } from "../request-auth.js";
-import { revokeA2aGrant } from "../store/grants.js";
-import { A2A_MAX_CAUSAL_HOPS } from "../conversation/hop-guard.js";
-import type { A2aIngressOutcome } from "../conversation/ingress.js";
 
 let harness: A2aRouteHarness;
 
@@ -451,7 +451,12 @@ describe("the A2A protocol route refuses before it does anything", () => {
     let lockedOut = false;
     for (let attempt = 0; attempt < 12 && !lockedOut; attempt += 1) {
       const reply = await harness.post({
-        body: JSON.stringify({ jsonrpc: "2.0", id: attempt + 1, method: "GetTask", params: { id: `nobody-${attempt}` } }),
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: attempt + 1,
+          method: "GetTask",
+          params: { id: `nobody-${attempt}` },
+        }),
       });
       if (reply.status === 200) {
         expect(JSON.parse(reply.body).error, "the control: the probe is refused").toBeDefined();
@@ -519,7 +524,10 @@ describe("the A2A protocol route refuses before it does anything", () => {
       }
       lockedOut = reply.status === 429;
     }
-    expect(answeredSuccess, "the control: an ignored receipt is answered success, so only the marker can charge it").toBeGreaterThan(0);
+    expect(
+      answeredSuccess,
+      "the control: an ignored receipt is answered success, so only the marker can charge it",
+    ).toBeGreaterThan(0);
     expect(lockedOut).toBe(true);
   });
 

@@ -26,7 +26,14 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import type { GatewayClient } from "../../src/gateway/client.js";
 import { connectOperatorClient } from "./instance-clients.js";
-import { type GatewayChild, START_TIMEOUT_MS, describeChild, getFreePort, spawnGateway, stopGateway } from "./instance-process.js";
+import {
+  type GatewayChild,
+  START_TIMEOUT_MS,
+  describeChild,
+  getFreePort,
+  spawnGateway,
+  stopGateway,
+} from "./instance-process.js";
 import { type InstanceBootMode, type InstanceEnv, createInstanceRoots, writeInstanceConfig } from "./instance-roots.js";
 
 export { tryConnectWithToken, waitForProvisionedAgent } from "./instance-clients.js";
@@ -138,9 +145,12 @@ export async function startEasyInstance(options: EasyInstanceOptions): Promise<E
       // A connect failure is almost always the gateway saying why in its own
       // log, and a bare "timeout connecting" sends the reader looking in the
       // wrong process.
-      throw new Error(`${error instanceof Error ? error.message : String(error)}\n${describeChild({ stdout, stderr })}`, {
-        cause: error,
-      });
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\n${describeChild({ stdout, stderr })}`,
+        {
+          cause: error,
+        },
+      );
     }
     clients.push(client);
     return client;

@@ -206,10 +206,7 @@ export type SentExchange = {
  * the prose stayed is the journey's own.
  */
 export async function exchangeBySend(
-  paired: Pick<
-    PairedConversation,
-    "owner" | "requester" | "ownerHarness" | "directChatKey" | "hostedChatKey"
-  >,
+  paired: Pick<PairedConversation, "owner" | "requester" | "ownerHarness" | "directChatKey" | "hostedChatKey">,
   params: { label: string; deadlineMs?: number },
 ): Promise<SentExchange> {
   const nonce = (label: string): string => `${label}-${randomUUID().slice(0, 8)}`;
@@ -423,7 +420,12 @@ export async function startPairedConversation(options: {
     // either one alone is a session pointed at something that cannot answer.
     const [harnessProvider, harnessModel] = HARNESS_RESPONSES_MODEL.split("/");
     const confirmed = JSON.stringify(patched);
-    if (!harnessProvider || !harnessModel || !confirmed.includes(harnessProvider) || !confirmed.includes(harnessModel)) {
+    if (
+      !harnessProvider ||
+      !harnessModel ||
+      !confirmed.includes(harnessProvider) ||
+      !confirmed.includes(harnessModel)
+    ) {
       throw new Error(`a2a setup step "host model" did not resolve ${HARNESS_RESPONSES_MODEL}: ${confirmed}`);
     }
 

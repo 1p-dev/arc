@@ -170,10 +170,7 @@ async function stopPeerProcess(child: ChildProcessWithoutNullStreams): Promise<v
   // `child.killed` only says a signal was sent, so it must not guard this.
   if (!exited && child.exitCode === null) {
     child.kill("SIGKILL");
-    await Promise.race([
-      new Promise<void>((resolve) => child.once("exit", () => resolve())),
-      sleep(STOP_TIMEOUT_MS),
-    ]);
+    await Promise.race([new Promise<void>((resolve) => child.once("exit", () => resolve())), sleep(STOP_TIMEOUT_MS)]);
   }
 }
 

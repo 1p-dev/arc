@@ -428,7 +428,12 @@ describe("which path a call to a person's browser takes", () => {
     expect(node.cdpActions[0]).toBe("attach");
     expect(node.proxyRoutes, "the relay is not the proxy with extra steps").toEqual([]);
     expect(node.relayRoutes).toEqual([
-      { method: "POST", path: "/navigate", profile: cdpRelayProfileName(NODE_ID), body: { url: "https://calendar.example/" } },
+      {
+        method: "POST",
+        path: "/navigate",
+        profile: cdpRelayProfileName(NODE_ID),
+        body: { url: "https://calendar.example/" },
+      },
     ]);
     expect(result?.details).toMatchObject({ via: "relay" });
     expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);

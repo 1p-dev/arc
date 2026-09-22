@@ -24,8 +24,8 @@
  * that sounds safe.
  */
 
-import { createA2aGuardedFetch, type A2aOutboundCaps, type A2aOutboundDestination } from "./outbound-fetch.js";
 import { type A2aInstanceIdentity } from "./identity.js";
+import { createA2aGuardedFetch, type A2aOutboundCaps, type A2aOutboundDestination } from "./outbound-fetch.js";
 import { signA2aRequest } from "./request-auth.js";
 
 /** Thrown in place of a request when the grant behind it is no longer usable. */

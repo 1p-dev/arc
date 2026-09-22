@@ -105,9 +105,7 @@ describe("the config schema and the canon agree", () => {
     // The peer and publication behind an import live in a2a_imported_agents.
     // A second copy in the config would be a second answer a hand edit could
     // put out of step with the grant.
-    expect(
-      AgentEntrySchema.safeParse({ id: "x", runtime: { type: "a2a", a2a: { peerId: "p" } } }).success,
-    ).toBe(false);
+    expect(AgentEntrySchema.safeParse({ id: "x", runtime: { type: "a2a", a2a: { peerId: "p" } } }).success).toBe(false);
   });
 
   it("leaves the acp sub-object working", () => {

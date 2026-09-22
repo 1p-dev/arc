@@ -165,10 +165,11 @@ describe("a jailed agent's write-only workspace files", () => {
         ...createHostSandboxFsBridge(root),
         readFileRange: async () => Buffer.alloc(0),
       });
-      expect(typeof withRange.readFileRange).toBe("function");
-      const { listFiles: _dropped, ...withoutList } = createHostSandboxFsBridge(root);
-      expect(hideWriteOnlyWorkspaceFiles(withoutList).listFiles).toBeUndefined();
-      expect(hideWriteOnlyWorkspaceFiles(withoutList).readFileRange).toBeUndefined();
+      expect(withRange).toHaveProperty("readFileRange", expect.any(Function));
+      const withoutList = { ...createHostSandboxFsBridge(root) };
+      delete withoutList.listFiles;
+      expect(hideWriteOnlyWorkspaceFiles(withoutList)).not.toHaveProperty("listFiles");
+      expect(hideWriteOnlyWorkspaceFiles(withoutList)).not.toHaveProperty("readFileRange");
     });
   });
 

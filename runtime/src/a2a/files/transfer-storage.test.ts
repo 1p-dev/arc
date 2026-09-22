@@ -103,7 +103,11 @@ describe("a file this instance offers", () => {
     const absolute = path.join(hostRoot(), relativePath);
     fs.mkdirSync(path.dirname(absolute), { recursive: true });
     fs.writeFileSync(absolute, bytes);
-    return encodeA2aTransferSourceRef({ workspaceId: workspaceOf.get(HOST_AGENT)!.id, path: relativePath, actorAgentId });
+    return encodeA2aTransferSourceRef({
+      workspaceId: workspaceOf.get(HOST_AGENT)!.id,
+      path: relativePath,
+      actorAgentId,
+    });
   }
 
   it("opens read-only under the sharing agent's own authority, and hands the descriptor over", async () => {
@@ -207,20 +211,31 @@ describe("a file this instance receives", () => {
   it("never writes the agent's one-way channel to its owner, at any depth", async () => {
     const destination = encodeA2aTransferDestination({ sessionKey: await chatOf(HOST_AGENT), setId: SET_ID });
     expect(
-      await publishA2aTransferFile({ tempPath: partial("pretend escalation"), relativePath: "docs/SUGGESTIONS.md", destination }),
+      await publishA2aTransferFile({
+        tempPath: partial("pretend escalation"),
+        relativePath: "docs/SUGGESTIONS.md",
+        destination,
+      }),
     ).toEqual({ ok: false, reason: "destination_unavailable" });
     expect(fs.existsSync(path.join(hostRoot(), FOLDER, "docs/SUGGESTIONS.md"))).toBe(false);
   });
 
   it("has nowhere to land for a handle it did not write, and for a chat whose agent has no workspace", async () => {
     const tempPath = partial("homeless");
-    for (const destination of ["/an/absolute/path", "not json", JSON.stringify({ v: 1, sessionKey: "agent:nobody-at-all:main" })]) {
+    for (const destination of [
+      "/an/absolute/path",
+      "not json",
+      JSON.stringify({ v: 1, sessionKey: "agent:nobody-at-all:main" }),
+    ]) {
       expect(await publishA2aTransferFile({ tempPath, relativePath: "a.txt", destination })).toEqual({
         ok: false,
         reason: "destination_unavailable",
       });
     }
-    const unhoused = encodeA2aTransferDestination({ sessionKey: "agent:transfer-storage-unhoused:main", setId: SET_ID });
+    const unhoused = encodeA2aTransferDestination({
+      sessionKey: "agent:transfer-storage-unhoused:main",
+      setId: SET_ID,
+    });
     expect(await admitA2aTransferStorage(10, unhoused)).toEqual({ ok: false, reason: "destination_unavailable" });
   });
 
@@ -237,14 +252,20 @@ describe("a file that is already there", () => {
   it("is found only by hashing it now: the right bytes match, the right name and length alone do not", async () => {
     const destination = encodeA2aTransferDestination({ sessionKey: await chatOf(HOST_AGENT), setId: SET_ID });
     const bytes = "exactly these";
-    const published = await publishA2aTransferFile({ tempPath: partial(bytes), relativePath: "found/it.txt", destination });
+    const published = await publishA2aTransferFile({
+      tempPath: partial(bytes),
+      relativePath: "found/it.txt",
+      destination,
+    });
     const ask = { destination, relativePath: "found/it.txt", length: Buffer.byteLength(bytes) };
 
     expect(await findExistingA2aTransferFile({ ...ask, sha256: sha256(bytes) })).toEqual(published);
     // Same name, same length, another digest: what a peer would claim to skip a fetch.
     expect(await findExistingA2aTransferFile({ ...ask, sha256: sha256("exactly those") })).toBeNull();
     expect(await findExistingA2aTransferFile({ ...ask, length: 3, sha256: sha256(bytes) })).toBeNull();
-    expect(await findExistingA2aTransferFile({ ...ask, relativePath: "found/absent.txt", sha256: sha256(bytes) })).toBeNull();
+    expect(
+      await findExistingA2aTransferFile({ ...ask, relativePath: "found/absent.txt", sha256: sha256(bytes) }),
+    ).toBeNull();
   });
 });
 

@@ -13,17 +13,19 @@
  * test is the reading and not a fixture's idea of the wire.
  */
 
+import type { StreamResponse } from "@a2a-js/sdk";
 import { describe, expect, it } from "vitest";
 import { a2aInboundFromStreamFrame } from "./client.js";
 import { loadA2aSdk } from "./sdk-load.js";
-import type { StreamResponse } from "@a2a-js/sdk";
 
 const CONTEXT = "ctx-1";
 
 describe("reading one stream frame", () => {
   it("refuses a payload case this build cannot classify", async () => {
     const sdk = await loadA2aSdk();
-    const invented = { payload: { $case: "somethingNew", value: { text: "reach the queue" } } } as unknown as StreamResponse;
+    const invented = {
+      payload: { $case: "somethingNew", value: { text: "reach the queue" } },
+    } as unknown as StreamResponse;
     expect(a2aInboundFromStreamFrame(sdk, invented, CONTEXT)).toBeNull();
     expect(a2aInboundFromStreamFrame(sdk, { payload: undefined }, CONTEXT)).toBeNull();
   });
@@ -36,7 +38,13 @@ describe("reading one stream frame", () => {
         contextId: CONTEXT,
         status: {
           state: "TASK_STATE_COMPLETED",
-          message: { messageId: "m-9", taskId: "task-1", contextId: CONTEXT, role: "ROLE_AGENT", parts: [{ text: "done" }] },
+          message: {
+            messageId: "m-9",
+            taskId: "task-1",
+            contextId: CONTEXT,
+            role: "ROLE_AGENT",
+            parts: [{ text: "done" }],
+          },
         },
       },
     });
@@ -64,12 +72,19 @@ describe("reading one stream frame", () => {
         artifact: {
           artifactId: "art-1",
           name: "Returned file",
-          parts: [{ raw: Buffer.from("secret bytes").toString("base64"), filename: "notes.txt", mediaType: "text/plain" }],
+          parts: [
+            { raw: Buffer.from("secret bytes").toString("base64"), filename: "notes.txt", mediaType: "text/plain" },
+          ],
         },
       },
     });
     const events = a2aInboundFromStreamFrame(sdk, frame, CONTEXT);
-    expect(events?.[0]).toMatchObject({ kind: "task_artifact", artifactId: "art-1", name: "Returned file", length: 12 });
+    expect(events?.[0]).toMatchObject({
+      kind: "task_artifact",
+      artifactId: "art-1",
+      name: "Returned file",
+      length: 12,
+    });
     // Section 03 resolves the transfer; the transport never downloads, so the
     // bytes must not be anywhere in the event it emits.
     expect(JSON.stringify(events)).not.toContain("secret bytes");

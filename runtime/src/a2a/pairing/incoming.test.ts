@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
-import {
-  A2A_PAIRING_CODE_MAX_ATTEMPTS,
-  formatA2aPairingSecret,
-  generateA2aPairingSecret,
-} from "../pairing-code.js";
+import { A2A_PAIRING_CODE_MAX_ATTEMPTS, formatA2aPairingSecret, generateA2aPairingSecret } from "../pairing-code.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { findLiveA2aGrant, listA2aGrants } from "../store/grants.js";
 import { getA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
@@ -443,9 +439,10 @@ describe("approving a request", () => {
       const raised = await raise({ returnOrigin: "https://asking.example" });
       const secret = await prove(raised, { seen });
       const requestId = raised.ok ? raised.request.requestId : "";
-      expect(await approveIncomingPairingRequest({ requestId, code: secret, caller: HUMAN }), JSON.stringify(seen)).toEqual(
-        { ok: false, reason: "invalid_code" },
-      );
+      expect(
+        await approveIncomingPairingRequest({ requestId, code: secret, caller: HUMAN }),
+        JSON.stringify(seen),
+      ).toEqual({ ok: false, reason: "invalid_code" });
       expect(listA2aGrants()).toEqual([]);
       await rejectIncomingPairingRequest({ requestId, caller: HUMAN });
     }
@@ -454,9 +451,9 @@ describe("approving a request", () => {
   it("cannot be approved by any code before a proof has arrived, and says so as a wrong code", async () => {
     const raised = await raise();
     const requestId = raised.ok ? raised.request.requestId : "";
-    expect(
-      await approveIncomingPairingRequest({ requestId, code: generateA2aPairingSecret(), caller: HUMAN }),
-    ).toEqual({ ok: false, reason: "invalid_code" });
+    expect(await approveIncomingPairingRequest({ requestId, code: generateA2aPairingSecret(), caller: HUMAN })).toEqual(
+      { ok: false, reason: "invalid_code" },
+    );
     expect(getA2aPairingRequest(requestId)?.attempts).toBe(1);
   });
 

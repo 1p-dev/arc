@@ -33,16 +33,16 @@ vi.mock("../../gateway/session-utils.lookup.js", async (importOriginal) => ({
 
 import fs from "node:fs";
 import path from "node:path";
+import { resolveAgentLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
 import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
-import { validateAgentParams } from "../../gateway/protocol/index.js";
-import { createSessionTranscriptHeader } from "../../config/sessions.js";
 import {
   SessionInputTargetNotFoundError,
   type DeliverSessionInputParams,
   type DeliverSessionInputResult,
 } from "../../agents/session-input/types.js";
-import { resolveAgentLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
+import { createSessionTranscriptHeader } from "../../config/sessions.js";
 import { getEasyDb } from "../../easy-db/database.js";
+import { validateAgentParams } from "../../gateway/protocol/index.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { advanceA2aContextChain, getA2aContext, openA2aContext } from "../store/contexts.js";
@@ -52,13 +52,13 @@ import { upsertA2aPublishedAgent } from "../store/publications.js";
 import type { A2aInboundEvent } from "../transport/types.js";
 import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION, readEasyWireEnvelope } from "../wire/envelope.js";
 import { a2aContextKey } from "./correlation.js";
-import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
+import { receiveA2aPeerMessage } from "./ingress.js";
 import {
   clearA2aConversationObservers,
   registerA2aConversationObserver,
   setA2aObserverFailureLogger,
 } from "./native-state.js";
-import { receiveA2aPeerMessage } from "./ingress.js";
+import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
 
 /**
  * A peer's message, and what this instance does with it.
@@ -447,9 +447,9 @@ describe("receiving a peer's message", () => {
     );
     expect(later.state).toEqual({ status: "refused", reason: "chat_deleted" });
     expect(delivered).toHaveLength(1);
-    expect(
-      getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
-    ).toEqual({ state: "deleted" });
+    expect(getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
+      { state: "deleted" },
+    );
   });
 
   it("refuses without ending the conversation when the agent is momentarily unusable", async () => {
@@ -469,9 +469,9 @@ describe("receiving a peer's message", () => {
     // The conversation is intact: a registration that comes back makes it
     // usable again, so ending it here would destroy a live conversation over a
     // config reload.
-    expect(
-      getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
-    ).toEqual({ state: "active" });
+    expect(getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
+      { state: "active" },
+    );
 
     // And it keeps refusing rather than latching: the next message tries again.
     await receiveA2aPeerMessage(
@@ -494,17 +494,17 @@ describe("receiving a peer's message", () => {
 
   it("marks the grant's conversations revoked in the same operator action", async () => {
     const { grant, context } = await setUpPublished();
-    expect(
-      getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
-    ).toEqual({ state: "active" });
+    expect(getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
+      { state: "active" },
+    );
 
     await revokeA2aGrant(grant.grantId);
 
     // Not on the next exchange, and not on a sweep somebody remembers to run:
     // the row an operator reads says revoked as soon as the grant does.
-    expect(
-      getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey),
-    ).toEqual({ state: "revoked" });
+    expect(getEasyDb().prepare("SELECT state FROM a2a_contexts WHERE context_key = ?").get(context.contextKey)).toEqual(
+      { state: "revoked" },
+    );
 
     // And the refusal now comes off the conversation itself, before the grant
     // is even looked at.

@@ -55,15 +55,15 @@ import {
   type DeliverSessionInputParams,
   type DeliverSessionInputResult,
 } from "../../agents/session-input/types.js";
-import { InlineUserTurnRejectedError } from "../../gateway/inline-user-turn-limit.js";
 import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
+import { InlineUserTurnRejectedError } from "../../gateway/inline-user-turn-limit.js";
 import { deliverA2aPeerSessionInput } from "../../gateway/session-input-runtime.js";
+import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import { resolveA2aExecution } from "../dispatch/remote-execution.js";
 import { findA2aContext, markA2aContextDeleted, recordA2aContextChain } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
 import { touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
-import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import type { A2aInboundEvent } from "../transport/types.js";
 import { resolveA2aWireAuthor, type A2aWireAuthor } from "../wire/envelope.js";
 import { resolveA2aGrantPeerId, toTeamChatRemoteAuthor } from "./authorship.js";
@@ -227,7 +227,11 @@ export async function receiveA2aPeerMessage(
   // the ingress, so a malformed request is a denial and not a stack trace.
   if (!isKeyableSegment(message.event.peerContextId) || !isKeyableSegment(message.event.peerMessageId)) {
     return {
-      state: { status: "refused", reason: "unknown_context", detail: "the peer sent an unusable context or message id" },
+      state: {
+        status: "refused",
+        reason: "unknown_context",
+        detail: "the peer sent an unusable context or message id",
+      },
       correlation: onReturnPath,
       correlationKey: "",
       contextKey: "",
@@ -384,7 +388,11 @@ export async function receiveA2aPeerMessage(
   const remoteAuthor = message.author
     ? message.author
     : peerId
-      ? toTeamChatRemoteAuthor({ envelope: message.event.envelope, peerId, publishedAgentName: message.publishedAgentName })
+      ? toTeamChatRemoteAuthor({
+          envelope: message.event.envelope,
+          peerId,
+          publishedAgentName: message.publishedAgentName,
+        })
       : undefined;
   if (!remoteAuthor) {
     // A BROKEN CHAIN, REFUSED WITH A TOKEN RATHER THAN DELIVERED UNATTRIBUTED.

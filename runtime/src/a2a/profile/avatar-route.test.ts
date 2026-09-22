@@ -11,6 +11,7 @@ import http from "node:http";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
+import { handleA2aSharedAvatarRequest } from "./avatar-route.js";
 import {
   A2A_SHARED_AVATAR_TYPES,
   a2aSharedAvatarPath,
@@ -22,7 +23,6 @@ import {
   removeA2aSharedAvatar,
   writeA2aSharedAvatar,
 } from "./avatar-store.js";
-import { handleA2aSharedAvatarRequest } from "./avatar-route.js";
 
 const PNG = A2A_SHARED_AVATAR_TYPES[0];
 const WEBP = A2A_SHARED_AVATAR_TYPES[2];

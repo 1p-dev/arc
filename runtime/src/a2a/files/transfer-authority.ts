@@ -116,9 +116,7 @@ export function resolveA2aTransferConversation(purpose: TransferPurpose): A2aTra
     context,
     grant,
     counterpartyPeerId: peer.peerId,
-    destination: origin
-      ? { origin, personApprovedOrigin: outgoing ? true : isA2aTwoInstanceTestMode() }
-      : null,
+    destination: origin ? { origin, personApprovedOrigin: outgoing ? true : isA2aTwoInstanceTestMode() } : null,
   };
 }
 

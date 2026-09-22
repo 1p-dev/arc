@@ -1,4 +1,3 @@
-import { createA2aConnectionsTool } from "./a2a-connections.js";
 import { provisionCoreAgentMemory } from "../../agents/memory/core-provision.js";
 import { createSaveMemoryTool } from "../../agents/memory/save-memory.js";
 import { createAgentCreateTool } from "../../agents/registry/create.js";
@@ -190,6 +189,7 @@ import {
   createWorkspaceWriteFileTool,
 } from "../../workspaces/tools.js";
 import { refreshSkillIndex as refreshSkillIndexWithRoots } from "../skills/sync.js";
+import { createA2aConnectionsTool } from "./a2a-connections.js";
 import { recordPluginTool } from "./registry/catalog.js";
 import { createSkillsRefreshTool } from "./skills-refresh.js";
 import { createToolsListTool } from "./tools-list.js";

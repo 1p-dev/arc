@@ -148,10 +148,17 @@ describe("a link that only works here", () => {
   });
 
   it("leaves alone what the grammar's owner does not read, and every other word", () => {
-    for (const text of ["no links at all", "workspace://", "see workspace://ws-1/../../etc/passwd", "https://example.com/a.pdf"]) {
+    for (const text of [
+      "no links at all",
+      "workspace://",
+      "see workspace://ws-1/../../etc/passwd",
+      "https://example.com/a.pdf",
+    ]) {
       expect(rewriteA2aWorkspaceLinksForCrossing(text, sent)).toBe(text);
     }
-    expect(a2aFilesNamedInText("a workspace://ws-1/a.txt b workspace://ws-1/a.txt, c workspace://ws-2/b/c.txt")).toEqual([
+    expect(
+      a2aFilesNamedInText("a workspace://ws-1/a.txt b workspace://ws-1/a.txt, c workspace://ws-2/b/c.txt"),
+    ).toEqual([
       { workspaceId: "ws-1", path: "a.txt" },
       { workspaceId: "ws-2", path: "b/c.txt" },
     ]);
@@ -170,7 +177,9 @@ describe("a hosted agent's reply", () => {
     const first = await a2aOfferedFilesFor(conversation, reply);
     expect(first.crossing).toEqual([{ kind: "text", text: "Done: report.pdf and also secret.txt (not sent)" }]);
     expect(first.sets).toHaveLength(1);
-    expect(await setsOf(conversation.contextKey)).toMatchObject([{ direction: "outbound", state: "offered", filesTotal: 1 }]);
+    expect(await setsOf(conversation.contextKey)).toMatchObject([
+      { direction: "outbound", state: "offered", filesTotal: 1 },
+    ]);
 
     // THE SAME ROW AGAIN, as a reconnect and the late pull read it: the same set, the same words, no second set.
     const again = await a2aOfferedFilesFor(conversation, reply);
@@ -180,7 +189,13 @@ describe("a hosted agent's reply", () => {
     // The sending chat is told once, with a count of what was left out and no name in the words.
     await (await getA2aInstanceTransfer())?.notices.idle();
     const [said] = readA2aTransferNotices(conversation.localSessionKey);
-    expect(said.data).toMatchObject({ state: "offered", side: "sender", filesTotal: 1, skipped: 1, names: ["report.pdf"] });
+    expect(said.data).toMatchObject({
+      state: "offered",
+      side: "sender",
+      filesTotal: 1,
+      skipped: 1,
+      names: ["report.pdf"],
+    });
     expect(said.text).toContain("1 more file that was named could not be read here and was not offered.");
     expect(said.text).not.toContain("report");
     expect(said.text).not.toContain("secret");
@@ -205,7 +220,10 @@ describe("a hosted agent's reply", () => {
       { entryId: "row-3", parts: [{ kind: "text", text: mine.link }] },
     );
     expect(asClient).toEqual({ sets: [] });
-    const plain = await a2aOfferedFilesFor(conversation, { entryId: "row-4", parts: [{ kind: "text", text: "No files." }] });
+    const plain = await a2aOfferedFilesFor(conversation, {
+      entryId: "row-4",
+      parts: [{ kind: "text", text: "No files." }],
+    });
     expect(plain).toEqual({ sets: [], crossing: [{ kind: "text", text: "No files." }] });
     expect(await setsOf(conversation.contextKey)).toEqual([]);
   });
@@ -222,7 +240,12 @@ describe("a local person's message", () => {
       sessionKey: conversation.localSessionKey,
       text: `Have a look, and at ${linked.link} too`,
       attachments: [
-        { workspaceId: attached.id, path: "attachments/2026/sep/21/photo (2).jpg", fileName: "photo.jpg", mimeType: "image/jpeg" },
+        {
+          workspaceId: attached.id,
+          path: "attachments/2026/sep/21/photo (2).jpg",
+          fileName: "photo.jpg",
+          mimeType: "image/jpeg",
+        },
       ],
     });
     if (!prepared.ok) {
@@ -244,7 +267,9 @@ describe("a local person's message", () => {
       contextKey: conversation.contextKey,
       sessionKey: conversation.localSessionKey,
       text: "with an attachment",
-      attachments: [{ workspaceId: theirs.id, path: "private/secret.txt", fileName: "secret.txt", mimeType: "text/plain" }],
+      attachments: [
+        { workspaceId: theirs.id, path: "private/secret.txt", fileName: "secret.txt", mimeType: "text/plain" },
+      ],
     });
     expect(prepared).toEqual({ ok: false, reason: "unauthorized" });
     expect(await setsOf(conversation.contextKey)).toEqual([]);

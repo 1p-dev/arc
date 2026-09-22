@@ -207,9 +207,9 @@ describe("whose set it is", () => {
 
   it("refuses another consumer's purpose and a conversation that does not exist", async () => {
     const { peer, context } = await hostedConversation();
-    expect(await a2aTransferMayServe({ peerId: peer.peerId, purpose: { kind: "backup", ref: context.contextKey } })).toBe(
-      false,
-    );
+    expect(
+      await a2aTransferMayServe({ peerId: peer.peerId, purpose: { kind: "backup", ref: context.contextKey } }),
+    ).toBe(false);
     expect(
       await a2aTransferMayServe({ peerId: peer.peerId, purpose: { kind: A2A_TRANSFER_PURPOSE_KIND, ref: "no:such" } }),
     ).toBe(false);
@@ -238,7 +238,13 @@ describe("who signed a request for a set", () => {
     const url = `${origin}/__files__/xfer_${SET_ID}/${options?.post === undefined ? "manifest" : "receipt"}`;
     const method = options?.post === undefined ? "GET" : "POST";
     const headers = signer
-      ? await signA2aRequest({ method, url, body: options?.post ?? "", keyId: signer.keyId, privateKeyPem: signer.privateKeyPem })
+      ? await signA2aRequest({
+          method,
+          url,
+          body: options?.post ?? "",
+          keyId: signer.keyId,
+          privateKeyPem: signer.privateKeyPem,
+        })
       : {};
     await fetch(url, { method, headers, ...(options?.post === undefined ? {} : { body: options.post }) });
     return verdicts[0];
@@ -269,7 +275,13 @@ describe("who signed a request for a set", () => {
     await selfPeer();
     await upsertA2aPeer({ publicKey: PEER.publicKey });
     const url = `${origin}/__files__/xfer_${SET_ID}/manifest`;
-    const headers = await signA2aRequest({ method: "GET", url, body: "", keyId: PEER.keyId, privateKeyPem: PEER.privateKeyPem });
+    const headers = await signA2aRequest({
+      method: "GET",
+      url,
+      body: "",
+      keyId: PEER.keyId,
+      privateKeyPem: PEER.privateKeyPem,
+    });
     const verdicts: Array<{ ok: boolean }> = [];
     answer = async (req) => {
       delete process.env.EASY_GATEWAY_PUBLIC_URL;
@@ -337,7 +349,11 @@ describe("where a request for a set may go", () => {
     const signedFetch = createA2aTransferSignedFetch({ purposeOf: () => purpose });
     const url = `${origin}/__files__/xfer_${SET_ID}/receipt`;
     const body = Buffer.from(JSON.stringify({ v: 1, setId: SET_ID }));
-    await signedFetch(host.peerId, url, init({ method: "POST", headers: { "content-type": "application/json" }, body }));
+    await signedFetch(
+      host.peerId,
+      url,
+      init({ method: "POST", headers: { "content-type": "application/json" }, body }),
+    );
     expect(seen[0].body.equals(body)).toBe(true);
     expect(
       await verifyA2aRequestSignature({
@@ -365,7 +381,9 @@ describe("where a request for a set may go", () => {
     const url = `${origin}/__files__/xfer_${SET_ID}/manifest`;
     const signedFetch = createA2aTransferSignedFetch({ purposeOf: (setId) => (setId === SET_ID ? purpose : null) });
     expect(await refusal(signedFetch(other.peerId, url, init()))).toEqual({ refused: "unauthorized" });
-    expect(await refusal(signedFetch(host.peerId, `${origin}/__files__/xfer_${"d".repeat(64)}/manifest`, init()))).toEqual({
+    expect(
+      await refusal(signedFetch(host.peerId, `${origin}/__files__/xfer_${"d".repeat(64)}/manifest`, init())),
+    ).toEqual({
       refused: "revoked",
     });
     await revokeA2aGrant(grant.grantId);

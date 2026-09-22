@@ -82,9 +82,7 @@ export type A2aWireReceiptRead =
     };
 
 /** The member this build writes. The version is this build's own. */
-export function writeA2aWireReceipt(
-  receipt: Omit<A2aWireReceipt, "contentVersion">,
-): Record<string, unknown> {
+export function writeA2aWireReceipt(receipt: Omit<A2aWireReceipt, "contentVersion">): Record<string, unknown> {
   return {
     cv: A2A_CONTENT_VERSION,
     contentGrantId: receipt.contentGrantId,

@@ -30,11 +30,7 @@
  * its "count one", and a full window locks the address out for one window.
  */
 
-import {
-  createAuthRateLimiter,
-  type AuthRateLimiter,
-  type RateLimitSubject,
-} from "../../gateway/auth-rate-limit.js";
+import { createAuthRateLimiter, type AuthRateLimiter, type RateLimitSubject } from "../../gateway/auth-rate-limit.js";
 import { A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS } from "./types.js";
 
 const SCOPE = "a2a-open-send";

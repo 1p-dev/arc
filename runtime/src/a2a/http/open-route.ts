@@ -51,11 +51,9 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
-import { A2A_OPEN_ROUTE_PREFIX } from "../open/types.js";
-
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import { admitOpenA2aRequest, a2aOpenAdmissionWireRefusal } from "../open/admission.js";
-import { a2aOpenTokenHandle } from "../open/token.js";
 import { buildA2aOpenCard } from "../open/card.js";
 import { a2aOpenFloodGuardFor, resetA2aOpenFloodGuardForTests } from "../open/flood-guard.js";
 import {
@@ -64,12 +62,13 @@ import {
   type A2aOpenAuthorizedCall,
   type A2aOpenHandlerDeps,
 } from "../open/request-handler.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
+import { a2aOpenTokenHandle } from "../open/token.js";
+import { A2A_OPEN_ROUTE_PREFIX } from "../open/types.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
+import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
 import { resolveA2aClientAddress } from "./client-address.js";
-import { resolveA2aRequestUrl } from "./request-url.js";
 import { readA2aRequestBody } from "./request-body.js";
+import { resolveA2aRequestUrl } from "./request-url.js";
 /**
  * Re-exported so the registration reads like the paired route's, which exports
  * its own prefix. The OWNER is still `open/types.ts`, which `types.test.ts`
@@ -465,7 +464,9 @@ async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: s
     return {
       jsonrpc: "2.0",
       id: requestId,
-      error: deliberate ? sdk.JsonRpcTransportHandler.mapToJSONRPCError(error) : { code: -32603, message: "stream_failed" },
+      error: deliberate
+        ? sdk.JsonRpcTransportHandler.mapToJSONRPCError(error)
+        : { code: -32603, message: "stream_failed" },
     };
   };
   const frames = result[Symbol.asyncIterator]();

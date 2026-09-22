@@ -78,7 +78,9 @@ describe("a person on the other instance with no name of their own", () => {
     expect(buildRemoteAuthorModelMarker({ kind: "agent", displayName: "Operator", peerId: "peer-1" })).toBe(
       '[Connected instance: message from agent "Remote Agent" on another instance, not the operator here]',
     );
-    expect(buildRemoteAuthorModelMarker({ kind: "agent", displayName: "Rae", peerId: "peer-1" })).toContain('agent "Rae"');
+    expect(buildRemoteAuthorModelMarker({ kind: "agent", displayName: "Rae", peerId: "peer-1" })).toContain(
+      'agent "Rae"',
+    );
   });
 
   it("reaches the model that way on a row written BEFORE the change, idle and mid-turn", () => {

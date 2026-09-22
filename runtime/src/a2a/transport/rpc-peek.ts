@@ -94,7 +94,8 @@ export function peekA2aRpcRequest(raw: string): A2aRpcPeek {
   }
   const carriesMessage = A2A_MESSAGE_BEARING_METHODS.has(body.method);
   const params = body.params && typeof body.params === "object" ? (body.params as { message?: unknown }) : undefined;
-  const message = params?.message && typeof params.message === "object" ? (params.message as Record<string, unknown>) : undefined;
+  const message =
+    params?.message && typeof params.message === "object" ? (params.message as Record<string, unknown>) : undefined;
   return {
     ok: true,
     method: body.method,

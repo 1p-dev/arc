@@ -276,10 +276,7 @@ export const A2aShareCardSchema = Type.Object(
  * pasted. Management rather than confirmation, so the page may call it the
  * moment a link is pasted and an agent may call it too.
  */
-export const A2aSharePreviewParamsSchema = Type.Object(
-  { url: NonEmptyString },
-  { additionalProperties: false },
-);
+export const A2aSharePreviewParamsSchema = Type.Object({ url: NonEmptyString }, { additionalProperties: false });
 
 export const A2aSharePreviewResultSchema = Type.Object(
   {
@@ -297,10 +294,7 @@ export const A2aSharePreviewResultSchema = Type.Object(
  * `docs/access.md` keeps removal separate from revocation. The result says how
  * many grants ended so the operator sees the blast radius they just caused.
  */
-export const A2aUnpublishParamsSchema = Type.Object(
-  { publicationId: NonEmptyString },
-  { additionalProperties: false },
-);
+export const A2aUnpublishParamsSchema = Type.Object({ publicationId: NonEmptyString }, { additionalProperties: false });
 
 export const A2aUnpublishResultSchema = Type.Object(
   { publicationId: NonEmptyString, revokedGrants: Type.Integer({ minimum: 0 }) },
@@ -472,10 +466,7 @@ export const A2aPairApproveResultSchema = Type.Object(
 
 export const A2aPairRejectParamsSchema = Type.Object({ requestId: NonEmptyString }, { additionalProperties: false });
 
-export const A2aPairRejectResultSchema = Type.Object(
-  { requestId: NonEmptyString },
-  { additionalProperties: false },
-);
+export const A2aPairRejectResultSchema = Type.Object({ requestId: NonEmptyString }, { additionalProperties: false });
 
 // ---------------------------------------------------------------------------
 // Connections
@@ -791,10 +782,7 @@ export const A2aOpenRotateResultSchema = Type.Object(
  * reviving an approval a person ended, which is what keeps `revoked` meaning
  * revoked.
  */
-export const A2aOpenCloseParamsSchema = Type.Object(
-  { publicationId: NonEmptyString },
-  { additionalProperties: false },
-);
+export const A2aOpenCloseParamsSchema = Type.Object({ publicationId: NonEmptyString }, { additionalProperties: false });
 
 export const A2aOpenCloseResultSchema = Type.Object(
   { publicationId: NonEmptyString, revokedGrant: Type.Boolean() },

@@ -240,9 +240,7 @@ export async function fetchA2aShareProfile(
   if (!picture.ok) {
     // The token never reaches the log line: the fingerprint is enough to tell
     // two links apart and does not hand the link to whoever reads the journal.
-    log.info(
-      `a2a share picture not fetched for ${a2aShareTokenFingerprint(target.shareToken)}: ${picture.reason}`,
-    );
+    log.info(`a2a share picture not fetched for ${a2aShareTokenFingerprint(target.shareToken)}: ${picture.reason}`);
     return { ok: true, profile: { card: parsed } };
   }
   const type = sniffA2aPictureType(picture.bytes);

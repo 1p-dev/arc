@@ -105,7 +105,10 @@ async function setUpImport() {
     state: "active",
   });
   await registerA2aImportedAgent({ localAgentId: "acme-researcher", grantId: grant.grantId });
-  env.writeAgentsConfig([{ id: "wanda", default: true }, { id: "acme-researcher", runtime: { type: "a2a" } }]);
+  env.writeAgentsConfig([
+    { id: "wanda", default: true },
+    { id: "acme-researcher", runtime: { type: "a2a" } },
+  ]);
   return { grant };
 }
 

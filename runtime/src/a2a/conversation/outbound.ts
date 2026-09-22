@@ -37,15 +37,15 @@
 import { randomUUID } from "node:crypto";
 import { appendUserTranscriptMessage } from "../../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { UNNAMED_REMOTE_HUMAN_WIRE_NAME } from "../../sessions/remote-author.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { projectForPeer } from "../projection/public.js";
 import type { A2aImportedTarget } from "../service.js";
+import { listA2aContextsForSession } from "../store/contexts.js";
 import { getSelfA2aPeer } from "../store/peers.js";
 import { stampA2aTaskOrigin, touchA2aTask } from "../store/tasks.js";
-import { listA2aContextsForSession } from "../store/contexts.js";
 import type { A2aContext } from "../store/types.js";
-import { projectForPeer } from "../projection/public.js";
 import {
   a2aOutboundMessageIsEmpty,
   assertA2aTransportCarriesFiles,
@@ -55,12 +55,12 @@ import {
   type A2aTransport,
 } from "../transport/types.js";
 import type { A2aWireAuthor } from "../wire/envelope.js";
-import { a2aTaskKey } from "./correlation.js";
 import { openA2aClientContext } from "./context-service.js";
+import { a2aTaskKey } from "./correlation.js";
 import { noteA2aDeliveryState } from "./delivery-state.js";
-import { ensureA2aImportedChat } from "./local-chat.js";
 import { receiveA2aPeerMessage } from "./ingress.js";
 import { resolveA2aLocalActor, takeA2aOutboundHop } from "./local-actor.js";
+import { ensureA2aImportedChat } from "./local-chat.js";
 import type { A2aExchangeRefusal } from "./native-state.js";
 import {
   absorbA2aInboundEvent,
@@ -117,9 +117,7 @@ export const A2A_LOCAL_HUMAN_FALLBACK_NAME = UNNAMED_REMOTE_HUMAN_WIRE_NAME;
  * agent, which is a conversation whose replies wake an agent that has no idea
  * it is in one. There is one fact here and it is "whose chat is this".
  */
-export type A2aConversationChat =
-  | { kind: "imported_agent" }
-  | { kind: "local_agent"; localAgentId: string };
+export type A2aConversationChat = { kind: "imported_agent" } | { kind: "local_agent"; localAgentId: string };
 
 /** A direct chat, which is what every caller wanted before the teammate arm. */
 const A2A_IMPORTED_AGENT_CHAT: A2aConversationChat = { kind: "imported_agent" };
@@ -313,7 +311,11 @@ export async function sendA2aConversationMessage(params: {
     ...(deps.now ? { now } : {}),
   });
   if (!conversation.ok) {
-    return { status: "refused", reason: conversation.reason, ...(conversation.detail ? { detail: conversation.detail } : {}) };
+    return {
+      status: "refused",
+      reason: conversation.reason,
+      ...(conversation.detail ? { detail: conversation.detail } : {}),
+    };
   }
   const context = conversation.context;
 
@@ -362,7 +364,11 @@ export async function sendA2aConversationMessage(params: {
   }
   const uncarried = assertA2aTransportCarriesFiles(params.transport, files ? { files } : {});
   if (uncarried) {
-    return { status: "refused", reason: "files_not_offered", ...(uncarried.detail ? { detail: uncarried.detail } : {}) };
+    return {
+      status: "refused",
+      reason: "files_not_offered",
+      ...(uncarried.detail ? { detail: uncarried.detail } : {}),
+    };
   }
 
   const hop = await takeA2aOutboundHop({

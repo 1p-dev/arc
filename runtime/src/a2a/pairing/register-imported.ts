@@ -28,14 +28,14 @@
  * cannot drift into a second shape.
  */
 
+import { invalidateImportedAgentCache } from "../../agents/policy/imported-agents.js";
 import { applyAgentConfig, findAgentEntryIndex, listAgentEntries } from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "../../config/io.js";
-import { normalizeAgentId } from "../../routing/session-key.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
-import { invalidateImportedAgentCache } from "../../agents/policy/imported-agents.js";
-import { getA2aImportedAgentByGrant, registerA2aImportedAgent } from "../store/grants.js";
+import { normalizeAgentId } from "../../routing/session-key.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
+import { getA2aImportedAgentByGrant, registerA2aImportedAgent } from "../store/grants.js";
 import type { A2aImportedAgent, A2aPeer, A2aPublishedAgent } from "../store/types.js";
 
 const WRITER_LABEL = "a2a-import-register";

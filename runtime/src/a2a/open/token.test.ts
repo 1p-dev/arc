@@ -9,12 +9,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import {
-  A2A_OPEN_TOKEN_MAX_LENGTH,
-  a2aOpenTokenHashMatches,
-  hashA2aOpenToken,
-  mintA2aOpenToken,
-} from "./token.js";
+import { A2A_OPEN_TOKEN_MAX_LENGTH, a2aOpenTokenHashMatches, hashA2aOpenToken, mintA2aOpenToken } from "./token.js";
 
 describe("minting", () => {
   it("gives a fresh 256-bit token and only its hash to store", () => {

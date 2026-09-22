@@ -11,8 +11,8 @@
  */
 
 import type { A2aGrantDirection, A2aGrantState } from "../../canon/a2a-grant-state.js";
-import type { A2aConversationRole } from "../conversation/correlation.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
+import type { A2aConversationRole } from "../conversation/correlation.js";
 import type { A2aReturnRoute } from "../conversation/return-route.js";
 import type { A2aPublicTaskState } from "../conversation/task-state.js";
 

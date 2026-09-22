@@ -7,7 +7,6 @@
  */
 
 import { describe, expect, it } from "vitest";
-
 import { SANDBOX_BUILTINS } from "./agent-groups-access.js";
 import {
   OPEN_TURN_NOT_SANDBOXED_ALLOW,
@@ -72,7 +71,9 @@ describe("a turn on a public link", () => {
   });
 
   it("does not get the speak-back tool a voice mode would force on", () => {
-    const open = resolveTurnAllowList(turn({ modeForcedTools: ["call_say"], openTurn: { restoreWithheldTools: false } }));
+    const open = resolveTurnAllowList(
+      turn({ modeForcedTools: ["call_say"], openTurn: { restoreWithheldTools: false } }),
+    );
     expect(open).not.toContain("call_say");
   });
 

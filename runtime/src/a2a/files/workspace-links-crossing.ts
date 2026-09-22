@@ -67,7 +67,10 @@ export function a2aWorkspaceLinkedFiles(text: string, limit: number): A2aWorkspa
  * A label that only repeats the name reads as a bare link. A token the
  * grammar's owner does not read is left exactly as it was.
  */
-export function rewriteA2aWorkspaceLinksForCrossing(text: string, wasSent: (file: A2aWorkspaceLinkedFile) => boolean): string {
+export function rewriteA2aWorkspaceLinksForCrossing(
+  text: string,
+  wasSent: (file: A2aWorkspaceLinkedFile) => boolean,
+): string {
   type Reference = NonNullable<ReturnType<typeof referenceOf>>;
   const shown = (reference: Reference): string =>
     wasSent(reference.file) ? reference.name : `${reference.name} (not sent)`;

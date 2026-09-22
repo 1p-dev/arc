@@ -12,7 +12,6 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import { A2A_CONTENT_VERSION } from "../files/content-contract.js";
 import { A2A_OPEN_SSE_KEEP_ALIVE, a2aOpenHttpHandler, resetA2aOpenRouteForTests } from "../http/open-route.js";
@@ -58,7 +57,10 @@ async function rpc(method: string, params: unknown, token = link.token): Promise
   return { status: answer.status, headers: answer.headers, body: answer.body };
 }
 
-const message = (fields: Record<string, unknown> = {}, configuration: Record<string, unknown> = { returnImmediately: true }) => ({
+const message = (
+  fields: Record<string, unknown> = {},
+  configuration: Record<string, unknown> = { returnImmediately: true },
+) => ({
   message: {
     messageId: `m-${Math.random().toString(36).slice(2)}`,
     role: "ROLE_USER",
@@ -150,7 +152,9 @@ describe("a stranger's complete Easy envelope changes nothing", () => {
     expect(queued).not.toContain("share-the-stranger-named");
 
     // NO RECEIPT PROCESSED AND NO TRANSFER ROW WRITTEN.
-    expect((db().prepare("SELECT COUNT(*) AS n FROM a2a_file_transfers").get() as { n: number }).n).toBe(transfersBefore);
+    expect((db().prepare("SELECT COUNT(*) AS n FROM a2a_file_transfers").get() as { n: number }).n).toBe(
+      transfersBefore,
+    );
     // And the conversation's chain is the server's, not the stranger's.
     expect(everythingStored()).not.toContain("chain-the-stranger-chose");
   });

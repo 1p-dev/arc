@@ -79,7 +79,6 @@ import { isKeyableSegment } from "../conversation/correlation.js";
 import { advanceA2aHopChain } from "../conversation/hop-guard.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../pairing/peer-client.js";
 import { authorizeA2aRequest } from "../service.js";
-import { a2aPeerRateLimitKey, resolveA2aClientAddress } from "./client-address.js";
 import { buildA2aAgentCard } from "../transport/card.js";
 import { A2A_ROUTE_REFUSALS, A2A_WIRE_REFUSAL_STATUS, logA2aRefusal, refuseA2aRequest } from "../transport/refusals.js";
 import { peekA2aRpcRequest } from "../transport/rpc-peek.js";
@@ -93,6 +92,7 @@ import {
   type A2aServerHandlerDeps,
 } from "../transport/server-handler.js";
 import { readEasyWireEnvelope, requireReadableEasyWireEnvelope } from "../wire/envelope.js";
+import { a2aPeerRateLimitKey, resolveA2aClientAddress } from "./client-address.js";
 import { readA2aRequestBody } from "./request-body.js";
 import { resolveA2aRequestUrl } from "./request-url.js";
 
@@ -280,7 +280,11 @@ function isRpcErrorAnswer(answer: unknown): boolean {
  * Written as one function in one order so the order is readable as a list
  * rather than inferred from control flow spread over a file.
  */
-async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: string): Promise<AuthorizedRequest | null> {
+async function vetRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  agentId: string,
+): Promise<AuthorizedRequest | null> {
   const limiter = protocolRateLimiter();
   // The stranger's key until the grant is known, and the peer's after it.
   const ip = resolveA2aClientAddress(req);
@@ -435,7 +439,8 @@ async function vetRequest(req: IncomingMessage, res: ServerResponse, agentId: st
     call: {
       grantId,
       localAgentId: authorization.authorized.localAgentId,
-      publishedAgentName: authorization.authorized.publication.displayName ?? authorization.authorized.publication.hostAgentId,
+      publishedAgentName:
+        authorization.authorized.publication.displayName ?? authorization.authorized.publication.hostAgentId,
       peerId: authorization.authorized.peer.peerId,
     },
   };

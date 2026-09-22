@@ -391,7 +391,9 @@ describe("the open route's module graph", () => {
     expect(seamsOut("every-import", VALUE_SEAMS)).toEqual(named(TYPE_ONLY_EDGES));
     for (const edge of TYPE_ONLY_EDGES) {
       // TYPE-ONLY IS CHECKED, NOT DECLARED: by value this module reaches neither.
-      expect(reachesForbidden(abs(edge.to), "value-only"), `${edge.to} reaches a forbidden module by VALUE`).toEqual([]);
+      expect(reachesForbidden(abs(edge.to), "value-only"), `${edge.to} reaches a forbidden module by VALUE`).toEqual(
+        [],
+      );
       // And by type it reaches the envelope's types alone. An SDK vocabulary
       // that could name `authorizeA2aRequest` is one edit from calling it.
       expect(reachesForbidden(abs(edge.to), "every-import")).toEqual(["a2a/wire/envelope.ts"]);

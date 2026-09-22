@@ -26,11 +26,10 @@
 import type { SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
-import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
+import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { findA2aContext, openA2aContext } from "../store/contexts.js";
 import { db } from "../store/rows.js";
@@ -40,7 +39,6 @@ import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
 import { buildA2aOpenCard } from "./card.js";
 import { a2aOpenFloodGuardFor, resetA2aOpenFloodGuardForTests } from "./flood-guard.js";
 import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
-import { fieldOf } from "./route.test-helpers.js";
 import {
   A2A_OPEN_CALL_STATE_KEY,
   A2A_OPEN_PROJECTING_METHODS,
@@ -49,6 +47,7 @@ import {
   createA2aOpenRequestHandler,
   type A2aOpenAuthorizedCall,
 } from "./request-handler.js";
+import { fieldOf } from "./route.test-helpers.js";
 import { getA2aOpenPublication } from "./store.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
 import { mintA2aOpenTaskId, mintA2aOpenVisitorId, storedA2aOpenVisitorId } from "./visitor-ids.js";
@@ -131,8 +130,7 @@ function handler(): A2ARequestHandler {
         returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
       }),
     // THE REAL INGRESS, with the queue as its only double.
-    receiveMessage: (message, deps) =>
-      receiveA2aPeerMessage(message, { ...deps, deliverSessionInput: deliverDouble }),
+    receiveMessage: (message, deps) => receiveA2aPeerMessage(message, { ...deps, deliverSessionInput: deliverDouble }),
     watchReplies: scriptedReplies,
     blockingSendCeilingMs: 40,
     markLeaf: () => "entry-0",
@@ -348,7 +346,9 @@ describe("a plain SendMessage waits for the answer inside the request, up to a c
 
   it("answers the agent's own words as a Message, and the task is settled on its ONE true row", async () => {
     script = replyThenSettle();
-    const answer = sdk.Message.toJSON((await handler().sendMessage(blocking(), contextFor(callFor(link.grantId)))) as never) as {
+    const answer = sdk.Message.toJSON(
+      (await handler().sendMessage(blocking(), contextFor(callFor(link.grantId)))) as never,
+    ) as {
       role: string;
       contextId: string;
       taskId: string;
@@ -554,7 +554,9 @@ describe("cancel", () => {
     expect(cancelled.id).toBe(task.id);
     expect(cancelled.contextId).toBe(task.contextId);
     expect(stopped).toHaveLength(1);
-    const row = db().prepare("SELECT cancel_requested_at FROM a2a_tasks").get() as { cancel_requested_at: number | null };
+    const row = db().prepare("SELECT cancel_requested_at FROM a2a_tasks").get() as {
+      cancel_requested_at: number | null;
+    };
     expect(row.cancel_requested_at).not.toBeNull();
 
     // Finish it, then cancel again: the hook is per SESSION, so a second stop

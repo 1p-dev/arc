@@ -27,8 +27,8 @@
  */
 
 import type { InputProvenance } from "../../sessions/input-provenance.js";
-import type { A2aHopAdvance } from "./hop-guard.js";
 import { advanceA2aContextChain, listA2aContextsForSession, resetA2aContextChain } from "../store/contexts.js";
+import type { A2aHopAdvance } from "./hop-guard.js";
 
 /** Who is putting this message into the conversation. */
 export type A2aLocalActor =

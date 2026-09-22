@@ -235,25 +235,21 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async listAgents() {
-      const [{ getAllAgentProfiles }, { resolveAgentExecutionKind }, { listAgentEntries }, { loadConfig }] =
-        await Promise.all([
-          import("../agents/registry/profiles.js"),
-          import("../canon/agent-execution-kind.js"),
-          import("../commands/agents.config.js"),
-          import("../config/config.js"),
-        ]);
-      // THE KIND COMES FROM THE SAME OWNER THE ROSTER USES, not from the id and
-      // not from the profile. A person filing agents into a project is picking
-      // from a list where an agent that runs on somebody else's installation
-      // looks exactly like one of ours, and membership is the one thing they
-      // ARE allowed to change about it (operator ruling, 2026-09-20: the local
-      // receiver puts an imported agent wherever it likes). They should be able
-      // to see which is which while they do it.
-      const kindById = new Map(
-        listAgentEntries(loadConfig()).map((entry) => [entry.id, resolveAgentExecutionKind(entry.runtime)]),
-      );
+      const [{ getAllAgentProfiles }, { agentExecutionKindForPrincipal }] = await Promise.all([
+        import("../agents/registry/profiles.js"),
+        import("../agents/policy/local-resource-principal.js"),
+      ]);
+      // THE KIND COMES FROM THE PRINCIPAL RESOLVER, not from the id, not from
+      // the profile and not from a second read of the entries. A person filing
+      // agents into a project is picking from a list where an agent that runs
+      // on somebody else's installation looks exactly like one of ours, and
+      // membership is the one thing they ARE allowed to change about it
+      // (operator ruling, 2026-09-20: the local receiver puts an imported agent
+      // wherever it likes). They should be able to see which is which while
+      // they do it, and the mark has to agree with what the resolver refuses
+      // the same agent everywhere else.
       return getAllAgentProfiles().map((profile) => {
-        const kind = kindById.get(profile.agentId);
+        const kind = agentExecutionKindForPrincipal(profile.agentId);
         return {
           id: profile.agentId,
           name: profile.name,

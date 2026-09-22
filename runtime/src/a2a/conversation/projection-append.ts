@@ -52,9 +52,9 @@
  * the canonical session key, so that listener does not have to go and find it.
  */
 
+import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { appendAssistantTranscriptMessage } from "../../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
-import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import type { A2aContext } from "../store/types.js";
 
 export type A2aProjectionAppendResult =

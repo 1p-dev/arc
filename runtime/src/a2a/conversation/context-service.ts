@@ -32,13 +32,17 @@
  */
 
 import crypto from "node:crypto";
-import { A2A_INCOMING_GRANT_DIRECTION, A2A_OUTGOING_GRANT_DIRECTION, isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
-import { getA2aGrant } from "../store/grants.js";
+import {
+  A2A_INCOMING_GRANT_DIRECTION,
+  A2A_OUTGOING_GRANT_DIRECTION,
+  isA2aGrantUsable,
+} from "../../canon/a2a-grant-state.js";
 import { findA2aContext, openA2aContext } from "../store/contexts.js";
+import { getA2aGrant } from "../store/grants.js";
 import type { A2aContext } from "../store/types.js";
 import { ensureA2aLocalChat, type EnsureA2aLocalChatDeps } from "./local-chat.js";
-import type { A2aReturnRoute } from "./return-route.js";
 import type { A2aExchangeRefusal } from "./native-state.js";
+import type { A2aReturnRoute } from "./return-route.js";
 
 export type A2aContextOpenResult =
   | { ok: true; context: A2aContext; created: boolean }

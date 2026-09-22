@@ -25,9 +25,9 @@ import * as nodePath from "node:path";
  * This calls `runDbMaintenance`, which is what the orchestrator's tick calls.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { createA2aPairingRequest } from "../../a2a/store/pairing-requests.js";
 import { listA2aPeers, upsertA2aPeer } from "../../a2a/store/peers.js";
+import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
 import {
   closeOrchestrationDb,

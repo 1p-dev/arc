@@ -32,24 +32,24 @@
  */
 
 import type { StreamResponse } from "@a2a-js/sdk";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
+import type { A2aHopAdvance } from "../conversation/hop-guard.js";
+import { notifyA2aTaskState } from "../conversation/native-state.js";
 import {
   type A2aConversationOutput,
   type A2aConversationReply,
   type A2aReplyWatchDeps,
   watchA2aConversationReplies,
 } from "../conversation/reply-source.js";
-import type { A2aHopAdvance } from "../conversation/hop-guard.js";
-import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
-import { notifyA2aTaskState } from "../conversation/native-state.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { A2aPublicPart, A2aProjectable } from "../projection/public.js";
 import { advanceA2aContextChain } from "../store/contexts.js";
 import { recordA2aTaskState } from "../store/tasks.js";
-import type { A2aPublicPart, A2aProjectable } from "../projection/public.js";
 import type { A2aContext } from "../store/types.js";
 import { writeEasyWireEnvelope } from "../wire/envelope.js";
-import { a2aSdkTaskStateName } from "./sdk-mapping.js";
-import type { A2aSdk } from "./sdk-load.js";
 import { logA2aRefusal } from "./refusals.js";
+import type { A2aSdk } from "./sdk-load.js";
+import { a2aSdkTaskStateName } from "./sdk-mapping.js";
 
 const log = createSubsystemLogger("a2a-protocol");
 

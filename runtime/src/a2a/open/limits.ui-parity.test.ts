@@ -17,11 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { A2A_OPEN_ADMISSION_DENIAL_REASONS } from "./admission.js";
-import {
-  describeA2aOpenAlwaysOnGuards,
-  describeA2aOpenBusinessLimits,
-  isA2aOpenLimitSet,
-} from "./limits.js";
+import { describeA2aOpenAlwaysOnGuards, describeA2aOpenBusinessLimits, isA2aOpenLimitSet } from "./limits.js";
 import { A2A_OPEN_BUSINESS_LIMITS, A2A_OPEN_DEFAULT_CAPS, type A2aOpenCaps } from "./types.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));

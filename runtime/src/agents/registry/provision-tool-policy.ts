@@ -1,3 +1,4 @@
+import { getTaggedLogger } from "../../logging/tagged-log.js";
 /**
  * Tool policy for provisioning: which group an agent's role defaults to, what
  * the boot sweep is allowed to change, and the runtime tools an ordinary agent
@@ -8,7 +9,6 @@
  * the constants `provision.ts` and `agent-entry-canon.ts` still read.
  */
 import { agentHasLocalResourcePrincipal } from "../policy/local-resource-principal.js";
-import { getTaggedLogger } from "../../logging/tagged-log.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";

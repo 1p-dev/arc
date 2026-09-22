@@ -62,32 +62,33 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { AgentCard, Message, SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { a2aTaskKey, isKeyableSegment, parseA2aContextKey } from "../conversation/correlation.js";
-import { notifyA2aArtifact, type A2aExchangeRefusal } from "../conversation/native-state.js";
-import { isTerminalA2aTaskState, type A2aPublicTaskState } from "../conversation/task-state.js";
-import { receiveA2aPeerMessage } from "../conversation/ingress.js";
-import { acceptA2aFileReceipt } from "../files/receipt-inbound.js";
 import { a2aHostedCrossing } from "../conversation/hosted-turn.js";
+import { receiveA2aPeerMessage } from "../conversation/ingress.js";
+import { notifyA2aArtifact, type A2aExchangeRefusal } from "../conversation/native-state.js";
 import { A2A_FINISHED_TASK_READ, markA2aConversationLeaf } from "../conversation/reply-source.js";
 import type { A2aReplyWatchDeps } from "../conversation/reply-source.js";
-import { keepA2aReplyPokeUrl, watchForA2aLateReply } from "./late-reply-watch.js";
-import { streamA2aConversationReplies, type A2aReplyStreamDeps, type A2aReplyWatcher } from "./reply-stream.js";
+import { isTerminalA2aTaskState, type A2aPublicTaskState } from "../conversation/task-state.js";
+import { acceptA2aFileReceipt } from "../files/receipt-inbound.js";
 import { projectForPeer as realProjectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
 import { findA2aContext } from "../store/contexts.js";
+import { getA2aTask, markA2aTaskCancelRequested, recordA2aTaskReplyMark, touchA2aTask } from "../store/tasks.js";
+import type { A2aContext } from "../store/types.js";
+import { readEasyWireEnvelope } from "../wire/envelope.js";
+import { admitA2aGrantConversation, admitA2aGrantTurn, openA2aGrantStream } from "./grant-budget.js";
 import {
   countOpenA2aConversations,
   findA2aConversationForTask,
   isA2aTaskOnHostedConversation,
   reattachA2aChain,
 } from "./hosted-task.js";
-import { admitA2aGrantConversation, admitA2aGrantTurn, openA2aGrantStream } from "./grant-budget.js";
-import { getA2aTask, markA2aTaskCancelRequested, recordA2aTaskReplyMark, touchA2aTask } from "../store/tasks.js";
-import type { A2aContext } from "../store/types.js";
-import { readEasyWireEnvelope } from "../wire/envelope.js";
+import { keepA2aReplyPokeUrl, watchForA2aLateReply } from "./late-reply-watch.js";
 import { a2aExchangeRefusalToken, logA2aRefusal } from "./refusals.js";
+import { streamA2aConversationReplies, type A2aReplyStreamDeps, type A2aReplyWatcher } from "./reply-stream.js";
+import type { A2aSdk } from "./sdk-load.js";
 import {
   A2A_SDK_TASK_STATE_UNSPECIFIED,
   a2aSdkFileParts,
@@ -95,7 +96,6 @@ import {
   a2aSdkTaskStateName,
   mapA2aSdkTaskStateName,
 } from "./sdk-mapping.js";
-import type { A2aSdk } from "./sdk-load.js";
 
 const log = createSubsystemLogger("a2a-protocol");
 
@@ -181,10 +181,7 @@ export type A2aServerHandlerDeps = {
    * that owns the native side passes one here in the same edit that binds the
    * transport.
    */
-  admitContext?: (params: {
-    call: A2aAuthorizedCall;
-    peerContextId: string;
-  }) => Promise<A2aContext | null>;
+  admitContext?: (params: { call: A2aAuthorizedCall; peerContextId: string }) => Promise<A2aContext | null>;
   receiveMessage?: typeof receiveA2aPeerMessage;
   /**
    * How many conversations this grant already has open, for the per-grant
@@ -383,7 +380,9 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       throw refuse(
         "unknown_context",
         "resolve_context",
-        peerContextId ? `no conversation for context ${peerContextId}` : "the peer opened a conversation and admission is not wired",
+        peerContextId
+          ? `no conversation for context ${peerContextId}`
+          : "the peer opened a conversation and admission is not wired",
       );
     }
     return opened;
@@ -484,20 +483,20 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     const outcome = wordless
       ? null
       : await receive(
-      {
-        grantId: call.grantId,
-        event: {
-          kind: "message",
-          peerMessageId: message.messageId,
-          peerContextId: conversation.peerContextId,
-          peerTaskId,
-          text,
-          envelope: readEasyWireEnvelope(message.metadata),
-        },
-        publishedAgentName: call.publishedAgentName,
-      },
-      { now },
-    );
+          {
+            grantId: call.grantId,
+            event: {
+              kind: "message",
+              peerMessageId: message.messageId,
+              peerContextId: conversation.peerContextId,
+              peerTaskId,
+              text,
+              envelope: readEasyWireEnvelope(message.metadata),
+            },
+            publishedAgentName: call.publishedAgentName,
+          },
+          { now },
+        );
     if (outcome && (outcome.state.status === "refused" || outcome.state.status === "failed")) {
       // NOTHING DURABLE ON A REFUSAL. The row is written only once the ingress
       // has accepted, so a refused message leaves no task behind for a later
@@ -564,7 +563,11 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       now,
     });
     return {
-      task: taskFor({ peerTaskId, peerContextId: conversation.peerContextId, state: taskStateOf(call.grantId, peerTaskId) }),
+      task: taskFor({
+        peerTaskId,
+        peerContextId: conversation.peerContextId,
+        state: taskStateOf(call.grantId, peerTaskId),
+      }),
       conversation,
       peerTaskId,
       call,
@@ -689,7 +692,11 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       // task B. Asked before the request is even recorded: there is nothing to
       // cancel.
       if (isTerminalA2aTaskState(row.state)) {
-        return taskFor({ peerTaskId: row.peerTaskId, peerContextId: peerContextIdOf(row.contextKey), state: row.state });
+        return taskFor({
+          peerTaskId: row.peerTaskId,
+          peerContextId: peerContextIdOf(row.contextKey),
+          state: row.state,
+        });
       }
       // A requested cancellation is recorded as a REQUEST. The state column is
       // untouched, because the two facts disagree until the work actually stops

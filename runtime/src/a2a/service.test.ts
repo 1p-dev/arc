@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "./a2a.test-helpers.js";
 import { A2A_REMOTE_DISPATCH_AVAILABLE } from "./contract.js";
+import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./conversation/return-route.js";
 import { loadA2aInstanceIdentity, resolveA2aIdentityPath, rotateA2aInstanceIdentity } from "./identity.js";
 import { signA2aRequest } from "./request-auth.js";
 import {
@@ -12,6 +13,7 @@ import {
   resolveImportedA2aTarget,
   revokeA2aGrantById,
 } from "./service.js";
+import { openA2aContext } from "./store/contexts.js";
 import {
   a2aGrantReturnOrigin,
   activateA2aGrant,
@@ -20,8 +22,6 @@ import {
   registerA2aImportedAgent,
   revokeA2aGrant,
 } from "./store/grants.js";
-import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./conversation/return-route.js";
-import { openA2aContext } from "./store/contexts.js";
 import { upsertA2aPeer } from "./store/peers.js";
 import { upsertA2aPublishedAgent } from "./store/publications.js";
 import { setA2aTransport, type A2aTransport } from "./transport/types.js";
@@ -184,9 +184,11 @@ describe("authorizeA2aRequest", () => {
     if (!identity.ok) {
       throw new Error("identity unavailable");
     }
-    expect(
-      await callAs({ keyId: identity.identity.keyId, privateKeyPem: identity.identity.privateKeyPem }),
-    ).toEqual({ ok: false, reason: "self_peer", status: 403 });
+    expect(await callAs({ keyId: identity.identity.keyId, privateKeyPem: identity.identity.privateKeyPem })).toEqual({
+      ok: false,
+      reason: "self_peer",
+      status: 403,
+    });
   });
 
   it("ignores a caller-supplied agent id in the body (regression pin: forged caller id)", async () => {

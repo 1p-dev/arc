@@ -77,9 +77,9 @@ describe("the transfer row's identity", () => {
       a2aFileTransferKey({ direction: "inbound", grantId: "a2a_grant_two", contentGrantId: SHARE, sha256: DIGEST }),
     ).not.toBe(key);
     // And one connection re-offering the same bytes is one transfer.
-    expect(
-      a2aFileTransferKey({ direction: "inbound", grantId: GRANT, contentGrantId: SHARE, sha256: DIGEST }),
-    ).toBe(key);
+    expect(a2aFileTransferKey({ direction: "inbound", grantId: GRANT, contentGrantId: SHARE, sha256: DIGEST })).toBe(
+      key,
+    );
     // And the two HALVES of one transfer are two rows, which a fixture holding
     // both sides in one process would otherwise collapse into one.
     expect(
@@ -168,9 +168,9 @@ describe("claiming a transfer for an attempt", () => {
 
     expect(again?.receiptAtMs).toBeUndefined();
     await markA2aFileTransferReceived({ transferKey: written.transferKey, now: () => 6_000 });
-    expect((await claimA2aFileTransferReceipt({ transferKey: written.transferKey, now: () => 7_000 }))?.receiptAtMs).toBe(
-      7_000,
-    );
+    expect(
+      (await claimA2aFileTransferReceipt({ transferKey: written.transferKey, now: () => 7_000 }))?.receiptAtMs,
+    ).toBe(7_000);
   });
 
   it("lets a failed transfer be claimed again, and counts the attempt", async () => {
@@ -196,7 +196,11 @@ describe("claiming a transfer for an attempt", () => {
   it("never re-opens one that arrived", async () => {
     const written = await offer();
     await startA2aFileTransferAttempt({ transferKey: written.transferKey, now: () => 2_000 });
-    await markA2aFileTransferReceived({ transferKey: written.transferKey, publishedPath: "inbox/q3.csv", now: () => 3_000 });
+    await markA2aFileTransferReceived({
+      transferKey: written.transferKey,
+      publishedPath: "inbox/q3.csv",
+      now: () => 3_000,
+    });
 
     expect(await startA2aFileTransferAttempt({ transferKey: written.transferKey, now: () => 4_000 })).toBeNull();
     // And a late failure cannot contradict it either: the file is on disk.
@@ -279,9 +283,9 @@ describe("the receipt, which happens once", () => {
     expect(findA2aFileTransferByContent({ contentGrantId: SHARE, sha256: DIGEST, direction: "inbound" })).toMatchObject(
       { direction: "inbound" },
     );
-    expect(findA2aFileTransferByContent({ contentGrantId: SHARE, sha256: DIGEST, direction: "outbound" })).toMatchObject(
-      { direction: "outbound" },
-    );
+    expect(
+      findA2aFileTransferByContent({ contentGrantId: SHARE, sha256: DIGEST, direction: "outbound" }),
+    ).toMatchObject({ direction: "outbound" });
     // A digest that is not this share's finds nothing, which is what makes a
     // forged receipt for a wrong sha256 change nothing.
     expect(

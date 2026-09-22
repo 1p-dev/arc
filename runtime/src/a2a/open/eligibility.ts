@@ -32,9 +32,7 @@
  * INELIGIBLE here, which is the direction that cannot hurt anybody.
  */
 
-import {
-  resolveAgentLocalResourcePrincipal,
-} from "../../agents/policy/local-resource-principal.js";
+import { resolveAgentLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
 import type { AgentLocalResourcePrincipal } from "../../canon/agent-local-resource-principal.js";
 
 /**

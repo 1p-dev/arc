@@ -1,6 +1,7 @@
-import { createA2aConnectionsTool } from "../agents/tools/a2a-connections.js";
 import { describe, expect, it } from "vitest";
+import { createA2aConnectionsTool } from "../agents/tools/a2a-connections.js";
 import { ProtocolSchemas } from "../gateway/protocol/schema/protocol-schemas.js";
+import { SYSTEM_ENTRY_TYPE_VALUES } from "../sessions/system-entry.js";
 import {
   A2A_HUMAN_ONLY_RPC_METHODS,
   A2A_MANAGEMENT_TOOL_ACTIONS,
@@ -9,7 +10,6 @@ import {
   A2A_RPC_METHODS,
   isHumanOnlyA2aRpcMethod,
 } from "./contract.js";
-import { SYSTEM_ENTRY_TYPE_VALUES } from "../sessions/system-entry.js";
 
 /**
  * The contract a separate UI lane builds against, pinned before either side

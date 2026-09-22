@@ -200,7 +200,9 @@ describe("the rule itself, stated once", () => {
     expect(mayRequesterCancelA2aTask({ task: owned, requester: { connId: "conn-a" } })).toBe(true);
     expect(mayRequesterCancelA2aTask({ task: owned, requester: { deviceId: "device-b", isAdmin: true } })).toBe(true);
     expect(mayRequesterCancelA2aTask({ task: {}, requester: { deviceId: "device-b" } })).toBe(true);
-    expect(mayRequesterCancelA2aTask({ task: owned, requester: { deviceId: "device-b", connId: "conn-b" } })).toBe(false);
+    expect(mayRequesterCancelA2aTask({ task: owned, requester: { deviceId: "device-b", connId: "conn-b" } })).toBe(
+      false,
+    );
   });
 
   it("does not let an EMPTY requester field match a recorded one", () => {

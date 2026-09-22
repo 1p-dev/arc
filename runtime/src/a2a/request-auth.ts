@@ -276,9 +276,7 @@ export type A2aVerifyRequestParams = {
  * window, a wrong tag, a mismatched digest and a reused nonce are all denials,
  * and none of them is distinguishable to the caller beyond its reason code.
  */
-export async function verifyA2aRequestSignature(
-  params: A2aVerifyRequestParams,
-): Promise<A2aSignatureVerification> {
+export async function verifyA2aRequestSignature(params: A2aVerifyRequestParams): Promise<A2aSignatureVerification> {
   const now = params.now ?? Date.now;
   const headers = normalizeHeaders(params.headers);
 

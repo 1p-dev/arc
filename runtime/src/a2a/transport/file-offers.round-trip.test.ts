@@ -17,8 +17,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { type A2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_TEST_HOST_AGENT, startA2aRouteHarness, type A2aRouteHarness } from "../a2a-route.test-helpers.js";
+import { type A2aTestKeys } from "../a2a.test-helpers.js";
 import type { A2aIngressOutcome } from "../conversation/ingress.js";
 import {
   clearA2aConversationObservers,
@@ -166,7 +166,10 @@ afterEach(async () => {
 
 describe("a hosted agent's files, on the stream that carries its answer", () => {
   it("offers a set as an artifact frame BEFORE the reply, once per stream, with the offer untouched", async () => {
-    configureWith({ outputs: [REPLY("e-1", "Here they are."), REPLY("e-2", "And a note."), SETTLED], offeredFiles: () => ({ sets: [SET] }) });
+    configureWith({
+      outputs: [REPLY("e-1", "Here they are."), REPLY("e-2", "And a note."), SETTLED],
+      offeredFiles: () => ({ sets: [SET] }),
+    });
     const { events, result } = await streamAndCollect("send me the files");
     expect(result).toMatchObject({ status: "accepted", taskState: "completed" });
     const kinds = events.map((event) => (event.kind === "message" ? `message:${event.text}` : event.kind));
@@ -188,17 +191,20 @@ describe("a hosted agent's files, on the stream that carries its answer", () => 
 
   it("sends the reply AS THE SOURCE SAYS IT MAY CROSS, for that row alone, and the agent's own words otherwise", async () => {
     configureWith({
-      outputs: [REPLY("e-1", "See workspace://ws-1/kb/report.pdf for it."), REPLY("e-2", "Nothing local here."), SETTLED],
+      outputs: [
+        REPLY("e-1", "See workspace://ws-1/kb/report.pdf for it."),
+        REPLY("e-2", "Nothing local here."),
+        SETTLED,
+      ],
       offeredFiles: (_conversation, reply) => ({
         sets: [SET],
         ...(reply?.entryId === "e-1" ? { crossing: [{ kind: "text" as const, text: "See report.pdf for it." }] } : {}),
       }),
     });
     const { events } = await streamAndCollect("where is it?");
-    expect(events.filter((event) => event.kind === "message").map((event) => (event.kind === "message" ? event.text : ""))).toEqual([
-      "See report.pdf for it.",
-      "Nothing local here.",
-    ]);
+    expect(
+      events.filter((event) => event.kind === "message").map((event) => (event.kind === "message" ? event.text : "")),
+    ).toEqual(["See report.pdf for it.", "Nothing local here."]);
   });
 
   it("carries no file when the route was given no source, which is every route but the paired one", async () => {

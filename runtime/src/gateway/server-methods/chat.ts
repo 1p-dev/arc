@@ -5,8 +5,8 @@ import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
 import { cancelA2aDirectChatTurns } from "../../a2a/conversation/cancel.js";
 import { resetA2aChainsForLocalTurn } from "../../a2a/conversation/local-actor.js";
 import { sendA2aConversationMessage } from "../../a2a/conversation/outbound.js";
-import { prepareA2aOutgoingFiles } from "../../a2a/files/conversation-files-offer.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
+import { prepareA2aOutgoingFiles } from "../../a2a/files/conversation-files-offer.js";
 import type { AbortReason } from "../../agents/abort-reason.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { stampSessionOwnerAuthority } from "../../agents/command/session-store.js";
@@ -46,6 +46,7 @@ import {
   getQueuedCommandCount,
 } from "../../process/command-queue.js";
 import { isAcpSessionKey } from "../../routing/session-key.js";
+import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
@@ -67,7 +68,6 @@ import {
   isChatStopCommandText,
   resolveChatRunExpiresAtMs,
 } from "../chat-abort.js";
-import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
 import { type ChatImageContent, parseMessageWithAttachments } from "../chat-attachments.js";
 import { readHistoryPage } from "../chat-history-index.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
@@ -1230,11 +1230,12 @@ export const chatHandlers: GatewayRequestHandlers = {
       // and as `chat.abort`, not awaited for the same reason, and the same
       // answer shape. Nothing is written and nothing is sent to the peer.
       if (isChatStopCommandText(remoteText.message)) {
-        void cancelA2aDirectChatTurns({ sessionKey: rawSessionKey, requester: resolveChatAbortRequester(client) }).catch(
-          () => {
-            // Its own log carries the cause; a person's Stop never fails on this.
-          },
-        );
+        void cancelA2aDirectChatTurns({
+          sessionKey: rawSessionKey,
+          requester: resolveChatAbortRequester(client),
+        }).catch(() => {
+          // Its own log carries the cause; a person's Stop never fails on this.
+        });
         respond(true, { ok: true, aborted: false, runIds: [] });
         return;
       }
@@ -1428,7 +1429,9 @@ export const chatHandlers: GatewayRequestHandlers = {
     // Best-effort: a chat that resets nothing is every chat on an instance that
     // has never paired, and a failure here must not cost the operator a turn.
     void resetA2aChainsForLocalTurn({ sessionKey: rawSessionKey, provenance: inputProvenance }).catch((err) => {
-      context.logGateway?.warn(`a2a chain reset failed for ${rawSessionKey}: ${err instanceof Error ? err.message : String(err)}`);
+      context.logGateway?.warn(
+        `a2a chain reset failed for ${rawSessionKey}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     });
     const stopCommand = isChatStopCommandText(inboundMessage);
     const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);

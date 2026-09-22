@@ -263,10 +263,7 @@ function extractPort(hostHeader: string | undefined): string | null {
  * 3. Ngrok-Forwarded-Host (ngrok specific)
  * 4. Host header (direct connection)
  */
-export function reconstructForwardedRequestUrl(
-  ctx: ForwardedRequestContext,
-  options?: ForwardedUrlOptions,
-): string {
+export function reconstructForwardedRequestUrl(ctx: ForwardedRequestContext, options?: ForwardedUrlOptions): string {
   const { headers } = ctx;
 
   // SECURITY: Only trust forwarding headers if explicitly configured.
@@ -290,8 +287,7 @@ export function reconstructForwardedRequestUrl(
   // The protocol, from a header only when somebody vouched for the hop it came
   // over. See `trustForwardedProto`: a forwarded host is checked against a
   // list and a forwarded scheme is not, so they cannot share a trust rule.
-  const trustProto =
-    options?.trustForwardedProto ?? (explicitlyTrusted || (hasTrustedProxyIPs && fromTrustedProxy));
+  const trustProto = options?.trustForwardedProto ?? (explicitlyTrusted || (hasTrustedProxyIPs && fromTrustedProxy));
   let proto: string = options?.defaultScheme ?? "https";
   if (shouldTrustForwardingHeaders && trustProto) {
     const forwardedProto = getHeader(headers, "x-forwarded-proto");

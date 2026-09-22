@@ -17,6 +17,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
 import {
@@ -26,20 +27,19 @@ import {
   normalizeA2aPairingSecret,
 } from "../pairing-code.js";
 import { ensureSelfA2aPeer } from "../service.js";
-import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { listA2aGrants, listA2aImportedAgents } from "../store/grants.js";
 import { createA2aPairingRequest, getA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
-import { honestA2aOwner as honestOwnerWithKeys } from "./pairing.test-helpers.js";
-import type { A2aPeerPairingTransport } from "./peer-client.js";
-import { listA2aGrants, listA2aImportedAgents } from "../store/grants.js";
 import {
   claimOutgoingPairingRequest,
   pollOutgoingPairingRequest,
   readOutgoingPairingCode,
   startOutgoingPairingRequest,
 } from "./outgoing.js";
+import { honestA2aOwner as honestOwnerWithKeys } from "./pairing.test-helpers.js";
+import type { A2aPeerPairingTransport } from "./peer-client.js";
 import { a2aPairingProof } from "./proof.js";
 
 const OWNER = createA2aTestKeys();
@@ -445,12 +445,12 @@ describe("an asking request the build before made", () => {
         ok: false,
         reason: "unknown_request",
       });
-      expect(await pollOutgoingPairingRequest({ requestId: before.requestId, caller, transport: owner.transport })).toEqual(
-        { ok: false, reason: "unknown_request" },
-      );
-      expect(await claimOutgoingPairingRequest({ requestId: before.requestId, caller, transport: owner.transport })).toEqual(
-        { ok: false, reason: "unknown_request" },
-      );
+      expect(
+        await pollOutgoingPairingRequest({ requestId: before.requestId, caller, transport: owner.transport }),
+      ).toEqual({ ok: false, reason: "unknown_request" });
+      expect(
+        await claimOutgoingPairingRequest({ requestId: before.requestId, caller, transport: owner.transport }),
+      ).toEqual({ ok: false, reason: "unknown_request" });
     }
     expect(listA2aPairingRequests()).toEqual([]);
     expect(listA2aImportedAgents()).toEqual([]);
@@ -649,7 +649,11 @@ describe("a link that leads somewhere else", () => {
     const transport = attackerThatOwnsTheLink(() => undefined);
     const started = await start(transport);
     const code = shownCode(started.request.requestId);
-    const refused = await claimOutgoingPairingRequest({ requestId: started.request.requestId, caller: AGENT, transport });
+    const refused = await claimOutgoingPairingRequest({
+      requestId: started.request.requestId,
+      caller: AGENT,
+      transport,
+    });
     expect(refused.ok).toBe(false);
     expect(JSON.stringify(refused)).not.toContain(code);
     expect(JSON.stringify(refused)).not.toContain(normalizeA2aPairingSecret(code) ?? "");
@@ -663,7 +667,11 @@ describe("a link that leads somewhere else", () => {
     const one = await start(first.transport);
     expect(first.enter(shownCode(one.request.requestId))).toBe(true);
     expect(
-      await claimOutgoingPairingRequest({ requestId: one.request.requestId, caller: HUMAN, transport: first.transport }),
+      await claimOutgoingPairingRequest({
+        requestId: one.request.requestId,
+        caller: HUMAN,
+        transport: first.transport,
+      }),
     ).toMatchObject({ ok: true, state: "approved" });
     const captured = first.lastApproval();
     expect(captured?.proof).toBeTruthy();

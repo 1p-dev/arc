@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { setImmediate as setImmediatePromise } from "node:timers/promises";
+import { findA2aSharedAvatarPath } from "../a2a/profile/avatar-store.js";
 import {
   isBootstrapAgentRegistration,
   listAgentIds,
@@ -8,7 +9,6 @@ import {
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
 import { AVATAR_VERSION_PARAM, buildAvatarVersion } from "../agents/avatar-cache.js";
-import { findA2aSharedAvatarPath } from "../a2a/profile/avatar-store.js";
 import { lookupContextTokens, resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
@@ -537,9 +537,7 @@ export function listAgentsForGateway(cfg: EasyConfig): {
             avatar: entry.identity?.avatar?.trim() || undefined,
             avatarUrl:
               sharedAvatarUrl ??
-              (entry.identity?.avatar?.trim()
-                ? buildAgentAvatarUrl(cfg, agentId, entry.identity.avatar)
-                : undefined),
+              (entry.identity?.avatar?.trim() ? buildAgentAvatarUrl(cfg, agentId, entry.identity.avatar) : undefined),
           }
         : undefined;
     configuredById.set(agentId, {

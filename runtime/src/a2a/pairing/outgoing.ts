@@ -61,14 +61,17 @@
 
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
+import { resolveA2aExpectedOrigin } from "../http/request-url.js";
+import { normalizeA2aOrigin } from "../origin.js";
 import {
   A2A_PAIRING_CODE_MAX_ATTEMPTS,
   A2A_PAIRING_CODE_TTL_MS,
   formatA2aPairingSecret,
   generateA2aPairingSecret,
 } from "../pairing-code.js";
-import { resolveA2aExpectedOrigin } from "../http/request-url.js";
-import { normalizeA2aOrigin } from "../origin.js";
+import { A2A_DISPLAY_NAME_MAX_CHARS, readA2aPeerText } from "../peer-text.js";
+import { writeA2aSharedAvatar } from "../profile/avatar-store.js";
+import { importA2aShareProfileBeforeRegistration } from "../profile/service.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant, findLiveA2aGrant } from "../store/grants.js";
 import {
@@ -96,9 +99,6 @@ import {
   type A2aPeerCallFailure,
   type A2aPeerPairingTransport,
 } from "./peer-client.js";
-import { A2A_DISPLAY_NAME_MAX_CHARS, readA2aPeerText } from "../peer-text.js";
-import { writeA2aSharedAvatar } from "../profile/avatar-store.js";
-import { importA2aShareProfileBeforeRegistration } from "../profile/service.js";
 import { a2aPairingProof, a2aPairingProofMatches, type A2aPairingProofTranscript } from "./proof.js";
 import { registerImportedAgent } from "./register-imported.js";
 

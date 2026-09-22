@@ -116,9 +116,9 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../src/sessions/team-chat.js";
-import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import type { TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
+import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../src/sessions/team-chat.js";
 import { HARNESS_RESPONSES_MODEL, putHarnessScenario, readHarnessRequests } from "./harness-provider.js";
 import {
   hostedChatKeys,
@@ -760,7 +760,11 @@ describe("an agent here talking to an agent on the other instance", () => {
       const logBefore = fs.existsSync(paired.requester.logPath)
         ? fs.readFileSync(paired.requester.logPath, "utf8").length
         : 0;
-      writeRequesterRow("UPDATE a2a_published_agents SET card_url = ? WHERE publication_id = ?", blocked, publication.publication_id);
+      writeRequesterRow(
+        "UPDATE a2a_published_agents SET card_url = ? WHERE publication_id = ?",
+        blocked,
+        publication.publication_id,
+      );
 
       try {
         const tried = `tried-${randomUUID().slice(0, 8)}`;

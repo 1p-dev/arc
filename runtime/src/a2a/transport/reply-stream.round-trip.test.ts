@@ -16,15 +16,15 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { type A2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_TEST_HOST_AGENT, startA2aRouteHarness, type A2aRouteHarness } from "../a2a-route.test-helpers.js";
-import { configureA2aProtocolRoute } from "../http/protocol-route.js";
-import { createA2aGrant } from "../store/grants.js";
-import { openA2aContext } from "../store/contexts.js";
-import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
-import type { A2aConversationOutput } from "../conversation/reply-source.js";
+import { type A2aTestKeys } from "../a2a.test-helpers.js";
 import type { A2aIngressOutcome } from "../conversation/ingress.js";
 import { registerA2aConversationObserver, type A2aTaskStateUpdate } from "../conversation/native-state.js";
+import type { A2aConversationOutput } from "../conversation/reply-source.js";
+import { configureA2aProtocolRoute } from "../http/protocol-route.js";
+import { openA2aContext } from "../store/contexts.js";
+import { createA2aGrant } from "../store/grants.js";
+import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
 import type { A2aInboundEvent, A2aTransport } from "./types.js";
 
 let harness: A2aRouteHarness;
@@ -221,7 +221,10 @@ describe("the answer returns on the exchange that asked", () => {
       const silent = await streamAndCollect("end without speaking");
       expect(silent.filter((event) => event.kind === "message")).toHaveLength(0);
       expect(
-        silent.filter((event) => event.kind === "task_status").map((event) => event.state).at(-1),
+        silent
+          .filter((event) => event.kind === "task_status")
+          .map((event) => event.state)
+          .at(-1),
       ).toBe("completed");
       expect(updates.at(-1)?.projectedMessages, "a silent completed task said nothing about itself").toBe(0);
 

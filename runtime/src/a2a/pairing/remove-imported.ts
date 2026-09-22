@@ -27,11 +27,11 @@
  */
 
 import { invalidateImportedAgentCache } from "../../agents/policy/imported-agents.js";
-import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
 import { pruneAgentConfig } from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "../../config/io.js";
-import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
+import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { deleteA2aImportedAgent, getA2aGrant, getA2aImportedAgent, revokeA2aGrant } from "../store/grants.js";
 import { getA2aPeer } from "../store/peers.js";
 import { getA2aPublishedAgent } from "../store/publications.js";

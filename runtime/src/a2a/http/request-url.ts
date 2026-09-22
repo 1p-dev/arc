@@ -21,8 +21,8 @@
 import type { IncomingMessage } from "node:http";
 import { EASY_GATEWAY_LISTEN_URL_ENV } from "../../canon/env-names.js";
 import { PUBLIC_GATEWAY_URL_ENV_NAMES } from "../../gateway/easy-auth-service.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { reconstructForwardedRequestUrl } from "../../infra/net/forwarded-request-url.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 // FROM ITS OWNER, NOT THROUGH `service.ts`'s RE-EXPORT. `service.ts:187`
 // re-exports this function from `origin.ts`, and importing it through there
 // dragged the WHOLE of `service.ts` -- `authorizeA2aRequest` included -- into
@@ -34,9 +34,7 @@ import { normalizeA2aOrigin } from "../origin.js";
 
 const log = createSubsystemLogger("a2a-pairing");
 
-export type A2aOriginResolution =
-  | { ok: true; url: string; origin: string }
-  | { ok: false; detail: string };
+export type A2aOriginResolution = { ok: true; url: string; origin: string } | { ok: false; detail: string };
 
 /**
  * Where peers reach this instance, and NOT where it binds.
@@ -125,7 +123,10 @@ export function resolveA2aRequestUrl(req: IncomingMessage): A2aOriginResolution 
   );
   const arrived = normalizeA2aOrigin(url);
   if (!arrived || arrived !== expected) {
-    return { ok: false, detail: `this instance answers for ${expected}; the request reconstructed as ${arrived ?? "an unreadable origin"}` };
+    return {
+      ok: false,
+      detail: `this instance answers for ${expected}; the request reconstructed as ${arrived ?? "an unreadable origin"}`,
+    };
   }
   return { ok: true, url, origin: expected };
 }

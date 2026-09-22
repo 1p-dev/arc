@@ -21,8 +21,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
 import { A2A_PAIRING_CODE_MAX_ATTEMPTS, generateA2aPairingSecret } from "../pairing-code.js";
 import { ensureSelfA2aPeer } from "../service.js";
@@ -52,7 +52,13 @@ const FORGED_TOKEN = "e".repeat(43);
 const FORGED_URL = `https://evil.example/__a2a__/share/${FORGED_TOKEN}`;
 
 /** Everything pairing can write to, row for row, in a stable order. */
-const TABLES = ["a2a_peers", "a2a_published_agents", "a2a_grants", "a2a_imported_agents", "a2a_pairing_requests"] as const;
+const TABLES = [
+  "a2a_peers",
+  "a2a_published_agents",
+  "a2a_grants",
+  "a2a_imported_agents",
+  "a2a_pairing_requests",
+] as const;
 
 type Snapshot = Record<(typeof TABLES)[number], string[]>;
 
@@ -278,7 +284,11 @@ describe("a connection that already has a live grant", () => {
       }),
     };
 
-    const claimed = await claimOutgoingPairingRequest({ requestId: planted.requestId, caller: HUMAN, transport: proving });
+    const claimed = await claimOutgoingPairingRequest({
+      requestId: planted.requestId,
+      caller: HUMAN,
+      transport: proving,
+    });
 
     // Proved, so it lands on the registration that exists, and moves nothing.
     expect(claimed).toMatchObject({ ok: true, state: "approved", publication: { cardUrl: GENUINE_ENDPOINT } });

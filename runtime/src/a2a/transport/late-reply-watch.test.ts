@@ -74,7 +74,12 @@ async function hostedConversation(returnOrigin: string, role: "server" | "client
     localAgentId: "general",
     returnRoute: { delivery: { deliver: false } },
   });
-  await touchA2aTask({ contextKey: context.contextKey, grantId: grant.grantId, peerTaskId: "task-1", initialState: "working" });
+  await touchA2aTask({
+    contextKey: context.contextKey,
+    grantId: grant.grantId,
+    peerTaskId: "task-1",
+    initialState: "working",
+  });
   return context;
 }
 
@@ -229,7 +234,11 @@ describe("the address a send offers", () => {
 describe("the watcher a stream leaves behind", () => {
   it("pokes the kept address with an empty body when the turn settles", async () => {
     const conversation = await hostedConversation(importerOrigin);
-    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    await keepA2aReplyPokeUrl({
+      conversation,
+      grantId: conversation.grantId,
+      offered: `${importerOrigin}/webhooks/late`,
+    });
 
     await watchForA2aLateReply(conversation, { watchReplies: settling("turn_settled"), sleep: noSleep });
 
@@ -241,7 +250,11 @@ describe("the watcher a stream leaves behind", () => {
     // Nowhere to say so.
     expect(watchForA2aLateReply(conversation, { watchReplies: settling("turn_settled"), sleep: noSleep })).toBeNull();
 
-    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    await keepA2aReplyPokeUrl({
+      conversation,
+      grantId: conversation.grantId,
+      offered: `${importerOrigin}/webhooks/late`,
+    });
     let release: (() => void) | undefined;
     const held = async function* watch(): AsyncGenerator<A2aConversationOutput, void, undefined> {
       await new Promise<void>((resolve) => {
@@ -269,7 +282,11 @@ describe("the watcher a stream leaves behind", () => {
 
   it("says nothing when the day runs out with the turn still going", async () => {
     const conversation = await hostedConversation(importerOrigin);
-    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    await keepA2aReplyPokeUrl({
+      conversation,
+      grantId: conversation.grantId,
+      offered: `${importerOrigin}/webhooks/late`,
+    });
 
     await watchForA2aLateReply(conversation, { watchReplies: settling("deadline"), sleep: noSleep });
 
@@ -288,7 +305,11 @@ describe("the watcher a stream leaves behind", () => {
 describe("the watcher a late send starts", () => {
   async function conversationWhoseRequestHasEnded(): Promise<A2aContext> {
     const conversation = await hostedConversation(importerOrigin);
-    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    await keepA2aReplyPokeUrl({
+      conversation,
+      grantId: conversation.grantId,
+      offered: `${importerOrigin}/webhooks/late`,
+    });
     await recordA2aTaskState({
       contextKey: conversation.contextKey,
       grantId: conversation.grantId,
@@ -322,7 +343,9 @@ describe("the watcher a late send starts", () => {
 
     const first = watchForA2aLateReply(conversation, { watchReplies: turnStillRunning, sleep: noSleep }, "late_send");
     expect(first).not.toBeNull();
-    expect(watchForA2aLateReply(conversation, { watchReplies: turnStillRunning, sleep: noSleep }, "late_send")).toBeNull();
+    expect(
+      watchForA2aLateReply(conversation, { watchReplies: turnStillRunning, sleep: noSleep }, "late_send"),
+    ).toBeNull();
     // Nothing has been said yet: the poke waits for the turn, so every send of
     // it is in the transcript before the importer asks.
     expect(received).toEqual([]);
@@ -349,7 +372,11 @@ describe("the watcher a late send starts", () => {
 describe("the poke", () => {
   it("tries three times and then stops", async () => {
     const conversation = await hostedConversation(importerOrigin);
-    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    await keepA2aReplyPokeUrl({
+      conversation,
+      grantId: conversation.grantId,
+      offered: `${importerOrigin}/webhooks/late`,
+    });
     answerWith = [500, 500, 500, 200];
 
     expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(false);
@@ -358,7 +385,11 @@ describe("the poke", () => {
 
   it("stops at once when the importer has taken the address down", async () => {
     const conversation = await hostedConversation(importerOrigin);
-    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    await keepA2aReplyPokeUrl({
+      conversation,
+      grantId: conversation.grantId,
+      offered: `${importerOrigin}/webhooks/late`,
+    });
     answerWith = [404];
 
     expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(false);
@@ -367,7 +398,11 @@ describe("the poke", () => {
 
   it("goes nowhere once the grant is revoked", async () => {
     const conversation = await hostedConversation(importerOrigin);
-    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    await keepA2aReplyPokeUrl({
+      conversation,
+      grantId: conversation.grantId,
+      offered: `${importerOrigin}/webhooks/late`,
+    });
     await revokeA2aGrant(conversation.grantId);
 
     expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(false);
@@ -376,7 +411,11 @@ describe("the poke", () => {
 
   it("never reaches a private address outside two-instance test mode, and does in it", async () => {
     const conversation = await hostedConversation(importerOrigin);
-    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    await keepA2aReplyPokeUrl({
+      conversation,
+      grantId: conversation.grantId,
+      offered: `${importerOrigin}/webhooks/late`,
+    });
 
     // The control first: the same call, in test mode, arrives.
     expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(true);
@@ -408,7 +447,11 @@ describe("the line a chat gets when the poke never landed", () => {
   async function chattingConversation(): Promise<A2aContext> {
     const conversation = await hostedConversation(importerOrigin);
     await ensureA2aTransferTestChat({ env, sessionKey: HOSTED_SESSION, agentId: "general" });
-    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    await keepA2aReplyPokeUrl({
+      conversation,
+      grantId: conversation.grantId,
+      offered: `${importerOrigin}/webhooks/late`,
+    });
     return conversation;
   }
 

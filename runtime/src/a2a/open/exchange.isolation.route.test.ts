@@ -29,10 +29,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { resetA2aOpenRouteForTests } from "../http/open-route.js";
-import { db } from "../store/rows.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
+import { db } from "../store/rows.js";
 import { createOpenPublication } from "./lifecycle.js";
 import { closeOpenPublication, rotateOpenPublicationToken, suspendOpenPublication } from "./manage.js";
 import {
@@ -252,9 +251,16 @@ describe("a link that was rotated away, suspended or closed answers like one tha
     {
       name: "rotated away (the OLD address)",
       end: () =>
-        rotateOpenPublicationToken({ publicationId: harness.publicationId, origin: OPEN_TEST_ORIGIN, caller: AGENT_CALLER }),
+        rotateOpenPublicationToken({
+          publicationId: harness.publicationId,
+          origin: OPEN_TEST_ORIGIN,
+          caller: AGENT_CALLER,
+        }),
     },
-    { name: "suspended", end: () => suspendOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER }) },
+    {
+      name: "suspended",
+      end: () => suspendOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER }),
+    },
     { name: "closed", end: () => closeOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER }) },
   ];
 

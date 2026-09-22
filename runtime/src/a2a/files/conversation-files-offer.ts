@@ -102,7 +102,8 @@ export type A2aConversationFilesOffer =
   | { ok: true; offer: TransferOffer; sent: boolean[] }
   | { ok: false; reason: TransferRefusalToken | "nothing_readable" };
 
-const fileKey = (file: Pick<A2aConversationFile, "workspaceId" | "path">): string => `${file.workspaceId}\n${file.path}`;
+const fileKey = (file: Pick<A2aConversationFile, "workspaceId" | "path">): string =>
+  `${file.workspaceId}\n${file.path}`;
 
 /** The LOCAL actor a chat's files are shared under. See the header. */
 export function resolveA2aTransferSendingActor(sessionKey: string): string {
@@ -277,7 +278,10 @@ async function offerWhatTheReplyNames(conversation: A2aContext, reply: A2aConver
  * unanswered is handed over, which is what makes a reconnect and the late pull
  * carry the same set again.
  */
-export async function a2aOfferedFilesFor(conversation: A2aContext, reply?: A2aConversationReply): Promise<A2aOfferedFiles> {
+export async function a2aOfferedFilesFor(
+  conversation: A2aContext,
+  reply?: A2aConversationReply,
+): Promise<A2aOfferedFiles> {
   let crossing: A2aPublicPart[] | undefined;
   if (reply && conversation.role === "server") {
     const row = `${conversation.contextKey}\n${reply.entryId}`;

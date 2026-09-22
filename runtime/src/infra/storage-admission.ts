@@ -102,9 +102,7 @@ export type StorageDemand = {
  * reservation on this shape to leak, which is a stronger guarantee than a
  * comment telling the next caller not to.
  */
-export type StorageRecheckResult =
-  | { ok: true }
-  | { ok: false; reason: StorageAdmissionRefusal; detail: string };
+export type StorageRecheckResult = { ok: true } | { ok: false; reason: StorageAdmissionRefusal; detail: string };
 
 export type StorageAdmissionRefusal =
   /** A peak this evaluator cannot use: not a number, negative, or not an integer. */
@@ -309,10 +307,7 @@ async function decide(
 }
 
 /** Decide, and on a yes take the reservation in the same synchronous step. */
-async function admit(
-  demands: readonly StorageDemand[],
-  statfs: StatfsFn | undefined,
-): Promise<StorageAdmissionResult> {
+async function admit(demands: readonly StorageDemand[], statfs: StatfsFn | undefined): Promise<StorageAdmissionResult> {
   const decided = await decide(demands, statfs, new Map());
   if (!decided.ok) {
     return decided;

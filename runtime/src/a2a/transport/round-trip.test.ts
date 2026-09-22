@@ -21,19 +21,19 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { A2A_INCOMING_GRANT_DIRECTION, A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { type A2aTestKeys, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_TEST_HOST_AGENT, startA2aRouteHarness, type A2aRouteHarness } from "../a2a-route.test-helpers.js";
-import { configureA2aProtocolRoute } from "../http/protocol-route.js";
-import { createA2aGrant, revokeA2aGrant } from "../store/grants.js";
-import { openA2aContext, readA2aContextReplyPokeUrl } from "../store/contexts.js";
-import { db } from "../store/rows.js";
-import { findA2aTask } from "../store/tasks.js";
-import { getA2aFileTransfer, recordA2aFileTransferOffer } from "../store/file-transfers.js";
-import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
-import type { A2aIngressMessage, A2aIngressOutcome } from "../conversation/ingress.js";
+import { type A2aTestKeys, createA2aTestKeys } from "../a2a.test-helpers.js";
 import type { A2aCorrelation } from "../conversation/correlation.js";
 import { A2A_MAX_CAUSAL_HOPS } from "../conversation/hop-guard.js";
+import type { A2aIngressMessage, A2aIngressOutcome } from "../conversation/ingress.js";
 import { A2A_CONTENT_VERSION } from "../files/content-contract.js";
+import { configureA2aProtocolRoute } from "../http/protocol-route.js";
+import { openA2aContext, readA2aContextReplyPokeUrl } from "../store/contexts.js";
+import { getA2aFileTransfer, recordA2aFileTransferOffer } from "../store/file-transfers.js";
+import { createA2aGrant, revokeA2aGrant } from "../store/grants.js";
+import { db } from "../store/rows.js";
+import { findA2aTask } from "../store/tasks.js";
+import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
 import type { A2aInboundEvent, A2aTransport } from "./types.js";
 
 let harness: A2aRouteHarness;
@@ -153,7 +153,9 @@ describe("a message from this instance's client reaches this instance's route", 
   it("carries the late-reply address in A2A's own push notification field, and the host keeps only an approved one", async () => {
     // The grant's return origin has no updater on purpose (it is written once,
     // from the signed pairing body), so the fixture writes the column directly.
-    db().prepare("UPDATE a2a_grants SET return_origin = ? WHERE grant_id = ?").run("https://importer.example", harness.grantId);
+    db()
+      .prepare("UPDATE a2a_grants SET return_origin = ? WHERE grant_id = ?")
+      .run("https://importer.example", harness.grantId);
     const hostedKey = `${harness.grantId}:${PEER_CONTEXT}`;
 
     const offered = "https://importer.example/webhooks/abcdefghijklmnopqrstuv";
@@ -257,7 +259,11 @@ describe("a message from this instance's client reaches this instance's route", 
   it("streams the task frame back over SSE", async () => {
     const events: A2aInboundEvent[] = [];
     const result = await transport.stream(
-      { correlation: correlation({ messageId: "m-stream" }), text: "stream please", author: { kind: "agent", displayName: "R" } },
+      {
+        correlation: correlation({ messageId: "m-stream" }),
+        text: "stream please",
+        author: { kind: "agent", displayName: "R" },
+      },
       (event) => events.push(event),
     );
     expect(result.status).toBe("accepted");
@@ -280,7 +286,11 @@ describe("a message from this instance's client reaches this instance's route", 
   it("answers absent for a task the peer does not have, and only for that", async () => {
     // A send first, so the client has a card and the failure is genuinely the
     // peer's answer rather than a discovery problem.
-    await transport.send({ correlation: correlation({ messageId: "m-x" }), text: "hi", author: { kind: "agent", displayName: "R" } });
+    await transport.send({
+      correlation: correlation({ messageId: "m-x" }),
+      text: "hi",
+      author: { kind: "agent", displayName: "R" },
+    });
     const snapshot = await transport.fetchTask({ correlation: correlation(), peerTaskId: "no-such-task" });
     // `absent` is the peer's own answer. A transport failure is `unavailable`,
     // which is the distinction the third arm exists to keep.

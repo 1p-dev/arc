@@ -9,6 +9,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { A2A_PUBLIC_TASK_STATES, isTerminalA2aTaskState } from "../conversation/task-state.js";
 import { loadA2aSdk } from "./sdk-load.js";
 import {
   A2A_SDK_TASK_STATE_NAMES,
@@ -17,7 +18,6 @@ import {
   a2aSdkTaskStateName,
   mapA2aSdkTaskStateName,
 } from "./sdk-mapping.js";
-import { A2A_PUBLIC_TASK_STATES, isTerminalA2aTaskState } from "../conversation/task-state.js";
 
 describe("the SDK task-state vocabulary", () => {
   it("names every member of the SDK's enum, or deliberately leaves it unknown", async () => {
@@ -70,8 +70,18 @@ describe("reading a peer's message parts", () => {
 
   it("reports a file's shape and never its bytes", () => {
     const files = a2aSdkFileParts([
-      { content: { $case: "raw", value: Buffer.from("abcd") }, metadata: undefined, filename: "notes.txt", mediaType: "text/plain" },
-      { content: { $case: "url", value: "https://peer.example/f" }, metadata: undefined, filename: "linked", mediaType: "" },
+      {
+        content: { $case: "raw", value: Buffer.from("abcd") },
+        metadata: undefined,
+        filename: "notes.txt",
+        mediaType: "text/plain",
+      },
+      {
+        content: { $case: "url", value: "https://peer.example/f" },
+        metadata: undefined,
+        filename: "linked",
+        mediaType: "",
+      },
     ]);
     expect(files[0]).toEqual({ name: "notes.txt", mediaType: "text/plain", length: 4 });
     expect(files[1]).toEqual({ name: "linked", uri: "https://peer.example/f" });

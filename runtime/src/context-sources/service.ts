@@ -10,10 +10,7 @@
  * so context_search can query remote/hosted Fold instances directly.
  */
 
-import {
-  agentHasLocalResourcePrincipal,
-  isAgentJailed,
-} from "../agents/policy/local-resource-principal.js";
+import { agentHasLocalResourcePrincipal, isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { emitContextConnectionsUpdated } from "../infra/domain-events/publishers.js";
 import {

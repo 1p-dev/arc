@@ -36,7 +36,12 @@ describe("the Easy A2A wire envelope", () => {
       { [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "operator", displayName: "Dana" } } },
       { [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName: "  " } } },
       { [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION + 1, author: { kind: "human", displayName: "Dana" } } },
-      { [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_MIN_READABLE_VERSION - 1, author: { kind: "human", displayName: "Dana" } } },
+      {
+        [A2A_EASY_METADATA_KEY]: {
+          v: A2A_EASY_WIRE_MIN_READABLE_VERSION - 1,
+          author: { kind: "human", displayName: "Dana" },
+        },
+      },
     ];
     for (const metadata of cases) {
       expect(resolveA2aWireAuthor(readEasyWireEnvelope(metadata), "Rae")).toEqual({
@@ -100,7 +105,9 @@ describe("the Easy A2A wire envelope", () => {
    */
   it("refuses a label that is not a name rather than repairing it into one", () => {
     const withName = (displayName: unknown) =>
-      readEasyWireEnvelope({ [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName } } });
+      readEasyWireEnvelope({
+        [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "human", displayName } },
+      });
 
     expect(withName("Dana").ok).toBe(true);
     expect(withName("  Dana  ")).toMatchObject({ ok: true, envelope: { author: { displayName: "Dana" } } });

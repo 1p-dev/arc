@@ -84,10 +84,12 @@ describe("what may be set", () => {
     // `null` is the one non-number that IS accepted for a limit, and undefined
     // is not the same thing: it leaves the column alone.
     expect(validateA2aOpenSettings({ dailyAllowance: undefined }).ok).toBe(true);
-    expect(Object.hasOwn(
-      (validateA2aOpenSettings({ dailyAllowance: undefined }) as { patch: object }).patch,
-      "dailyAllowance",
-    )).toBe(false);
+    expect(
+      Object.hasOwn(
+        (validateA2aOpenSettings({ dailyAllowance: undefined }) as { patch: object }).patch,
+        "dailyAllowance",
+      ),
+    ).toBe(false);
   });
 
   it("gives a stream a floor, because a deadline nobody can answer in is a broken link", () => {

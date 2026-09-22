@@ -41,4 +41,3 @@ export function listSandboxedAgents(): string[] {
 export function invalidateSandboxCache(): void {
   invalidateAgentLocalResourcePrincipalCache();
 }
-

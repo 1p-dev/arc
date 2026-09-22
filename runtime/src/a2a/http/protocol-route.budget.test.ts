@@ -21,10 +21,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { a2aRpcBody, a2aTestEnvelope, startA2aRouteHarness, type A2aRouteHarness } from "../a2a-route.test-helpers.js";
 import { A2A_MAX_KEY_SEGMENT_CHARS } from "../conversation/correlation.js";
-import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import type { A2aIngressOutcome } from "../conversation/ingress.js";
-import { signA2aRequest } from "../request-auth.js";
+import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
+import { signA2aRequest } from "../request-auth.js";
 import { openA2aContext } from "../store/contexts.js";
 import { A2A_GRANT_BUDGET, admitA2aGrantTurn, countA2aGrantStreams } from "../transport/grant-budget.js";
 import { configureA2aProtocolRoute } from "./protocol-route.js";
@@ -87,7 +87,10 @@ function configureRoute(options?: { hold?: boolean }): void {
             // consumer stops consuming, which is what an abandoned one is.
             for (;;) {
               await new Promise<void>((resolve) => setTimeout(resolve, 20));
-              yield { kind: "reply", reply: { entryId: `e-${Date.now()}`, parts: [{ kind: "text", text: "still here" }] } };
+              yield {
+                kind: "reply",
+                reply: { entryId: `e-${Date.now()}`, parts: [{ kind: "text", text: "still here" }] },
+              };
             }
           },
         }
@@ -289,7 +292,12 @@ describe("what a peer may put in a key", () => {
 
   it("refuses an empty context id with a token rather than throwing mid-stream", async () => {
     const reply = await harness.post({
-      body: a2aRpcBody({ method: "SendStreamingMessage", messageId: "m-empty", contextId: "  ", metadata: a2aTestEnvelope() }),
+      body: a2aRpcBody({
+        method: "SendStreamingMessage",
+        messageId: "m-empty",
+        contextId: "  ",
+        metadata: a2aTestEnvelope(),
+      }),
       accept: "text/event-stream",
     });
 

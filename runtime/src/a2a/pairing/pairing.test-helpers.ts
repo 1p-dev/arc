@@ -11,8 +11,8 @@
  * own.
  */
 
-import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
 import type { A2aTestKeys } from "../a2a.test-helpers.js";
+import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
 import type {
   A2aPairingProveBody,
   A2aPairingRequestBody,

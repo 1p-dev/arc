@@ -8,7 +8,7 @@
  *
  *   resolveAgentLocalResourcePrincipal   local | sandboxed | none
  *   isAgentJailed                        the sandbox arm, for a jail-shaped caller
- *   agentExecutionKindForPrincipal       the kind, for the two callers that need
+ *   agentExecutionKindForPrincipal       the kind, for the callers that need
  *                                        the kind itself rather than the principal
  *
  * IT REPLACES TWO CACHES over the same entries. `agents/sandbox/sandboxed-agents.ts`
@@ -26,10 +26,7 @@
  * remote" at exactly the moment the instance has least idea what is true.
  */
 
-import {
-  resolveAgentExecutionKind,
-  type AgentExecutionKind,
-} from "../../canon/agent-execution-kind.js";
+import { resolveAgentExecutionKind, type AgentExecutionKind } from "../../canon/agent-execution-kind.js";
 import {
   LOCAL_RESOURCE_PRINCIPAL_DENIAL,
   resolveAgentLocalResourcePrincipalFromEntry,
@@ -96,9 +93,7 @@ function rowFor(agentId: string | null | undefined): PrincipalRow | undefined {
  * canon module for why that is the honest answer rather than the permissive
  * one.
  */
-export function resolveAgentLocalResourcePrincipal(
-  agentId: string | null | undefined,
-): AgentLocalResourcePrincipal {
+export function resolveAgentLocalResourcePrincipal(agentId: string | null | undefined): AgentLocalResourcePrincipal {
   return rowFor(agentId)?.principal ?? "local";
 }
 
@@ -120,9 +115,7 @@ export function isAgentJailed(agentId: string | null | undefined): boolean {
 }
 
 /** The execution kind on the registration, or null when there is none to read. */
-export function agentExecutionKindForPrincipal(
-  agentId: string | null | undefined,
-): AgentExecutionKind | null {
+export function agentExecutionKindForPrincipal(agentId: string | null | undefined): AgentExecutionKind | null {
   return rowFor(agentId)?.kind ?? null;
 }
 

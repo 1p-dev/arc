@@ -37,7 +37,10 @@ const ALLOWED = new Set(["outbound-fetch.ts"]);
 const FORBIDDEN: Array<{ pattern: RegExp; what: string }> = [
   { pattern: /(?<![.\w])fetch\s*\(/, what: "a bare fetch(" },
   { pattern: /fetchWithSsrFGuard\s*\(/, what: "a second fetchWithSsrFGuard call site" },
-  { pattern: /resolveProxyFetchFromEnv\s*\(/, what: "resolveProxyFetchFromEnv (it replaces the guard's pinned dispatcher)" },
+  {
+    pattern: /resolveProxyFetchFromEnv\s*\(/,
+    what: "resolveProxyFetchFromEnv (it replaces the guard's pinned dispatcher)",
+  },
   { pattern: /\b(?:https?)\.request\s*\(/, what: "http.request / https.request" },
   { pattern: /from\s+["']undici["']/, what: "an undici import" },
 ];
@@ -120,7 +123,7 @@ describe("every outbound call under src/a2a goes through the one owner", () => {
     // And it does not fire on the things that merely look like it.
     for (const innocent of [
       "  const signedFetch = createA2aSignedFetch({ identity });",
-      "  return await params.fetchImpl(params.url, { method: \"POST\" });",
+      '  return await params.fetchImpl(params.url, { method: "POST" });',
       "  const guarded = createA2aGuardedFetch({ destination, caps });",
     ]) {
       expect(

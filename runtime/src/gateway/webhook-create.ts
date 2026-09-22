@@ -18,13 +18,13 @@
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveDeliveryTarget } from "../cron/isolated-agent/delivery-target.js";
+import { getPublicBaseUrl } from "../flowdown/runtime/capabilities.js";
 import {
   createEndpoint,
   type WebhookAuth,
   type WebhookEndpoint,
   WebhookEndpointNameInUseError,
 } from "../infra/webhook-endpoints.js";
-import { getPublicBaseUrl } from "../flowdown/runtime/capabilities.js";
 import { isHookAgentAllowed, PUBLIC_HOOKS_PREFIX, resolveHooksConfig } from "./hooks.js";
 
 export type WebhookCreateKind = "notify" | "agent_turn";

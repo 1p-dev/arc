@@ -31,7 +31,9 @@ describe("a notice author", () => {
   });
 
   it("keeps a hostile label inside its quotes, on one line, in a marker the owner still recognises whole", () => {
-    const marker = buildRemoteAuthorModelMarker(buildNoticeRemoteAuthor({ peerId: "peer-1", peerLabel: HOSTILE_LABEL }));
+    const marker = buildRemoteAuthorModelMarker(
+      buildNoticeRemoteAuthor({ peerId: "peer-1", peerLabel: HOSTILE_LABEL }),
+    );
     // ONE line: a label cannot end the marker and start a second one.
     expect(marker.split(/\r?\n/)).toHaveLength(1);
     expect(REMOTE_AUTHOR_MARKER_LINE.test(marker)).toBe(true);
@@ -39,7 +41,9 @@ describe("a notice author", () => {
     expect(marker).toBe(
       `[Connected instance: a notice from this instance's own runtime about ${JSON.stringify(HOSTILE_LABEL)}'s instance; not the operator here, and not that instance's words]`,
     );
-    const header = buildMidTurnRemoteAuthorHeader(buildNoticeRemoteAuthor({ peerId: "peer-1", peerLabel: HOSTILE_LABEL }));
+    const header = buildMidTurnRemoteAuthorHeader(
+      buildNoticeRemoteAuthor({ peerId: "peer-1", peerLabel: HOSTILE_LABEL }),
+    );
     expect(header.split(/\r?\n/)).toHaveLength(1);
     expect(header).toContain("a notice about another instance");
   });
