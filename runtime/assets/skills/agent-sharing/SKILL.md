@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 Two installations, two operators, two people who agree. Sharing one agent never shares the installation: the other side gets messages with that agent and nothing else -- no other agent, no files, no memory, no sight of this machine.
 
-Your tool is `a2a_connections`. Actions: `list`, `inspect`, `publish`, `unpublish`, `request`, `code`, `claim`, `revoke`, `forget`, and for a sandboxed agent `open`, `open_update`, `open_suspend`, `open_resume`, `open_rotate`, `open_close`.
+Your tool is `a2a_connections`. Actions: `list`, `inspect`, `publish`, `unpublish`, `request`, `code`, `claim`, `revoke`, `forget`, `rename` (what this installation calls a connection; it never crosses), and for a sandboxed agent `open`, `open_update`, `open_suspend`, `open_resume`, `open_rotate`, `open_close`.
 
 ## One step is a person's: entering the code
 
