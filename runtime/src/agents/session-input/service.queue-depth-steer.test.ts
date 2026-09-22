@@ -351,7 +351,10 @@ describe("the owner's message in a chat a peer's turn is running in", () => {
       input: {
         kind: "user",
         text: "please check the maltese weather",
-        inputProvenance: { kind: "remote_peer", remoteAuthor: { kind: "agent", displayName: "Rae", peerId: "peer-rae" } },
+        inputProvenance: {
+          kind: "remote_peer",
+          remoteAuthor: { kind: "agent", displayName: "Rae", peerId: "peer-rae" },
+        },
       },
       steerMode: "interrupt",
     });
