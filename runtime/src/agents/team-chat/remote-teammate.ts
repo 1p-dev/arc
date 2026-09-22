@@ -34,12 +34,14 @@
  * once, and the answer wakes the agent when it comes. Every send already allows
  * a day; `wait` is for longer, for shorter, or for zero, which stops waiting.
  *
- * AND NO `TeamChatRecord` IS EMITTED, for the same reason: that record requires
- * a `threadId` (`sessions/team-chat.ts`), so the rendered teammate card a local
- * send produces has nothing to key on here. The sending agent's own tool call
- * and its result are in its context, so what it sent is not lost to the model;
- * what is missing is the card, and the conversation's own chat is where the
- * exchange is visible. Section 04 owns that completion.
+ * THE SEND STILL LEAVES ITS OUTGOING ROW, the one a local send leaves: the
+ * tool result carries a `teamChatMessages` descriptor, the tool-result guard
+ * writes it beside the result, and the teammate card draws it as "<sender> →
+ * <imported agent>". Without it the chat showed the other side's answers and
+ * never what was asked (found live on 2026-09-22). The record wants a
+ * `threadId` and there is no thread row, so it carries the sending chat's own
+ * key, the same choice `a2a/conversation/peer-send.ts` makes on the other side;
+ * it has no `toSessionKey`, because the imported agent has no session here.
  *
  * REUSE. `resolveA2aExecution` and `describeA2aExecutionRefusal` (the one
  * resolver that owns "does this agent run here", the same one the direct-chat
@@ -52,12 +54,16 @@
 import crypto from "node:crypto";
 import { a2aHopsRemaining } from "../../a2a/conversation/hop-guard.js";
 import { sendA2aConversationMessage } from "../../a2a/conversation/outbound.js";
-import { A2A_REPLY_WINDOW_MAX_MS, A2A_REPLY_WINDOW_SEND_MS, setA2aReplyWindow } from "../../a2a/conversation/reply-window.js";
+import {
+  A2A_REPLY_WINDOW_MAX_MS,
+  A2A_REPLY_WINDOW_SEND_MS,
+  setA2aReplyWindow,
+} from "../../a2a/conversation/reply-window.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { getA2aContext, listA2aContextsForSession } from "../../a2a/store/contexts.js";
-import { getAgentProfile } from "../registry/profiles.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
-import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS, type TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
+import { getAgentProfile } from "../registry/profiles.js";
 import type { AgentChatToolContext } from "./target.js";
 
 /**
@@ -69,7 +75,7 @@ import type { AgentChatToolContext } from "./target.js";
 export type RemoteTeammateAnswer =
   | { kind: "local" }
   | { kind: "refused"; error: string }
-  | { kind: "answered"; payload: Record<string, unknown> };
+  | { kind: "answered"; payload: Record<string, unknown>; teamChatMessages?: TeamChatMessageDescriptor[] };
 
 /** The actions that mean something for a conversation with no local thread. */
 const REMOTE_TEAMMATE_ACTIONS = new Set(["start", "send", "wait"]);
@@ -92,8 +98,7 @@ const NO_LOCAL_THREAD: Record<string, (agentId: string) => string> = {
     `"${agentId}" runs on another instance, so this conversation has no local thread to report on. Send it a message with agentId="${agentId}" and its answer arrives in this chat.`,
   open: (agentId) =>
     `"${agentId}" runs on another instance, so there is no local thread to open. action=send with agentId="${agentId}" starts the conversation and continues it.`,
-  "set-label": (agentId) =>
-    `"${agentId}" runs on another instance, so there is no local session here to name.`,
+  "set-label": (agentId) => `"${agentId}" runs on another instance, so there is no local session here to name.`,
   post: (agentId) =>
     `"${agentId}" runs on another instance, which has no queue of this instance's to post into. Use action=send with agentId="${agentId}".`,
 };
@@ -305,5 +310,23 @@ export async function answerRemoteTeammateAction(params: {
       // which of the two shapes this answer is.
       remote: true,
     },
+    teamChatMessages: [
+      {
+        message,
+        teamChat: {
+          threadId: params.context.requesterSessionKey,
+          fromAgentId: params.context.requesterAgentId,
+          fromSessionKey: params.context.requesterSessionKey,
+          toAgentId: agentId,
+          deliveryMode: "wake",
+          direction: "outgoing",
+        },
+        provenance: {
+          kind: "inter_session",
+          sourceSessionKey: params.context.requesterSessionKey,
+          sourceTool: "teammate",
+        },
+      },
+    ],
   };
 }

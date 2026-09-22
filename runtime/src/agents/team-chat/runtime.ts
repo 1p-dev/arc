@@ -14,6 +14,8 @@ import {
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
+import { answerHostedPeerSend } from "./hosted-peer-send.js";
+import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import {
   queueTeamChatPost,
   resolveTeamChatThread,
@@ -28,8 +30,6 @@ import {
   resolveAgentChatToolContext,
   type AgentChatRuntimeOptions,
 } from "./target.js";
-import { answerHostedPeerSend } from "./hosted-peer-send.js";
-import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import { findPairTeamChatThread } from "./thread-store.js";
 
 const TEAM_CHAT_ACTIONS = new Set(["start", "send", "post", "wait", "open", "status", "set-label"]);
@@ -172,7 +172,7 @@ export function createAgentChatRuntime(
       return jsonResult({ status: "error", error: remote.error });
     }
     if (remote.kind === "answered") {
-      return publicResult(remote.payload);
+      return publicResult(remote.payload, remote.teamChatMessages);
     }
 
     // THE SHARING SIDE'S ARM, ABOVE THE SAME LOOKUPS FOR THE SAME REASON. In a
