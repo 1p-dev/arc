@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { withTrailingModelContext } from "../../agents/pi-embedded-runner/trailing-model-context.js";
 import { getDefaultConfig } from "../../agents/prompt-config/config.js";
 import { buildSkillSections } from "../../agents/prompt/skill-injections.js";
+import { buildToolsPhaseResult } from "../../agents/prompt/tools-phase.js";
 import { resolveSkillVisibility } from "../../agents/skills/visibility-resolve.js";
 import { finalizeSystemMessagesForModel, SYSTEM_MESSAGE_MODEL_PREFIX } from "../../agents/system-message-context.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
@@ -39,6 +40,8 @@ import { a2aContextKey } from "./correlation.js";
 import {
   A2A_HOSTED_TURN_REMINDER,
   A2A_HOSTED_TURN_SKILL,
+  A2A_REMOTE_SEND_TOOL,
+  a2aHostedChatOffersRemoteSend,
   a2aHostedCrossing,
   buildA2aHostedTurnContext,
   buildA2aSharedChatReminder,
@@ -97,6 +100,18 @@ async function hostedChat(params: { grantId: string; agentId: string; role?: "se
 /** A grant a PAIRED instance holds on the ordinary agent. */
 async function pairedGrantId(): Promise<string> {
   const publication = await upsertA2aPublishedAgent({ hostPeerId: harness.selfPeerId, hostAgentId: ADVISOR });
+  const grant = await createA2aGrant({
+    direction: A2A_INCOMING_GRANT_DIRECTION,
+    granteePeerId: harness.selfPeerId,
+    publicationId: publication.publicationId,
+    state: "active",
+  });
+  return grant.grantId;
+}
+
+/** A grant a PAIRED instance holds on the harness's JAILED agent. */
+async function jailedPairedGrantId(): Promise<string> {
+  const publication = await upsertA2aPublishedAgent({ hostPeerId: harness.selfPeerId, hostAgentId: harness.agentId });
   const grant = await createA2aGrant({
     direction: A2A_INCOMING_GRANT_DIRECTION,
     granteePeerId: harness.selfPeerId,
@@ -224,24 +239,72 @@ describe("what the model is given in a hosted chat", () => {
     expect(buildA2aHostedTurnContext(`agent:${ADVISOR}:main`)).toBeUndefined();
   });
 
-  it("a jailed agent's hosted chat still crosses by its reply, and its line says so", async () => {
-    // A jailed agent has no `teammate` tool, so it could never answer by
-    // sending. The harness's own agent is jailed; the public link's chat is its.
+  it("a jailed agent's chat on a PUBLIC LINK still crosses by its reply, and its line says so", async () => {
+    // A public link's turn is clamped to the read and search floor, with no
+    // send of any kind. The harness's own agent is jailed; the link is its.
     const visitor = await hostedChat({ grantId: link.grantId, agentId: harness.agentId });
     expect(a2aHostedCrossing(visitor)).toBe("capture");
     expect(buildA2aHostedTurnContext(visitor)).toBe(A2A_HOSTED_TURN_REMINDER);
     expect(A2A_HOSTED_TURN_REMINDER).toContain("your reply to a guest's message leaves this instance");
     expect(A2A_HOSTED_TURN_REMINDER).toContain(`the ${A2A_HOSTED_TURN_SKILL} rules in your prompt apply`);
-    // A jailed agent shared by PAIRING is the same fact, not a different route.
-    const publication = await upsertA2aPublishedAgent({ hostPeerId: harness.selfPeerId, hostAgentId: harness.agentId });
-    const grant = await createA2aGrant({
-      direction: A2A_INCOMING_GRANT_DIRECTION,
-      granteePeerId: harness.selfPeerId,
-      publicationId: publication.publicationId,
-      state: "active",
-    });
-    const paired = await hostedChat({ grantId: grant.grantId, agentId: harness.agentId });
+    expect(a2aHostedChatOffersRemoteSend(visitor)).toBe(false);
+  });
+
+  it("a jailed agent's CONNECTION chat is a team chat, and its line names the send it has: remote_send", async () => {
+    // Operator, 2026-09-23: a sandboxed agent shared with another instance
+    // answers with `remote_send`, which names nothing, and its prose stays.
+    const paired = await hostedChat({ grantId: await jailedPairedGrantId(), agentId: harness.agentId });
+    expect(a2aHostedCrossing(paired)).toBe("send");
+    expect(a2aHostedChatOffersRemoteSend(paired)).toBe(true);
+    const line = buildA2aHostedTurnContext(paired);
+    expect(line).toBe(buildA2aSharedChatReminder(paired));
+    expect(line).toContain(`${A2A_REMOTE_SEND_TOOL}(message="...")`);
+    expect(line).not.toContain("teammate(");
+    expect(line).toContain("your ordinary reply stays here with your operator");
+
+    // THE CONTROLS. The ordinary agent's connection chat names `teammate` and
+    // offers no `remote_send`; the jailed agent's own chat offers none either.
+    const ordinary = await hostedChat({ grantId: await pairedGrantId(), agentId: ADVISOR });
+    expect(buildA2aHostedTurnContext(ordinary)).toContain('teammate(action="send"');
+    expect(buildA2aHostedTurnContext(ordinary)).not.toContain(A2A_REMOTE_SEND_TOOL);
+    expect(a2aHostedChatOffersRemoteSend(ordinary)).toBe(false);
+    expect(a2aHostedChatOffersRemoteSend(`agent:${harness.agentId}:main`)).toBe(false);
+  });
+
+  it("a jailed agent whose grant the store will not name keeps capture, which keeps the owner's door shut", async () => {
+    const paired = await hostedChat({ grantId: await jailedPairedGrantId(), agentId: harness.agentId });
+    setEasyDbPathForTests(harness.env.directory);
     expect(a2aHostedCrossing(paired)).toBe("capture");
+    expect(a2aHostedChatOffersRemoteSend(paired)).toBe(false);
+  });
+});
+
+describe("the turn's tool list is told which chat offers remote_send", () => {
+  /** What the tools phase hands the decider for one turn of this agent in this chat. */
+  async function gathered(agentId: string, sessionKey: string) {
+    const workspaceDir = path.join(harness.env.directory, `workspace-${agentId}`);
+    fs.mkdirSync(workspaceDir, { recursive: true });
+    const result = (await buildToolsPhaseResult({ agentId, sessionKey, runtimeConfig: {}, ctx: { workspaceDir } })) as {
+      toolVisibilityInputs?: { connectionChat?: boolean; openTurn?: unknown };
+    };
+    if (!result.toolVisibilityInputs) {
+      throw new Error(`the tools phase gathered nothing: ${JSON.stringify(result)}`);
+    }
+    return result.toolVisibilityInputs;
+  }
+
+  it("in a jailed agent's connection chat, and in none of its other chats", async () => {
+    const paired = await hostedChat({ grantId: await jailedPairedGrantId(), agentId: harness.agentId });
+    expect((await gathered(harness.agentId, paired)).connectionChat).toBe(true);
+
+    const visitor = await hostedChat({ grantId: link.grantId, agentId: harness.agentId });
+    const open = await gathered(harness.agentId, visitor);
+    expect(open.connectionChat).toBeUndefined();
+    expect(open.openTurn).toBeTruthy();
+    expect((await gathered(harness.agentId, `agent:${harness.agentId}:main`)).connectionChat).toBeUndefined();
+    // An ordinary agent's connection chat: it sends with `teammate`.
+    const ordinary = await hostedChat({ grantId: await pairedGrantId(), agentId: ADVISOR });
+    expect((await gathered(ADVISOR, ordinary)).connectionChat).toBeUndefined();
   });
 });
 

@@ -28,8 +28,10 @@
  */
 
 import { isAgentJailed } from "../../agents/policy/local-resource-principal.js";
+import { isA2aOpenGranteePeerId } from "../open/types.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
-import type { A2aContext } from "../store/types.js";
+import { getA2aGrant } from "../store/grants.js";
+import type { A2aContext, A2aGrant } from "../store/types.js";
 
 /** `context` is null when the chat is shaped like a hosted one and the store would not read. */
 export type A2aHostedTurn = { context: A2aContext | null };
@@ -71,32 +73,97 @@ export const A2A_HOSTED_TURN_SKILL = "remote-agent-writing";
 export const A2A_HOSTED_TURN_REMINDER = `[Hosted chat: your reply to a guest's message leaves this instance; the ${A2A_HOSTED_TURN_SKILL} rules in your prompt apply]`;
 
 /**
+ * The tool a SANDBOXED agent reaches the other side of a connection chat with
+ * (`agents/tools/remote-send-tool.ts`). It takes no target: it always means
+ * the other side of the chat its turn runs in.
+ */
+export const A2A_REMOTE_SEND_TOOL = "remote_send";
+
+/**
+ * Whose grant is behind a hosted chat.
+ *
+ *   `open`        a PUBLIC LINK's: anybody on the internet is typing.
+ *   `connection`  another Easy instance's, through a grant our operator gave.
+ *   `unknown`     shaped like a hosted chat, and the store would not say.
+ *
+ * Null for every chat nobody outside started. `a2a/open/turn.ts` reads the same
+ * answer for the public link's tool list, so the two cannot disagree about
+ * which chat is which.
+ */
+export type A2aHostedAdmission =
+  | { kind: "open"; grant: A2aGrant }
+  | { kind: "connection"; grant: A2aGrant }
+  | { kind: "unknown" };
+
+export function resolveA2aHostedAdmission(sessionKey: string | null | undefined): A2aHostedAdmission | null {
+  const hosted = resolveA2aHostedTurn(sessionKey)?.context;
+  if (hosted === undefined) {
+    return null;
+  }
+  if (hosted === null) {
+    return { kind: "unknown" };
+  }
+  try {
+    const grant = getA2aGrant(hosted.grantId);
+    if (!grant) {
+      return { kind: "unknown" };
+    }
+    return { kind: isA2aOpenGranteePeerId(grant.granteePeerId) ? "open" : "connection", grant };
+  } catch {
+    return { kind: "unknown" };
+  }
+}
+
+/**
  * How the agent of a hosted chat reaches the other side.
  *
  *   `send`     A SHARED CHAT IS A TEAM CHAT (operator, 2026-09-21). The agent's
  *              ordinary reply stays in the chat, with its operator, and only an
- *              explicit `teammate` send to the chat's own key crosses
- *              (`agents/team-chat/hosted-peer-send.ts`). Replies have been
+ *              explicit send crosses: `teammate` to the chat's own key for an
+ *              ordinary agent (`agents/team-chat/hosted-peer-send.ts`), and
+ *              `remote_send`, which names nothing, for a SANDBOXED one (operator,
+ *              2026-09-23: "for sandboxed agents make a remote-send tool"). Both
+ *              write the same row through the same arm. Replies have been
  *              explicit sends in team chat since 2026-07-24; capturing prose
  *              here is what let local chatter and the owner's talk cross.
- *   `capture`  the agent's reply crosses, as it always did. A JAILED agent has
- *              no `teammate` tool (it is not on the jail floor), on a public
- *              link or a pairing alike, so it could never answer by sending. It
- *              keeps capture until a reviewed change gives the jail a send that
- *              can name the route and nothing else; capture is deleted there.
+ *   `capture`  the agent's reply crosses, as it always did: a sandboxed agent on
+ *              a PUBLIC LINK, whose turn is clamped to the read and search floor
+ *              and has no send of any kind. Also a sandboxed agent's hosted chat
+ *              whose grant the store will not name, because the narrow answer
+ *              keeps the owner's door shut.
  *
- * ONE OWNER, FOUR READERS, so they cannot disagree about one chat: the source
- * of what crosses (`reply-source.ts`), the line below, the tool's arm, and the
- * owner's door (`gateway/server-methods/chat-append.ts`), which stays SHUT in a
- * `capture` chat because there the answer to the owner would cross.
+ * ONE OWNER, FIVE READERS, so they cannot disagree about one chat: the source
+ * of what crosses (`reply-source.ts`), the line below, the tool's arm, the
+ * turn's tool list (`agents/prompt/tools-phase.ts`, through
+ * `a2aHostedChatOffersRemoteSend`), and the owner's door
+ * (`gateway/server-methods/chat-append.ts`), which stays SHUT in a `capture`
+ * chat because there the answer to the owner would cross.
  *
- * Asked of the KEY's agent, which `admission.ts` mints from the conversation's
- * own, so it answers with no row in hand.
+ * An ordinary agent answers with no row in hand, from the KEY's agent, which
+ * `admission.ts` mints from the conversation's own. A sandboxed agent's answer
+ * asks the store whose grant it is.
  */
 export type A2aHostedCrossing = "send" | "capture";
 
 export function a2aHostedCrossing(hostedSessionKey: string): A2aHostedCrossing {
-  return isAgentJailed(hostedSessionKey.split(":")[1]) ? "capture" : "send";
+  if (!isAgentJailed(hostedSessionKey.split(":")[1])) {
+    return "send";
+  }
+  return resolveA2aHostedAdmission(hostedSessionKey)?.kind === "connection" ? "send" : "capture";
+}
+
+/**
+ * Is `remote_send` offered in this chat's turns? A SANDBOXED agent's connection
+ * chat, and nothing else: not its own chats, not a public link, and never an
+ * ordinary agent, which sends with `teammate`.
+ */
+export function a2aHostedChatOffersRemoteSend(sessionKey: string | null | undefined): boolean {
+  return Boolean(
+    sessionKey &&
+    isA2aHostedSessionKeyShape(sessionKey) &&
+    isAgentJailed(sessionKey.split(":")[1]) &&
+    a2aHostedCrossing(sessionKey) === "send",
+  );
 }
 
 /** What the owner is told on writing into a `capture` chat, where the door is shut. */
@@ -110,9 +177,15 @@ export const A2A_CAPTURE_CHAT_OWNER_REFUSAL =
  * owner's included, so it is where the route lives. The team-chat guidance
  * entry cannot carry it: that entry is built from a `TeamChatRecord`, and a
  * peer's message deliberately has none (`sessions/remote-author.ts`).
+ *
+ * It names the call the agent HAS: `teammate` with the chat's own key for an
+ * ordinary agent, and `remote_send`, which needs no route, for a sandboxed one.
  */
 export function buildA2aSharedChatReminder(hostedSessionKey: string): string {
-  return `[Shared chat: the other side sees only what you send with teammate(action="send", sessionKey=${JSON.stringify(hostedSessionKey)}, message="..."); your ordinary reply stays here with your operator; the ${A2A_HOSTED_TURN_SKILL} rules in your prompt apply to what you send]`;
+  const send = isAgentJailed(hostedSessionKey.split(":")[1])
+    ? `${A2A_REMOTE_SEND_TOOL}(message="...")`
+    : `teammate(action="send", sessionKey=${JSON.stringify(hostedSessionKey)}, message="...")`;
+  return `[Shared chat: the other side sees only what you send with ${send}; your ordinary reply stays here with your operator; the ${A2A_HOSTED_TURN_SKILL} rules in your prompt apply to what you send]`;
 }
 
 export function resolveA2aHostedTurn(sessionKey: string | null | undefined): A2aHostedTurn | null {

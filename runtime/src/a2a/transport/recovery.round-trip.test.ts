@@ -23,12 +23,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The one fact that says a hosted chat still crosses by its agent's reply,
-// doubled at its owner so a case can ask for a jailed agent's chat.
-const facts = vi.hoisted(() => ({ jailed: false }));
-vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../agents/policy/local-resource-principal.js")>()),
-  isAgentJailed: () => facts.jailed,
-}));
+// doubled at its owner so a case can ask for a `capture` chat (a jailed
+// agent's public link) over this harness's paired grant.
+const facts = vi.hoisted(() => ({ capture: false }));
+vi.mock("../conversation/hosted-turn.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../conversation/hosted-turn.js")>();
+  return {
+    ...actual,
+    a2aHostedCrossing: (key: string) => (facts.capture ? "capture" : actual.a2aHostedCrossing(key)),
+  };
+});
 
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { A2A_TEST_HOST_AGENT, startA2aRouteHarness, type A2aRouteHarness } from "../a2a-route.test-helpers.js";
@@ -203,7 +207,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  facts.jailed = false;
+  facts.capture = false;
   configureA2aProtocolRoute({});
   forgetA2aPeerCard();
   await harness?.dispose();
@@ -482,13 +486,15 @@ describe("asking again after a task that has already finished", () => {
     expect(getA2aContext(hostedContextKey())?.chain?.hop).toBe(1);
   });
 
-  it("says nothing more in a jailed agent's chat, where every reply since the mark would cross", async () => {
-    // Such an agent has no `teammate` tool, so it cannot send late at all, and
-    // its chat crosses by its assistant rows: reading them back for a finished
-    // task is wider than this road needs. It keeps the answer it always had.
+  it("says nothing more in a capture chat, where every reply since the mark would cross", async () => {
+    // A jailed agent on a public link has no send at all, so it cannot send
+    // late, and its chat crosses by its assistant rows: reading them back for
+    // a finished task is wider than this road needs. It keeps the answer it
+    // always had. (A jailed agent's CONNECTION chat sends with `remote_send`
+    // and is a `send` chat like any other.)
     const taskId = await finishedExchange("m-jailed");
     await configureWith(LATE_SENDS);
-    facts.jailed = true;
+    facts.capture = true;
 
     const events = await askAgain("m-jailed", taskId);
 

@@ -114,8 +114,8 @@ export type HostedChatLocalAuthor = { kind: "owner" };
  * agent's explicit `teammate` sends and nothing else
  * (`a2a/conversation/reply-source.ts`), so neither the owner's row nor the
  * agent's prose is ever read. The one chat that still crosses by its agent's
- * reply is a jailed agent's, and the owner's door is shut there, so this marker
- * is never written in it (`a2a/conversation/hosted-turn.ts`
+ * reply is a jailed agent's public link, and the owner's door is shut there, so
+ * this marker is never written in it (`a2a/conversation/hosted-turn.ts`
  * `a2aHostedCrossing`). Still, one context holds both voices, so in a turn of
  * the other side's the model can SEND what the owner said, and only what it has
  * been told stops it. The rules text an agent reads in a hosted chat names this

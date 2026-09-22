@@ -10,6 +10,7 @@ import {
 import {
   A2A_HOSTED_TURN_REMINDER,
   A2A_HOSTED_TURN_SKILL,
+  A2A_REMOTE_SEND_TOOL,
   buildA2aSharedChatReminder,
 } from "../../runtime/src/a2a/conversation/hosted-turn.js";
 import * as remoteAuthor from "../../runtime/src/sessions/remote-author.js";
@@ -102,6 +103,12 @@ describe("the remote-agent-writing skill", () => {
     expect(skill).toContain("In a `[Shared chat: ...]` they read only what you send with the `teammate` call that line gives");
     expect(skill).toContain("your ordinary reply stays with your operator");
     expect(skill).toContain("in a `[Hosted chat: ...]`, your whole reply");
+    // A sandboxed agent's line names `remote_send` (pinned over the real store
+    // in `hosted-turn.test.ts`), and so does the text.
+    expect(skill).toContain(`(\`${A2A_REMOTE_SEND_TOOL}\` when sandboxed)`);
+    const explain = read("runtime/assets/skills/agent-sandboxed-explain/SKILL.md");
+    expect(explain).toContain(`it answers that side with \`${A2A_REMOTE_SEND_TOOL}\``);
+    expect(explain).toContain("its owner can talk to it privately in the same chat");
   });
 
   it("keeps this instance out of what crosses, the agent's own standing notices included", () => {

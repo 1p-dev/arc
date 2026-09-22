@@ -16,13 +16,13 @@
  *
  * Which chat is hosted at all is `conversation/hosted-turn.ts`'s answer, and
  * the per-turn cost it keeps for every other chat on the instance is one string
- * split. This module only adds whose grant is behind the row.
+ * split. Whose grant is behind the row is its answer too
+ * (`resolveA2aHostedAdmission`), because the chat's crossing asks the same
+ * question; this module adds only the publication's switch.
  */
 
-import { resolveA2aHostedTurn } from "../conversation/hosted-turn.js";
-import { getA2aGrant } from "../store/grants.js";
+import { resolveA2aHostedAdmission } from "../conversation/hosted-turn.js";
 import { getA2aOpenPublication } from "./store.js";
-import { isA2aOpenGranteePeerId } from "./types.js";
 
 export type A2aOpenTurn = {
   /** The publication's switch for the seven tools an open turn is denied. */
@@ -33,23 +33,20 @@ export type A2aOpenTurn = {
 export const A2A_OPEN_WITHHELD_SKILL = "sandbox-remember";
 
 export function resolveA2aOpenTurn(sessionKey: string | null | undefined): A2aOpenTurn | null {
-  const hosted = resolveA2aHostedTurn(sessionKey)?.context;
-  if (hosted === undefined) {
+  // Whose grant is behind the chat is `hosted-turn.ts`'s one answer, which the
+  // chat's crossing reads too.
+  const admission = resolveA2aHostedAdmission(sessionKey);
+  if (!admission || admission.kind === "connection") {
     return null;
   }
-  if (hosted === null) {
+  if (admission.kind === "unknown") {
     // The store would not say whose chat this is: the narrow answer.
     return { restoreWithheldTools: false };
   }
   try {
-    const grant = getA2aGrant(hosted.grantId);
-    if (!grant) {
-      return { restoreWithheldTools: false };
-    }
-    if (!isA2aOpenGranteePeerId(grant.granteePeerId)) {
-      return null;
-    }
-    return { restoreWithheldTools: getA2aOpenPublication(grant.publicationId)?.restoreWithheldTools === true };
+    return {
+      restoreWithheldTools: getA2aOpenPublication(admission.grant.publicationId)?.restoreWithheldTools === true,
+    };
   } catch {
     // A store that will not read, on a chat shaped like a hosted conversation:
     // the narrow answer, never "not open".

@@ -44,6 +44,7 @@ import { a2aContextKey } from "../../a2a/conversation/correlation.js";
 import { recordA2aConversationParticipant } from "../../a2a/conversation/participants.js";
 import { readA2aPeerSendText } from "../../a2a/conversation/peer-send.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../../a2a/conversation/return-route.js";
+import { A2A_OPEN_GRANTEE_PEER_ID } from "../../a2a/open/types.js";
 import { ensureSelfA2aPeer } from "../../a2a/service.js";
 import { markA2aContextDeleted, openA2aContext, recordA2aContextReplyPokeUrl } from "../../a2a/store/contexts.js";
 import { createA2aGrant } from "../../a2a/store/grants.js";
@@ -245,12 +246,41 @@ describe("a send to the other side of a shared chat", () => {
     ).toEqual({ kind: "local" });
   });
 
-  it("is every other call in a jailed agent's chat, where nothing reads a send", async () => {
+  it("answers in a jailed agent's CONNECTION chat too, which is the send remote_send makes", async () => {
     await openTask();
     facts.jailed = true;
 
+    expect(send({}).kind).toBe("answered");
+  });
+
+  it("is every other call in a jailed agent's chat on a PUBLIC LINK, where nothing reads a send", async () => {
+    // The same agent, a conversation a visitor opened on its public link.
+    const self = await ensureSelfA2aPeer();
+    if (!self.ok) {
+      throw new Error("self peer unavailable");
+    }
+    const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: ADVISOR });
+    const openGrant = await createA2aGrant({
+      direction: A2A_INCOMING_GRANT_DIRECTION,
+      granteePeerId: A2A_OPEN_GRANTEE_PEER_ID,
+      publicationId: publication.publicationId,
+      state: "active",
+    });
+    const visitorContext = a2aContextKey(openGrant.grantId, "ctx-visitor");
+    const visitorChat = a2aHostedSessionKey({ localAgentId: ADVISOR, contextKey: visitorContext });
+    await openA2aContext({
+      grantId: openGrant.grantId,
+      role: "server",
+      peerContextId: "ctx-visitor",
+      localSessionKey: visitorChat,
+      localAgentId: ADVISOR,
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+    });
+    await touchA2aTask({ contextKey: visitorContext, grantId: openGrant.grantId, peerTaskId: PEER_TASK });
+    facts.jailed = true;
+
     // Recorded there, a send would be accepted and never carried.
-    expect(send({})).toEqual({ kind: "local" });
+    expect(send({ sessionKey: visitorChat }, visitorChat)).toEqual({ kind: "local" });
   });
 
   it("is local again once the conversation has ended", async () => {
