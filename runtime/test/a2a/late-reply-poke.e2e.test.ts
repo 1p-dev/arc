@@ -186,7 +186,12 @@ function newestTaskState(): string | undefined {
   )[0]?.state;
 }
 
-async function until<T>(params: { what: string; deadlineMs: number; read: () => Promise<T | undefined> | T | undefined; pollMs?: number }): Promise<T> {
+async function until<T>(params: {
+  what: string;
+  deadlineMs: number;
+  read: () => Promise<T | undefined> | T | undefined;
+  pollMs?: number;
+}): Promise<T> {
   const deadline = Date.now() + params.deadlineMs;
   let lastFailure = "nothing has been read yet";
   while (Date.now() < deadline) {
@@ -256,7 +261,12 @@ function hostHold(toolName: string): TestHarnessStep {
 
 /** A turn whose SEND comes after both of the importer's streams have ended. */
 async function scriptSlowHostSend(text: string, closing: string): Promise<void> {
-  await scriptHostTurn([hostHold("teammate"), hostHold("tools_load"), hostSend(text, HOLD_MS), { type: "text", text: closing }]);
+  await scriptHostTurn([
+    hostHold("teammate"),
+    hostHold("tools_load"),
+    hostSend(text, HOLD_MS),
+    { type: "text", text: closing },
+  ]);
 }
 
 const hostChat = () => hostedChatText({ owner: paired.owner, hostedChatKey: hostedKey });
@@ -270,13 +280,15 @@ async function importerSide(): Promise<string> {
 /** How many of the importer's requests are still open ON THE HOST, in the teammate conversation. */
 function openOnHost(): number {
   const peerContextId = contextKey.slice(contextKey.indexOf(":") + 1);
-  return readRows<{ open: number }>(
-    easyDb("owner"),
-    `SELECT COUNT(*) AS open FROM a2a_tasks
+  return (
+    readRows<{ open: number }>(
+      easyDb("owner"),
+      `SELECT COUNT(*) AS open FROM a2a_tasks
       WHERE context_key IN (SELECT context_key FROM a2a_contexts WHERE role = 'server' AND peer_context_id = ?)
         AND state NOT IN ('completed', 'canceled', 'failed', 'rejected')`,
-    peerContextId,
-  )[0]?.open ?? 0;
+      peerContextId,
+    )[0]?.open ?? 0
+  );
 }
 
 /** The host's owner writes in the hosted chat, the way the page does it. */
@@ -430,7 +442,10 @@ describe("a reply that outlives the host's watch", () => {
         deadlineMs: 5 * 60 * 1000,
         read: () => importerLogged(`evt=a2a_exchange_reconciled context=${contextKey} state=working`),
       });
-      expect(textOf(await peerAuthoredRows()), "the send arrived on a stream, so this run proves nothing about the poke").not.toContain(answer);
+      expect(
+        textOf(await peerAuthoredRows()),
+        "the send arrived on a stream, so this run proves nothing about the poke",
+      ).not.toContain(answer);
       expect(pokesReceived()).toBe(pokesBefore);
 
       // (1) IT ARRIVES, as input from the peer, carrying the host's own words.
@@ -555,7 +570,9 @@ describe("a reply that outlives the host's watch", () => {
         read: async () => textOf(await coordinatorHistory()).includes(woke),
       });
       const after = await coordinatorHistory();
-      const arrived = after.slice(before.length).filter((row) => row.role === "user" && row.provenance?.kind === "remote_peer");
+      const arrived = after
+        .slice(before.length)
+        .filter((row) => row.role === "user" && row.provenance?.kind === "remote_peer");
       expect(arrived, "the pull delivered the host's send other than once").toHaveLength(1);
       expect(textOf(arrived)).toContain("unwanted-");
 
@@ -612,7 +629,11 @@ describe("a reply that outlives the host's watch", () => {
           { type: "text", text: `${wokeTwo}: and again` },
         ],
       });
-      await scriptHostTurn([hostSend(`My operator asked me to tell you: ${lateOne}`), hostHold("teammate"), { type: "text", text: `Done. ${closingOne}` }]);
+      await scriptHostTurn([
+        hostSend(`My operator asked me to tell you: ${lateOne}`),
+        hostHold("teammate"),
+        { type: "text", text: `Done. ${closingOne}` },
+      ]);
       await ownerWrites(`please tell the other side the figures moved. ${ownersWords}`);
 
       // The send was made, and TAKEN: it is a row in the host's chat.
@@ -710,7 +731,10 @@ describe("a reply that outlives the host's watch", () => {
       const rows = await peerAuthoredRows();
       expect(rows.filter((row) => textOf([row]).includes(lateOne))).toHaveLength(1);
       expect(rows.filter((row) => textOf([row]).includes(lateTwo))).toHaveLength(1);
-      expect(rows.filter((row) => textOf([row]).includes("unwanted-")), "a late pull replayed an earlier send into the chat").toHaveLength(1);
+      expect(
+        rows.filter((row) => textOf([row]).includes("unwanted-")),
+        "a late pull replayed an earlier send into the chat",
+      ).toHaveLength(1);
 
       // AND ONLY THE SENDS. The owner's own words and what the agent said back
       // to them are in the host's chat and nowhere on the importer.

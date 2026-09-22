@@ -52,12 +52,7 @@ export type A2aFileTransferDirection = "inbound" | "outbound";
  */
 export type A2aFileTransferState = "offered" | "downloading" | "received" | "failed";
 
-const STATES: ReadonlySet<string> = new Set<A2aFileTransferState>([
-  "offered",
-  "downloading",
-  "received",
-  "failed",
-]);
+const STATES: ReadonlySet<string> = new Set<A2aFileTransferState>(["offered", "downloading", "received", "failed"]);
 
 export type A2aFileTransfer = {
   transferKey: string;
@@ -149,9 +144,9 @@ function rowToFileTransfer(row: Row): A2aFileTransfer {
 }
 
 export function getA2aFileTransfer(transferKey: string): A2aFileTransfer | null {
-  const row = db()
-    .prepare("SELECT * FROM a2a_file_transfers WHERE transfer_key = ?")
-    .get(transferKey) as Row | undefined;
+  const row = db().prepare("SELECT * FROM a2a_file_transfers WHERE transfer_key = ?").get(transferKey) as
+    | Row
+    | undefined;
   return row ? rowToFileTransfer(row) : null;
 }
 
@@ -443,9 +438,7 @@ export async function markA2aFileTransferNotified(params: {
   const at = (params.now ?? Date.now)();
   await runEasyDbWrite(() =>
     db()
-      .prepare(
-        "UPDATE a2a_file_transfers SET notified_state = ?, updated_at = ? WHERE transfer_key = ?",
-      )
+      .prepare("UPDATE a2a_file_transfers SET notified_state = ?, updated_at = ? WHERE transfer_key = ?")
       .run(params.notifiedState, at, params.transferKey),
   );
   return getA2aFileTransfer(params.transferKey);

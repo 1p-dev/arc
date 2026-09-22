@@ -1,7 +1,7 @@
-import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import path from "node:path";
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { withAgentBrowserExecution } from "../../browser/agent-activity.js";
 import type { CdpRelayEndpoint } from "../../browser/cdp-relay/endpoint.js";
 import {
@@ -48,7 +48,6 @@ import {
 import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "../../browser/paths.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/proxy-files.js";
-import { riderChatToken } from "../../infra/rider-chat-token.js";
 import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
 import {
   chatBelongsInPersonsBrowser,
@@ -65,6 +64,7 @@ import {
 import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS, resolveBrowserTransportTimeoutMs } from "../../browser/timeouts.js";
 import { loadConfig } from "../../config/config.js";
 import { NODE_BROWSER_CDP_COMMAND } from "../../infra/node-commands.js";
+import { riderChatToken } from "../../infra/rider-chat-token.js";
 import { isRiderBrowserSurfaceNode } from "../../infra/rider-contract.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {

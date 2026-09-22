@@ -1,11 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { resolveStateDir } from "../config/paths.js";
-import {
-  generateEd25519KeyPairPem,
-  readIdentityFile,
-  writeIdentityFileAtomically,
-} from "./ed25519-identity-file.js";
+import { generateEd25519KeyPairPem, readIdentityFile, writeIdentityFileAtomically } from "./ed25519-identity-file.js";
 
 export type DeviceIdentity = {
   deviceId: string;

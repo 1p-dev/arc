@@ -384,7 +384,9 @@ function resolveTranscriptPathForWarm(sessionKey: string): string | null {
  */
 export async function sessionTranscriptHasClientMessage(sessionKey: string, clientMessageId: string): Promise<boolean> {
   const transcriptPath = resolveTranscriptPathForWarm(sessionKey);
-  return transcriptPath ? (await findClientMessageInTranscriptTail(transcriptPath, clientMessageId)) !== undefined : false;
+  return transcriptPath
+    ? (await findClientMessageInTranscriptTail(transcriptPath, clientMessageId)) !== undefined
+    : false;
 }
 
 /**

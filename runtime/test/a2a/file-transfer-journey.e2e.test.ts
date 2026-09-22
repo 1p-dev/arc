@@ -57,13 +57,21 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { SendMessageRequest, type StreamResponse } from "@a2a-js/sdk";
-import { ClientFactory, ClientFactoryOptions, DefaultAgentCardResolver, JsonRpcTransportFactory } from "@a2a-js/sdk/client";
+import {
+  ClientFactory,
+  ClientFactoryOptions,
+  DefaultAgentCardResolver,
+  JsonRpcTransportFactory,
+} from "@a2a-js/sdk/client";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../../src/a2a/two-instance-test-mode.js";
 import { a2aTransferOfferPartJson } from "../../src/a2a/wire/transfer-offer.js";
 import type { TransferOffer } from "../../src/instance-transfer/index.js";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
-import { appendAttachmentManifestToText, type ChatAttachmentManifestRef } from "../../src/sessions/chat-attachment-manifest-codec.js";
+import {
+  appendAttachmentManifestToText,
+  type ChatAttachmentManifestRef,
+} from "../../src/sessions/chat-attachment-manifest-codec.js";
 import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "./easy-instance.js";
 import {
   HARNESS_RESPONSES_MODEL,
@@ -79,8 +87,8 @@ import {
   startPairedConversation,
   type PairedConversation,
 } from "./paired-conversation.js";
-import { personRpc } from "./person-client.js";
 import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
+import { personRpc } from "./person-client.js";
 
 const SUITE_TIMEOUT_MS = 45 * 60 * 1000;
 const CASE_TIMEOUT_MS = 20 * 60 * 1000;
@@ -252,14 +260,26 @@ async function defaultAgentId(instance: EasyInstance): Promise<string> {
 type Attached = { ref: ChatAttachmentManifestRef; sha256: string };
 
 /** A small file, put where the browser puts a chat's attachment: through the workspace upload RPC. */
-async function upload(instance: EasyInstance, workspace: Workspace, relPath: string, bytes: Buffer, mimeType: string): Promise<Attached> {
+async function upload(
+  instance: EasyInstance,
+  workspace: Workspace,
+  relPath: string,
+  bytes: Buffer,
+  mimeType: string,
+): Promise<Attached> {
   await personRpcWhenConnected(instance, "workspace.files.upload", {
     workspaceId: workspace.id,
     path: relPath,
     contentBase64: bytes.toString("base64"),
   });
   return {
-    ref: { workspaceId: workspace.id, path: relPath, fileName: path.posix.basename(relPath), mimeType, size: bytes.length },
+    ref: {
+      workspaceId: workspace.id,
+      path: relPath,
+      fileName: path.posix.basename(relPath),
+      mimeType,
+      size: bytes.length,
+    },
     sha256: sha256(bytes),
   };
 }
@@ -301,7 +321,11 @@ function writeLarge(workspace: Workspace, relPath: string, size: number): Attach
  * is sent. Every call made through here carries its own idempotency key or is a
  * plain write of fixed bytes, so asking again is safe.
  */
-async function personRpcWhenConnected<T>(instance: EasyInstance, method: string, params: Record<string, unknown>): Promise<T> {
+async function personRpcWhenConnected<T>(
+  instance: EasyInstance,
+  method: string,
+  params: Record<string, unknown>,
+): Promise<T> {
   return await until<{ reply: T }>({
     what: `the person's client on "${instance.name}" was connected for ${method}`,
     deadlineMs: 120_000,
@@ -386,7 +410,13 @@ describe("files between two paired instances", () => {
       const words = `please read these ${nonce}`;
       const folder = `attachments/journey-${nonce}/kb`;
       const files = [
-        await upload(paired.requester, requesterWorkspace, `${folder}/intro.md`, Buffer.from(`# Intro ${nonce}\n`), "text/markdown"),
+        await upload(
+          paired.requester,
+          requesterWorkspace,
+          `${folder}/intro.md`,
+          Buffer.from(`# Intro ${nonce}\n`),
+          "text/markdown",
+        ),
         await upload(
           paired.requester,
           requesterWorkspace,
@@ -418,7 +448,9 @@ describe("files between two paired instances", () => {
         what: "the set arrived on the host",
         deadlineMs: 6 * 60 * 1000,
         read: async () =>
-          entriesFor(await history(paired.owner, paired.hostedChatKey), hostSet).find((entry) => entry.notice.state === "arrived"),
+          entriesFor(await history(paired.owner, paired.hostedChatKey), hostSet).find(
+            (entry) => entry.notice.state === "arrived",
+          ),
       });
       expect(arrived.notice).toMatchObject({
         side: "receiver",
@@ -440,14 +472,20 @@ describe("files between two paired instances", () => {
       // THE PEER'S MESSAGE IS THE PEER'S OWN WORDS AND NOTHING ELSE: no manifest, nothing of ours.
       const hosted = (await history(paired.owner, paired.hostedChatKey)).slice(hostedBefore.length);
       const fromThePerson = hosted.filter(
-        (row) => row.role === "user" && row.provenance?.kind === "remote_peer" && row.provenance.remoteAuthor?.kind !== "notice",
+        (row) =>
+          row.role === "user" &&
+          row.provenance?.kind === "remote_peer" &&
+          row.provenance.remoteAuthor?.kind !== "notice",
       );
       expect(fromThePerson).toHaveLength(1);
       expect(textOf(fromThePerson)).toBe(words);
 
       // THE ENTRY IS ITS OWN SYSTEM LINE: count and size, never a name, on the receiving side not even in `data`.
       const hostEntries = entriesFor(hosted, hostSet);
-      expect(hostEntries.map((entry) => entry.notice.state).filter((state) => state !== "fetching")).toEqual(["offered", "arrived"]);
+      expect(hostEntries.map((entry) => entry.notice.state).filter((state) => state !== "fetching")).toEqual([
+        "offered",
+        "arrived",
+      ]);
       for (const entry of hostEntries) {
         // This instance's own line, never a peer's row and never inside one.
         expect(entry.row.provenance?.kind).toBe("internal_system");
@@ -461,7 +499,10 @@ describe("files between two paired instances", () => {
       // BENEATH THE BUBBLE: the set was offered, fetched and arrived before the message's turn had even
       // started, and every one of its lines still lands after the message they came with.
       const bubbleAt = hosted.indexOf(fromThePerson[0]);
-      expect(hostEntries.map((entry) => hosted.indexOf(entry.row)).every((at) => at > bubbleAt), JSON.stringify(hosted.map((row) => textOf([row]).slice(0, 60)))).toBe(true);
+      expect(
+        hostEntries.map((entry) => hosted.indexOf(entry.row)).every((at) => at > bubbleAt),
+        JSON.stringify(hosted.map((row) => textOf([row]).slice(0, 60))),
+      ).toBe(true);
 
       // THE AGENT WAS WOKEN BY THIS INSTANCE'S OWN NOTICE, WITH TOOLS. Asserted on what its MODEL was handed,
       // because the notice has two honest shapes: a turn of its own, or, when the message's turn is still
@@ -507,14 +548,21 @@ describe("files between two paired instances", () => {
       expect(JSON.stringify(myRow ?? null)).toContain("<chat-attachments>");
 
       // THE COMPONENT'S OWN RECORD AGREES ON BOTH SIDES.
-      expect(transferSets(paired.owner).filter((set) => set.direction === "inbound").at(-1)).toMatchObject({
+      expect(
+        transferSets(paired.owner)
+          .filter((set) => set.direction === "inbound")
+          .at(-1),
+      ).toMatchObject({
         state: "arrived",
         file_count: 3,
       });
       await until({
         what: "the sender's set was confirmed by the receipt",
         deadlineMs: 2 * 60 * 1000,
-        read: () => transferSets(paired.requester).filter((set) => set.direction === "outbound").at(-1)?.state === "arrived",
+        read: () =>
+          transferSets(paired.requester)
+            .filter((set) => set.direction === "outbound")
+            .at(-1)?.state === "arrived",
       });
     },
     CASE_TIMEOUT_MS,
@@ -554,9 +602,10 @@ describe("files between two paired instances", () => {
       // EVERY user row since the send is this instance's own notice. Nobody's words were invented.
       expect(userRows.length).toBeGreaterThan(0);
       for (const row of userRows) {
-        expect(row.provenance?.remoteAuthor?.kind, `a user turn was delivered for a wordless message: ${JSON.stringify(row)}`).toBe(
-          "notice",
-        );
+        expect(
+          row.provenance?.remoteAuthor?.kind,
+          `a user turn was delivered for a wordless message: ${JSON.stringify(row)}`,
+        ).toBe("notice");
       }
       expect(entriesFor(hosted, hostSet).map((entry) => entry.notice.state)).toContain("arrived");
       expect(sha256OfFile(landed(ownerWorkspace, `inbox/${hostSet}`, "wordless.txt"))).toBe(file.sha256);
@@ -639,7 +688,12 @@ describe("files between two paired instances", () => {
             (entry) => entry.notice.state === "arrived",
           ),
       });
-      expect(arrived.notice).toMatchObject({ side: "receiver", filesTotal: 1, filesDone: 1, folder: `inbox/${importerSet}` });
+      expect(arrived.notice).toMatchObject({
+        side: "receiver",
+        filesTotal: 1,
+        filesDone: 1,
+        folder: `inbox/${importerSet}`,
+      });
       expect(arrived.notice.names).toBeUndefined();
       expect(JSON.stringify(arrived.row)).not.toContain("report.pdf");
       expect(sha256OfFile(landed(requesterWorkspace, `inbox/${importerSet}`, "report.pdf"))).toBe(sha256(report));
@@ -658,7 +712,9 @@ describe("files between two paired instances", () => {
         what: "the hosted chat was told its file reached the other instance",
         deadlineMs: 4 * 60 * 1000,
         read: async () =>
-          entriesFor(await history(paired.owner, paired.hostedChatKey), hostSet).find((entry) => entry.notice.state === "arrived"),
+          entriesFor(await history(paired.owner, paired.hostedChatKey), hostSet).find(
+            (entry) => entry.notice.state === "arrived",
+          ),
       });
       expect(confirmed.notice).toMatchObject({ side: "sender", filesTotal: 1, filesDone: 1 });
       // A set that ARRIVED at the other end wakes nobody at this one.
@@ -785,8 +841,8 @@ describe("files and a public link", () => {
         what: "the stranger's message opened a hosted chat",
         deadlineMs: 180_000,
         read: async () =>
-          sessionKeysOf(await instance.rpc<Parameters<typeof sessionKeysOf>[0]>("sessions.list", { limit: 200 })).find((key) =>
-            key.startsWith(`agent:${AGENT_ID}:a2a:`),
+          sessionKeysOf(await instance.rpc<Parameters<typeof sessionKeysOf>[0]>("sessions.list", { limit: 200 })).find(
+            (key) => key.startsWith(`agent:${AGENT_ID}:a2a:`),
           ),
       });
       await putHarnessScenario({

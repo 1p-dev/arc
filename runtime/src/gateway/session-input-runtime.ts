@@ -67,8 +67,7 @@ function claimsRemotePeerAuthorship(params: DeliverSessionInputParams): boolean 
   return provenance?.kind === "remote_peer" || provenance?.remoteAuthor !== undefined;
 }
 
-const REMOTE_PEER_NOT_AUTHORIZED =
-  "remote peer attribution is not authorized for this caller.";
+const REMOTE_PEER_NOT_AUTHORIZED = "remote peer attribution is not authorized for this caller.";
 
 const A2A_PEER_DELIVERY_REQUIRED =
   "the A2A peer door takes a remote_peer delivery with an attributed peer, and nothing else.";

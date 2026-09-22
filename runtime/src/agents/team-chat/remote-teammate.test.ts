@@ -19,17 +19,17 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
-import type { EasyConfig } from "../../config/config.js";
+import { resolveA2aOutboundAuthor } from "../../a2a/conversation/outbound.js";
 import { ensureSelfA2aPeer } from "../../a2a/service.js";
+import { openA2aContext } from "../../a2a/store/contexts.js";
 import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../../a2a/store/grants.js";
 import { upsertA2aPeer } from "../../a2a/store/peers.js";
 import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
-import { openA2aContext } from "../../a2a/store/contexts.js";
 import type { A2aContext } from "../../a2a/store/types.js";
 import { setA2aTransport, type A2aTransport } from "../../a2a/transport/types.js";
-import { createTeammateTool } from "../tools/teammate-tool.js";
+import type { EasyConfig } from "../../config/config.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
-import { resolveA2aOutboundAuthor } from "../../a2a/conversation/outbound.js";
+import { createTeammateTool } from "../tools/teammate-tool.js";
 import { answerRemoteTeammateAction, namesARemoteTeammate } from "./remote-teammate.js";
 import { resolveAgentChatToolContext } from "./target.js";
 
@@ -328,7 +328,12 @@ describe("waiting for an agent on another instance", () => {
 
   it("asks for a day when no hours are named, and closes on zero", async () => {
     await conversing();
-    await answerRemoteTeammateAction({ action: "wait", args: { agentId: IMPORTED }, context: context(), deps: waitDeps() });
+    await answerRemoteTeammateAction({
+      action: "wait",
+      args: { agentId: IMPORTED },
+      context: context(),
+      deps: waitDeps(),
+    });
     const closed = await answerRemoteTeammateAction({
       action: "wait",
       args: { agentId: IMPORTED, hours: 0 },
@@ -356,9 +361,11 @@ describe("waiting for an agent on another instance", () => {
   it("is not offered for a local teammate by the tool, whose reply wakes the sender anyway", async () => {
     const tool = createTeammateTool({ agentSessionKey: COORDINATOR_CHAT, config: TOOL_CONFIG });
 
-    await expect(tool.execute("wait-local", { action: "wait", agentId: COORDINATOR, hours: 1 })).resolves.toMatchObject({
-      details: { status: "error", error: expect.stringContaining("connected instance") },
-    });
+    await expect(tool.execute("wait-local", { action: "wait", agentId: COORDINATOR, hours: 1 })).resolves.toMatchObject(
+      {
+        details: { status: "error", error: expect.stringContaining("connected instance") },
+      },
+    );
   });
 
   it("is let through by the tool for a remote agent", async () => {
@@ -438,7 +445,9 @@ describe("the actions a conversation with no local thread cannot answer", () => 
       expect(refusal, "the tool refused before the remote arm was asked").not.toContain(
         "sessionKey or label is required for send.",
       );
-      expect(refusal, "the tool refused before the remote arm was asked").not.toContain("send does not accept agentId.");
+      expect(refusal, "the tool refused before the remote arm was asked").not.toContain(
+        "send does not accept agentId.",
+      );
     });
 
     it("still holds both rules for an ordinary local agent, which is every call today", async () => {

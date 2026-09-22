@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { markA2aContextDeleted } from "../store/contexts.js";
 import { createA2aGrant, revokeA2aGrant } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
-import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { admitA2aServerContext, openA2aClientContext } from "./context-service.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
 
@@ -33,7 +33,10 @@ async function grants() {
   }
   // Admission creates the published agent's chat, so the agent has to be
   // registered here the way it is on a real instance.
-  env.writeAgentsConfig([{ id: "wanda", default: true }, { id: "acme-researcher", runtime: { type: "a2a" } }]);
+  env.writeAgentsConfig([
+    { id: "wanda", default: true },
+    { id: "acme-researcher", runtime: { type: "a2a" } },
+  ]);
   const peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, label: "acme" });
   const theirs = await upsertA2aPublishedAgent({ hostPeerId: peer.peerId, hostAgentId: "researcher" });
   const ours = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: "wanda" });

@@ -32,10 +32,7 @@ import type { A2aOpenPublication } from "./types.js";
  * reason it states, and a notice that fails must not take the open link with
  * it. The row is the record of what happened.
  */
-export async function appendA2aOpenedNotice(params: {
-  open: A2aOpenPublication;
-  grantId: string;
-}): Promise<void> {
+export async function appendA2aOpenedNotice(params: { open: A2aOpenPublication; grantId: string }): Promise<void> {
   const publication = getA2aPublishedAgent(params.open.publicationId);
   await appendA2aPairingNotice({
     kind: "approved",

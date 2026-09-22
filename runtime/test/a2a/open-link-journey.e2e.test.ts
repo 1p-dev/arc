@@ -39,14 +39,16 @@ import {
   SubscribeToTaskRequest,
   type Task,
 } from "@a2a-js/sdk";
-import { ClientFactory, ClientFactoryOptions, DefaultAgentCardResolver, JsonRpcTransportFactory } from "@a2a-js/sdk/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  OPEN_TURN_TOOLS,
-  OPEN_TURN_WITHHELD_TOOLS,
-} from "../../src/agents/tools/policy/turn-allow-list.js";
+  ClientFactory,
+  ClientFactoryOptions,
+  DefaultAgentCardResolver,
+  JsonRpcTransportFactory,
+} from "@a2a-js/sdk/client";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { A2A_OPEN_VISITOR_REFUSALS } from "../../src/a2a/open/limits.js";
 import { A2A_OPEN_ROUTE_PREFIX } from "../../src/a2a/open/types.js";
+import { OPEN_TURN_TOOLS, OPEN_TURN_WITHHELD_TOOLS } from "../../src/agents/tools/policy/turn-allow-list.js";
 import { scaleTestTimeout } from "../helpers/timeout-scale.js";
 import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "./easy-instance.js";
 import {
@@ -245,7 +247,9 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
       // ---- STREAM: the same conversation, and the agent's own words back ---
       const reply2 = `second-${randomUUID()}`;
       await putHarnessScenario({ origin: harness.origin, key: chat, steps: [{ type: "text", text: reply2 }] });
-      const streamed = await drain(client.sendMessageStream(say("And to Portugal?", { contextId: firstTask.contextId })));
+      const streamed = await drain(
+        client.sendMessageStream(say("And to Portugal?", { contextId: firstTask.contextId })),
+      );
       expect(payloadOf(streamed[0]).$case).toBe("task");
       const streamedTask = payloadOf(streamed[0]).value as Task;
       expect(streamedTask.contextId).toBe(firstTask.contextId);

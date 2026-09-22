@@ -1,4 +1,3 @@
-import { a2aHandlers } from "./server-methods/a2a.js";
 import { promptConfigHandlers } from "../agents/prompt-config/rpc.js";
 import { agentManagementHandlers } from "../agents/registry/management-rpc.js";
 import { skillsRpcHandlers } from "../agents/skills/rpc.js";
@@ -14,6 +13,7 @@ import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-ca
 import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import { isRoleAuthorizedForMethod, parseGatewayRole } from "./role-policy.js";
+import { a2aHandlers } from "./server-methods/a2a.js";
 import { agentInstructionsHandlers } from "./server-methods/agent-instructions.js";
 import { agentTagsHandlers } from "./server-methods/agent-tags.js";
 import { agentHandlers } from "./server-methods/agent.js";

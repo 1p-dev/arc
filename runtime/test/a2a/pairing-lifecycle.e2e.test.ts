@@ -44,7 +44,12 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { A2A_PAIRING_WIRE_VERSION } from "../../src/a2a/contract.js";
 import { signA2aRequest } from "../../src/a2a/request-auth.js";
-import { startEasyInstancePair, waitForProvisionedAgent, type EasyInstance, type EasyInstancePair } from "./easy-instance.js";
+import {
+  startEasyInstancePair,
+  waitForProvisionedAgent,
+  type EasyInstance,
+  type EasyInstancePair,
+} from "./easy-instance.js";
 import { personRpc, stopPersonClient } from "./person-client.js";
 
 const SUITE_TIMEOUT_MS = 10 * 60 * 1000;

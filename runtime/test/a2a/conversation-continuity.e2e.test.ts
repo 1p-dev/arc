@@ -170,10 +170,9 @@ describe("a conversation outlives a restart and ends with a revocation", () => {
       // A refusal the person can see, in the chat they are looking at, rather
       // than a message that vanished. And the agent was NOT woken to explain
       // it: `a2a-delivery-failed` is a passive entry.
-      expect(
-        JSON.stringify(messages),
-        "no delivery failure reached the chat after the grant was revoked",
-      ).toContain("did not reach the other instance");
+      expect(JSON.stringify(messages), "no delivery failure reached the chat after the grant was revoked").toContain(
+        "did not reach the other instance",
+      );
       // And no answer arrived, because the exchange was refused: not the send
       // the host was scripted to make, and nothing else that names the ask.
       // Counted on the rows rather than searched for in a serialised blob: the

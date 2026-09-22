@@ -3,11 +3,11 @@ import path from "node:path";
 import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
 import { isWithin } from "../canon/paths.js";
 import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
+import { RIDER_EXTENSION_ORIGINS } from "../infra/rider-extension-ids.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
 import { resolveStateDir } from "./paths.js";
 import { isConfigWriteConflictError } from "./write-transaction.js";
-import { RIDER_EXTENSION_ORIGINS } from "../infra/rider-extension-ids.js";
 
 type MutableConfig = Record<string, any>;
 

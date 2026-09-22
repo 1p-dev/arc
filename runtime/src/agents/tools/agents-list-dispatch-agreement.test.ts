@@ -72,15 +72,7 @@ const cfg = {
   },
 } as unknown as EasyConfig;
 
-const AGENT_IDS = [
-  "main",
-  "wanda",
-  "passthrough",
-  "engram",
-  "concierge",
-  "optedout",
-  "acme-researcher",
-] as const;
+const AGENT_IDS = ["main", "wanda", "passthrough", "engram", "concierge", "optedout", "acme-researcher"] as const;
 
 let stateDir: string;
 let env: NodeJS.ProcessEnv;

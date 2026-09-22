@@ -17,14 +17,14 @@
  * nothing at all.
  */
 
+import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getEasyDb } from "../../easy-db/database.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { getEasyDb } from "../../easy-db/database.js";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "../open/types.js";
 import { openA2aContext } from "../store/contexts.js";
-import { createA2aGrant } from "../store/grants.js";
 import {
   claimA2aFileTransferReceipt,
   getA2aFileTransfer,
@@ -32,6 +32,7 @@ import {
   recordA2aFileTransferOffer,
   type A2aFileTransferDirection,
 } from "../store/file-transfers.js";
+import { createA2aGrant } from "../store/grants.js";
 import { buildA2aAgentCard } from "../transport/card.js";
 import { admitA2aGrantTurn, A2A_GRANT_BUDGET, resetA2aGrantBudgetForTests } from "../transport/grant-budget.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
@@ -45,7 +46,6 @@ import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION } from "../wire/envelope.j
 import { A2A_CONTENT_VERSION } from "./content-contract.js";
 import { A2A_TRANSFER_REFUSALS } from "./transfer-contract.js";
 import { ensureA2aTransferTestChat, readA2aTransferNotices } from "./transfer-notice.test-helpers.js";
-import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 
 let env: A2aTestEnvironment;
 let sdk: A2aSdk;
@@ -338,7 +338,12 @@ describe("a receipt that is not this peer's to send", () => {
         role: "ROLE_USER",
         parts: [{ text: "" }],
         // The envelope has to echo the same id or the two disagree.
-        metadata: { [A2A_EASY_METADATA_KEY]: { ...(receiptMetadata()[A2A_EASY_METADATA_KEY] as object), contextId: "ctx-nobody-has" } },
+        metadata: {
+          [A2A_EASY_METADATA_KEY]: {
+            ...(receiptMetadata()[A2A_EASY_METADATA_KEY] as object),
+            contextId: "ctx-nobody-has",
+          },
+        },
       },
     });
 

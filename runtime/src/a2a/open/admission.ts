@@ -34,8 +34,8 @@ import { getA2aGrant } from "../store/grants.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aGrant, A2aPublishedAgent } from "../store/types.js";
 import { resolveA2aOpenEligibility } from "./eligibility.js";
-import { findA2aOpenPublicationByTokenHash, suspendA2aOpenPublication } from "./store.js";
 import { recordA2aOpenRefusal } from "./refusal-tally.js";
+import { findA2aOpenPublicationByTokenHash, suspendA2aOpenPublication } from "./store.js";
 import { a2aOpenTokenHashMatches, hashA2aOpenToken } from "./token.js";
 import {
   A2A_OPEN_GRANTEE_PEER_ID,

@@ -138,9 +138,9 @@ describe("pairing requests", () => {
     expect(listA2aPairingRequests({ now: () => now })).toEqual([]);
     expect(readA2aPairingRequestCode(before.requestId, () => now)).toBeNull();
     // HALF of what a link claimed is the same answer as none of it.
-    db().prepare("UPDATE a2a_pairing_requests SET claimed_origin = 'https://acme.example' WHERE request_id = ?").run(
-      before.requestId,
-    );
+    db()
+      .prepare("UPDATE a2a_pairing_requests SET claimed_origin = 'https://acme.example' WHERE request_id = ?")
+      .run(before.requestId);
     expect(getA2aPairingRequest(before.requestId, () => now)).toBeNull();
     expect(await pruneExpiredA2aPairingRequests(() => now + 1_000)).toMatchObject({ requests: 1 });
     expect(db().prepare("SELECT request_id FROM a2a_pairing_requests").all()).toEqual([]);

@@ -3,7 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { invalidateImportedAgentCache } from "../agents/policy/imported-agents.js";
-import { closeChatCatalogDbForTests, recordExternalUserActivity, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
+import {
+  closeChatCatalogDbForTests,
+  recordExternalUserActivity,
+  setChatCatalogDbPathForTests,
+} from "../chat-catalog/store.js";
 import { clearConfigCache } from "../config/config.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { ensureImportedAgentSessionRecord } from "./session-input-target.js";

@@ -12,11 +12,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  A2A_OPEN_ROUTE_REFUSALS,
-  parseA2aOpenPath,
-  stripEasyEnvelopeFromOpenBody,
-} from "../http/open-route.js";
+import { A2A_OPEN_ROUTE_REFUSALS, parseA2aOpenPath, stripEasyEnvelopeFromOpenBody } from "../http/open-route.js";
 import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
 import { call } from "./route.test-helpers.js";
 import { a2aOpenTokenHandle } from "./token.js";

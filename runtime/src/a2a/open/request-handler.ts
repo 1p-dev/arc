@@ -83,18 +83,16 @@
  * only the frames.
  */
 
+import { randomUUID } from "node:crypto";
 import type { AgentCard, Message, SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
-
-import { randomUUID } from "node:crypto";
-
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import { a2aContextKey, a2aTaskKey } from "../conversation/correlation.js";
+import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import { markA2aConversationLeaf } from "../conversation/reply-source.js";
 import type { A2aReplyWatchDeps } from "../conversation/reply-source.js";
 import { isTerminalA2aTaskState, type A2aPublicTaskState } from "../conversation/task-state.js";
-import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import { rewriteA2aWorkspaceLinksForCrossing } from "../files/workspace-links-crossing.js";
 import { projectForPeer as realProjectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
 import { findA2aContext } from "../store/contexts.js";
@@ -102,12 +100,8 @@ import { getA2aTask, markA2aTaskCancelRequested, recordA2aTaskReplyMark, touchA2
 import type { A2aContext } from "../store/types.js";
 import { findA2aConversationForTask } from "../transport/hosted-task.js";
 import { streamA2aConversationReplies, type A2aReplyWatcher } from "../transport/reply-stream.js";
-import {
-  A2A_SDK_TASK_STATE_UNSPECIFIED,
-  a2aSdkPartsText,
-  a2aSdkTaskStateName,
-} from "../transport/sdk-mapping.js";
 import type { A2aSdk } from "../transport/sdk-load.js";
+import { A2A_SDK_TASK_STATE_UNSPECIFIED, a2aSdkPartsText, a2aSdkTaskStateName } from "../transport/sdk-mapping.js";
 import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
 import { resolveA2aOpenEligibility } from "./eligibility.js";
 import type { A2aOpenFloodGuard } from "./flood-guard.js";
@@ -432,7 +426,11 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
    * refusal tally the page reads. The conversation id rides along only when
    * the conversation exists, so a refused FIRST message names nothing.
    */
-  function refusalMessage(call: A2aOpenAuthorizedCall, reason: A2aOpenVisitorRefusalReason, contextId?: string): Message {
+  function refusalMessage(
+    call: A2aOpenAuthorizedCall,
+    reason: A2aOpenVisitorRefusalReason,
+    contextId?: string,
+  ): Message {
     recordA2aOpenRefusal({ publicationId: call.open.publicationId, reason, atMs: now() });
     log.info(`evt=a2a_refused stage=open_acceptance reason=${reason}`);
     return sdk.Message.fromJSON({

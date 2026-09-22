@@ -190,9 +190,9 @@ describe("the public projection", () => {
   });
 
   it("takes them out of a local agent's own message too, by the same sanitiser", () => {
-    expect(projectForPeer({ kind: "local_message", text: "[*] Drafting the question\nWhat is your lead time?" })).toEqual([
-      { kind: "text", text: "What is your lead time?" },
-    ]);
+    expect(
+      projectForPeer({ kind: "local_message", text: "[*] Drafting the question\nWhat is your lead time?" }),
+    ).toEqual([{ kind: "text", text: "What is your lead time?" }]);
   });
 
   it("leaves the local row exactly as it was: the notes are this instance's to keep", () => {

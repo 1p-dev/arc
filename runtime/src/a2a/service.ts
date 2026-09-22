@@ -30,12 +30,7 @@
  */
 
 import { isImportedAgentId } from "../agents/policy/imported-agents.js";
-import { getA2aTransport } from "./transport/types.js";
-import {
-  A2A_INCOMING_GRANT_DIRECTION,
-  type A2aGrantDirection,
-  isA2aGrantUsable,
-} from "../canon/a2a-grant-state.js";
+import { A2A_INCOMING_GRANT_DIRECTION, type A2aGrantDirection, isA2aGrantUsable } from "../canon/a2a-grant-state.js";
 import {
   A2A_REMOTE_DISPATCH_AVAILABLE,
   A2A_TARGET_UNAVAILABLE_REASONS,
@@ -44,11 +39,18 @@ import {
 import { type A2aIdentityUnavailableReason, loadA2aInstanceIdentity } from "./identity.js";
 import { isA2aOpenGranteePeerId } from "./open/types.js";
 import { type A2aSignatureDenialReason, verifyA2aRequestSignature } from "./request-auth.js";
+import {
+  findLatestA2aGrant,
+  findLiveA2aGrant,
+  getA2aGrant,
+  getA2aImportedAgent,
+  revokeA2aGrant,
+} from "./store/grants.js";
 import { consumeA2aNonce } from "./store/nonces.js";
-import { findLatestA2aGrant, findLiveA2aGrant, getA2aGrant, getA2aImportedAgent, revokeA2aGrant } from "./store/grants.js";
 import { getA2aPeer, getA2aPeerByKeyId, getSelfA2aPeer, moveA2aPeerToKey, upsertA2aPeer } from "./store/peers.js";
 import { findA2aPublishedAgent, getA2aPublishedAgent } from "./store/publications.js";
 import type { A2aGrant, A2aImportedAgent, A2aPeer, A2aPublishedAgent } from "./store/types.js";
+import { getA2aTransport } from "./transport/types.js";
 
 export type A2aAuthorizationDenialReason =
   | A2aSignatureDenialReason

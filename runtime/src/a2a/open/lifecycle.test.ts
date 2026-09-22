@@ -412,7 +412,9 @@ describe("managing a live link", () => {
       returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
     });
 
-    expect((await suspendOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER })).ok).toBe(true);
+    expect((await suspendOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER })).ok).toBe(
+      true,
+    );
     expect(getA2aOpenPublication(harness.publicationId)?.suspensionReason).toBe("operator");
     expect((await admitOpenA2aRequest({ token })).ok).toBe(false);
     // Suspension is a state on the row, not a revocation, so the conversation
@@ -432,7 +434,9 @@ describe("managing a live link", () => {
     // sandboxed), rotate and close" -- and what still bounds resume is the
     // eligibility question, not the caller's kind.
     const { token } = await openTheLink(harness);
-    expect((await suspendOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER })).ok).toBe(true);
+    expect((await suspendOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER })).ok).toBe(
+      true,
+    );
     expect(getA2aOpenPublication(harness.publicationId)?.state).toBe("suspended");
     expect((await resumeOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER })).ok).toBe(true);
     expect(getA2aOpenPublication(harness.publicationId)?.state).toBe("open");

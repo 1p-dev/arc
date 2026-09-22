@@ -12,8 +12,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Context } from "@earendil-works/pi-ai";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { withTrailingModelContext } from "../../agents/pi-embedded-runner/trailing-model-context.js";
 import { getDefaultConfig } from "../../agents/prompt-config/config.js";
 import { buildSkillSections } from "../../agents/prompt/skill-injections.js";

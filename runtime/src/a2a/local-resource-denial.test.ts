@@ -13,9 +13,13 @@ import { getAgentFoldStatus } from "../context-sources/service.js";
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
 import { jailReadAccess } from "../knowledge/sandbox-memory-search.js";
 import { getAgentScopedMediaLocalRoots } from "../media/local-roots.js";
-import { isVaultAgentSurfaceAllowed } from "../vault/access.js";
 import type { Workspace } from "../orchestration/types.js";
-import { listAccessibleWorkspaces, requireWorkspaceAccess, resolveWorkspaceCallerAccess } from "../workspaces/access.js";
+import { isVaultAgentSurfaceAllowed } from "../vault/access.js";
+import {
+  listAccessibleWorkspaces,
+  requireWorkspaceAccess,
+  resolveWorkspaceCallerAccess,
+} from "../workspaces/access.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "./a2a.test-helpers.js";
 
 /**

@@ -37,7 +37,6 @@
  * what to do next.
  */
 
-import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import {
   A2A_MANAGEMENT_TOOL_ACTIONS,
   A2A_TOOL_HUMAN_ONLY_REFUSAL,
@@ -49,6 +48,16 @@ import {
 } from "../../a2a/contract.js";
 import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import { loadA2aInstanceIdentity, type A2aInstanceIdentity } from "../../a2a/identity.js";
+import { createOpenPublication } from "../../a2a/open/lifecycle.js";
+import { describeA2aOpenProtections } from "../../a2a/open/limits.js";
+import {
+  closeOpenPublication,
+  resumeOpenPublication,
+  rotateOpenPublicationToken,
+  suspendOpenPublication,
+  updateOpenPublicationSettings,
+} from "../../a2a/open/manage.js";
+import { isA2aOpenGranteePeerId, type A2aOpenProposal } from "../../a2a/open/types.js";
 import { normalizeA2aOrigin } from "../../a2a/origin.js";
 import type { A2aPairingCaller } from "../../a2a/pairing/authz.js";
 import {
@@ -61,25 +70,16 @@ import {
   createHttpA2aPeerPairingTransport,
   type A2aPeerPairingTransport,
 } from "../../a2a/pairing/peer-client.js";
-import { A2A_NEUTRAL_SHARE_NAME } from "../../a2a/profile/share-profile.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "../../a2a/pairing/publish.js";
 import { removeImportedAgent } from "../../a2a/pairing/remove-imported.js";
 import { revokeA2aGrantForCaller } from "../../a2a/pairing/revoke.js";
-import { createOpenPublication } from "../../a2a/open/lifecycle.js";
-import {
-  closeOpenPublication,
-  resumeOpenPublication,
-  rotateOpenPublicationToken,
-  suspendOpenPublication,
-  updateOpenPublicationSettings,
-} from "../../a2a/open/manage.js";
-import { describeA2aOpenProtections } from "../../a2a/open/limits.js";
-import { isA2aOpenGranteePeerId, type A2aOpenProposal } from "../../a2a/open/types.js";
+import { A2A_NEUTRAL_SHARE_NAME } from "../../a2a/profile/share-profile.js";
 import { resolveImportedA2aTarget } from "../../a2a/service.js";
 import { listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
 import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
 import { getA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
 import { getA2aPublishedAgent } from "../../a2a/store/publications.js";
+import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 
 /**
  * The tool's name, as a literal, beside the contract that owns it.
@@ -223,10 +223,12 @@ function describeConnections(): string {
   const lines: string[] = [];
   lines.push(`Peers: ${listA2aPeers().filter((peer) => !peer.isSelf).length}`);
   lines.push(
-    `Published here: ${publications
-      .filter((publication) => publication.hostPeerId === (listA2aPeers().find((peer) => peer.isSelf)?.peerId ?? ""))
-      .map((publication) => publication.hostAgentId)
-      .join(", ") || "none"}`,
+    `Published here: ${
+      publications
+        .filter((publication) => publication.hostPeerId === (listA2aPeers().find((peer) => peer.isSelf)?.peerId ?? ""))
+        .map((publication) => publication.hostAgentId)
+        .join(", ") || "none"
+    }`,
   );
   const imports = describeImports();
   lines.push(`Imported agents: ${imports.length === 0 ? "none" : ""}`);
@@ -301,7 +303,10 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
         },
         grantId: { type: "string", description: "revoke: which grant to end." },
         localAgentId: { type: "string", description: "forget: which imported roster row." },
-        requestId: { type: "string", description: "inspect, code, claim: a pending pairing, by this instance's own id for it." },
+        requestId: {
+          type: "string",
+          description: "inspect, code, claim: a pending pairing, by this instance's own id for it.",
+        },
         dailyAllowance: {
           type: ["number", "null"],
           description:
@@ -353,9 +358,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
             // peer posts JSON-RPC at and grants nothing to whoever holds it.
             const origin = resolveA2aExpectedOrigin();
             const link =
-              origin && publication.shareToken
-                ? a2aShareUrl({ origin, shareToken: publication.shareToken })
-                : null;
+              origin && publication.shareToken ? a2aShareUrl({ origin, shareToken: publication.shareToken }) : null;
             const named = `${publication.hostAgentId} on peer ${publication.hostPeerId}${publication.displayName ? ` ("${publication.displayName}")` : ""}`;
             return link
               ? textWithCopyBox(`${named}\n${link}\n${HOW_TO_SHOW_IT}`, { kind: "share_link", value: link })
@@ -591,7 +594,9 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
 
         case "open": {
           if (!args.publicationId) {
-            return text("open needs the publicationId of one of this instance's own published agents. `list` shows them.");
+            return text(
+              "open needs the publicationId of one of this instance's own published agents. `list` shows them.",
+            );
           }
           const result = await createOpenPublication({
             publicationId: args.publicationId,

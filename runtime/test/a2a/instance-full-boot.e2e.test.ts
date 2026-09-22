@@ -55,37 +55,33 @@ describe("a full-boot instance", () => {
     await instance?.stop();
   }, 120_000);
 
-  it(
-    "provisions its agents and survives its own restart on the same pid",
-    { timeout: TEST_TIMEOUT_MS },
-    async () => {
-      // A gateway restarts itself about a minute after a first full boot. With
-      // EASY_NO_RESPAWN the restart stays in process, so the pid the fixture
-      // holds is still the pid that is running -- without it the successor has
-      // a new pid, the fixture kills a corpse, and the survivor keeps the port.
-      expect(instance.env.EASY_NO_RESPAWN).toBe("1");
-      expect(instance.env.EASY_GATEWAY_PUBLIC_URL).toBe(instance.httpUrl);
+  it("provisions its agents and survives its own restart on the same pid", { timeout: TEST_TIMEOUT_MS }, async () => {
+    // A gateway restarts itself about a minute after a first full boot. With
+    // EASY_NO_RESPAWN the restart stays in process, so the pid the fixture
+    // holds is still the pid that is running -- without it the successor has
+    // a new pid, the fixture kills a corpse, and the survivor keeps the port.
+    expect(instance.env.EASY_NO_RESPAWN).toBe("1");
+    expect(instance.env.EASY_GATEWAY_PUBLIC_URL).toBe(instance.httpUrl);
 
-      const config = JSON.parse(await fs.readFile(instance.configPath, "utf8")) as {
-        gateway?: { reload?: { mode?: string } };
-      };
-      // Never "off": that also stops the boot's own writes reaching the running
-      // config, and a published agent then reads as unknown.
-      expect(config.gateway?.reload?.mode).toBe("hot");
+    const config = JSON.parse(await fs.readFile(instance.configPath, "utf8")) as {
+      gateway?: { reload?: { mode?: string } };
+    };
+    // Never "off": that also stops the boot's own writes reaching the running
+    // config, and a published agent then reads as unknown.
+    expect(config.gateway?.reload?.mode).toBe("hot");
 
-      // This is the wait that crosses the self-restart window.
-      await waitForProvisionedAgent(instance);
-      const listed = await instance.rpc<{ agents?: Array<{ id?: string }> }>("agents.list", {});
-      const ids = (listed.agents ?? []).map((agent) => agent.id);
-      expect(ids).toContain("general");
-      // A roster of only ["main"] is the default-id fallback, not provisioning.
-      expect(ids).not.toEqual(["main"]);
+    // This is the wait that crosses the self-restart window.
+    await waitForProvisionedAgent(instance);
+    const listed = await instance.rpc<{ agents?: Array<{ id?: string }> }>("agents.list", {});
+    const ids = (listed.agents ?? []).map((agent) => agent.id);
+    expect(ids).toContain("general");
+    // A roster of only ["main"] is the default-id fallback, not provisioning.
+    expect(ids).not.toEqual(["main"]);
 
-      expect(instance.child.pid).toBe(bootPid);
-      expect(instance.child.exitCode).toBeNull();
-      await expect(fetch(`${instance.httpUrl}/healthz`).then((r) => r.status)).resolves.toBe(200);
-    },
-  );
+    expect(instance.child.pid).toBe(bootPid);
+    expect(instance.child.exitCode).toBeNull();
+    await expect(fetch(`${instance.httpUrl}/healthz`).then((r) => r.status)).resolves.toBe(200);
+  });
 
   it(
     "keeps a session created before a restart, in a sessions database on disk",

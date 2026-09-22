@@ -34,8 +34,8 @@
 
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
-import { A2A_PAIRING_CODE_MAX_ATTEMPTS, A2A_PAIRING_CODE_TTL_MS } from "../pairing-code.js";
 import { normalizeA2aOrigin } from "../origin.js";
+import { A2A_PAIRING_CODE_MAX_ATTEMPTS, A2A_PAIRING_CODE_TTL_MS } from "../pairing-code.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant, findLiveA2aGrant } from "../store/grants.js";
 import {
@@ -153,8 +153,7 @@ export async function recordIncomingPairingRequest(
   // A peer row is a name for a key, not an approval.
   const existingPeer = getA2aPeerByKeyId(keyId);
   const peer =
-    existingPeer ??
-    (await upsertA2aPeer({ publicKey: input.requesterPublicKey, label: input.requesterLabel, now }));
+    existingPeer ?? (await upsertA2aPeer({ publicKey: input.requesterPublicKey, label: input.requesterLabel, now }));
 
   if (
     findLiveA2aGrant({

@@ -57,7 +57,9 @@ function conversationsWithUnfinishedExchanges(): A2aContext[] {
       if (context.state !== "active" || context.role !== "client") {
         continue;
       }
-      const unfinished = listA2aTasksForContext(context.contextKey).filter((task) => !isTerminalA2aTaskState(task.state));
+      const unfinished = listA2aTasksForContext(context.contextKey).filter(
+        (task) => !isTerminalA2aTaskState(task.state),
+      );
       if (unfinished.length > 0) {
         found.push({ context, touchedAtMs: Math.min(...unfinished.map((task) => task.updatedAtMs)) });
       }

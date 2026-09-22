@@ -134,11 +134,9 @@ export async function publishAgent(params: {
     publicationId: require(published.publication?.publicationId, "publish", "publicationId"),
     hostAgentId: require(published.publication?.hostAgentId, "publish", "hostAgentId"),
     shareUrl: require(published.shareUrl, "publish", "shareUrl"),
-    shareToken: require(
-      require(published.shareUrl, "publish", "shareUrl").split("/__a2a__/share/")[1],
-      "publish",
-      "share token on the link",
-    ),
+    shareToken: require(require(published.shareUrl, "publish", "shareUrl").split(
+      "/__a2a__/share/",
+    )[1], "publish", "share token on the link"),
   };
 }
 
@@ -174,10 +172,7 @@ export async function requestPairing(params: {
  * and the signature are wire 3's and are kept, because every paired scenario
  * calls this.
  */
-export async function readPairingCode(params: {
-  requester: EasyInstance;
-  requestId: string;
-}): Promise<string> {
+export async function readPairingCode(params: { requester: EasyInstance; requestId: string }): Promise<string> {
   // AS THE PERSON. `a2a.pair.code` and `a2a.pair.approve` are refused to a
   // connection that declares an automation client mode, and {07}'s operator
   // client is cli-mode by construction; `person-client.ts` is the one that says
@@ -196,10 +191,7 @@ export async function readPairingCode(params: {
  * the owner's. Matched on the publication rather than on being the only pending
  * row, so a suite that pairs twice does not approve the wrong one.
  */
-export async function findOwnerPairingRequest(params: {
-  owner: EasyInstance;
-  publicationId: string;
-}): Promise<string> {
+export async function findOwnerPairingRequest(params: { owner: EasyInstance; publicationId: string }): Promise<string> {
   const pending = await params.owner.rpc<PairList>("a2a.pair.list", { direction: "export" });
   const row = (pending.requests ?? []).find(
     (request) => request.direction === "export" && request.publicationId === params.publicationId,
@@ -303,9 +295,11 @@ export async function signedPairingStatus(params: {
 }): Promise<{ state: string }> {
   const { readFile } = await import("node:fs/promises");
   const { join } = await import("node:path");
-  const identity = JSON.parse(
-    await readFile(join(params.requester.stateDir, "a2a", "identity.json"), "utf8"),
-  ) as { publicKeyPem: string; privateKeyPem: string; keyId: string };
+  const identity = JSON.parse(await readFile(join(params.requester.stateDir, "a2a", "identity.json"), "utf8")) as {
+    publicKeyPem: string;
+    privateKeyPem: string;
+    keyId: string;
+  };
 
   const url = `${params.owner.httpUrl}/__a2a__/pair/status`;
   const body = JSON.stringify({

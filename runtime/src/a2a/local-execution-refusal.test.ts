@@ -14,9 +14,9 @@ vi.mock("../channels/plugins/index.js", async (importOriginal) => ({
 }));
 
 import { isRegisteredAgentId, resolveDefaultAgentId } from "../agents/agent-scope.js";
-import { checkAgentChatTargetAccess, type AgentChatToolContext } from "../agents/team-chat/target.js";
 import { isImportedAgentId } from "../agents/policy/imported-agents.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
+import { checkAgentChatTargetAccess, type AgentChatToolContext } from "../agents/team-chat/target.js";
 import { primeCompiledBindingRegistry } from "../channels/plugins/configured-binding-compiler.js";
 import { registerConfiguredBindingConsumer } from "../channels/plugins/configured-binding-consumers.js";
 import type { EasyConfig } from "../config/config.js";

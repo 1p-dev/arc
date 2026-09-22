@@ -7,7 +7,13 @@ import {
 } from "./transfer-offer-claims.js";
 
 const SET_ID = "a".repeat(64);
-const offer = (fileCount: unknown, totalBytes: unknown) => ({ v: 1, setId: SET_ID, manifestUrl: "https://x.example/m", fileCount, totalBytes });
+const offer = (fileCount: unknown, totalBytes: unknown) => ({
+  v: 1,
+  setId: SET_ID,
+  manifestUrl: "https://x.example/m",
+  fileCount,
+  totalBytes,
+});
 
 describe("what an offer claims about itself", () => {
   it("reads a well-formed claim, up to the most one set could be, and nothing else an offer holds", () => {
@@ -61,7 +67,18 @@ describe("the offer on a part", () => {
   });
 
   it("answers undefined for an ordinary part, another key, and a bag that is not one", () => {
-    for (const metadata of [undefined, null, "x", [], {}, { "easy.a2a": null }, { "easy.a2a": [] }, { "easy.a2a": { file: {} } }, { other: { transfer: 1 } }, { "easy.a2a": { transfer: null } }]) {
+    for (const metadata of [
+      undefined,
+      null,
+      "x",
+      [],
+      {},
+      { "easy.a2a": null },
+      { "easy.a2a": [] },
+      { "easy.a2a": { file: {} } },
+      { other: { transfer: 1 } },
+      { "easy.a2a": { transfer: null } },
+    ]) {
       expect(readA2aWireTransferOffer(metadata)).toBeUndefined();
     }
   });

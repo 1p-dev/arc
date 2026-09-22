@@ -43,9 +43,7 @@ import {
   normalizeTeamChatCausalChain,
 } from "../../sessions/team-chat.js";
 
-export type A2aHopAdvance =
-  | { ok: true; chain: TeamChatCausalChain }
-  | { ok: false; hop: number; limit: number };
+export type A2aHopAdvance = { ok: true; chain: TeamChatCausalChain } | { ok: false; hop: number; limit: number };
 
 /**
  * The chain a peer sent, or undefined.
@@ -64,10 +62,7 @@ export function readA2aHopChain(value: unknown): TeamChatCausalChain | undefined
  * chain already at the limit refuses rather than wrapping or clamping: clamping
  * would make the bound unreachable and the loop permanent.
  */
-export function advanceA2aHopChain(
-  current: TeamChatCausalChain | undefined,
-  newChainId: () => string,
-): A2aHopAdvance {
+export function advanceA2aHopChain(current: TeamChatCausalChain | undefined, newChainId: () => string): A2aHopAdvance {
   const hop = (current?.hop ?? 0) + 1;
   if (hop > TEAM_CHAT_MAX_CAUSAL_HOPS) {
     return { ok: false, hop, limit: TEAM_CHAT_MAX_CAUSAL_HOPS };

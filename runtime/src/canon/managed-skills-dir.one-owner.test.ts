@@ -378,12 +378,8 @@ describe("the search indexer is told its roots rather than resolving them", () =
     expect(CONFIG_HOME_SPELLING.test('  const easy = path.join(home, ".easy");')).toBe(true);
     // And the shapes that are not this fact: the variable NAMES carry the old
     // brand, and the personal agents tree is a different directory entirely.
-    expect(CONFIG_HOME_SPELLING.test('  requiredPath(env, "SEARCH_INDEXER_OPENCLAW_CONFIG_HOME")')).toBe(
-      false,
-    );
-    expect(CONFIG_HOME_SPELLING.test('  roots.add(path.join(params.homeDir, ".agents", "skills"));')).toBe(
-      false,
-    );
+    expect(CONFIG_HOME_SPELLING.test('  requiredPath(env, "SEARCH_INDEXER_OPENCLAW_CONFIG_HOME")')).toBe(false);
+    expect(CONFIG_HOME_SPELLING.test('  roots.add(path.join(params.homeDir, ".agents", "skills"));')).toBe(false);
   });
 
   it("looks up no home directory of its own", () => {

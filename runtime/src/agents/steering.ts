@@ -1,6 +1,12 @@
 import { generateSecureUuid } from "../infra/secure-random.js";
 import { getQueueSize } from "../process/command-queue.js";
 import { isHostedOwnerInputProvenance, type InputProvenance } from "../sessions/input-provenance.js";
+import {
+  buildMidTurnRemoteAuthorHeader,
+  buildRemoteAuthorModelMarker,
+  OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
+  type TeamChatRemoteAuthor,
+} from "../sessions/remote-author.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
 import {
@@ -8,12 +14,6 @@ import {
   buildTeamChatModelMarker,
   type TeamChatRecord,
 } from "../sessions/team-chat.js";
-import {
-  buildMidTurnRemoteAuthorHeader,
-  buildRemoteAuthorModelMarker,
-  OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
-  type TeamChatRemoteAuthor,
-} from "../sessions/remote-author.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import { resolveSessionLane } from "./pi-embedded-runner/lanes.js";
 import {

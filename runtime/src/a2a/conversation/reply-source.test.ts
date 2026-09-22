@@ -233,7 +233,9 @@ describe("what the conversation's agent has sent the other side", () => {
       ...(mark ? { sinceEntryId: mark } : {}),
     });
     expect(read.ok).toBe(true);
-    const texts = read.ok ? read.replies.flatMap((reply) => reply.parts.map((part) => ("text" in part ? part.text : ""))) : [];
+    const texts = read.ok
+      ? read.replies.flatMap((reply) => reply.parts.map((part) => ("text" in part ? part.text : "")))
+      : [];
     expect(texts).toEqual(["second answer"]);
   });
 
@@ -388,7 +390,12 @@ describe("what the conversation's agent has sent the other side", () => {
   });
 
   it("says the session is missing rather than answering emptily", () => {
-    doubles.loadSessionEntry.mockReturnValue({ cfg: {}, storePath: undefined, entry: undefined, canonicalKey: SESSION_KEY });
+    doubles.loadSessionEntry.mockReturnValue({
+      cfg: {},
+      storePath: undefined,
+      entry: undefined,
+      canonicalKey: SESSION_KEY,
+    });
     const read = readA2aConversationReplies({ localSessionKey: SESSION_KEY });
     expect(read.ok).toBe(false);
     expect(read.ok ? null : read.reason).toBe("session_missing");
@@ -494,9 +501,9 @@ describe("the watch deadline a two-instance test may lower", () => {
     // Set to something that is not a smaller number, the mode is on and the
     // deadline is what it always was.
     for (const value of ["0", "-5", "soon", String(A2A_REPLY_WATCH_DEADLINE_MS * 10)]) {
-      expect(
-        a2aReplyWatchDeadlineMs({ [A2A_TWO_INSTANCE_TEST_ENV]: value, EASY_TEST_HARNESS_PROVIDER: "1" }),
-      ).toBe(A2A_REPLY_WATCH_DEADLINE_MS);
+      expect(a2aReplyWatchDeadlineMs({ [A2A_TWO_INSTANCE_TEST_ENV]: value, EASY_TEST_HARNESS_PROVIDER: "1" })).toBe(
+        A2A_REPLY_WATCH_DEADLINE_MS,
+      );
     }
   });
 });

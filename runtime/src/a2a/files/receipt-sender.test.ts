@@ -237,7 +237,11 @@ describe("a receipt that did not leave", () => {
     // waited and a rule that never waited would both pass.
     const tooSoon = recordingTransport();
     expect(
-      await sendA2aFileReceipt({ transferKey, transport: tooSoon, now: () => 3_000 + A2A_TRANSFER_RETRY_BACKOFF_MS[0] - 1 }),
+      await sendA2aFileReceipt({
+        transferKey,
+        transport: tooSoon,
+        now: () => 3_000 + A2A_TRANSFER_RETRY_BACKOFF_MS[0] - 1,
+      }),
     ).toEqual({ status: "not_yet", reason: "backoff" });
     expect(tooSoon.sent).toHaveLength(0);
   });

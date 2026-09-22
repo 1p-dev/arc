@@ -343,7 +343,12 @@ function surfaceLabel(surface: string, meta?: string): string {
  * and no more, and it says "looking at" rather than "attached to", which is a
  * different and much stronger claim the `meta` above makes.
  */
-function surfaceFragment(attachment: { surface: string; label?: string; meta?: string; frontTab?: { host: string; title: string } }): string {
+function surfaceFragment(attachment: {
+  surface: string;
+  label?: string;
+  meta?: string;
+  frontTab?: { host: string; title: string };
+}): string {
   const base = attachment.label ?? surfaceLabel(attachment.surface, attachment.meta);
   const tab = attachment.frontTab;
   if (!tab) {

@@ -1,3 +1,4 @@
+import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
 /**
  * One owner-authority resolver for tool policy, for every ingress.
  *
@@ -78,7 +79,6 @@
  * that resolved `none` gets the owner-only tools stripped exactly as before.
  */
 import type { InputProvenanceKind } from "../sessions/input-provenance.js";
-import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
 
 /** Which of the two arms made this turn an owner turn, for the run's log line. */
 export type SessionOwnerAuthoritySource = "connection" | "session-stamp" | "none";

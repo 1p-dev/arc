@@ -312,7 +312,6 @@ describe("a send after their request has ended", () => {
   });
 });
 
-
 describe("through the teammate tool", () => {
   it("passes the tool's own argument rules and returns the descriptor the transcript guard persists", async () => {
     await openTask();

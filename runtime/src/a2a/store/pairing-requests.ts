@@ -39,9 +39,7 @@ import type { A2aPairingClaimedOwner, A2aPairingRequest } from "./types.js";
  * before it checks.
  */
 export function getA2aPairingRequest(requestId: string, now: () => number = Date.now): A2aPairingRequest | null {
-  const row = db().prepare("SELECT * FROM a2a_pairing_requests WHERE request_id = ?").get(requestId) as
-    | Row
-    | undefined;
+  const row = db().prepare("SELECT * FROM a2a_pairing_requests WHERE request_id = ?").get(requestId) as Row | undefined;
   const request = row ? rowToPairingRequest(row) : null;
   return request && request.expiresAtMs > now() ? request : null;
 }
@@ -169,10 +167,7 @@ export function readA2aPairingRequestCode(requestId: string, now: () => number =
  * False when there is nothing to write to: no such row, or one an approval has
  * already consumed. An approved row's proofs are never rewritten.
  */
-export async function recordA2aPairingRequesterProof(params: {
-  requestId: string;
-  proof: string;
-}): Promise<boolean> {
+export async function recordA2aPairingRequesterProof(params: { requestId: string; proof: string }): Promise<boolean> {
   const result = await runEasyDbWrite(() =>
     db()
       .prepare("UPDATE a2a_pairing_requests SET requester_proof = ? WHERE request_id = ? AND owner_proof IS NULL")

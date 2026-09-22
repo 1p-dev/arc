@@ -264,7 +264,9 @@ async function pull(
       publishedAgentName: publishedAgentNameFor(context.grantId),
       ...(deps.now ? { now: deps.now } : {}),
     });
-    log.info(`evt=a2a_reply_poke_pulled context=${context.contextKey} task=${task.peerTaskId} state=${reconciled.state}`);
+    log.info(
+      `evt=a2a_reply_poke_pulled context=${context.contextKey} task=${task.peerTaskId} state=${reconciled.state}`,
+    );
   }
 }
 
@@ -391,7 +393,9 @@ export function installA2aReplyPokeCallback(deps?: A2aReplyPokeDeps): void {
   } catch (error) {
     // Litter, not authority: an ended conversation honours no poke whether or
     // not its row was removed, so a boot never fails over this.
-    log.warn(`evt=a2a_reply_poke_prune_failed detail=${JSON.stringify(error instanceof Error ? error.message : String(error))}`);
+    log.warn(
+      `evt=a2a_reply_poke_prune_failed detail=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+    );
   }
   registerSubscriptionCallback(CALLBACK_ID, (args) => {
     const { outcome } = handleA2aReplyPoke(args, deps);

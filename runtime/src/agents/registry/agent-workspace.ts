@@ -1,3 +1,11 @@
+import * as fs from "node:fs";
+import * as fsp from "node:fs/promises";
+import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import {
+  resolveAgentWorkspaceDir as resolveGatewayAgentWorkspaceDir,
+  resolveDefaultAgentId as resolveGatewayDefaultAgentId,
+} from "../agent-scope.js";
 /**
  * THE authority on where an existing agent's workspace is.
  *
@@ -24,14 +32,6 @@
  * reaches it through `easy/plugin-sdk/easy-agent-workspace`.
  */
 import { assertAgentHasLocalResourcePrincipal } from "../policy/local-resource-principal.js";
-import * as fs from "node:fs";
-import * as fsp from "node:fs/promises";
-import { resolveEasyConfigPath } from "../../canon/paths.js";
-import { composeAgentsIntoConfig } from "../../config/mutate.js";
-import {
-  resolveAgentWorkspaceDir as resolveGatewayAgentWorkspaceDir,
-  resolveDefaultAgentId as resolveGatewayDefaultAgentId,
-} from "../agent-scope.js";
 
 type AgentEntry = {
   id?: string;

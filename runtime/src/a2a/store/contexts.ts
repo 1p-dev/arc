@@ -21,8 +21,8 @@
 import crypto from "node:crypto";
 import { runEasyDbWrite } from "../../easy-db/database.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
-import { advanceA2aHopChain, type A2aHopAdvance } from "../conversation/hop-guard.js";
 import { a2aContextKey, type A2aConversationRole } from "../conversation/correlation.js";
+import { advanceA2aHopChain, type A2aHopAdvance } from "../conversation/hop-guard.js";
 import { type A2aReturnRoute, serializeA2aReturnRoute } from "../conversation/return-route.js";
 import { db, type Row, rowToContext } from "./rows.js";
 import type { A2aContext, A2aContextState } from "./types.js";
@@ -141,7 +141,10 @@ async function setState(contextKey: string, state: A2aContextState, now: () => n
 }
 
 /** The conversation's chat is gone. Terminal: a late reply cannot recreate it. */
-export async function markA2aContextDeleted(contextKey: string, now: () => number = Date.now): Promise<A2aContext | null> {
+export async function markA2aContextDeleted(
+  contextKey: string,
+  now: () => number = Date.now,
+): Promise<A2aContext | null> {
   return await setState(contextKey, "deleted", now);
 }
 
@@ -288,9 +291,9 @@ export async function resetA2aContextChain(contextKey: string, now: () => number
  * conversation caller holds and logs from. One reader, one writer.
  */
 export function readA2aContextReplyPokeUrl(contextKey: string): string | null {
-  const row = db().prepare("SELECT reply_poke_url FROM a2a_contexts WHERE context_key = ? AND state = 'active'").get(contextKey) as
-    | { reply_poke_url?: unknown }
-    | undefined;
+  const row = db()
+    .prepare("SELECT reply_poke_url FROM a2a_contexts WHERE context_key = ? AND state = 'active'")
+    .get(contextKey) as { reply_poke_url?: unknown } | undefined;
   return typeof row?.reply_poke_url === "string" && row.reply_poke_url ? row.reply_poke_url : null;
 }
 
@@ -320,4 +323,3 @@ export async function recordA2aContextReplyPokeUrl(params: {
       .run(params.url, at, params.contextKey, params.url),
   );
 }
-

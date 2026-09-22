@@ -9,10 +9,10 @@ import * as nodeFs from "node:fs";
 import { resolveA2aOpenTurn } from "../../a2a/open/turn.js";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
 import { readAgentEntryFile } from "../../config/agent-files.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { getPromptConfigCached } from "../prompt-config/config.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
 import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { OPEN_TURN_NOT_SANDBOXED_ALLOW } from "../tools/policy/turn-allow-list.js";
 import { gatherToolVisibilityTurnInputs } from "../tools/policy/turn-visibility.js";
 

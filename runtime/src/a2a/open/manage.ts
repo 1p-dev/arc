@@ -27,17 +27,13 @@
  * conversations back in reach untouched.
  */
 
-import { markA2aContextsRevoked } from "../store/contexts.js";
-import { getA2aGrant } from "../store/grants.js";
-import { getA2aPublishedAgent } from "../store/publications.js";
 import { authorizeA2aPairingManagement, type A2aPairingCaller } from "../pairing/authz.js";
 import { appendA2aPairingNotice } from "../pairing/notices.js";
 import { revokeA2aGrantById } from "../service.js";
-import {
-  requireOpenEligibility,
-  resolveLocalPublicationForOpen,
-  type A2aOpenRefusal,
-} from "./lifecycle.js";
+import { markA2aContextsRevoked } from "../store/contexts.js";
+import { getA2aGrant } from "../store/grants.js";
+import { getA2aPublishedAgent } from "../store/publications.js";
+import { requireOpenEligibility, resolveLocalPublicationForOpen, type A2aOpenRefusal } from "./lifecycle.js";
 import { validateA2aOpenSettings } from "./settings.js";
 import {
   deleteA2aOpenConversations,
@@ -239,9 +235,7 @@ export async function rotateOpenPublicationToken(input: {
   };
 }
 
-export type A2aOpenCloseResult =
-  | { ok: true; publicationId: string; revokedGrant: boolean }
-  | A2aOpenRefusal;
+export type A2aOpenCloseResult = { ok: true; publicationId: string; revokedGrant: boolean } | A2aOpenRefusal;
 
 /**
  * End the link for good.

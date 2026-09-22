@@ -31,12 +31,7 @@
 import { readA2aHopChain } from "../conversation/hop-guard.js";
 import { readA2aDisplayName } from "../peer-text.js";
 import { A2A_EASY_METADATA_KEY } from "./metadata-key.js";
-import {
-  readA2aWireReceipt,
-  writeA2aWireReceipt,
-  type A2aWireReceipt,
-  type A2aWireReceiptRead,
-} from "./receipt.js";
+import { readA2aWireReceipt, writeA2aWireReceipt, type A2aWireReceipt, type A2aWireReceiptRead } from "./receipt.js";
 
 /**
  * The single key Easy writes into an A2A metadata bag.
@@ -219,7 +214,11 @@ export function readEasyWireReceipt(metadata: unknown): A2aWireReceiptRead {
   if (!read.ok) {
     return read.reason === "absent"
       ? { ok: false, reason: "absent" }
-      : { ok: false, reason: "malformed", ...(read.observedVersion === undefined ? {} : { observedVersion: read.observedVersion }) };
+      : {
+          ok: false,
+          reason: "malformed",
+          ...(read.observedVersion === undefined ? {} : { observedVersion: read.observedVersion }),
+        };
   }
   if (!metadata || typeof metadata !== "object") {
     return { ok: false, reason: "absent" };

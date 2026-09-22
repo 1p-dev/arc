@@ -47,7 +47,10 @@ async function write(sessionKey: string, next: (current: number) => number): Pro
 }
 
 /** A send went out: replies are welcome for at least a day. Never shortens a longer wait. */
-export async function extendA2aReplyWindowForSend(sessionKey: string, now: () => number = Date.now): Promise<number | null> {
+export async function extendA2aReplyWindowForSend(
+  sessionKey: string,
+  now: () => number = Date.now,
+): Promise<number | null> {
   return await write(sessionKey, (current) => Math.max(current, now() + A2A_REPLY_WINDOW_SEND_MS));
 }
 

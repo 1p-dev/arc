@@ -40,9 +40,9 @@ describe("the local resource principal of one entry", () => {
     // The order is the point: kind first. A remote agent carrying
     // `sandbox: {mode: "off"}` must never read as a full local one.
     expect(resolveAgentLocalResourcePrincipalFromEntry({ runtime: { type: "a2a" } })).toBe("none");
-    expect(
-      resolveAgentLocalResourcePrincipalFromEntry({ runtime: { type: "a2a" }, sandbox: { mode: "off" } }),
-    ).toBe("none");
+    expect(resolveAgentLocalResourcePrincipalFromEntry({ runtime: { type: "a2a" }, sandbox: { mode: "off" } })).toBe(
+      "none",
+    );
     expect(resolveAgentLocalResourcePrincipalFromEntry({ runtime: { type: "a2a" }, sandbox: { mode: "all" } })).toBe(
       "none",
     );

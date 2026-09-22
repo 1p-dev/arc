@@ -35,8 +35,8 @@ import type { ServerResponse } from "node:http";
 import { A2A_REFUSAL_HEADER } from "../../canon/wire-headers.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { A2aExchangeRefusal } from "../conversation/native-state.js";
-import type { A2aWireRefusalReason } from "../wire/envelope.js";
 import type { A2aAuthorizationDenialReason } from "../service.js";
+import type { A2aWireRefusalReason } from "../wire/envelope.js";
 
 const log = createSubsystemLogger("a2a-protocol");
 
@@ -181,9 +181,7 @@ export function logA2aRefusal(params: {
  * this function's neighbours follow.
  */
 export function a2aRefusalBody(reason: string, extra?: { limit?: number }): string {
-  return JSON.stringify(
-    extra?.limit === undefined ? { error: reason } : { error: reason, limit: extra.limit },
-  );
+  return JSON.stringify(extra?.limit === undefined ? { error: reason } : { error: reason, limit: extra.limit });
 }
 
 /**
@@ -221,7 +219,12 @@ export function refuseA2aRequest(
     limit?: number;
   },
 ): void {
-  logA2aRefusal({ stage: params.stage, reason: params.reason, ...(params.detail ? { detail: params.detail } : {}), ...(params.fields ? { fields: params.fields } : {}) });
+  logA2aRefusal({
+    stage: params.stage,
+    reason: params.reason,
+    ...(params.detail ? { detail: params.detail } : {}),
+    ...(params.fields ? { fields: params.fields } : {}),
+  });
   if (res.headersSent) {
     return;
   }

@@ -91,7 +91,10 @@ export function hashA2aOpenServerSecret(value: unknown): string | null {
 }
 
 /** Whether a presented digest is the stored one, in constant time. */
-export function a2aOpenServerSecretDigestMatches(presentedDigest: string | null, storedDigest: string | undefined): boolean {
+export function a2aOpenServerSecretDigestMatches(
+  presentedDigest: string | null,
+  storedDigest: string | undefined,
+): boolean {
   if (!presentedDigest || !storedDigest) {
     return false;
   }

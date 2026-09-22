@@ -50,8 +50,7 @@ export const A2A_PEER_RATE_LIMIT_SCOPES = {
   share: "a2a-share",
 } as const;
 
-export type A2aPeerRateLimitScope =
-  (typeof A2A_PEER_RATE_LIMIT_SCOPES)[keyof typeof A2A_PEER_RATE_LIMIT_SCOPES];
+export type A2aPeerRateLimitScope = (typeof A2A_PEER_RATE_LIMIT_SCOPES)[keyof typeof A2A_PEER_RATE_LIMIT_SCOPES];
 
 // Built on first use, never at module scope: the limiter starts an interval.
 let limiter: AuthRateLimiter | null = null;

@@ -203,7 +203,9 @@ export async function createPendingA2aOpenPublication(params: {
       )
       .run(
         params.publicationId,
-        params.originAllowlist && params.originAllowlist.length > 0 ? JSON.stringify([...params.originAllowlist]) : null,
+        params.originAllowlist && params.originAllowlist.length > 0
+          ? JSON.stringify([...params.originAllowlist])
+          : null,
         params.visitorNotice ?? null,
         ...capValues,
         now,

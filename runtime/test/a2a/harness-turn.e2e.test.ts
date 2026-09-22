@@ -39,7 +39,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TEST_HARNESS_DEFAULT_PORT } from "../../src/agents/test-harness/catalog.js";
 import { scaleTestTimeout } from "../helpers/timeout-scale.js";
 import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "./easy-instance.js";
-import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 import {
   HARNESS_RESPONSES_MODEL,
   type HarnessProvider,
@@ -50,6 +49,7 @@ import {
   waitForAssistantText,
   waitForResponsiveInstance,
 } from "./harness-provider.js";
+import { PROVISIONED_AGENT_ID } from "./pairing-steps.js";
 
 const BOOT_TIMEOUT_MS = scaleTestTimeout(420_000);
 const TEST_TIMEOUT_MS = scaleTestTimeout(900_000);
@@ -124,7 +124,10 @@ describe("a host agent answering from the model harness", () => {
         return `harness on ${harness.origin} was never asked for ${sessionKey}`;
       }
       return `harness served ${captures.length}: ${captures
-        .map((capture) => `${capture.path} ${String((capture.body as { model?: unknown })?.model)} -> ${capture.responseStatus}`)
+        .map(
+          (capture) =>
+            `${capture.path} ${String((capture.body as { model?: unknown })?.model)} -> ${capture.responseStatus}`,
+        )
         .join("; ")}`;
     } catch (error) {
       return `harness captures unreadable: ${error instanceof Error ? error.message : String(error)}`;

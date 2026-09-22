@@ -35,9 +35,7 @@ export const RIDER_EXTENSION_IDS: readonly string[] = [
 ];
 
 /** The same extensions as origins, which is how both sides compare them. */
-export const RIDER_EXTENSION_ORIGINS: readonly string[] = RIDER_EXTENSION_IDS.map(
-  (id) => `chrome-extension://${id}`,
-);
+export const RIDER_EXTENSION_ORIGINS: readonly string[] = RIDER_EXTENSION_IDS.map((id) => `chrome-extension://${id}`);
 
 /** Whether an origin is one of ours, compared whole: a path or a suffix is a
  *  different origin wearing the name. */

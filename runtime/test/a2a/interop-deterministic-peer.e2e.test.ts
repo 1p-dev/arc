@@ -21,14 +21,18 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { A2A_OUTGOING_GRANT_DIRECTION } from "../../src/canon/a2a-grant-state.js";
-import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../../src/a2a/a2a.test-helpers.js";
-import { createA2aSdkTransport, forgetA2aPeerCard } from "../../src/a2a/transport/client.js";
+import {
+  type A2aTestEnvironment,
+  createA2aTestEnvironment,
+  createA2aTestKeys,
+} from "../../src/a2a/a2a.test-helpers.js";
+import type { A2aCorrelation } from "../../src/a2a/conversation/correlation.js";
 import { createA2aGrant } from "../../src/a2a/store/grants.js";
 import { upsertA2aPeer } from "../../src/a2a/store/peers.js";
 import { upsertA2aPublishedAgent } from "../../src/a2a/store/publications.js";
-import type { A2aCorrelation } from "../../src/a2a/conversation/correlation.js";
+import { createA2aSdkTransport, forgetA2aPeerCard } from "../../src/a2a/transport/client.js";
 import type { A2aInboundEvent, A2aTransport } from "../../src/a2a/transport/types.js";
+import { A2A_OUTGOING_GRANT_DIRECTION } from "../../src/canon/a2a-grant-state.js";
 import { type DeterministicPeer, startDeterministicPeer } from "./deterministic-peer.js";
 
 const SCRIPT = [

@@ -92,7 +92,13 @@ const SUITE_TIMEOUT_MS = 25 * 60 * 1000;
 
 type ImportedList = { imported: Array<{ localAgentId: string; dispatchable: boolean; reason?: string }> };
 type PairList = {
-  requests: Array<{ requestId: string; direction: string; holdsCode: boolean; attempts: number; publicationId: string }>;
+  requests: Array<{
+    requestId: string;
+    direction: string;
+    holdsCode: boolean;
+    attempts: number;
+    publicationId: string;
+  }>;
 };
 type PeerList = { grants: Array<{ grantId: string; state: string; direction: string }> };
 type Roster = { agents: Array<{ id: string; name?: string; executionKind?: string }> };
@@ -281,9 +287,9 @@ describe("two instances pair under pairing wire 4", () => {
       // be finished again: a double press makes no second roster row.
       expect((await owner.rpc<PairList>("a2a.pair.list", {})).requests).toEqual([]);
       expect((await requester.rpc<PairList>("a2a.pair.list", {})).requests).toEqual([]);
-      await expect(
-        personRpc(requester, "a2a.pair.claim", { requestId: paired.paired.requestId }),
-      ).rejects.toThrow(/unknown_request/);
+      await expect(personRpc(requester, "a2a.pair.claim", { requestId: paired.paired.requestId })).rejects.toThrow(
+        /unknown_request/,
+      );
       expect(await importedRosterIds(requester)).toEqual([paired.paired.importedAgentId]);
 
       // The wire 4 table, which step 4 takes away and the boot puts back.
@@ -312,7 +318,9 @@ describe("two instances pair under pairing wire 4", () => {
       // CONTROL: the listener really was asked and really was sent a proof, so
       // the refusals below are about what it answered and not a dead socket.
       expect(
-        forged.bodies.filter((body) => body.path.includes("/pair/")).map((body) => body.path.replace(/^.*\/pair\//, "")),
+        forged.bodies
+          .filter((body) => body.path.includes("/pair/"))
+          .map((body) => body.path.replace(/^.*\/pair\//, "")),
       ).toEqual(["request", "prove"]);
 
       const spellings: Array<ForgedOwner["spelling"]> = ["no_proof", "made_up", "reflected", "no_proof"];
@@ -369,9 +377,9 @@ describe("two instances pair under pairing wire 4", () => {
       const exportGrants = async (): Promise<number> =>
         (await owner.rpc<PeerList>("a2a.peer.list", {})).grants.filter((grant) => grant.direction === "export").length;
       expect(await exportGrants()).toBe(0);
-      await expect(
-        personRpc(owner, "a2a.pair.approve", { requestId: ownerRequestId, code: wrong }),
-      ).rejects.toThrow(/invalid_code/);
+      await expect(personRpc(owner, "a2a.pair.approve", { requestId: ownerRequestId, code: wrong })).rejects.toThrow(
+        /invalid_code/,
+      );
       const counted = (await owner.rpc<PairList>("a2a.pair.list", { direction: "export" })).requests.find(
         (entry) => entry.requestId === ownerRequestId,
       );
@@ -379,9 +387,9 @@ describe("two instances pair under pairing wire 4", () => {
       expect(counted?.holdsCode).toBe(false);
       expect(await exportGrants()).toBe(0);
       // The asking side is told nothing by it: still pending, nothing imported.
-      expect((await personRpc<{ state: string }>(requester, "a2a.pair.poll", { requestId: firstRequestId })).state).toBe(
-        "pending",
-      );
+      expect(
+        (await personRpc<{ state: string }>(requester, "a2a.pair.poll", { requestId: firstRequestId })).state,
+      ).toBe("pending");
 
       // --- the migration, with those two requests in flight -----------------
       expect(pairingTable(owner).rows).toBeGreaterThan(0);
@@ -423,9 +431,9 @@ describe("two instances pair under pairing wire 4", () => {
 
       // --- the same link again, on the migrated table ------------------------
       // The old request went with the migration, so its code is dead...
-      await expect(
-        personRpc(requester, "a2a.pair.claim", { requestId: firstRequestId }),
-      ).rejects.toThrow(/unknown_request/);
+      await expect(personRpc(requester, "a2a.pair.claim", { requestId: firstRequestId })).rejects.toThrow(
+        /unknown_request/,
+      );
       // ...and a person asks again, as the page would tell them to.
       const requestId = await requestPairing({ requester, shareUrl: published.shareUrl, label: "reverse" });
       const code = await readPairingCode({ requester, requestId });

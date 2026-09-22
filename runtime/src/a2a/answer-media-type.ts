@@ -85,10 +85,7 @@ export function readA2aAnswerMediaType(header: string | null | undefined): strin
 }
 
 /** Is this what the call asked for? True when nothing was declared. */
-export function a2aAnswerMediaTypeIsExpected(
-  header: string | null | undefined,
-  expected: readonly string[],
-): boolean {
+export function a2aAnswerMediaTypeIsExpected(header: string | null | undefined, expected: readonly string[]): boolean {
   const type = readA2aAnswerMediaType(header);
   return type === null || expected.includes(type);
 }

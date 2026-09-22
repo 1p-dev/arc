@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { a2aShareTokenFingerprint, isA2aShareTokenShape, mintA2aShareToken } from "./share-token.js";
 import { a2aShareUrl, parseA2aShareUrl } from "./pairing/peer-client.js";
+import { a2aShareTokenFingerprint, isA2aShareTokenShape, mintA2aShareToken } from "./share-token.js";
 
 describe("the share token", () => {
   it("is 256 bits of base64url, and a fresh one every time", () => {
@@ -55,7 +55,6 @@ describe("the share token", () => {
     expect(a2aShareTokenFingerprint(token)).toBe(fingerprint);
     expect(a2aShareTokenFingerprint(mintA2aShareToken())).not.toBe(fingerprint);
   });
-
 });
 
 describe("the share URL the token goes in", () => {

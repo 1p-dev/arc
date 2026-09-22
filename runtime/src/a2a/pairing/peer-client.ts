@@ -23,17 +23,10 @@
  */
 
 import { A2A_JSON_ANSWER, A2aWrongAnswerError, refuseA2aWrongAnswer } from "../answer-media-type.js";
-import {
-  A2A_PAIRING_WIRE_VERSION,
-  isSupportedA2aPairingWireVersion,
-} from "../contract.js";
-import {
-  A2A_OUTBOUND_CAPS,
-  A2aOutboundBlockedError,
-  A2aOutboundCapError,
-} from "../outbound-fetch.js";
-import { createA2aSignedFetch } from "../signed-fetch.js";
+import { A2A_PAIRING_WIRE_VERSION, isSupportedA2aPairingWireVersion } from "../contract.js";
 import type { A2aInstanceIdentity } from "../identity.js";
+import { A2A_OUTBOUND_CAPS, A2aOutboundBlockedError, A2aOutboundCapError } from "../outbound-fetch.js";
+import { createA2aSignedFetch } from "../signed-fetch.js";
 
 /**
  * Where a published agent lives, as the person who pasted the link knows it.
@@ -137,8 +130,7 @@ export function parseA2aShareUrl(raw: string): A2aPeerTarget | null {
   }
   const segments = url.pathname.split("/").filter(Boolean);
   const marker = segments.indexOf(A2A_HTTP_ROUTE_PREFIX.replaceAll("/", ""));
-  const shareToken =
-    marker >= 0 && segments[marker + 1] === A2A_SHARE_ROUTE_SEGMENT ? segments[marker + 2] : undefined;
+  const shareToken = marker >= 0 && segments[marker + 1] === A2A_SHARE_ROUTE_SEGMENT ? segments[marker + 2] : undefined;
   if (!shareToken) {
     return null;
   }
@@ -355,10 +347,7 @@ export type A2aPeerPairingTransport = {
     target: A2aPeerTarget,
     body: A2aPairingRequestBody,
   ): Promise<A2aPeerCallResult<A2aPairingRequestReply>>;
-  provePairing(
-    target: A2aPeerTarget,
-    body: A2aPairingProveBody,
-  ): Promise<A2aPeerCallResult<A2aPairingProveReply>>;
+  provePairing(target: A2aPeerTarget, body: A2aPairingProveBody): Promise<A2aPeerCallResult<A2aPairingProveReply>>;
   pollPairing(target: A2aPeerTarget, body: A2aPairingStatusBody): Promise<A2aPeerCallResult<A2aPairingStatusReply>>;
 };
 

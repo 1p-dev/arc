@@ -61,9 +61,9 @@ describe("the deterministic A2A peer fixture", () => {
 
     // Serving again at the same address, and remembering nothing: the task
     // store is in memory and went with the old process.
-    await expect(
-      fetch(`${peer.url}/.well-known/agent-card.json`).then((response) => response.status),
-    ).resolves.toBe(200);
+    await expect(fetch(`${peer.url}/.well-known/agent-card.json`).then((response) => response.status)).resolves.toBe(
+      200,
+    );
     expect(await peer.received()).toEqual([]);
   });
 
@@ -75,9 +75,9 @@ describe("the deterministic A2A peer fixture", () => {
       await second.stop();
       // "Peer down" is exactly this, and the survivor must not notice.
       await expect(fetch(`${second.url}/.well-known/agent-card.json`)).rejects.toThrow();
-      await expect(
-        fetch(`${peer.url}/.well-known/agent-card.json`).then((response) => response.status),
-      ).resolves.toBe(200);
+      await expect(fetch(`${peer.url}/.well-known/agent-card.json`).then((response) => response.status)).resolves.toBe(
+        200,
+      );
     } finally {
       await second.stop();
     }

@@ -17,8 +17,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { loadConfig } from "../../config/config.js";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { listAgentsForGateway } from "../../gateway/session-utils.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { createA2aGrant } from "../store/grants.js";

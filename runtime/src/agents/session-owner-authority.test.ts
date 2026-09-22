@@ -162,11 +162,7 @@ describe("a remote peer is never the session owner", () => {
   });
 
   it("refuses the connection arm too, on every fact that arm reads", () => {
-    for (const connection of [
-      { scopes: [ADMIN_SCOPE] },
-      { senderIsOwner: true },
-      { trustedRunAuthority: true },
-    ]) {
+    for (const connection of [{ scopes: [ADMIN_SCOPE] }, { senderIsOwner: true }, { trustedRunAuthority: true }]) {
       expect(
         resolveSessionOwnerAuthority({
           sessionOwnerAuthority: true,

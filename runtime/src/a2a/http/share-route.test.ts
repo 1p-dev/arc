@@ -17,11 +17,11 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
-import { mintA2aShareToken } from "../share-token.js";
 import { ensureSelfA2aPeer } from "../service.js";
+import { mintA2aShareToken } from "../share-token.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
-import { a2aShareHttpHandler } from "./share-route.js";
 import { resetA2aPeerRateLimitsForTests } from "./peer-rate-limit.js";
+import { a2aShareHttpHandler } from "./share-route.js";
 
 /** The smallest real PNG: one transparent pixel. */
 const ONE_PIXEL_PNG = Buffer.from(

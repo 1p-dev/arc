@@ -37,10 +37,7 @@
  * a turn at all. `test/a2a/README.md` has the cost of a full boot.
  */
 
-import {
-  TEST_HARNESS_PROVIDER_ID,
-  testHarnessOrigin,
-} from "../../src/agents/test-harness/catalog.js";
+import { TEST_HARNESS_PROVIDER_ID, testHarnessOrigin } from "../../src/agents/test-harness/catalog.js";
 import type { TestHarnessCapture, TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
 import type { GatewayClient } from "../../src/gateway/client.js";
 import type { EasyInstance } from "./easy-instance.js";
@@ -124,10 +121,7 @@ export async function putHarnessScenario(params: {
  * transcript alone cannot give, because a turn that died before it reached a
  * provider settles much like one that ran.
  */
-export async function readHarnessRequests(params: {
-  origin: string;
-  key: string;
-}): Promise<TestHarnessCapture[]> {
+export async function readHarnessRequests(params: { origin: string; key: string }): Promise<TestHarnessCapture[]> {
   const response = await control(
     `${params.origin}/control/requests/${encodeURIComponent(params.key)}`,
     { method: "GET" },

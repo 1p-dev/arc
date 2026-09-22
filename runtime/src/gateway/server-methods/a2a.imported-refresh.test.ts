@@ -15,22 +15,18 @@
 
 import http from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
 import { A2A_RPC_METHODS } from "../../a2a/contract.js";
-import {
-  createA2aTestEnvironment,
-  createA2aTestKeys,
-  type A2aTestEnvironment,
-} from "../../a2a/a2a.test-helpers.js";
-import { importA2aShareProfileBeforeRegistration } from "../../a2a/profile/service.js";
-import { registerImportedAgent } from "../../a2a/pairing/register-imported.js";
 import { a2aProtocolUrl } from "../../a2a/pairing/peer-client.js";
+import { registerImportedAgent } from "../../a2a/pairing/register-imported.js";
+import { importA2aShareProfileBeforeRegistration } from "../../a2a/profile/service.js";
+import { A2A_NEUTRAL_SHARE_NAME } from "../../a2a/profile/share-profile.js";
 import { mintA2aShareToken } from "../../a2a/share-token.js";
 import { createA2aGrant } from "../../a2a/store/grants.js";
 import { getA2aPeer, upsertA2aPeer } from "../../a2a/store/peers.js";
 import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
 import { listAgentEntries } from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
-import { A2A_NEUTRAL_SHARE_NAME } from "../../a2a/profile/share-profile.js";
 import { clearConfigCache } from "../../config/io.js";
 import { GATEWAY_CLIENT_MODES } from "../protocol/client-info.js";
 import { a2aHandlers } from "./a2a.js";

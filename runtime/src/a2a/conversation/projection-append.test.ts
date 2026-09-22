@@ -167,10 +167,9 @@ describe("a remote agent's reply in its own chat", () => {
       correlationKey: "grant-1:ctx-1:msg-window",
     });
 
-    expect(
-      replayed.status,
-      "the dedupe reached past its own window, so the three docstrings understate it",
-    ).toBe("appended");
+    expect(replayed.status, "the dedupe reached past its own window, so the three docstrings understate it").toBe(
+      "appended",
+    );
     expect(assistantRows(), "the person read the same answer twice").toHaveLength(2);
   });
 
@@ -227,7 +226,12 @@ describe("a remote agent's reply in its own chat", () => {
   });
 
   it("refuses a chat whose session is gone, and never creates one", () => {
-    doubles.loadSessionEntry.mockReturnValue({ cfg: {}, storePath: undefined, entry: undefined, canonicalKey: SESSION_KEY });
+    doubles.loadSessionEntry.mockReturnValue({
+      cfg: {},
+      storePath: undefined,
+      entry: undefined,
+      canonicalKey: SESSION_KEY,
+    });
     const result = appendA2aProjectedReply({
       context: context(),
       text: "Late reply.",

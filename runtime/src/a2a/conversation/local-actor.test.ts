@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 /**
  * A person in the path breaks the chain; an agent-to-agent exchange does not.
  *
@@ -13,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
  * sends unable to take one hop, and the bound itself are all product here. Only
  * the temp database is a fixture.
  */
-
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer } from "../service.js";
@@ -21,8 +19,8 @@ import { getA2aContext, openA2aContext } from "../store/contexts.js";
 import { createA2aGrant } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
-import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
 import { resetA2aChainsForLocalTurn, resolveA2aLocalActor, takeA2aOutboundHop } from "./local-actor.js";
+import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
 
 const REMOTE = createA2aTestKeys();
 const SESSION_KEY = "agent:acme-researcher:main";

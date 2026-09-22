@@ -18,7 +18,6 @@ import { deriveDeviceIdFromPublicKey } from "../../infra/device-identity.js";
 import { db, optionalText, type Row, rowToPeer } from "./rows.js";
 import type { A2aPeer } from "./types.js";
 
-
 /** A peer's id: the SHA-256 of its raw Ed25519 public key. */
 export function deriveA2aPeerKeyId(publicKey: string): string {
   const keyId = deriveDeviceIdFromPublicKey(publicKey);
@@ -75,11 +74,9 @@ export async function upsertA2aPeer(params: {
   if (existing) {
     if (params.label !== undefined && params.label !== existing.label) {
       await runEasyDbWrite(() =>
-        db().prepare("UPDATE a2a_peers SET label = ?, updated_at = ? WHERE peer_id = ?").run(
-          params.label ?? null,
-          now,
-          existing.peerId,
-        ),
+        db()
+          .prepare("UPDATE a2a_peers SET label = ?, updated_at = ? WHERE peer_id = ?")
+          .run(params.label ?? null, now, existing.peerId),
       );
       return { ...existing, label: optionalText(params.label), updatedAtMs: now };
     }

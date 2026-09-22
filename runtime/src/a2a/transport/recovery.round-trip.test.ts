@@ -31,19 +31,19 @@ vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal
 }));
 
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { type A2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_TEST_HOST_AGENT, startA2aRouteHarness, type A2aRouteHarness } from "../a2a-route.test-helpers.js";
+import { type A2aTestKeys } from "../a2a.test-helpers.js";
+import { a2aTaskKey } from "../conversation/correlation.js";
+import type { A2aIngressOutcome } from "../conversation/ingress.js";
+import { registerA2aConversationObserver } from "../conversation/native-state.js";
+import type { A2aConversationOutput, A2aReplyWatchDeps } from "../conversation/reply-source.js";
 import { configureA2aProtocolRoute } from "../http/protocol-route.js";
-import { createA2aGrant } from "../store/grants.js";
 import { getA2aContext, openA2aContext } from "../store/contexts.js";
+import { createA2aGrant } from "../store/grants.js";
 import { getA2aTask, recordA2aTaskState, touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
-import { A2A_GRANT_BUDGET, admitA2aGrantTurn } from "./grant-budget.js";
-import { a2aTaskKey } from "../conversation/correlation.js";
-import { registerA2aConversationObserver } from "../conversation/native-state.js";
 import { createA2aSdkTransport, forgetA2aPeerCard } from "./client.js";
-import type { A2aConversationOutput, A2aReplyWatchDeps } from "../conversation/reply-source.js";
-import type { A2aIngressOutcome } from "../conversation/ingress.js";
+import { A2A_GRANT_BUDGET, admitA2aGrantTurn } from "./grant-budget.js";
 import type { A2aInboundEvent, A2aTransport } from "./types.js";
 
 let harness: A2aRouteHarness;
@@ -119,7 +119,10 @@ const correlationFor = (messageId: string) => ({
   messageId,
 });
 
-async function streamAndCollect(text: string, messageId: string): Promise<{ events: A2aInboundEvent[]; taskId?: string }> {
+async function streamAndCollect(
+  text: string,
+  messageId: string,
+): Promise<{ events: A2aInboundEvent[]; taskId?: string }> {
   const events: A2aInboundEvent[] = [];
   const result = await transport.stream(
     { correlation: correlationFor(messageId), text, author: { kind: "human", displayName: "Ada" } },
@@ -310,7 +313,10 @@ describe("re-attaching to a task whose stream was lost", () => {
     expect(marksAsked, "a peer read another grant's conversation").toEqual([]);
     // The control: the row really does exist, under the OTHER grant. Without
     // this the case could pass against a harness that never wrote one.
-    expect(getA2aTask(a2aTaskKey(theirs.grantId, theirs.peerTaskId)), "the fixture wrote no row to be refused").toBeTruthy();
+    expect(
+      getA2aTask(a2aTaskKey(theirs.grantId, theirs.peerTaskId)),
+      "the fixture wrote no row to be refused",
+    ).toBeTruthy();
   });
 });
 
@@ -331,7 +337,10 @@ describe("re-attaching to a task whose stream was lost", () => {
 describe("asking again after a task that has already finished", () => {
   const LATE_SENDS: A2aConversationOutput[] = [
     { kind: "reply", reply: { entryId: "entry-late-1", parts: [{ kind: "text", text: "the figures moved" }] } },
-    { kind: "reply", reply: { entryId: "entry-late-2", parts: [{ kind: "text", text: "and the meeting is on Tuesday" }] } },
+    {
+      kind: "reply",
+      reply: { entryId: "entry-late-2", parts: [{ kind: "text", text: "and the meeting is on Tuesday" }] },
+    },
     { kind: "settled", reason: "turn_settled" },
   ];
 
@@ -343,7 +352,9 @@ describe("asking again after a task that has already finished", () => {
     ]);
     const first = await streamAndCollect("finish it", messageId);
     const taskId = first.taskId ?? "";
-    expect(getA2aTask(a2aTaskKey(harness.grantId, taskId))?.state, "the fixture's task never finished").toBe("completed");
+    expect(getA2aTask(a2aTaskKey(harness.grantId, taskId))?.state, "the fixture's task never finished").toBe(
+      "completed",
+    );
     marksAsked = [];
     watchDepsAsked = [];
     return taskId;
@@ -399,7 +410,10 @@ describe("asking again after a task that has already finished", () => {
     await configureWith([{ kind: "settled", reason: "deadline" }]);
     const open = await streamAndCollect("take your time", "m-once-open");
     watchDepsAsked = [];
-    await transport.resubscribe({ correlation: correlationFor("m-once-open"), peerTaskId: open.taskId ?? "" }, () => {});
+    await transport.resubscribe(
+      { correlation: correlationFor("m-once-open"), peerTaskId: open.taskId ?? "" },
+      () => {},
+    );
     expect(watchDepsAsked).toHaveLength(1);
     expect(watchDepsAsked[0]?.startGraceMs).toBeUndefined();
     expect(watchDepsAsked[0]?.turnInFlight).toBeUndefined();
@@ -412,7 +426,12 @@ describe("asking again after a task that has already finished", () => {
     const first = await streamAndCollect("something long", "m-canceled");
     const taskId = first.taskId ?? "";
     const taskKey = a2aTaskKey(harness.grantId, taskId);
-    await recordA2aTaskState({ contextKey: hostedContextKey(), grantId: harness.grantId, peerTaskId: taskId, state: "canceled" });
+    await recordA2aTaskState({
+      contextKey: hostedContextKey(),
+      grantId: harness.grantId,
+      peerTaskId: taskId,
+      state: "canceled",
+    });
     const before = getA2aTask(taskKey);
     expect(before?.state, "the fixture's task was never canceled").toBe("canceled");
     const told: string[] = [];
@@ -609,7 +628,10 @@ describe("a task that is not a hosted conversation's", () => {
       author: { kind: "agent" as const, displayName: "the other instance" },
     };
     const unary = await transport.send(message);
-    const streamed = await transport.stream({ ...message, correlation: { ...message.correlation, messageId: "m-ours-stream" } }, () => {});
+    const streamed = await transport.stream(
+      { ...message, correlation: { ...message.correlation, messageId: "m-ours-stream" } },
+      () => {},
+    );
 
     // BOTH ROWS OF THE TABLE, AND THEY ANSWER DIFFERENTLY ON PURPOSE.
     // `sendMessage` refuses cleanly as a JSON-RPC error. `sendMessageStream`
@@ -637,7 +659,11 @@ describe("a task that is not a hosted conversation's", () => {
     delivered = [];
 
     const result = await transport.stream(
-      { correlation: correlationFor("m-hosted-control"), text: "a real one", author: { kind: "human", displayName: "Ada" } },
+      {
+        correlation: correlationFor("m-hosted-control"),
+        text: "a real one",
+        author: { kind: "human", displayName: "Ada" },
+      },
       () => {},
     );
 

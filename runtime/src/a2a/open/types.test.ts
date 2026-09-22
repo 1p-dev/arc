@@ -10,11 +10,11 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../pairing/peer-client.js";
-import { A2A_OPEN_REQUIRED_PRINCIPAL, resolveA2aOpenEligibility } from "./eligibility.js";
 import { A2A_GRANT_BUDGET } from "../transport/grant-budget.js";
+import { A2A_OPEN_REQUIRED_PRINCIPAL, resolveA2aOpenEligibility } from "./eligibility.js";
 import {
   A2A_OPEN_ALWAYS_ON_GUARDS,
   A2A_OPEN_BUSINESS_LIMITS,
@@ -39,9 +39,7 @@ describe("the open vocabulary", () => {
     // The copy exists so this module is not dragged into the signing transport.
     // This is what stops it becoming a second answer.
     expect(A2A_OPEN_ROUTE_PREFIX).toBe(`${A2A_HTTP_ROUTE_PREFIX}/open`);
-    expect(a2aOpenUrl({ origin: "https://acme.example", token: "abc" })).toBe(
-      "https://acme.example/__a2a__/open/abc",
-    );
+    expect(a2aOpenUrl({ origin: "https://acme.example", token: "abc" })).toBe("https://acme.example/__a2a__/open/abc");
   });
 
   it("opens in the export direction, which is somebody else using one of ours", () => {

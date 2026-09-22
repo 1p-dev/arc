@@ -258,9 +258,9 @@ describe("easy.db schema", () => {
     const db = new DatabaseSync(":memory:");
     migrateEasyDb(db);
 
-    const columns = (
-      db.prepare("PRAGMA table_info(a2a_published_agents)").all() as Array<{ name: string }>
-    ).map((column) => column.name);
+    const columns = (db.prepare("PRAGMA table_info(a2a_published_agents)").all() as Array<{ name: string }>).map(
+      (column) => column.name,
+    );
     expect(columns).toEqual(expect.arrayContaining(["share_token", "share_description"]));
 
     const insert = db.prepare(
@@ -569,9 +569,7 @@ describe("easy.db schema", () => {
     // must not take it away.
     insertRequest("wire-4-request");
     migrateEasyDb(db);
-    expect(db.prepare("SELECT request_id FROM a2a_pairing_requests").all()).toEqual([
-      { request_id: "wire-4-request" },
-    ]);
+    expect(db.prepare("SELECT request_id FROM a2a_pairing_requests").all()).toEqual([{ request_id: "wire-4-request" }]);
     db.close();
   });
 
@@ -612,7 +610,13 @@ describe("easy.db schema", () => {
     expect(
       db.prepare("SELECT request_id, direction, publication_id, code, claimed_origin FROM a2a_pairing_requests").all(),
     ).toEqual([
-      { request_id: "asked-before", direction: "import", publication_id: "pub-1", code: "a-secret", claimed_origin: null },
+      {
+        request_id: "asked-before",
+        direction: "import",
+        publication_id: "pub-1",
+        code: "a-secret",
+        claimed_origin: null,
+      },
     ]);
     expect(before).toHaveLength(1);
     // And a second boot is a no-op.

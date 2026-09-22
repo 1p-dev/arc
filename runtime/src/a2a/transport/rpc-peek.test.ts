@@ -11,8 +11,8 @@
 
 import { describe, expect, it } from "vitest";
 import { A2A_EASY_METADATA_KEY, readEasyWireEnvelope, writeEasyWireEnvelope } from "../wire/envelope.js";
-import { loadA2aSdk } from "./sdk-load.js";
 import { peekA2aRpcRequest } from "./rpc-peek.js";
+import { loadA2aSdk } from "./sdk-load.js";
 
 describe("peeking at a JSON-RPC body", () => {
   it("finds the envelope, the ids and the text size in a body the SDK serialised", async () => {
@@ -49,7 +49,9 @@ describe("peeking at a JSON-RPC body", () => {
   });
 
   it("treats a method it has never heard of as carrying no message, so the SDK refuses it", () => {
-    const peek = peekA2aRpcRequest(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "SendMessageQuietly", params: { message: {} } }));
+    const peek = peekA2aRpcRequest(
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "SendMessageQuietly", params: { message: {} } }),
+    );
     expect(peek.ok && peek.carriesMessage).toBe(false);
   });
 

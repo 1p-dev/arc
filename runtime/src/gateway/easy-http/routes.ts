@@ -1,3 +1,4 @@
+import { handleA2aSharedAvatarRequest } from "../../a2a/profile/avatar-route.js";
 import {
   AVATAR_POOL_CACHE_CONTROL,
   AVATAR_VERSION_PARAM,
@@ -15,7 +16,6 @@ import { easyWorkspaceDir, resolveEasyConfigHome } from "../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { registerEasyAdminCompatibilityRoute } from "../../platform/easy-admin/compat-http.js";
 import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
-import { handleA2aSharedAvatarRequest } from "../../a2a/profile/avatar-route.js";
 import { configureProjectAvatarStorage, handleProjectAvatarHttpRequest } from "../../projects/avatars.js";
 import { handleWorkspaceOAuthCallback } from "../../workspaces/sync.js";
 // eslint-disable-next-line -- verbatim-move alias for the seam name
@@ -24,24 +24,24 @@ const getConfigHome = (): string => resolveEasyConfigHome();
 const resolveWorkspaceDir = easyWorkspaceDir;
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { resolveEasyStateDir } from "../../canon/paths.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
+import { admitA2aHostedContext } from "../../a2a/conversation/admission.js";
+import { installA2aReplyPokeCallback } from "../../a2a/conversation/reply-poke.js";
+import { a2aOfferedFilesFor } from "../../a2a/files/conversation-files-offer.js";
+import { installA2aInstanceTransfer } from "../../a2a/files/instance-transfer-adapter.js";
+import { A2A_OPEN_ROUTE_PREFIX, a2aOpenHttpHandler, configureA2aOpenRoute } from "../../a2a/http/open-route.js";
 import { a2aHttpHandler } from "../../a2a/http/pairing-route.js";
 import {
   A2A_AGENT_ROUTE_PREFIX,
   a2aProtocolHttpHandler,
   configureA2aProtocolRoute,
 } from "../../a2a/http/protocol-route.js";
-import { A2A_OPEN_ROUTE_PREFIX, a2aOpenHttpHandler, configureA2aOpenRoute } from "../../a2a/http/open-route.js";
-import { admitA2aHostedContext } from "../../a2a/conversation/admission.js";
-import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
-import { loadSessionEntry } from "../session-utils.lookup.js";
-import { installA2aReplyPokeCallback } from "../../a2a/conversation/reply-poke.js";
-import { a2aOfferedFilesFor } from "../../a2a/files/conversation-files-offer.js";
-import { installA2aInstanceTransfer } from "../../a2a/files/instance-transfer-adapter.js";
-import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
+import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
+import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
+import { resolveEasyStateDir } from "../../canon/paths.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
+import { loadSessionEntry } from "../session-utils.lookup.js";
 import { jobsHttpHandler } from "./handler.js";
 
 /**

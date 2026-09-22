@@ -81,7 +81,11 @@ export function request(options: { method: string; url: string; body?: string })
   return req;
 }
 
-export async function call(options: { method: string; url: string; body?: string }): Promise<Captured & { owned: boolean }> {
+export async function call(options: {
+  method: string;
+  url: string;
+  body?: string;
+}): Promise<Captured & { owned: boolean }> {
   const { res, captured } = captureResponse();
   const owned = await a2aOpenHttpHandler(request(options), res);
   return { ...captured, owned };

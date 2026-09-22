@@ -31,6 +31,12 @@ import http from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../canon/a2a-grant-state.js";
 import {
+  createA2aTestEnvironment,
+  createA2aTestKeys,
+  type A2aTestEnvironment,
+  type A2aTestKeys,
+} from "./a2a.test-helpers.js";
+import {
   A2A_EVENT_STREAM_ANSWER,
   A2A_JSON_ANSWER,
   A2aWrongAnswerError,
@@ -38,9 +44,8 @@ import {
   readA2aAnswerMediaType,
   refuseA2aWrongAnswer,
 } from "./answer-media-type.js";
-import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment, type A2aTestKeys } from "./a2a.test-helpers.js";
-import { reconcileA2aExchange } from "./conversation/reconcile.js";
 import { A2A_PAIRING_WIRE_VERSION } from "./contract.js";
+import { reconcileA2aExchange } from "./conversation/reconcile.js";
 import { createHttpA2aPeerPairingTransport, type A2aPeerTarget } from "./pairing/peer-client.js";
 import { fetchA2aShareProfile } from "./profile/fetch.js";
 import { ensureSelfA2aPeer } from "./service.js";
@@ -112,8 +117,12 @@ describe("the rule itself", () => {
     expect(() => refuseA2aWrongAnswer(new Response("<p>", { status: 200, headers: html }), [A2A_JSON_ANSWER])).toThrow(
       A2aWrongAnswerError,
     );
-    expect(() => refuseA2aWrongAnswer(new Response("<p>", { status: 404, headers: html }), [A2A_JSON_ANSWER])).not.toThrow();
-    expect(() => refuseA2aWrongAnswer(new Response("<p>", { status: 502, headers: html }), [A2A_JSON_ANSWER])).not.toThrow();
+    expect(() =>
+      refuseA2aWrongAnswer(new Response("<p>", { status: 404, headers: html }), [A2A_JSON_ANSWER]),
+    ).not.toThrow();
+    expect(() =>
+      refuseA2aWrongAnswer(new Response("<p>", { status: 502, headers: html }), [A2A_JSON_ANSWER]),
+    ).not.toThrow();
   });
 
   it("says what came back and never where it came from", () => {
@@ -279,10 +288,7 @@ describe("the other two callers of the same rule", () => {
   it("reads a redeploying peer's share card as unreachable, not as a card it cannot read", async () => {
     // `malformed` is the terminal reading: "the other instance sent a card this
     // build cannot read", about an instance that is merely restarting.
-    const result = await fetchA2aShareProfile(
-      { origin, shareToken: "t".repeat(43) },
-      { personApprovedOrigin: true },
-    );
+    const result = await fetchA2aShareProfile({ origin, shareToken: "t".repeat(43) }, { personApprovedOrigin: true });
     expect(result).toMatchObject({ ok: false, reason: "unreachable" });
     if (result.ok) {
       return;

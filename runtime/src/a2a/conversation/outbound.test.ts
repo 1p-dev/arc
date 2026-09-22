@@ -23,12 +23,12 @@ import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcr
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer, resolveImportedA2aTarget, type A2aImportedTarget } from "../service.js";
+import { getA2aContext, listA2aContextsForSession, recordA2aContextChain } from "../store/contexts.js";
 import { createA2aGrant, registerA2aImportedAgent } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
-import { getA2aContext, listA2aContextsForSession, recordA2aContextChain } from "../store/contexts.js";
-import { A2A_MAX_CAUSAL_HOPS } from "./hop-guard.js";
 import type { A2aOutboundMessage, A2aSendResult, A2aTransport } from "../transport/types.js";
+import { A2A_MAX_CAUSAL_HOPS } from "./hop-guard.js";
 import { sendA2aConversationMessage, type A2aOutboundDeps } from "./outbound.js";
 
 const REMOTE = createA2aTestKeys();
@@ -100,8 +100,9 @@ function deliveryNotices(): Array<{ state: string; text: string }> {
     } catch {
       continue;
     }
-    const message = (parsed as { message?: { openclawSystem?: { type?: string; data?: { a2aDelivery?: string } }; content?: unknown } })
-      ?.message;
+    const message = (
+      parsed as { message?: { openclawSystem?: { type?: string; data?: { a2aDelivery?: string } }; content?: unknown } }
+    )?.message;
     const system = message?.openclawSystem;
     if (system?.type !== "a2a-delivery-failed") {
       continue;
@@ -512,7 +513,12 @@ describe("what the chat is told when the answer does not simply arrive", () => {
 
 /** One chat's whole transcript, or "" when it has none yet. */
 describe("a message that carries files", () => {
-  const OFFER = { v: 1, setId: "f".repeat(64), manifestUrl: "https://here.example/__files__/xfer_x/manifest", fileCount: 2 };
+  const OFFER = {
+    v: 1,
+    setId: "f".repeat(64),
+    manifestUrl: "https://here.example/__files__/xfer_x/manifest",
+    fileCount: 2,
+  };
   const carrying = (): A2aTransport => ({ ...recordingTransport(), carriesFiles: true });
 
   async function sendWithFiles(params: {

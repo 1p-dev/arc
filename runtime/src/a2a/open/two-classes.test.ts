@@ -23,8 +23,8 @@ import { authorizeA2aRequest } from "../service.js";
 import { createA2aGrant, listA2aGrants } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { admitOpenA2aRequest } from "./admission.js";
-import { mintA2aOpenToken } from "./token.js";
 import { openTheLink, startOpenTestHarness, type OpenTestHarness } from "./open.test-helpers.js";
+import { mintA2aOpenToken } from "./token.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
 
 const REMOTE = createA2aTestKeys();

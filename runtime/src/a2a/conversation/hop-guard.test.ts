@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import {
-  A2A_MAX_CAUSAL_HOPS,
-  a2aHopsRemaining,
-  advanceA2aHopChain,
-  readA2aHopChain,
-} from "./hop-guard.js";
-import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION, readEasyWireEnvelope, writeEasyWireEnvelope } from "../wire/envelope.js";
+  A2A_EASY_METADATA_KEY,
+  A2A_EASY_WIRE_VERSION,
+  readEasyWireEnvelope,
+  writeEasyWireEnvelope,
+} from "../wire/envelope.js";
+import { A2A_MAX_CAUSAL_HOPS, a2aHopsRemaining, advanceA2aHopChain, readA2aHopChain } from "./hop-guard.js";
 
 /**
  * The bound on a conversation that spans two instances.
@@ -61,7 +61,13 @@ describe("the remote hop guard", () => {
     for (const chain of [null, "chain", { id: "x" }, { hop: 2 }, { id: "", hop: 2 }]) {
       expect(readA2aHopChain(chain)).toBeUndefined();
     }
-    const bag = { [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind: "agent", displayName: "Rae" }, chain: "nonsense" } };
+    const bag = {
+      [A2A_EASY_METADATA_KEY]: {
+        v: A2A_EASY_WIRE_VERSION,
+        author: { kind: "agent", displayName: "Rae" },
+        chain: "nonsense",
+      },
+    };
     const read = readEasyWireEnvelope(bag);
     expect(read.ok).toBe(true);
     expect(read.ok ? read.envelope.chain : "unset").toBeUndefined();

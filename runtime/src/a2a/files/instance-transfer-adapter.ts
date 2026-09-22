@@ -80,9 +80,8 @@ import { registerA2aConversationObserver, type A2aArtifactNotice } from "../conv
 import { ensureSelfA2aPeer } from "../service.js";
 import { getA2aGrant } from "../store/grants.js";
 import type { A2aOfferedFileSet } from "../transport/reply-stream.js";
-import { a2aTransferOfferPartJson } from "../wire/transfer-offer.js";
 import { isA2aTwoInstanceTestMode } from "../two-instance-test-mode.js";
-import { a2aTransferOfferClaims } from "./transfer-offer-claims.js";
+import { a2aTransferOfferPartJson } from "../wire/transfer-offer.js";
 import {
   a2aTransferMayServe,
   a2aTransferPublicBaseUrl,
@@ -96,6 +95,7 @@ import {
   createA2aTransferNoticeQueue,
   type A2aTransferNoticeQueue,
 } from "./transfer-notice.js";
+import { a2aTransferOfferClaims } from "./transfer-offer-claims.js";
 import {
   admitA2aTransferStorage,
   encodeA2aTransferDestination,
@@ -451,7 +451,8 @@ export const A2A_TRANSFER_OFFER_OBSERVER_ID = "a2a-instance-transfer";
 export async function acceptA2aOfferedArtifact(
   notice: A2aArtifactNotice,
   adapterOf: () => Promise<
-    (Pick<A2aInstanceTransferAdapter, "accept"> & Partial<Pick<A2aInstanceTransferAdapter, "component" | "notices">>) | null
+    | (Pick<A2aInstanceTransferAdapter, "accept"> & Partial<Pick<A2aInstanceTransferAdapter, "component" | "notices">>)
+    | null
   > = getA2aInstanceTransfer,
 ): Promise<void> {
   if (notice.offer === undefined || !notice.localSessionKey) {
@@ -463,7 +464,12 @@ export async function acceptA2aOfferedArtifact(
   // BEFORE the accept, because the component says `offered` from inside it: a NEW set that came with a
   // delivered message has its first entry wait for that message's row (`transfer-notice.ts`).
   const offeredSetId = (notice.offer as { setId?: unknown } | null)?.setId;
-  if (notice.deliveredMessageKey && typeof offeredSetId === "string" && adapter?.component && !adapter.component.status(offeredSetId)) {
+  if (
+    notice.deliveredMessageKey &&
+    typeof offeredSetId === "string" &&
+    adapter?.component &&
+    !adapter.component.status(offeredSetId)
+  ) {
     adapter.notices?.holdForMessage(offeredSetId, {
       sessionKey: notice.localSessionKey,
       clientMessageId: notice.deliveredMessageKey,

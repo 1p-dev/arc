@@ -182,7 +182,10 @@ describe("a person on one instance talks to an agent on another", () => {
         (messages ?? []).filter((row) => row.role === role && JSON.stringify(row).includes(word)).length;
       expect(rowsWith(mine.messages, "user"), "the reply came back as a new prompt").toBe(1);
       // (1) THE SEND IS THE AGENT'S REPLY OVER HERE: one assistant row, once.
-      expect(rowsWith(mine.messages, "assistant", sent), "the send did not land exactly once as the agent's reply").toBe(1);
+      expect(
+        rowsWith(mine.messages, "assistant", sent),
+        "the send did not land exactly once as the agent's reply",
+      ).toBe(1);
 
       const theirs = await paired.owner.rpc<{ messages?: Array<{ role?: string }> }>("chat.history", {
         sessionKey: paired.hostedChatKey,
@@ -193,7 +196,9 @@ describe("a person on one instance talks to an agent on another", () => {
       // (2) THE AGENT'S PROSE STAYED WITH ITS OPERATOR. The control first: the
       // closing line is in the host's own chat, so its absence over there is
       // about words that exist.
-      expect(rowsWith(theirs.messages, "assistant", closing), "the host's closing prose is not in its own chat").toBe(1);
+      expect(rowsWith(theirs.messages, "assistant", closing), "the host's closing prose is not in its own chat").toBe(
+        1,
+      );
       expect(await everythingOnTheImporter(), "the host's prose reached the importer").not.toContain(closing);
 
       // And a model on the OTHER instance really served it, which the transcript

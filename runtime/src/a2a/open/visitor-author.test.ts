@@ -24,7 +24,6 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
 import {
   buildMidTurnRemoteAuthorHeader,

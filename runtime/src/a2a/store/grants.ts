@@ -14,12 +14,11 @@
 
 import crypto from "node:crypto";
 import { isA2aGrantUsable, type A2aGrantDirection, type A2aGrantState } from "../../canon/a2a-grant-state.js";
-import { normalizeA2aOrigin } from "../origin.js";
 import { runEasyDbWrite } from "../../easy-db/database.js";
+import { normalizeA2aOrigin } from "../origin.js";
 import { markA2aContextsRevoked } from "./contexts.js";
 import { db, type Row, rowToGrant } from "./rows.js";
 import type { A2aGrant, A2aImportedAgent } from "./types.js";
-
 
 export function getA2aGrant(grantId: string): A2aGrant | null {
   const row = db().prepare("SELECT * FROM a2a_grants WHERE grant_id = ?").get(grantId) as
@@ -171,7 +170,9 @@ export async function activateA2aGrant(grantId: string, now: () => number = Date
   const at = now();
   await runEasyDbWrite(() =>
     db()
-      .prepare("UPDATE a2a_grants SET state = 'active', approved_at = ?, updated_at = ? WHERE grant_id = ? AND state = 'pending'")
+      .prepare(
+        "UPDATE a2a_grants SET state = 'active', approved_at = ?, updated_at = ? WHERE grant_id = ? AND state = 'pending'",
+      )
       .run(at, at, grantId),
   );
   const grant = getA2aGrant(grantId);
@@ -196,7 +197,9 @@ export async function revokeA2aGrant(grantId: string, now: () => number = Date.n
   const at = now();
   await runEasyDbWrite(() =>
     db()
-      .prepare("UPDATE a2a_grants SET state = 'revoked', revoked_at = ?, updated_at = ? WHERE grant_id = ? AND state <> 'revoked'")
+      .prepare(
+        "UPDATE a2a_grants SET state = 'revoked', revoked_at = ?, updated_at = ? WHERE grant_id = ? AND state <> 'revoked'",
+      )
       .run(at, at, grantId),
   );
   await markA2aContextsRevoked(grantId, now);
@@ -206,7 +209,6 @@ export async function revokeA2aGrant(grantId: string, now: () => number = Date.n
 // ---------------------------------------------------------------------------
 // Imported registrations: an approved import grant's local projection
 // ---------------------------------------------------------------------------
-
 
 export function getA2aImportedAgent(localAgentId: string): A2aImportedAgent | null {
   const row = db().prepare("SELECT * FROM a2a_imported_agents WHERE local_agent_id = ?").get(localAgentId) as
@@ -227,9 +229,7 @@ export function getA2aImportedAgentByGrant(grantId: string): A2aImportedAgent | 
 }
 
 export function listA2aImportedAgents(): A2aImportedAgent[] {
-  const rows = db()
-    .prepare("SELECT * FROM a2a_imported_agents ORDER BY created_at ASC")
-    .all() as Row[];
+  const rows = db().prepare("SELECT * FROM a2a_imported_agents ORDER BY created_at ASC").all() as Row[];
   return rows.map((row) => ({
     localAgentId: String(row.local_agent_id),
     grantId: String(row.grant_id),

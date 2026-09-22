@@ -283,7 +283,10 @@ describe("a second module graph registers the same installers as different funct
     expect(runner.getHookCount("before_prompt_build")).toBe(1);
     // And the harm itself: the runner CONCATENATES what two handlers return,
     // so two handlers sent the tail line and the final system context twice.
-    const built = await runner.runBeforePromptBuild({ prompt: "p", messages: [], phase: "context" } as never, {} as never);
+    const built = await runner.runBeforePromptBuild(
+      { prompt: "p", messages: [], phase: "context" } as never,
+      {} as never,
+    );
     expect(built?.appendTrailingModelContext).toBe(TAIL_LINE);
     expect(built?.appendFinalSystemContext).toBe("the role and agent half");
   });

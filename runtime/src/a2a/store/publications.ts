@@ -22,7 +22,6 @@ import { isA2aShareTokenShape } from "../share-token.js";
 import { db, optionalText, type Row, rowToPublication } from "./rows.js";
 import type { A2aPublishedAgent } from "./types.js";
 
-
 export function getA2aPublishedAgent(publicationId: string): A2aPublishedAgent | null {
   const row = db().prepare("SELECT * FROM a2a_published_agents WHERE publication_id = ?").get(publicationId) as
     | Record<string, unknown>
@@ -57,7 +56,9 @@ export function findA2aPublishedAgentByShareToken(shareToken: string): A2aPublis
 export function listA2aPublishedAgents(hostPeerId?: string): A2aPublishedAgent[] {
   const rows = (
     hostPeerId
-      ? db().prepare("SELECT * FROM a2a_published_agents WHERE host_peer_id = ? ORDER BY created_at ASC").all(hostPeerId)
+      ? db()
+          .prepare("SELECT * FROM a2a_published_agents WHERE host_peer_id = ? ORDER BY created_at ASC")
+          .all(hostPeerId)
       : db().prepare("SELECT * FROM a2a_published_agents ORDER BY created_at ASC").all()
   ) as Row[];
   return rows.map(rowToPublication);
@@ -87,8 +88,7 @@ export async function upsertA2aPublishedAgent(params: {
     const displayName = params.displayName ?? existing.displayName;
     // The empty string is a real instruction here and `??` would swallow it: an
     // operator deleting the description they wrote must not silently keep it.
-    const description =
-      params.description === undefined ? existing.description : optionalText(params.description);
+    const description = params.description === undefined ? existing.description : optionalText(params.description);
     const shareToken = params.shareToken ?? existing.shareToken;
     // `undefined` leaves the project alone and `null` clears it back to the
     // default: an upsert that happens to omit the field must not silently

@@ -19,11 +19,7 @@
 
 import crypto from "node:crypto";
 import type { A2aOutboundCaps } from "../outbound-fetch.js";
-import {
-  A2A_CONTENT_IDLE_TIMEOUT_MS,
-  A2A_CONTENT_REFUSALS,
-  A2A_CONTENT_TOTAL_TIMEOUT_MS,
-} from "./content-contract.js";
+import { A2A_CONTENT_IDLE_TIMEOUT_MS, A2A_CONTENT_REFUSALS, A2A_CONTENT_TOTAL_TIMEOUT_MS } from "./content-contract.js";
 
 /**
  * Every way a download ends badly, in one vocabulary.

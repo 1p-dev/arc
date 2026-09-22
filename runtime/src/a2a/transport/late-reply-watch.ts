@@ -164,9 +164,7 @@ const UNDELIVERED_TEXT =
  * would be a lost poke rather than a lost notice, and a chat that cannot be
  * written to is a warning in the journal.
  */
-async function noteA2aSendUndelivered(
-  conversation: Pick<A2aContext, "contextKey" | "localSessionKey">,
-): Promise<void> {
+async function noteA2aSendUndelivered(conversation: Pick<A2aContext, "contextKey" | "localSessionKey">): Promise<void> {
   try {
     const latestTask = listA2aTasksForContext(conversation.contextKey).at(-1)?.taskKey;
     const written = await appendSystemEntryInSessionLane({
@@ -304,7 +302,9 @@ export function watchForA2aLateReply(
   } catch (error) {
     // Called from a stream's `finally`, where a throw would replace the
     // stream's own outcome. A store that cannot be read starts no watcher.
-    log.warn(`evt=a2a_late_reply_watch_failed context=${contextKey} detail=${JSON.stringify(error instanceof Error ? error.name : "error")}`);
+    log.warn(
+      `evt=a2a_late_reply_watch_failed context=${contextKey} detail=${JSON.stringify(error instanceof Error ? error.name : "error")}`,
+    );
     return null;
   }
   watching.add(contextKey);
@@ -316,7 +316,11 @@ export function watchForA2aLateReply(
         // NOTHING IS PROJECTED. This watcher wants the moment the turn settles
         // and never a row: what the importer may read is decided when it pulls.
         project: () => null,
-        deps: { deadlineMs: A2A_LATE_REPLY_WATCH_CEILING_MS, pollMs: LATE_REPLY_POLL_MS, ...(deps.sleep ? { sleep: deps.sleep } : {}) },
+        deps: {
+          deadlineMs: A2A_LATE_REPLY_WATCH_CEILING_MS,
+          pollMs: LATE_REPLY_POLL_MS,
+          ...(deps.sleep ? { sleep: deps.sleep } : {}),
+        },
       })) {
         if (output.kind === "settled" && output.reason !== "deadline") {
           watching.delete(contextKey);

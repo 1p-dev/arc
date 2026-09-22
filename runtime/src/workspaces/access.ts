@@ -1,10 +1,10 @@
 import path from "node:path";
 import { assertNotImportedAgent } from "../agents/policy/imported-agents.js";
-import { ENGRAM_AGENT_ID, isRequiredSystemAgentId, isSystemAgentTag } from "../agents/policy/system-agents.js";
 import {
   agentHasLocalResourcePrincipal,
   resolveAgentLocalResourcePrincipal,
 } from "../agents/policy/local-resource-principal.js";
+import { ENGRAM_AGENT_ID, isRequiredSystemAgentId, isSystemAgentTag } from "../agents/policy/system-agents.js";
 import { getAgentTags } from "../agents/tags/store.js";
 import { isSamePath, isWithin, relativeWithin } from "../canon/paths.js";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";

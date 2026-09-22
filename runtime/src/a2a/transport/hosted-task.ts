@@ -16,9 +16,9 @@
  * protocol; this module only decides them.
  */
 
+import type { A2aHopAdvance } from "../conversation/hop-guard.js";
 import { getA2aContext, advanceA2aContextChain, listA2aContextsForGrant } from "../store/contexts.js";
 import type { A2aContext } from "../store/types.js";
-import type { A2aHopAdvance } from "../conversation/hop-guard.js";
 
 /** Conversations this grant still holds open, which is what the bound counts. */
 export function countOpenA2aConversations(grantId: string): number {

@@ -19,12 +19,11 @@
 import type { Message, SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
-import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
+import type { A2aConversationOutput } from "../conversation/reply-source.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { markA2aContextsRevoked, openA2aContext } from "../store/contexts.js";
 import { db } from "../store/rows.js";
@@ -41,11 +40,7 @@ import {
   type A2aOpenAuthorizedCall,
 } from "./request-handler.js";
 import { A2A_OPEN_ALLOWANCE_WINDOW_MS, getA2aOpenPublication, updateA2aOpenPublicationSettings } from "./store.js";
-import {
-  A2A_OPEN_GRANTEE_PEER_ID,
-  A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS,
-  type A2aOpenProposal,
-} from "./types.js";
+import { A2A_OPEN_GRANTEE_PEER_ID, A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS, type A2aOpenProposal } from "./types.js";
 import { mintA2aOpenTaskId, mintA2aOpenVisitorId } from "./visitor-ids.js";
 
 const HOME = "203.0.113.7";
@@ -281,7 +276,10 @@ describe("the operator's own limit on one conversation", () => {
     // THE SAME CALL CONTEXT'S ROW IS STALE BY NOW, which is the point: the
     // limit is read off the database inside the acceptance write.
     const stale = contextFrom(HOME);
-    await updateA2aOpenPublicationSettings({ publicationId: harness.publicationId, patch: { turnsPerConversation: 2 } });
+    await updateA2aOpenPublicationSettings({
+      publicationId: harness.publicationId,
+      patch: { turnsPerConversation: 2 },
+    });
     const answer = await handler().sendMessage(request({ contextId: first.contextId }), stale);
     expect("status" in answer).toBe(true);
   });

@@ -32,14 +32,14 @@
 import crypto from "node:crypto";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
-import { getA2aPublishedAgent } from "../store/publications.js";
 import { getA2aGrant } from "../store/grants.js";
+import { getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aContext, A2aPublishedAgent } from "../store/types.js";
 import { admitA2aServerContext } from "./context-service.js";
+import { a2aContextKey } from "./correlation.js";
 import { isA2aHostedSessionKeyShape } from "./hosted-turn.js";
 import type { EnsureA2aLocalChatDeps } from "./local-chat.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
-import { a2aContextKey } from "./correlation.js";
 
 /**
  * What the route knows about an authenticated call.
@@ -83,9 +83,8 @@ export function findA2aHostedConversation(sessionKey: string): A2aContext | null
     return null;
   }
   return (
-    listA2aContextsForSession(sessionKey).find(
-      (context) => context.role === "server" && context.state === "active",
-    ) ?? null
+    listA2aContextsForSession(sessionKey).find((context) => context.role === "server" && context.state === "active") ??
+    null
   );
 }
 

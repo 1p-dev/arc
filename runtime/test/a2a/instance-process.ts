@@ -104,7 +104,17 @@ export async function spawnGateway(params: {
   const { name, port, env, stdout, stderr } = params;
   const child = spawn(
     process.execPath,
-    ["--import", "tsx", "src/index.ts", "gateway", "--port", String(port), "--bind", "loopback", "--allow-unconfigured"],
+    [
+      "--import",
+      "tsx",
+      "src/index.ts",
+      "gateway",
+      "--port",
+      String(port),
+      "--bind",
+      "loopback",
+      "--allow-unconfigured",
+    ],
     // `detached` makes the child a process-group LEADER, which is the only way
     // to kill what it spawns. A gateway is not a single process: it restarts
     // itself about a minute after a first full boot, and anything it forks is
@@ -196,10 +206,7 @@ export async function stopGateway(child: GatewayChild, port: number): Promise<vo
   ]);
   if (!exited && child.exitCode === null) {
     signalGroup(child, "SIGKILL");
-    await Promise.race([
-      new Promise<void>((resolve) => child.once("exit", () => resolve())),
-      sleep(STOP_TIMEOUT_MS),
-    ]);
+    await Promise.race([new Promise<void>((resolve) => child.once("exit", () => resolve())), sleep(STOP_TIMEOUT_MS)]);
   }
   // The leader can exit while a process it spawned keeps the port. Sweep the
   // group again regardless of how the leader went.

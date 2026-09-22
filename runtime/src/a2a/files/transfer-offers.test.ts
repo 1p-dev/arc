@@ -145,7 +145,10 @@ async function adapter(): Promise<A2aInstanceTransferAdapter> {
 /** A conversation this instance hosts. `granteePeerId` overrides the paired peer, for a public link. */
 async function hostedConversation(options: { peerKeys?: (typeof PEERS)[number]; granteePeerId?: string } = {}) {
   chatNumber += 1;
-  const peer = await upsertA2aPeer({ publicKey: (options.peerKeys ?? PEERS[0]).publicKey, label: `importer ${chatNumber}` });
+  const peer = await upsertA2aPeer({
+    publicKey: (options.peerKeys ?? PEERS[0]).publicKey,
+    label: `importer ${chatNumber}`,
+  });
   const publication = await upsertA2aPublishedAgent({ hostPeerId: await selfPeerId(), hostAgentId: HOST_AGENT });
   const grant = await createA2aGrant({
     direction: A2A_INCOMING_GRANT_DIRECTION,
@@ -245,7 +248,10 @@ describe("offering a set out of a conversation", () => {
     const transfer = await adapter();
     const files = [shared("kb/a.txt", "a")];
     expect(await transfer.offer({ contextKey: open.contextKey, files })).toEqual({ ok: false, reason: "unauthorized" });
-    expect(await transfer.offer({ contextKey: "no-such:context", files })).toEqual({ ok: false, reason: "unauthorized" });
+    expect(await transfer.offer({ contextKey: "no-such:context", files })).toEqual({
+      ok: false,
+      reason: "unauthorized",
+    });
     expect(transfer.component.list({})).toEqual([]);
   });
 
@@ -348,7 +354,12 @@ describe("taking a set another instance offered", () => {
     const offer = { ...peerOffer(), peerId: "somebody-else", fromPeerId: "somebody-else" };
     await acceptA2aOfferedArtifact(notice(conversation, offer), double);
     expect(calls).toEqual([
-      { fromPeerId: conversation.peerId, offer, contextKey: conversation.contextKey, sessionKey: conversation.sessionKey },
+      {
+        fromPeerId: conversation.peerId,
+        offer,
+        contextKey: conversation.contextKey,
+        sessionKey: conversation.sessionKey,
+      },
     ]);
     await acceptA2aOfferedArtifact(notice(conversation, undefined), double);
     await acceptA2aOfferedArtifact({ ...notice(conversation, offer), localSessionKey: undefined }, double);
@@ -376,17 +387,26 @@ describe("taking a set another instance offered", () => {
       },
     });
     const withWords = peerOffer();
-    await acceptA2aOfferedArtifact({ ...notice(conversation, withWords), deliveredMessageKey: "a2a:message:g:c:m-1" }, watching);
+    await acceptA2aOfferedArtifact(
+      { ...notice(conversation, withWords), deliveredMessageKey: "a2a:message:g:c:m-1" },
+      watching,
+    );
     // BEFORE the accept: the component says `offered` from inside it, and the entry must already know to wait.
     expect(order).toEqual(["hold", "accept"]);
     expect(held).toEqual([
-      { setId: withWords.setId, message: { sessionKey: conversation.sessionKey, clientMessageId: "a2a:message:g:c:m-1" } },
+      {
+        setId: withWords.setId,
+        message: { sessionKey: conversation.sessionKey, clientMessageId: "a2a:message:g:c:m-1" },
+      },
     ]);
 
     // Files with no words delivered no turn: the notice names no message and nothing is held.
     await acceptA2aOfferedArtifact(notice(conversation, peerOffer()), watching);
     // A redelivered message offers a set this instance already holds: its entries have been said, nothing waits.
-    await acceptA2aOfferedArtifact({ ...notice(conversation, withWords), deliveredMessageKey: "a2a:message:g:c:m-1" }, watching);
+    await acceptA2aOfferedArtifact(
+      { ...notice(conversation, withWords), deliveredMessageKey: "a2a:message:g:c:m-1" },
+      watching,
+    );
     expect(held).toHaveLength(1);
     expect(order).toEqual(["hold", "accept", "accept", "accept"]);
   });
@@ -404,7 +424,14 @@ describe("taking a set another instance offered", () => {
     await acceptA2aOfferedArtifact(notice(conversation, refused), refusing);
     await transfer.notices.idle();
     expect(readA2aTransferNotices(conversation.sessionKey).map((row) => row.data)).toEqual([
-      expect.objectContaining({ state: "failed", side: "receiver", filesTotal: 2, bytesTotal: 2048, filesDone: 0, reason: "busy" }),
+      expect.objectContaining({
+        state: "failed",
+        side: "receiver",
+        filesTotal: 2,
+        bytesTotal: 2048,
+        filesDone: 0,
+        reason: "busy",
+      }),
     ]);
 
     // A claim nobody can read is a log line and nothing else.
@@ -419,9 +446,7 @@ describe("taking a set another instance offered", () => {
     expect((await transfer.accept({ ...conversation, fromPeerId: conversation.peerId, offer: held })).ok).toBe(true);
     await acceptA2aOfferedArtifact(notice(conversation, held), refusing);
     await transfer.notices.idle();
-    expect(
-      readA2aTransferNotices(conversation.sessionKey).filter((row) => row.state === "failed"),
-    ).toHaveLength(1);
+    expect(readA2aTransferNotices(conversation.sessionKey).filter((row) => row.state === "failed")).toHaveLength(1);
   });
 
   it("is the ONE observer, registered when the component is installed and gone when it is reset", async () => {

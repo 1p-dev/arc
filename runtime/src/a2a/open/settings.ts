@@ -69,7 +69,8 @@ function validateCap(key: keyof A2aOpenCaps, value: unknown): A2aOpenSettingsRej
       ? null
       : {
           field: key,
-          detail: "this one is flood protection rather than a limit you chose, so it can be adjusted but not turned off",
+          detail:
+            "this one is flood protection rather than a limit you chose, so it can be adjusted but not turned off",
         };
   }
   if (typeof value !== "number" || !Number.isInteger(value)) {

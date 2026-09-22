@@ -5,8 +5,8 @@ import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant, revokeA2aGrant } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
-import { a2aContextKey } from "./correlation.js";
 import { a2aHostedSessionKey, admitA2aHostedContext, resolveA2aHostedProjectId } from "./admission.js";
+import { a2aContextKey } from "./correlation.js";
 
 /**
  * Where a peer's first message lands on the hosting side.

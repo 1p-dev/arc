@@ -352,7 +352,10 @@ describe("what the chat says when the other instance stops answering", () => {
       await waitForProvisionedAgent(paired.owner, { agentId: PROVISIONED_AGENT_ID });
       await waitForResponsiveInstance(paired.owner);
 
-      expect(unfinishedImporterExchanges(paired), "the control: the exchange was still open before the importer restarted").toBeGreaterThan(0);
+      expect(
+        unfinishedImporterExchanges(paired),
+        "the control: the exchange was still open before the importer restarted",
+      ).toBeGreaterThan(0);
       await paired.requester.restart({ startTimeoutMs: SUITE_TIMEOUT_MS });
       await waitForProvisionedAgent(paired.requester, { agentId: PROVISIONED_AGENT_ID });
       await waitForResponsiveInstance(paired.requester);

@@ -112,7 +112,10 @@ export function findIdempotentEntryInTranscriptTailSync(
     try {
       const buf = Buffer.allocUnsafe(IDEMPOTENCY_TAIL_BYTES);
       const bytesRead = fs.readSync(fd, buf, 0, IDEMPOTENCY_TAIL_BYTES, size - IDEMPOTENCY_TAIL_BYTES);
-      return scanWindow(dropLeadingPartialLine(buf.toString("utf-8", 0, bytesRead)), carriesIdempotencyKey(idempotencyKey));
+      return scanWindow(
+        dropLeadingPartialLine(buf.toString("utf-8", 0, bytesRead)),
+        carriesIdempotencyKey(idempotencyKey),
+      );
     } finally {
       fs.closeSync(fd);
     }
@@ -149,7 +152,8 @@ export async function findClientMessageInTranscriptTail(
 ): Promise<TranscriptIdempotencyMatch | undefined> {
   return await scanTail(
     transcriptPath,
-    (entry) => readClientMessageId(entry.message) === clientMessageId || readMidTurnClientMessageId(entry) === clientMessageId,
+    (entry) =>
+      readClientMessageId(entry.message) === clientMessageId || readMidTurnClientMessageId(entry) === clientMessageId,
   );
 }
 

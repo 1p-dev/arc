@@ -18,12 +18,12 @@
 
 import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { a2aGranteeLabel, isA2aOpenGranteePeerId } from "../open/types.js";
 import { revokeA2aGrantById } from "../service.js";
 import { getA2aGrant, getA2aImportedAgentByGrant } from "../store/grants.js";
 import { getA2aPeer } from "../store/peers.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aGrant } from "../store/types.js";
-import { a2aGranteeLabel, isA2aOpenGranteePeerId } from "../open/types.js";
 import { authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
 

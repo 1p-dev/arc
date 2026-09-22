@@ -18,14 +18,10 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { A2A_CONNECTIONS_TAB_LABELS } from "../contract.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
 import type { A2aPublishedAgent } from "../store/types.js";
-import { A2A_CONNECTIONS_TAB_LABELS } from "../contract.js";
-import {
-  a2aPairingNoticeAgentLabel,
-  a2aPairingNoticeTextForTests,
-  type A2aPairingNotice,
-} from "./notices.js";
+import { a2aPairingNoticeAgentLabel, a2aPairingNoticeTextForTests, type A2aPairingNotice } from "./notices.js";
 
 const HOSTS_OWN_ID = "internal-research-bot";
 
@@ -55,10 +51,7 @@ describe("the agent label on a pairing notice", () => {
     // The defect, on every door it had. An import-side publication belongs to
     // somebody else and its `hostAgentId` is their private word for it.
     for (const kind of ["requested", "approved", "revoked"] as const) {
-      const base =
-        kind === "requested"
-          ? { kind, requestId: "req-1" as const }
-          : { kind, grantId: "grant-1" as const };
+      const base = kind === "requested" ? { kind, requestId: "req-1" as const } : { kind, grantId: "grant-1" as const };
       const label = a2aPairingNoticeAgentLabel(notice({ ...base, direction: "import" } as never));
       expect(label, kind).toBe(A2A_NEUTRAL_SHARE_NAME);
       expect(label, kind).not.toContain(HOSTS_OWN_ID);
@@ -69,9 +62,7 @@ describe("the agent label on a pairing notice", () => {
     // The control: the neutral word is a fallback, not a blanket replacement,
     // so a fetched profile is what a person actually sees.
     expect(
-      a2aPairingNoticeAgentLabel(
-        notice({ direction: "import", publication: publication({ displayName: "Rae" }) }),
-      ),
+      a2aPairingNoticeAgentLabel(notice({ direction: "import", publication: publication({ displayName: "Rae" }) })),
     ).toBe("Rae");
   });
 
@@ -90,31 +81,29 @@ describe("the agent label on a pairing notice", () => {
     // `revoke.ts` and `remove-imported.ts` can both reach a grant whose
     // publication row no longer resolves. A null publication must not become
     // the string "undefined" in somebody's transcript.
-    expect(a2aPairingNoticeAgentLabel(notice({ direction: "import", publication: null }))).toBe(
-      A2A_NEUTRAL_SHARE_NAME,
-    );
-    expect(a2aPairingNoticeAgentLabel(notice({ direction: "export", publication: null }))).toBe(
-      A2A_NEUTRAL_SHARE_NAME,
-    );
+    expect(a2aPairingNoticeAgentLabel(notice({ direction: "import", publication: null }))).toBe(A2A_NEUTRAL_SHARE_NAME);
+    expect(a2aPairingNoticeAgentLabel(notice({ direction: "export", publication: null }))).toBe(A2A_NEUTRAL_SHARE_NAME);
   });
 
   it("does not let a blank authored name through as a name", () => {
     expect(
-      a2aPairingNoticeAgentLabel(
-        notice({ direction: "import", publication: publication({ displayName: "   " }) }),
-      ),
+      a2aPairingNoticeAgentLabel(notice({ direction: "import", publication: publication({ displayName: "   " }) })),
     ).toBe(A2A_NEUTRAL_SHARE_NAME);
   });
 });
 
 describe("where a pairing notice sends a person", () => {
   it("names the tab that holds the thing, by the page's own label, and no address", () => {
-    const asked = a2aPairingNoticeTextForTests(notice({ kind: "requested", requestId: "req-1", direction: "export" } as never));
+    const asked = a2aPairingNoticeTextForTests(
+      notice({ kind: "requested", requestId: "req-1", direction: "export" } as never),
+    );
     // The owner enters the code under Requests. The card beside the sentence
     // carries the real link, so the words a person reads carry no bare path and
     // no origin of this instance.
     expect(asked).toContain(`Connections > ${A2A_CONNECTIONS_TAB_LABELS.requests}`);
-    const made = a2aPairingNoticeTextForTests(notice({ kind: "requested", requestId: "req-1", direction: "import" } as never));
+    const made = a2aPairingNoticeTextForTests(
+      notice({ kind: "requested", requestId: "req-1", direction: "import" } as never),
+    );
     expect(made).toContain(`Connections > ${A2A_CONNECTIONS_TAB_LABELS.sharedWithYou}`);
     // And the other person's step is said to be on THEIR Easy.
     expect(made).toMatch(/on their own Easy/);

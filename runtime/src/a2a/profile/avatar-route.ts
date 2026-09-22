@@ -24,13 +24,9 @@
  * already on the agent roster of the person looking.
  */
 
-import type { IncomingMessage, ServerResponse } from "node:http";
 import fsp from "node:fs/promises";
-import {
-  AVATAR_VERSION_PARAM,
-  isAvatarNotModified,
-  resolveAvatarCacheHeaders,
-} from "../../agents/avatar-cache.js";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { AVATAR_VERSION_PARAM, isAvatarNotModified, resolveAvatarCacheHeaders } from "../../agents/avatar-cache.js";
 import { A2A_SHARED_AVATAR_URL_PREFIX, findA2aSharedAvatar } from "./avatar-store.js";
 
 /** The key on this path, or null when the path is not this route's. */

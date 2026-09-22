@@ -10,11 +10,19 @@
 import type { DatabaseSync } from "node:sqlite";
 import { A2A_OUTGOING_GRANT_DIRECTION, isA2aGrantDirection, isA2aGrantState } from "../../canon/a2a-grant-state.js";
 import { getEasyDb } from "../../easy-db/database.js";
+import { normalizeTeamChatCausalChain } from "../../sessions/team-chat.js";
 import { isA2aConversationRole } from "../conversation/correlation.js";
 import { parseA2aReturnRoute } from "../conversation/return-route.js";
 import { normalizeA2aPublicTaskState } from "../conversation/task-state.js";
-import type { A2aContext, A2aContextState, A2aGrant, A2aPairingRequest, A2aPeer, A2aPublishedAgent, A2aTask } from "./types.js";
-import { normalizeTeamChatCausalChain } from "../../sessions/team-chat.js";
+import type {
+  A2aContext,
+  A2aContextState,
+  A2aGrant,
+  A2aPairingRequest,
+  A2aPeer,
+  A2aPublishedAgent,
+  A2aTask,
+} from "./types.js";
 
 export function db(): DatabaseSync {
   return getEasyDb();

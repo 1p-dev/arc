@@ -36,9 +36,9 @@ import { partitionBindingsForDeletedAgent } from "../../config/bindings.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { listMemorySystems } from "../../knowledge/memory-systems.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { isCoreAgentId } from "../registry/agent-entry-canon.js";
 import { teardownAgentRegistration } from "../registry/delete.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
 
 function jsonText(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };

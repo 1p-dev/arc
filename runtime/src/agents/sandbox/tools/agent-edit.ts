@@ -16,12 +16,12 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { workspaceGet } from "../../../workspaces/manager.js";
 import { deleteShare, getShare, insertShare, listSharesForAgent } from "../../../workspaces/sandbox.js";
+import { isAgentJailed } from "../../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID } from "../../policy/system-agents.js";
 import { resolveAgentWorkspaceDir } from "../../registry/agent-workspace.js";
 import { isKnownGroup } from "../../tools/policy/agent-groups.js";
 import { deleteAgentToolConfig, setAgentToolConfig } from "../../tools/registry/agent-tool-config.js";
 import { assertOwnerOrThrow } from "../ownership.js";
-import { isAgentJailed } from "../../policy/local-resource-principal.js";
 type Edits = {
   group?: string;
   alsoAllow?: string[];

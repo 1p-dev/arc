@@ -6,9 +6,9 @@ import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { invalidateAgentRoleCache, resolveAgentSkillRole } from "../skills/agent-skill-role.js";
 import { getAgentOwner, loadAgentOwnershipCache, setAgentOwner } from "./ownership.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { invalidateSandboxCache } from "./sandboxed-agents.js";
 
 /**

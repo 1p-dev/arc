@@ -393,11 +393,7 @@ const FRAME_CARRY_BYTES = 3;
  * longest run without one IS the frame, and the carry is what keeps a delimiter
  * split across two chunks from being missed.
  */
-function measureFrame(
-  chunk: Uint8Array,
-  sinceFrame: number,
-  carry: Buffer,
-): { sinceFrame: number; carry: Buffer } {
+function measureFrame(chunk: Uint8Array, sinceFrame: number, carry: Buffer): { sinceFrame: number; carry: Buffer } {
   const bytes = Buffer.from(chunk);
   const joined = carry.length > 0 ? Buffer.concat([carry, bytes]) : bytes;
   let end = -1;
@@ -535,8 +531,7 @@ export function createA2aGuardedFetch(params: {
   const mode = outboundFetchMode();
 
   const guardedFetch = async function guardedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    const url =
-      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     // THE WHOLE ORIGIN, BEFORE ANY SOCKET EXISTS. `hostnameAllowlist` knows
     // nothing about ports or schemes, so a host pinned by name alone still
     // admits `:2375` on the same box and a downgrade to plain http.

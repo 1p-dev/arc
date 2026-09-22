@@ -7,7 +7,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { getDefaultConfig } from "../../agents/prompt-config/config.js";
 import { buildToolsPhaseResult } from "../../agents/prompt/tools-phase.js";
 import { resolveSkillVisibility } from "../../agents/skills/visibility-resolve.js";
@@ -153,7 +152,9 @@ describe("through the real tools phase to the turn's own list", () => {
     })) as { toolVisibilityInputs?: ToolVisibilityTurnInputs; tools?: { allow?: string[] } };
     return {
       ...(result.toolVisibilityInputs ? { inputs: result.toolVisibilityInputs } : {}),
-      allow: result.toolVisibilityInputs ? resolveTurnAllowList(result.toolVisibilityInputs) : (result.tools?.allow ?? []),
+      allow: result.toolVisibilityInputs
+        ? resolveTurnAllowList(result.toolVisibilityInputs)
+        : (result.tools?.allow ?? []),
     };
   }
 

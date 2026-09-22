@@ -32,19 +32,6 @@
  * pairing code, taken for a credential that is strictly stronger.
  */
 
-import { A2A_OPEN_GRANT_DIRECTION, type A2aOpenPublication } from "./types.js";
-import { a2aOpenCapsFromProposal, validateA2aOpenSettings, type A2aOpenSettingsRejection } from "./settings.js";
-import {
-  createPendingA2aOpenPublication,
-  getA2aOpenPublication,
-  markA2aOpenPublicationOpen,
-  updateA2aOpenPublicationSettings,
-} from "./store.js";
-import { a2aOpenIneligibilityDetail, resolveA2aOpenEligibility } from "./eligibility.js";
-import { resolveA2aOpenRequiresConfirmation } from "./confirmation.js";
-import { appendA2aOpenedNotice } from "./notices.js";
-import { mintA2aOpenToken } from "./token.js";
-import { A2A_OPEN_GRANTEE_PEER_ID, a2aOpenUrl, type A2aOpenProposal, type A2aOpenSettingsPatch } from "./types.js";
 import {
   authorizeA2aPairingConfirmation,
   authorizeA2aPairingManagement,
@@ -54,6 +41,19 @@ import { ensureSelfA2aPeer } from "../service.js";
 import { createA2aGrant, findLiveA2aGrant, revokeA2aGrant } from "../store/grants.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aGrant, A2aPublishedAgent } from "../store/types.js";
+import { resolveA2aOpenRequiresConfirmation } from "./confirmation.js";
+import { a2aOpenIneligibilityDetail, resolveA2aOpenEligibility } from "./eligibility.js";
+import { appendA2aOpenedNotice } from "./notices.js";
+import { a2aOpenCapsFromProposal, validateA2aOpenSettings, type A2aOpenSettingsRejection } from "./settings.js";
+import {
+  createPendingA2aOpenPublication,
+  getA2aOpenPublication,
+  markA2aOpenPublicationOpen,
+  updateA2aOpenPublicationSettings,
+} from "./store.js";
+import { mintA2aOpenToken } from "./token.js";
+import { A2A_OPEN_GRANT_DIRECTION, type A2aOpenPublication } from "./types.js";
+import { A2A_OPEN_GRANTEE_PEER_ID, a2aOpenUrl, type A2aOpenProposal, type A2aOpenSettingsPatch } from "./types.js";
 
 export type A2aOpenFailure =
   /** A person without the pairing scope. */

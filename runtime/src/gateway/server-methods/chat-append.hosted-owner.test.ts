@@ -62,7 +62,9 @@ const HOSTED_SESSION = "agent:ada:a2a:0123456789abcdef";
 type Response = { ok: boolean; payload?: unknown };
 
 async function append(params: Record<string, unknown>): Promise<Response> {
-  const handler = (chatAppendHandlers as unknown as Record<string, (options: unknown) => Promise<void>>)["chat.appendMessage"];
+  const handler = (chatAppendHandlers as unknown as Record<string, (options: unknown) => Promise<void>>)[
+    "chat.appendMessage"
+  ];
   let response: Response | undefined;
   await handler?.({
     params,

@@ -1,4 +1,3 @@
-import { agentHasLocalResourcePrincipal } from "./policy/local-resource-principal.js";
 import fs from "node:fs";
 import path from "node:path";
 import { isWithin } from "../canon/paths.js";
@@ -13,6 +12,7 @@ import {
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
 import { resolveUserPath } from "../utils.js";
+import { agentHasLocalResourcePrincipal } from "./policy/local-resource-principal.js";
 import { deriveRoutingContextFromSessionKey } from "./routing/providers.js";
 import { resolveRoute } from "./routing/router.js";
 import { normalizeSkillFilter } from "./skills/filter.js";
