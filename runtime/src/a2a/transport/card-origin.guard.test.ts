@@ -108,7 +108,11 @@ describe("the endpoint a card advertises", () => {
     expect(failure, "a card that moved the endpoint was followed").toBeTruthy();
     // The SDK wraps what the fetch threw; the guard's own error is what is
     // underneath, and it is the one sentence with no address in it.
-    const text = failure instanceof Error ? `${failure.message} ${String((failure as { cause?: unknown }).cause ?? "")}` : String(failure);
+    const cause = failure instanceof Error ? failure.cause : undefined;
+    const text =
+      failure instanceof Error
+        ? `${failure.message} ${cause instanceof Error ? cause.message : typeof cause === "string" ? cause : ""}`
+        : String(failure);
     expect(
       failure instanceof A2aOutboundBlockedError || text.includes("a2a_destination_not_allowed"),
       `unexpected failure: ${text}`,

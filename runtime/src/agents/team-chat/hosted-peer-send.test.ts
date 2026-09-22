@@ -50,7 +50,7 @@ import { upsertA2aPeer } from "../../a2a/store/peers.js";
 import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
 import { recordA2aTaskState, touchA2aTask } from "../../a2a/store/tasks.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { buildTeamChatTranscriptMessage, type TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
+import { buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 
@@ -156,7 +156,7 @@ describe("a send to the other side of a shared chat", () => {
       throw new Error(JSON.stringify(answer));
     }
     const conversation = { localSessionKey: hostedChat };
-    const written = buildTeamChatTranscriptMessage(answer.teamChatMessages[0] as TeamChatMessageDescriptor);
+    const written = buildTeamChatTranscriptMessage(answer.teamChatMessages[0]);
 
     expect(readA2aPeerSendText(written, conversation)).toBe("the figures are ready");
 
@@ -165,7 +165,7 @@ describe("a send to the other side of a shared chat", () => {
     const toHelper = buildTeamChatTranscriptMessage({
       message: "look this up for me",
       teamChat: {
-        ...(answer.teamChatMessages[0] as TeamChatMessageDescriptor).teamChat,
+        ...answer.teamChatMessages[0].teamChat,
         toAgentId: "helper",
         toSessionKey: "agent:helper:subagent:1",
       },

@@ -58,12 +58,20 @@ function resolveSurfaceMeta(raw: unknown, env: SurfaceEnv | undefined): string |
  * nothing about tabs; `null` means it said there is nothing to say.
  */
 function readFrontTab(raw: unknown): { host: string; title: string; at: string } | null | undefined {
-  if (raw === undefined) return undefined;
-  if (raw === null) return null;
-  if (typeof raw !== "object") return undefined;
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (raw === null) {
+    return null;
+  }
+  if (typeof raw !== "object") {
+    return undefined;
+  }
   const host = typeof (raw as { host?: unknown }).host === "string" ? (raw as { host: string }).host.trim() : "";
   const title = typeof (raw as { title?: unknown }).title === "string" ? (raw as { title: string }).title.trim() : "";
-  if (!host) return null;
+  if (!host) {
+    return null;
+  }
   return { host: host.slice(0, 200), title: title.slice(0, 200), at: new Date().toISOString() };
 }
 

@@ -291,7 +291,7 @@ describe("a public link's visitors have a lane of their own", () => {
     expect(waiting).toHaveLength(visitors.length - A2A_OPEN_DEFAULT_LANE_WIDTH);
 
     // A visitor beyond the width WAITED, and runs when one of the four ends.
-    release(running[0]!);
+    release(running[0]);
     await vi.waitFor(() => expect(started).toHaveLength(A2A_OPEN_DEFAULT_LANE_WIDTH + 2), { timeout: 5_000 });
     expect(waiting).toContain(started.at(-1));
   });

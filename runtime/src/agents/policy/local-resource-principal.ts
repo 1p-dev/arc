@@ -8,7 +8,7 @@
  *
  *   resolveAgentLocalResourcePrincipal   local | sandboxed | none
  *   isAgentJailed                        the sandbox arm, for a jail-shaped caller
- *   agentExecutionKindForPrincipal       the kind, for the two callers that need
+ *   agentExecutionKindForPrincipal       the kind, for the callers that need
  *                                        the kind itself rather than the principal
  *
  * IT REPLACES TWO CACHES over the same entries. `agents/sandbox/sandboxed-agents.ts`

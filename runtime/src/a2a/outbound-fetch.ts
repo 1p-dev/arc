@@ -468,7 +468,7 @@ function cappedBody(
 
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
-      let chunk: ReadableStreamReadResult<Uint8Array>;
+      let chunk: Awaited<ReturnType<typeof reader.read>>;
       try {
         chunk = await reader.read();
       } catch (error) {
@@ -534,7 +534,7 @@ export function createA2aGuardedFetch(params: {
   const policy = a2aOutboundFetchPolicy(params.destination);
   const mode = outboundFetchMode();
 
-  return async function guardedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const guardedFetch = async function guardedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     // THE WHOLE ORIGIN, BEFORE ANY SOCKET EXISTS. `hostnameAllowlist` knows
@@ -597,4 +597,7 @@ export function createA2aGuardedFetch(params: {
     Object.defineProperty(capped, "url", { value: response.url, enumerable: true, configurable: true });
     return capped;
   };
+  // `typeof fetch` carries `preconnect` in some lib typings. The guard never
+  // opens a socket ahead of its own checks, so it has nothing to warm.
+  return Object.assign(guardedFetch, { preconnect: () => {} });
 }

@@ -37,7 +37,7 @@ const RETIRED_PLUGIN_IDS = ["team-orchestration"] as const;
 // load path. team-orchestration retired to RETIRED_PLUGIN_IDS above -- it has no dist-tree successor to gate on.
 const RETIRED_ROOT_BUNDLED_EXTENSION_IDS = ["email", "easy-models"] as const;
 // The extensions themselves are named in one place, infra/rider-extension-ids.ts.
-const EASY_RIDER_ORIGIN = RIDER_EXTENSION_ORIGINS[0]!;
+const EASY_RIDER_ORIGIN = RIDER_EXTENSION_ORIGINS[0];
 
 export interface ContainerConfigReconcileResult {
   changed: boolean;

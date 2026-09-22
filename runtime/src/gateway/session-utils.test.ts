@@ -1854,7 +1854,7 @@ describe("listAgentsForGateway execution kinds", () => {
 
         // Sorted, because composition appends file-only agents in id order and
         // this case is about the kinds, not the ordering.
-        expect(agents.map((agent) => [agent.id, agent.executionKind]).toSorted()).toEqual([
+        expect(agents.toSorted((a, b) => a.id.localeCompare(b.id)).map((agent) => [agent.id, agent.executionKind])).toEqual([
           ["acme-researcher", "a2a"],
           ["main", "embedded"],
         ]);

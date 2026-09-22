@@ -32,8 +32,8 @@ export type Ed25519KeyPairPem = { publicKeyPem: string; privateKeyPem: string };
 export function generateEd25519KeyPairPem(): Ed25519KeyPairPem {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
   return {
-    publicKeyPem: publicKey.export({ type: "spki", format: "pem" }) as string,
-    privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }) as string,
+    publicKeyPem: publicKey.export({ type: "spki", format: "pem" }),
+    privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }),
   };
 }
 

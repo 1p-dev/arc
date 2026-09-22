@@ -27,7 +27,7 @@ import { a2aProtocolUrl } from "../../a2a/pairing/peer-client.js";
 import { mintA2aShareToken } from "../../a2a/share-token.js";
 import { createA2aGrant } from "../../a2a/store/grants.js";
 import { getA2aPeer, upsertA2aPeer } from "../../a2a/store/peers.js";
-import { getA2aPublishedAgent, upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
+import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
 import { listAgentEntries } from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../../a2a/profile/share-profile.js";
@@ -119,7 +119,9 @@ async function importAnAgent(): Promise<string> {
   const fetched = await importA2aShareProfileBeforeRegistration({ publication });
   const named = fetched.ok ? fetched.publication : publication;
   const storedPeer = getA2aPeer(publication.hostPeerId);
-  if (!storedPeer) throw new Error("the fixture's peer is missing");
+  if (!storedPeer) {
+    throw new Error("the fixture's peer is missing");
+  }
   const registered = await registerImportedAgent({
     grantId: grant.grantId,
     peer: storedPeer,

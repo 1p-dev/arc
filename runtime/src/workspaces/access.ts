@@ -1,5 +1,5 @@
 import path from "node:path";
-import { assertNotImportedAgent, isImportedAgentId } from "../agents/policy/imported-agents.js";
+import { assertNotImportedAgent } from "../agents/policy/imported-agents.js";
 import { ENGRAM_AGENT_ID, isRequiredSystemAgentId, isSystemAgentTag } from "../agents/policy/system-agents.js";
 import {
   agentHasLocalResourcePrincipal,
