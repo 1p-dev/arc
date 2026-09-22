@@ -44,6 +44,8 @@ import { createSessionTranscriptHeader } from "../../config/sessions.js";
 import { getEasyDb } from "../../easy-db/database.js";
 import { validateAgentParams } from "../../gateway/protocol/index.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
+import { A2A_SHARED_AVATAR_TYPES, findA2aSharedAvatar } from "../profile/avatar-store.js";
+import { resetA2aPeerPictureMemory } from "../profile/peer-picture.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { advanceA2aContextChain, getA2aContext, openA2aContext } from "../store/contexts.js";
 import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../store/grants.js";
@@ -78,6 +80,10 @@ import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
  */
 
 const REMOTE = createA2aTestKeys();
+const ONE_PIXEL_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
 const OTHER = createA2aTestKeys();
 
 let env: A2aTestEnvironment;
@@ -105,7 +111,7 @@ function peerMessage(overrides: Partial<Extract<A2aInboundEvent, { kind: "messag
 }
 
 /** We published `wanda`; one peer holds an approved export grant for it. */
-async function setUpPublished(options?: { sandbox?: boolean; agentId?: string }) {
+async function setUpPublished(options?: { sandbox?: boolean; agentId?: string; returnOrigin?: string }) {
   const agentId = options?.agentId ?? "wanda";
   const self = await ensureSelfA2aPeer();
   if (!self.ok) {
@@ -118,6 +124,7 @@ async function setUpPublished(options?: { sandbox?: boolean; agentId?: string })
     granteePeerId: peer.peerId,
     publicationId: publication.publicationId,
     state: "active",
+    ...(options?.returnOrigin ? { returnOrigin: options.returnOrigin } : {}),
   });
   env.writeAgentsConfig([
     { id: agentId, ...(options?.sandbox ? { sandbox: { mode: "docker" } } : {}) },
@@ -583,6 +590,53 @@ describe("receiving a peer's message", () => {
     );
     expect(outcome.state).toMatchObject({ status: "delivered" });
     expect(resolveAgentLocalResourcePrincipal("wanda")).toBe("sandboxed");
+  });
+
+  /**
+   * THE HOST LEARNS THE ASKING AGENT'S FACE. Before this, a message from the
+   * other side was drawn with a generated stand-in because nothing ever set
+   * `avatarRef`. The fetch is a double (`profile/peer-picture.test.ts` runs
+   * the real pipeline); what is pinned here is that the ingress asks it with
+   * the connection's own origin, writes the copy, and puts the LOCAL path on
+   * the row -- and that a second message asks nobody.
+   */
+  it("imports a speaking agent's picture once and puts the local copy on the row", async () => {
+    resetA2aPeerPictureMemory();
+    const { grant } = await setUpPublished({ returnOrigin: "https://asker.example" });
+    const withPicture = readEasyWireEnvelope({
+      [A2A_EASY_METADATA_KEY]: {
+        v: A2A_EASY_WIRE_VERSION,
+        author: { kind: "agent", displayName: "Rae", avatarPath: "/__avatars__/rae" },
+      },
+    });
+    const urls: string[] = [];
+    const peerPicture = {
+      fetchPicture: async (params: { url: string }) => {
+        urls.push(params.url);
+        return { ok: true as const, picture: { bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0] } };
+      },
+    };
+    for (const peerMessageId of ["msg-face-1", "msg-face-2"]) {
+      await receiveA2aPeerMessage(
+        {
+          grantId: grant.grantId,
+          event: peerMessage({ peerMessageId, envelope: withPicture }),
+          publishedAgentName: "Rae",
+        },
+        { deliverSessionInput: fakeDeliver(), peerPicture },
+      );
+    }
+
+    expect(urls, "the picture was not fetched exactly once").toEqual(["https://asker.example/__avatars__/rae"]);
+    const refs = delivered.map((params) =>
+      params.input.kind === "user" ? params.input.inputProvenance?.remoteAuthor?.avatarRef : undefined,
+    );
+    expect(refs[0]).toMatch(/^\/__avatars__\/shared\/peer-[0-9a-f]{40}\?v=/);
+    expect(refs[1], "a later row lost the face").toBe(refs[0]);
+    // The row carries the path the store serves, and the store has the bytes.
+    const key = /\/shared\/([^?]+)/.exec(refs[0] ?? "")?.[1] ?? "";
+    expect(findA2aSharedAvatar(key)).not.toBeNull();
+    resetA2aPeerPictureMemory();
   });
 
   it("attributes an envelope it cannot read to the published agent, never to a person", async () => {

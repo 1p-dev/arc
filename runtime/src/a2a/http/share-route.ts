@@ -74,12 +74,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolveAvatarCacheHeaders } from "../../agents/avatar-cache.js";
 import { loadAgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
-import { resolveAgentAvatarFile } from "../../agents/identity-avatar.js";
-import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadA2aInstanceIdentity } from "../identity.js";
 import { A2A_HTTP_ROUTE_PREFIX, A2A_SHARE_ROUTE_SEGMENT } from "../pairing/peer-client.js";
 import { A2A_SHARED_AVATAR_TYPES } from "../profile/avatar-store.js";
+import { a2aShareablePictureFile } from "../profile/own-picture.js";
 import { buildA2aShareCardBody, type A2aShareCardBody } from "../profile/share-profile.js";
 import { getA2aPeerByKeyId } from "../store/peers.js";
 import { findA2aPublishedAgentByShareToken } from "../store/publications.js";
@@ -210,22 +209,11 @@ function selfPublicationForToken(token: string): A2aPublishedAgent | null {
  *
  * "None" includes an avatar this route would refuse to serve -- an SVG, say --
  * so the card's `picture` flag and the picture endpoint cannot disagree. The
- * extension is what the local operator configured, which is why it can be
- * checked here before any transcode.
+ * rule is `profile/own-picture.ts`'s, shared with the path an agent names when
+ * it speaks to a peer, so the two doors cannot disagree either.
  */
 function pictureFileForPublication(publication: A2aPublishedAgent): string | null {
-  try {
-    const filePath = resolveAgentAvatarFile(loadConfig(), publication.hostAgentId);
-    if (!filePath) {
-      return null;
-    }
-    const extension = filePath.slice(filePath.lastIndexOf(".")).toLowerCase();
-    return A2A_SHARED_AVATAR_TYPES.some((type) => type.ext === extension) ? filePath : null;
-  } catch {
-    // A publication whose agent has gone, or a config that will not load. The
-    // card then says there is no picture, which is true from outside.
-    return null;
-  }
+  return a2aShareablePictureFile(publication.hostAgentId);
 }
 
 function buildCardBody(token: string): A2aShareCardBody {

@@ -55,17 +55,18 @@ import {
   type DeliverSessionInputParams,
   type DeliverSessionInputResult,
 } from "../../agents/session-input/types.js";
-import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
+import { A2A_INCOMING_GRANT_DIRECTION, isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
 import { InlineUserTurnRejectedError } from "../../gateway/inline-user-turn-limit.js";
 import { deliverA2aPeerSessionInput } from "../../gateway/session-input-runtime.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import { resolveA2aExecution } from "../dispatch/remote-execution.js";
+import { type A2aPeerPictureDeps, resolveA2aPeerAuthorAvatar } from "../profile/peer-picture.js";
 import { findA2aContext, markA2aContextDeleted, recordA2aContextChain } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
 import { touchA2aTask } from "../store/tasks.js";
-import type { A2aContext } from "../store/types.js";
+import type { A2aContext, A2aGrant } from "../store/types.js";
 import type { A2aInboundEvent } from "../transport/types.js";
-import { resolveA2aWireAuthor, type A2aWireAuthor } from "../wire/envelope.js";
+import { resolveA2aWireAuthor, type A2aWireAuthor, type A2aWireEnvelopeRead } from "../wire/envelope.js";
 import { resolveA2aGrantPeerId, toTeamChatRemoteAuthor } from "./authorship.js";
 import {
   a2aContextKey,
@@ -98,7 +99,36 @@ export function resolveA2aInboundDisposition(context: A2aContext): A2aInboundDis
 export type A2aIngressDeps = {
   deliverSessionInput: (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
   now: () => number;
+  /** How a speaking peer agent's picture is fetched and how long it is waited for. */
+  peerPicture: A2aPeerPictureDeps;
 };
+
+/**
+ * The local copy of the speaking agent's picture, importing it on first sight.
+ *
+ * Only on a connection this instance HOSTS, because the path is joined to the
+ * grant's return origin and that column is the asking side's address only on
+ * an export grant. Only for an agent, because a person's face does not travel
+ * this round. See `profile/peer-picture.ts` for the key and the wait.
+ */
+async function peerAuthorAvatarRef(
+  grant: A2aGrant,
+  peerId: string,
+  envelope: A2aWireEnvelopeRead,
+  deps: A2aPeerPictureDeps | undefined,
+): Promise<string | undefined> {
+  if (grant.direction !== A2A_INCOMING_GRANT_DIRECTION || !grant.returnOrigin || !envelope.ok) {
+    return undefined;
+  }
+  const author = envelope.envelope.author;
+  if (author.kind !== "agent" || !author.avatarPath) {
+    return undefined;
+  }
+  return await resolveA2aPeerAuthorAvatar(
+    { peerId, returnOrigin: grant.returnOrigin, avatarPath: author.avatarPath },
+    deps,
+  );
+}
 
 export type A2aIngressMessage = {
   /** The grant the authenticated request came in on. Ours, never the peer's. */
@@ -385,6 +415,10 @@ export async function receiveA2aPeerMessage(
   // needs: the caller that built it already knows which link the visitor is on,
   // and `toTeamChatRemoteAuthor` is the one call that reads the envelope for a
   // name.
+  const avatarRef =
+    message.author || !peerId
+      ? undefined
+      : await peerAuthorAvatarRef(grant, peerId, message.event.envelope, deps.peerPicture);
   const remoteAuthor = message.author
     ? message.author
     : peerId
@@ -392,6 +426,7 @@ export async function receiveA2aPeerMessage(
           envelope: message.event.envelope,
           peerId,
           publishedAgentName: message.publishedAgentName,
+          ...(avatarRef ? { avatarRef } : {}),
         })
       : undefined;
   if (!remoteAuthor) {

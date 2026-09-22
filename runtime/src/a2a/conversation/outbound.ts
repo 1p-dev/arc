@@ -40,6 +40,7 @@ import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { UNNAMED_REMOTE_HUMAN_WIRE_NAME } from "../../sessions/remote-author.js";
+import { a2aOwnAgentPicturePath } from "../profile/own-picture.js";
 import { projectForPeer } from "../projection/public.js";
 import type { A2aImportedTarget } from "../service.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
@@ -146,16 +147,28 @@ export function resolveA2aOutboundAuthor(params: {
   provenance?: InputProvenance;
   /** The local agent's display name, when an agent is the sender. */
   agentDisplayName?: string;
+  /**
+   * The sending agent's own id here, when an agent is the sender, so the other
+   * side can be told where this instance serves its picture. Only the PATH
+   * crosses, and only when the agent has a picture (`profile/own-picture.ts`);
+   * the id travels inside it because the route is keyed on it, and that route
+   * is already public.
+   */
+  agentId?: string;
 }): A2aWireAuthor {
   if (resolveA2aLocalActor(params.provenance) === "local_human") {
+    // A person's face does not travel this round: a person on this instance
+    // has no picture route for the other side to fetch.
     return {
       kind: "human",
       displayName: getSelfA2aPeer()?.label?.trim() || A2A_LOCAL_HUMAN_FALLBACK_NAME,
     };
   }
+  const avatarPath = params.agentId ? a2aOwnAgentPicturePath(params.agentId) : undefined;
   return {
     kind: "agent",
     displayName: params.agentDisplayName?.trim() || A2A_LOCAL_HUMAN_FALLBACK_NAME,
+    ...(avatarPath ? { avatarPath } : {}),
   };
 }
 
@@ -414,6 +427,10 @@ export async function sendA2aConversationMessage(params: {
         author: resolveA2aOutboundAuthor({
           ...(params.provenance ? { provenance: params.provenance } : {}),
           ...(params.agentDisplayName ? { agentDisplayName: params.agentDisplayName } : {}),
+          // The chat's own agent is the one speaking in a teammate
+          // conversation. A direct chat's agent is the REMOTE one, so it names
+          // nobody here whose picture could be meant.
+          ...(chat.kind === "local_agent" ? { agentId: chat.localAgentId } : {}),
         }),
         chain: hop.chain,
         ...(replyPokeUrl ? { replyPokeUrl } : {}),

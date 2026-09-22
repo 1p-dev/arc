@@ -18,6 +18,7 @@
  */
 
 import fs from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
@@ -673,6 +674,44 @@ describe("whose chat the conversation lives in", () => {
     expect(transcriptOf(COORDINATOR_CHAT), "the sending agent was prompted with its own words").not.toContain(
       "a question from one agent to another",
     );
+  });
+
+  /**
+   * THE ASKING SIDE NAMES ITS AGENT'S PICTURE, and only when there is one. A
+   * path to an agent with no picture would send the other side to a route that
+   * answers with somebody's fallback, and a person's send carries none at all.
+   */
+  it("tells the other side where the sending agent's picture is served, only when it has one", async () => {
+    const target = await setUpImport();
+    const workspace = path.join(env.directory, "wanda-workspace");
+    fs.mkdirSync(workspace, { recursive: true });
+    env.writeAgentsConfig([
+      { id: COORDINATOR, workspace },
+      { id: LOCAL_AGENT, runtime: { type: "a2a" } },
+    ]);
+    const teammateSend = (idempotencyKey: string) =>
+      sendA2aConversationMessage({
+        sessionKey: COORDINATOR_CHAT,
+        target,
+        transport: recordingTransport(),
+        text: "please look this up",
+        idempotencyKey,
+        chat: { kind: "local_agent", localAgentId: COORDINATOR },
+        provenance: { kind: "inter_session", sourceChannel: "webchat" },
+      });
+
+    await teammateSend("key-no-picture");
+    expect(sent[0]?.author.kind).toBe("agent");
+    expect(sent[0]?.author.avatarPath, "a path went out for an agent with no picture").toBeUndefined();
+
+    fs.writeFileSync(path.join(workspace, "avatar.webp"), Buffer.from("RIFF0000WEBPVP8 ", "latin1"));
+    await teammateSend("key-picture");
+    expect(sent[1]?.author).toMatchObject({ kind: "agent", avatarPath: `/__avatars__/${COORDINATOR}` });
+
+    // A person in a direct chat sends none, whatever pictures exist here.
+    await send({ target, text: "a person asking" });
+    expect(sent[2]?.author.kind).toBe("human");
+    expect(sent[2]?.author.avatarPath).toBeUndefined();
   });
 
   it("still crosses the wire for a teammate conversation, which is the control", async () => {

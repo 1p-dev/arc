@@ -14,8 +14,10 @@
  * set by the two-instance harness (`test/a2a/`) and by no deployment.
  *
  * WHAT ASKS IT TODAY: the host's reply watch deadline
- * (`conversation/reply-source.ts`, which reads the variable's VALUE) and the
- * late-reply poke's private-network opening (`transport/late-reply-watch.ts`).
+ * (`conversation/reply-source.ts`, which reads the variable's VALUE), and the
+ * private-network opening for the two fetches made to a grant's return origin:
+ * the late-reply poke (`transport/late-reply-watch.ts`) and the speaking
+ * agent's picture (`profile/peer-picture.ts`).
  */
 
 import { isTestHarnessProviderEnabled } from "../agents/test-harness/catalog.js";

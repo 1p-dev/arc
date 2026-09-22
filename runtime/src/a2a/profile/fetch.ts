@@ -231,22 +231,62 @@ export async function fetchA2aShareProfile(
   if (!parsed.picture) {
     return { ok: true, profile: { card: parsed } };
   }
+  const picture = await fetchA2aPicture({ url: a2aSharePictureUrl(target), destination });
+  if (!picture.ok) {
+    // The token never reaches the log line: the fingerprint is enough to tell
+    // two links apart and does not hand the link to whoever reads the journal.
+    log.info(
+      `a2a share picture ${describeA2aPictureFailure(picture)} for ${a2aShareTokenFingerprint(target.shareToken)}`,
+    );
+    return { ok: true, profile: { card: parsed } };
+  }
+  return { ok: true, profile: { card: parsed, picture: picture.picture } };
+}
+
+export type A2aPictureFetchResult =
+  | { ok: true; picture: { bytes: Buffer; type: A2aSharedAvatarType } }
+  | {
+      ok: false;
+      /** The request's own failure, or `not_an_image` / `not_transcodable` for bytes that arrived. */
+      reason: A2aProfileFetchFailure | "not_an_image" | "not_transcodable";
+      detail?: string;
+    };
+
+/** One line for a log, saying which step refused and never whose picture it was. */
+export function describeA2aPictureFailure(failure: Extract<A2aPictureFetchResult, { ok: false }>): string {
+  switch (failure.reason) {
+    case "not_an_image":
+      return "refused: not png, jpeg or webp";
+    case "not_transcodable":
+      return `refused: it would not transcode (${failure.detail ?? "no detail"})`;
+    default:
+      return `not fetched: ${failure.reason}`;
+  }
+}
+
+/**
+ * Fetch one picture from a peer and make it safe to keep.
+ *
+ * THE ONE PICTURE PIPELINE for anything a peer shows this instance: a share
+ * card's picture, and the face of an agent speaking in a hosted chat
+ * (`peer-picture.ts`). Both are a stranger's bytes about to be served from this
+ * instance's own origin, so both take the same guard, cap, sniff and re-encode.
+ */
+export async function fetchA2aPicture(params: {
+  url: string;
+  destination: A2aOutboundDestination;
+}): Promise<A2aPictureFetchResult> {
   const picture = await guardedGet({
-    url: a2aSharePictureUrl(target),
-    destination,
+    url: params.url,
+    destination: params.destination,
     caps: A2A_OUTBOUND_CAPS.picture,
     expect: A2A_SHARED_AVATAR_TYPES.map((type) => type.contentType),
   });
   if (!picture.ok) {
-    // The token never reaches the log line: the fingerprint is enough to tell
-    // two links apart and does not hand the link to whoever reads the journal.
-    log.info(`a2a share picture not fetched for ${a2aShareTokenFingerprint(target.shareToken)}: ${picture.reason}`);
-    return { ok: true, profile: { card: parsed } };
+    return picture;
   }
-  const type = sniffA2aPictureType(picture.bytes);
-  if (!type) {
-    log.info(`a2a share picture refused for ${a2aShareTokenFingerprint(target.shareToken)}: not png, jpeg or webp`);
-    return { ok: true, profile: { card: parsed } };
+  if (!sniffA2aPictureType(picture.bytes)) {
+    return { ok: false, reason: "not_an_image" };
   }
   // RE-ENCODED, NOT STORED AS SENT, and the sniff above is only the cheap
   // rejection in front of it.
@@ -271,15 +311,8 @@ export async function fetchA2aShareProfile(
   try {
     normalized = await compressMaster(picture.bytes, A2A_SHARED_PICTURE_MAX_EDGE);
   } catch (error) {
-    log.info(
-      `a2a share picture refused for ${a2aShareTokenFingerprint(target.shareToken)}: ` +
-        `it would not transcode (${error instanceof Error ? error.message : String(error)})`,
-    );
-    return { ok: true, profile: { card: parsed } };
+    return { ok: false, reason: "not_transcodable", detail: error instanceof Error ? error.message : String(error) };
   }
-  return {
-    ok: true,
-    // PNG whatever arrived, because that is what the transform emits.
-    profile: { card: parsed, picture: { bytes: normalized, type: A2A_SHARED_AVATAR_TYPES[0] } },
-  };
+  // PNG whatever arrived, because that is what the transform emits.
+  return { ok: true, picture: { bytes: normalized, type: A2A_SHARED_AVATAR_TYPES[0] } };
 }
