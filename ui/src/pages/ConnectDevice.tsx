@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Loader2, Monitor, Puzzle } from "lucide-react";
 import { EASY_SURFACE } from "@/components/EasyLogo";
-import { LoginLogo } from "@/components/setup/LoginLogo";
+import { LoginLogo, useTenantLogo } from "@/components/setup/LoginLogo";
 import { GateScreen } from "@/components/setup/GateScreen";
 import { Button } from "@/components/ui/button";
 import { createEasyAuthApi } from "@/gateway/easyAuthApi";
@@ -264,11 +264,12 @@ export default function ConnectDevice() {
 }
 
 function ConsentCard({ title, children }: { title: string; children: ReactNode }) {
+  const [tenantLogo, dropTenantLogo] = useTenantLogo();
   return (
     <GateScreen contentClassName="max-w-md">
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="flex justify-center px-8 py-6" style={{ backgroundColor: EASY_SURFACE }}>
-          <LoginLogo className="h-6 !self-center" />
+          <LoginLogo className="h-6 !self-center" tenantLogo={tenantLogo} onTenantLogoError={dropTenantLogo} />
         </div>
         <div className="space-y-4 p-8">
           <h1 className="text-lg font-semibold text-foreground">{title}</h1>
