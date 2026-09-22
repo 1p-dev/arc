@@ -12,18 +12,29 @@
  * HTTP server on loopback that records what it was sent, so "through the guarded
  * fetch" is a fact about this test rather than about a double. The only thing
  * scripted is the reply watch, which has its own suite.
+ *
+ * AND A REAL CHAT for the entry a failed poke leaves behind. The claim is that
+ * a person sees a line, so the chat is made the way production makes one and the
+ * entry is read back off the transcript the real appender wrote:
+ * `files/transfer-notice.test-helpers.ts` says why, and it is the same reason
+ * here -- a spy proves a function was called and would not notice an entry
+ * refused for want of a session, which is this notice's most plausible failure.
  */
 
+import fs from "node:fs";
 import http from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcript-append.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import type { A2aConversationOutput } from "../conversation/reply-source.js";
+import { ensureA2aTransferTestChat } from "../files/transfer-notice.test-helpers.js";
 import { openA2aContext, readA2aContextReplyPokeUrl } from "../store/contexts.js";
 import { createA2aGrant, revokeA2aGrant } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
-import { recordA2aTaskState, touchA2aTask } from "../store/tasks.js";
+import { listA2aTasksForContext, recordA2aTaskState, touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../two-instance-test-mode.js";
 import {
@@ -59,12 +70,65 @@ async function hostedConversation(returnOrigin: string, role: "server" | "client
     grantId: grant.grantId,
     role,
     peerContextId: "ctx-1",
-    localSessionKey: "agent:general:a2a:one",
+    localSessionKey: HOSTED_SESSION,
     localAgentId: "general",
     returnRoute: { delivery: { deliver: false } },
   });
   await touchA2aTask({ contextKey: context.contextKey, grantId: grant.grantId, peerTaskId: "task-1", initialState: "working" });
   return context;
+}
+
+const HOSTED_SESSION = "agent:general:a2a:one";
+const UNDELIVERED_TEXT =
+  "Not delivered yet: the other side could not be reached. It will arrive when they next check in.";
+
+type UndeliveredRow = { text: string; severity?: string; data?: unknown; idempotencyKey?: string };
+
+/** Every `a2a-undelivered` entry the chat holds, oldest first. */
+function readUndeliveredEntries(sessionKey: string): UndeliveredRow[] {
+  const { entry, storePath } = loadSessionEntry(sessionKey);
+  const sessionId = entry?.sessionId;
+  if (!sessionId) {
+    return [];
+  }
+  const transcriptPath = resolveTranscriptPath({ sessionId, storePath, sessionFile: entry?.sessionFile });
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) {
+    return [];
+  }
+  const rows: UndeliveredRow[] = [];
+  for (const line of fs.readFileSync(transcriptPath, "utf8").split("\n")) {
+    if (!line.trim()) {
+      continue;
+    }
+    let message:
+      | {
+          openclawSystem?: { type?: string; severity?: string; data?: unknown };
+          idempotencyKey?: string;
+          content?: unknown;
+        }
+      | undefined;
+    try {
+      message = (JSON.parse(line) as { message?: typeof message })?.message;
+    } catch {
+      continue;
+    }
+    const system = message?.openclawSystem;
+    if (system?.type !== "a2a-undelivered") {
+      continue;
+    }
+    const content = message?.content;
+    rows.push({
+      text: Array.isArray(content)
+        ? content.map((part) => (part as { text?: string })?.text ?? "").join("")
+        : typeof content === "string"
+          ? content
+          : "",
+      ...(system.severity ? { severity: system.severity } : {}),
+      ...(system.data !== undefined ? { data: system.data } : {}),
+      ...(message?.idempotencyKey ? { idempotencyKey: message.idempotencyKey } : {}),
+    });
+  }
+  return rows;
 }
 
 /** A reply watch that reports one settle and ends. */
@@ -327,5 +391,76 @@ describe("the poke", () => {
     delete process.env[HARNESS_ENV];
     expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(false);
     expect(received).toHaveLength(1);
+  });
+});
+
+/**
+ * What the shared chat is told when the send could not be announced.
+ *
+ * THE CASE THAT BITES is the 404. The three false answers from the poke look
+ * alike from outside and mean different things: the loop running out is the one
+ * where a message is genuinely sitting here unannounced, while "the importer
+ * took the address down" is a conversation that ended on their side and needs no
+ * line. A notice written on both would tell a person their message is stranded
+ * every time a peer tidied up after itself.
+ */
+describe("the line a chat gets when the poke never landed", () => {
+  async function chattingConversation(): Promise<A2aContext> {
+    const conversation = await hostedConversation(importerOrigin);
+    await ensureA2aTransferTestChat({ env, sessionKey: HOSTED_SESSION, agentId: "general" });
+    await keepA2aReplyPokeUrl({ conversation, grantId: conversation.grantId, offered: `${importerOrigin}/webhooks/late` });
+    return conversation;
+  }
+
+  it("says once, in plain words, that the message has not got there yet", async () => {
+    const conversation = await chattingConversation();
+    answerWith = [500, 500, 500];
+
+    expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(false);
+
+    const taskKey = listA2aTasksForContext(conversation.contextKey).at(-1)?.taskKey;
+    expect(readUndeliveredEntries(HOSTED_SESSION)).toEqual([
+      {
+        text: `[system] ${UNDELIVERED_TEXT}`,
+        severity: "warn",
+        // The token a surface renders in the reader's own language, never the
+        // sentence: a card that had to parse `text` would gate on English.
+        data: { a2aUndelivered: { reason: "unreachable" } },
+        idempotencyKey: `a2a-undelivered:${conversation.contextKey}:${taskKey}`,
+      },
+    ]);
+  });
+
+  it("says nothing when the importer has taken the address down", async () => {
+    const conversation = await chattingConversation();
+    answerWith = [404];
+
+    expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(false);
+
+    expect(readUndeliveredEntries(HOSTED_SESSION)).toEqual([]);
+  });
+
+  it("says nothing when the poke landed", async () => {
+    const conversation = await chattingConversation();
+
+    expect(await pokeA2aImporter(conversation, { sleep: noSleep })).toBe(true);
+
+    expect(readUndeliveredEntries(HOSTED_SESSION)).toEqual([]);
+  });
+
+  it("writes one line though two watchers give up on the same send", async () => {
+    // The race is real: a settle drops the conversation from the watching set
+    // BEFORE it pokes, so a fresh send can start a second watcher while the
+    // first is still five and a half minutes deep in retries. Both read the
+    // same task rows, so both key the entry the same way and the appender's own
+    // idempotency drops the second.
+    const conversation = await chattingConversation();
+    answerWith = [500, 500, 500, 500, 500, 500];
+
+    await pokeA2aImporter(conversation, { sleep: noSleep });
+    await pokeA2aImporter(conversation, { sleep: noSleep });
+
+    expect(received).toHaveLength(6);
+    expect(readUndeliveredEntries(HOSTED_SESSION)).toHaveLength(1);
   });
 });

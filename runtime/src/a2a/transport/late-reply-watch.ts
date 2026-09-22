@@ -39,11 +39,24 @@
  * peer may read. THE ADDRESS IS NEVER LOGGED: its path is the importer's whole
  * credential.
  *
+ * AND WHEN EVERY TRY FAILS, THE CHAT IS TOLD. One `a2a-undelivered` entry, and
+ * only when the loop RUNS OUT: a 404 is a conversation the other side has ended
+ * and answers itself. Nothing is retried and nothing is sent, because nothing
+ * was lost -- the send is a finished task in the store and the importer's next
+ * pull collects it, proved live on 2026-09-22 when a stranded send arrived an
+ * hour later. What was missing was the SIGNAL: the shared chat showed the
+ * outgoing row with nothing beside it while the agent had already said it was
+ * done, so the person and the model had no way to tell a slow arrival from a
+ * lost one.
+ *
  * REUSE. `watchA2aConversationReplies` (when a turn has settled),
  * `createA2aGuardedFetch` (the way out), `a2aGrantReturnOrigin` (the one read
- * of the approved origin), the contexts store's two address functions.
+ * of the approved origin), the contexts store's two address functions,
+ * `appendSystemEntryInSessionLane` (the same typed entry every other A2A notice
+ * is, through the lane because this is a detached watcher rather than a turn).
  */
 
+import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { watchA2aConversationReplies } from "../conversation/reply-source.js";
 import { isTerminalA2aTaskState } from "../conversation/task-state.js";
@@ -120,13 +133,80 @@ export type A2aLateReplyDeps = {
 };
 
 /**
+ * What the chat is told, in the plainest words the fact allows.
+ *
+ * TWO READERS, ONE SENTENCE. The model reads it under a `[system]` prefix and
+ * the person reads the same line in the chat, so it says what happened and what
+ * happens next and stops. It names no address, no status code and no attempt
+ * count: none of that is actionable here, and the address's path is the
+ * importer's whole credential.
+ */
+const UNDELIVERED_TEXT =
+  "Not delivered yet: the other side could not be reached. It will arrive when they next check in.";
+
+/**
+ * Say once, in the chat this conversation belongs to, that the send has not got
+ * there yet.
+ *
+ * THE KEY IS THE CONVERSATION AND ITS LATEST TASK. Two watchers can be poking
+ * one conversation at the same time -- the settle drops the conversation from
+ * `watching` BEFORE the poke, so a fresh send can start a second watcher while
+ * the first is still working through five and a half minutes of retries -- and
+ * both would otherwise write a line about one send. Both read the same task
+ * rows, so `<contextKey>:<latest taskKey>` is the same string for both and the
+ * appender's own idempotency drops the second. A conversation with no task row
+ * at all is keyed on the context alone.
+ *
+ * THROUGH THE LANE. This runs on a detached watcher, outside any turn, so the
+ * write queues behind whatever the chat is doing rather than cutting into it.
+ *
+ * NOTHING THROWS OUT OF HERE. The caller is that same watcher, whose failure
+ * would be a lost poke rather than a lost notice, and a chat that cannot be
+ * written to is a warning in the journal.
+ */
+async function noteA2aSendUndelivered(
+  conversation: Pick<A2aContext, "contextKey" | "localSessionKey">,
+): Promise<void> {
+  try {
+    const latestTask = listA2aTasksForContext(conversation.contextKey).at(-1)?.taskKey;
+    const written = await appendSystemEntryInSessionLane({
+      sessionKey: conversation.localSessionKey,
+      type: "a2a-undelivered",
+      text: UNDELIVERED_TEXT,
+      severity: "warn",
+      // A TOKEN, NEVER A SENTENCE, the same rule the transfer notice keeps: a
+      // surface renders this in the reader's own language, and one that had to
+      // parse `text` would be gating behaviour on English.
+      data: { a2aUndelivered: { reason: "unreachable" } },
+      idempotencyKey: `a2a-undelivered:${conversation.contextKey}${latestTask ? `:${latestTask}` : ""}`,
+    });
+    if (!written.ok) {
+      log.warn(
+        `evt=a2a_undelivered_notice_failed context=${conversation.contextKey}` +
+          ` detail=${JSON.stringify(written.error ?? "")}`,
+      );
+    }
+  } catch (error) {
+    log.warn(
+      `evt=a2a_undelivered_notice_failed context=${conversation.contextKey}` +
+        ` detail=${JSON.stringify(error instanceof Error ? error.name : "error")}`,
+    );
+  }
+}
+
+/**
  * Tell the importer a reply is ready. Answers whether any attempt was taken.
  *
  * The address is read when the poke is SENT, so a watcher that outlived a newer
  * send uses the newer address, and one whose address was cleared sends nothing.
+ *
+ * THE THREE FALSE ANSWERS ARE NOT ONE FACT. Nowhere to poke and "the importer
+ * took the address down" are both conversations that need no notice -- the
+ * first never had a way to say anything and the second ended on their side --
+ * so only the loop RUNNING OUT tells the chat.
  */
 export async function pokeA2aImporter(
-  conversation: Pick<A2aContext, "contextKey" | "grantId">,
+  conversation: Pick<A2aContext, "contextKey" | "grantId" | "localSessionKey">,
   deps: A2aLateReplyDeps = {},
 ): Promise<boolean> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -173,6 +253,7 @@ export async function pokeA2aImporter(
     }
     log.warn(`evt=a2a_reply_poke_failed context=${conversation.contextKey} attempt=${attempt + 1} outcome=${outcome}`);
   }
+  await noteA2aSendUndelivered(conversation);
   return false;
 }
 

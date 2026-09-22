@@ -172,6 +172,16 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // receipts and none of them is news for an agent -- and delivered only for a
   // TERMINAL outcome the agent is genuinely waiting on.
   "a2a-transfer",
+  // A message the agent sent to the other installation AFTER their request had
+  // ended, which this instance could not announce: every try at the importer's
+  // poke address failed. Not a loss -- the message is a finished task in the
+  // store and the importer collects everything outstanding on its next pull --
+  // so this is the missing SIGNAL and nothing else. Without it the shared chat
+  // shows the outgoing row with nothing beside it while the agent has already
+  // said it was done. Passive, like the two above: there is no retry to start
+  // and nothing for a person to decide, and a turn here could only invite the
+  // agent to re-send what is already on its way.
+  "a2a-undelivered",
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];

@@ -30,6 +30,7 @@ import {
 import {
   A2A_DELIVERY_ENTRY_TYPE,
   A2A_TRANSFER_ENTRY_TYPE,
+  A2A_UNDELIVERED_ENTRY_TYPE,
   a2aDeliveryNotice,
   a2aTransferCardNotice,
   a2aTransferFolderHref,
@@ -2294,6 +2295,12 @@ export function SystemNoticeCard(
         action={notice.folderLink ? <A2aTransferFolderLink link={notice.folderLink} /> : undefined}
       />
     );
+  }
+  // A message to the other installation that could not be announced. One muted
+  // line, the runtime's own sentence, and nothing to press: nothing here can
+  // hurry it along and it arrives on their next check in.
+  if (system.type === A2A_UNDELIVERED_ENTRY_TYPE) {
+    return <SystemNoticeStrip severity="warn" text={text} role="status" />;
   }
   if (system.type === "session-input-failed") {
     return (
