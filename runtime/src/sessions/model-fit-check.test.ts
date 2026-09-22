@@ -233,7 +233,7 @@ describe("assertSessionFitsCandidateModel", () => {
     // Leniency is scoped to evidence that does not transfer, not to every
     // downsize: a same-family measurement keeps the numeric rule intact.
     const result = assertSessionFitsCandidateModel({
-      entry: entry(288_090, { provider: "anthropic", model: "claude-opus-5" }),
+      entry: entry(288_090, { provider: "anthropic", model: "claude-opus-5-5" }),
       candidateProvider: "anthropic",
       candidateModel: "claude-sonnet-5",
       candidateContextWindow: 200_000,

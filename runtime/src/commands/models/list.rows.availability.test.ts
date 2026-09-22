@@ -20,7 +20,7 @@ describe("models list rows render the availability verdict (#488)", () => {
   const googleId = recommendedModelForProvider("google")!;
   const googleKey = `google/${googleId}`;
   const models = [
-    { provider: "anthropic", id: "claude-opus-5", name: "Opus", input: ["text"], contextWindow: 1_000_000 },
+    { provider: "anthropic", id: "claude-opus-5-5", name: "Opus", input: ["text"], contextWindow: 1_000_000 },
     { provider: "google", id: googleId, name: "Gemini", input: ["text"], contextWindow: 1_000_000 },
   ] as never[];
 
@@ -51,7 +51,7 @@ describe("models list rows render the availability verdict (#488)", () => {
         filter: {},
       },
     });
-    expect(requireRow(rows, "anthropic/claude-opus-5").tags).toContain("off:provider");
+    expect(requireRow(rows, "anthropic/claude-opus-5-5").tags).toContain("off:provider");
     expect(requireRow(rows, googleKey).tags).not.toContain("off:provider");
   });
 
@@ -73,7 +73,7 @@ describe("models list rows render the availability verdict (#488)", () => {
         filter: {},
       },
     });
-    expect(requireRow(rows, "anthropic/claude-opus-5").tags).toContain("cooled");
+    expect(requireRow(rows, "anthropic/claude-opus-5-5").tags).toContain("cooled");
     expect(requireRow(rows, googleKey).tags).toContain("off:account");
   });
 

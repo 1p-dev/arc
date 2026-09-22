@@ -9,7 +9,7 @@
  * agents/model-ref-profile.ts). Since 2026-09-03 it may also end in a thinking
  * level in square brackets:
  *
- *   anthropic/claude-opus-4-8[high]
+ *   anthropic/claude-opus-5-5[high]
  *   anthropic/claude-sonnet-5[medium]
  *   openai/gpt-5.5@work[off]
  *

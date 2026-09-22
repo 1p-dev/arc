@@ -22,6 +22,7 @@ import {
   toModelEntry,
 } from "./curated-models.js";
 import { registerCuratedProviders } from "./register-curated-providers.js";
+import { isRemovedModel } from "./removed-models.js";
 
 // Stage 2 acceptance: curated model ids resolve via the per-run ModelRegistry
 // with NO openclaw.json / models.json row (an empty tmp agent dir => pi-ai
@@ -99,19 +100,24 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     expect(terra?.reasoning).toBe(true);
   });
 
-  it("uses Claude Opus 5 as the Anthropic flagship and omits deprecated Claude rows", () => {
+  it("uses Claude Opus 5.5 as the Anthropic flagship and omits deprecated Claude rows", () => {
     const anthropicIds = CURATED.anthropic.map((model) => model.id);
-    const opus = CURATED.anthropic.find((model) => model.id === "claude-opus-5");
+    const opus = CURATED.anthropic.find((model) => model.id === "claude-opus-5-5");
 
-    expect(recommendedModelForProvider("anthropic")).toBe("claude-opus-5");
+    expect(recommendedModelForProvider("anthropic")).toBe("claude-opus-5-5");
     expect(anthropicIds).not.toEqual(
       expect.arrayContaining(["claude-opus-4-6", "claude-opus-4-7", "claude-sonnet-4-6"]),
     );
     expect(DISABLED_MODEL_IDS).toContain("anthropic/claude-sonnet-4-6");
+    // Opus 5 was dropped as superseded by Opus 5.5 on 2026-09-22. Curation,
+    // not retirement: Anthropic still serves it, so it is neither curated nor
+    // on the remove list, and stale pins repoint to the flagship.
+    expect(anthropicIds).not.toContain("claude-opus-5");
+    expect(isRemovedModel("anthropic/claude-opus-5")).toBe(false);
     expect(opus).toMatchObject({
       contextWindow: 1_000_000,
       maxTokens: 128_000,
-      cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 },
+      cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 },
     });
     expect(toModelEntry(opus!).capabilities).toMatchObject({
       agentic: "native",
@@ -242,23 +248,23 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
   });
 
   it("keeps audited first-party API prices on the curated rows", () => {
+    expect(CURATED.anthropic.find((model) => model.id === "claude-opus-5-5")?.cost).toEqual({
+      input: 4,
+      output: 20,
+      cacheRead: 0.2,
+      cacheWrite: 8,
+    });
     expect(CURATED.anthropic.find((model) => model.id === "claude-fable-5-1")?.cost).toEqual({
       input: 10,
       output: 50,
       cacheRead: 0.25,
       cacheWrite: 20,
     });
-    expect(CURATED.anthropic.find((model) => model.id === "claude-opus-5")?.cost).toEqual({
-      input: 5,
-      output: 25,
-      cacheRead: 0.5,
-      cacheWrite: 10,
-    });
     expect(CURATED.anthropic.find((model) => model.id === "claude-sonnet-5")?.cost).toEqual({
-      input: 3,
-      output: 15,
-      cacheRead: 0.3,
-      cacheWrite: 6,
+      input: 2,
+      output: 10,
+      cacheRead: 0.2,
+      cacheWrite: 4,
     });
     expect(CURATED.anthropic.find((model) => model.id === "claude-haiku-4-5-20251001")?.cost).toEqual({
       input: 1,
@@ -280,9 +286,9 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     });
   });
 
-  it("resolves claude-opus-4-8 with a calculateCost-safe cost", async () => {
+  it("resolves claude-opus-5-5 with a calculateCost-safe cost", async () => {
     const registry = await discoverModels(discoverAuthStorage(dir), dir);
-    const model = registry.find("anthropic", "claude-opus-4-8");
+    const model = registry.find("anthropic", "claude-opus-5-5");
     expect(model).toBeTruthy();
     // pi-ai's calculateCost reads model.cost.input with no null guard.
     expect(model?.cost?.input).toBeTypeOf("number");

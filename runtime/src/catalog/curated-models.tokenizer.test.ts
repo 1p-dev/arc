@@ -28,9 +28,8 @@ describe("tokenizer family catalogue invariants", () => {
 
   it("splits the Anthropic catalogue at Opus 4.7", () => {
     const familyOf = (id: string) => curatedTokenizerFamily("anthropic", id);
-    expect(familyOf("claude-opus-5")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
+    expect(familyOf("claude-opus-5-5")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
     expect(familyOf("claude-fable-5-1")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
-    expect(familyOf("claude-opus-4-8")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
     expect(familyOf("claude-sonnet-5")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
     expect(familyOf("claude-haiku-4-5-20251001")).toBe(ANTHROPIC_TOKENIZER_PRE_4_7);
   });
@@ -40,7 +39,7 @@ describe("tokenizer family catalogue invariants", () => {
     // for Haiku 4.5 and refused a switch that would have fit.
     const sonnet5 = { provider: "anthropic", id: "claude-sonnet-5" };
     const haiku45 = { provider: "anthropic", id: "claude-haiku-4-5-20251001" };
-    const opus5 = { provider: "anthropic", id: "claude-opus-5" };
+    const opus5 = { provider: "anthropic", id: "claude-opus-5-5" };
 
     expect(sharesTokenizerFamily(sonnet5, haiku45)).toBe(false);
     expect(sharesTokenizerFamily(opus5, haiku45)).toBe(false);

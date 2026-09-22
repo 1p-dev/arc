@@ -59,7 +59,7 @@ describe("applyModelDefaults", () => {
       agents: {
         defaults: {
           models: {
-            "anthropic/claude-opus-5": {},
+            "anthropic/claude-opus-5-5": {},
             "openai/gpt-5.6-terra": {},
           },
         },
@@ -67,7 +67,7 @@ describe("applyModelDefaults", () => {
     } satisfies EasyConfig;
     const next = applyModelDefaults(cfg);
 
-    expect(next.agents?.defaults?.models?.["anthropic/claude-opus-5"]?.alias).toBe("opus");
+    expect(next.agents?.defaults?.models?.["anthropic/claude-opus-5-5"]?.alias).toBe("opus");
     expect(next.agents?.defaults?.models?.["openai/gpt-5.6-terra"]?.alias).toBe("gpt");
   });
 

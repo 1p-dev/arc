@@ -72,7 +72,7 @@ function runWrapper(params: {
     {
       api: params.api ?? "anthropic-messages",
       provider: params.provider ?? "anthropic",
-      id: params.modelId ?? "claude-opus-4-8",
+      id: params.modelId ?? "claude-opus-5-5",
       baseUrl: params.baseUrl,
     } as Model<"anthropic-messages">,
     { messages: params.messages } as unknown as Context,
@@ -91,7 +91,7 @@ function textOf(message: PayloadMessage): string {
 
 describe("curatedSystemRoleMessages (catalogue gate)", () => {
   it("flags the supported Anthropic rows, dated snapshots included", () => {
-    for (const id of ["claude-opus-4-8", "claude-opus-5", "claude-fable-5-1", "claude-opus-5-20260601"]) {
+    for (const id of ["claude-opus-5-5", "claude-fable-5-1", "claude-opus-5-5-20260922"]) {
       expect(curatedSystemRoleMessages("anthropic", id), id).toBe(true);
     }
   });
@@ -102,12 +102,12 @@ describe("curatedSystemRoleMessages (catalogue gate)", () => {
       "claude-sonnet-4-6",
       "claude-haiku-4-5-20251001",
       "claude-opus-50",
-      "anthropic.claude-opus-5",
+      "anthropic.claude-opus-5-5",
       "",
     ]) {
       expect(curatedSystemRoleMessages("anthropic", id), id).toBe(false);
     }
-    expect(curatedSystemRoleMessages("zai", "claude-opus-5")).toBe(false);
+    expect(curatedSystemRoleMessages("zai", "claude-opus-5-5")).toBe(false);
   });
 });
 

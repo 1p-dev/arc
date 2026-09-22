@@ -66,10 +66,10 @@ describe("EffortSpec catalogue invariants", () => {
   });
 
   it("ships the spec on the wire via the display projection", () => {
-    const opus = CURATED.anthropic.find((m) => m.id === "claude-opus-5");
+    const opus = CURATED.anthropic.find((m) => m.id === "claude-opus-5-5");
     expect(opus).toBeDefined();
     const entry = toModelEntry(opus!);
-    expect(entry.effort?.levels).toEqual(["off", "low", "medium", "high", "xhigh", "max", "adaptive"]);
+    expect(entry.effort?.levels).toEqual(["low", "medium", "high", "xhigh", "max", "adaptive"]);
     expect(entry.effort?.native).toBe("adaptive");
     expect(entry.effort?.toggles?.fast).toBe(true);
   });
@@ -159,7 +159,7 @@ describe("effortSpecForModel lookup", () => {
 
 describe("clampEffortLevel", () => {
   it("keeps supported levels", () => {
-    const spec = curatedEffortSpec("anthropic", "claude-opus-4-8")!;
+    const spec = curatedEffortSpec("anthropic", "claude-opus-5-5")!;
     expect(clampEffortLevel("max", spec)).toBe("max");
   });
 
@@ -182,6 +182,8 @@ describe("clampEffortLevel", () => {
   it("maps unsupported off/adaptive on constrained models", () => {
     const fable = curatedEffortSpec("anthropic", "claude-fable-5-1")!;
     expect(clampEffortLevel("off", fable)).toBe("low"); // always-on: off is impossible
+    const opus55 = curatedEffortSpec("anthropic", "claude-opus-5-5")!;
+    expect(clampEffortLevel("off", opus55)).toBe("low"); // always-on, like Fable 5.1
     // Inline no-adaptive spec (de-pinned from gpt-5.4-mini, now removed) --
     // what this checks is the clamp, not a specific model.
     const noAdaptive: EffortSpec = {
@@ -204,8 +206,7 @@ describe("thinking surface reads the catalogue", () => {
   });
 
   it("lists per-model levels from the spec", () => {
-    expect(listThinkingLevels("anthropic", "claude-opus-5")).toEqual([
-      "off",
+    expect(listThinkingLevels("anthropic", "claude-opus-5-5")).toEqual([
       "low",
       "medium",
       "high",
@@ -293,19 +294,19 @@ describe("thinking surface reads the catalogue", () => {
     );
     // A curated row still wins over its own family: the family answer and the
     // row answer are different mechanisms and the row is the more specific one.
-    expect(resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-5" })).toBe(
-      curatedEffortSpec("anthropic", "claude-opus-5")?.default,
+    expect(resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-5-5" })).toBe(
+      curatedEffortSpec("anthropic", "claude-opus-5-5")?.default,
     );
     expect(
       resolveThinkingDefaultForModel({
         provider: "anthropic",
         model: "claude-opus-4-6-selfhosted",
       }),
-    ).not.toBe(curatedEffortSpec("anthropic", "claude-opus-5")?.default);
+    ).not.toBe(curatedEffortSpec("anthropic", "claude-opus-5-5")?.default);
   });
 
   it("reconciles session levels onto the model surface", () => {
-    expect(reconcileThinkLevel({ level: "max", provider: "anthropic", model: "claude-opus-5" })).toMatchObject({
+    expect(reconcileThinkLevel({ level: "max", provider: "anthropic", model: "claude-opus-5-5" })).toMatchObject({
       level: "max",
       changed: false,
     });

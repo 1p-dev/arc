@@ -19,7 +19,7 @@ type AnthropicAuthDefaultsMode = "api_key" | "oauth";
 
 const DEFAULT_MODEL_ALIASES: Readonly<Record<string, string>> = {
   // Anthropic (pi-ai catalog uses the current dateless snapshot ids)
-  opus: "anthropic/claude-opus-5",
+  opus: "anthropic/claude-opus-5-5",
   sonnet: "anthropic/claude-sonnet-5",
 
   // OpenAI

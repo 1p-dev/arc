@@ -239,18 +239,18 @@ describe("usage-format", () => {
     // curated prices are re-audited regularly (Opus cacheWrite moved 6.25 -> 10
     // when the 1h prompt cache became the default), and pinning a copy here only
     // records how stale the test is.
-    const curatedCost = CURATED.anthropic.find((model) => model.id === "claude-opus-4-8")?.cost;
+    const curatedCost = CURATED.anthropic.find((model) => model.id === "claude-opus-5-5")?.cost;
     expect(curatedCost).toBeTruthy();
 
-    expect(resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-4-8" })).toEqual(curatedCost);
+    expect(resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-5-5" })).toEqual(curatedCost);
 
     __setGatewayModelPricingForTest([
       {
         provider: "anthropic",
-        model: "claude-opus-4-8",
+        model: "claude-opus-5-5",
         pricing: { input: 999, output: 999, cacheRead: 999, cacheWrite: 999 },
       },
     ]);
-    expect(resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-4-8" })).toEqual(curatedCost);
+    expect(resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-5-5" })).toEqual(curatedCost);
   });
 });

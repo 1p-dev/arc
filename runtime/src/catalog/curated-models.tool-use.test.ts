@@ -134,15 +134,16 @@ describe("curatedSupportsForcedToolChoice", () => {
     // Opt-OUT, like supportsTools. An ungraded or uncurated model must keep the
     // caller's forced tool_choice: a wrong false silently weakens every
     // provider, while a wrong true is one visible 400.
-    expect(curatedSupportsForcedToolChoice("anthropic", "claude-opus-5")).toBe(true);
+    expect(curatedSupportsForcedToolChoice("anthropic", "claude-opus-4-8")).toBe(true);
     expect(curatedSupportsForcedToolChoice("anthropic", "not-a-real-model")).toBe(true);
     expect(curatedSupportsForcedToolChoice("no-such-provider", "whatever")).toBe(true);
   });
 
-  it("denies Fable 5.1, which 400s on a forced tool choice", () => {
-    // The one documented refusal: tool_choice {"type":"any"} and
-    // {"type":"tool",...} both return 400 invalid_request_error on 5.1.
+  it("denies Fable 5.1 and Opus 5.5, which 400 on a forced tool choice", () => {
+    // The documented refusals: tool_choice {"type":"any"} and
+    // {"type":"tool",...} both return 400 invalid_request_error.
     expect(curatedSupportsForcedToolChoice("anthropic", "claude-fable-5-1")).toBe(false);
+    expect(curatedSupportsForcedToolChoice("anthropic", "claude-opus-5-5")).toBe(false);
   });
 
   it("refuses forcing without stranding the row out of tool-using routes", () => {

@@ -17,7 +17,11 @@ import { registerCuratedProviders } from "./register-curated-providers.js";
 // is InvokeModel-only and our Bedrock path is Converse, so the second test
 // pins the flag to provider "anthropic" on api "anthropic-messages" and a
 // Vertex or Bedrock row added later cannot quietly inherit it.
-const FLAGGED_IDS = ["claude-opus-5", "claude-opus-4-8", "claude-fable-5-1", "claude-sonnet-5"] as const;
+const FLAGGED_IDS = [
+  "claude-opus-5-5",
+  "claude-fable-5-1",
+  "claude-sonnet-5",
+] as const;
 
 const ALL_ROWS: CuratedModel[] = Object.values(CURATED).flat();
 
@@ -26,7 +30,7 @@ function flaggedRows(): CuratedModel[] {
 }
 
 describe("compat.supportsDeferredToolUniverse on the curated rows", () => {
-  it("is set on exactly the four operator-approved Anthropic rows", () => {
+  it("is set on exactly the operator-approved Anthropic rows", () => {
     expect(
       flaggedRows()
         .map((m) => `${m.provider}/${m.id}`)

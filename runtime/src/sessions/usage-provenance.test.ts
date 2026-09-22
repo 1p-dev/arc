@@ -88,7 +88,7 @@ describe("legacy and mutated sessions degrade safely", () => {
     const entry = { ...snapshotMeasuredOnSonnet5() } as SessionEntry;
     const size = resolveThreadSize({
       measurement: resolveSessionThreadMeasurement(entry),
-      target: { provider: "anthropic", model: "claude-opus-5" },
+      target: { provider: "anthropic", model: "claude-opus-5-5" },
     });
     expect(size.kind).toBe("measured");
     expect(admissionTokens(size)).toBe(287_167);

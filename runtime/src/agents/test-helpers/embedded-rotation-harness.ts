@@ -291,7 +291,7 @@ export const makeAttempt = (overrides: Partial<EmbeddedRunAttemptResult>): Embed
  * Declares `primary` as well as `fallbacks`. The legacy resolver took the
  * primary from the run's own `model` argument, so the fixtures never needed
  * one; the migration does, and without it `legacyImplicitPrimary` heads the
- * chain with the platform default (`anthropic/claude-opus-4-8`) because openai
+ * chain with the platform default (`anthropic/claude-opus-5-5`) because openai
  * is not a legacy implicit-safe provider -- a model this config does not
  * define (#504). Seeds the migrated chain into the store as a side effect, so
  * every existing call site keeps working unchanged.

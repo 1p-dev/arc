@@ -18,7 +18,7 @@ describe("curated model cache params", () => {
   });
 
   it("resolves params for dated snapshots from the canonical row", () => {
-    expect(curatedModelParams("anthropic", "claude-opus-4-8-20260701")).toEqual({
+    expect(curatedModelParams("anthropic", "claude-opus-5-5-20260922")).toEqual({
       cache_control: { type: "ephemeral", ttl: "1h" },
     });
   });

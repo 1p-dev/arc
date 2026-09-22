@@ -40,9 +40,9 @@ const legacyBudgetPayload = () => ({
 });
 
 describe("anthropic effort wrapper", () => {
-  it("rewrites the legacy budget shape to adaptive + effort on Opus 4.8", () => {
+  it("rewrites the legacy budget shape to adaptive + effort on Opus 5.5", () => {
     const payload = patchPayload({
-      modelId: "claude-opus-4-8",
+      modelId: "claude-opus-5-5",
       thinkingLevel: "high",
       payload: legacyBudgetPayload(),
     });
@@ -59,7 +59,7 @@ describe("anthropic effort wrapper", () => {
   // absent: it has no adaptive mode, so the wrapper passes it through and its
   // effort travels by pi-ai's legacy budget path instead. claude-sonnet-4-6 is
   // absent because it is parked in DISABLED and is not in CURATED at all.
-  it.each(["claude-opus-5", "claude-fable-5-1", "claude-opus-4-8", "claude-sonnet-5"])(
+  it.each(["claude-opus-5-5", "claude-fable-5-1", "claude-sonnet-5"])(
     "sends the catalogue default when the chat has chosen nothing: %s",
     (modelId) => {
       const payload = patchPayload({ modelId, payload: legacyBudgetPayload() });
@@ -73,7 +73,7 @@ describe("anthropic effort wrapper", () => {
 
   it("sends the native max tier", () => {
     const payload = patchPayload({
-      modelId: "claude-opus-4-8",
+      modelId: "claude-opus-5-5",
       thinkingLevel: "max",
       payload: legacyBudgetPayload(),
     });
@@ -82,7 +82,7 @@ describe("anthropic effort wrapper", () => {
 
   it("adaptive omits the effort override entirely", () => {
     const payload = patchPayload({
-      modelId: "claude-opus-4-8",
+      modelId: "claude-opus-5-5",
       thinkingLevel: "adaptive",
       payload: legacyBudgetPayload(),
     });
@@ -92,25 +92,12 @@ describe("anthropic effort wrapper", () => {
 
   it("minimal maps to thinking-disabled with low effort", () => {
     const payload = patchPayload({
-      modelId: "claude-opus-4-8",
+      modelId: "claude-sonnet-5",
       thinkingLevel: "minimal",
       payload: legacyBudgetPayload(),
     });
     expect(payload.thinking).toEqual({ type: "disabled" });
     expect(payload.output_config).toEqual({ effort: "low" });
-  });
-
-  // Opus 4.8 is the curated model whose provider default is thinking-OFF
-  // (native "off"): off means omit the param, no explicit opt-out, sampling
-  // params untouched. (The 4.6 rows left the catalogue in 269404a3e.)
-  it("off omits thinking where the provider default is off and keeps sampling params", () => {
-    const payload = patchPayload({
-      modelId: "claude-opus-4-8",
-      thinkingLevel: "off",
-      payload: { thinking: { type: "enabled", budget_tokens: 2048 }, temperature: 0.5 },
-    });
-    expect(payload.thinking).toBeUndefined();
-    expect(payload.temperature).toBe(0.5);
   });
 
   it("off sends an explicit disabled on Sonnet 5 (provider default is adaptive-on)", () => {
@@ -133,13 +120,28 @@ describe("anthropic effort wrapper", () => {
     expect(payload.output_config).toEqual({ effort: "low" });
   });
 
+  // Opus 5.5 400s on {type:"disabled"} while Opus 5 accepts it. Its id also
+  // starts with "claude-opus-5-", so a lookup that fell through to the Opus 5
+  // row by prefix would send exactly the request 5.5 rejects.
+  it("never sends thinking-disabled to always-on Opus 5.5", () => {
+    for (const thinkingLevel of ["off", "minimal"]) {
+      const payload = patchPayload({
+        modelId: "claude-opus-5-5",
+        thinkingLevel,
+        payload: legacyBudgetPayload(),
+      });
+      expect(payload.thinking, thinkingLevel).toEqual({ type: "adaptive", display: "summarized" });
+      expect(payload.output_config, thinkingLevel).toEqual({ effort: "low" });
+    }
+  });
+
   // Defensive re-clamp: a level the spec does not offer resolves to the
   // nearest offered tier. The original case (xhigh on the max-topped 4.6
-  // line) left the catalogue in 269404a3e; Opus 5 offers no "minimal", so
+  // line) left the catalogue in 269404a3e; Fable 5.1 offers no "minimal", so
   // requesting it clamps to "low".
-  it("clamps a level the model does not offer to the nearest tier (Opus 5 has low, not minimal)", () => {
+  it("clamps a level the model does not offer to the nearest tier (Fable 5.1 has low, not minimal)", () => {
     const payload = patchPayload({
-      modelId: "claude-opus-5",
+      modelId: "claude-fable-5-1",
       thinkingLevel: "minimal",
       payload: legacyBudgetPayload(),
     });
@@ -149,7 +151,7 @@ describe("anthropic effort wrapper", () => {
 
   it("resolves dated snapshot ids to their catalogue row", () => {
     const payload = patchPayload({
-      modelId: "claude-opus-4-8-20260528",
+      modelId: "claude-opus-5-5-20260922",
       thinkingLevel: "xhigh",
       payload: legacyBudgetPayload(),
     });

@@ -1,3 +1,4 @@
+import { recommendedModelForProvider } from "../catalog/curated-models.js";
 import type { MediaUnderstandingCapability } from "./types.js";
 
 const MB = 1024 * 1024;
@@ -51,7 +52,8 @@ export const AUTO_IMAGE_KEY_PROVIDERS = [
 export const AUTO_VIDEO_KEY_PROVIDERS = ["google", "moonshot"] as const;
 export const DEFAULT_IMAGE_MODELS: Record<string, string> = {
   openai: "gpt-5-mini",
-  anthropic: "claude-opus-5",
+  // The curated flagship, so a catalogue promotion moves image description with it.
+  anthropic: recommendedModelForProvider("anthropic") ?? "claude-opus-5-5",
   google: "gemini-3.7-flash",
   minimax: "MiniMax-VL-01",
   "minimax-portal": "MiniMax-VL-01",

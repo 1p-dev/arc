@@ -166,7 +166,7 @@ export function formatContextWindow(n: number | undefined): string {
 /** Higher = shown first. Tested against model id and name. */
 const TIER_HINTS: [RegExp, number][] = [
   // Anthropic family. Fable shares the Opus tier, then its release date puts
-  // it directly after Opus 5 and ahead of Opus 4.8.
+  // it directly after Opus 5.5 and ahead of Opus 4.8.
   [/fable/i, 100],
   [/opus/i, 100],
   [/sonnet/i, 90],

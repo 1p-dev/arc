@@ -33,7 +33,7 @@ describe("discoverModels deferred Pi bootstrap", () => {
     const registry: DiscoveredModelRegistry = await discoverModels(credentials, agentDir);
 
     expect(listCredentials).toHaveBeenCalledTimes(1);
-    expect(registry.find("anthropic", "claude-opus-5")).toBeTruthy();
+    expect(registry.find("anthropic", "claude-opus-5-5")).toBeTruthy();
     expect(() => registry.modelRuntime.getModels()).not.toThrow();
   });
 });

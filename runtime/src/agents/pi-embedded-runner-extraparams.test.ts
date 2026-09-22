@@ -138,7 +138,7 @@ describe("resolveExtraParams", () => {
     const result = resolveExtraParams({
       cfg: undefined,
       provider: "anthropic",
-      modelId: "claude-opus-4-8",
+      modelId: "claude-opus-5-5",
     });
 
     expect(result).toEqual({
@@ -152,7 +152,7 @@ describe("resolveExtraParams", () => {
         agents: {
           defaults: {
             models: {
-              "anthropic/claude-opus-4-8": {
+              "anthropic/claude-opus-5-5": {
                 params: {
                   cache_control: { type: "ephemeral" },
                 },
@@ -162,7 +162,7 @@ describe("resolveExtraParams", () => {
         },
       },
       provider: "anthropic",
-      modelId: "claude-opus-4-8",
+      modelId: "claude-opus-5-5",
     });
 
     expect(result).toEqual({
@@ -433,11 +433,11 @@ describe("applyExtraParamsToAgent", () => {
   it("applies the Opus catalogue cache control through the Anthropic provider path", () => {
     const payload = runResponsesPayloadMutationCase({
       applyProvider: "anthropic",
-      applyModelId: "claude-opus-4-8",
+      applyModelId: "claude-opus-5-5",
       model: {
         api: "anthropic-messages",
         provider: "anthropic",
-        id: "claude-opus-4-8",
+        id: "claude-opus-5-5",
       } as Model<"anthropic-messages">,
       payload: {
         system: [

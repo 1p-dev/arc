@@ -134,8 +134,14 @@ function createAllowlistedAnthropicModelCfg(): EasyConfig {
 
 describe("gateway sessions patch", () => {
   test("persists thinkingLevel=off (does not clear)", async () => {
+    // On a model that can switch thinking off: the always-thinking flagship
+    // would clamp "off" to its lowest rung instead.
+    const store: Record<string, SessionEntry> = {
+      [MAIN_SESSION_KEY]: { providerOverride: "anthropic", modelOverride: "claude-sonnet-5" } as SessionEntry,
+    };
     const entry = expectPatchOk(
       await runPatch({
+        store,
         patch: { key: MAIN_SESSION_KEY, thinkingLevel: "off" },
       }),
     );
