@@ -203,7 +203,7 @@ export async function recordIncomingPairingRequest(
     await appendA2aPairingNotice({
       kind: "requested",
       requestId: request.requestId,
-      peerLabel: a2aGranteeLabel(peer.peerId, peer, returnOrigin),
+      peerLabel: a2aGranteeLabel(peer.peerId, peer, returnOrigin ?? undefined),
       publication,
       direction: "export",
     });
