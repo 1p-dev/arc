@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Loader2, Eye, EyeOff, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
 import { EASY_SURFACE } from "@/components/EasyLogo";
-import { LoginLogo } from "./LoginLogo";
+import { EasyLoginMark, LoginLogo, useTenantLogo } from "./LoginLogo";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getEasyAuthUrl, isDirectMode } from "@/gateway/settings";
 import { createEasyAuthApi } from "@/gateway/easyAuthApi";
@@ -241,6 +241,8 @@ export function SetupForm({ initialError }: SetupFormProps) {
     direct ? form.url.trim() && form.token.trim() : username.trim() && password.trim(),
   );
 
+  const [tenantLogo, dropTenantLogo] = useTenantLogo();
+
   return (
     <div className="auth-mobile-dark min-h-screen flex bg-background">
       {/* Left decorative panel — sits on the dark slate brand surface */}
@@ -253,7 +255,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
           backgroundSize: '32px 32px',
         }} />
         <div className="relative z-10 flex flex-col justify-between p-12 w-full">
-          <LoginLogo className="h-[35px] mt-3" />
+          <LoginLogo className="h-[35px] mt-3" tenantLogo={tenantLogo} onTenantLogoError={dropTenantLogo} />
 
           <div className="space-y-6 max-w-sm">
             <h2 className="text-3xl font-bold leading-tight tracking-tight">
@@ -262,6 +264,8 @@ export function SetupForm({ initialError }: SetupFormProps) {
             <p className="text-base opacity-60 leading-relaxed">
               Sign in to your installation to deploy agent teams, coordinate jobs, and keep every run on track, all from one place.
             </p>
+            {/* A tenant logo takes the top slot; Easy steps down to here. */}
+            {tenantLogo && <EasyLoginMark className="h-4" />}
           </div>
 
           <p className="text-xs opacity-30">
@@ -272,9 +276,19 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
       {/* Right form panel — light split-panel on lg+, full dark slate on mobile */}
       <div className="flex-1 flex flex-col">
-        {/* Mobile logo — the same white mark on the same slate surface. */}
-        <div className="lg:hidden flex justify-center pt-12 pb-2">
-          <LoginLogo className="h-7" />
+        {/* Mobile logo — the same marks on the same slate surface. There is no
+            panel description here, so Easy steps down to sit under the tenant
+            logo instead. */}
+        <div className="lg:hidden flex flex-col items-center gap-3 pt-12 pb-2">
+          {/* Row wrappers: the marks self-start, which a column would left-align. */}
+          <div className="flex">
+            <LoginLogo className="h-7" tenantLogo={tenantLogo} onTenantLogoError={dropTenantLogo} />
+          </div>
+          {tenantLogo && (
+            <div className="flex">
+              <EasyLoginMark className="h-4" />
+            </div>
+          )}
         </div>
 
         <div className="flex-1 flex items-center justify-center px-6 pb-10 sm:px-12 lg:p-12">
