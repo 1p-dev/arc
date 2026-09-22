@@ -19,7 +19,7 @@
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
 import { resolveA2aOutboundAuthor } from "../../a2a/conversation/outbound.js";
 import { ensureSelfA2aPeer } from "../../a2a/service.js";
@@ -35,21 +35,6 @@ import { guardSessionManager } from "../session-tool-result-guard-wrapper.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
 import { answerRemoteTeammateAction, namesARemoteTeammate } from "./remote-teammate.js";
 import { resolveAgentChatToolContext } from "./target.js";
-
-/**
- * The real send, unless a case stands one in. Only the tool-level cases below
- * do: the tool builds its own runtime and takes no deps, and what they pin is
- * what the tool's answer leaves in the chat, not what the send does.
- */
-const outbound = vi.hoisted(() => ({ send: undefined as undefined | ((params: unknown) => Promise<unknown>) }));
-vi.mock("../../a2a/conversation/outbound.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../a2a/conversation/outbound.js")>();
-  return {
-    ...actual,
-    sendA2aConversationMessage: (params: Parameters<typeof actual.sendA2aConversationMessage>[0]) =>
-      outbound.send ? outbound.send(params) : actual.sendA2aConversationMessage(params),
-  };
-});
 
 /** What the `teammate` tool needs to be built at all; the arm reads none of it. */
 const TOOL_CONFIG = {
@@ -137,7 +122,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  outbound.send = undefined;
   setA2aTransport(null);
   env.dispose();
 });
@@ -495,8 +479,19 @@ describe("the actions a conversation with no local thread cannot answer", () => 
  * send leaves, written by the same tool-result guard from the same descriptor,
  * so the teammate card draws "<sender> → <imported agent>". Live on 2026-09-22
  * the chat showed the other side's answers and never what was asked.
+ *
+ * THE REAL SEND, through the tool the model calls. The tool builds its own
+ * runtime and takes no deps, so what stands in is the transport: a peer that
+ * took the message and is still working on it, which is every send's state
+ * when the tool answers. Nothing is module-mocked, so this file passes alone.
  */
 describe("the row a teammate message to another instance leaves", () => {
+  /** A peer that has the message and has not answered yet. */
+  const THINKING_PEER = {
+    carriesFiles: true,
+    stream: () => new Promise(() => {}),
+  } as unknown as A2aTransport;
+
   /** The tool's answer as the session writes it, and the rows that land. */
   async function rowsAfter(args: Record<string, unknown>): Promise<AgentMessage[]> {
     // The sender has to be a registered agent to use the tool at all.
@@ -538,7 +533,7 @@ describe("the row a teammate message to another instance leaves", () => {
     ["send", {}],
   ] as const) {
     it(`leaves exactly one outgoing row naming the imported agent on ${action}`, async () => {
-      outbound.send = async () => ({ status: "started", context: contextRow(1) });
+      setA2aTransport(THINKING_PEER);
 
       const rows = await rowsAfter({ action, agentId: IMPORTED, message: "please look this up", ...extra });
 
@@ -561,7 +556,8 @@ describe("the row a teammate message to another instance leaves", () => {
   }
 
   it("leaves no row for a send the connection refused", async () => {
-    outbound.send = async () => ({ status: "refused", reason: "grant_revoked" });
+    setA2aTransport(THINKING_PEER);
+    await revokeA2aGrant(grantId);
 
     const rows = await rowsAfter({ action: "send", agentId: IMPORTED, message: "please look this up" });
 
@@ -570,9 +566,12 @@ describe("the row a teammate message to another instance leaves", () => {
   });
 
   it("leaves no row for a send that failed: the tool answers no result to write one from", async () => {
-    outbound.send = async () => {
-      throw new Error("the transport fell over");
-    };
+    setA2aTransport({
+      carriesFiles: true,
+      stream: () => {
+        throw new Error("the transport fell over");
+      },
+    } as unknown as A2aTransport);
 
     await expect(rowsAfter({ action: "send", agentId: IMPORTED, message: "please look this up" })).rejects.toThrow(
       "the transport fell over",
