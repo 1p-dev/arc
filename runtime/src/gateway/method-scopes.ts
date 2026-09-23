@@ -865,9 +865,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "faults.set",
     "faults.clear",
     "faults.list",
-    // API-key lifecycle mutates runtime auth material (creates/revokes
-    // credential grants) -- owner/admin territory, same gate as provider writes.
+    // API-key lifecycle mutates runtime auth material (creates, reissues and
+    // revokes credential grants) -- owner/admin territory, same gate as
+    // provider writes.
     "apikeys.create",
+    "apikeys.reissue",
     "apikeys.revoke",
     "apikeys.setPreview",
     "skills.install",

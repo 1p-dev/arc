@@ -86,6 +86,7 @@ const ADVERTISED = [
   "agents.update",
   "apikeys.create",
   "apikeys.list",
+  "apikeys.reissue",
   "apikeys.revoke",
   "apikeys.setPreview",
   "browser.request",

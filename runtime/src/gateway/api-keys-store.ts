@@ -280,6 +280,30 @@ export function listApiKeys(): ApiKeyRecord[] {
   return rows.map(toRecord);
 }
 
+/**
+ * A new secret for a live key, returned in plaintext once. The key keeps its
+ * id, name, scopes, contact, expiry, created date and usage; only the hash and
+ * the display prefix change, so the old secret stops resolving at once. For an
+ * operator who has lost a key's secret: the store keeps only its hash, so the
+ * old one can never be shown again. Returns null for an unknown, revoked or
+ * expired key; a dead key is replaced, not revived.
+ */
+export function reissueApiKey(id: string, nowMs: number = Date.now()): { record: ApiKeyRecord; token: string } | null {
+  const { token, keyPrefix, keyHash } = generateApiKey();
+  const result = getEasyDb()
+    .prepare(
+      `UPDATE api_keys
+          SET key_hash = ?, key_prefix = ?
+        WHERE id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`,
+    )
+    .run(keyHash, keyPrefix, id, nowMs);
+  if (Number(result.changes) === 0) {
+    return null;
+  }
+  const record = resolveApiKeyByToken(token);
+  return record ? { record, token } : null;
+}
+
 /** Sets revoked_at. Returns false when the id is unknown or already revoked. */
 export function revokeApiKey(id: string): boolean {
   const result = getEasyDb()

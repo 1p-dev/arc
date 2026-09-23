@@ -112,11 +112,11 @@ Approving an interactive pairing request is not on the Devices page: it is a com
 
 An API key is the only identity here that never opens a WebSocket. It authenticates plain HTTP requests to the three model surfaces, the OpenAI-compatible endpoint at `/proxy/openai/v1` (`/chat/completions`, `/responses` and `/models`) and the Anthropic-format endpoints at `/proxy/anthropic` and `/proxy/anthropic-any`, presented as a bearer token or in an `x-api-key` header. A key with MCP scopes authenticates `/mcp` instead, the endpoint a coding harness connects to, and the installation's shared credential is refused there as it is on the model surfaces.
 
-The token format is an `ek_` prefix followed by 32 random bytes in base64url. Only its SHA-256 digest is stored, in the `api_keys` table of `easy.db`, alongside the first twelve characters for display, so the full key is shown once at creation and cannot be recovered. Lookup fails closed: an unknown, wrong-prefix, revoked or expired token, or any storage error, resolves to nothing.
+The token format is an `ek_` prefix followed by 32 random bytes in base64url. Only its SHA-256 digest is stored, in the `api_keys` table of `easy.db`, alongside the first twelve characters for display, so the full key is shown once at creation and cannot be recovered. An operator who has lost one reissues it instead (`apikeys.reissue`): the same key, with its id, name, scopes, contact and history, gets a new secret, shown once, and the old one stops resolving at once. Only a live key the operator could have issued can be reissued; a service key the runtime minted for itself cannot. Lookup fails closed: an unknown, wrong-prefix, revoked or expired token, or any storage error, resolves to nothing.
 
 Keys carry scopes, and `runtime/src/canon/api-key-scopes.ts` owns the vocabulary. The create method accepts `completions` (a model key, the default) or a non-empty set of MCP scopes: `mcp.read`, `mcp.chat`, `mcp.decide`, `mcp.notify`, `mcp.memory`, and `mcp.owner`, which needs `mcp.chat`. A key with any MCP scope carries only MCP scopes, so one key never opens two surfaces. A harness key is filed as a contact of its own on channel `mcp`, and revoking it leaves the contact. `history.read` gates the session history HTTP routes and is provisioned for the search indexer's own reader key, and `phone-line` opens one telephony line; neither is offered in the UI. The endpoint refuses the installation's shared credential outright: `allowGatewayAuth: false` means a valid shared token gets a 401 there, and only a scoped key works. The surface can be switched off with `gateway.http.endpoints.proxy.enabled`, which defaults to on.
 
-Usage is metered on the hot path as fire and forget: every authenticated call increments a counter, and the last-used timestamp is written at most once a minute per key. An operator can turn the call log's readable prompt excerpt off per key, which leaves counts, cost and the prompt fingerprint untouched. Key creation and revocation are operator actions too: no agent tool issues or revokes one.
+Usage is metered on the hot path as fire and forget: every authenticated call increments a counter, and the last-used timestamp is written at most once a minute per key. An operator can turn the call log's readable prompt excerpt off per key, which leaves counts, cost and the prompt fingerprint untouched. Key creation, reissue and revocation are operator actions too: no agent tool issues, reissues or revokes one.
 
 ## What a caller may do: method scopes
 
@@ -126,7 +126,7 @@ Authorisation is decided per method, from five operator scopes in `runtime/src/g
 |---|---|
 | `operator.read` | Health, status and listing methods, `apikeys.list` and `endpoints.list` among them |
 | `operator.write` | Ordinary work: sessions, chat, jobs, projects, backups |
-| `operator.admin` | Config, updates, agent and provider mutations, and the API-key lifecycle (`apikeys.create`, `apikeys.revoke`, `apikeys.setPreview`) |
+| `operator.admin` | Config, updates, agent and provider mutations, and the API-key lifecycle (`apikeys.create`, `apikeys.reissue`, `apikeys.revoke`, `apikeys.setPreview`) |
 | `operator.approvals` | The `exec.approval.*` family |
 | `operator.pairing` | `device.*`, `node.pair.*` and `channel.pair.*` |
 

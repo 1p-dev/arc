@@ -7,6 +7,8 @@ import {
   listApiKeys,
   MCP_KEY_CONTACT_CHANNEL,
   mintApiKeyId,
+  reissueApiKey,
+  resolveLiveApiKeyById,
   revokeApiKey,
   setApiKeyStorePreview,
 } from "../api-keys-store.js";
@@ -20,8 +22,10 @@ import type { GatewayRequestHandlers } from "./types.js";
 // /admin/api-keys UI drives these. `apikeys.create` returns the plaintext
 // token EXACTLY ONCE -- only its hash persists -- so the UI must show it in a
 // copy-now dialog. Records returned here are already redacted (no key_hash).
-// Every mutation broadcasts `apikeys.changed` (dropIfSlow) so connected UIs
-// refetch their key list.
+// `apikeys.reissue` does the same for a key that already exists, whose secret
+// the operator no longer has: a new secret, the same key. Every mutation
+// broadcasts `apikeys.changed` (dropIfSlow) so connected UIs refetch their key
+// list.
 //
 // Two kinds of key are made here: a model key (`completions`, the default)
 // and a coding harness's key (a non-empty set of `mcp.*` scopes), which is
@@ -207,6 +211,42 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
     }
     context.broadcast("apikeys.changed", {}, { dropIfSlow: true });
     respond(true, { ok: true }, undefined);
+  },
+
+  "apikeys.reissue": async ({ params, respond, context }) => {
+    // A new secret for a live key the operator issued, returned once: the key
+    // keeps its id, name, scopes, contact and history, and the old secret stops
+    // working at once. A service key the runtime minted for itself
+    // (`history.read`, `phone-line`) is not the page's to reissue, for the same
+    // reason it is not the page's to create.
+    const id = typeof params.id === "string" ? params.id.trim() : "";
+    if (!id) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "id must be a non-empty string"));
+      return;
+    }
+    let reissued: ReturnType<typeof reissueApiKey>;
+    try {
+      const current = resolveLiveApiKeyById(id);
+      if (current && !current.scopes.every(isOperatorIssuableScope)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `API key ${id} belongs to an Easy service and cannot be reissued`),
+        );
+        return;
+      }
+      reissued = current ? reissueApiKey(id) : null;
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+      return;
+    }
+    if (!reissued) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown, revoked or expired API key: ${id}`));
+      return;
+    }
+    const { record, token } = reissued;
+    context.broadcast("apikeys.changed", {}, { dropIfSlow: true });
+    respond(true, { record, token, ...(record.contactId ? { contactId: record.contactId } : {}) }, undefined);
   },
 
   "apikeys.setPreview": async ({ params, respond, context }) => {

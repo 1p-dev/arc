@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
 import { findChannelContactRef, getContact, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
-import { API_KEY_TOKEN_PREFIX, MCP_KEY_CONTACT_CHANNEL, resolveApiKeyByToken } from "../api-keys-store.js";
+import {
+  API_KEY_TOKEN_PREFIX,
+  createApiKey,
+  MCP_KEY_CONTACT_CHANNEL,
+  resolveApiKeyByToken,
+} from "../api-keys-store.js";
 import { PROTOCOL_PROXY_ENDPOINTS } from "../protocol-proxy-endpoints.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { apiKeysHandlers } from "./api-keys.js";
@@ -279,6 +284,76 @@ describe("apikeys.revoke", () => {
       expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
       expect(broadcast).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("apikeys.reissue", () => {
+  type Answer = {
+    record: { id: string; name: string; contactId: string | null; keyPrefix: string };
+    token: string;
+    contactId?: string;
+  };
+
+  it("gives a harness key a new secret once: the old one stops working, the new one works, and the contact stays", async () => {
+    const created = await createKey({ name: "Claude Code (laptop)", scopes: ["mcp.read", "mcp.chat"] });
+    const first = ok(created.respond)![1] as Answer;
+
+    const reissued = call("apikeys.reissue", { id: first.record.id });
+    await reissued.run();
+    expect(ok(reissued.respond)?.[0]).toBe(true);
+    const second = ok(reissued.respond)![1] as Answer;
+    expect(second.token.startsWith(API_KEY_TOKEN_PREFIX)).toBe(true);
+    expect(second.token).not.toBe(first.token);
+    expect(second.record).toMatchObject({
+      id: first.record.id,
+      name: "Claude Code (laptop)",
+      contactId: first.record.contactId,
+    });
+    expect(second.record.keyPrefix).toBe(second.token.slice(0, 12));
+    expect(second.contactId).toBe(first.record.contactId);
+    expect(JSON.stringify(second.record)).not.toContain(second.token);
+    expect(reissued.broadcast).toHaveBeenCalledWith("apikeys.changed", {}, { dropIfSlow: true });
+
+    expect(resolveApiKeyByToken(first.token)).toBeNull();
+    expect(resolveApiKeyByToken(second.token)).toMatchObject({
+      id: first.record.id,
+      contactId: first.record.contactId,
+    });
+    // The contact is the same one, still filed under the key id: the harness
+    // keeps speaking as itself, and its history stays attributed.
+    expect(getContact(first.record.contactId!)).toMatchObject({ displayName: "Claude Code (laptop)" });
+    expect(findChannelContactRef({ channel: MCP_KEY_CONTACT_CHANNEL, address: first.record.id })?.contactId).toBe(
+      first.record.contactId,
+    );
+    const listed = call("apikeys.list", {});
+    await listed.run();
+    expect((ok(listed.respond)![1] as { keys: unknown[] }).keys).toHaveLength(1);
+  });
+
+  it("refuses a revoked or unknown key, and a missing id, without broadcasting", async () => {
+    const created = await createKey({ name: "lost laptop", scopes: ["mcp.read"] });
+    const { record, token } = ok(created.respond)![1] as Answer;
+    await call("apikeys.revoke", { id: record.id }).run();
+
+    for (const params of [{ id: record.id }, { id: "ak_missing" }, { id: "  " }, {}]) {
+      const { respond, broadcast, run } = call("apikeys.reissue", params);
+      await run();
+      expect(ok(respond)?.[0], JSON.stringify(params)).toBe(false);
+      expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+      expect(broadcast).not.toHaveBeenCalled();
+    }
+    // The revoked key stays revoked: no new secret was minted for it.
+    expect(resolveApiKeyByToken(token)).toBeNull();
+  });
+
+  it("will not reissue a key an Easy service holds", async () => {
+    const service = createApiKey({ name: "search-indexer history reader", scopes: ["history.read"] });
+    const { respond, broadcast, run } = call("apikeys.reissue", { id: service.record.id });
+    await run();
+    expect(ok(respond)?.[0]).toBe(false);
+    expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(resolveApiKeyByToken(service.token)?.id).toBe(service.record.id);
   });
 });
 

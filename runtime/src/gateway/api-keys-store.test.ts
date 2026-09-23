@@ -16,6 +16,7 @@ import {
   hashApiKey,
   listApiKeys,
   mintApiKeyId,
+  reissueApiKey,
   resolveApiKeyByToken,
   revokeApiKey,
   touchApiKeyUsage,
@@ -357,6 +358,51 @@ describe("revokeApiKey", () => {
     expect(revokeApiKey(record.id)).toBe(false);
     expect(revokeApiKey("ak_missing")).toBe(false);
     expect(storedRecord(record.id)?.revokedAt).not.toBeNull();
+  });
+});
+
+describe("reissueApiKey", () => {
+  it("gives a live key a new secret: the old one stops resolving, the new one resolves to the same key", () => {
+    const created = createApiKey({
+      id: mintApiKeyId(),
+      name: "Claude Code (laptop)",
+      scopes: ["mcp.read", "mcp.chat", "mcp.owner"],
+      contactId: "contact_1",
+      expiresAt: Date.now() + 60_000,
+    });
+    touchApiKeyUsage(created.record.id);
+    const before = storedRecord(created.record.id);
+
+    const reissued = reissueApiKey(created.record.id);
+    expect(reissued).not.toBeNull();
+    expect(reissued!.token).not.toBe(created.token);
+    expect(reissued!.token.startsWith(API_KEY_TOKEN_PREFIX)).toBe(true);
+    expect(resolveApiKeyByToken(created.token)).toBeNull();
+    expect(resolveApiKeyByToken(reissued!.token)?.id).toBe(created.record.id);
+
+    // Everything but the secret stays: the id, name, scopes, contact, expiry,
+    // created date and history. Only the display prefix follows the new secret.
+    expect(reissued!.record).toEqual({ ...before, keyPrefix: reissued!.token.slice(0, 12) });
+    expect(storedRecord(created.record.id)).toEqual(reissued!.record);
+    expect(listApiKeys()).toHaveLength(1);
+    const row = getEasyDb().prepare("SELECT key_hash FROM api_keys WHERE id = ?").get(created.record.id) as {
+      key_hash: string;
+    };
+    expect(row.key_hash).toBe(hashApiKey(reissued!.token));
+  });
+
+  it("refuses an unknown, revoked or expired key, and leaves it as it was", () => {
+    expect(reissueApiKey("ak_missing")).toBeNull();
+
+    const revoked = createApiKey({ name: "revoked" });
+    revokeApiKey(revoked.record.id);
+    const revokedBefore = storedRecord(revoked.record.id);
+    expect(reissueApiKey(revoked.record.id)).toBeNull();
+    expect(storedRecord(revoked.record.id)).toEqual(revokedBefore);
+
+    const expired = createApiKey({ name: "expired", expiresAt: Date.now() + 1_000 });
+    expect(reissueApiKey(expired.record.id, Date.now() + 2_000)).toBeNull();
+    expect(storedRecord(expired.record.id)?.keyPrefix).toBe(expired.record.keyPrefix);
   });
 });
 
