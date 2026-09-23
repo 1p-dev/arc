@@ -42,8 +42,8 @@ import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
  * between two installations and outlives any project a shared agent is later
  * organised into.
  *
- * FOUR TABS, EACH A ROUTE (`components/connections/tabs.ts` says why these
- * four; `assist.ts` holds what the side-panel assistant is told on each). The lists are read once, here, and handed down, so moving between tabs
+ * FIVE TABS, EACH A ROUTE (`components/connections/tabs.ts` says why these
+ * five; `assist.ts` holds what the side-panel assistant is told on each). The lists are read once, here, and handed down, so moving between tabs
  * costs no round trip and the count on Requests is true whichever tab is open.
  */
 /** What the header says on each tab: one line, so the blocks below need not repeat it. */
@@ -67,6 +67,11 @@ const TAB_HEADERS: Record<ConnectionsTab, { description: string; prompt: string 
     description: "A sandboxed agent anyone can talk to, with no pairing and no approval.",
     prompt:
       "Explain public links on the Connections page: which agents can have one, what the three limits do, and what suspending, a new address and closing each cost.",
+  },
+  people: {
+    description: "Everybody who has talked to your agents from another installation or a public link.",
+    prompt:
+      "Explain the People & agents tab on the Connections page: where these contacts come from, what the tick means, and what renaming or verifying one changes.",
   },
 };
 

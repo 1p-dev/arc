@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -61,17 +62,19 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function Tree({ request }: { request: ReturnType<typeof vi.fn> }) {
+function Tree({ request, path = "/manage/contacts" }: { request: ReturnType<typeof vi.fn>; path?: string }) {
   const gateway = {
     status: "connected",
     request,
   };
   return (
-    <GatewayContext.Provider value={gateway as never}>
-      <TooltipProvider delayDuration={0}>
-        <Contacts />
-      </TooltipProvider>
-    </GatewayContext.Provider>
+    <MemoryRouter initialEntries={[path]}>
+      <GatewayContext.Provider value={gateway as never}>
+        <TooltipProvider delayDuration={0}>
+          <Contacts />
+        </TooltipProvider>
+      </GatewayContext.Provider>
+    </MemoryRouter>
   );
 }
 
@@ -152,5 +155,44 @@ describe("Contacts project scope", () => {
     });
     expect(screen.getByText("Contact B")).toBeInTheDocument();
     expect(screen.queryByText("Contact A")).not.toBeInTheDocument();
+  });
+});
+
+describe("a link to one contact", () => {
+  const contactA = {
+    id: "contact-a",
+    listId: "list-a",
+    displayName: "Contact A",
+    kind: "external",
+    isPrimary: false,
+    tags: [],
+    channels: [],
+  };
+
+  it("opens that list with the contact's editor open", async () => {
+    const request = vi.fn((method: string) => {
+      if (method === "contacts.lists.list") return Promise.resolve({ ok: true, payload: { lists } });
+      if (method === "contacts.list") return Promise.resolve({ ok: true, payload: { contacts: [contactA] } });
+      throw new Error(`Unexpected request ${method}`);
+    });
+    render(<Tree request={request} path="/manage/contacts?list=list-a&contact=contact-a" />);
+
+    expect(await screen.findByDisplayValue("Contact A")).toBeInTheDocument();
+    expect(request).not.toHaveBeenCalledWith("contacts.get", expect.anything());
+  });
+
+  it("reads the contact on its own, once, when the loaded page does not hold it", async () => {
+    const request = vi.fn((method: string) => {
+      if (method === "contacts.lists.list") return Promise.resolve({ ok: true, payload: { lists } });
+      if (method === "contacts.list") return Promise.resolve({ ok: true, payload: { contacts: [] } });
+      if (method === "contacts.get") return Promise.resolve({ ok: true, payload: { contact: contactA } });
+      throw new Error(`Unexpected request ${method}`);
+    });
+    render(<Tree request={request} path="/manage/contacts?list=list-a&contact=contact-a" />);
+
+    expect(await screen.findByDisplayValue("Contact A")).toBeInTheDocument();
+    expect(request.mock.calls.filter(([method]) => method === "contacts.get")).toEqual([
+      ["contacts.get", { id: "contact-a" }],
+    ]);
   });
 });

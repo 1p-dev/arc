@@ -1,8 +1,8 @@
 ---
 name: ui-connections
 parent: ui-admin
-description: "The Connections page (/admin/connections): share an agent with another Easy installation, or open one to the public. Tabs: Shared by you, Requests, Shared with you, Public links. Load when the operator asks where to share an agent, about a link or a code, who has access, or if sharing is safe."
-tags: [connections, share, sharing, shared, publish, link, share-link, pairing, pair, code, approve, turn-down, request, requests, waiting, access, who-has-access, end-access, revoke, rename, rename-connection, stop-sharing, new-link, remove, refresh-card, imported, remote-agent, another-installation, other-instance, shared-chat, remote-operator, received-files, public, public-link, public-links, open-to-anyone, sandboxed, website-chat, chat-bot, support-bot, limits, turns, retention, suspend, resume, new-address, rotate, close, copy-link, view-agent, review-requests, security, safe, safety, is-it-safe, trust, unexpected-request]
+description: "The Connections page (/admin/connections): share an agent with another Easy installation, or open one to the public. Tabs: Shared by you, Requests, Shared with you, Public links, People & agents. Load for sharing an agent, a link or a code, who has access or has talked to an agent, or safety."
+tags: [connections, share, sharing, shared, publish, link, share-link, pairing, pair, code, approve, turn-down, request, requests, waiting, access, who-has-access, end-access, revoke, rename, rename-connection, stop-sharing, new-link, remove, refresh-card, imported, remote-agent, another-installation, other-instance, shared-chat, remote-operator, received-files, public, public-link, public-links, people, people-and-agents, contacts, visitors, who-talked, verified, open-to-anyone, sandboxed, website-chat, chat-bot, support-bot, limits, turns, retention, suspend, resume, new-address, rotate, close, copy-link, view-agent, review-requests, security, safe, safety, is-it-safe, trust, unexpected-request]
 metadata:
   easy:
     emoji: "\U0001F517"
@@ -25,6 +25,7 @@ Each tab is a route. Take the operator straight to the one that answers them:
 | "someone asked for access", "where do I type the code" | Requests | `/admin/connections/requests` |
 | "someone sent me a link", "where is the agent they shared", "what code do I send them" | Shared with you | `/admin/connections/shared-with-you` |
 | "make my support bot public", "a chat bot for my website" | Public links | `/admin/connections/public-links` |
+| "who has talked to my agents", "rename that visitor", "which of them are verified" | People & agents | `/admin/connections/people` |
 
 A pairing notice in chat links to the page with the request or the approval it is about, and the page opens on the tab and the row that hold it.
 
@@ -61,6 +62,12 @@ Somebody who opened a link and asked. The tab carries a count while anyone is wa
 For an agent anyone may talk to: a website chat, a support bot. An agent can be opened only when it is sandboxed and already published on Shared by you; one that cannot is listed with the reason. **Open to anyone** asks three things, each optional and each empty by default: turns a day, turns in one conversation, and days a visitor's chat is kept. Empty means no limit, and with no retention window visitors' chats are kept until somebody deletes them. These are the operator's decisions, so ask rather than choose for them. The address is shown once, when the link is opened; an operator who loses it uses **New address**, which also ends every conversation the old address was carrying. **Suspend** stops the link admitting anyone and keeps its conversations, **Resume** lets it admit again if the agent is still sandboxed, **Change limits** edits the three answers, and **Close** ends the link for good. Each link counts its conversations, turns and the visitors it turned away, with the latest reason in words.
 
 The address answers as soon as the link is open: any client built for the A2A protocol can talk to the agent there, with nothing of ours on its side. The address is itself the agent card URL, and the page says so beside it for whoever builds the client. A visitor who meets a limit is told so in a plain message, in the operator's own words when they wrote a line for it.
+
+## People & agents
+
+Everybody who has talked to an agent here from another installation or a public link. Each one became a contact the first time they spoke, filed in the `Connections` contact list, so this tab is that list with filters: agents or people, one connection (an installation or a public link), and verified or not, sorted by name or by when the contact last changed (there is no last-seen time). The header search box searches names and tags. Each row shows a generated face, the name, agent or person, the connection, and a tick when one of its channels is verified, which means the platform proved the id (a connected installation's signature), or the operator or an agent checked it. A visitor on a public link is never verified by arriving.
+
+**Rename** changes the name in place, and the new name shows in every chat that person or agent spoke in. **Open contact** opens it on the Contacts page for tags, channels and verifying. An agent does the same with the contacts tool; the `contacts-manage` skill says how.
 
 ## Is this safe?
 

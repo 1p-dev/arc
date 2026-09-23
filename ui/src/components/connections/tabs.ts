@@ -14,7 +14,7 @@ import { tabRoutePath } from "@/lib/tab-routes";
  * Here rather than in the page so the page, its tests and anything that has to
  * answer "where is this row" read one list.
  */
-export type ConnectionsTab = "sharedByYou" | "sharedWithYou" | "requests" | "publicLinks";
+export type ConnectionsTab = "sharedByYou" | "sharedWithYou" | "requests" | "publicLinks" | "people";
 
 export const CONNECTIONS_BASE_PATH = "/admin/connections";
 
@@ -24,13 +24,15 @@ export const CONNECTIONS_BASE_PATH = "/admin/connections";
  * into a "more" popover from the right, and this page is narrow in the ordinary
  * case because it opens the assist panel by itself. At 1280 pixels that leaves
  * room for two or three tabs, and the one tab that carries a count must not be
- * the one that gets folded away.
+ * the one that gets folded away. People & agents is last: it is who has come in
+ * over the other four, and the first to fold is the one nobody is waiting on.
  */
 export const CONNECTIONS_TABS: readonly ConnectionsTab[] = [
   "sharedByYou",
   "requests",
   "sharedWithYou",
   "publicLinks",
+  "people",
 ];
 
 /** The tab at the bare path. */
@@ -41,6 +43,7 @@ export const CONNECTIONS_TAB_SLUGS: Partial<Record<ConnectionsTab, string>> = {
   sharedByYou: "shared-by-you",
   sharedWithYou: "shared-with-you",
   publicLinks: "public-links",
+  people: "people",
 };
 
 export const CONNECTIONS_TAB_LABELS: Record<ConnectionsTab, string> = {
@@ -48,6 +51,7 @@ export const CONNECTIONS_TAB_LABELS: Record<ConnectionsTab, string> = {
   sharedWithYou: "Shared with you",
   requests: "Requests",
   publicLinks: "Public links",
+  people: "People & agents",
 };
 
 /**

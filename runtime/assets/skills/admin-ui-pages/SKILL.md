@@ -73,6 +73,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/connections/requests` | Connections: Requests | People who asked to use a shared agent: check who is asking, type the code they read out and approve, or turn the request down. |
 | `/admin/connections/shared-with-you` | Connections: Shared with you | Paste a link somebody sent, see the card behind it, ask, read out the code and finish; then view, refresh, remove or end the access of the agents that arrived. |
 | `/admin/connections/public-links` | Connections: Public links | Open a sandboxed, published agent to anyone with the address, with optional limits; suspend, resume, give it a new address, change limits or close it. |
+| `/admin/connections/people` | Connections: People & agents | Everybody who talked to an agent here from another installation or a public link, as contacts: filter by agent or person, connection and verified, rename in place, open one on the Contacts page. |
 | `/admin/devices` | Devices | Every browser and Easy Rider computer holding a credential here: approve a pairing request (replacing an old row after a reinstall), rename, **Forget** (it can pair again) or **Revoke** (banned for good), tidy stale rows, sign this browser out. |
 
 ## Memory

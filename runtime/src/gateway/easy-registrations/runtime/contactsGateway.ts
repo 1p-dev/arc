@@ -17,6 +17,7 @@
 import {
   addChannel,
   ContactChannelAddressInUseError,
+  countContacts,
   createContact,
   createContactList,
   deleteChannel,
@@ -29,6 +30,7 @@ import {
   getContactListByName,
   listContactLists,
   listContacts,
+  type ListContactsFilter,
   MAIN_LIST_ID,
   updateChannel,
   updateContact,
@@ -159,7 +161,24 @@ export function registerContactsGateway(api: EasyPluginApi): void {
     const tags = Array.isArray(params?.tags)
       ? (params.tags as unknown[]).filter((t): t is string => typeof t === "string")
       : undefined;
-    ok(respond, { contacts: listContacts({ listId, kind, query, tags, limit, offset }) });
+    const channel = stringField(params, "channel") || undefined;
+    const filter: ListContactsFilter = {
+      listId,
+      kind,
+      query,
+      tags,
+      limit,
+      offset,
+      isAgent: typeof params?.isAgent === "boolean" ? params.isAgent : undefined,
+      channel,
+      // A prefix without a channel would be a filter nobody can read: dropped.
+      channelAddressPrefix: channel ? stringField(params, "channelAddressPrefix") || undefined : undefined,
+      verified: typeof params?.verified === "boolean" ? params.verified : undefined,
+      sort: params?.sort === "updated" ? "updated" : "name",
+    };
+    // `total` is over the same predicate, so one call answers a page and how
+    // many pages there are. With `tags` it is an upper bound (`countContacts`).
+    ok(respond, { contacts: listContacts(filter), total: countContacts(filter) });
   });
 
   register("contacts.get", async ({ params, respond }) => {

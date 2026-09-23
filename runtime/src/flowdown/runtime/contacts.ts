@@ -275,6 +275,24 @@ export interface ListContactsFilter {
   query?: string;
   /** Match contacts that carry ALL of the named tags. */
   tags?: string[];
+  /**
+   * Contacts with at least one channel row of this type (`a2a`, `open-link`,
+   * `email`, ...). With `channelAddressPrefix`, only a row whose address starts
+   * with it: `<peer key id>/` is everybody who spoke over one connection,
+   * `<publication id>/` everybody on one public link.
+   */
+  channel?: string;
+  channelAddressPrefix?: string;
+  /** Contacts with (true) or without (false) a verified channel row. */
+  verified?: boolean;
+  /**
+   * `name` (the default): primary first, then by name. `updated`: the contact
+   * changed most recently first. There is no last-seen column: a speaker's
+   * later messages read the directory and write nothing, so `updated` is when
+   * the contact row itself was created or last edited (a rename, a tag). A
+   * channel change (a re-key, a verification) does not move it.
+   */
+  sort?: "name" | "updated";
   limit?: number;
   offset?: number;
 }
@@ -312,7 +330,27 @@ function contactWhere(filter: ListContactsFilter): { clauses: string[]; args: un
     clauses.push("(LOWER(displayName) LIKE ? OR LOWER(tags) LIKE ?)");
     args.push(needle, needle);
   }
+  if (filter.channel) {
+    // A prefix compared with substr rather than LIKE, so an address carrying
+    // `_` or `%` (a key id may) is never read as a pattern.
+    const prefix = filter.channelAddressPrefix ?? "";
+    clauses.push(
+      prefix
+        ? "EXISTS (SELECT 1 FROM contact_channels cc WHERE cc.contactId = contacts.id AND cc.channel = ? AND substr(cc.address, 1, ?) = ?)"
+        : "EXISTS (SELECT 1 FROM contact_channels cc WHERE cc.contactId = contacts.id AND cc.channel = ?)",
+    );
+    args.push(filter.channel, ...(prefix ? [prefix.length, prefix] : []));
+  }
+  if (filter.verified !== undefined) {
+    clauses.push(
+      `${filter.verified ? "" : "NOT "}EXISTS (SELECT 1 FROM contact_channels cv WHERE cv.contactId = contacts.id AND cv.verified = 1)`,
+    );
+  }
   return { clauses, args };
+}
+
+function contactOrder(filter: ListContactsFilter): string {
+  return filter.sort === "updated" ? "updatedAt DESC, id ASC" : "isPrimary DESC, displayName ASC";
 }
 
 export function listContacts(filter: ListContactsFilter): Contact[] {
@@ -325,8 +363,8 @@ export function listContacts(filter: ListContactsFilter): Contact[] {
   // the full predicate set, filter by tags, then slice in JS. Without a
   // tag filter, slice in SQL as before (the common, cheap path).
   const sql = hasTagFilter
-    ? `SELECT * FROM contacts WHERE ${clauses.join(" AND ")} ORDER BY isPrimary DESC, displayName ASC`
-    : `SELECT * FROM contacts WHERE ${clauses.join(" AND ")} ORDER BY isPrimary DESC, displayName ASC LIMIT ${limit} OFFSET ${offset}`;
+    ? `SELECT * FROM contacts WHERE ${clauses.join(" AND ")} ORDER BY ${contactOrder(filter)}`
+    : `SELECT * FROM contacts WHERE ${clauses.join(" AND ")} ORDER BY ${contactOrder(filter)} LIMIT ${limit} OFFSET ${offset}`;
   const rows = getDb()
     .prepare(sql)
     .all(...sqlParams(...args)) as Row[];
@@ -352,8 +390,8 @@ export function listContacts(filter: ListContactsFilter): Contact[] {
 }
 
 /**
- * Count contacts matching the same predicate listContacts uses (listId +
- * kind + query). Lets a paged caller know the total so it can tell when
+ * Count contacts matching the same predicate listContacts uses (listId,
+ * kind, isAgent, query, channel, verified). Lets a paged caller know the total so it can tell when
  * it has read every member. Tags are excluded (post-query filter) — when
  * a tag filter is in play, count over the un-tagged predicate is an upper
  * bound only; callers that page with tags should rely on the returned

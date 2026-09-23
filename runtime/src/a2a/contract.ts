@@ -357,6 +357,8 @@ export const A2A_CONNECTIONS_PATHS = {
   sharedWithYou: "/admin/connections/shared-with-you",
   /** Public links: a sandboxed agent anyone may talk to. */
   publicLinks: "/admin/connections/public-links",
+  /** People & agents: everybody who reached an agent here, as contacts. */
+  people: "/admin/connections/people",
 } as const;
 
 export type A2aConnectionsTab = keyof typeof A2A_CONNECTIONS_PATHS;
@@ -366,6 +368,7 @@ export const A2A_CONNECTIONS_TAB_LABELS: Record<A2aConnectionsTab, string> = {
   requests: "Requests",
   sharedWithYou: "Shared with you",
   publicLinks: "Public links",
+  people: "People & agents",
 };
 
 /** "Connections > Requests", the way a person finds the tab by eye. */

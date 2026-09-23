@@ -2,6 +2,7 @@ import { GrantsSection } from "@/components/connections/GrantsSection";
 import { ImportedAgentsSection } from "@/components/connections/ImportedAgentsSection";
 import { IncomingRequestsSection } from "@/components/connections/IncomingRequestsSection";
 import { OpenLinksSection } from "@/components/connections/OpenLinksSection";
+import { PeopleSection } from "@/components/connections/PeopleSection";
 import { PublishSection } from "@/components/connections/PublishSection";
 import { RequestAccessSection } from "@/components/connections/RequestAccessSection";
 import type { ConnectionsTab } from "@/components/connections/tabs";
@@ -56,6 +57,13 @@ export function ConnectionsPanels({
       </TabsContent>
       <TabsContent value="publicLinks" className="mt-0 space-y-8">
         <OpenLinksSection open={data.open} publications={data.publications} onChanged={onChanged} />
+      </TabsContent>
+      <TabsContent value="people" className="mt-0 space-y-8">
+        <PeopleSection
+          peerById={data.peerById}
+          publicationById={data.publicationById}
+          peerHostById={data.peerHostById}
+        />
       </TabsContent>
     </Tabs>
   );

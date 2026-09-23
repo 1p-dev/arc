@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import PageShell from "@/components/PageShell";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -178,8 +179,14 @@ export default function Contacts() {
   const createListProjectId = projectsEnabled ? requireProjectId() : null;
   const { membership: projectLinks, ready: projectLinksReady } = useProjectLinksState("contact_list");
 
+  // A link to one contact (`?list=<id>&contact=<id>`, `lib/remoteContacts`
+  // `contactPagePath`): the People & agents tab and a shared chat open a contact
+  // here for everything they do not do themselves.
+  const [searchParams] = useSearchParams();
+  const linkedListId = searchParams.get("list");
+  const linkedContactId = searchParams.get("contact");
   const [lists, setLists] = useState<ContactList[]>([]);
-  const [activeListId, setActiveListId] = useState<string>("list_main");
+  const [activeListId, setActiveListId] = useState<string>(linkedListId || "list_main");
   const [contactRows, setContactRows] = useState<Contact[]>([]);
   const { query: search } = useHeaderSearch();
   const concreteProjectScope = projectsEnabled && !allProjects && scopeProjectId !== undefined;
@@ -209,7 +216,15 @@ export default function Contacts() {
 
   const [showNewList, setShowNewList] = useState(false);
   const [showNewContact, setShowNewContact] = useState(false);
-  const [editingContactId, setEditingContactId] = useState<string | null>(null);
+  const [editingContactId, setEditingContactId] = useState<string | null>(linkedContactId);
+  // The linked contact read on its own when the loaded page does not hold it: a
+  // list longer than one read, or a project scope that hides its list.
+  const [linkedContact, setLinkedContact] = useState<Contact | null>(null);
+  const linkedContactReadRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (linkedListId) setActiveListId(linkedListId);
+    if (linkedContactId) setEditingContactId(linkedContactId);
+  }, [linkedListId, linkedContactId]);
 
   const refreshLists = useCallback(async () => {
     if (!projectScopeReady) {
@@ -275,8 +290,9 @@ export default function Contacts() {
   useEffect(() => {
     if (!projectScopeReady || (projectsEnabled && !allProjects && !projectLinksReady)) return;
     if (projectLists.some((list) => list.id === activeListId)) return;
-    setActiveListId(projectLists[0]?.id ?? "");
-  }, [activeListId, allProjects, projectLinksReady, projectLists, projectScopeReady, projectsEnabled]);
+    // The linked list once the lists are in, else the first.
+    setActiveListId(projectLists.find((list) => list.id === linkedListId)?.id ?? projectLists[0]?.id ?? "");
+  }, [activeListId, allProjects, linkedListId, projectLinksReady, projectLists, projectScopeReady, projectsEnabled]);
 
   useEffect(() => { setListTab("contacts"); }, [activeListId]);
 
@@ -285,9 +301,24 @@ export default function Contacts() {
     [projectLists, activeListId],
   );
 
+  useEffect(() => {
+    if (!linkedContactId || editingContactId !== linkedContactId || contactsLoading) return;
+    // Only once the list shown has settled on one of the lists read, so the
+    // moment before the lists arrive is not taken for "not on this page".
+    if (!projectLists.some((list) => list.id === activeListId)) return;
+    if (contacts.some((contact) => contact.id === linkedContactId)) return;
+    if (linkedContactReadRef.current === linkedContactId) return;
+    linkedContactReadRef.current = linkedContactId;
+    gwCall<{ contact: Contact }>(gw, "contacts.get", { id: linkedContactId })
+      .then((data) => setLinkedContact(data.contact ?? null))
+      .catch((e) => setError((e as Error).message));
+  }, [activeListId, contacts, contactsLoading, editingContactId, gw, linkedContactId, projectLists]);
+
   const editingContact = useMemo(
-    () => contacts.find((c) => c.id === editingContactId) ?? null,
-    [contacts, editingContactId],
+    () =>
+      contacts.find((c) => c.id === editingContactId)
+      ?? (linkedContact && linkedContact.id === editingContactId ? linkedContact : null),
+    [contacts, editingContactId, linkedContact],
   );
 
   return (
