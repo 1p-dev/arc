@@ -6,11 +6,8 @@ It is the base SDK only. There is no user interface.
 
 ## Install
 
-The package is private for now. Inside this repository:
-
 ```sh
-npm --prefix packages/web-sdk ci
-npm --prefix packages/web-sdk run build
+npm install @easy/web-sdk
 ```
 
 ## Example
@@ -74,3 +71,7 @@ npm run size        # what a browser app pays for connectAgent
 ```
 
 The end-to-end test against a real Easy instance is `runtime/test/a2a/web-sdk-journey.e2e.test.ts`.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

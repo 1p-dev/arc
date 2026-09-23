@@ -1,0 +1,54 @@
+# Publishes packages/web-sdk to npm when a `web-sdk-v<version>` tag is pushed.
+#
+# Trusted publishing (OIDC): npm trusts this workflow file in this repository,
+# so there is no npm token anywhere, and every release carries provenance
+# (a signed record of the commit and workflow that built it). The package's
+# trusted publisher on npmjs.com must name this file: web-sdk-publish.yml.
+# How to release: dev-skills/web-sdk/SKILL.md.
+
+name: web-sdk-publish
+
+on:
+  push:
+    tags:
+      - 'web-sdk-v*'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: web-sdk-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/web-sdk
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm 11.5.1 or later.
+      - name: npm with trusted publishing
+        run: npm install -g npm@^11.5.1
+
+      - name: The tag names the package's version
+        run: |
+          want="${GITHUB_REF_NAME#web-sdk-v}"
+          have="$(node -p "require('./package.json').version")"
+          if [ "$want" != "$have" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} names ${want}, package.json says ${have}"
+            exit 1
+          fi
+
+      - run: npm ci --no-audit --no-fund
+
+      # prepublishOnly runs the typecheck, the tests and the build.
+      - run: npm publish

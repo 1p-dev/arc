@@ -1,9 +1,20 @@
 {
   "name": "@easy/web-sdk",
   "version": "0.1.0",
-  "private": true,
   "description": "Talk to an Easy agent through its public link, from a browser, Node, Deno or a worker.",
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "author": "Smart Apps Limited, trading as 'Easy'",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/agency-agent/agency-agent.git",
+    "directory": "packages/web-sdk"
+  },
+  "keywords": [
+    "easy",
+    "a2a",
+    "agent",
+    "sdk"
+  ],
   "type": "module",
   "sideEffects": false,
   "engines": {
@@ -19,13 +30,15 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsup",
     "size": "node scripts/size.mjs",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "@a2a-js/sdk": "1.1.0"
@@ -36,5 +49,8 @@
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
     "vitest": "4.1.8"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
