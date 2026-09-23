@@ -84,6 +84,12 @@ function PathProbe() {
   return <div data-testid="path">{useLocation().pathname}</div>;
 }
 
+/** The text of the copy block a label names (a figure holding one code block). */
+function codeIn(label: string): string {
+  const block = screen.getByRole("figure", { name: label });
+  return block.querySelector("pre")?.textContent ?? "";
+}
+
 function renderPage(path = HARNESS_KEYS_PATH) {
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -242,11 +248,11 @@ describe("Admin > API keys > Harness access (MCP)", () => {
       "Local-only clients",
     ]);
     for (const entry of lines) {
-      const block = screen.getByLabelText(`${entry.harness} setup`);
-      expect(block.textContent).toBe(entry.line);
-      expect(block.textContent).toContain(TOKEN);
+      const block = codeIn(`${entry.harness} setup`);
+      expect(block).toBe(entry.line);
+      expect(block).toContain(TOKEN);
     }
-    expect(screen.getByLabelText("Claude Code setup").textContent).toBe(
+    expect(codeIn("Claude Code setup")).toBe(
       `claude mcp add --transport http easy ${window.location.origin}/mcp --header "Authorization: Bearer ${TOKEN}"`,
     );
 
@@ -259,7 +265,7 @@ describe("Admin > API keys > Harness access (MCP)", () => {
     fireEvent.click(screen.getByRole("button", { name: /^create key$/i }));
     await screen.findByDisplayValue(TOKEN);
 
-    const prompt = screen.getByLabelText("Setup prompt").textContent ?? "";
+    const prompt = codeIn("Setup prompt");
     expect(prompt).toBe(harnessSetupPrompt(window.location.origin, "Claude Code (laptop)"));
     expect(prompt).toContain('with the key "Claude Code (laptop)"');
     expect(prompt).not.toContain(TOKEN);

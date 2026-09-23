@@ -24,8 +24,10 @@ export function CopyBlock({
   /** Wrap long lines (a prompt) rather than scroll them (a command). */
   wrap?: boolean;
 }) {
+  // A figure named for what it holds: a code block has no role of its own,
+  // so a name on the <pre> itself would be dropped by assistive technology.
   return (
-    <div className="space-y-1">
+    <figure className="space-y-1" aria-label={copyWhat}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">{label}</span>
@@ -42,14 +44,13 @@ export function CopyBlock({
         </button>
       </div>
       <pre
-        aria-label={copyWhat}
         className={`overflow-x-auto rounded-md bg-muted/60 p-2.5 font-mono text-[11px] leading-relaxed ${
           wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"
         }`}
       >
         {text}
       </pre>
-    </div>
+    </figure>
   );
 }
 

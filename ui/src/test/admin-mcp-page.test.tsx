@@ -53,6 +53,12 @@ import Mcp from "@/pages/Mcp";
 /** Anything shaped like a real key. The page must never show one. */
 const REAL_KEY = /ek_[A-Za-z0-9_-]{4,}/;
 
+/** The text of the copy block a label names (a figure holding one code block). */
+function codeIn(label: string): string {
+  const block = screen.getByRole("figure", { name: label });
+  return block.querySelector("pre")?.textContent ?? "";
+}
+
 function renderPage() {
   render(
     <MemoryRouter initialEntries={[MCP_PAGE_PATH]}>
@@ -104,7 +110,7 @@ describe("the MCP page", () => {
     gateway.httpBaseUrl = "https://easy.example.test";
     renderPage();
     expect(document.querySelector("[data-mcp-server-url]")?.textContent).toBe("https://easy.example.test/mcp");
-    expect(screen.getByLabelText("Claude Code setup").textContent).toContain("https://easy.example.test/mcp");
+    expect(codeIn("Claude Code setup")).toContain("https://easy.example.test/mcp");
   });
 
   it("shows every connection line with <key> where the key goes, and never a real key", () => {
@@ -119,14 +125,14 @@ describe("the MCP page", () => {
       "Local-only clients",
     ]);
     for (const entry of expected) {
-      const block = screen.getByLabelText(`${entry.harness} setup`);
-      expect(block.textContent).toBe(entry.line);
-      expect(block.textContent).toContain(HARNESS_KEY_PLACEHOLDER);
+      const block = codeIn(`${entry.harness} setup`);
+      expect(block).toBe(entry.line);
+      expect(block).toContain(HARNESS_KEY_PLACEHOLDER);
     }
-    expect(screen.getByLabelText("Claude Code setup").textContent).toBe(
+    expect(codeIn("Claude Code setup")).toBe(
       `claude mcp add --transport http easy ${window.location.origin}/mcp --header "Authorization: Bearer <key>"`,
     );
-    expect(screen.getByLabelText("Local-only clients setup").textContent).toBe(
+    expect(codeIn("Local-only clients setup")).toBe(
       `npx mcp-remote ${window.location.origin}/mcp --header "Authorization: Bearer <key>"`,
     );
     expect(document.body.textContent ?? "").not.toMatch(REAL_KEY);
@@ -144,7 +150,7 @@ describe("the MCP page", () => {
 
   it("gives a setup prompt with the instance's address and the setup tool, and no key", async () => {
     renderPage();
-    const prompt = screen.getByLabelText("Setup prompt").textContent ?? "";
+    const prompt = codeIn("Setup prompt");
     expect(prompt).toBe(harnessSetupPrompt(window.location.origin));
     expect(prompt).toContain(`${window.location.origin}/mcp`);
     expect(prompt).toContain(`${MCP_SETUP_TOOL} tool`);
@@ -195,7 +201,7 @@ describe("the MCP page", () => {
     expect(download.getAttribute("download")).toBe("SKILL.md");
     const href = download.getAttribute("href") ?? "";
     expect(decodeURIComponent(href.slice(href.indexOf(",") + 1))).toBe(HARNESS_SKILL_TEXT);
-    expect(screen.getByLabelText("Easy skill").textContent).toBe(HARNESS_SKILL_TEXT);
+    expect(codeIn("Easy skill")).toBe(HARNESS_SKILL_TEXT);
     expect(document.querySelector("[data-mcp-skill-locations]")?.textContent).toContain(
       "~/.claude/skills/easy/SKILL.md",
     );
