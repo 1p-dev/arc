@@ -1,9 +1,9 @@
 ---
 name: easy-rider-setup
 parent: rider-router
-description: "Install Easy Rider on a person's Windows PC or Mac and connect it to this instance: acceptance of what it controls, download, install, add the connection, browser sign-in, device approval and choosing the access. Also the Easy Rider browser extension, which pairs the browser itself: unpacked install today, the Chrome Web Store later. Load to set up, install or pair Easy Rider, or when the companion or the extension will not connect."
+description: "Install Easy Rider on a Windows PC or Mac, or its browser extension, and connect it to this instance: download, install, sign in, approve the device and choose the access. Load when the operator asks to set up, install or pair Easy Rider, or when it will not connect."
 tier: deferred
-tags: [easy-rider, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access, download, wizard, companion, gatekeeper, smartscreen, power-user, tick-boxes, off, computer, machine, fix, approve, browser, extension, chrome, brave, edge, unpacked, web-store, side-panel, debugger, never-capture]
+tags: [easy-rider, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access, download, wizard, companion, gatekeeper, smartscreen, power-user, tick-boxes, off, computer, machine, fix, approve, browser, extension, chrome, brave, edge, unpacked, web-store, side-panel, debugger, never-capture, browser-extension, chrome-web-store, connect-device]
 metadata:
   easy:
     emoji: "🔌"
@@ -64,7 +64,7 @@ Easy Rider also comes as a browser extension, which pairs the browser itself rat
 
 The browser's install prompt names the **debugger** permission, and the browser shows "Easy Rider started debugging this browser" for as long as Easy is on a page. That banner is the point: it is how they see when an agent is working in their tab, and cancelling it takes control back.
 
-**Signing in** is the instance's own page, as on a computer. In the panel they put this instance's address in **Instance URL** and press **Sign in**; a tab opens on this instance's `/connect-device`, they sign in there however they normally do and approve the connection, and the tab comes back with the pairing done. No password reaches the extension. The browser asks once to allow the extension on that instance's address, and it has to be allowed for the sign-in to finish. **Advanced** holds a username and password fallback for an instance whose page cannot do this yet.
+**Signing in** is the instance's own page, as on a computer. In the panel they put this instance's address in **Instance URL** and press **Sign in**; an ordinary tab opens on this instance's `/connect-device`, they sign in there however they normally do, and the page asks **"Connect Easy Rider in <their browser>?"** with the extension's id underneath, the one line they can check against their own extensions page. **Approve** sends the tab back with the pairing done, and the extension closes it. No password reaches the extension. The browser asks once to allow the extension on that instance's address, and it has to be allowed for the sign-in to finish. **Advanced** holds a username and password fallback for an instance whose page cannot do this yet.
 
 **The access** is the same ladder cut to what a browser has: **Off**, **Observe only** and **Change things**, with **See the page**, **Act on the page** and **Open and close tabs** under them, the third off unless they tick it. No Full access, no Run commands and no Files, because there is no shell and no disk. No wizard, no tray and no operating-system grants either. One thing worth pointing out while they are in there: **Sites Easy never sees** in the panel is a list of sites Easy is refused on whatever the access says, which is where a bank or a work mailbox belongs. It covers every connection in that browser, and **Pause all access** and **Stop** are both there too.
 

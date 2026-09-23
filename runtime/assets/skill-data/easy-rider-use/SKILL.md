@@ -1,9 +1,9 @@
 ---
 name: easy-rider-use
 parent: rider-router
-description: "Operating manual for a computer paired through Easy Rider: screenshots, reading a window's elements, clicking, typing, scrolling, dragging and drawing, the granted folders, and exec on the host node with a persistent shell. Also for the browser the extension pairs: snapshots and acting in a tab they have open, listing and switching tabs, the consent prompt, masking, the never-capture list and every browser refusal. Load when a computer or a browser is connected and you need to see or act on it."
+description: "Operating manual for a computer or browser paired through Easy Rider: screenshots, a window's elements, clicking, typing, dragging, the granted folders and exec with a persistent shell; in their browser, snapshots, tabs, the consent prompt and every refusal. Load when you need to see or act on one."
 tier: deferred
-tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references, browser, extension, my-browser, page, tab, snapshot, ref, chrome, brave, edge, masking, never-capture, consent, take-control]
+tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references, browser, extension, my-browser, page, tab, snapshot, ref, chrome, brave, edge, masking, never-capture, consent, take-control, tabs, switch-tab, open-tab, close-tab]
 metadata:
   easy:
     emoji: "⌨️"
@@ -177,7 +177,7 @@ Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ti
 
 **Every answer says which browser it came from. Read that line.** A result from their browser ends `This ran in <name>, the person's own browser.` A result that does not end that way did NOT come from their browser: it came from one of this instance's own managed browsers, whose pages are not theirs and may be days old. If you see a site they never mentioned, that is what happened; say so and do not act on it. A conversation that has been working in their browser goes on there even when they look at another tab or another chat, and the line then adds that they may not be watching.
 
-**It happens by itself.** While they are chatting with you from that browser, an ordinary `oc_browser` call lands on the tab in front of them. There is nothing to pass and nothing to name:
+**It happens by itself.** While they are chatting with you from that browser, an ordinary `oc_browser` call lands in the tab this chat was last working in, or the tab in front of them when it has not worked in one yet. There is nothing to pass and nothing to name:
 
 ```
 oc_browser { action: "snapshot" }

@@ -1,7 +1,7 @@
 ---
 name: ui-layout
 description: "The chrome around every page: the top bar, the left sidebar with its chat list, folders, pins, filter cog and helper chats, the Admin menu, and the phone's bottom bar. Load when the operator asks about something on screen everywhere, not part of a page; ui-header has the top bar, ui-admin the Admin menu."
-tags: [layout, chrome, shell, persistent, sidebar, top-bar, topbar, chat-list, recent-chats, folders, pinned, pin, cog, filter, unread, mark-all-read, helpers, lead, scheduled-runs, flow-runs, api-chats, hide, select, multi-select, agent-switcher, mobile, mobile-bar, bottom-bar, drawer, search-box, trash, index, region, orient]
+tags: [layout, chrome, shell, persistent, sidebar, top-bar, topbar, chat-list, recent-chats, folders, pinned, pin, cog, filter, unread, mark-all-read, helpers, lead, scheduled-runs, flow-runs, api-chats, hide, select, multi-select, move-to-project, team-room, agent-switcher, mobile, mobile-bar, bottom-bar, drawer, search-box, trash, index, region, orient]
 parent: ui-assistant
 metadata:
   easy:
@@ -35,7 +35,7 @@ The left navigation, grouped:
 - **Top rows** -- New chat and Dashboard.
 - **Automations** -- a group that is also a link: Active (`/automations`), Flows (`/manage/flows`), Jobs (`/jobs`) and Scheduled (`/cron`).
 - **Manage** -- Agents, Active Agents, Project, Memories, Files (the workspace list, `/workspaces`) and Contacts.
-- **Admin** is a separate menu (`/admin`), reached from the account card at the foot of the navigation, with its own groups: Installation (Resources, Runtime, Branding, User, Usage, Backups), Models (Providers, Agent Models, Image Models, Voice, LLM Endpoints), Communications (Messaging, Phone lines, Webhooks, Alerts), Security (Vault, API keys, Devices), Memory (Engram, Skills, Fold, and Chat Index behind the Advanced toggle) and Developer (System Logs and Voice Harness behind Advanced, Observe behind Development). There is no Everyday, System or Advanced sidebar group.
+- **Admin** is a separate menu (`/admin`), reached from the account card at the foot of the navigation, with its own groups: Installation (Resources, Runtime, Branding, User, Usage, Backups), Models (Providers, Agent Models, Image Models, Voice, LLM Endpoints), Communications (Messaging, Phone lines, Webhooks, Agent Sharing, Alerts), Security (Vault, API keys, Devices), Memory (Engram, Skills, Fold, and Chat Index behind the Advanced toggle) and Developer (System Logs and Voice Harness behind Advanced, Observe behind Development). There is no Everyday, System or Advanced sidebar group.
 
 Only one section opens at a time -- opening one collapses the rest.
 
@@ -48,6 +48,8 @@ Below the nav sits the chat list -- **Folders** first, then **Pinned**, then the
 
 **Helper chats** also show around the chat they belong to, whatever the Chats filter. With a chat open that has helpers, its row slides open: the chain above it (the chat it works for, up to the root) sits above its row and its helpers below, each with the agent's own face. The list holds at least ten helpers, old ones included, and **More helpers (N)** at its foot reveals that chat's whole helper list in place. Clicking the open chat's own row folds the helper list away, leaving a chevron with the number of chats behind it, and the next click brings it back; the fold is forgotten when another chat is opened. Open a helper and the list stays anchored on the root chat's row, the open helper highlighted beneath it; when the root has no row in the list (the list follows the open chat's agent), a stand-in row for the root sits at the top with the helpers under it, and goes when the helper is left. A pinned chat shows its team rows the same way. A helper opens like any other chat, from its row here, from the face row above the composer or from the helpers map (the `easy-ui` skill has those two), and the name shown is the one the agent that started it gave it.
 
+A chat that more than one other installation has joined, a team room, wears a people icon on its row ("Team room"). The `ui-agent-sharing` skill has how such a chat works.
+
 The scope switcher:
 
 - The switcher shows who the chat list is scoped to -- **All agents** (every agent's chats) or a single agent, with its avatar and name. Tap it to pick.
@@ -57,7 +59,7 @@ The scope switcher:
 - **Folders** group sidebar chats into named folders, nested as deep as needed. Drag chats in, or move them from a chat's menu or the selection bar; a chat lives in at most one folder, and pinning stays independent of it. Each folder row shows its chat and unread counts, collapses, renames inline, and carries its own actions menu. The pinned section keeps its own remembered order and cycles a density control (minimised / default / expanded), and the whole folders block tucks away under its persistent heading. The layout is saved per project on the platform, so it follows the operator across browsers and devices.
 - **Hide** removes a chat from the recent and pinned lists without deleting it. Hidden chats remain available through Search and open normally. Open one from Search and choose **Unhide** in the chat actions to restore it to the sidebar. **Delete** is separate and moves the chat to Trash.
 - **Select** in a chat's ellipsis or right-click menu starts multi-select with that chat checked. The whole row supports click, Ctrl/Cmd, Shift and pointer-drag selection; running chats are dimmed and unavailable. The sticky selection bar offers Hide, Move to folder, Move to project, Delete and Cancel, with no Select all action. Right-clicking any selected row opens those same bulk actions for the current selection.
-- Bulk Hide affects the selected visible chats. Bulk Move changes only the selected chats, clears their session-loaded skills and leaves linked chats plus every project resource where they are; if the open chat moves, the header switches to its destination project and the chat stays open. Bulk Delete confirms first, includes linked child-chat trees, and offers reversible Trash or permanent deletion. Its progress dialog can be minimised while the operator works elsewhere, the same as a run started from Trash; a persistent notice restores it, and Cancel stops the remaining chats after the current one finishes.
+- Bulk Hide affects the selected visible chats. Bulk Move takes each selected chat's whole team with it (its lead and every helper chat), clears their session-loaded skills and leaves every project resource where it is. The confirmation counts the team ("Chat and 3 team chats moved to project"), and if the open chat moves, the header switches to its destination project and the chat stays open. Bulk Delete confirms first, includes linked child-chat trees, and offers reversible Trash or permanent deletion. Its progress dialog can be minimised while the operator works elsewhere, the same as a run started from Trash; a persistent notice restores it, and Cancel stops the remaining chats after the current one finishes.
 
 The account footer sits at the bottom. Trash sits beside it with the deleted-chat count; its menu can empty Trash after confirmation. The operator can see all of this; to send them somewhere, name the destination and link it with the route from the `web-ui-pages` skill rather than describing where to click.
 
@@ -65,7 +67,7 @@ The account footer sits at the bottom. Trash sits beside it with the deleted-cha
 
 ## The search box searches the page you are on
 
-On a page that keeps a list -- Jobs, Agents, Skills, Activity, Files, Memories, Contacts, Scheduled, Automations and Flows -- the top bar's search box filters that list as the operator types. It says which page it will search ("Search Memories...", "Search Flows..."), so the box itself is the answer to "where is the search on this page". None of those pages has a search box of its own any more; if an operator is hunting for one, point them at the top bar.
+On a page that keeps a list (Jobs, Agents, Skills, Activity, Files, Memories, Contacts, Agent Sharing's People & agents tab, Scheduled, Automations and Flows) the top bar's search box filters that list as the operator types. It says which page it will search ("Search Memories...", "Search Flows..."), so the box itself is the answer to "where is the search on this page". None of those pages has a search box of its own any more; if an operator is hunting for one, point them at the top bar.
 
 Moving between the tabs of one list keeps what they typed, because they are still looking at the same set. Leaving for another page clears it. Anywhere else the box runs the ordinary global search instead.
 

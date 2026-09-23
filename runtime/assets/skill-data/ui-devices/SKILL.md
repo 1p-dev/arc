@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Devices (/admin/devices)
 
-In the sidebar: Admin → Security → Devices. One list of everything that holds a credential for this installation: each browser a person signed in from, and each computer paired through Easy Rider. The page re-reads itself every fifteen seconds while open, so a request or a reconnect shows without a reload.
+In the sidebar: Admin → Security → Devices. One list of everything that holds a credential for this installation: each browser a person signed in from, and each computer or browser paired through Easy Rider. The page re-reads itself every fifteen seconds while open, so a request or a reconnect shows without a reload.
 
 Talk about "this computer" and "this browser", and about forgetting and revoking in the page's own words below; a device is a security matter and the two verbs mean different things.
 
@@ -35,7 +35,7 @@ Above the list: **Forget stale devices** forgets every row not seen for fourteen
 
 ## Your half
 
-- The `oc_nodes` tool's `devices` action lists the Easy Rider computers with their name, platform, hardware, whether connected now and the access each is on, or when it was last seen. It does not list browsers.
+- The `oc_nodes` tool's `devices` action lists the Easy Rider computers with their name, platform, hardware, whether connected now and the access each is on, or when it was last seen, and the browsers the Easy Rider extension paired. It does not list a browser someone only signed in from.
 - The `oc_nodes` tool's `forget` action removes one Easy Rider pairing, immediately for a computer that is offline and, for a connected one, only after its owner confirms a prompt on that computer. It is the page's Forget, never its Revoke.
 - No tool approves a request, revokes a device, renames one, or signs a browser out. Name the control and wait.
 - A computer forgotten here can pair again with a browser sign in from the app; one revoked here cannot, and the person needs a fresh install identity. When an Easy Rider owner says their app reads "Access revoked", this page is where it happened.

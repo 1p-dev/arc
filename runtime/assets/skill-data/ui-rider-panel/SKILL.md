@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 When a person chats with you from Easy Rider, they are in the **side panel**: a full-height panel at the edge of their screen, above every other window, which their instance draws and the app holds. It opens with a click on the tray or menu bar icon, a global shortcut, or a desktop shortcut for one agent, and it closes when they click elsewhere, press Esc, or click the icon again, unless it is pinned. The chat inside it is the ordinary chat, at a desktop text size, with the same composer, attachments, voice and progress line the `easy-ui` skill describes. Only the frame around it is different, and that frame is what this skill covers.
 
-You do not see the panel and cannot open, close, pin or move it. What you can do is name the control and say where a thing went.
+The same page is the chat inside the Easy Rider browser extension's panel, which has no pin and whose close closes the browser's side panel; the `ui-rider-browser-panel` skill has that surface. You do not see the panel and cannot open, close, pin or move it. What you can do is name the control and say where a thing went.
 
 ## The header
 

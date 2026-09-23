@@ -1,6 +1,6 @@
 ---
 name: rider-router
-description: "Router for any computer with Easy Rider installed and paired to this instance, the user's own or another they name: its desktop, screen, files and apps, PC or Mac, and for the browser they are using when the Easy Rider extension has paired it. Use when they say on my machine, on my computer, on the office PC, on the NAS, my desktop, my screen, my browser, this page, the tab I am looking at, run this locally, look at my screen, install Easy Rider, connect my computer."
+description: "Router for a computer paired through Easy Rider, the user's own or one they name (PC or Mac: its desktop, screen, files and apps), and for their own browser when the extension paired it. Use when they say on my machine, my computer, the office PC, the NAS, my screen, my browser, this page, the tab I am looking at, run this locally, install Easy Rider, connect my computer."
 tier: core
 tags: [easy-rider, rider, desktop, computer, my-machine, my-computer, pc, mac, laptop, screen, local, install, connect, node, nas, office-pc, locally, apps, files, side-panel, setup, troubleshooting, manual, browser, extension, my-browser, this-page, tab, chrome, brave, edge]
 metadata:
@@ -23,7 +23,7 @@ Easy Rider is the companion app that pairs a Windows PC or Mac to this instance.
 
 The name is the computer, and the machine itself follows it when the companion said what it is, which is how you know whether a heavy job belongs there at all. The middle is the access its owner chose, the bracket is what they ticked and which folders they shared, and the last part is the shell. Four accesses: **Off** admits nothing; **Observe only** reads (`screen`, `files` read-only); **Change things** does what is ticked (`screen`, `act`, `shell`, `files`); **Full access** has everything on. Read the line before you plan: a tool not listed is not ticked, and the person is the only one who can change that, on the connection's page in the app.
 
-A line that reads **in** rather than **on** is the browser the person is using, paired by the Easy Rider extension rather than by the app. Three accesses there, not four, since a browser has no shell and no files, and three ticks: `page` (see the page), `act` (click, type, keys, navigate, which implies seeing) and `tabs` (open a tab, close one, bring one to the front), the last of which is off unless the person ticked it. It answers the `oc_browser` tool and nothing else -- not `browser`, which is not a registered name and costs an agent several calls to discover -- so `exec` and `oc_nodes` are for computers only. **When they are chatting with you from that browser, page work goes there by itself**: an ordinary `oc_browser` call lands on the tab in front of them, and there is nothing to pass. When that line is in your prompt but they are writing to you from somewhere else, or two browsers are paired, name the one you mean with `node`. Then a paired computer's acting tools, then a managed browser of Easy's own. What is different in a browser is in `easy-rider-use`, and reading it first saves turns.
+A line that reads **in** rather than **on** is the browser the person is using, paired by the Easy Rider extension rather than by the app. Three accesses there, not four, since a browser has no shell and no files, and three ticks: `page` (see the page), `act` (click, type, keys, navigate, which implies seeing) and `tabs` (open a tab, close one, bring one to the front), the last of which is off unless the person ticked it. It answers the `oc_browser` tool and nothing else (not `browser`, which is not a registered name and costs an agent several calls to discover), so `exec` and `oc_nodes` are for computers only. **When they are chatting with you from that browser, page work goes there by itself**: an ordinary `oc_browser` call lands in the tab this chat was last working in, or the tab in front of them when it has not worked in one yet, and there is nothing to pass. When that line is in your prompt but they are writing to you from somewhere else, or two browsers are paired, name the one you mean with `node`. Then a paired computer's acting tools, then a managed browser of Easy's own. What is different in a browser is in `easy-rider-use`, and reading it first saves turns.
 
 ## Using a connected computer
 
@@ -40,9 +40,9 @@ The `oc_nodes` tool's `run` and `invoke` actions are for headless node hosts and
 
 Call `oc_nodes` with `devices` before answering. A computer listed but not connected is installed and paired: ask them to open Easy Rider on it and sign in, and carry on when its line appears. Nothing listed means a first install: `easy-rider-setup`. Someone whose computer is merely asleep, sent to download an installer, ends up reinstalling and still not connected.
 
-A person chatting from Easy Rider is in its side panel at the edge of their screen: every link you give them opens in their browser and every preview opens as a window of its own, and nothing about which window they are in changes what you may do on the computer.
+A person chatting from the Easy Rider app is in its side panel at the edge of their screen: every link you give them opens in their browser and every preview opens as a window of its own, and nothing about which window they are in changes what you may do on the computer.
 
-## The detail lives in five skills
+## The detail lives in six skills
 
 | Need | Load |
 |---|---|

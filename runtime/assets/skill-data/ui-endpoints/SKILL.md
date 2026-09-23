@@ -1,7 +1,7 @@
 ---
 name: ui-endpoints
-description: "Three Admin pages for external apps: LLM Endpoints (/admin/endpoints) with the OpenAI- and Anthropic-compatible base URLs, API keys (/admin/api-keys) including harness keys for Claude Code, Codex or Cursor over MCP, and the API call log (/admin/usage/calls). Load when the operator wants to call Easy from another app, connect a coding harness, create or revoke a key, or see what an app called."
-tags: [endpoints, llm-endpoint, mcp, harness, coding-harness, claude-code, codex, cursor, openai-compatible, anthropic-compatible, base-url, raw-paths, model-names, quickstart, copy, api, api-key, keys, authenticate, one-time, expiry, revocation, call-log, calls, usage, prompt, tokens, cost, outcome, external-app, security, informational]
+description: "Three Admin pages for external apps: LLM Endpoints (/admin/endpoints), API keys (/admin/api-keys) with harness keys for MCP, and the API call log (/admin/usage/calls). Load when the operator asks to call Easy from another app, connect a coding harness, create or revoke a key, or see what an app called."
+tags: [endpoints, llm-endpoint, mcp, harness, coding-harness, claude-code, codex, cursor, openai-compatible, anthropic-compatible, base-url, raw-paths, model-names, quickstart, copy, api, api-key, keys, authenticate, one-time, expiry, revocation, call-log, calls, usage, prompt, tokens, cost, outcome, external-app, security, informational, harness-key, new-harness-key, act-as-you, connect-a-harness, vs-code, vscode, mcp-json, easy-token, never-used]
 parent: ui-admin
 metadata:
   easy:
@@ -44,12 +44,12 @@ Keys authorise external apps to use the endpoint. The operator creates and revok
 
 ## Harness access (MCP), on the same page
 
-The second section of the API keys page holds harness keys: the key a coding harness (Claude Code, Codex, Cursor, VS Code) uses to connect to Easy over MCP at `<this instance>/mcp`. It is not a model key and opens no LLM endpoint.
+The second section of the API keys page, **Harness access (MCP)**, holds harness keys: the key a coding harness (Claude Code, Codex, Cursor, VS Code) uses to connect to Easy over MCP at `<this instance>/mcp`. It is not a model key and opens no LLM endpoint, and harness keys are listed only here, not among the API keys above. **New harness key** opens the create dialog. Each row shows the key's prefix, its ticks, when it was made and expires, when it was last used ("never used" until the harness first connects), and **Revoke**.
 
 - **What it may do** is ticked per key: Read (agents, chats and the decisions waiting for the operator), Chat (start chats and add messages), Decide (answer those decisions), Notify (send the operator a notification), Memory (search and read what Easy knows). Read is on by default. The harness sees only the tools its ticks allow.
-- **Act as you** is the owner switch, offered only with Chat. Agents then treat the harness's messages with the operator's authority, owner-only tools included. Recommend it only for a harness the operator trusts as themselves.
+- **Act as you** is the owner switch, offered only with Chat; without it the box is greyed and reads "Needs Chat." Agents then treat the harness's messages with the operator's authority, owner-only tools included. Recommend it only for a harness the operator trusts as themselves.
 - Each harness key is a contact of its own, an agent on channel `mcp`, so what the harness says is attributed to it and never shown as the operator's words. Revoking the key leaves the contact, so its history stays attributed.
-- The dialog that shows the key once also shows one line of setup per harness with the key already in it. For Claude Code it is `claude mcp add --transport http easy <origin>/mcp --header "Authorization: Bearer <key>"`; Codex reads the key from an `EASY_TOKEN` environment variable, and Cursor and VS Code take a line of `mcp.json`.
+- The dialog that shows the key once also has **Connect a harness**: one line of setup per harness with the key already in it, each with its own copy button. For Claude Code it is `claude mcp add --transport http easy <origin>/mcp --header "Authorization: Bearer <key>"`, run in a terminal. Codex takes the key only from an `EASY_TOKEN` environment variable, so the line sets it and the page says to keep it set wherever Codex is started. Cursor takes a line of `~/.cursor/mcp.json`, and VS Code one of `.vscode/mcp.json` or the user `mcp.json`.
 
 ## Call log (Admin > Usage > API calls, `/admin/usage/calls`)
 

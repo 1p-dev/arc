@@ -21,6 +21,10 @@ The `providers` tool's list also reports whether an account is switched off, and
 
 The operator already sees the cards, so lead with what they do not show: a plan tier, an expiring sign-in, a provider configured by environment only. The `providers_info` tool has that detail.
 
+## Providers with no chat model
+
+**TypeSafe (judgement)** gives agents the `judge` tool: fast, scored answers to narrow questions about a piece of text. It has no chat model, so it never takes chat traffic or appears in a model picker. It is in private preview: its connect screen says a key needs an invitation from TypeSafe. The key is checked before it is saved; a wrong one is refused ("TypeSafe did not accept this key ..."), while "Could not verify the TypeSafe key" means TypeSafe could not be reached, not that the key is bad. Its card's test line reads "Key verified when it was connected: ask an agent to judge something to try it". The `judge-typesafe` skill has the detail.
+
 ## The data terms box on Add provider
 
 Every connect screen (API key, subscription sign-in, custom endpoint) carries a tick box: the customer confirms that the provider handles their data under the provider's own terms, not Easy's, and that they have checked how it uses their data. The connect button (Save provider, Save and connect, Sign in with ..., Complete setup) stays greyed out until it is ticked. That is the usual reason a customer says the button "does nothing".

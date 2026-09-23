@@ -1,6 +1,7 @@
 ---
 name: ui-contacts
-description: "The Contacts page (/manage/contacts): the address book agents use to reach people (and the lists they group into). The contacts-manage skill carries the contact tools; the contacts-system skill covers how contacts and lists are modelled."
+description: "The Contacts page (/manage/contacts): the address book of people and agents your agents can reach, in lists. Load when the operator asks who is in their contacts, wants to add, edit, merge or find someone, change a contact's picture, or change their own name or picture."
+tags: [contact, address-book, people, agents, lists, add-contact, merge, merge-into, picture, avatar, face, remove-picture, your-card, own-name, handle, verified, verify, unverify, channels, connected-instance, public-link, they-call-themselves]
 parent: ui-manage
 metadata:
   easy:
@@ -10,15 +11,17 @@ disable-model-invocation: true
 
 # Contacts (/manage/contacts)
 
-The directory of people the assistant can reach -- names, channels (phone, email, Telegram, ...), and the lists they group into. Talk to the operator about "your address book", not contact records.
+The directory of people and agents the assistant can reach: names, channels (phone, email, Telegram, ...), and the lists they group into. Talk to the operator about "your address book", not contact records.
 
-Each contact wears a face: the picture it has, else a plain person icon for a person and a generated face for an agent. The operator sets or removes a contact's picture by hand in the contact's editor (click the face). You cannot set a picture; if asked, point them to the face in the editor. A picture the operator chose is kept even when a connected agent later shows a different one.
+Each contact wears a face: the picture it has, else a plain person icon for a person and a generated face for an agent. The operator sets or removes a contact's picture by hand in the contact's editor (click the face). You cannot set a picture; if asked, point them to the face in the editor. A picture the operator chose is kept even when the connection later sends a different one. **Remove picture** appears only for a picture the operator chose; one a connection sent can be replaced by an upload but not removed.
 
-The operator's own card (their name, description line and picture, as they appear in chats and to connections) is pinned above the lists in every project and has no Delete: point them there when they want to change their name or picture.
+The operator's own card (their name, description line and picture, as they appear in chats and to connections) is pinned above the lists in every project, marked **Your card**, and has no Delete (its Kind and Primary are fixed too); it is also how they appear in the sidebar, and Admin → User links to it. Point them there when they want to change their name or picture.
 
-**Merge into…** in a contact's editor folds it into another contact the operator picks (searched by name or handle, list by list): its channels, tags and notes move over, and it cannot be undone. The operator's card has no merge.
+**Merge into…** in a contact's editor folds it into another contact the operator picks (searched by name, tag or handle, list by list): its channels, tags, notes and description move over, and chats and agents that named it reach the other contact instead. It cannot be undone, and the dialog says to merge only when you know they are the same, "never because the names match". The operator's card has no merge.
 
-The page has no search box of its own: the top bar's box filters the open list, and one query covers both names and tags, so searching `ui` finds someone tagged `ui` as well as someone called that. The pill row under the title chooses which list is shown; **Add contact** sits beside the page title.
+The page has no search box of its own: the top bar's box filters the open list, and one query covers both names and tags, so searching `ui` finds someone tagged `ui` as well as someone called that. The pill row under your card chooses which list is shown, and **All**, **People** and **Agents** filter it; **Add contact** sits beside the page title. Each card says **Person**, **Agent** or **You**, with the contact's handle beside it (a click copies it; the handle is what to give an agent to name someone).
+
+Somebody who reached an agent here from another installation or a public link is filed in the **Connections** list. Their channel reads **Connected instance** or **Public link** with the connection's name, and its address is never shown or edited. The editor shows "They call themselves: ..." when the name they arrived with differs from the one they are filed under. A verified channel's tick says who verified it and when, and **Verify** / **Unverify** take effect on **Save**.
 
 ## Acting on this page
 

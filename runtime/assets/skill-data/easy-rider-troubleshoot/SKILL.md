@@ -1,9 +1,9 @@
 ---
 name: easy-rider-troubleshoot
 parent: rider-router
-description: "What each Easy Rider refusal and failure means and what fixes it: a command or capture refused for the access or a missing tick, a paired computer not connected, a device removed on the instance, a missing Mac grant, an installer that will not open, an instance too old to sign a browser extension in, and a snapshot that came back blank. Load when something on a paired computer or in a paired browser does not work."
+description: "What each Easy Rider refusal and failure means and what fixes it, on a paired computer or in a paired browser. Load when something there does not work: refused, not connected, a missing Mac grant, an installer that will not open, or a blank snapshot."
 tier: deferred
-tags: [easy-rider, troubleshoot, refused, not-connected, disconnected, revoked, permissions, screen-recording, accessibility, smartscreen, pairing, devices, failure, fix, gatekeeper, keychain, stale, duplicate, node-commands, went-away, offline, tick, windows, mac, warning, turned-off, paired-computer, browser, extension, blank-snapshot, empty-snapshot, depth, sign-in, connect-device, redirect]
+tags: [easy-rider, troubleshoot, refused, not-connected, disconnected, revoked, permissions, screen-recording, accessibility, smartscreen, pairing, devices, failure, fix, gatekeeper, keychain, stale, duplicate, node-commands, went-away, offline, tick, windows, mac, warning, turned-off, paired-computer, browser, extension, blank-snapshot, empty-snapshot, depth, sign-in, connect-device, redirect, missing-tick, device-removed, installer, instance-too-old, capture, sign-in-no-longer-valid]
 metadata:
   easy:
     emoji: "🩺"
@@ -26,6 +26,7 @@ Every refusal names its cause, and almost every fix is one thing the person does
 | `this computer does not offer screen capture` / `does not offer clicking, typing and scrolling` / `does not offer dragging and drawing` / `does not offer Vault substitution` | That Easy Rider is too old for the verb. No access change helps; say so, or ask them to update the app. |
 | `that display or window is not there any more` (`RIDER_TARGET_NOT_FOUND`) | It closed or moved. List displays or windows again and pick from what comes back. |
 | `the computer cannot capture its screen` (`RIDER_DRIVER_UNAVAILABLE`) | On a Mac, the OS grant is missing: Screen Recording for seeing, Accessibility for acting. Send them to the **Permissions** card in Easy Rider's settings, whose **Open System Settings** opens the right pane and whose row shows Granted or Not granted; Screen Recording needs **Relaunch Easy Rider** afterwards. Until the Mac build is signed the grants lapse after every update, so a grant that worked last week is not a contradiction. Wait until they say it is done. |
+| `Easy Rider does not have the Screen Recording permission on this Mac` / `... the Accessibility permission on this Mac` (`RIDER_PERMISSION_REQUIRED`) | The message names the one grant missing: Screen Recording when the window list came back empty with windows open, Accessibility when a window's elements cannot be read or driven (a screenshot still works then). Send them to the **Permissions** card, as above. |
 | `the capture failed on the computer` (`RIDER_CAPTURE_FAILED`) | One more attempt is reasonable, then tell them. |
 | `this action needs the foreground` (`RIDER_TAKEOVER_REQUIRED`) | Ask them to press Allow once on the prompt Easy Rider shows, or to turn on auto takeover, then retry with `foreground: true`. |
 | `the user has taken control; wait for them to hand back` (`RIDER_PAUSED_BY_USER`) | They are driving. Stop and say what you were part-way through. |
@@ -65,6 +66,10 @@ Every refusal names its cause, and almost every fix is one thing the person does
 ## The browser extension
 
 **The instance cannot sign a browser in.** The extension says "This instance cannot sign a browser extension in yet: it needs the Easy update that accepts this extension's redirect." That instance is on a build from before browser sign-in accepted an extension's return address; no retry helps and nothing in the browser fixes it. Until it is updated, **Advanced** on the sign-in card takes a username and password instead. The same fault often shows as a sign-in tab that closed on its own, because an instance that will not redirect answers its own page rather than sending the browser back, so read "the sign-in tab was closed before it finished" against an old instance as this rather than as the person cancelling.
+
+**Approve says this tab's sign in is no longer valid.** The page reads "This tab's sign in is no longer valid, which usually means the instance restarted. Sign in again here and the connection carries on; nothing else on the page changes." and shows a username and password: **Sign in and approve** there finishes the approval. Being signed in inside the Easy Rider panel does not count in that tab, because the panel keeps a sign in of its own. The same page serves the app's sign in, so the answer is the same there.
+
+**The chat under the strip stays blank.** An instance on a build from before 2026-09-20 does not know the Chrome Web Store's copy of the extension and will not show its chat there. Nothing in the browser fixes it; the instance needs the update.
 
 **A snapshot came back with nothing in it.** Almost always a filter, not a page that cannot be read: a small `depth` on a deeply nested site keeps no element at all, measured on x.com on 2026-09-20 where a `depth` of 3 met seventeen levels of nesting. The snapshot now answers with what was asked for, how many elements the page really has and how deep they go, so read that line and ask again with no filters. Do not conclude that the tab cannot be driven.
 
