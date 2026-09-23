@@ -1,6 +1,7 @@
 import { Role, SendMessageRequest, TaskState } from "@a2a-js/sdk";
 import { describe, expect, it } from "vitest";
-import { buildSendRequest, mintVisitorId, ROLE_USER, taskStateName } from "../src/wire.js";
+import { mintVisitorId } from "../src/visitor.js";
+import { buildSendRequest, ROLE_USER, taskStateName } from "../src/wire.js";
 
 describe("the numbers wire.ts carries instead of the SDK's enums", () => {
   it("names the user role as the SDK does", () => {

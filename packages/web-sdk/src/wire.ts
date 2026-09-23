@@ -10,21 +10,20 @@
  * WHAT EASY READS AND WRITES, beyond plain A2A, and where the runtime owns it:
  *
  *   message.metadata["easy.caller"]  = { kind }   `runtime/src/a2a/open/caller-declaration.ts`
- *   message.metadata["easy.visitor"] = { id }     the visitor-id contract (see `agent.ts`)
+ *   message.metadata["easy.visitor"] = { id }     `runtime/src/a2a/open/visitor-declaration.ts`
  *   reply.metadata["easy.a2a"].author             `runtime/src/a2a/wire/reply-author.ts`
  *   refusal.metadata.reason                       `runtime/src/a2a/open/limits.ts`
  */
 
 import type { Message, Part, SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import { isLimitRefusalCode, LimitReachedError } from "./errors.js";
+import { VISITOR_METADATA_KEY } from "./visitor.js";
 
 /** `Role.ROLE_USER` in the SDK's enum. */
 export const ROLE_USER = 1 as Message["role"];
 
 /** The key a public caller declares itself under. */
 export const CALLER_METADATA_KEY = "easy.caller";
-/** The key a stable visitor id rides under. */
-export const VISITOR_METADATA_KEY = "easy.visitor";
 /** The one key Easy writes into a reply's metadata. */
 export const EASY_METADATA_KEY = "easy.a2a";
 /** The key a refusing message names its limit under. */
@@ -164,14 +163,3 @@ export function isTask(result: Message | Task): result is Task {
 }
 
 export type Frame = NonNullable<StreamResponse["payload"]>;
-
-/** 128 random bits, base64url, no padding: 22 characters. */
-export function mintVisitorId(): string {
-  const bytes = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(bytes);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-export const VISITOR_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;

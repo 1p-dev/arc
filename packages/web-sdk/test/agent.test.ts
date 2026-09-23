@@ -132,7 +132,10 @@ describe("send", () => {
     expect(message.contextId).toBeUndefined();
     expect(message.taskId).toBeUndefined();
     expect(message.parts).toEqual([{ text: "Do you ship to Spain?" }]);
-    expect(message.metadata).toEqual({ "easy.caller": { kind: "person" } });
+    expect(message.metadata).toEqual({
+      "easy.caller": { kind: "person" },
+      "easy.visitor": { id: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/) },
+    });
     // Nothing of the paired wire, and no blocking-off switch: the server waits.
     expect(JSON.stringify(call.params)).not.toContain("easy.a2a");
     expect(call.params.configuration).toBeUndefined();
@@ -321,10 +324,20 @@ describe("continuity", () => {
 });
 
 describe("the visitor id", () => {
-  it("is off by default until the server keys contacts on it", async () => {
+  it("is on by default, since the server keys a returning visitor's contact on it", async () => {
     const storage = memoryStorage();
     const link = fakeLink([(call) => jsonRpc(call.id, agentMessage("Hello."))]);
     const agent = await connectAgent(LINK, { fetch: link.fetch, storage });
+    await agent.send("Hi");
+    const sent = sentMessage(link.calls[0]!).metadata?.["easy.visitor"] as { id: string } | undefined;
+    expect(sent?.id).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(await storage.getItem("easy-web-sdk/v1/visitor/https://agents.example.com")).toBe(sent?.id);
+  });
+
+  it("is neither minted nor sent when turned off", async () => {
+    const storage = memoryStorage();
+    const link = fakeLink([(call) => jsonRpc(call.id, agentMessage("Hello."))]);
+    const agent = await connectAgent(LINK, { fetch: link.fetch, storage, visitorId: false });
     await agent.send("Hi");
     expect(sentMessage(link.calls[0]!).metadata?.["easy.visitor"]).toBeUndefined();
     expect(await storage.getItem("easy-web-sdk/v1/visitor/https://agents.example.com")).toBeNull();

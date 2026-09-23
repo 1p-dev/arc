@@ -14,17 +14,17 @@
  *     agent (`runtime/src/a2a/open/caller-declaration.ts`).
  *   - THE VISITOR ID, a random 128-bit id kept per Easy instance and sent as
  *     `message.metadata["easy.visitor"] = { id }`, which the server keys the
- *     visitor's contact on. A key, never authority. Behind `visitorId` until
- *     the server side is on main (see `VISITOR_ID_BY_DEFAULT`).
+ *     visitor's contact on, so a returning visitor is one contact. A key,
+ *     never authority (`runtime/src/a2a/open/visitor-declaration.ts`).
  *   - WHO ANSWERED, read from `metadata["easy.a2a"].author` on a reply.
  *   - THE REFUSALS, as typed errors (`errors.ts`).
  *
  * WHY THE CARD IS FETCHED HERE AND NOT BY THE SDK'S RESOLVER. The resolver
  * sends an `A2A-Version` header, which makes a browser's cross-origin GET a
- * preflighted one, and the open route's CORS answer allows `Content-Type`
- * only, so a page on another origin could not read the card that way. A plain
- * GET needs no preflight. The JSON-RPC calls send `Content-Type` and `Accept`
- * only, which the route allows.
+ * preflighted one. The open route allows it now, but an instance built before
+ * it did answers the preflight with `Content-Type` only, and a plain GET needs
+ * no preflight at all: one round trip fewer, and it works with both. The
+ * JSON-RPC calls send `Content-Type` and `Accept` only.
  */
 
 import type { Message, StreamResponse, Task } from "@a2a-js/sdk";
@@ -53,23 +53,20 @@ import {
   isTask,
   isTurnOver,
   messageAuthor,
-  mintVisitorId,
   PART_SEPARATOR,
   partsText,
   taskStateName,
   type TaskStateName,
   throwIfRefusal,
-  VISITOR_ID_PATTERN,
 } from "./wire.js";
+import { mintVisitorId, VISITOR_ID_PATTERN } from "./visitor.js";
 
 /**
- * Whether the visitor id is sent when `visitorId` is not given.
- *
- * Off until the server keys a visitor's contact on it; a server that ignores
- * it is harmless, but a stable id nothing reads is a tracking id with no
- * purpose. Flip it when that lands, and `visitorId: false` still turns it off.
+ * Whether the visitor id is sent when `visitorId` is not given: yes, since the
+ * server keys a returning visitor's contact on it. `visitorId: false` turns it
+ * off, and the visitor is then a new contact in each conversation.
  */
-export const VISITOR_ID_BY_DEFAULT = false;
+export const VISITOR_ID_BY_DEFAULT = true;
 
 export type ConnectOptions = {
   /** Where the conversation is remembered. Default: `localStorage` when it works, else memory. */
@@ -80,7 +77,7 @@ export type ConnectOptions = {
   fetch?: typeof fetch;
   /** Keeps several conversations with one link on one page apart. */
   conversationKey?: string;
-  /** Send this browser's stable visitor id with every message. */
+  /** Send this browser's stable visitor id with every message. Default: true. */
   visitorId?: boolean;
 };
 

@@ -43,7 +43,7 @@ for await (const event of agent.stream("Do you ship to Spain?")) {
 | `caller`          | `"person"`                                 | Who is talking, `"person"` or `"agent"`. Sent on every message as `metadata["easy.caller"]`. It only decides how the operator's contact list files you. |
 | `fetch`           | the global `fetch`                         | The `fetch` to use, for tests or a runtime without one.                                                                                       |
 | `conversationKey` | none                                       | Keeps several conversations with one link on one page apart.                                                                                  |
-| `visitorId`       | `false`                                    | Sends a random 128-bit id, kept per Easy instance, as `metadata["easy.visitor"]`, so an Easy instance that supports it can keep one contact for you across conversations. It is a key, never a credential. |
+| `visitorId`       | `true`                                     | Sends a random 128-bit id, kept per Easy instance, as `metadata["easy.visitor"]`, so the operator's contact list keeps one contact for you across conversations. It is a key, never a credential: it cannot open or continue a conversation. `false` turns it off. |
 
 ## Errors
 

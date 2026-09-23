@@ -10,8 +10,8 @@
  *   - the server-issued conversation id is kept, so a "reload" (a new client
  *     on the same storage) continues the SAME hosted chat;
  *   - `reset()` starts a new conversation, in a new hosted chat;
- *   - the caller declaration and the visitor id ride along without the route
- *     refusing them;
+ *   - the visitor id the SDK keeps in storage files both conversations of one
+ *     browser under ONE contact;
  *   - a closed link is a `LinkUnavailableError`.
  *
  * The SDK resolves `@a2a-js/sdk` from its own `node_modules`, so this file
@@ -35,6 +35,7 @@ import {
   type ReplyEvent,
 } from "../../../packages/web-sdk/src/index.js";
 import { A2A_OPEN_ROUTE_PREFIX } from "../../src/a2a/open/types.js";
+import { CONNECTIONS_LIST_ID } from "../../src/flowdown/runtime/contacts.js";
 import { scaleTestTimeout } from "../helpers/timeout-scale.js";
 import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "./easy-instance.js";
 import {
@@ -125,10 +126,10 @@ describe("a public link, used through Easy's web SDK", () => {
     "sends, streams, continues after a reload and starts again after reset",
     async () => {
       // One storage for the whole journey: what a browser's localStorage is
-      // across a reload. The visitor id is on, so the route sees it on every
-      // message; a server that does not read it yet must not refuse it.
+      // across a reload. It holds the conversation and the visitor id, which
+      // the SDK sends by default.
       const storage = memoryStorage();
-      const options = { storage, caller: "person" as const, visitorId: true };
+      const options = { storage, caller: "person" as const };
 
       const agent = await connectAgent(address, options);
       expect(agent.info.name).toBe(AGENT_NAME);
@@ -155,7 +156,9 @@ describe("a public link, used through Easy's web SDK", () => {
       expect(texts[0]?.author).toEqual({ kind: "agent", name: AGENT_NAME });
       const final = streamed.at(-1);
       expect(final?.type).toBe("final");
-      if (final?.type !== "final") throw new Error("unreachable");
+      if (final?.type !== "final") {
+        throw new Error("unreachable");
+      }
       expect(final.reply.state).toBe("completed");
       expect(final.reply.conversationId).toBe(first.conversationId);
       expect(final.reply.text).toContain(reply2);
@@ -183,6 +186,16 @@ describe("a public link, used through Easy's web SDK", () => {
       expect(fresh.conversationId).not.toBe(first.conversationId);
       const second = await newHostedChat(afterReload);
       expect(second).not.toBe(chat);
+
+      // ---- ONE CONTACT: two clients and two conversations, one browser. The
+      // visitor id both clients read from the same storage is the contact key.
+      const { contacts } = await instance.rpc<{ contacts: Array<{ channels: Array<Record<string, unknown>> }> }>(
+        "contacts.list",
+        { listId: CONNECTIONS_LIST_ID, channel: "open-link", channelAddressPrefix: `${publicationId}/` },
+      );
+      expect(contacts).toHaveLength(1);
+      expect(contacts[0]?.channels[0]).toMatchObject({ channel: "open-link", verified: false });
+      expect(String(contacts[0]?.channels[0]?.address)).toContain(`${publicationId}/v.`);
     },
     TURN_TIMEOUT_MS,
   );
