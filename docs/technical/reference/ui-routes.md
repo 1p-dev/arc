@@ -68,7 +68,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 | `/admin/gateway` | Admin > Installation > Runtime | none | Connection details, live status, the Advanced and Development toggles, cache flush, restart and component versions. |
 | `/admin/resources` | Admin > Installation > Resources | none | Live machine health: memory, CPU, storage, pressure and processes. |
 | `/admin/usage` | Admin > Installation > Usage | none | Token and cost usage by provider, model and agent. |
-| `/admin/user` | Admin > Installation > User | none | Your own name, role and picture, and the theme for this browser. |
+| `/admin/user` | Admin > Installation > User | none | A link to your contact card, where your name, line and picture live, and the theme for this browser. |
 
 ### Models
 
@@ -84,7 +84,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin/agent-sharing` | Admin > Communications > Agent Sharing | none | Agents shared between Easy installations: publish one and send its link, approve a request with a code, paste a link somebody sent, manage the agents that arrived, and open a sandboxed agent to the public. |
+| `/admin/agent-sharing` | Admin > Communications > Agent Sharing | none | Agents shared between Easy installations: publish one and send its link, approve a request with a code, paste a link somebody sent, manage the agents that arrived, join a chat another installation invited you to, open a sandboxed agent to the public, and see everybody who has talked to your agents from outside. |
 | `/admin/alerts` | Admin > Communications > Alerts | none | What the platform contacts you about, and where it arrives. |
 | `/admin/channels` | Admin > Communications > Messaging | none | Messaging and email connections: connect, test and inspect status. |
 | `/admin/phone-lines` | Admin > Communications > Phone lines | none | Telephone lines connected to this installation, and the calls they carried. |
@@ -94,7 +94,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin/api-keys` | Admin > Security > API keys | none | The keys external apps authenticate with to reach the LLM endpoints. |
+| `/admin/api-keys` | Admin > Security > API keys | none | The keys external apps authenticate with to reach the LLM endpoints, and, under Harness access (MCP), the harness keys a coding harness uses to reach `/mcp`. |
 | `/admin/devices` | Admin > Security > Devices | none | Every browser and Easy Rider computer holding a credential: pairing requests to approve (replacing the old row after a reinstall), rename, Forget (it may pair again) or Revoke (banned for good), stale housekeeping, sign this browser out. |
 | `/admin/vault` | Admin > Security > Vault | none | Encrypted keys, passwords, bundles and secure notes. Stored values are never shown. |
 
@@ -144,8 +144,8 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/agents/tag/:tag` | A tag tab on the agent gallery. | The agent gallery filtered to one tag. |
 | `/automations/:view` | A feed tab on the Automations hub. | One feed of the Automations hub: `overview`, `active`, `completed` or `failed`. |
 | `/chat/*` | The composer, the sidebar chat list, and any link an agent writes. | One chat. A single segment is an agent id and opens a blank chat; three or more segments starting with `agent` are a saved session. |
-| `/connect-device` | The Easy Rider companion opens it in the default browser during sign-in. It renders outside the app shell, behind the normal login. | Easy Rider's consent step: approve connecting the named computer to this installation, then hand the companion back a one-time code. |
-| `/rider`, `/rider/:agentId`, `/rider/:agentId/:sessionId` | The Easy Rider companion's side panel web view, with `presentation=sidebar`. Outside the app shell; reached nowhere else in the site. | The desktop side panel: the last-used agent, one agent's chats, or one chat, with the site's agent and project pickers around the ordinary chat. |
+| `/connect-device` | The Easy Rider companion opens it in the default browser during sign-in, and the Easy Rider browser extension in an ordinary tab of that browser. It renders outside the app shell, behind the normal login. | Easy Rider's consent step: approve connecting the named computer or browser to this installation, then hand back a one-time code. The extension's return is this same page with the code in its query ("Easy Rider is signing in") until the extension closes the tab; a session the instance no longer holds is signed in again on the page itself. |
+| `/rider`, `/rider/:agentId`, `/rider/:agentId/:sessionId` | The Easy Rider companion's side panel web view, with `presentation=sidebar`, and the frame inside the Easy Rider browser extension's side panel. Outside the app shell; reached nowhere else in the site. | The desktop side panel: the last-used agent, one agent's chats, or one chat, with the site's agent and project pickers around the ordinary chat. Framed by the extension it offers no pin, its close asks the extension to close the browser's side panel, and it follows the person's tabs, a chat per tab. |
 | `/rider/view` | Opened by the panel in a new window, which the companion turns into a native viewer window; `presentation=viewer`. | One file or image in the site's viewer, full bleed, with Download and Open in browser. |
 | `/cron/:jobId` | A job row on the Scheduled page. | One scheduled job, opened on its run history. |
 | `/cron/:jobId/:runTs` | A run row in a scheduled job's history. | One past run of a scheduled job. |

@@ -50,7 +50,7 @@ Scope is never ambient. Project-aware methods take it as explicit parameters and
 
 ## Scope inside a turn
 
-The browser's selection does not decide what an agent sees. A chat's own project does, read through `getSessionProjectId()` against `session_projects`. Moving a chat is therefore a real operation, not a view change: it clears session-pinned skills and appends a durable system notice for the next turn.
+The browser's selection does not decide what an agent sees. A chat's own project does, read through `getSessionProjectId()` against `session_projects`. Moving a chat is therefore a real operation, not a view change: it clears session-pinned skills and appends a durable system notice for the next turn. A move takes the chat's whole team with it. `changeSessionProjects` (`runtime/src/sessions/session-project-change.ts`), the one path behind `session_index.setProject`, `session_index.setProjects`, `project_current` and `project_sessions`, expands the named chats to every chat under the same root (`sessionIndexTeamKeys`) and assigns them as one, so a failure moves none of it, and each moved chat gets the notice and the skill clear. `session_index.setProjects` answers every key it changed, which is how the UI drops the whole team from the old project's lists and counts it in its toast.
 
 New entities inherit. `resolveCreationProjectIds()` takes an explicit project id or name when supplied, otherwise the creating chat's project, otherwise Default Project. Server-spawned children inherit through `inheritSessionProjectId()`, covering subagent spawns and team-chat threads, and a fork copies its source's project directly rather than going through the move path.
 
