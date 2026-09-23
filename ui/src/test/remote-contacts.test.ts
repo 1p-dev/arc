@@ -54,6 +54,21 @@ describe("a coding harness", () => {
     expect(isMcpHarnessPeerId(undefined)).toBe(false);
   });
 
+  it("is drawn by its contact but makes nobody an other side, so a chat it wrote in is not shared", () => {
+    const harness = { kind: "agent", displayName: "Claude Code", peerId: "mcp:ak_laptop", conversation: "3f2a9b00c0ffee00" };
+    const contact = { id: "contact_laptop", listId: "list_connections", displayName: "Claude Code (laptop)", isAgent: true, verified: true };
+
+    const alone = speakerContactIndex([{ ...harness, contact }]);
+    expect(alone.otherSides).toBe(0);
+    expect(alone.contacts.get(remoteSpeakerKey(harness))?.displayName).toBe("Claude Code (laptop)");
+
+    const withPeer = speakerContactIndex([
+      { ...harness, contact },
+      { kind: "human", displayName: "Dana", peerId: "peer-1", conversation: "c0nversati0n0001" },
+    ]);
+    expect(withPeer.otherSides).toBe(1);
+  });
+
   it("reads its channel as the kind of connection, never the key id it is filed under", () => {
     expect(remoteChannelLabel({ channel: MCP_CONTACT_CHANNEL }, null)).toEqual({ kind: "Harness (MCP)" });
     expect(remoteChannelLabel({ channel: "email" }, null)).toBeUndefined();

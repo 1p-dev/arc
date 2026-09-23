@@ -270,7 +270,7 @@ function readSpeakerContact(value: unknown): RemoteSpeakerContact | undefined {
  * people on one connection who arrived with the same kind and name) are not
  * guessed between: the key draws the stored name, as the model's tag does.
  * The other sides are the distinct conversations the entries name; speakers
- * sharing one are one side.
+ * sharing one are one side, and a coding harness is none.
  */
 export function speakerContactIndex(participants: readonly unknown[]): {
   contacts: Map<string, RemoteSpeakerContact>;
@@ -290,8 +290,10 @@ export function speakerContactIndex(participants: readonly unknown[]): {
     if (!peerId || !displayName || !kind) continue;
     const key = remoteSpeakerKey({ peerId, kind, displayName });
     keys.add(key);
+    // A coding harness is drawn by its contact but is no other side: it is the
+    // operator's own tool, and a chat it wrote in is shared with nobody.
     const conversation = text(row.conversation);
-    if (conversation) conversations.add(conversation);
+    if (conversation && !isMcpHarnessPeerId(peerId)) conversations.add(conversation);
     const contact = readSpeakerContact(row.contact);
     if (!contact) continue;
     const held = contacts.get(key);

@@ -40,6 +40,9 @@ const { createGatewaySessionInputDeliveryService } = await import("../../agents/
 const { createSessionInputQueueStore } = await import("../../agents/session-input/store.js");
 const { recordExternalUserActivity, setChatCatalogDbPathForTests, closeChatCatalogDbForTests } =
   await import("../../chat-catalog/store.js");
+const { sessionIndexGet } = await import("../../chat-catalog/session-index.js");
+const { buildA2aHostedTurnContext } = await import("../../a2a/conversation/hosted-turn.js");
+const { countA2aOtherSides } = await import("../../a2a/conversation/participants.js");
 const { closeSessionsDb, setSessionsDbPathForTests } = await import("../../config/sessions/sessions-db.js");
 const { getEasyDb } = await import("../../easy-db/database.js");
 const { closeOrchestrationDb } = await import("../../easy-db/orchestration-store.js");
@@ -278,6 +281,37 @@ describe("a harness's message through chat.send", () => {
         isAgent: true,
       },
     ]);
+  });
+
+  it("leaves an ordinary chat an ordinary one: no shared marker, no shared-chat reminder", async () => {
+    // The harness is kept as a participant so its face and tag resolve, but it
+    // is the operator's own tool and reads the whole chat, so the chat is not
+    // shared with anybody. The list's room marker is derived from the
+    // catalogue's count, and the shared-chat line the agent is given from the
+    // chat being a hosted conversation's.
+    const contact = createContact({ displayName: "Claude Code (laptop)", kind: "external", isAgent: true });
+    addChannel({ contactId: contact.id, channel: "mcp", address: "ak_laptop", verified: true });
+
+    await send({});
+
+    expect(loadSessionEntry(CHAT).entry?.participants).toHaveLength(1);
+    expect(sessionIndexGet(CHAT)).toMatchObject({ participantCount: 0, room: null });
+    expect(buildA2aHostedTurnContext(CHAT)).toBeUndefined();
+  });
+
+  it("counts connections as other sides and a harness as none", () => {
+    const harness = {
+      id: "mcp:ak_laptop",
+      kind: "agent",
+      displayName: "Claude Code",
+      peerId: "mcp:ak_laptop",
+    } as const;
+    const rae = { id: "grant-1:ctx-1", kind: "agent", displayName: "Rae", peerId: "peer-acme" } as const;
+    const dana = { id: "grant-2:ctx-9", kind: "human", displayName: "Dana", peerId: "peer-other" } as const;
+
+    expect(countA2aOtherSides([harness])).toBe(0);
+    expect(countA2aOtherSides([rae, harness])).toBe(1);
+    expect(countA2aOtherSides([rae, dana, harness])).toBe(2);
   });
 
   it("takes text only", async () => {

@@ -70,6 +70,7 @@ import { mutateSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry, SessionParticipant } from "../../config/sessions/types.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { emitSessionParticipantsChanged } from "../../sessions/participant-events.js";
+import { isMcpHarnessPeerId } from "../../sessions/remote-author.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import type { A2aContext } from "../store/types.js";
 import type { A2aSpeaker, A2aSpeakerContact } from "./speaker-contact.js";
@@ -209,9 +210,21 @@ function withParticipant(entry: SessionEntry, incoming: SessionParticipant): Ses
   return { ...entry, participants: withinCap([...others, next], next.id) };
 }
 
-/** How many other sides a chat has: its conversations with a speaker, whoever and however many spoke. */
+/**
+ * How many other sides a chat has: its conversations with another instance or
+ * a public link, whoever and however many spoke in each.
+ *
+ * A CODING HARNESS IS NOT ONE. It is kept as a participant so its face, name
+ * and contact tag resolve in the chat it spoke in, but it is the operator's
+ * own tool on their own machine and reads the whole chat (`chat_read`), so a
+ * chat it wrote in is not shared with anybody. This count is what the chat
+ * list's `room` marker is derived from, so it stays driven by connections
+ * alone.
+ */
 export function countA2aOtherSides(participants: readonly SessionParticipant[]): number {
-  return new Set(participants.map((participant) => participant.id)).size;
+  return new Set(
+    participants.filter((participant) => !isMcpHarnessPeerId(participant.peerId)).map((participant) => participant.id),
+  ).size;
 }
 
 /**
@@ -242,7 +255,8 @@ export async function recordA2aConversationParticipant(
  * that spoke into an operator's chat (planning/easy-mcp/README.md), so the
  * contact tag resolves wherever the speaker spoke
  * (`speaker-label.ts`). The participant's `id` is its conversation: an A2A
- * context key, or a harness's own peer id.
+ * context key, or a harness's own peer id. A harness never makes the chat a
+ * shared one (`countA2aOtherSides`).
  *
  * No entry, no write: the chat's entry is created with the chat, and a
  * participant is not a reason to create one.
