@@ -90,13 +90,13 @@ afterEach(() => {
 
 describe("remote_send in a jailed agent's connection chat", () => {
   it("is the teammate send to the chat's own key: the same arm asks for the same conversation", async () => {
-    const findConversation = vi.fn(() => facts.conversation as never);
+    const listConversations = vi.fn(() => [facts.conversation] as never);
     const listTasks = vi.fn(() => facts.tasks as never);
-    const tool = createRemoteSendTool({ sessionKey: HOSTED }, { findConversation, listTasks });
+    const tool = createRemoteSendTool({ sessionKey: HOSTED }, { listConversations, listTasks });
 
     const result = (await tool.execute("call-1", { message: "Nine to five." } as never)) as { details: Details };
 
-    expect(findConversation.mock.calls).toEqual([[HOSTED]]);
+    expect(listConversations.mock.calls).toEqual([[HOSTED]]);
     expect(listTasks.mock.calls).toEqual([[CONVERSATION.contextKey]]);
     expect(result.details).toMatchObject({ status: "accepted", remote: true, sessionKey: HOSTED });
   });
@@ -173,21 +173,25 @@ describe("remote_send anywhere else", () => {
     }
   });
 
-  it("takes only a message: there is nothing to address", () => {
+  it("takes a message and, for a chat with several other sides, whom it is for: nothing else to address", () => {
     const tool = createRemoteSendTool({ sessionKey: HOSTED });
     expect(tool.name).toBe(REMOTE_SEND_TOOL_NAME);
     expect(REMOTE_SEND_TOOL_NAME).toBe("remote_send");
-    expect(Object.keys((tool.parameters as { properties: Record<string, unknown> }).properties)).toEqual(["message"]);
+    expect(Object.keys((tool.parameters as { properties: Record<string, unknown> }).properties)).toEqual([
+      "message",
+      "to",
+    ]);
   });
 
   it("ignores an address smuggled into the call: the route is the run's own key", async () => {
-    const findConversation = vi.fn(() => null);
-    const tool = createRemoteSendTool({ sessionKey: "agent:shopbot:main" }, { findConversation });
+    const listConversations = vi.fn(() => []);
+    const tool = createRemoteSendTool({ sessionKey: "agent:shopbot:main" }, { listConversations });
     const result = (await tool.execute("call-2", { message: "hi", sessionKey: HOSTED, agentId: "main" } as never)) as {
       details: Details;
     };
     expect(result.details).toMatchObject({ status: "error" });
     expect(result.details.teamChatMessages).toBeUndefined();
-    expect(findConversation.mock.calls).toEqual([["agent:shopbot:main"]]);
+    // Its own chat is not a shared one, so no conversation is even looked up.
+    expect(listConversations).not.toHaveBeenCalled();
   });
 });

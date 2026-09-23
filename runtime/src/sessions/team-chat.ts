@@ -93,6 +93,17 @@ export type TeamChatRecord = {
    * had said anything.
    */
   remoteRecipient?: TeamChatRemoteAuthor;
+  /**
+   * Which of the chat's conversations an OUTGOING send to another instance
+   * went to: `a2aConversationRef` of its key (`a2a/conversation/hosted-session-key.ts`),
+   * an opaque digest that names neither the connection nor the peer's own id.
+   * A chat another instance started can hold several conversations, and only
+   * the one named here carries the row to its side
+   * (`a2a/conversation/peer-send.ts`). Absent on every local send and on a send
+   * written before a chat could hold more than one, which was the chat's
+   * opening conversation's.
+   */
+  toConversation?: string;
 };
 
 export type TeamChatReplyRoute = {
@@ -198,6 +209,7 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
     chain: normalizeTeamChatCausalChain(record.chain),
     remoteAuthor: normalizeTeamChatRemoteAuthor(record.remoteAuthor),
     remoteRecipient: normalizeTeamChatRemoteAuthor(record.remoteRecipient),
+    toConversation: readOptionalString(record.toConversation),
   };
 }
 

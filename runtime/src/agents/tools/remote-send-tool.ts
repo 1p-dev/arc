@@ -8,7 +8,8 @@
  * only an explicit send crosses (`a2a/conversation/hosted-turn.ts`,
  * `a2aHostedCrossing`). An ordinary agent sends with `teammate` to the chat's
  * own key. A jailed agent has no `teammate` and must not get one, because
- * `teammate` names other agents, sessions and threads. This tool names none.
+ * `teammate` names other agents, sessions and threads. This tool names none of
+ * them, only (with `to`) a party of this chat.
  *
  * IT IS THE SAME SEND. The route is the run's OWN session key, from the trusted
  * tool options and never from an argument, handed to the arm the `teammate`
@@ -16,6 +17,11 @@
  * the late-send poke, the refusal when nothing can reach them and the
  * `a2a-undelivered` line after are that arm's, unchanged. Files do not travel
  * on that send, so this takes none: `message` is the whole of it.
+ *
+ * ITS ONE ADDRESS IS A PARTY OF THIS CHAT. In a chat with several other sides
+ * (a team room) `to` names one by its contact handle; the arm resolves it
+ * among this chat's own conversations and nowhere else, so it cannot reach a
+ * chat, an agent or a session.
  *
  * IT OPENS NOTHING ELSE. In any chat that is not a connection chat the arm
  * answers "not mine" and this refuses in words. It is offered only in a jailed
@@ -39,6 +45,13 @@ const RemoteSendToolSchema = Type.Object({
     description:
       "What the other side reads. It leaves this instance: write it for them, and keep this instance out of it.",
   }),
+  to: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description:
+        "Whom it is for: the handle in their tag, like c-7kq2. Needed only when this chat has more than one other side.",
+    }),
+  ),
 });
 
 /** Every chat that is not a connection chat another instance opened. */
@@ -57,7 +70,7 @@ export function createRemoteSendTool(options: RemoteSendToolOptions = {}, deps?:
     label: "Remote send",
     name: REMOTE_SEND_TOOL_NAME,
     description:
-      "Send a message to the other side of this chat: whoever on another Easy instance opened it. Only what you send with this reaches them; your ordinary reply stays here with your operator. Nothing to name: it always means this chat's other side.",
+      "Send a message to the other side of this chat: whoever on another Easy instance is in it. Only what you send with this reaches them; your ordinary reply stays here with your operator. With one other side there is nothing to name; with several, name who with to.",
     parameters: RemoteSendToolSchema,
     execute: async (_toolCallId, rawArgs) => {
       const params = (rawArgs ?? {}) as Record<string, unknown>;
@@ -76,7 +89,11 @@ export function createRemoteSendTool(options: RemoteSendToolOptions = {}, deps?:
       const answer = route
         ? answerHostedPeerSend({
             action: "send",
-            args: { sessionKey: route, message: params.message },
+            args: {
+              sessionKey: route,
+              message: params.message,
+              ...(typeof params.to === "string" ? { to: params.to } : {}),
+            },
             context: { requesterSessionKey: route },
             deps,
           })

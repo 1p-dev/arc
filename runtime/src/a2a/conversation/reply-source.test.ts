@@ -48,6 +48,7 @@ import {
 import { buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../two-instance-test-mode.js";
+import { a2aHostedSessionKey } from "./hosted-session-key.js";
 import { buildA2aPeerSendRecord } from "./peer-send.js";
 import {
   A2A_FINISHED_TASK_READ,
@@ -59,9 +60,10 @@ import {
   type A2aConversationOutput,
 } from "./reply-source.js";
 
-const SESSION_KEY = "agent:general:a2a:6b1f0c2d";
+const CONTEXT_KEY = "grant-1:ctx-1";
+const SESSION_KEY = a2aHostedSessionKey({ localAgentId: "general", contextKey: CONTEXT_KEY });
 const SESSION_ID = "session-reply-source-1";
-const HOSTED = { localSessionKey: SESSION_KEY, localAgentId: "general" };
+const HOSTED = { contextKey: CONTEXT_KEY, localSessionKey: SESSION_KEY, localAgentId: "general" };
 
 let home: string;
 let transcriptPath: string;
@@ -82,7 +84,10 @@ function appendAssistant(message: string): void {
  * transcript guard writes it: the record's own builder, the team-chat row's own
  * builder, the runtime's own appender.
  */
-function appendSend(message: string, to: { localSessionKey: string; localAgentId: string } = HOSTED): void {
+function appendSend(
+  message: string,
+  to: { contextKey: string; localSessionKey: string; localAgentId: string } = HOSTED,
+): void {
   appendTranscriptMessage(
     transcriptPath,
     buildTeamChatTranscriptMessage({
@@ -188,7 +193,11 @@ describe("what the conversation's agent has sent the other side", () => {
       }) as TranscriptAppendableMessage,
     );
     // A send recorded for a different hosted conversation.
-    appendSend("for somebody else", { localSessionKey: "agent:general:a2a:0000000000000000", localAgentId: "general" });
+    appendSend("for somebody else", {
+      contextKey: "grant-1:ctx-other",
+      localSessionKey: "agent:general:a2a:0000000000000000",
+      localAgentId: "general",
+    });
     // THE POSITIVE CONTROL, in the same transcript.
     appendSend("the ledger balances");
 

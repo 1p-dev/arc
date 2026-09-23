@@ -41,6 +41,7 @@ vi.mock("../../a2a/transport/late-reply-watch.js", async (importOriginal) => ({
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
 import { a2aHostedSessionKey } from "../../a2a/conversation/admission.js";
 import { a2aContextKey } from "../../a2a/conversation/correlation.js";
+import { a2aConversationRef } from "../../a2a/conversation/hosted-session-key.js";
 import { recordA2aConversationParticipant } from "../../a2a/conversation/participants.js";
 import { readA2aPeerSendText } from "../../a2a/conversation/peer-send.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../../a2a/conversation/return-route.js";
@@ -53,8 +54,11 @@ import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
 import { recordA2aTaskState, touchA2aTask } from "../../a2a/store/tasks.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
+import { closeOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { createContact } from "../../flowdown/runtime/contacts.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
+import { createRemoteSendTool } from "../tools/remote-send-tool.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 
@@ -411,5 +415,225 @@ describe("through the teammate tool", () => {
     const details = (result.details ?? {}) as { status?: unknown; teamChatMessages?: unknown };
     expect(details.status).not.toBe("accepted");
     expect(details.teamChatMessages).toBeUndefined();
+  });
+});
+
+/**
+ * A TEAM ROOM: two conversations, from two installations, in one hosted chat
+ * (`a2a_contexts` allows many rows per `local_session_key`; the invite that
+ * puts a second one there is another lane's). The agent names whom each send
+ * is for by the contact handle in their tag.
+ *
+ * THE CASE THAT BITES is a send reaching the wrong party: everything after the
+ * choice (the open request, the poke, the row's conversation) must be the
+ * chosen conversation's and never the chat's first.
+ */
+describe("a chat with several other sides", () => {
+  const OTHER_KEYS = createA2aTestKeys();
+  let otherGrantId: string;
+  let otherContextKey: string;
+  let rae: { handle: string };
+  let betsy: { handle: string };
+
+  async function joinSecondParty(): Promise<void> {
+    const self = await ensureSelfA2aPeer();
+    if (!self.ok) {
+      throw new Error("self peer unavailable");
+    }
+    const peer = await upsertA2aPeer({ publicKey: OTHER_KEYS.publicKey, label: "beta" });
+    const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: ADVISOR });
+    const grant = await createA2aGrant({
+      direction: A2A_INCOMING_GRANT_DIRECTION,
+      granteePeerId: peer.peerId,
+      publicationId: publication.publicationId,
+      state: "active",
+    });
+    otherGrantId = grant.grantId;
+    otherContextKey = a2aContextKey(otherGrantId, "ctx-beta");
+    // The SAME chat: this is what makes it a team room.
+    await openA2aContext({
+      grantId: otherGrantId,
+      role: "server",
+      peerContextId: "ctx-beta",
+      localSessionKey: hostedChat,
+      localAgentId: ADVISOR,
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+    });
+  }
+
+  /** Each party as the ingress files them: a contact, and the chat's participant row for their conversation. */
+  async function fileParties(): Promise<void> {
+    const loaded = loadSessionEntry(hostedChat);
+    await upsertSessionStoreEntry({
+      storePath: loaded.storePath,
+      sessionKey: loaded.canonicalKey,
+      entry: { sessionId: "hosted-session", updatedAt: 1 },
+    });
+    const raeContact = createContact({ displayName: "Rae (of acme)", kind: "external", isAgent: true });
+    const betsyContact = createContact({ displayName: "Betsy (of beta)", kind: "external", isAgent: false });
+    rae = { handle: raeContact.handle };
+    betsy = { handle: betsyContact.handle };
+    await recordA2aConversationParticipant(
+      { contextKey, localSessionKey: hostedChat },
+      { kind: "agent", displayName: "Rae", peerId: "peer-acme" },
+      { contactId: raeContact.id, channelId: "channel-rae", isAgent: true },
+    );
+    await recordA2aConversationParticipant(
+      { contextKey: otherContextKey, localSessionKey: hostedChat },
+      { kind: "human", displayName: "Betsy", peerId: "peer-beta" },
+      { contactId: betsyContact.id, channelId: "channel-betsy", isAgent: false },
+    );
+  }
+
+  beforeEach(async () => {
+    await joinSecondParty();
+    await fileParties();
+    // Both of their requests are open.
+    await openTask();
+    await touchA2aTask({ contextKey: otherContextKey, grantId: otherGrantId, peerTaskId: "task-beta" });
+  });
+
+  afterEach(() => {
+    closeOrchestrationDb();
+  });
+
+  it("sends to the party `to` names, through that conversation alone", async () => {
+    for (const [party, key, name] of [
+      [rae, contextKey, "Rae"],
+      [betsy, otherContextKey, "Betsy"],
+    ] as const) {
+      const answer = send({ to: party.handle });
+      if (answer.kind !== "answered") {
+        throw new Error(JSON.stringify(answer));
+      }
+      const record = answer.teamChatMessages[0]?.teamChat;
+      expect(record?.toConversation, name).toBe(a2aConversationRef(key));
+      expect(record?.remoteRecipient?.displayName, name).toBe(name);
+      expect(answer.recipient.handle).toBe(party.handle);
+    }
+  });
+
+  it("pokes only the addressed conversation once their requests have ended", async () => {
+    await recordA2aTaskState({ contextKey, grantId, peerTaskId: PEER_TASK, state: "completed" });
+    await recordA2aTaskState({
+      contextKey: otherContextKey,
+      grantId: otherGrantId,
+      peerTaskId: "task-beta",
+      state: "completed",
+    });
+    await keepTheirAddress();
+    await recordA2aContextReplyPokeUrl({
+      contextKey: otherContextKey,
+      url: "https://beta.example/webhooks/abcdefghijklmnopqrstuv",
+    });
+
+    expect(send({ to: betsy.handle }).kind).toBe("answered");
+
+    expect(lateWatch.started).toEqual([{ contextKey: otherContextKey, cause: "late_send" }]);
+  });
+
+  it("judges whether their request is open by the addressed conversation, not the first", async () => {
+    // Rae's request is open; Betsy's has ended and her instance gave no address.
+    await recordA2aTaskState({
+      contextKey: otherContextKey,
+      grantId: otherGrantId,
+      peerTaskId: "task-beta",
+      state: "completed",
+    });
+
+    expect(send({ to: rae.handle }).kind).toBe("answered");
+    expect(send({ to: betsy.handle })).toMatchObject({
+      kind: "refused",
+      error: expect.stringContaining("gave no address"),
+    });
+  });
+
+  it("refuses a send with no `to`, listing whom it could be for", () => {
+    const answer = send({});
+
+    expect(answer.kind).toBe("refused");
+    const error = answer.kind === "refused" ? answer.error : "";
+    expect(error).toContain("name who with to");
+    expect(error).toContain(`${rae.handle} "Rae (of acme)"`);
+    expect(error).toContain(`${betsy.handle} "Betsy (of beta)"`);
+    expect(lateWatch.started).toEqual([]);
+  });
+
+  it("refuses a `to` naming nobody in this chat the same way", () => {
+    const stranger = createContact({ displayName: "Somebody else", kind: "external" });
+
+    for (const to of ["c-zzzz", stranger.handle]) {
+      const answer = send({ to });
+      expect(answer, to).toMatchObject({
+        kind: "refused",
+        error: expect.stringContaining(`Nobody in this chat is "${to}"`),
+      });
+      expect(answer.kind === "refused" ? answer.error : "").toContain(rae.handle);
+    }
+  });
+
+  it("refuses `to` beside an address on this instance", () => {
+    expect(send({ to: rae.handle, sessionKey: `agent:${ADVISOR}:main` })).toMatchObject({
+      kind: "refused",
+      error: expect.stringContaining("to names somebody on the other side"),
+    });
+    expect(send({ to: rae.handle, sessionKey: undefined, agentId: "helper" })).toMatchObject({ kind: "refused" });
+  });
+
+  it("goes the same way through the teammate tool, with no sessionKey at all", async () => {
+    const tool = createTeammateTool({ agentSessionKey: hostedChat });
+
+    const result = await tool.execute("send-to", { action: "send", to: betsy.handle, message: "the figures" });
+
+    const details = (result.details ?? {}) as { status?: unknown; error?: unknown; teamChatMessages?: unknown[] };
+    expect(details.error, JSON.stringify(details)).toBeUndefined();
+    expect(details.status).toBe("accepted");
+    const [row] = details.teamChatMessages as Array<{ teamChat: { toConversation?: string } }>;
+    expect(row?.teamChat.toConversation).toBe(a2aConversationRef(otherContextKey));
+  });
+
+  it("goes the same way through remote_send", async () => {
+    facts.jailed = true;
+    const tool = createRemoteSendTool({ sessionKey: hostedChat });
+
+    const result = await tool.execute("send-to", { message: "the figures", to: rae.handle } as never);
+
+    const details = (result.details ?? {}) as { status?: unknown; teamChatMessages?: unknown[] };
+    expect(details.status, JSON.stringify(details)).toBe("accepted");
+    const [row] = details.teamChatMessages as Array<{ teamChat: { toConversation?: string } }>;
+    expect(row?.teamChat.toConversation).toBe(a2aConversationRef(contextKey));
+  });
+});
+
+describe("a chat with one other side", () => {
+  it("sends with no `to` and no sessionKey, as today", async () => {
+    await openTask();
+    const tool = createTeammateTool({ agentSessionKey: hostedChat });
+
+    const result = await tool.execute("send-bare", { action: "send", message: "the figures are ready" });
+
+    const details = (result.details ?? {}) as { status?: unknown; error?: unknown; teamChatMessages?: unknown[] };
+    expect(details.error, JSON.stringify(details)).toBeUndefined();
+    expect(details.status).toBe("accepted");
+    const [row] = details.teamChatMessages as Array<{ teamChat: { toConversation?: string } }>;
+    expect(row?.teamChat.toConversation).toBe(a2aConversationRef(contextKey));
+  });
+
+  it("refuses `to` in a chat nobody outside started, and leaves an ordinary send alone", async () => {
+    const ordinary = `agent:${ADVISOR}:main`;
+    expect(
+      answerHostedPeerSend({
+        action: "send",
+        args: { to: "c-7kq2", message: "hello" },
+        context: { requesterSessionKey: ordinary },
+      }),
+    ).toMatchObject({ kind: "refused", error: expect.stringContaining("this chat is not one") });
+    expect(
+      answerHostedPeerSend({
+        action: "send",
+        args: { sessionKey: "agent:helper:main", message: "hello" },
+        context: { requesterSessionKey: ordinary },
+      }),
+    ).toEqual({ kind: "local" });
   });
 });

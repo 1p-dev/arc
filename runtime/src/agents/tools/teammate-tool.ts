@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
 import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import { createAgentChatRuntime } from "../team-chat/runtime.js";
 import type { AgentChatRuntimeOptions } from "../team-chat/target.js";
@@ -20,6 +21,14 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       description:
         "Exact existing target for action=send, or an optional new canonical key to create for action=start.",
+    }),
+  ),
+  to: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "action=send in a chat another Easy instance started: whom it is for, by the handle in their tag (like c-7kq2). Needed only when the chat has more than one other side. There, sessionKey is not needed: absent means this chat.",
     }),
   ),
   label: Type.Optional(
@@ -160,15 +169,22 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // Asked through the arm's own resolver, so the two cannot disagree
         // about which side of the boundary an agent is on, and a LOCAL agentId
         // still meets both rules unchanged.
+        //
+        // AND A SHARED CHAT'S OTHER SIDE IS NOT A LOCAL SESSION EITHER. There
+        // `to` names a party by handle and no address at all means this chat
+        // (operator, 2026-09-23); the hosted arm decides with the store
+        // (`team-chat/hosted-peer-send.ts`). The shape is only a skip here.
         const hasSessionKey = typeof input.sessionKey === "string" && input.sessionKey.trim();
         const hasLabel = typeof input.label === "string" && input.label.trim();
-        if (!hasSessionKey && !hasLabel) {
+        const hasTo = typeof input.to === "string" && input.to.trim();
+        const inSharedChat = isA2aHostedSessionKeyShape(options?.agentSessionKey ?? "");
+        if (!hasSessionKey && !hasLabel && !hasTo && !inSharedChat) {
           return jsonResult({
             status: "error",
             error: "sessionKey or label is required for send.",
           });
         }
-        if (input.agentId !== undefined) {
+        if (input.agentId !== undefined && !hasTo) {
           return jsonResult({
             status: "error",
             error:

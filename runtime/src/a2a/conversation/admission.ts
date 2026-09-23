@@ -29,7 +29,6 @@
  * unstamped chat already resolves through.
  */
 
-import crypto from "node:crypto";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { listA2aContextsForSession } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
@@ -37,6 +36,7 @@ import { getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aContext, A2aPublishedAgent } from "../store/types.js";
 import { admitA2aServerContext } from "./context-service.js";
 import { a2aContextKey } from "./correlation.js";
+import { a2aHostedSessionKey } from "./hosted-session-key.js";
 import { isA2aHostedSessionKeyShape } from "./hosted-turn.js";
 import type { EnsureA2aLocalChatDeps } from "./local-chat.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
@@ -59,11 +59,8 @@ export type A2aAdmissionDeps = {
   now?: () => number;
 };
 
-/** The chat one hosted conversation lives in. Derived, so a retry finds it. */
-export function a2aHostedSessionKey(params: { localAgentId: string; contextKey: string }): string {
-  const digest = crypto.createHash("sha256").update(params.contextKey).digest("hex").slice(0, 16);
-  return `agent:${params.localAgentId}:a2a:${digest}`;
-}
+/** The chat one hosted conversation opens. Its owner is the leaf `hosted-session-key.ts`. */
+export { a2aHostedSessionKey };
 
 /**
  * The live conversation a PEER started in this chat, if this chat is one.
@@ -79,12 +76,22 @@ export function a2aHostedSessionKey(params: { localAgentId: string; contextKey: 
  * agent's own id.
  */
 export function findA2aHostedConversation(sessionKey: string): A2aContext | null {
+  return listA2aHostedConversations(sessionKey)[0] ?? null;
+}
+
+/**
+ * EVERY live conversation peers started in this chat, oldest first. A chat can
+ * hold several (a team room), so "is this chat hosted" may take any of them
+ * (`findA2aHostedConversation`), and anything about ONE message (whom a send
+ * goes to, which task a reply rides) must pick its own from here, never the
+ * first.
+ */
+export function listA2aHostedConversations(sessionKey: string): A2aContext[] {
   if (!isA2aHostedSessionKeyShape(sessionKey)) {
-    return null;
+    return [];
   }
-  return (
-    listA2aContextsForSession(sessionKey).find((context) => context.role === "server" && context.state === "active") ??
-    null
+  return listA2aContextsForSession(sessionKey).filter(
+    (context) => context.role === "server" && context.state === "active",
   );
 }
 

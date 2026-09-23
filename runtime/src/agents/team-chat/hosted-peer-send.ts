@@ -9,14 +9,20 @@
  * the hosted chat's own session key, in team chat's own terms: an exact
  * canonical `sessionKey` on `action=send`.
  *
- * IT CAN NAME NOTHING THE TOOL COULD NOT NAME BEFORE. The arm answers only when
- * the `sessionKey` argument equals the CALLER's own session key, which comes
- * from the trusted tool context and never from an argument, and only when the
- * store says that chat hosts a live conversation. Every other key is
- * `kind: "local"` and goes down the ordinary path with its ordinary checks. In
- * a chat that is not hosted the same call keeps the refusal it has always had
- * ("cannot target the calling session"). Pasted into any other chat, a route
- * does nothing.
+ * IT CAN NAME NOTHING THE TOOL COULD NOT NAME BEFORE. The arm answers only for
+ * the CALLER's own chat, whose key comes from the trusted tool context and
+ * never from an argument: the `sessionKey` argument equal to it, or (operator,
+ * 2026-09-23) no address at all, and only when the store says that chat hosts
+ * a live conversation. Every other key is `kind: "local"` and goes down the
+ * ordinary path with its ordinary checks. In a chat that is not hosted the same
+ * call keeps the refusal it has always had ("cannot target the calling
+ * session"). Pasted into any other chat, a route does nothing.
+ *
+ * A CHAT MAY HOLD SEVERAL CONVERSATIONS (a team room), and then `to`, a contact
+ * handle, says whose (`a2a/conversation/hosted-recipients.ts`). Everything the
+ * send does after that is THAT conversation's: its open request, its poke
+ * address and watcher, and the row, which names it (`toConversation`) so only
+ * its own reader carries it.
  *
  * IT RECORDS AND IT CALLS NOBODY. The accepted send becomes an outgoing
  * team-chat row in the hosted chat, through the descriptor every local send
@@ -46,8 +52,8 @@
  * never collected, and saying `accepted` to that is the one answer that cannot
  * be recovered from: it is refused in words, as it always was.
  *
- * REUSE. `findA2aHostedConversation` (the one owner of "the live conversation a
- * peer started in this chat"), `listA2aTasksForContext` and
+ * REUSE. `chooseA2aHostedRecipient` (over `listA2aHostedConversations`, the one
+ * owner of "the live conversations peers started in this chat"), `listA2aTasksForContext` and
  * `isTerminalA2aTaskState` (the store and the vocabulary),
  * `readA2aContextReplyPokeUrl` and `watchForA2aLateReply` (the address and the
  * watcher the late reply already had), `buildA2aPeerSendRecord` (the record's
@@ -55,8 +61,8 @@
  */
 
 import crypto from "node:crypto";
-import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
-import { a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
+import { type A2aHostedRecipientDeps, chooseA2aHostedRecipient } from "../../a2a/conversation/hosted-recipients.js";
+import { a2aHostedCrossing, isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
 import { readA2aConversationAddressee } from "../../a2a/conversation/participants.js";
 import { buildA2aPeerSendRecord } from "../../a2a/conversation/peer-send.js";
 import { isTerminalA2aTaskState } from "../../a2a/conversation/task-state.js";
@@ -69,10 +75,15 @@ import type { AgentChatToolContext } from "./target.js";
 export type HostedPeerSendAnswer =
   | { kind: "local" }
   | { kind: "refused"; error: string }
-  | { kind: "answered"; payload: Record<string, unknown>; teamChatMessages: TeamChatMessageDescriptor[] };
+  | {
+      kind: "answered";
+      payload: Record<string, unknown>;
+      teamChatMessages: TeamChatMessageDescriptor[];
+      /** Whom it went to, as the model may be told of them. */
+      recipient: { handle?: string; name: string };
+    };
 
-export type HostedPeerSendDeps = {
-  findConversation?: typeof findA2aHostedConversation;
+export type HostedPeerSendDeps = A2aHostedRecipientDeps & {
   listTasks?: typeof listA2aTasksForContext;
   readAddressee?: typeof readA2aConversationAddressee;
 };
@@ -83,6 +94,14 @@ const OTHER_ADDRESS_ARGS = ["agentId", "label", "threadId"] as const;
 /** No request of theirs is open AND their instance gave no address: a send now would never be collected. */
 const NO_WAY_TO_REACH_THEM =
   "The other side has no request open in this conversation and their instance gave no address to be told at, so a message sent now would not reach them. Send it when they next write; what you say here in the meantime stays with your operator.";
+
+/** `to` in a chat nobody outside started. */
+const TO_OUTSIDE_A_SHARED_CHAT =
+  "to names somebody on the other side of a chat another Easy instance started, and this chat is not one. Message a local session by sessionKey or label.";
+
+/** Nothing named, in a chat shaped like a shared one whose conversations have all ended. */
+const NOBODY_LEFT =
+  "Nobody on another instance is in this conversation any more, so there is nobody to send to. Message a local session by sessionKey or label.";
 
 /**
  * What an accepted send is told when nothing of theirs is open. NEVER A
@@ -101,29 +120,62 @@ export function answerHostedPeerSend(params: {
   context: Pick<AgentChatToolContext, "requesterSessionKey">;
   deps?: HostedPeerSendDeps;
 }): HostedPeerSendAnswer {
-  const route = text(params.args.sessionKey);
-  if (params.action !== "send" || !route || route !== params.context.requesterSessionKey) {
+  if (params.action !== "send") {
     return { kind: "local" };
   }
-  const conversation = (params.deps?.findConversation ?? findA2aHostedConversation)(route);
+  const requester = params.context.requesterSessionKey;
+  const named = text(params.args.sessionKey);
+  const to = text(params.args.to);
+  const other = OTHER_ADDRESS_ARGS.find((name) => text(params.args[name]));
+  // WHICH CHAT THE CALL MEANS. Its own key, as before; or, in a shared chat,
+  // nothing at all (operator, 2026-09-23: absent is this chat). A call naming
+  // anything else is every other call, unless it also names a party here.
+  const meansThisChat = named ? named === requester : !other;
+  if (!meansThisChat) {
+    return to
+      ? {
+          kind: "refused",
+          error: `to names somebody on the other side of this chat and is used alone; ${named ? "sessionKey" : other} names a session on this instance. Send again with one of them.`,
+        }
+      : { kind: "local" };
+  }
   // A chat that crosses by its agent's reply has no reader of sends, so a send
   // there would be recorded and never carried. It is every other call.
-  if (!conversation || a2aHostedCrossing(route) === "capture") {
-    return { kind: "local" };
+  const choice =
+    isA2aHostedSessionKeyShape(requester) && a2aHostedCrossing(requester) === "send"
+      ? chooseA2aHostedRecipient({
+          sessionKey: requester,
+          ...(to ? { to } : {}),
+          ...(params.deps ? { deps: params.deps } : {}),
+        })
+      : ({ kind: "none" } as const);
+  if (choice.kind === "none") {
+    if (to) {
+      return { kind: "refused", error: TO_OUTSIDE_A_SHARED_CHAT };
+    }
+    // Nothing named is only ever this chat, and there is nobody in it to send to.
+    return !named && isA2aHostedSessionKeyShape(requester)
+      ? { kind: "refused", error: NOBODY_LEFT }
+      : { kind: "local" };
+  }
+  if (choice.kind === "refused") {
+    return choice;
   }
   // TWO ADDRESSES IN ONE CALL IS REFUSED, as the remote arm refuses it: words
   // meant for a local session must not leave the instance on a guess.
-  const other = OTHER_ADDRESS_ARGS.find((name) => text(params.args[name]));
   if (other) {
     return {
       kind: "refused",
-      error: `This sessionKey is the route to the other side of this conversation and is used alone; ${other} names somebody on this instance. Send again without ${other}, or with a different sessionKey to message a local session.`,
+      error: `This chat's other side is named by to alone; ${other} names somebody on this instance. Send again without ${other}, or with a sessionKey to message a local session.`,
     };
   }
   const message = text(params.args.message);
   if (!message) {
     return { kind: "refused", error: "message is required." };
   }
+  // EVERYTHING BELOW IS THIS ONE CONVERSATION'S: whether their request is
+  // open, the address to poke, the watcher, the row. Never the chat's first.
+  const { conversation } = choice.recipient;
   const tasks = (params.deps?.listTasks ?? listA2aTasksForContext)(conversation.contextKey);
   // While a request of theirs is unfinished, its stream or the watcher that
   // stream left behind carries this send. NOTHING IS STARTED THEN, on purpose:
@@ -146,13 +198,18 @@ export function answerHostedPeerSend(params: {
   // Who it goes to, point-read from the chat's own entry, so the card names
   // them from the row rather than by reading the chat back.
   const addressee = (params.deps?.readAddressee ?? readA2aConversationAddressee)(conversation);
+  const recipient = {
+    ...(choice.recipient.handle ? { handle: choice.recipient.handle } : {}),
+    name: choice.recipient.name,
+  };
   return {
     kind: "answered",
+    recipient,
     payload: {
       status: "accepted",
       replyId,
       // The route again, which is how the conversation is continued.
-      sessionKey: route,
+      sessionKey: requester,
       // The same word the importing side's arm answers with: this message
       // leaves the instance.
       remote: true,
@@ -162,7 +219,7 @@ export function answerHostedPeerSend(params: {
       {
         message,
         teamChat: buildA2aPeerSendRecord({ conversation, replyId, replyTo, ...(addressee ? { addressee } : {}) }),
-        provenance: { kind: "inter_session", sourceSessionKey: route, sourceTool: "teammate" },
+        provenance: { kind: "inter_session", sourceSessionKey: requester, sourceTool: "teammate" },
       },
     ],
   };

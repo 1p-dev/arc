@@ -32,9 +32,11 @@
 
 import { normalizeTeamChatRecord, type TeamChatRecord, type TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import type { A2aContext } from "../store/types.js";
+import { a2aConversationRef } from "./hosted-session-key.js";
 
 /**
- * The record of one send to the other side of `conversation`.
+ * The record of one send to the other side of `conversation`, naming that
+ * conversation by its digest (`toConversation`).
  *
  * WHO IT WENT TO (`addressee`) is the other side's latest speaker in this
  * conversation, as the chat's session entry keeps them
@@ -44,12 +46,12 @@ import type { A2aContext } from "../store/types.js";
  * none, and the card falls back to the connection's name.
  */
 export function buildA2aPeerSendRecord(params: {
-  conversation: Pick<A2aContext, "localSessionKey" | "localAgentId">;
+  conversation: Pick<A2aContext, "contextKey" | "localSessionKey" | "localAgentId">;
   replyId: string;
   replyTo?: string[];
   addressee?: TeamChatRemoteAuthor;
 }): TeamChatRecord {
-  const { localSessionKey, localAgentId } = params.conversation;
+  const { contextKey, localSessionKey, localAgentId } = params.conversation;
   return {
     threadId: localSessionKey,
     replyId: params.replyId,
@@ -61,6 +63,9 @@ export function buildA2aPeerSendRecord(params: {
     deliveryMode: "wake",
     direction: "outgoing",
     ...(params.addressee ? { remoteRecipient: params.addressee } : {}),
+    // WHICH CONVERSATION, since a chat can hold several: only this one's
+    // reader carries the row. The digest, never the key.
+    toConversation: a2aConversationRef(contextKey),
   };
 }
 
