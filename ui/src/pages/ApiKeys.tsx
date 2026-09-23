@@ -9,8 +9,9 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useGateway } from "@/gateway/hooks";
 import { useApiKeyUsage } from "@/gateway/jobsApi";
 import { formatCost, formatTokens } from "@/lib/format-usage";
-import { isMcpScope, MCP_SCOPE_CHOICES, type McpScope } from "@/lib/apiKeyScopes";
+import { isMcpScope, mcpScopeLabel } from "@/lib/apiKeyScopes";
 import { MCP_PAGE_PATH } from "@/lib/harnessConnect";
+import { isLiveKey, NEW_KEY_CHOICE, useHarnessKeyChoice, type HarnessKeyRecord } from "@/lib/harnessKeys";
 import { useTabRoute } from "@/lib/tab-routes";
 import {
   API_KEYS_BASE_PATH,
@@ -19,12 +20,12 @@ import {
   API_KEYS_TABS,
   type ApiKeysTab,
 } from "@/lib/apiKeysTabs";
-import { HarnessConnectList, HarnessSetupPromptBox } from "@/components/mcp/HarnessSetup";
+import { HarnessConnect } from "@/components/mcp/HarnessSetup";
+import { HarnessKeyPicker } from "@/components/mcp/HarnessKeyPicker";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -64,13 +65,15 @@ import { Copy, KeyRound, Loader2, Plus, TerminalSquare, Trash2 } from "lucide-re
  *
  * Two tabs, one per kind of key, each its own route: LLM endpoints at the bare
  * path, for apps that call models, and MCP at `/admin/api-keys/mcp`, for
- * coding harnesses. How a harness connects is on the MCP page
- * (`/admin/mcp`); this page only makes, lists and revokes keys.
+ * coding harnesses. A harness key is made, or reissued, with the same picker
+ * the MCP page uses (`components/mcp/HarnessKeyPicker`), so there is one
+ * creator; the page lists and revokes keys, and the MCP page (`/admin/mcp`)
+ * is where a harness is connected.
  */
 
 const TAB_DESCRIPTIONS: Record<ApiKeysTab, string> = {
   llm: "Keys for apps and scripts that call Easy's models through the LLM endpoints. Each is shown in full exactly once, when you create it.",
-  mcp: "Keys for coding harnesses such as Claude Code, Codex or Cursor, which connect to Easy over MCP. Each is shown in full exactly once, when you create it.",
+  mcp: "Keys for coding harnesses such as Claude Code, Codex or Cursor, which connect to Easy over MCP. Each is shown in full once; a lost one can be reissued.",
 };
 
 type ApiKeyRecord = {
@@ -107,22 +110,12 @@ type ApiKeyCreateResponse = {
 };
 
 /**
- * The two kinds of key this page makes. A model key calls models through the
+ * The two kinds of key this page lists. A model key calls models through the
  * LLM endpoints; a harness key lets a coding harness (Claude Code, Codex,
  * Cursor) connect to Easy over MCP, as its own contact.
  */
-type KeyKind = "model" | "harness";
-
 function isHarnessKey(k: Pick<ApiKeyRecord, "scopes">): boolean {
   return k.scopes.some(isMcpScope);
-}
-
-/** The owner switch: the harness's chat turns carry the operator's authority. */
-const OWNER_SCOPE: McpScope = "mcp.owner";
-
-function harnessScopeLabel(scope: string): string {
-  if (scope === OWNER_SCOPE) return "Owner";
-  return MCP_SCOPE_CHOICES.find((choice) => choice.scope === scope)?.label ?? scope;
 }
 
 type KeyStatus = "active" | "revoked" | "expired";
@@ -234,15 +227,16 @@ const HARNESS_KEYS_ASSIST_DEF = defineAssist({
   coverage: {
     level: "info",
     notes:
-      "The assistant can explain what a harness key allows, what Act as you means, and what to do about a lost one. Creating and revoking keys is an operator-only security action; no agent tool is wired for it.",
+      "The assistant can explain what a harness key allows, what Owner means, what reissuing does, and what to do about a lost one. Creating, reissuing and revoking keys are operator-only security actions; no agent tool is wired for them.",
   },
   summary:
     "Admin > API keys, MCP tab: Harness access (MCP), the keys a coding harness such as Claude Code, Codex or Cursor " +
     "uses to connect to Easy. Each row says what the harness may do (Read, Chat, Decide, Notify, Memory, and Owner " +
-    "when Act as you is on), when it was made and when it was last used, with Revoke. Each harness appears in " +
-    "Contacts as an agent of its own. The full key is shown exactly once, in the dialog that creates it, with the " +
-    "setup lines and the setup prompt already filled in. How to connect a harness, and what it can do, is on " +
-    "Admin > Communications > MCP.",
+    "when it is on), when it was made and when it was last used, with Revoke. Each harness appears in Contacts as " +
+    "an agent of its own. New harness key opens the same key picker as the MCP page: create a key, or choose an " +
+    "existing one and paste the key the operator saved or reissue it. Once the dialog holds a key it shows it " +
+    "masked with Show and Copy, and how to connect a harness with it filled in. How to connect a harness, and what " +
+    "it can do, is on Admin > Communications > MCP.",
   skills: ["ui-endpoints"],
   panel: {
     autoOpen: true,
@@ -254,7 +248,7 @@ const HARNESS_KEYS_ASSIST_DEF = defineAssist({
       id: "explain-harness-keys",
       label: "Explain harness keys",
       prompt:
-        "Explain harness keys here: what each tick lets a coding harness do, what Act as you means, and what I should do if a laptop with one is lost.",
+        "Explain harness keys here: what each permission lets a coding harness do, what Owner means, and what I should do if a laptop with one is lost.",
     },
   ],
 });
@@ -267,10 +261,8 @@ const KEY_CREATE_ASSIST_DEF = defineAssist({
     notes: "Creating the key is an operator-only security action in this dialog.",
   },
   summary:
-    "This dialog creates an access key: for an external app calling models, or for a coding harness connecting " +
-    "over MCP, where the ticked boxes say what the harness may do and the owner box lets its chat messages act " +
-    "with the operator's authority. Give it a recognisable name and the shortest useful expiry. The full key is " +
-    "shown once after creation.",
+    "This dialog creates an access key for an external app calling models through the LLM endpoints. Give it a " +
+    "recognisable name and the shortest useful expiry. The full key is shown once after creation.",
   skills: ["ui-endpoints"],
 });
 
@@ -283,11 +275,24 @@ const KEY_CREATED_ASSIST_DEF = defineAssist({
   },
   summary:
     "The new key is visible exactly once. Copy it into the external app's secure credential store before closing " +
-    "this dialog; Easy keeps only the safe prefix and cannot show the full key again. For a harness key the dialog " +
-    "also shows the two setup steps with the key already in: one line of setup per harness (Claude Code, Codex, " +
-    "Cursor, VS Code, any MCP client, and mcp-remote for local-only clients), and the setup prompt to paste into the " +
-    "harness. The MCP page has the same steps and what a harness can do.",
+    "this dialog; Easy keeps only the safe prefix and cannot show the full key again.",
   skills: ["ui-endpoints"],
+});
+
+const HARNESS_KEY_DIALOG_ASSIST_DEF = defineAssist({
+  id: "api-keys-harness-key",
+  title: "Harness key",
+  coverage: {
+    level: "info",
+    notes: "Creating, pasting and reissuing a harness key are operator-only actions in this dialog; the assistant never sees a key.",
+  },
+  summary:
+    "This dialog holds the same key picker as the MCP page. It creates a harness key (a name, what it may do as " +
+    "toggles with Read, Chat, Decide, Notify and Memory on and Owner off, and an expiry), or takes an existing one: " +
+    "paste the key the operator saved, or reissue it, which gives the same key a new secret and stops the old one at " +
+    "once. The held key is shown masked with Show and Copy, and the harness steps below it (Claude Code, Codex, " +
+    "Cursor, VS Code, Other; Let the agent do it or Do it myself) carry it. Closing the dialog forgets the key.",
+  skills: ["ui-endpoints", "ui-mcp"],
 });
 
 const KEY_REVOKE_ASSIST_DEF = defineAssist({
@@ -328,23 +333,20 @@ export default function ApiKeys() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Which kind of key the create dialog is making; null while it is closed.
-  const [createKind, setCreateKind] = useState<KeyKind | null>(null);
-  const createOpen = createKind !== null;
+  // The model-key dialog. A harness key has its own, which holds the shared picker.
+  const [createOpen, setCreateOpen] = useState(false);
+  const [harnessOpen, setHarnessOpen] = useState(false);
   const [keyName, setKeyName] = useState("");
-  // A harness key's permissions. Read is on by default: a harness that can
-  // see nothing can do nothing useful.
-  const [harnessScopes, setHarnessScopes] = useState<ReadonlySet<McpScope>>(() => new Set(["mcp.read"]));
-  const [harnessOwner, setHarnessOwner] = useState(false);
   const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("never");
   const [customExpiry, setCustomExpiry] = useState("");
   const [creating, setCreating] = useState(false);
   // The plaintext key is returned exactly once by the runtime. It lives in
   // state only while the show-once dialog is open and is cleared on close.
-  const [createdKey, setCreatedKey] = useState<{ name: string; token: string; kind: KeyKind } | null>(null);
+  const [createdKey, setCreatedKey] = useState<{ name: string; token: string } | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ApiKeyRecord | null>(null);
   const [revoking, setRevoking] = useState(false);
   useAssistDefinition(createOpen ? KEY_CREATE_ASSIST_DEF : null, "modal");
+  useAssistDefinition(harnessOpen ? HARNESS_KEY_DIALOG_ASSIST_DEF : null, "modal");
   useAssistDefinition(createdKey ? KEY_CREATED_ASSIST_DEF : null, "modal");
   useAssistDefinition(revokeTarget ? KEY_REVOKE_ASSIST_DEF : null, "modal");
 
@@ -359,6 +361,7 @@ export default function ApiKeys() {
   // model key opens no harness surface, so neither list shows the other's.
   const modelKeys = useMemo(() => sortedKeys.filter((k) => !isHarnessKey(k)), [sortedKeys]);
   const harnessKeys = useMemo(() => sortedKeys.filter(isHarnessKey), [sortedKeys]);
+  const liveHarnessKeys = useMemo(() => harnessKeys.filter((k) => isLiveKey(k)), [harnessKeys]);
 
   const refresh = useCallback(
     async (silent = false) => {
@@ -410,24 +413,11 @@ export default function ApiKeys() {
     return Date.now() + days * 24 * 60 * 60 * 1000;
   }, [expiryPreset, customExpiry]);
 
-  const openCreate = useCallback((kind: KeyKind) => {
+  const openCreate = useCallback(() => {
     setKeyName("");
     setExpiryPreset("never");
     setCustomExpiry("");
-    setHarnessScopes(new Set(["mcp.read"]));
-    setHarnessOwner(false);
-    setCreateKind(kind);
-  }, []);
-
-  const toggleHarnessScope = useCallback((scope: McpScope, on: boolean) => {
-    setHarnessScopes((current) => {
-      const next = new Set(current);
-      if (on) next.add(scope);
-      else next.delete(scope);
-      return next;
-    });
-    // The owner switch acts through chat turns, so it goes with Chat.
-    if (scope === "mcp.chat" && !on) setHarnessOwner(false);
+    setCreateOpen(true);
   }, []);
 
   const createKey = useCallback(async () => {
@@ -436,40 +426,30 @@ export default function ApiKeys() {
       toast.error("Give the key a name.");
       return;
     }
-    const kind = createKind ?? "model";
-    const scopes: McpScope[] = [
-      ...MCP_SCOPE_CHOICES.map((choice) => choice.scope).filter((scope) => harnessScopes.has(scope)),
-      ...(harnessOwner && harnessScopes.has("mcp.chat") ? [OWNER_SCOPE] : []),
-    ];
-    if (kind === "harness" && scopes.length === 0) {
-      toast.error("Tick at least one thing the harness may do.");
-      return;
-    }
     setCreating(true);
     try {
       const expiresAt = computeExpiresAt();
       const res = await gwCall<ApiKeyCreateResponse>(gw, "apikeys.create", {
         name,
-        ...(kind === "harness" ? { scopes } : {}),
         ...(expiresAt === null ? {} : { expiresAt }),
       });
       const token = res.token;
       if (!token) throw new Error("The runtime did not return a key.");
-      setCreateKind(null);
+      setCreateOpen(false);
       setKeyName("");
       setExpiryPreset("never");
       setCustomExpiry("");
       // The stored record names the key from here on, so the show-once dialog
       // says what the list will say. The typed name is the fallback for a
       // runtime that answered with a token and nothing else.
-      setCreatedKey({ name: res.record?.name ?? name, token, kind });
+      setCreatedKey({ name: res.record?.name ?? name, token });
       void refresh(true);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
       setCreating(false);
     }
-  }, [gw, keyName, createKind, harnessScopes, harnessOwner, computeExpiresAt, refresh]);
+  }, [gw, keyName, computeExpiresAt, refresh]);
 
   const revokeKey = useCallback(async () => {
     if (!revokeTarget) return;
@@ -545,7 +525,7 @@ export default function ApiKeys() {
                     it.
                   </p>
                 </div>
-                <Button size="sm" onClick={() => openCreate("model")}>
+                <Button size="sm" onClick={openCreate}>
                   <Plus className="mr-1" />
                   New API key
                 </Button>
@@ -693,8 +673,7 @@ export default function ApiKeys() {
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Let a coding harness such as Claude Code, Codex or Cursor read your chats, talk to
                   agents and pick up work Easy leaves for it. Each key appears in Contacts as an agent of
-                  its own, so what the harness says is never shown as yours. How to connect one, and what
-                  it can do, is on the{" "}
+                  its own, so what the harness says is never shown as yours. Connect one on the{" "}
                   <Link
                     to={MCP_PAGE_PATH}
                     className="underline underline-offset-2 hover:text-foreground"
@@ -704,7 +683,7 @@ export default function ApiKeys() {
                   .
                 </p>
               </div>
-              <Button size="sm" onClick={() => openCreate("harness")}>
+              <Button size="sm" onClick={() => setHarnessOpen(true)}>
                 <Plus className="mr-1" />
                 New harness key
               </Button>
@@ -741,7 +720,7 @@ export default function ApiKeys() {
                       <div className="mt-0.5 truncate text-xs text-muted-foreground">
                         <code className="font-mono">{k.keyPrefix}…</code>
                         {" · "}
-                        {k.scopes.map(harnessScopeLabel).join(", ")}
+                        {k.scopes.map(mcpScopeLabel).join(", ")}
                         {" · "}
                         <span title={new Date(k.createdAt).toLocaleString()}>
                           created {relTime(k.createdAt)}
@@ -784,19 +763,12 @@ export default function ApiKeys() {
       </div>
 
       {/* Create key */}
-      <Dialog
-        open={createOpen}
-        onOpenChange={(open) => {
-          if (!open) setCreateKind(null);
-        }}
-      >
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-md" data-assist-surface="Admin › API keys › Create">
           <DialogHeader>
-            <DialogTitle>{createKind === "harness" ? "New harness key" : "New API key"}</DialogTitle>
+            <DialogTitle>New API key</DialogTitle>
             <DialogDescription>
-              {createKind === "harness"
-                ? "Create a key a coding harness uses to connect to Easy over MCP."
-                : "Create a key an external app can use to call Easy models through the LLM endpoints."}
+              Create a key an external app can use to call Easy models through the LLM endpoints.
             </DialogDescription>
           </DialogHeader>
 
@@ -807,7 +779,7 @@ export default function ApiKeys() {
                 value={keyName}
                 onChange={(event) => setKeyName(event.target.value)}
                 autoComplete="off"
-                placeholder={createKind === "harness" ? "e.g. Claude Code (laptop)" : "e.g. My CLI tool"}
+                placeholder="e.g. My CLI tool"
               />
               <span className="block text-xs text-muted-foreground">
                 A label so you recognise the key later.
@@ -844,68 +816,24 @@ export default function ApiKeys() {
               </label>
             )}
 
-            {createKind === "harness" ? (
-              <fieldset className="space-y-2 text-sm">
-                <legend className="font-medium">What it may do</legend>
-                {MCP_SCOPE_CHOICES.map((choice) => (
-                  <label key={choice.scope} className="flex items-start gap-2">
-                    <Checkbox
-                      className="mt-0.5"
-                      checked={harnessScopes.has(choice.scope)}
-                      onCheckedChange={(checked) => toggleHarnessScope(choice.scope, checked === true)}
-                      aria-label={choice.label}
-                    />
-                    <span className="min-w-0">
-                      <span className="block">{choice.label}</span>
-                      <span className="block text-xs text-muted-foreground">{choice.hint}</span>
-                    </span>
-                  </label>
-                ))}
-                <label className="flex items-start gap-2 border-t border-border pt-2">
-                  <Checkbox
-                    className="mt-0.5"
-                    checked={harnessOwner && harnessScopes.has("mcp.chat")}
-                    disabled={!harnessScopes.has("mcp.chat")}
-                    onCheckedChange={(checked) => setHarnessOwner(checked === true)}
-                    aria-label="Act as you"
-                  />
-                  <span className="min-w-0">
-                    <span className="block">Act as you</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {harnessScopes.has("mcp.chat")
-                        ? "Agents treat its messages with your authority, owner-only tools included. Only for a harness you trust as yourself."
-                        : "Needs Chat."}
-                    </span>
-                  </span>
-                </label>
-              </fieldset>
-            ) : (
-              <div className="space-y-1.5 text-sm">
-                <span className="font-medium">Access</span>
-                <div>
-                  <Badge variant="secondary" className="font-normal">
-                    completions
-                  </Badge>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Keys can call the chat endpoints and list models. Nothing else.
-                </p>
+            <div className="space-y-1.5 text-sm">
+              <span className="font-medium">Access</span>
+              <div>
+                <Badge variant="secondary" className="font-normal">
+                  completions
+                </Badge>
               </div>
-            )}
+              <p className="text-xs text-muted-foreground">
+                Keys can call the chat endpoints and list models. Nothing else.
+              </p>
+            </div>
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateKind(null)} disabled={creating}>
+            <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={creating}>
               Cancel
             </Button>
-            <Button
-              onClick={() => void createKey()}
-              disabled={
-                creating ||
-                !keyName.trim() ||
-                (createKind === "harness" && harnessScopes.size === 0)
-              }
-            >
+            <Button onClick={() => void createKey()} disabled={creating || !keyName.trim()}>
               {creating && <Loader2 className="animate-spin" />}
               Create key
             </Button>
@@ -920,10 +848,7 @@ export default function ApiKeys() {
           if (!open) setCreatedKey(null);
         }}
       >
-        <DialogContent
-          className={createdKey?.kind === "harness" ? "max-h-[90vh] overflow-y-auto sm:max-w-lg" : "sm:max-w-md"}
-          data-assist-surface="Admin › API keys › Key created"
-        >
+        <DialogContent className="sm:max-w-md" data-assist-surface="Admin › API keys › Key created">
           <DialogHeader>
             <DialogTitle>Key created{createdKey ? `: ${createdKey.name}` : ""}</DialogTitle>
             <DialogDescription>Copy it now — it will never be shown again.</DialogDescription>
@@ -949,32 +874,32 @@ export default function ApiKeys() {
             </Button>
           </div>
 
-          {createdKey?.kind === "harness" && (
-            <div className="space-y-4" data-assist-surface="Admin › API keys › Key created › Connect a harness">
-              <div className="space-y-2">
-                <div className="text-sm font-medium">1. Add the server</div>
-                <HarnessConnectList origin={origin} token={createdKey.token} />
-              </div>
-              <div className="space-y-2">
-                <div className="text-sm font-medium">2. Paste this prompt into your harness</div>
-                <HarnessSetupPromptBox origin={origin} keyLabel={createdKey.name} />
-              </div>
-              <p className="text-xs text-muted-foreground">
-                These steps, and what a harness can do, are also on the{" "}
-                <Link
-                  to={MCP_PAGE_PATH}
-                  onClick={() => setCreatedKey(null)}
-                  className="underline underline-offset-2 hover:text-foreground"
-                >
-                  MCP page
-                </Link>
-                , with <code className="font-mono">&lt;key&gt;</code> in place of the key.
-              </p>
-            </div>
-          )}
-
           <DialogFooter>
             <Button onClick={() => setCreatedKey(null)}>Done</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Harness key: the MCP page's picker, then how to connect with the key it holds */}
+      <Dialog open={harnessOpen} onOpenChange={setHarnessOpen}>
+        <DialogContent
+          className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
+          data-assist-surface="Admin › API keys › Harness key"
+        >
+          <DialogHeader>
+            <DialogTitle>Harness key</DialogTitle>
+            <DialogDescription>
+              Create a key for a coding harness, or take one you have. Then connect the harness with it.
+            </DialogDescription>
+          </DialogHeader>
+          <HarnessKeyDialogBody
+            keys={liveHarnessKeys}
+            origin={origin}
+            onKeysChanged={() => void refresh(true)}
+            onLeave={() => setHarnessOpen(false)}
+          />
+          <DialogFooter>
+            <Button onClick={() => setHarnessOpen(false)}>Done</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1010,6 +935,45 @@ export default function ApiKeys() {
         </AlertDialogContent>
       </AlertDialog>
     </PageShell>
+  );
+}
+
+/**
+ * Mounted with the dialog, so every opening starts on a new key and closing
+ * it forgets any key it held.
+ */
+function HarnessKeyDialogBody({
+  keys,
+  origin,
+  onKeysChanged,
+  onLeave,
+}: {
+  keys: HarnessKeyRecord[];
+  origin: string;
+  onKeysChanged: () => void;
+  /** Following the link leaves the page, and the key with it. */
+  onLeave: () => void;
+}) {
+  const choice = useHarnessKeyChoice(NEW_KEY_CHOICE);
+  return (
+    <div className="space-y-5">
+      <HarnessKeyPicker keys={keys} choice={choice} onKeysChanged={onKeysChanged} />
+      {choice.held ? (
+        <section className="space-y-2" aria-labelledby="harness-key-connect" data-assist-surface="Admin › API keys › Harness key › Connect">
+          <h3 id="harness-key-connect" className="text-sm font-semibold">
+            Connect a harness
+          </h3>
+          <HarnessConnect origin={origin} held={choice.held} revealed={choice.revealed} />
+          <p className="text-xs text-muted-foreground">
+            The same steps, and what a harness can do, are on the{" "}
+            <Link to={MCP_PAGE_PATH} onClick={onLeave} className="underline underline-offset-2 hover:text-foreground">
+              MCP page
+            </Link>
+            .
+          </p>
+        </section>
+      ) : null}
+    </div>
   );
 }
 

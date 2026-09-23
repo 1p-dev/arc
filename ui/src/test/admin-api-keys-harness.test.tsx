@@ -3,19 +3,28 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { harnessConnectLines, harnessSetupPrompt, HARNESS_KEYS_PATH, MCP_PAGE_PATH } from "@/lib/harnessConnect";
+import {
+  harnessAgentPrompt,
+  harnessConnectLines,
+  harnessSetupPrompt,
+  HARNESS_KEYS_PATH,
+  MCP_PAGE_PATH,
+} from "@/lib/harnessConnect";
 
 /**
  * Admin > API keys > MCP (`/admin/api-keys/mcp`), the Harness access (MCP)
- * tab: making a key a coding harness uses to connect to Easy, and seeing and
- * revoking the ones that exist (planning/easy-mcp/README.md, "Keys and
- * contacts"). The model keys are the other tab, at the bare path.
+ * tab: seeing and revoking the keys a coding harness uses to connect to Easy
+ * (planning/easy-mcp/README.md, "Keys and contacts"), and making or reissuing
+ * one with the same picker as the MCP page, in a dialog that then shows how to
+ * connect with it. The model keys are the other tab, at the bare path.
  *
  * Driven through the real page against the runtime's real payload shapes:
- * `apikeys.create` answers `{ record, token, contactId }` for a harness key.
+ * `apikeys.create` and `apikeys.reissue` answer `{ record, token, contactId }`
+ * for a harness key.
  */
 
-const TOKEN = "ek_harness_abc123def456ghi789";
+const TOKEN = "ek_harness_abc123def456ghi789jklmnopqrstuvwxyz0";
+const REISSUED = "ek_reissued_abc123def456ghi789jklmnopqrstuvw";
 
 const state = vi.hoisted(() => ({
   keys: [] as Array<Record<string, unknown>>,
@@ -25,7 +34,7 @@ const state = vi.hoisted(() => ({
 const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
-  writeText: vi.fn(async () => undefined),
+  writeText: vi.fn(async (_text: string) => undefined),
 }));
 
 function record(overrides: Record<string, unknown> = {}) {
@@ -45,8 +54,10 @@ function record(overrides: Record<string, unknown> = {}) {
   };
 }
 
-vi.mock("@/gateway/hooks", () => ({
-  useGateway: () => ({
+// One client for the page's whole life, as the app's context gives it: a new
+// object per render would refetch the key list on every render.
+vi.mock("@/gateway/hooks", () => {
+  const client = {
     request: vi.fn(async (method: string, params: Record<string, unknown>) => {
       state.calls.push({ method, params });
       if (method === "apikeys.list") return { ok: true, payload: { keys: state.keys } };
@@ -54,12 +65,19 @@ vi.mock("@/gateway/hooks", () => ({
         const created = record({ name: String(params.name), scopes: params.scopes ?? ["completions"] });
         return { ok: true, payload: { record: created, token: TOKEN, contactId: "contact_1" } };
       }
+      if (method === "apikeys.reissue") {
+        const listed = state.keys.find((key) => key.id === params.id) ?? record();
+        return {
+          ok: true,
+          payload: { record: { ...listed, keyPrefix: REISSUED.slice(0, 12) }, token: REISSUED, contactId: "contact_1" },
+        };
+      }
       return { ok: true, payload: { ok: true } };
     }),
     on: () => () => undefined,
-  }),
-  useGatewayStatus: () => ({ status: "connected" }),
-}));
+  };
+  return { useGateway: () => client, useGatewayStatus: () => ({ status: "connected" }) };
+});
 
 vi.mock("@/gateway/jobsApi", () => ({
   useApiKeyUsage: () => ({ data: null, loading: false, error: null, refetch: vi.fn() }),
@@ -112,10 +130,25 @@ function createCalls() {
 async function openHarnessDialog(name = "Claude Code (laptop)") {
   renderPage();
   fireEvent.click(await screen.findByRole("button", { name: /new harness key/i }));
-  fireEvent.change(await screen.findByPlaceholderText(/claude code \(laptop\)/i), { target: { value: name } });
+  fireEvent.change(await screen.findByPlaceholderText("Claude Code (laptop)"), { target: { value: name } });
+}
+
+/** What the copy button of a block puts on the clipboard. */
+async function copied(label: string): Promise<string> {
+  mocks.writeText.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: `Copy ${label}` }));
+  await waitFor(() => expect(mocks.writeText).toHaveBeenCalledTimes(1));
+  return mocks.writeText.mock.calls[0][0];
+}
+
+async function createInDialog() {
+  fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+  await screen.findByText(/New key, filled into everything below/);
 }
 
 beforeEach(() => {
+  // jsdom lays nothing out: Radix Select scrolls its options into view.
+  Element.prototype.scrollIntoView = vi.fn();
   state.keys = [];
   state.calls = [];
   mocks.toastError.mockClear();
@@ -184,59 +217,72 @@ describe("Admin > API keys > Harness access (MCP)", () => {
     expect(link.getAttribute("href")).toBe(MCP_PAGE_PATH);
   });
 
-  it("creates a harness key with Read ticked by default and the scopes the operator adds", async () => {
+  it("makes a harness key with the MCP page's picker: every permission on but Owner, masked once made", async () => {
     await openHarnessDialog();
-    expect((screen.getByRole("checkbox", { name: "Read" }) as HTMLButtonElement).dataset.state).toBe("checked");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Chat" }));
-    fireEvent.click(screen.getByRole("button", { name: /^create key$/i }));
+    expect(screen.getByRole("dialog", { name: "Harness key" })).toBeTruthy();
+    for (const name of ["Read", "Chat", "Decide", "Notify", "Memory"]) {
+      expect(screen.getByRole("button", { name }).getAttribute("aria-pressed"), name).toBe("true");
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Memory" }));
+    await createInDialog();
 
-    await screen.findByDisplayValue(TOKEN);
     expect(createCalls()).toEqual([
-      { method: "apikeys.create", params: { name: "Claude Code (laptop)", scopes: ["mcp.read", "mcp.chat"] } },
+      {
+        method: "apikeys.create",
+        params: { name: "Claude Code (laptop)", scopes: ["mcp.read", "mcp.chat", "mcp.decide", "mcp.notify"] },
+      },
     ]);
+    // The key is never in a field or on screen until Show; Copy gives it in full.
+    expect(screen.queryByDisplayValue(TOKEN)).toBeNull();
+    expect(document.querySelector("[data-harness-key-value]")?.textContent).toBe(`${TOKEN.slice(0, 12)}••••••••`);
+    fireEvent.click(screen.getByRole("button", { name: "Copy key" }));
+    await waitFor(() => expect(mocks.writeText).toHaveBeenCalledWith(TOKEN));
   });
 
   it("offers the owner switch only with Chat, warns what it means, and sends mcp.owner", async () => {
     await openHarnessDialog();
-    const owner = screen.getByRole("checkbox", { name: "Act as you" }) as HTMLButtonElement;
+    const owner = screen.getByRole("button", { name: "Owner" }) as HTMLButtonElement;
+    expect(owner.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByText(/Owner lets agents treat its messages as yours, owner-only tools included/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
     expect(owner.disabled).toBe(true);
-    expect(screen.getByText("Needs Chat.")).toBeTruthy();
+    expect(screen.getByText("Owner needs Chat.")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("checkbox", { name: "Chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
     expect(owner.disabled).toBe(false);
-    expect(screen.getByText(/with your authority, owner-only tools included/i)).toBeTruthy();
     fireEvent.click(owner);
-    fireEvent.click(screen.getByRole("button", { name: /^create key$/i }));
-
-    await screen.findByDisplayValue(TOKEN);
+    await createInDialog();
     expect(createCalls()[0].params).toEqual({
       name: "Claude Code (laptop)",
-      scopes: ["mcp.read", "mcp.chat", "mcp.owner"],
+      // In the page's order, whatever order they were switched on in.
+      scopes: ["mcp.read", "mcp.chat", "mcp.decide", "mcp.notify", "mcp.memory", "mcp.owner"],
     });
   });
 
-  it("drops the owner switch when Chat is unticked again", async () => {
+  it("drops the owner switch when Chat is switched off again", async () => {
     await openHarnessDialog();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Chat" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Act as you" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Chat" }));
-    fireEvent.click(screen.getByRole("button", { name: /^create key$/i }));
-
-    await screen.findByDisplayValue(TOKEN);
-    expect(createCalls()[0].params).toEqual({ name: "Claude Code (laptop)", scopes: ["mcp.read"] });
+    fireEvent.click(screen.getByRole("button", { name: "Owner" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+    await createInDialog();
+    expect(createCalls()[0].params).toEqual({
+      name: "Claude Code (laptop)",
+      scopes: ["mcp.read", "mcp.decide", "mcp.notify", "mcp.memory"],
+    });
   });
 
   it("will not create a harness key that may do nothing", async () => {
     await openHarnessDialog();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Read" }));
-    expect((screen.getByRole("button", { name: /^create key$/i }) as HTMLButtonElement).disabled).toBe(true);
+    for (const name of ["Read", "Chat", "Decide", "Notify", "Memory"]) fireEvent.click(screen.getByRole("button", { name }));
+    expect((screen.getByRole("button", { name: "Create key" }) as HTMLButtonElement).disabled).toBe(true);
     expect(createCalls()).toEqual([]);
   });
 
-  it("shows the key once with one line of setup per harness, the key already in each, and copies them", async () => {
+  it("then shows how to connect a harness, Claude Code first, with the key in every prompt and line", async () => {
     await openHarnessDialog();
-    fireEvent.click(screen.getByRole("button", { name: /^create key$/i }));
-    await screen.findByDisplayValue(TOKEN);
+    await createInDialog();
+
+    expect(screen.getByRole("tab", { name: "Claude Code" }).getAttribute("aria-selected")).toBe("true");
+    expect(await copied("Claude Code agent prompt")).toBe(harnessAgentPrompt("claude-code", window.location.origin, TOKEN));
 
     const lines = harnessConnectLines(window.location.origin, TOKEN);
     expect(lines.map((line) => line.harness)).toEqual([
@@ -247,34 +293,56 @@ describe("Admin > API keys > Harness access (MCP)", () => {
       "Any MCP client",
       "Local-only clients",
     ]);
-    for (const entry of lines) {
-      const block = codeIn(`${entry.harness} setup`);
-      expect(block).toBe(entry.line);
-      expect(block).toContain(TOKEN);
-    }
-    expect(codeIn("Claude Code setup")).toBe(
-      `claude mcp add --transport http easy ${window.location.origin}/mcp --header "Authorization: Bearer ${TOKEN}"`,
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Do it myself" }));
+    expect(await copied("Claude Code setup")).toBe(
+      `claude mcp add --transport http easy ${window.location.origin}/mcp --header "Authorization: Bearer ${TOKEN}" --scope user`,
     );
-
-    fireEvent.click(screen.getByTitle("Copy Cursor setup"));
-    await waitFor(() => expect(mocks.writeText).toHaveBeenCalledWith(lines[2].line));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Cursor" }));
+    expect(await copied("Cursor setup")).toBe(lines[2].line);
+    // On screen the key stays masked.
+    expect(codeIn("Cursor setup")).not.toContain(TOKEN);
   });
 
   it("gives the setup prompt with the key's name and never the key, and links to the MCP page", async () => {
     await openHarnessDialog("Claude Code (laptop)");
-    fireEvent.click(screen.getByRole("button", { name: /^create key$/i }));
-    await screen.findByDisplayValue(TOKEN);
+    await createInDialog();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Do it myself" }));
 
     const prompt = codeIn("Setup prompt");
     expect(prompt).toBe(harnessSetupPrompt(window.location.origin, "Claude Code (laptop)"));
     expect(prompt).toContain('with the key "Claude Code (laptop)"');
     expect(prompt).not.toContain(TOKEN);
 
-    const link = screen.getByRole("link", { name: "MCP page" });
+    const link = within(screen.getByRole("dialog", { name: "Harness key" })).getByRole("link", { name: "MCP page" });
     expect(link.getAttribute("href")).toBe(MCP_PAGE_PATH);
     fireEvent.click(link);
     // Following it closes the dialog, and the key with it.
-    await waitFor(() => expect(screen.queryByDisplayValue(TOKEN)).toBeNull());
+    await waitFor(() => expect(document.querySelector("[data-harness-key-value]")).toBeNull());
+  });
+
+  it("reissues an existing key from the same dialog, after a confirm", async () => {
+    state.keys = [record({ id: "ak_h1", name: "Lost laptop", scopes: ["mcp.read", "mcp.chat"] })];
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /new harness key/i }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Harness key" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Lost laptop/ }));
+    expect(screen.getByRole("textbox", { name: "Paste the key" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reissue key" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Reissue key" }));
+    await screen.findByText(/New secret; the old one no longer works/);
+    expect(state.calls).toContainEqual({ method: "apikeys.reissue", params: { id: "ak_h1" } });
+    expect(createCalls()).toEqual([]);
+    expect(await copied("Claude Code agent prompt")).toContain(`Bearer ${REISSUED}`);
+  });
+
+  it("closing the dialog forgets the key", async () => {
+    await openHarnessDialog();
+    await createInDialog();
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Harness key" })).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Harness key" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /new harness key/i }));
+    expect(await screen.findByPlaceholderText("Claude Code (laptop)")).toBeTruthy();
+    expect(document.querySelector("[data-harness-key-value]")).toBeNull();
   });
 
   it("does not show harness setup for a model key", async () => {
@@ -283,7 +351,7 @@ describe("Admin > API keys > Harness access (MCP)", () => {
     fireEvent.change(await screen.findByPlaceholderText(/my cli tool/i), { target: { value: "Partner app" } });
     fireEvent.click(screen.getByRole("button", { name: /^create key$/i }));
     await screen.findByDisplayValue(TOKEN);
-    expect(screen.queryByText("1. Add the server")).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Claude Code" })).toBeNull();
     expect(screen.queryByLabelText("Setup prompt")).toBeNull();
     expect(createCalls()[0].params).toEqual({ name: "Partner app" });
   });
@@ -301,13 +369,13 @@ describe("Admin > API keys > Harness access (MCP)", () => {
 
 describe("harnessConnectLines", () => {
   it("bridges a local-only client with mcp-remote, and describes any other client in the common shape", () => {
-    const lines = harnessConnectLines("https://easy.example.test", "<key>");
+    const lines = harnessConnectLines("https://easy.example.test", "<your key>");
     expect(lines.find((line) => line.harness === "Local-only clients")?.line).toBe(
-      'npx mcp-remote https://easy.example.test/mcp --header "Authorization: Bearer <key>"',
+      'npx mcp-remote https://easy.example.test/mcp --header "Authorization: Bearer <your key>"',
     );
     expect(JSON.parse(lines.find((line) => line.harness === "Any MCP client")!.line)).toEqual({
       mcpServers: {
-        easy: { type: "http", url: "https://easy.example.test/mcp", headers: { Authorization: "Bearer <key>" } },
+        easy: { type: "http", url: "https://easy.example.test/mcp", headers: { Authorization: "Bearer <your key>" } },
       },
     });
   });
@@ -315,7 +383,7 @@ describe("harnessConnectLines", () => {
   it("points every harness at /mcp on the origin, with the key as a bearer token", () => {
     const lines = harnessConnectLines("https://easy.example.test/", "ek_x");
     expect(lines.find((line) => line.harness === "Codex")?.line).toBe(
-      'export EASY_TOKEN="ek_x" && codex mcp add easy --url https://easy.example.test/mcp --bearer-token-env-var EASY_TOKEN',
+      '[mcp_servers.easy]\nurl = "https://easy.example.test/mcp"\nhttp_headers = { Authorization = "Bearer ek_x" }',
     );
     expect(JSON.parse(lines.find((line) => line.harness === "Cursor")!.line)).toEqual({
       mcpServers: { easy: { url: "https://easy.example.test/mcp", headers: { Authorization: "Bearer ek_x" } } },

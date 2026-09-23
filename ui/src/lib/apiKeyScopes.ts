@@ -40,3 +40,12 @@ export const MCP_SCOPE_CHOICES: ReadonlyArray<{ scope: Exclude<McpScope, "mcp.ow
   { scope: "mcp.notify", label: "Notify", hint: "Send you a notification." },
   { scope: "mcp.memory", label: "Memory", hint: "Search and read what Easy knows." },
 ];
+
+/** The owner switch's name wherever a key's scopes are listed. */
+export const MCP_OWNER_LABEL = "Owner";
+
+/** A harness scope in the operator's words: its choice label, or Owner. */
+export function mcpScopeLabel(scope: string): string {
+  if (scope === "mcp.owner") return MCP_OWNER_LABEL;
+  return MCP_SCOPE_CHOICES.find((choice) => choice.scope === scope)?.label ?? scope;
+}

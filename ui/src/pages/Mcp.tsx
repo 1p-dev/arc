@@ -1,20 +1,24 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Copy, Download, KeyRound, TerminalSquare } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
-import { CopyBlock, HarnessConnectList, HarnessSetupPromptBox } from "@/components/mcp/HarnessSetup";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { CopyBlock, HarnessConnect } from "@/components/mcp/HarnessSetup";
+import { HarnessKeyPicker } from "@/components/mcp/HarnessKeyPicker";
 import { useGateway } from "@/gateway/hooks";
-import { MCP_SCOPE_CHOICES } from "@/lib/apiKeyScopes";
+import { MCP_OWNER_LABEL, MCP_SCOPE_CHOICES } from "@/lib/apiKeyScopes";
 import { copyText } from "@/lib/copy-text";
 import {
-  HARNESS_KEY_PLACEHOLDER,
   HARNESS_KEYS_PATH,
   HARNESS_SKILL_FALLBACK,
   HARNESS_SKILL_LOCATIONS,
+  HARNESS_WATCH_PROMPT,
+  harnessStdioConfig,
   mcpEndpointUrl,
 } from "@/lib/harnessConnect";
+import { heldKeySecret, useHarnessKeyChoice, useLiveHarnessKeys } from "@/lib/harnessKeys";
 import { HARNESS_SKILL_FILE_NAME, HARNESS_SKILL_TEXT, HARNESS_SKILL_VERSION } from "@/lib/harnessSkill";
 import { MCP_ANY_SCOPE, MCP_TOOL_SUMMARIES } from "@/lib/mcpTools";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
@@ -22,14 +26,18 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 /**
- * Admin > Communications > MCP: how a coding harness (Claude Code, Codex,
- * Cursor, VS Code, or any MCP client) connects to this instance, and what it
- * can do once it has (planning/easy-mcp/README.md).
+ * Admin > Communications > MCP: connect a coding harness (Claude Code, Codex,
+ * Cursor, VS Code, or any MCP client) to this instance, in three short steps
+ * (planning/easy-mcp/README.md; lane 7 of planning/easy-mcp/LOG.md).
  *
- * The one place the connection instructions live. Nothing here is a secret:
- * every line shows `<key>` where the key goes, and the key itself is only ever
- * shown by the dialog that creates it, on API keys > MCP, which links back
- * here. The page is instance-wide, so it ignores the project scope.
+ * 1. Key: create one, or choose an existing one and paste or reissue it. The
+ *    page then holds the secret in memory, and never in browser storage.
+ * 2. Harness: one prompt that has the harness do everything itself, or the
+ *    command and a short prompt to do it by hand, all with the key filled in.
+ * 3. Watch: the line that has the harness take up work Easy leaves for it.
+ *
+ * The detail sits in closed panels below. The page is instance-wide, so it
+ * ignores the project scope.
  */
 
 const MCP_ASSIST_DEF = defineAssist({
@@ -38,23 +46,27 @@ const MCP_ASSIST_DEF = defineAssist({
   coverage: {
     level: "info",
     notes:
-      "The assistant can explain how to connect a coding harness, what each line and the setup prompt do, and what a harness may do. Keys are made and revoked by the operator on API keys > MCP; no agent tool does either.",
+      "The assistant can explain each step, what the prompts do, what a harness may do and what reissuing a key means. Keys are created, pasted and reissued by the operator on this page; no agent tool does any of it, and the assistant never sees a key.",
   },
   summary:
-    "Admin > Communications > MCP: how a coding harness such as Claude Code, Codex, Cursor or VS Code connects to this " +
-    "installation over MCP. It shows the one server address (this installation's address followed by /mcp) with a copy " +
-    "button, then two steps: 1, one line of setup per harness, with <key> where the harness key goes (Claude Code, " +
-    "Codex, Cursor, VS Code, any MCP client over HTTP, and mcp-remote for clients that only run local servers); 2, a " +
-    "setup prompt to paste into the harness, which has it call the setup tool, save the Easy skill where it says, and " +
-    "say what it can do. Then what a harness can do, tool by tool and grouped by what its key allows, what Act as you " +
-    "means, how Easy leaves work for a harness, and the Easy skill itself to copy or download by hand. Keys are made " +
-    "on API keys > MCP.",
+    "Admin > Communications > MCP: connect a coding harness such as Claude Code, Codex, Cursor or VS Code to this " +
+    "installation over MCP. At the top is the server address (this installation's address followed by /mcp) with a " +
+    "copy button. Then three steps. 1, Key: a dropdown to create a new key (a name, what it may do as toggles, " +
+    "Read, Chat, Decide, Notify and Memory on and Owner off, and an expiry) or choose an existing MCP key and either " +
+    "paste the key the operator saved or reissue it. The key the page holds is shown masked with Show and Copy. " +
+    "2, Harness: tabs for Claude Code (the default), Codex, Cursor, VS Code and Other, each with Let the agent do it " +
+    "(one prompt to paste into the harness, which adds Easy's server to its own settings, says what the operator " +
+    "must do for it to load, calls the setup tool, saves the Easy skill and says what it can do) and Do it myself " +
+    "(the command or config, then a short setup prompt). 3, Watch: an optional line to paste when the harness " +
+    "should watch its Easy inbox. Below, closed panels: What a harness can do, The Easy skill, and Stdio-only clients.",
   context:
-    "A harness key is shown in full once, in the dialog that creates it, which has the same two steps with the key " +
-    "already filled in. Act as you is off by default: with it on, the harness's chat messages carry the operator's " +
-    "authority, so agents may use owner-only tools for it. Easy never starts or pushes to a harness: the operator " +
-    "starts the harness and tells it to connect to Easy and watch, and it reads its inbox and answers in the same chat. " +
-    "The setup prompt has the harness keep its skill current by itself, and checking for a newer skill is optional.",
+    "Easy keeps only a fingerprint of each key, so an existing key's secret can never be shown again. Pasting it " +
+    "keeps it in the page's memory only. Reissuing gives the same key (same id, contact, permissions and history) a " +
+    "new secret and stops the old one at once, everywhere it is used. The held key is filled into every prompt and " +
+    "command, shown masked until Show is pressed, and forgotten when the operator leaves the page. With no key held, " +
+    "everything says <your key>. Owner is off by default: with it on, the harness's chat messages carry the " +
+    "operator's authority, so agents may use owner-only tools for it. Easy never starts or pushes to a harness: the " +
+    "operator starts it and pastes the Watch line, and it reads its inbox and answers in the same chat.",
   skills: ["ui-mcp"],
   panel: {
     title: "MCP",
@@ -64,18 +76,17 @@ const MCP_ASSIST_DEF = defineAssist({
     {
       id: "connect-a-harness",
       label: "Help me connect my harness",
-      prompt:
-        "Help me connect my coding harness to Easy: which key to make, what to paste where, and how to check it worked.",
+      prompt: "Help me connect my coding harness to Easy: which key to use, what to paste where, and how to check it worked.",
     },
   ],
 });
 
-/** Each scope a key can be given, with the tools it opens, in the order the key dialog offers them. */
+/** Each scope a key can be given, with the tools it opens, in the order the key form offers them. */
 const TOOLS_BY_SCOPE = [
   {
     scope: MCP_ANY_SCOPE,
     label: "Every key",
-    hint: "Needs nothing ticked.",
+    hint: "Needs nothing on.",
     tools: MCP_TOOL_SUMMARIES.filter((tool) => tool.scope === MCP_ANY_SCOPE),
   },
   ...MCP_SCOPE_CHOICES.map((choice) => ({
@@ -86,22 +97,46 @@ const TOOLS_BY_SCOPE = [
   })),
 ];
 
-function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
+function Step({
+  n,
+  title,
+  hint,
+  id,
+  children,
+}: {
+  n: number;
+  title: string;
+  hint: string;
+  id: string;
+  children: ReactNode;
+}) {
   return (
-    <section className="space-y-3" aria-labelledby={id}>
-      <h2 id={id} className="text-base font-semibold">
-        {title}
-      </h2>
-      {children}
-    </section>
+    <li className="flex gap-3">
+      <span
+        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
+        aria-hidden="true"
+      >
+        {n}
+      </span>
+      <div className="min-w-0 flex-1 space-y-3">
+        <div>
+          <h2 id={id} className="text-base font-semibold">
+            {title}
+          </h2>
+          <p className="text-xs text-muted-foreground">{hint}</p>
+        </div>
+        {children}
+      </div>
+    </li>
   );
 }
 
-function KeysLink({ children }: { children: ReactNode }) {
+function Panel({ value, title, children }: { value: string; title: string; children: ReactNode }) {
   return (
-    <Link to={HARNESS_KEYS_PATH} className="underline underline-offset-2 hover:text-foreground">
-      {children}
-    </Link>
+    <AccordionItem value={value} className="border-border" data-mcp-panel={value}>
+      <AccordionTrigger className="py-3 text-sm hover:no-underline">{title}</AccordionTrigger>
+      <AccordionContent className="space-y-3">{children}</AccordionContent>
+    </AccordionItem>
   );
 }
 
@@ -112,11 +147,20 @@ export default function Mcp() {
   // URLs; the page's own origin when the gateway has not said.
   const origin = gw.httpBaseUrl || window.location.origin;
   const serverUrl = mcpEndpointUrl(origin);
+  const { keys, refresh } = useLiveHarnessKeys();
+  const keyChoice = useHarnessKeyChoice();
+  const keyStep = useRef<HTMLDivElement>(null);
+  const secret = heldKeySecret(keyChoice.held, keyChoice.revealed);
   const skillHref = `data:text/markdown;charset=utf-8,${encodeURIComponent(HARNESS_SKILL_TEXT)}`;
+
+  const backToKey = () => {
+    keyStep.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    keyStep.current?.querySelector<HTMLElement>("[data-harness-key-select]")?.focus();
+  };
 
   return (
     <PageShell>
-      <div className="space-y-8" data-assist-surface="Admin › MCP">
+      <div className="space-y-6" data-assist-surface="Admin › MCP">
         <PageHeader
           icon={TerminalSquare}
           title="MCP"
@@ -126,134 +170,143 @@ export default function Mcp() {
               title="Help with MCP"
             />
           }
-          description="Connect a coding harness such as Claude Code, Codex or Cursor to Easy. It can then read your chats, talk to your agents and take on work they leave for it, as a contact of its own."
+          description="Connect Claude Code, Codex, Cursor or another coding harness to Easy. It can then read your chats, talk to your agents and take on work they leave for it."
           actions={
-            <Button asChild size="sm" className="h-8 text-xs">
+            <Button asChild variant="outline" size="sm" className="h-8 text-xs">
               <Link to={HARNESS_KEYS_PATH}>
                 <KeyRound aria-hidden="true" />
-                Create a key: API keys → MCP
+                Manage keys
               </Link>
             </Button>
           }
         />
 
-        <Section title="Server address" id="mcp-server-address">
-          <div className="flex items-center gap-1">
-            <code
-              className="min-w-0 flex-1 truncate rounded bg-muted/60 px-2 py-1.5 font-mono text-xs"
-              title={serverUrl}
-              data-mcp-server-url
-            >
-              {serverUrl}
-            </code>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 shrink-0"
-              title="Copy server address"
-              aria-label="Copy server address"
-              onClick={() => copyText(serverUrl, "Server address")}
-            >
-              <Copy aria-hidden="true" />
-            </Button>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Every harness connects here over HTTP, with a key of its own sent as a bearer token. Make one on{" "}
-            <KeysLink>API keys → MCP</KeysLink>; the dialog that creates it shows these same steps with the key
-            already in.
-          </p>
-        </Section>
+        <div className="flex items-center gap-2">
+          <span className="shrink-0 text-xs font-medium text-muted-foreground">Server</span>
+          <code
+            className="min-w-0 flex-1 truncate rounded bg-muted/60 px-2 py-1.5 font-mono text-xs"
+            title={serverUrl}
+            data-mcp-server-url
+          >
+            {serverUrl}
+          </code>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 shrink-0"
+            title="Copy server address"
+            aria-label="Copy server address"
+            onClick={() => copyText(serverUrl, "Server address")}
+          >
+            <Copy aria-hidden="true" />
+          </Button>
+        </div>
 
-        <Section title="1. Add the server" id="mcp-add-server">
-          <p className="text-xs text-muted-foreground">
-            Put your key where it says <code className="font-mono">{HARNESS_KEY_PLACEHOLDER}</code>.
-          </p>
-          <HarnessConnectList origin={origin} token={HARNESS_KEY_PLACEHOLDER} />
-        </Section>
-
-        <Section title="2. Paste this prompt into your harness" id="mcp-setup-prompt">
-          <p className="text-xs text-muted-foreground">
-            The harness sets itself up: it asks Easy who it is here, saves the Easy skill where its own harness
-            keeps skills, and tells you what it can do. It keeps the skill up to date the same way.
-          </p>
-          <HarnessSetupPromptBox origin={origin} />
-        </Section>
-
-        <Section title="What a harness can do" id="mcp-capabilities">
-          <p className="text-xs text-muted-foreground">
-            You choose what each key may do when you create it, and the harness sees only the tools its key allows.
-          </p>
-          <div className="divide-y divide-border border-y border-border" data-mcp-capabilities>
-            {TOOLS_BY_SCOPE.map((group) => (
-              <div key={group.scope} className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4" data-mcp-scope={group.scope}>
-                <div className="sm:w-48 sm:shrink-0">
-                  <div className="text-sm font-medium text-foreground">{group.label}</div>
-                  <div className="text-xs text-muted-foreground">{group.hint}</div>
-                </div>
-                <ul className="min-w-0 flex-1 space-y-0.5 text-xs text-muted-foreground">
-                  {group.tools.map((tool) => (
-                    <li key={tool.name}>
-                      <code className="font-mono text-foreground">{tool.name}</code> · {tool.what}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-            <div className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4" data-mcp-scope="mcp.owner">
-              <div className="sm:w-48 sm:shrink-0">
-                <div className="text-sm font-medium text-foreground">Act as you</div>
-                <div className="text-xs text-muted-foreground">Off unless you tick it. Needs Chat.</div>
-              </div>
-              <p className="min-w-0 flex-1 text-xs text-muted-foreground">
-                With it on, agents treat the harness's messages with your authority, owner-only tools included.
-                Without it, what the harness says is shown as its own and never carries your authority. Turn it on
-                only for a harness you trust as yourself.
-              </p>
+        <ol className="space-y-8">
+          <Step n={1} id="mcp-step-key" title="Key" hint="The key your harness connects with.">
+            <div ref={keyStep} className="scroll-mt-24" data-assist-surface="Admin › MCP › Key">
+              <HarnessKeyPicker keys={keys} choice={keyChoice} onKeysChanged={refresh} />
             </div>
-          </div>
-        </Section>
+          </Step>
+          <Step n={2} id="mcp-step-harness" title="Harness" hint="Pick yours, then paste one prompt into it.">
+            <div data-assist-surface="Admin › MCP › Harness">
+              <HarnessConnect
+                origin={origin}
+                held={keyChoice.held}
+                revealed={keyChoice.revealed}
+                onNeedKey={backToKey}
+              />
+            </div>
+          </Step>
+          <Step n={3} id="mcp-step-watch" title="Watch" hint="Optional: when you want it to take up work Easy's agents leave for it.">
+            <CopyBlock label="Paste into your harness" text={HARNESS_WATCH_PROMPT} copyWhat="Watch prompt" wrap />
+          </Step>
+        </ol>
 
-        <Section title="Work Easy leaves for a harness" id="mcp-inbox">
-          <p className="text-sm text-muted-foreground">
-            Your agents can message a harness the way they message any contact. Start your harness and tell it to{" "}
-            <span className="font-medium text-foreground">connect to Easy and watch</span>: it reads its inbox and
-            answers in the same chat. Easy never starts a harness or reaches into it; the harness looks when it
-            chooses.
-          </p>
-        </Section>
+        <Accordion type="multiple" className="border-t border-border" data-assist-surface="Admin › MCP › More">
+          <Panel value="capabilities" title="What a harness can do">
+            <p className="text-xs text-muted-foreground">
+              A harness sees only the tools its key allows. You choose them when you create the key.
+            </p>
+            <div className="divide-y divide-border border-y border-border" data-mcp-capabilities>
+              {TOOLS_BY_SCOPE.map((group) => (
+                <div
+                  key={group.scope}
+                  className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4"
+                  data-mcp-scope={group.scope}
+                >
+                  <div className="sm:w-40 sm:shrink-0">
+                    <div className="text-sm font-medium text-foreground">{group.label}</div>
+                    <div className="text-xs text-muted-foreground">{group.hint}</div>
+                  </div>
+                  <ul className="min-w-0 flex-1 space-y-0.5 text-xs text-muted-foreground">
+                    {group.tools.map((tool) => (
+                      <li key={tool.name}>
+                        <code className="font-mono text-foreground">{tool.name}</code> · {tool.what}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              <div className="flex flex-col gap-1 py-2.5 sm:flex-row sm:gap-4" data-mcp-scope="mcp.owner">
+                <div className="sm:w-40 sm:shrink-0">
+                  <div className="text-sm font-medium text-foreground">{MCP_OWNER_LABEL}</div>
+                  <div className="text-xs text-muted-foreground">Off unless you turn it on. Needs Chat.</div>
+                </div>
+                <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+                  Agents treat the harness's messages with your authority, owner-only tools included. Without it,
+                  what the harness says is shown as its own and never carries your authority. Turn it on only for a
+                  harness you trust as yourself.
+                </p>
+              </div>
+            </div>
+          </Panel>
 
-        <Section title="The Easy skill" id="mcp-skill">
-          <p className="text-xs text-muted-foreground">
-            The setup prompt has the harness save this itself. To do it by hand, save it as{" "}
-            <code className="font-mono">{HARNESS_SKILL_FILE_NAME}</code> in the folder your harness reads.
-            {HARNESS_SKILL_VERSION ? <> This is version {HARNESS_SKILL_VERSION}.</> : null}
-          </p>
-          <ul className="space-y-1 text-xs text-muted-foreground" data-mcp-skill-locations>
-            {HARNESS_SKILL_LOCATIONS.map((location) => (
-              <li key={location.harness}>
-                <span className="font-medium text-foreground">{location.harness}</span> ·{" "}
-                <code className="font-mono">{location.user}</code> for every project, or{" "}
-                <code className="font-mono">{location.project}</code> for one
-              </li>
-            ))}
-            <li>{HARNESS_SKILL_FALLBACK}</li>
-          </ul>
-          <div className="flex flex-wrap gap-2">
+          <Panel value="skill" title="The Easy skill">
+            <p className="text-xs text-muted-foreground">
+              The prompts have the harness save this itself.
+              {HARNESS_SKILL_VERSION ? <> This is version {HARNESS_SKILL_VERSION}.</> : null} To do it by hand, save
+              it as <code className="font-mono">{HARNESS_SKILL_FILE_NAME}</code> in the folder your harness reads:
+            </p>
+            <ul className="space-y-1 text-xs text-muted-foreground" data-mcp-skill-locations>
+              {HARNESS_SKILL_LOCATIONS.map((location) => (
+                <li key={location.harness}>
+                  <span className="font-medium text-foreground">{location.harness}</span> ·{" "}
+                  <code className="font-mono">{location.user}</code> for every project, or{" "}
+                  <code className="font-mono">{location.project}</code> for one
+                </li>
+              ))}
+              <li>{HARNESS_SKILL_FALLBACK}</li>
+            </ul>
             <Button asChild variant="outline" size="sm" className="h-8 text-xs">
               <a href={skillHref} download={HARNESS_SKILL_FILE_NAME}>
                 <Download aria-hidden="true" />
                 Download {HARNESS_SKILL_FILE_NAME}
               </a>
             </Button>
-          </div>
-          <CopyBlock
-            label="The Easy skill"
-            hint={HARNESS_SKILL_VERSION ? `version ${HARNESS_SKILL_VERSION}` : undefined}
-            text={HARNESS_SKILL_TEXT}
-            copyWhat="Easy skill"
-            wrap
-          />
-        </Section>
+            <CopyBlock
+              label="The Easy skill"
+              hint={HARNESS_SKILL_VERSION ? `version ${HARNESS_SKILL_VERSION}` : undefined}
+              text={HARNESS_SKILL_TEXT}
+              copyWhat="Easy skill"
+              wrap
+            />
+          </Panel>
+
+          <Panel value="stdio" title="Stdio-only clients">
+            <p className="text-xs text-muted-foreground">
+              Some clients, such as Claude Desktop, run only local servers. <code className="font-mono">mcp-remote</code>{" "}
+              bridges them to Easy and needs Node.js on that computer. Add this to the client's MCP config (for Claude
+              Desktop, <code className="font-mono">claude_desktop_config.json</code>), then restart it.
+            </p>
+            <CopyBlock
+              label="Local server config"
+              text={harnessStdioConfig(origin, keyChoice.held?.token ?? null)}
+              copyWhat="Stdio config"
+              secret={secret}
+            />
+          </Panel>
+        </Accordion>
       </div>
     </PageShell>
   );

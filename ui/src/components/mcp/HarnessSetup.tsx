@@ -1,12 +1,23 @@
-import { Copy } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Copy, KeyRound } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { copyText } from "@/lib/copy-text";
-import { harnessConnectLines, harnessSetupPrompt } from "@/lib/harnessConnect";
+import {
+  DEFAULT_HARNESS,
+  HARNESS_KEY_PLACEHOLDER,
+  HARNESSES,
+  harnessAddByHand,
+  harnessAgentPrompt,
+  harnessSetupPrompt,
+  type HarnessId,
+} from "@/lib/harnessConnect";
+import { heldKeySecret, type HeldHarnessKey, type KeySecret } from "@/lib/harnessKeys";
 
 /**
- * The two steps that connect a coding harness to Easy, drawn the same way in
- * both places that show them: the MCP page, with `<key>` where the key goes,
- * and the dialog that shows a new key once, with the key already in. The words
- * and lines come from `lib/harnessConnect`; nothing here restates them.
+ * Connecting a harness, drawn the same way everywhere it is shown: the MCP
+ * page, and the API keys MCP tab once a key is held. The words and lines come
+ * from `lib/harnessConnect`; nothing here restates them.
  */
 
 export function CopyBlock({
@@ -15,6 +26,7 @@ export function CopyBlock({
   text,
   copyWhat,
   wrap = false,
+  secret,
 }: {
   label: string;
   hint?: string;
@@ -23,7 +35,10 @@ export function CopyBlock({
   copyWhat: string;
   /** Wrap long lines (a prompt) rather than scroll them (a command). */
   wrap?: boolean;
+  /** A key inside the text: masked on screen until revealed, always copied in full. */
+  secret?: KeySecret;
 }) {
+  const shown = secret && !secret.revealed && secret.value ? text.split(secret.value).join(secret.masked) : text;
   // A figure named for what it holds: a code block has no role of its own,
   // so a name on the <pre> itself would be dropped by assistive technology.
   return (
@@ -48,38 +63,128 @@ export function CopyBlock({
           wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"
         }`}
       >
-        {text}
+        {shown}
       </pre>
     </figure>
   );
 }
 
-/** Step 1: one line of setup per harness. */
-export function HarnessConnectList({ origin, token }: { origin: string; token: string }) {
+function SubStep({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
-    <div className="space-y-3" data-harness-connect-lines>
-      {harnessConnectLines(origin, token).map((entry) => (
-        <CopyBlock
-          key={entry.harness}
-          label={entry.harness}
-          hint={entry.where}
-          text={entry.line}
-          copyWhat={`${entry.harness} setup`}
-        />
-      ))}
-    </div>
+    <li className="space-y-2">
+      <div className="text-xs font-medium text-foreground">
+        {n}. {title}
+      </div>
+      {children}
+    </li>
   );
 }
 
-/** Step 2: the prompt that has the harness set itself up. */
-export function HarnessSetupPromptBox({ origin, keyLabel }: { origin: string; keyLabel?: string }) {
+type ConnectMode = "agent" | "manual";
+
+/**
+ * Step 2 of the MCP page: pick the harness (Claude Code first), then either
+ * one prompt that has the harness do everything itself, or the command and
+ * the short setup prompt to do it by hand. Every block carries the held key,
+ * or `<your key>` with a way back to the key step when there is none.
+ */
+export function HarnessConnect({
+  origin,
+  held,
+  revealed,
+  onNeedKey,
+}: {
+  origin: string;
+  held: HeldHarnessKey | null;
+  revealed: boolean;
+  /** Takes the operator back to the key step; omitted where the key is chosen just above. */
+  onNeedKey?: () => void;
+}) {
+  const [harness, setHarness] = useState<HarnessId>(DEFAULT_HARNESS);
+  const [mode, setMode] = useState<ConnectMode>("agent");
+  const key = held?.token ?? null;
+  const secret = heldKeySecret(held, revealed);
+
   return (
-    <CopyBlock
-      label="Setup prompt"
-      hint="Paste it into your harness once the server is added."
-      text={harnessSetupPrompt(origin, keyLabel)}
-      copyWhat="Setup prompt"
-      wrap
-    />
+    <div className="space-y-3" data-harness-connect>
+      {key ? null : (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-md border border-l-4 border-border border-l-amber-400 px-3 py-2 text-xs text-muted-foreground"
+          data-harness-no-key
+        >
+          <span className="min-w-0 flex-1">
+            No key yet, so everything below says <code className="font-mono text-foreground">{HARNESS_KEY_PLACEHOLDER}</code>
+            . Choose or create one in step 1 and it fills in.
+          </span>
+          {onNeedKey ? (
+            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={onNeedKey}>
+              <KeyRound aria-hidden="true" />
+              Choose a key
+            </Button>
+          ) : null}
+        </div>
+      )}
+
+      <Tabs value={harness} onValueChange={(value) => setHarness(value as HarnessId)}>
+        <TabsList variant="segmented" aria-label="Harness" className="h-9">
+          {HARNESSES.map((entry) => (
+            <TabsTrigger key={entry.id} variant="segmented" value={entry.id} className="h-7 text-xs">
+              {entry.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {HARNESSES.map((entry) => (
+          <TabsContent key={entry.id} value={entry.id} className="mt-3" data-harness={entry.id}>
+            <Tabs value={mode} onValueChange={(value) => setMode(value as ConnectMode)}>
+              <TabsList variant="underline" aria-label={`How to connect ${entry.label}`}>
+                <TabsTrigger variant="underline" value="agent" className="pb-2 text-xs">
+                  Let the agent do it
+                </TabsTrigger>
+                <TabsTrigger variant="underline" value="manual" className="pb-2 text-xs">
+                  Do it myself
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value="agent" className="mt-3 space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  Paste this into {entry.called}. It adds Easy, sets
+                  itself up and tells you what it can do.
+                </p>
+                <CopyBlock
+                  label="Agent prompt"
+                  text={harnessAgentPrompt(entry.id, origin, key)}
+                  copyWhat={`${entry.label} agent prompt`}
+                  secret={secret}
+                  wrap
+                />
+              </TabsContent>
+              <TabsContent value="manual" className="mt-3">
+                <ol className="space-y-4">
+                  <SubStep n={1} title="Add the server">
+                    {harnessAddByHand(entry.id, origin, key).map((snippet) => (
+                      <CopyBlock
+                        key={snippet.label}
+                        label={snippet.label}
+                        hint={snippet.where}
+                        text={snippet.text}
+                        copyWhat={`${snippet.label} setup`}
+                        secret={secret}
+                      />
+                    ))}
+                  </SubStep>
+                  <SubStep n={2} title={`Then paste this into ${entry.called}`}>
+                    <CopyBlock
+                      label="Setup prompt"
+                      text={harnessSetupPrompt(origin, held?.record.name)}
+                      copyWhat="Setup prompt"
+                      wrap
+                    />
+                  </SubStep>
+                </ol>
+              </TabsContent>
+            </Tabs>
+          </TabsContent>
+        ))}
+      </Tabs>
+    </div>
   );
 }
