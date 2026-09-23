@@ -5,6 +5,7 @@ import { NotesDrawer } from "./NotesDrawer";
 import { NotesPopover } from "./NotesPopover";
 import { useStickerCapable } from "./useStickerCapable";
 import { cn } from "@/lib/utils";
+import { HeaderSelectedCaret } from "@/components/HeaderSelectedCaret";
 
 const buttonClass = (ready: boolean) =>
   cn(
@@ -15,17 +16,6 @@ const buttonClass = (ready: boolean) =>
     "data-[state=open]:bg-[hsl(var(--card-foreground))] data-[state=open]:text-[hsl(var(--card))] data-[state=open]:border-[hsl(var(--card-foreground))]",
     !ready && "opacity-50 cursor-not-allowed",
   );
-
-// White downward caret shown beneath a header icon button while its dropdown is
-// open. Sits in the gutter between the 40px icon and the header's bottom edge.
-function SelectedCaret() {
-  return (
-    <span
-      aria-hidden
-      className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-[hsl(var(--card-foreground))] origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
-    />
-  );
-}
 
 export function NotesButton() {
   const { ready } = useNotes();
@@ -44,7 +34,7 @@ export function NotesButton() {
             title="Notes"
           >
             <NotebookPen className="w-5 h-5" />
-            <SelectedCaret />
+            <HeaderSelectedCaret />
           </button>
         }
       />

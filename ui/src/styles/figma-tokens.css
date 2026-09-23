@@ -136,7 +136,7 @@
   /* -----------------------------------------------------------
    * Topbar / Sidebar geometry (referenced by Layout & PageShell)
    * --------------------------------------------------------- */
-  --topbar-height: 64px;
+  --topbar-height: 52px;
   --sidebar-width: 393px;
   --sidebar-width-collapsed: 72px;
 }

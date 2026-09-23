@@ -63,6 +63,7 @@ import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
 import CompactLayout from "./CompactLayout";
 import MobileSidebarDrawer from "./mobile/MobileSidebarDrawer";
 import { HeaderMenuScrim } from "./HeaderMenuScrim";
+import { HeaderSelectedCaret } from "./HeaderSelectedCaret";
 import { ProjectSelector } from "./ProjectSelector";
 import { ChatAgentFilter } from "./search/ChatAgentFilter";
 import { ResponsiveTab } from "./ui/responsive-tab-header";
@@ -1511,10 +1512,7 @@ function HeaderStatusIndicator() {
                 }`}
               />
             </span>
-            <span
-              aria-hidden
-              className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-[hsl(var(--card-foreground))] origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
-            />
+            <HeaderSelectedCaret />
           </button>
         </PopoverTrigger>
         <PopoverContent
