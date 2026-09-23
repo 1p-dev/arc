@@ -75,13 +75,25 @@ import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
  * docstrings stated the opposite as a guarantee. Found by the independent
  * review of A2A section 02 chunk B, 2026-09-20.
  *
+ * ONE EXCEPTION, AND IT IS THE OPERATOR'S OWN CHOICE: a coding harness the
+ * operator connected over MCP and let act for them (`mcp.owner`). It rides the
+ * same `remote_peer` door, and is the owner, source `delegated`, only when the
+ * ingress has looked its key up and found it live with that scope. That is a
+ * fact about the operator's own key on this instance, not anything a peer on
+ * another one can say, and the arm checks the harness's channel so no A2A
+ * turn can reach it.
+ *
  * Fails closed: no stamp and no owner-bearing connection is `none`, and a run
  * that resolved `none` gets the owner-only tools stripped exactly as before.
  */
 import type { InputProvenanceKind } from "../sessions/input-provenance.js";
+import { MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
 
-/** Which of the two arms made this turn an owner turn, for the run's log line. */
-export type SessionOwnerAuthoritySource = "connection" | "session-stamp" | "none";
+/**
+ * Which arm made this turn an owner turn, for the run's log line. `delegated`
+ * is a harness acting for the operator under the owner switch (below).
+ */
+export type SessionOwnerAuthoritySource = "connection" | "session-stamp" | "delegated" | "none";
 
 export type SessionOwnerAuthority = {
   isOwner: boolean;
@@ -140,8 +152,28 @@ export function resolveSessionOwnerAuthority(params: {
    * ingress with nothing to say passes nothing.
    */
   senderProvenanceKind?: InputProvenanceKind;
+  /** The `sourceChannel` the ingress declared with that kind. */
+  senderSourceChannel?: string;
+  /**
+   * The ingress looked the turn's harness key up and found it live with the
+   * owner switch (`gateway/mcp-owner-delegation.ts`). A fact, computed outside
+   * this pure function; only a harness turn is ever given it.
+   */
+  mcpOwnerDelegationLive?: boolean;
 }): SessionOwnerAuthority {
   if (senderIsRemotePeer(params.senderProvenanceKind)) {
+    // THE ONE ARM BEFORE THE REFUSAL: a coding harness the operator connected
+    // and let act for them (`mcp.owner`, planning/easy-mcp/README.md "Owner
+    // switch"). It arrives on the same `remote_peer` door as a connected
+    // instance, and it is told apart by its channel, which the door asserts
+    // together with the harness's own peer id namespace
+    // (`gateway/session-input-runtime.ts`), so an A2A peer never reaches this
+    // arm whatever its author says. `delegated` never mints the session's
+    // stamp (`shouldStampSessionOwnerAuthority`): the authority is the key's,
+    // and it ends when the key does.
+    if (senderIsMcpHarness(params.senderSourceChannel) && params.mcpOwnerDelegationLive === true) {
+      return { isOwner: true, source: "delegated" };
+    }
     return { isOwner: false, source: "none" };
   }
   if (connectionCarriesOwnerAuthority(params.connection)) {
@@ -162,6 +194,11 @@ export function resolveSessionOwnerAuthority(params: {
  */
 export function senderIsRemotePeer(kind: InputProvenanceKind | undefined): boolean {
   return kind === "remote_peer";
+}
+
+/** Is this peer turn's channel a harness's? Only ever asked of a `remote_peer` turn. */
+export function senderIsMcpHarness(sourceChannel: string | undefined): boolean {
+  return sourceChannel === MCP_HARNESS_CHANNEL;
 }
 
 /**

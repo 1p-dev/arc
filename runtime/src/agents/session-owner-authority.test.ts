@@ -215,3 +215,64 @@ describe("a remote peer is never the session owner", () => {
     }
   });
 });
+
+/**
+ * The owner switch (planning/easy-mcp/README.md, "Owner switch"): a coding
+ * harness the operator connected over MCP is the owner, source `delegated`,
+ * when the ingress looked its key up and found it live with `mcp.owner`. The
+ * one arm before the remote-peer refusal, and the one pin that matters: an A2A
+ * peer never passes it.
+ */
+describe("the owner switch for a harness", () => {
+  it("makes a harness turn the owner, delegated, on the fact and on nothing else", () => {
+    expect(
+      resolveSessionOwnerAuthority({
+        senderProvenanceKind: "remote_peer",
+        senderSourceChannel: "mcp",
+        mcpOwnerDelegationLive: true,
+      }),
+    ).toEqual({ isOwner: true, source: "delegated" });
+    for (const live of [false, undefined]) {
+      expect(
+        resolveSessionOwnerAuthority({
+          sessionOwnerAuthority: true,
+          connection: { scopes: [ADMIN_SCOPE] },
+          senderProvenanceKind: "remote_peer",
+          senderSourceChannel: "mcp",
+          mcpOwnerDelegationLive: live,
+        }),
+      ).toEqual({ isOwner: false, source: "none" });
+    }
+  });
+
+  it("never makes an A2A peer the owner, whatever it is handed", () => {
+    for (const senderSourceChannel of ["a2a", undefined, "webchat"]) {
+      expect(
+        resolveSessionOwnerAuthority({
+          sessionOwnerAuthority: true,
+          connection: { scopes: [ADMIN_SCOPE] },
+          senderProvenanceKind: "remote_peer",
+          senderSourceChannel,
+          mcpOwnerDelegationLive: true,
+        }),
+      ).toEqual({ isOwner: false, source: "none" });
+    }
+  });
+
+  it("is not the arm for anybody who is not a peer", () => {
+    // The fact is only read on a remote_peer turn: an operator write turn with
+    // the channel and the fact is the ordinary table.
+    expect(
+      resolveSessionOwnerAuthority({
+        connection: { scopes: [WRITE_SCOPE] },
+        senderProvenanceKind: "external_user",
+        senderSourceChannel: "mcp",
+        mcpOwnerDelegationLive: true,
+      }),
+    ).toEqual({ isOwner: false, source: "none" });
+  });
+
+  it("never stamps the session: the authority is the key's, and ends with it", () => {
+    expect(shouldStampSessionOwnerAuthority({ isOwner: true, source: "delegated" })).toBe(false);
+  });
+});

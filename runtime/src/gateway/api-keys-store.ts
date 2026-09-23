@@ -351,3 +351,33 @@ export function touchApiKeyUsage(id: string, nowMs: number = Date.now()): void {
     )
     .run(nowMs - LAST_USED_WRITE_THROTTLE_MS, nowMs, id);
 }
+
+/**
+ * The key with this id, when it is live: not revoked and not expired. Fails
+ * closed like `resolveApiKeyByToken`: an unknown, revoked or expired id and any
+ * storage error all answer null. For a caller that holds a key's id rather
+ * than its token, such as a queued harness turn asking whether the owner
+ * switch still stands (`gateway/mcp-owner-delegation.ts`), so revoking a key
+ * also covers what it queued.
+ */
+export function resolveLiveApiKeyById(id: string, nowMs: number = Date.now()): ApiKeyRecord | null {
+  try {
+    const row = getEasyDb()
+      .prepare(
+        `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
+              use_count, store_preview
+           FROM api_keys
+          WHERE id = ?`,
+      )
+      .get(id) as ApiKeyRow | undefined;
+    if (!row || row.revoked_at !== null) {
+      return null;
+    }
+    if (row.expires_at !== null && row.expires_at <= nowMs) {
+      return null;
+    }
+    return toRecord(row);
+  } catch {
+    return null;
+  }
+}

@@ -33,8 +33,13 @@
 
 import type { SessionParticipant } from "../../config/sessions/types.js";
 import { readContactModelLabel } from "../../flowdown/runtime/contacts.js";
+import { isMcpOwnerDelegationLive } from "../../gateway/mcp-owner-delegation.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
-import type { RemoteSpeakerContact, TeamChatRemoteAuthor } from "../../sessions/remote-author.js";
+import {
+  isMcpHarnessPeerId,
+  type RemoteSpeakerContact,
+  type TeamChatRemoteAuthor,
+} from "../../sessions/remote-author.js";
 import { a2aConversationRef } from "./hosted-session-key.js";
 
 /**
@@ -63,13 +68,25 @@ function readParticipants(sessionKey: string): SessionParticipant[] {
   return loadSessionEntry(sessionKey).entry?.participants ?? [];
 }
 
-/** One participant's contact, by primary key, or undefined. */
+/**
+ * One participant's contact, by primary key, or undefined.
+ *
+ * A HARNESS ALSO SAYS WHETHER IT ACTS FOR THE OPERATOR, read from its key as
+ * of this turn (`gateway/mcp-owner-delegation.ts`), so the tag says `acting
+ * for the operator` exactly when the `agent` method made the turn an owner
+ * turn, and stops saying it from the turn after a revoke.
+ */
 function readSpeakerContact(participant: SessionParticipant): RemoteSpeakerContact | undefined {
   if (!participant.contactId) {
     return undefined;
   }
   const label = readContactModelLabel(participant.contactId, participant.channelId);
-  return label ?? undefined;
+  if (!label) {
+    return undefined;
+  }
+  return isMcpHarnessPeerId(participant.peerId)
+    ? { ...label, actingForOperator: isMcpOwnerDelegationLive(participant.peerId) }
+    : label;
 }
 
 /**
@@ -95,7 +112,7 @@ export function createRemoteSpeakerResolver(sessionKey: string | undefined): Rem
       if (!participant?.contactId || matching.some((row) => row.contactId !== participant.contactId)) {
         return undefined;
       }
-      const key = `${participant.contactId}/${participant.channelId ?? ""}`;
+      const key = `${participant.contactId}/${participant.channelId ?? ""}/${participant.peerId}`;
       if (!contacts.has(key)) {
         contacts.set(key, readSpeakerContact(participant));
       }

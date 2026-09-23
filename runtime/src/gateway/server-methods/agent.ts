@@ -9,6 +9,7 @@ import type { ModelPinRefusal } from "../../agents/model-selection.js";
 import type { AgentModelNotInCatalogueRefusal } from "../../agents/session-model-authority.js";
 import {
   resolveSessionOwnerAuthority,
+  senderIsMcpHarness,
   shouldStampSessionOwnerAuthority,
   type SessionOwnerAuthority,
   type SessionOwnerAuthorityConnection,
@@ -78,6 +79,7 @@ import {
   formatInlineUserTurnRejection,
   getInlineUserTurnRejection,
 } from "../inline-user-turn-limit.js";
+import { isMcpOwnerDelegationLive } from "../mcp-owner-delegation.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import { GATEWAY_CLIENT_CAPS, GATEWAY_CLIENT_IDS, hasGatewayClientCap } from "../protocol/client-info.js";
 import {
@@ -467,6 +469,28 @@ export const agentHandlers: GatewayRequestHandlers = {
     // remote peer must never be the owner on either of the two calls. The
     // default classification is computed further down and decides nothing.
     const declaredInputProvenance = normalizeInputProvenance(request.inputProvenance);
+    // A CODING HARNESS'S TURN (planning/easy-mcp/README.md, "Harness
+    // messages"): a `remote_peer` row the harness door wrote, dispatched by the
+    // durable queue, whose channel is the harness's. The door, not the
+    // declaration, as for every peer below: only the queue's own dispatch
+    // carries `allowRemoteAuthorAttribution`. Two things follow. Its text is
+    // never a command (no reset, no inline directive), and it is the owner
+    // only when its key is live with the owner switch, looked up now so a
+    // revoked key covers what it queued.
+    const harnessTurn =
+      resolveAllowRemoteAuthorFromClient(client) &&
+      declaredInputProvenance?.kind === "remote_peer" &&
+      senderIsMcpHarness(declaredInputProvenance.sourceChannel);
+    const mcpOwnerDelegationLive =
+      harnessTurn && isMcpOwnerDelegationLive(declaredInputProvenance?.remoteAuthor?.peerId);
+    const declaredSender = declaredInputProvenance
+      ? {
+          senderProvenanceKind: declaredInputProvenance.kind,
+          ...(declaredInputProvenance.sourceChannel
+            ? { senderSourceChannel: declaredInputProvenance.sourceChannel }
+            : {}),
+        }
+      : {};
     // Effective owner authority for this run. Platform-initiated turns (job
     // completion callbacks, needs-input prompts, announce turns) re-enter an
     // existing session on a synthetic WRITE-scope client, so the client check
@@ -474,7 +498,8 @@ export const agentHandlers: GatewayRequestHandlers = {
     // against the session's established authority once the entry is loaded below.
     let ownerAuthority: SessionOwnerAuthority = resolveSessionOwnerAuthority({
       connection: ownerAuthorityConnection,
-      ...(declaredInputProvenance ? { senderProvenanceKind: declaredInputProvenance.kind } : {}),
+      ...declaredSender,
+      mcpOwnerDelegationLive,
     });
     let senderIsOwner = ownerAuthority.isOwner;
     const allowModelOverride = resolveAllowModelOverrideFromClient(client);
@@ -971,7 +996,8 @@ export const agentHandlers: GatewayRequestHandlers = {
     let isNewSession = false;
     let skipTimestampInjection = false;
 
-    const resetCommandMatch = inlineUserTurnRejection ? null : message.match(RESET_COMMAND_RE);
+    // A harness's text is never a command: `/reset` from one is words.
+    const resetCommandMatch = inlineUserTurnRejection || harnessTurn ? null : message.match(RESET_COMMAND_RE);
     if (resetCommandMatch && requestedSessionKey) {
       if (!canResetSession) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${ADMIN_SCOPE}`));
@@ -1054,9 +1080,11 @@ export const agentHandlers: GatewayRequestHandlers = {
         connection: ownerAuthorityConnection,
         senderIsExternalUser: declaredExternalUser,
         // A peer on another instance is never this session's owner, whatever
-        // the stamp says and whatever connection carried the turn. The rule is
-        // the resolver's; this is the fact it needs.
-        ...(declaredInputProvenance ? { senderProvenanceKind: declaredInputProvenance.kind } : {}),
+        // the stamp says and whatever connection carried the turn; a harness
+        // is, only under a live owner switch. The rule is the resolver's;
+        // these are the facts it needs.
+        ...declaredSender,
+        mcpOwnerDelegationLive,
       });
       senderIsOwner = ownerAuthority.isOwner;
       const deliveryFields = normalizeSessionDeliveryFields(entry);
@@ -1602,6 +1630,8 @@ export const agentHandlers: GatewayRequestHandlers = {
         }),
         senderIsOwner,
         ownerAuthoritySource: ownerAuthority.source,
+        // Nor an inline directive: a harness's `/model x` is words too.
+        ...(harnessTurn ? { parseInlineDirectives: false } : {}),
         allowModelOverride,
         allowPassthroughSession: runtimeAgentId === FALLBACK_AGENT_ID,
         // Agent RPC runs execute inside the runtime and must use its pinned
