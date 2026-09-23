@@ -137,6 +137,28 @@ export function isRemotePeerInputProvenance(value: unknown): boolean {
   return normalizeInputProvenance(value)?.kind === "remote_peer";
 }
 
+/**
+ * May this turn's text act as a command? The one rule (#773).
+ *
+ * A reset (`/new`, `/reset`), an inline `/model` and the agent library's own
+ * slash layer (a `/skill:` or a prompt template) each read a turn's text as an
+ * instruction to the runtime rather than as words to the model. That is the
+ * operator's to do. A `remote_peer` turn is somebody else speaking: a paired
+ * instance, a public link's visitor, a file transfer's notice, or a coding
+ * harness over MCP. Their text reaches the model exactly as they sent it, so
+ * `/model x hello` from a peer is three words and switches nothing.
+ *
+ * DECIDED BY WHO SPOKE, never by wording or by the connection's scope. And the
+ * declaration is enough, with no door to prove it, because this only ever takes
+ * something away: a turn that says it is somebody else's is taken at its word
+ * for what it may not do. The owner writing privately in a chat another instance
+ * opened is `external_user` (`A2A_HOSTED_OWNER_PROVENANCE`), so their commands
+ * stand.
+ */
+export function inputProvenanceAllowsCommands(value: unknown): boolean {
+  return !isRemotePeerInputProvenance(value);
+}
+
 /** The author of a remote peer's message, for a reader that renders it. */
 export function readRemotePeerAuthor(value: unknown): TeamChatRemoteAuthor | undefined {
   const provenance = normalizeInputProvenance(value);

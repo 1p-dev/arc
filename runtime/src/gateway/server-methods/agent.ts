@@ -51,7 +51,11 @@ import {
   parseAgentSessionKey,
 } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
-import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
+import {
+  inputProvenanceAllowsCommands,
+  normalizeInputProvenance,
+  type InputProvenance,
+} from "../../sessions/input-provenance.js";
 import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { announceSessionSettingsChange, type SessionSettingsDelta } from "../../sessions/settings-change.js";
@@ -469,14 +473,18 @@ export const agentHandlers: GatewayRequestHandlers = {
     // remote peer must never be the owner on either of the two calls. The
     // default classification is computed further down and decides nothing.
     const declaredInputProvenance = normalizeInputProvenance(request.inputProvenance);
+    // WHETHER THIS TURN'S TEXT MAY BE A COMMAND: no reset and no inline
+    // directive for anybody but the operator. One rule for every `remote_peer`
+    // turn (an A2A peer, a public link's visitor, a file transfer's notice, a
+    // coding harness), owned by `inputProvenanceAllowsCommands` (#773).
+    const textMayCommand = inputProvenanceAllowsCommands(declaredInputProvenance);
     // A CODING HARNESS'S TURN (planning/easy-mcp/README.md, "Harness
     // messages"): a `remote_peer` row the harness door wrote, dispatched by the
     // durable queue, whose channel is the harness's. The door, not the
     // declaration, as for every peer below: only the queue's own dispatch
-    // carries `allowRemoteAuthorAttribution`. Two things follow. Its text is
-    // never a command (no reset, no inline directive), and it is the owner
-    // only when its key is live with the owner switch, looked up now so a
-    // revoked key covers what it queued.
+    // carries `allowRemoteAuthorAttribution`. It is the owner only when its key
+    // is live with the owner switch, looked up now so a revoked key covers what
+    // it queued.
     const harnessTurn =
       resolveAllowRemoteAuthorFromClient(client) &&
       declaredInputProvenance?.kind === "remote_peer" &&
@@ -996,8 +1004,8 @@ export const agentHandlers: GatewayRequestHandlers = {
     let isNewSession = false;
     let skipTimestampInjection = false;
 
-    // A harness's text is never a command: `/reset` from one is words.
-    const resetCommandMatch = inlineUserTurnRejection || harnessTurn ? null : message.match(RESET_COMMAND_RE);
+    // A remote peer's text is never a command: `/reset` from one is words.
+    const resetCommandMatch = inlineUserTurnRejection || !textMayCommand ? null : message.match(RESET_COMMAND_RE);
     if (resetCommandMatch && requestedSessionKey) {
       if (!canResetSession) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${ADMIN_SCOPE}`));
@@ -1630,8 +1638,8 @@ export const agentHandlers: GatewayRequestHandlers = {
         }),
         senderIsOwner,
         ownerAuthoritySource: ownerAuthority.source,
-        // Nor an inline directive: a harness's `/model x` is words too.
-        ...(harnessTurn ? { parseInlineDirectives: false } : {}),
+        // Nor an inline directive: a remote peer's `/model x` is words too.
+        ...(textMayCommand ? {} : { parseInlineDirectives: false }),
         allowModelOverride,
         allowPassthroughSession: runtimeAgentId === FALLBACK_AGENT_ID,
         // Agent RPC runs execute inside the runtime and must use its pinned

@@ -149,7 +149,9 @@ export type AgentCommandOpts = {
    * false: its payloads are machine-built and may EMBED directive-shaped
    * text -- Fold summarising our own docs shipped chunks containing
    * "/model switch", which set a session model override of "switch" and
-   * dispatched as anthropic/switch (live incident, 2026-06-12).
+   * dispatched as anthropic/switch (live incident, 2026-06-12). The `agent`
+   * method sets false for every `remote_peer` turn, whose text is somebody
+   * else's words (`inputProvenanceAllowsCommands`, #773).
    */
   parseInlineDirectives?: boolean;
   /** Per-call stream param overrides (best-effort). */

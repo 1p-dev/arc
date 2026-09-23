@@ -641,6 +641,71 @@ describe("agentCommand", () => {
     });
   });
 
+  describe("a remote peer's `/model` (#773)", () => {
+    // The `agent` method runs every `remote_peer` turn with inline directives
+    // off (`inputProvenanceAllowsCommands`). What that buys, on the real store:
+    // the chat keeps its model and the model reads the peer's words as sent.
+    // The pair shows the flag is what decides, not something incidental.
+    async function peerSendsModelDirective(parseInlineDirectives: false | undefined) {
+      return await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:a2a:0123456789abcdef";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-peer-directive",
+            updatedAt: Date.now(),
+            providerOverride: "anthropic",
+            modelOverride: "claude-test-opus-d",
+          },
+        });
+        mockConfig(home, store, {
+          models: { "anthropic/claude-test-opus-d": {}, "openai/gpt-small": {} },
+        });
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
+        // Both models are real here, so a switch that happened sticks.
+        vi.mocked(loadModelCatalog).mockResolvedValue([
+          { id: "claude-test-opus-d", name: "Claude Test Opus D", provider: "anthropic" },
+          { id: "gpt-small", name: "GPT Small", provider: "openai" },
+        ]);
+
+        await agentCommandFromIngress(
+          {
+            message: "/model openai/gpt-small hello",
+            sessionKey,
+            senderIsOwner: false,
+            allowModelOverride: false,
+            inputProvenance: {
+              kind: "remote_peer",
+              sourceChannel: "a2a",
+              remoteAuthor: { kind: "agent", displayName: "Rae", peerId: "peer-acme" },
+            },
+            ...(parseInlineDirectives === false ? { parseInlineDirectives } : {}),
+          },
+          runtime,
+        );
+
+        return {
+          saved: readSessionStore<{ providerOverride?: string; modelOverride?: string }>(store)[sessionKey],
+          prompt: getLastEmbeddedCall()?.prompt,
+        };
+      });
+    }
+
+    it("keeps the chat's model and hands the model the words as sent", async () => {
+      const { saved, prompt } = await peerSendsModelDirective(false);
+
+      expect(saved).toMatchObject({ providerOverride: "anthropic", modelOverride: "claude-test-opus-d" });
+      expect(prompt).toBe("/model openai/gpt-small hello");
+    });
+
+    it("is what switched the chat's model while inline directives were on", async () => {
+      const { saved, prompt } = await peerSendsModelDirective(undefined);
+
+      expect(saved).toMatchObject({ providerOverride: "openai", modelOverride: "gpt-small" });
+      expect(prompt).toBe("hello");
+    });
+  });
+
   it("keeps the compact time out of the base and visible user prompts", async () => {
     const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 6, 6, 13, 30, 59));
     try {

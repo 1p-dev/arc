@@ -200,11 +200,12 @@ describe("a harness's text", () => {
     expect(dispatchedRun().parseInlineDirectives).toBe(false);
   });
 
-  it("leaves an A2A peer's turn as it was", async () => {
+  it("is the same rule as an A2A peer's, not a harness-only one (#773)", async () => {
     await invokeAgent(
-      harnessTurn({ kind: "agent", displayName: "Rae", peerId: "peer-1" }, "hello", { sourceChannel: "a2a" }),
+      harnessTurn({ kind: "agent", displayName: "Rae", peerId: "peer-1" }, "/reset", { sourceChannel: "a2a" }),
     );
 
-    expect(dispatchedRun().parseInlineDirectives).toBeUndefined();
+    expect(resetSpy).not.toHaveBeenCalled();
+    expect(dispatchedRun().parseInlineDirectives).toBe(false);
   });
 });

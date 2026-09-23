@@ -209,6 +209,7 @@ import {
   injectAttemptInboundSystemContext,
   installAttemptReplyTimeContext,
   resolveAttemptContextEngine,
+  resolveAttemptPromptOptions,
   resolveAttemptSystemPrompt,
   resolveAttemptUserPrompt,
   shouldLoadAttemptPromptImages,
@@ -3992,10 +3993,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 onCanonicalEntry: onEngramCanonicalEntry,
               }),
             );
-          } else if (imageResult.images.length > 0) {
-            await abortable(activeSession.prompt(effectivePrompt, { images: imageResult.images }));
           } else {
-            await abortable(activeSession.prompt(effectivePrompt));
+            await abortable(
+              activeSession.prompt(
+                effectivePrompt,
+                resolveAttemptPromptOptions({ inputProvenance: params.inputProvenance, images: imageResult.images }),
+              ),
+            );
           }
         } catch (err) {
           // Yield-triggered abort is intentional — treat as clean stop, not error.
