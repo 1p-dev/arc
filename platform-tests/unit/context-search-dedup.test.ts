@@ -19,8 +19,9 @@
  *
  * The rule these pins state:
  *
- *   - same file -- merge through `mergeSameFileResults`, which preserves both
- *     sides' line facts (the 2026-07-18 fix; still the control here);
+ *   - same file, meaning the same source AND the same path (#774) -- merge
+ *     through `mergeSameFileResults`, which preserves both sides' line facts
+ *     (the 2026-07-18 fix; still the control here);
  *   - different files, IDENTICAL normalised snippets -- one row, the
  *     higher-scored one, keeping its own path, span and score, with the other's
  *     provider tag and query provenance;
@@ -30,7 +31,11 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { deduplicateResults, interleaveResults } from "../../runtime/src/search/context-search-rank.js";
+import {
+  aggregateQueryBuckets,
+  deduplicateResults,
+  interleaveResults,
+} from "../../runtime/src/search/context-search-rank.js";
 import { type UnifiedResult } from "../../runtime/src/search/context-search-shared.js";
 
 /** 80 characters, so two rows can share the first 60 and still differ. */
@@ -96,13 +101,15 @@ describe("snippet dedup keeps two files as two results", () => {
   });
 
   it("still merges two rows of the SAME file, line facts preserved", () => {
-    // The control. A same-path pair never took the snippet branch and must
+    // The control. A same-file pair never took the snippet branch and must
     // not start to: `mergeSameFileResults` is what keeps the span, the
-    // sections and the better score on one row.
+    // sections and the better score on one row. The same file is one source's
+    // path (#774), so both rows come from the one Fold project: a rangeless
+    // whole-file hit and a ranged one.
     const rangeless: UnifiedResult = {
-      provider: "fts5",
+      provider: "fold:easy-docs",
       path: "library/docs/technical/reference/configuration.md",
-      snippet: `${SHARED_OPENING} The FTS5 copy of the same file.`,
+      snippet: `${SHARED_OPENING} The whole-file summary of the same file.`,
     };
     const ranged: UnifiedResult = {
       provider: "fold:easy-docs",
@@ -119,7 +126,7 @@ describe("snippet dedup keeps two files as two results", () => {
 
     expect(out).toHaveLength(1);
     expect(out[0].path).toBe("library/docs/technical/reference/configuration.md:71-95");
-    expect(out[0].provider).toBe("fold:easy-docs+fts5");
+    expect(out[0].provider).toBe("fold:easy-docs");
     expect(out[0].score).toBe(0.68);
     expect(out[0].lineStart).toBe(71);
     expect(out[0].sections).toEqual([{ range: "120-140", score: 0.6 }]);
@@ -246,5 +253,95 @@ describe("snippet dedup collapses genuinely identical content", () => {
     ]);
 
     expect(out).toHaveLength(2);
+  });
+});
+
+describe("a path names a file only inside its own source (#774)", () => {
+  /** Memory Spaces are engram-shaped, so two of them share file names. */
+  function spaceRow(space: string, overrides: Partial<UnifiedResult> = {}): UnifiedResult {
+    return {
+      provider: `fold:${space}`,
+      path: "memory.md:1-20",
+      filePath: "memory.md",
+      lineStart: 1,
+      lineEnd: 20,
+      snippet: `What the ${space} Space remembers about the payment run, in its own words.`,
+      score: 0.7,
+      ...overrides,
+    };
+  }
+
+  it("keeps two Spaces' memory.md as two rows, each on its own source with its own text", () => {
+    const out = deduplicateResults([
+      spaceRow("space-a", { score: 0.8 }),
+      spaceRow("space-b", { path: "memory.md:5-30", lineStart: 5, lineEnd: 30, score: 0.6 }),
+    ]);
+
+    expect(out).toHaveLength(2);
+    expect(out.map((r) => r.provider)).toEqual(["fold:space-a", "fold:space-b"]);
+    expect(out.map((r) => r.path)).toEqual(["memory.md:1-20", "memory.md:5-30"]);
+    expect(out[0].snippet).toContain("space-a");
+    expect(out[1].snippet).toContain("space-b");
+    // Neither row borrowed the other's span: the old merge added B's range to
+    // A's row as a section.
+    expect(out.map((r) => r.sections)).toEqual([undefined, undefined]);
+  });
+
+  it("still merges two hits of one file from the same source", () => {
+    const out = deduplicateResults([
+      spaceRow("space-a", { score: 0.8 }),
+      spaceRow("space-a", { path: "memory.md:40-60", lineStart: 40, lineEnd: 60, score: 0.5 }),
+    ]);
+
+    expect(out).toHaveLength(1);
+    expect(out[0].provider).toBe("fold:space-a");
+    expect(out[0].path).toBe("memory.md:1-20");
+    expect(out[0].sections).toEqual([{ range: ":40-60", score: 0.5 }]);
+  });
+
+  it("merges one source's file across two query angles, and keeps two sources apart there too", () => {
+    const merged = aggregateQueryBuckets([[spaceRow("space-a")], [spaceRow("space-a", { score: 0.6 })]]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].queryMatches).toEqual([
+      { angle: 0, score: 0.7 },
+      { angle: 1, score: 0.6 },
+    ]);
+
+    const apart = aggregateQueryBuckets([[spaceRow("space-a")], [spaceRow("space-b")]]);
+    expect(apart.map((r) => r.provider)).toEqual(["fold:space-a", "fold:space-b"]);
+  });
+
+  it("reads a merged row's source from the tag it lists first, the row whose path it carries", () => {
+    // A row the first pass collapsed wears `fold:space-a+fts5`; the second
+    // pass must still see it as space-a's memory.md. The other angle found a
+    // different span with different text, so only the file key can join them.
+    const collapsed = spaceRow("space-a", { provider: "fold:space-a+fts5" });
+    const otherSpan = spaceRow("space-a", {
+      path: "memory.md:40-60",
+      lineStart: 40,
+      lineEnd: 60,
+      snippet: "A later span of the same memory.md, which only the second query found.",
+      score: 0.6,
+    });
+    const out = aggregateQueryBuckets([[collapsed], [otherSpan]]);
+
+    expect(out).toHaveLength(1);
+    expect(out[0].provider.split("+")[0]).toBe("fold:space-a");
+    expect(out[0].sections).toEqual([{ range: ":40-60", score: 0.6 }]);
+  });
+
+  it("collapses identical text in two Spaces by the #677 rule, keeping the survivor's own source first", () => {
+    // Identical content is one result whatever file holds it (#677). The
+    // survivor keeps its own path and source, and the other Space stays named
+    // on its tag, so nothing is shown under the wrong Space.
+    const text = "This Space follows the engram layout: memory.md, then concepts, then events.";
+    const out = deduplicateResults([
+      spaceRow("space-a", { snippet: text, score: 0.5 }),
+      spaceRow("space-b", { snippet: text, score: 0.9 }),
+    ]);
+
+    expect(out).toHaveLength(1);
+    expect(out[0].provider).toBe("fold:space-b+fold:space-a");
+    expect(out[0].score).toBe(0.9);
   });
 });

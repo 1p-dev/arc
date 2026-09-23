@@ -109,6 +109,9 @@ let server: Server;
 let baseUrl: string;
 /** Fold project id per search the fixture server received, in arrival order. */
 let searchedProjects: string[];
+/** The file each Fold project's hit names. One per project by default; a case
+ *  can make two projects name the same relative path (#774). */
+let hitPathFor: (project: string) => string;
 
 /** A stable Fold project id per slug, so a request traces back to its source. */
 function foldProjectIdFor(slug: string): string {
@@ -128,7 +131,7 @@ function oneHit(project: string): { query: string; results: unknown[] } {
         score: 0.545,
         strength: 0.9995,
         combined_score: 0.681,
-        metadata: { file_path: `concepts/${project}.md` },
+        metadata: { file_path: hitPathFor(project) },
         created_at: new Date().toISOString(),
         line_start: 1,
         line_end: 17,
@@ -209,6 +212,7 @@ beforeEach(async () => {
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   searchedProjects = [];
+  hitPathFor = (project) => `concepts/${project}.md`;
 
   server = createServer((req, res) => {
     const match = /^\/projects\/([^/]+)\/search$/.exec(req.url ?? "");
@@ -447,5 +451,46 @@ describe("automatic search follows ownership, not project membership", () => {
 
     expect(searched()).toContain(blake);
     expect(result.text).not.toContain("explicit sources are unavailable");
+  });
+});
+
+describe("two Spaces' files that share a relative path (#774)", () => {
+  /**
+   * The rows the text files under the heading for `tag`. A heading is a line
+   * that is only `[<tag>...]`; the Space provenance lines above the results
+   * also open with the tag, and carry the title after it.
+   */
+  function rowsUnder(text: string, tag: string): string {
+    const lines = text.split("\n");
+    const start = lines.findIndex((line) => line.startsWith(`[${tag}`) && line.endsWith("]"));
+    if (start < 0) {
+      return "";
+    }
+    const end = lines.findIndex((line, index) => index > start && line.startsWith("["));
+    return lines.slice(start, end < 0 ? undefined : end).join("\n");
+  }
+
+  it("shows each Space's memory.md as its own row, under its own Space", async () => {
+    const projectId = createProject({ name: "Workshop" }).id;
+    const own = seedSpace({ slug: "rex-mem", primaryOwner: "rex" });
+    const shared = seedSpace({ slug: "team-kb", projectId });
+    hitPathFor = () => "memory.md";
+
+    const result = await handleSearchWithHits("rex", { query: QUERY }, undefined, projectId);
+
+    expect(searched()).toEqual(expect.arrayContaining([own, shared]));
+    const foldHits = result.hits.filter((hit) => hit.provider.startsWith("fold:"));
+    expect(foldHits.map((hit) => [hit.provider, hit.path, hit.snippet])).toEqual(
+      expect.arrayContaining([
+        ["fold:rex-mem", "memory.md:1-17", `Payment methods recorded in ${own}.`],
+        ["fold:team-kb", "memory.md:1-17", `Payment methods recorded in ${shared}.`],
+      ]),
+    );
+    expect(foldHits).toHaveLength(2);
+    // And in the text the agent reads, each row sits under its own source.
+    expect(rowsUnder(result.text, "fold:rex-mem")).toContain(`Payment methods recorded in ${own}.`);
+    expect(rowsUnder(result.text, "fold:rex-mem")).not.toContain(shared);
+    expect(rowsUnder(result.text, "fold:team-kb")).toContain(`Payment methods recorded in ${shared}.`);
+    expect(rowsUnder(result.text, "fold:team-kb")).not.toContain(own);
   });
 });
