@@ -7,6 +7,7 @@ import {
 } from "../../agents/avatar-cache.js";
 import { loadAgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
 import type { AgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
+import { handleGeneratedAvatarRequest } from "../../agents/generated-avatar.js";
 import { initHostSite, reconcileHostApps } from "../../agents/tools/host-site.js";
 import { serveFileHttpHandler } from "../../agents/tools/serve-file.js";
 import { createBrandingHttpHandler } from "../../branding/http-handler.js";
@@ -297,6 +298,12 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
       // shape below, because its path has two segments and would otherwise
       // 404 -- the same reason the project avatars are checked first.
       if (await handleA2aSharedAvatarRequest(req, res)) {
+        return;
+      }
+      // The generated face for an agent nobody has a picture of
+      // (`agents/generated-avatar.ts`): two segments too, so before the
+      // agent-id shape.
+      if (handleGeneratedAvatarRequest(req, res)) {
         return;
       }
       const parsedUrl = new URL(req.url ?? "/", "http://localhost");

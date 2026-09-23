@@ -670,8 +670,8 @@ describe("Connections page", () => {
     // and keeps the face made from the name. A control for the three above.
     const waiting = document.querySelector(`[data-a2a-request="${OUTGOING.requestId}"] img`);
     expect(waiting?.getAttribute("src")).not.toBe(PLANNER_FACE);
-    // A generated face, drawn in the page.
-    expect(waiting?.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
+    // A generated face, served by this instance.
+    expect(waiting?.getAttribute("src")).toMatch(/^\/__avatars__\/generated\/a2a-share/);
   });
 
   it("shows the card behind a pasted link before it asks anybody for anything", async () => {

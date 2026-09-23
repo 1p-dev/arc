@@ -1,63 +1,31 @@
 /**
  * The generated face: what an agent nobody has a picture of is drawn with.
  *
- * DRAWN HERE, NEVER FETCHED. It used to be a URL to DiceBear's public API, so
- * every browser that drew an agent without a picture asked a third party for
- * it, with the agent's id in the request (engram
- * `third-party-telemetry-opt-out.md`). The same library now renders the SVG in
- * the page, and the face is a data URI: no request at all, so it cannot fail
- * or leak, and the CSP's `img-src data:` already admits it.
+ * SERVED BY THIS INSTANCE, NEVER BY A THIRD PARTY. It used to be a URL to
+ * DiceBear's public API, so every browser that drew one asked a third party,
+ * with the agent's id in the request (engram `third-party-telemetry-opt-out.md`).
+ * The runtime now renders it (`runtime/src/agents/generated-avatar.ts`) on the
+ * avatar route, so this is a bare path of ours like every other avatar, and
+ * `resolveAvatarRef` turns it into a URL. Rendering it in the page instead
+ * would have cost the bundle about 118 KB gzipped for a fallback.
  *
- * DETERMINISTIC. One seed, one face, on every page and every reload: the seed
- * is the caller's (an agent id, or a peer- or contact-scoped id for a party
- * from outside) and the background is picked from the pool by the same hash as
- * before, so each seed keeps its colour slot.
- *
- * MEMOISED. Rendering walks the style's parts and builds a string of several
- * kilobytes; a roster or a chat draws the same few faces on every render, so
- * each seed is rendered once and kept, within a bound.
+ * DETERMINISTIC. One seed, one face: the seed is the caller's (an agent id, or
+ * a peer- or contact-scoped id for a party from outside). The version names the
+ * style and its revision, so the runtime can answer a URL carrying the current
+ * one as immutable, and a style change reaches every browser as a new URL.
  */
-import { createAvatar } from "@dicebear/core";
-import * as notionists from "@dicebear/notionists";
-
-/** The DiceBear style every generated face is drawn in. Changing the style is this one line. */
-export const GENERATED_FACE_STYLE = notionists;
 
 /**
- * Backgrounds, one per seed. Light tints of the house indigo, violet, blue and
- * sky: this style is black line art, which disappears on the dark shades the
- * earlier style was drawn on.
+ * The runtime's `GENERATED_AVATAR_VERSION`, copied because the UI cannot import
+ * across the wire; `test/generated-face.test.ts` reads the runtime file and
+ * fails when this drifts.
  */
-const BACKGROUND_POOL = ["c7d2fe", "e0e7ff", "ddd6fe", "bfdbfe", "bae6fd", "a5b4fc"];
+export const GENERATED_FACE_VERSION = "notionists-9.4.2-1";
 
-/**
- * How many faces are kept. Each is about 14 KB of text, so the bound is about
- * 3 MB; a page draws far fewer, and the bound only stops a long session
- * growing it for ever.
- */
-const MAX_CACHED_FACES = 200;
+/** The route the runtime serves generated faces on. */
+export const GENERATED_FACE_PATH_PREFIX = "/__avatars__/generated";
 
-const cache = new Map<string, string>();
-
-function hashSeed(seed: string): number {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) {
-    h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  }
-  return h;
-}
-
-/** The generated face for a seed, as a `data:` URI. */
-export function generatedFaceDataUri(seed: string): string {
-  const cached = cache.get(seed);
-  if (cached) return cached;
-  // Hashed on the encoded seed, as the pool index always was, so a seed keeps its colour.
-  const background = BACKGROUND_POOL[hashSeed(encodeURIComponent(seed)) % BACKGROUND_POOL.length];
-  const uri = createAvatar(GENERATED_FACE_STYLE, { seed, radius: 50, backgroundColor: [background] }).toDataUri();
-  if (cache.size >= MAX_CACHED_FACES) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
-  }
-  cache.set(seed, uri);
-  return uri;
+/** The path of the generated face for a seed. */
+export function generatedFacePath(seed: string): string {
+  return `${GENERATED_FACE_PATH_PREFIX}/${encodeURIComponent(seed)}?v=${GENERATED_FACE_VERSION}`;
 }

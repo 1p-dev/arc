@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearAgentAvatarImageCacheForTests } from "../../agents/avatar-http-image.js";
+import { GENERATED_AVATAR_VERSION } from "../../agents/generated-avatar.js";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
 import type { EasyConfig } from "../../config/config.js";
 import { listAgentsForGateway } from "../session-utils.js";
@@ -202,6 +203,59 @@ describe("/__avatars__ cache policy (#659)", () => {
 
     expect(recorded.status).toBe(404);
     expect(recorded.headers["cache-control"]).toBeUndefined();
+  });
+});
+
+/**
+ * The generated face for an agent nobody has a picture of, rendered here so no
+ * browser asks a third party for it (`agents/generated-avatar.ts`).
+ */
+describe("/__avatars__/generated/<seed>", () => {
+  const generated = (seed: string, version = GENERATED_AVATAR_VERSION) =>
+    `/__avatars__/generated/${encodeURIComponent(seed)}?v=${version}`;
+
+  it("serves a static SVG for the seed, immutable at the current version, locked down", async () => {
+    const served = await serve(generated("planner"));
+    expect(served.status).toBe(200);
+    expect(served.headers["content-type"]).toBe("image/svg+xml; charset=utf-8");
+    expect(served.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+    expect(served.headers["content-security-policy"]).toBe("default-src 'none'");
+    expect(served.headers["x-content-type-options"]).toBe("nosniff");
+    const svg = String(served.body);
+    expect(svg.startsWith("<svg")).toBe(true);
+    expect(svg).not.toMatch(/<script|<image\b|<foreignObject|\son[a-z]+=|href="https?:/i);
+    expect(Number(served.headers["content-length"])).toBe(bodyLength(served));
+  });
+
+  it("is one face per seed, and another for another seed", async () => {
+    const a = String((await serve(generated("planner"))).body);
+    expect(String((await serve(generated("planner"))).body)).toBe(a);
+    expect(String((await serve(generated("writer"))).body)).not.toBe(a);
+    // A seed with spaces and a colon, as a contact-scoped one is.
+    expect((await serve(generated("contact:contact_01 Speaker"))).status).toBe(200);
+  });
+
+  it("answers another version, but does not promise it", async () => {
+    const served = await serve(generated("planner", "personas-9.0.0"));
+    expect(served.status).toBe(200);
+    expect(served.headers["cache-control"]).not.toContain("immutable");
+    expect((await serve("/__avatars__/generated/planner")).headers["cache-control"]).not.toContain("immutable");
+  });
+
+  it("refuses a seed that is empty, too long, nested or holds control characters", async () => {
+    for (const url of [
+      "/__avatars__/generated/",
+      `/__avatars__/generated/${"a".repeat(300)}`,
+      "/__avatars__/generated/a/b",
+      "/__avatars__/generated/bad%0Aseed",
+      "/__avatars__/generated/%E0%A4%A",
+    ]) {
+      expect((await serve(url)).status, url).toBe(400);
+    }
+  });
+
+  it("is not mistaken for an agent called generated", async () => {
+    expect((await serve("/__avatars__/generated")).status).toBe(404);
   });
 });
 

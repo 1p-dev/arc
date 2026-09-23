@@ -1,64 +1,53 @@
-// The generated face is drawn in the page, never fetched: a data URI, the
-// same one for the same seed on every call, and no request to any host. The
-// brand mark, a harness's mark and the anonymous person keep their places in
-// front of it.
+// The generated face is served by this instance, never by a third party: a
+// bare path of ours on the avatar route, the same one for the same seed, with
+// the runtime's version in it. The brand mark, a harness's mark and the
+// anonymous person keep their places in front of it.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
-
-const render = vi.hoisted(() => ({ count: 0 }));
-
-vi.mock("@dicebear/core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@dicebear/core")>();
-  return {
-    ...actual,
-    createAvatar: (...args: Parameters<typeof actual.createAvatar>) => {
-      render.count++;
-      return actual.createAvatar(...args);
-    },
-  };
-});
-
-import { PERSON_AVATAR_URL, getAgentAvatarFallback, getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { describe, expect, it } from "vitest";
+import { PERSON_AVATAR_URL, getAgentAvatarFallback, getAgentAvatarUrl, setGatewayBaseUrl } from "@/lib/agentAvatar";
 import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
-import { generatedFaceDataUri } from "@/lib/generated-face";
-
-function svgOf(uri: string): string {
-  return decodeURIComponent(uri.slice(uri.indexOf(",") + 1));
-}
+import { GENERATED_FACE_PATH_PREFIX, GENERATED_FACE_VERSION, generatedFacePath } from "@/lib/generated-face";
 
 describe("the generated face", () => {
-  it("is a data URI with an SVG in it, never a URL", () => {
-    const uri = getAgentAvatarFallback({ id: "planner" });
-    expect(uri).toMatch(/^data:image\/svg\+xml/);
-    const svg = svgOf(uri);
-    expect(svg).toMatch(/^<svg[\s>]/);
-    // Nothing in it that a browser would load: no embedded image, no link out.
-    expect(svg).not.toMatch(/<image\b/);
-    expect(svg).not.toMatch(/href="https?:/);
-    expect(getAgentAvatarUrl({ id: "planner" })).toBe(uri);
+  it("is a path of ours on the avatar route, carrying the style's version", () => {
+    const face = getAgentAvatarFallback({ id: "planner" });
+    expect(face).toBe(`/__avatars__/generated/planner?v=${GENERATED_FACE_VERSION}`);
+    expect(getAgentAvatarUrl({ id: "planner" })).toBe(face);
   });
 
   it("is the same face for the same seed, and another for another seed", () => {
     expect(getAgentAvatarFallback({ id: "planner" })).toBe(getAgentAvatarFallback({ id: "planner" }));
     expect(getAgentAvatarFallback({ id: "planner" })).not.toBe(getAgentAvatarFallback({ id: "writer" }));
-    // Seeded as before: the id, else the name.
-    expect(getAgentAvatarFallback({ name: "Writer" })).toBe(generatedFaceDataUri("Writer"));
+    // Seeded as before: the id, else the name; encoded so any seed is one segment.
+    expect(getAgentAvatarFallback({ name: "Writer" })).toBe(generatedFacePath("Writer"));
+    expect(generatedFacePath("a2a:peer_1:agent:Help/er")).toBe(
+      `${GENERATED_FACE_PATH_PREFIX}/a2a%3Apeer_1%3Aagent%3AHelp%2Fer?v=${GENERATED_FACE_VERSION}`,
+    );
   });
 
-  it("renders each seed once", () => {
-    const before = render.count;
-    generatedFaceDataUri("seed-rendered-once");
-    generatedFaceDataUri("seed-rendered-once");
-    getAgentAvatarFallback({ id: "seed-rendered-once" });
-    expect(render.count - before).toBe(1);
+  it("is asked of the gateway when the page is not on the runtime's origin", () => {
+    setGatewayBaseUrl("https://gateway.example");
+    try {
+      expect(getAgentAvatarFallback({ id: "planner" })).toBe(
+        `https://gateway.example/__avatars__/generated/planner?v=${GENERATED_FACE_VERSION}`,
+      );
+    } finally {
+      setGatewayBaseUrl("");
+    }
   });
 
   it("stays behind the brand mark, a harness's mark and the anonymous person", () => {
     expect(getAgentAvatarFallback({ id: "main" })).toBe(EASY_MARK_DATA_URI);
     expect(getAgentAvatarFallback({ id: "claude" })).toBe("/claude-logo.png");
     expect(getAgentAvatarFallback({ id: "contact:c1", person: true })).toBe(PERSON_AVATAR_URL);
+  });
+
+  it("names the version and the route the runtime serves", () => {
+    const runtime = readFileSync("../runtime/src/agents/generated-avatar.ts", "utf8");
+    expect(runtime).toContain(`export const GENERATED_AVATAR_VERSION = "${GENERATED_FACE_VERSION}";`);
+    expect(runtime).toContain(`export const GENERATED_AVATAR_URL_PREFIX = "${GENERATED_FACE_PATH_PREFIX}";`);
   });
 
   it("is never asked of an external host anywhere in the UI source", () => {

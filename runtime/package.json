@@ -810,6 +810,8 @@
     "@anthropic-ai/vertex-sdk": "^0.14.4",
     "@aws-sdk/client-bedrock": "^3.1066.0",
     "@clack/prompts": "^1.5.1",
+    "@dicebear/core": "9.4.3",
+    "@dicebear/notionists": "9.4.2",
     "@earendil-works/pi-agent-core": "0.82.0",
     "@earendil-works/pi-ai": "0.82.0",
     "@earendil-works/pi-coding-agent": "0.82.0",

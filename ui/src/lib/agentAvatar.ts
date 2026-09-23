@@ -1,7 +1,7 @@
 import type React from "react";
 import { acpHarnessAvatarUrl } from "@/lib/acp-harness";
 import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
-import { generatedFaceDataUri } from "@/lib/generated-face";
+import { generatedFacePath } from "@/lib/generated-face";
 import { PERSON_AVATAR_DATA_URI } from "@/lib/person-avatar";
 
 type AgentLike = {
@@ -44,10 +44,10 @@ export function setGatewayBaseUrl(url: string): void {
 /**
  * The fallback face, deterministic per agent id/name: the brand mark for the
  * lead agent, a harness's mark for a harness, the anonymous person for a
- * person, and otherwise a face generated in the page (`lib/generated-face.ts`,
- * a data URI, never a request). Also the `onError` swap when an uploaded
- * avatar 404s (which happens for agents whose gateway-returned
- * /__avatars__/<id> path resolves to a missing file).
+ * person, and otherwise the face this instance generates for the seed
+ * (`lib/generated-face.ts`, never a third party). Also the `onError` swap
+ * when an uploaded avatar 404s (which happens for agents whose
+ * gateway-returned /__avatars__/<id> path resolves to a missing file).
  */
 export function getAgentAvatarFallback(agent: AgentLike): string {
   if (agent.person) return PERSON_AVATAR_URL;
@@ -62,7 +62,8 @@ export function getAgentAvatarFallback(agent: AgentLike): string {
   // getAgentAvatarUrl -- only the fallback changes.
   const harnessAvatar = acpHarnessAvatarUrl(agent.id);
   if (harnessAvatar) return harnessAvatar;
-  return generatedFaceDataUri(agent.id || agent.identity?.name || agent.name || "agent");
+  // A path of ours, made a URL here for the same reason an uploaded one is.
+  return resolveAvatarRef(generatedFacePath(agent.id || agent.identity?.name || agent.name || "agent")) ?? "";
 }
 
 /**
