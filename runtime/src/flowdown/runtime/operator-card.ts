@@ -24,7 +24,15 @@
  * `contacts_manage`, the Contacts page) goes through the store.
  */
 
-import { createContact, getPrimaryContact, listContacts, MAIN_LIST_ID, updateContact } from "./contacts.js";
+import type { OperatorCardFacts } from "../../infra/operator-card-facts.js";
+import {
+  createContact,
+  getPrimaryContact,
+  listContacts,
+  MAIN_LIST_ID,
+  readOperatorCardNotes,
+  updateContact,
+} from "./contacts.js";
 import type { Contact } from "./types.js";
 
 /**
@@ -123,9 +131,21 @@ export function getOperatorIdentity(): OperatorIdentity {
 }
 
 /**
- * The card's time zone, read without creating a card: the reader
- * `infra/operator-time-zone.ts` is given at boot, on every agent turn's path.
+ * What an agent's turn is told about the operator, read without creating a
+ * card: the reader `infra/operator-card-facts.ts` is given at boot, on every
+ * agent turn's path. The notes are here because this reader serves the
+ * prompt of a non-sandboxed agent; the builder decides who sees them.
  */
-export function readOperatorCardTimeZone(): string | undefined {
-  return getPrimaryContact({ listId: MAIN_LIST_ID }, "operator")?.timezone;
+export function readOperatorCardFactsFromStore(): OperatorCardFacts | undefined {
+  const card = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+  if (!card) {
+    return undefined;
+  }
+  const name = operatorCardName(card);
+  const agentNotes = readOperatorCardNotes(card.id)?.agentNotes;
+  return {
+    ...(name ? { name } : {}),
+    ...(agentNotes ? { agentNotes } : {}),
+    ...(card.timezone ? { timezone: card.timezone } : {}),
+  };
 }

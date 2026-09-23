@@ -1,0 +1,51 @@
+/**
+ * What an agent's turn is told about the operator, read from their card: the
+ * name, the notes for agents and the time zone.
+ *
+ * LIGHT ON PURPOSE. The prompt and the per-turn time line are built on every
+ * turn by modules far from the contacts store, so this module imports no
+ * store: the contacts registration hands it a reader at boot
+ * (`registerOperatorCardFacts`, in `contactsGateway.ts`). A process that
+ * never registered one (a CLI, a unit test) reads no facts at all, and never
+ * opens a database to find that out.
+ */
+
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+
+export type OperatorCardFacts = {
+  /** The operator's name, or undefined while the card has the placeholder. */
+  name?: string;
+  /** The notes for agents, or undefined when there are none. */
+  agentNotes?: string;
+  /** The card's canonical IANA time zone, or undefined. */
+  timezone?: string;
+};
+
+type OperatorCardFactsState = { reader?: () => OperatorCardFacts | undefined };
+
+const state = resolveGlobalSingleton<OperatorCardFactsState>(Symbol.for("easy.operatorCardFacts"), () => ({}));
+
+/**
+ * How the card is read. Registered at boot by the contacts registration; a
+ * later registration replaces the earlier one (idempotent across the
+ * loader's passes).
+ */
+export function registerOperatorCardFacts(reader: () => OperatorCardFacts | undefined): void {
+  state.reader = reader;
+}
+
+/** The card's facts, or undefined when nothing is registered or the read failed. */
+export function readOperatorCardFacts(): OperatorCardFacts | undefined {
+  try {
+    return state.reader?.();
+  } catch {
+    // Fail open: a store that cannot be read this turn must not take the turn
+    // down with it; the turn goes without the operator's facts.
+    return undefined;
+  }
+}
+
+/** Tests only: forget the registered reader. */
+export function resetOperatorCardFactsForTests(): void {
+  state.reader = undefined;
+}

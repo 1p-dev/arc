@@ -10,13 +10,13 @@
  * host's zone is where the machine happens to run (usually a cloud region),
  * not where the person is, so it is never offered in their place.
  *
- * LIGHT ON PURPOSE. The per-turn time line is built on every turn by modules
- * far from the contacts store, so this module imports no store: the card's
- * reader is registered by the contacts registration at boot
- * (`registerOperatorCardTimeZoneReader`), and the hint is held here, in a
- * process-wide slot (the plugin loader evaluates modules twice) backed by one
- * small file under the state directory, so it survives a restart until the
- * browser next says otherwise.
+ * LIGHT ON PURPOSE, like `./operator-card-facts.ts`, which it reads the card
+ * through. The hint is held here in a process-wide slot (the plugin loader
+ * evaluates modules twice) and backed by one small file under the state
+ * directory, which the contacts registration loads at boot
+ * (`loadOperatorTimeZoneHint`), so it survives a restart until the browser
+ * next says otherwise. A process that never loaded it reads no hint, and
+ * never touches the disk to find that out.
  */
 
 import fs from "node:fs";
@@ -24,6 +24,7 @@ import path from "node:path";
 import { easyStatePath } from "../canon/paths.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { checkIanaTimeZone, type TimeZoneCheck } from "./iana-time-zone.js";
+import { readOperatorCardFacts } from "./operator-card-facts.js";
 
 export type OperatorTimeZone = {
   timeZone: string;
@@ -31,11 +32,7 @@ export type OperatorTimeZone = {
   source: "card" | "hint";
 };
 
-type OperatorTimeZoneState = {
-  cardReader?: () => string | undefined;
-  /** undefined until the file has been read once; null when there is no hint. */
-  hint?: string | null;
-};
+type OperatorTimeZoneState = { hint?: string };
 
 const state = resolveGlobalSingleton<OperatorTimeZoneState>(Symbol.for("easy.operatorTimeZone"), () => ({}));
 
@@ -47,40 +44,24 @@ function hintPath(): string {
 }
 
 /**
- * How the card's zone is read. Registered once at boot by the contacts
- * registration; a later registration replaces the earlier one (idempotent
- * across the loader's passes).
+ * Load the remembered hint from disk. The gateway calls this once at boot; a
+ * file holding a name this runtime does not accept loads as no hint.
  */
-export function registerOperatorCardTimeZoneReader(reader: () => string | undefined): void {
-  state.cardReader = reader;
-}
-
-function readCardTimeZone(): string | undefined {
+export function loadOperatorTimeZoneHint(): string | undefined {
   try {
-    const value = state.cardReader?.();
-    return typeof value === "string" && value ? value : undefined;
+    const parsed = JSON.parse(fs.readFileSync(hintPath(), "utf8")) as { timeZone?: unknown };
+    const check = checkIanaTimeZone(parsed?.timeZone);
+    state.hint = check.ok ? check.timeZone : undefined;
   } catch {
-    // Fail open to the hint: a store that cannot be read this turn must not
-    // take the turn down with it.
-    return undefined;
+    // No file yet, or one this runtime cannot read: no hint.
+    state.hint = undefined;
   }
+  return state.hint;
 }
 
 /** The browser's zone as last reported, or undefined. */
 export function readOperatorTimeZoneHint(): string | undefined {
-  if (state.hint === undefined) {
-    state.hint = null;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(hintPath(), "utf8")) as { timeZone?: unknown };
-      const check = checkIanaTimeZone(parsed?.timeZone);
-      if (check.ok) {
-        state.hint = check.timeZone;
-      }
-    } catch {
-      // No file yet, or one this runtime cannot read: no hint.
-    }
-  }
-  return state.hint ?? undefined;
+  return state.hint;
 }
 
 /**
@@ -90,10 +71,7 @@ export function readOperatorTimeZoneHint(): string | undefined {
  */
 export function setOperatorTimeZoneHint(value: unknown): TimeZoneCheck {
   const check = checkIanaTimeZone(value);
-  if (!check.ok) {
-    return check;
-  }
-  if (readOperatorTimeZoneHint() === check.timeZone) {
+  if (!check.ok || state.hint === check.timeZone) {
     return check;
   }
   state.hint = check.timeZone;
@@ -115,7 +93,7 @@ export function setOperatorTimeZoneHint(value: unknown): TimeZoneCheck {
 
 /** The operator's zone: the card's, else the browser's hint, else none. */
 export function resolveOperatorTimeZone(): OperatorTimeZone | undefined {
-  const card = readCardTimeZone();
+  const card = readOperatorCardFacts()?.timezone;
   if (card) {
     return { timeZone: card, source: "card" };
   }
@@ -123,8 +101,7 @@ export function resolveOperatorTimeZone(): OperatorTimeZone | undefined {
   return hint ? { timeZone: hint, source: "hint" } : undefined;
 }
 
-/** Tests only: forget the registered reader and the cached hint. */
+/** Tests only: forget the hint held in memory. */
 export function resetOperatorTimeZoneForTests(): void {
-  state.cardReader = undefined;
   state.hint = undefined;
 }

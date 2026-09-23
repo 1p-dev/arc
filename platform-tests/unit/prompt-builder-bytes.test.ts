@@ -365,6 +365,11 @@ import { WORKSPACE_STATE_DIRNAME, WORKSPACE_STATE_FILENAME } from "../../runtime
 import { forgeActiveSessions } from "../../runtime/src/agents/session-directives/forge.js";
 import { flowEditorSessions } from "../../runtime/src/agents/session-directives/flow-editor.js";
 import { setRiderPromptNodeSource } from "../../runtime/src/infra/rider-node-prompt.js";
+import {
+  registerOperatorCardFacts,
+  resetOperatorCardFactsForTests,
+} from "../../runtime/src/infra/operator-card-facts.js";
+import { resetOperatorTimeZoneForTests } from "../../runtime/src/infra/operator-time-zone.js";
 
 // ---------------------------------------------------------------------------
 // The fixture
@@ -774,8 +779,10 @@ const PRIMARY_MEMORY = [
   "Search decisions first.",
 ].join("\n");
 
+// No host time zone: the operator's zone line follows the footer when their
+// card or their browser has named one (`agents/prompt/operator-section.ts`).
 const runtimeFooter = (params: { name: string; agent: string; ws: string; source: string; channel: string }) =>
-  `## Runtime\nname=\`${params.name}\` | agent=\`${params.agent}\` | ws=\`${params.ws}\` | source=\`${params.source}\` | channel=\`${params.channel}\` | tz=\`UTC\``;
+  `## Runtime\nname=\`${params.name}\` | agent=\`${params.agent}\` | ws=\`${params.ws}\` | source=\`${params.source}\` | channel=\`${params.channel}\``;
 
 // ---------------------------------------------------------------------------
 
@@ -839,6 +846,8 @@ beforeEach(() => {
   state.fsReadAsync = [];
   forgeActiveSessions.clear();
   flowEditorSessions.clear();
+  resetOperatorCardFactsForTests();
+  resetOperatorTimeZoneForTests();
 });
 
 afterEach(() => {
@@ -949,6 +958,49 @@ describe("custom mode: every section, in order, byte for byte", () => {
     state.hostedTurn = undefined;
     const own = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
     expect(own.appendTrailingModelContext ?? "").not.toContain("[Hosted chat");
+  });
+
+  it("puts the operator's notes after ROLE.md and their zone under the footer, and only the name where the chat is not theirs", async () => {
+    // The card's facts reach the builder through the reader the contacts
+    // registration installs at boot; which agents see what is the builder's.
+    const NOTES_BLOCK = [
+      "## About the operator",
+      "",
+      "The operator is Ada Example. These notes about them are on their contact card and shared by every agent here; keep them current with `operator_notes`.",
+      "",
+      "- Prefers short answers.",
+    ].join("\n");
+    const NAME_BLOCK = "## Operator\n\nThe operator of this instance is Ada Example.";
+    const ZONE_LINE = "Please use local times for the operator: Europe/Malta";
+    registerOperatorCardFacts(() => ({ name: "Ada Example", agentNotes: "- Prefers short answers.\n", timezone: "Europe/Malta" }));
+    fullFixture();
+
+    const own = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(own.appendFinalSystemContext).toContain(
+      ["## ROLE.md\n\n# ROLE.md\n\nYou are Helper.", NOTES_BLOCK, "## MEMORY.md\n\nRemember X."].join(FILE_RULE),
+    );
+    expect(own.appendFinalSystemContext).toContain(
+      `${runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "webchat", channel: "webchat" })}\n${ZONE_LINE}\n\nAppend text.`,
+    );
+    // Cached context, never the shared prefix every agent reuses.
+    expect(own.systemPrompt).not.toContain("Ada Example");
+
+    // A chat somebody on another instance started: the name, not the notes.
+    state.hostedTurn = "[Hosted chat: a fixture of the reminder]";
+    const hosted = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(hosted.appendFinalSystemContext).toContain(
+      ["## ROLE.md\n\n# ROLE.md\n\nYou are Helper.", NAME_BLOCK, "## MEMORY.md\n\nRemember X."].join(FILE_RULE),
+    );
+    expect(hosted.appendFinalSystemContext).not.toContain("Prefers short answers");
+    expect(hosted.appendFinalSystemContext).toContain(ZONE_LINE);
+
+    // A sandboxed agent: the name, not the notes, whatever chat it is in.
+    state.hostedTurn = undefined;
+    state.files["/workspaces/jailbot/ROLE.md"] = "# ROLE.md\n\nYou are Jailbot.";
+    const jailed = await installHandler().handler(LATER_TURN, ctxFor("jailbot", "agent:jailbot:aa:k"));
+    expect(jailed.appendFinalSystemContext).toContain(NAME_BLOCK);
+    expect(`${jailed.systemPrompt}\n\n${jailed.appendFinalSystemContext}`).not.toContain("Prefers short answers");
+    expect(jailed.appendFinalSystemContext).toContain(ZONE_LINE);
   });
 
   it("resolves the injected skills once each, in the documented order, with the session context", async () => {
@@ -1254,7 +1306,7 @@ describe("channels and voice", () => {
       config: CONFIG,
       messageProvider: "Slack",
     });
-    expect(result.appendFinalSystemContext).toContain("| source=`channel` | channel=`slack` |");
+    expect(result.appendFinalSystemContext).toContain("| source=`channel` | channel=`slack`\n");
     expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-slack");
   });
 });

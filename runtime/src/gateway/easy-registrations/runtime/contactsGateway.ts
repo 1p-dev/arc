@@ -51,14 +51,15 @@ import {
 import {
   ensureOperatorCard,
   getOperatorIdentity,
-  readOperatorCardTimeZone,
+  readOperatorCardFactsFromStore,
 } from "../../../flowdown/runtime/operator-card.js";
 import type { Contact, ContactKind } from "../../../flowdown/runtime/types.js";
 import { listFlowProvidersByManagedBy } from "../../../flowdown/store/provider-registry.js";
 import { checkIanaTimeZone } from "../../../infra/iana-time-zone.js";
+import { registerOperatorCardFacts } from "../../../infra/operator-card-facts.js";
 import {
+  loadOperatorTimeZoneHint,
   readOperatorTimeZoneHint,
-  registerOperatorCardTimeZoneReader,
   setOperatorTimeZoneHint,
 } from "../../../infra/operator-time-zone.js";
 import type { EasyPluginApi } from "../../../plugins/types.js";
@@ -86,10 +87,12 @@ export function registerContactsGateway(api: EasyPluginApi): void {
   } catch (error) {
     api.logger.warn(`[contacts] operator card could not be ensured at boot: ${(error as Error).message}`);
   }
-  // The zone every agent is told reads the card through this reader
-  // (`infra/operator-time-zone.ts` imports no store). Replacing it on a
-  // second registration pass is harmless.
-  registerOperatorCardTimeZoneReader(readOperatorCardTimeZone);
+  // What every agent's turn is told about the operator reads the card through
+  // this reader (`infra/operator-card-facts.ts` imports no store), and the
+  // browser's remembered time zone hint loads here, once per process.
+  // Repeating either on a second registration pass is harmless.
+  registerOperatorCardFacts(readOperatorCardFactsFromStore);
+  loadOperatorTimeZoneHint();
 
   // --------------------------- LISTS ---------------------------------
 

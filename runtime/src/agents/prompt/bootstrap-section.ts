@@ -36,35 +36,22 @@ export async function buildBootstrapBlock(params: {
   promptConfig: PromptConfig;
   workspaceDir: string;
   rendersHierarchy: boolean;
+  /**
+   * The operator's block (`./operator-section.ts`), placed straight after
+   * ROLE.md's slot whether or not ROLE.md renders: who the agent is, then who
+   * it works for.
+   */
+  operatorBlock?: string;
 }): Promise<string> {
-  const { promptConfig, workspaceDir, rendersHierarchy } = params;
+  const { promptConfig, workspaceDir, rendersHierarchy, operatorBlock } = params;
   const parts: string[] = [];
-  // STANDARD = ALWAYS_LOADED (BOOTSTRAP.md, for onboarding) + TOGGLEABLE
-  // (AGENTS.md, ROLE.md, USER.md, etc.). isBootstrapFileEnabled returns
-  // true unconditionally for ALWAYS_LOADED so the user can't disable them.
-  // Reads go through the stat-validated file cache: edits still apply on
-  // the very next turn (mtime check per read), missing files skip as
-  // before (readFileCached returns null).
   for (const filename of STANDARD_BOOTSTRAP_FILES) {
-    if (FORCE_DISABLED_FILES.includes(filename)) {
-      continue;
+    const block = await readStandardFileBlock({ filename, promptConfig, workspaceDir, rendersHierarchy });
+    if (block) {
+      parts.push(block);
     }
-    // AGENTS.md is the third persistent instruction scope. For agents that
-    // get the hierarchy it is rendered by the instruction section below,
-    // right after the site and project files, so all three keep their
-    // locked order under their own scope headings; rendering it here too
-    // would inject it twice. Sandbox and engram agents skip the hierarchy
-    // and keep their own AGENTS.md here, which is all they ever see.
-    if (filename === "AGENTS.md" && rendersHierarchy) {
-      continue;
-    }
-    if (!isBootstrapFileEnabled(promptConfig, filename)) {
-      continue;
-    }
-    const content = await readFileCached(nodePath.join(workspaceDir, filename));
-    const trimmed = content?.trim();
-    if (trimmed && hasMeaningfulContent(filename, trimmed)) {
-      parts.push(renderPromptFileBlock(filename, trimmed));
+    if (filename === "ROLE.md" && operatorBlock) {
+      parts.push(operatorBlock);
     }
   }
   for (const custom of getEnabledCustomFiles(promptConfig)) {
@@ -75,4 +62,37 @@ export async function buildBootstrapBlock(params: {
     }
   }
   return joinPromptFileBlocks(parts);
+}
+
+async function readStandardFileBlock(params: {
+  filename: string;
+  promptConfig: PromptConfig;
+  workspaceDir: string;
+  rendersHierarchy: boolean;
+}): Promise<string | undefined> {
+  const { filename, promptConfig, workspaceDir, rendersHierarchy } = params;
+  // STANDARD = ALWAYS_LOADED (BOOTSTRAP.md, for onboarding) + TOGGLEABLE
+  // (AGENTS.md, ROLE.md, USER.md, etc.). isBootstrapFileEnabled returns
+  // true unconditionally for ALWAYS_LOADED so the user can't disable them.
+  // Reads go through the stat-validated file cache: edits still apply on
+  // the very next turn (mtime check per read), missing files skip as
+  // before (readFileCached returns null).
+  if (FORCE_DISABLED_FILES.includes(filename)) {
+    return undefined;
+  }
+  // AGENTS.md is the third persistent instruction scope. For agents that
+  // get the hierarchy it is rendered by the instruction section below,
+  // right after the site and project files, so all three keep their
+  // locked order under their own scope headings; rendering it here too
+  // would inject it twice. Sandbox and engram agents skip the hierarchy
+  // and keep their own AGENTS.md here, which is all they ever see.
+  if (filename === "AGENTS.md" && rendersHierarchy) {
+    return undefined;
+  }
+  if (!isBootstrapFileEnabled(promptConfig, filename)) {
+    return undefined;
+  }
+  const content = await readFileCached(nodePath.join(workspaceDir, filename));
+  const trimmed = content?.trim();
+  return trimmed && hasMeaningfulContent(filename, trimmed) ? renderPromptFileBlock(filename, trimmed) : undefined;
 }

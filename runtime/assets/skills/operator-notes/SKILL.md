@@ -8,7 +8,7 @@ metadata: { "easy": { "emoji": "🪪" } }
 
 # The operator's notes
 
-The notes live on the operator's own contact card, once for the whole instance, and the operator reads and edits the same text on their card on the Contacts page. `operator_notes` is refused to a sandboxed agent and in a chat somebody on another instance started.
+The notes live on the operator's own contact card, once for the whole instance, and every agent that is not sandboxed gets them in its prompt under `About the operator`. The operator reads and edits the same text on their card on the Contacts page. A sandboxed agent, and any agent in a chat somebody on another instance started, is given the operator's name only.
 
 ## The tool
 
@@ -29,4 +29,4 @@ The notes are the operator's own text. Change them when the operator asks or tel
 
 ## The time zone
 
-Only a canonical IANA name is accepted: `CET`, `GMT+2`, `Malta` or an offset are refused with the nearest valid names. When you are not sure which zone the operator means, ask which city's time they keep; when the card has none and `read` shows a hint, confirm it with the operator before setting it.
+Agents are told to use the operator's local time, from the card's `timezone`, else from their browser's zone marked as a hint. Only a canonical IANA name is accepted: `CET`, `GMT+2`, `Malta` or an offset are refused with the nearest valid names. When you are not sure which zone the operator means, ask which city's time they keep; when the card has none and `read` shows a hint, confirm it with the operator before setting it.

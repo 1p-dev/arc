@@ -40,10 +40,10 @@ The runtime fires `before_prompt_build` twice per turn, and one callback handles
 | Forge and flow-editor directives | terminal | the kind of session |
 | `## Available Tools`, `## Available Toolsets` | terminal | the hinted tier and the toolset registry |
 | Instruction hierarchy | terminal | the three instruction files |
-| Bootstrap files under `## <filename>` | terminal | workspace files enabled in prompt config |
+| Bootstrap files under `## <filename>`, with `## About the operator` after ROLE.md | terminal | workspace files enabled in prompt config; the operator card's notes for a non-sandboxed agent in the operator's own chats, the name alone for a sandboxed agent or in a chat another instance started (`agents/prompt/operator-section.ts`) |
 | `## Agent workspace` | terminal | this agent's workspace path |
 | `[Active surfaces: ...]`, the per-computer Easy Rider lines, conversation mode, a hosted chat's one-line reminder that the reply leaves this instance, the loop-break warning | model tail, after the cache breakpoint (never a system block, since 2026-09-11) | surface presence, the node registry, voice modes, and whether somebody on another instance started the chat (`a2a/conversation/hosted-turn.ts`, which also force-loads `remote-agent-writing` for that chat) |
-| `## Runtime` | terminal | agent name and id, workspace, source, channel, timezone |
+| `## Runtime` | terminal | agent name and id, workspace, source, channel; then `Please use local times for the operator: <zone>`, the card's zone else the browser's marked as a hint, never the host's |
 | `appendText` | terminal | prompt config |
 | `## Agent Skills` | terminal | skills in `<workspace>/skills/` |
 | `## Primary memory READ.md` | terminal | the registered primary Memory Space |

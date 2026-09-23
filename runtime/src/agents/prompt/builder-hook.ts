@@ -58,6 +58,7 @@ import {
   startsWithPromptFileRun,
 } from "./file-blocks.js";
 import { buildJobContext } from "./job-context.js";
+import { buildOperatorPromptBlock, buildOperatorTimeZoneLine } from "./operator-section.js";
 import { buildPrimaryMemoryReadSection } from "./primary-memory.js";
 import { buildSkillSections } from "./skill-injections.js";
 import { buildForceLoadedSection } from "./skills-sections.js";
@@ -283,7 +284,11 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     }
     const diskSafeguardSkillPrompt = diskSafeguardSkillEntry ? buildForceLoadedSection([diskSafeguardSkillEntry]) : "";
     const primaryMemoryReadSection = await buildPrimaryMemoryReadSection(agentId);
-    const primaryMemoryFinalContext = primaryMemoryReadSection || undefined;
+
+    // The zone every agent gives the operator local times in: the card's, else
+    // the browser's marked as a hint, never this host's (`operator-section.ts`).
+    // It changes only when the operator's zone does, so it is cached context.
+    const operatorTimeZoneLine = buildOperatorTimeZoneLine();
 
     // Custom base prompt override
     const customBase = getCustomBasePrompt(promptConfig);
@@ -292,7 +297,8 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         systemPrompt: [diskSafeguardDirective, diskSafeguardSkillPrompt, updateGateDirective, customBase]
           .filter(Boolean)
           .join("\n\n"),
-        appendFinalSystemContext: primaryMemoryFinalContext,
+        appendFinalSystemContext:
+          joinPromptSections([operatorTimeZoneLine, promptFileRun(primaryMemoryReadSection)]) || undefined,
       };
     }
 
@@ -393,8 +399,14 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // who owns rendering AGENTS.md -- see instruction-files.ts.
     const rendersHierarchy = rendersInstructionHierarchy({ agentId, sandboxed });
 
+    // The operator, from their card, where USER.md used to sit: the notes for
+    // a non-sandboxed agent in the operator's own chats, the name alone for a
+    // sandboxed agent and in a chat somebody on another instance started
+    // (`hostedTurnContext` is set exactly for those).
+    const operatorBlock = buildOperatorPromptBlock(sandboxed || hostedTurnContext ? "name-only" : "notes");
+
     const tBootstrap = Date.now();
-    const bootstrapBlock = await buildBootstrapBlock({ promptConfig, workspaceDir, rendersHierarchy });
+    const bootstrapBlock = await buildBootstrapBlock({ promptConfig, workspaceDir, rendersHierarchy, operatorBlock });
     subStages.push(`bootstrap=${Date.now() - tBootstrap}ms`);
 
     // --- Persistent operator instructions: site -> project -> agent -------
@@ -425,8 +437,10 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       // `channel` is the specific transport when we can derive it (telegram, slack,
       // email, ...) or falls back to the source bucket so the field is never empty.
       const channel = gatewayChannel ?? promptSource;
-      const tz = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-      return `## Runtime\nname=\`${agentFriendlyName}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | source=\`${promptSource}\` | channel=\`${channel}\` | tz=\`${tz}\``;
+      // No host time zone here: the host's zone is where the machine runs, not
+      // where the operator is. The operator's zone line follows, when known.
+      const footer = `## Runtime\nname=\`${agentFriendlyName}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | source=\`${promptSource}\` | channel=\`${channel}\``;
+      return operatorTimeZoneLine ? `${footer}\n${operatorTimeZoneLine}` : footer;
     })();
 
     // Whether to build a complete custom systemPrompt (the new default) or

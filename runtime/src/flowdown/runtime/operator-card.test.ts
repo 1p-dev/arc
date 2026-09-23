@@ -14,6 +14,7 @@ import {
 } from "../../easy-db/orchestration-store.js";
 import { createContactsManageTool } from "../../gateway/easy-registrations/runtime/contactsAgentTools.js";
 import { registerContactsGateway } from "../../gateway/easy-registrations/runtime/contactsGateway.js";
+import { readOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
 import {
   OPERATOR_TIME_ZONE_HINT_FILENAME,
   resetOperatorTimeZoneForTests,
@@ -79,6 +80,7 @@ afterEach(() => {
   closeDb();
   setDbPathForTests(null);
   resetOperatorTimeZoneForTests();
+  resetOperatorCardFactsForTests();
   fs.rmSync(easyStatePath(OPERATOR_TIME_ZONE_HINT_FILENAME), { force: true });
 });
 
@@ -338,6 +340,15 @@ describe("the card's notes for agents and time zone", () => {
       agentNotesRevision: agentNotesRevision(NOTES),
     });
     expect(fresh.ok).toBe(true);
+  });
+
+  it("reaches every agent's turn through the reader the contacts registration installs at boot", () => {
+    const card = ensureOperatorCard();
+    expect(readOperatorCardFacts()).toBeUndefined();
+    registerAndCapture();
+    expect(readOperatorCardFacts()).toEqual({});
+    updateContact(card.id, { displayName: "Ada Example", agentNotes: NOTES, timezone: "Europe/Malta" });
+    expect(readOperatorCardFacts()).toEqual({ name: "Ada Example", agentNotes: NOTES, timezone: "Europe/Malta" });
   });
 
   it("feeds the zone agents are told, and the browser's hint only while the card has none", async () => {
