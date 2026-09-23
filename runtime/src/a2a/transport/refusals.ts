@@ -35,6 +35,7 @@ import type { ServerResponse } from "node:http";
 import { A2A_REFUSAL_HEADER } from "../../canon/wire-headers.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { A2aExchangeRefusal } from "../conversation/native-state.js";
+import type { A2aChatJoinHostRefusal } from "../invites/join-refusals.js";
 import type { A2aAuthorizationDenialReason } from "../service.js";
 import type { A2aWireRefusalReason } from "../wire/envelope.js";
 
@@ -75,7 +76,9 @@ export type A2aRefusalToken =
   | A2aRouteRefusal
   | A2aAuthorizationDenialReason
   | A2aWireRefusalReason
-  | A2aExchangeRefusal;
+  | A2aExchangeRefusal
+  /** A join refused by the host, said as it is (`invites/join-refusals.ts` says why). */
+  | A2aChatJoinHostRefusal;
 
 /**
  * The HTTP status for a wire-level refusal.

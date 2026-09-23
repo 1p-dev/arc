@@ -4,16 +4,16 @@ import { normalizeSystemEntryMeta, SYSTEM_ENTRY_TYPE_VALUES, type SystemEntryTyp
 import { A2A_PAIR_CARD_TYPES } from "./contract.js";
 
 /**
- * The six typed entries this feature owns, and the policy each one takes.
+ * The seven typed entries this feature owns, and the policy each one takes.
  *
  * The case that BITES is `every A2A entry is tool-free`. The tool
  * classification governs the turn an entry STARTS, and the default is tool-free;
  * a type added to the capable set gets the session's whole tool surface. None of
- * these six should ever start a turn at all -- three are pairing facts a person
- * has to act on, one is a delivery failure the runtime has already given up on,
- * one is a transfer outcome, and one says a send has not reached the other side
- * yet -- so an entry of ours appearing in that set is a mistake worth failing on
- * rather than a preference.
+ * these seven should ever start a turn at all -- three are pairing facts a
+ * person has to act on, one is a delivery failure the runtime has already given
+ * up on, one is a transfer outcome, one says a send has not reached the other
+ * side yet, and one says somebody joined the chat -- so an entry of ours
+ * appearing in that set is a mistake worth failing on rather than a preference.
  *
  * The rest is catalogue hygiene for the two this chunk added, kept beside the
  * change rather than in the shared parity test, which belongs to nobody.
@@ -24,6 +24,7 @@ const A2A_ENTRY_TYPES: readonly SystemEntryType[] = [
   "a2a-delivery-failed",
   "a2a-transfer",
   "a2a-undelivered",
+  "a2a-chat-joined",
 ];
 
 describe("the A2A system entries", () => {
@@ -63,12 +64,14 @@ describe("the A2A system entries", () => {
   });
 
   it("carries the whole feature's entries and no more", () => {
-    // Six. Five by the coordinator's ruling -- 01's three pairing cards and this
-    // chunk's two -- and `a2a-undelivered` by the operator's of 2026-09-22,
+    // Seven. Five by the coordinator's ruling -- 01's three pairing cards and
+    // this chunk's two -- `a2a-undelivered` by the operator's of 2026-09-22,
     // which is the conversation this case exists to force: a shared chat that
     // showed an outgoing row with nothing beside it had no way to say a send
-    // had not reached the other side yet. A seventh means somebody added a type
-    // without that conversation, before the commit rather than after it.
+    // had not reached the other side yet. And `a2a-chat-joined` by the
+    // operator's team-room ruling of 2026-09-23, whose brief asks for one typed
+    // line when somebody joins. An eighth means somebody added a type without
+    // that conversation, before the commit rather than after it.
     expect(SYSTEM_ENTRY_TYPE_VALUES.filter((value) => value.startsWith("a2a-")).toSorted()).toEqual(
       [...A2A_ENTRY_TYPES].toSorted(),
     );

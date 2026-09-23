@@ -11,11 +11,10 @@
 import { randomUUID } from "node:crypto";
 import { invalidateAgentLocalResourcePrincipalCache } from "../../agents/policy/local-resource-principal.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
-import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../a2a.test-helpers.js";
 import { a2aHostedSessionKey } from "../conversation/admission.js";
 import { a2aContextKey } from "../conversation/correlation.js";
+import { ensureA2aLocalChat } from "../conversation/local-chat.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "../pairing/authz.js";
 import { ensureSelfA2aPeer } from "../service.js";
@@ -51,15 +50,6 @@ export type RoomTestHarness = {
   dispose: () => void;
 };
 
-async function seedSession(sessionKey: string): Promise<void> {
-  const loaded = loadSessionEntry(sessionKey);
-  await upsertSessionStoreEntry({
-    storePath: loaded.storePath,
-    sessionKey: loaded.canonicalKey,
-    entry: { sessionId: `session-${randomUUID()}`, updatedAt: 1_000 },
-  });
-}
-
 export async function startRoomTestHarness(prefix = "a2a-room-"): Promise<RoomTestHarness> {
   const env = createA2aTestEnvironment(prefix);
   env.writeAgentsConfig([{ id: ROOM_AGENT }, { id: JAILED_AGENT, sandbox: { mode: "all" } }]);
@@ -87,7 +77,8 @@ export async function startRoomTestHarness(prefix = "a2a-room-"): Promise<RoomTe
       localAgentId: agentId,
       contextKey: a2aContextKey(connection.grantId, peerContextId),
     });
-    await seedSession(sessionKey);
+    // The real chat, the way admission makes one, so a join can write into it.
+    await ensureA2aLocalChat({ sessionKey, agentId });
     await openA2aContext({
       grantId: connection.grantId,
       role: "server",

@@ -77,7 +77,7 @@ import { projectForPeer as realProjectForPeer, type A2aProjectable, type A2aPubl
 import { findA2aContext } from "../store/contexts.js";
 import { getA2aTask, markA2aTaskCancelRequested, recordA2aTaskReplyMark, touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
-import { readEasyWireEnvelope } from "../wire/envelope.js";
+import { readEasyWireEnvelope, type A2aWireEnvelopeRead } from "../wire/envelope.js";
 import { admitA2aGrantConversation, admitA2aGrantTurn, openA2aGrantStream } from "./grant-budget.js";
 import {
   countOpenA2aConversations,
@@ -182,6 +182,21 @@ export type A2aServerHandlerDeps = {
    * transport.
    */
   admitContext?: (params: { call: A2aAuthorizedCall; peerContextId: string }) => Promise<A2aContext | null>;
+  /**
+   * Place a NEW conversation in a chat an invite names, or refuse it.
+   *
+   * INJECTED FOR THE REASON ADMISSION IS: which chat a conversation lands in is
+   * the native side's decision (`invites/join-host.ts`). Absent, a join is
+   * refused, never taken as an ordinary first message: the joiner asked for a
+   * room and must learn it did not get one.
+   */
+  joinChat?: (params: {
+    call: A2aAuthorizedCall;
+    peerContextId: string;
+    peerMessageId: string;
+    joinToken: string;
+    envelope: A2aWireEnvelopeRead;
+  }) => Promise<{ ok: true } | { ok: false; reason: string; detail?: string }>;
   receiveMessage?: typeof receiveA2aPeerMessage;
   /**
    * How many conversations this grant already has open, for the per-grant
@@ -438,6 +453,56 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     });
   }
 
+  /**
+   * A join, answered and ended, or null because this is an ordinary message.
+   *
+   * ABOVE `deliver()` FOR THE RECEIPT'S REASON: joining is not speaking. It
+   * opens a conversation in the invited chat and takes no turn, so it spends
+   * the per-grant conversation budget and nothing else, and it is answered with
+   * a bare acknowledgement the joiner can tell from a task. A refusal is the
+   * join's own token, so the joiner can say which one it was.
+   *
+   * A join is a FIRST message with no words and no files. Anything else that
+   * carries a token is refused rather than half-honoured: dropping the words to
+   * join, or the join to deliver the words, would each be a guess.
+   */
+  async function answerJoin(params: SendMessageRequest, context: ServerCallContext): Promise<Message | null> {
+    const message = params.message;
+    const envelope = message ? readEasyWireEnvelope(message.metadata) : null;
+    const joinToken = envelope?.ok ? envelope.envelope.join : undefined;
+    if (!message || !envelope || !joinToken) {
+      return null;
+    }
+    const call = requireCall(context);
+    if (a2aSdkPartsText(message.parts).length > 0 || a2aSdkFileParts(message.parts).length > 0) {
+      throw refuse("join_invalid", "join", "a join carries no words and no files");
+    }
+    const peerContextId = message.contextId;
+    if (!peerContextId || !isKeyableSegment(peerContextId) || !isKeyableSegment(message.messageId)) {
+      throw refuse("join_invalid", "join", "a join names the new conversation it opens");
+    }
+    if (!findA2aContext({ grantId: call.grantId, peerContextId })) {
+      const countOpen = deps.countOpenConversations ?? countOpenA2aConversations;
+      const budget = admitA2aGrantConversation({ grantId: call.grantId, openConversations: countOpen(call.grantId) });
+      if (!budget.ok) {
+        throw refuseExchange("grant_budget_exceeded", "grant_budget", budget.detail);
+      }
+    }
+    const joined = deps.joinChat
+      ? await deps.joinChat({ call, peerContextId, peerMessageId: message.messageId, joinToken, envelope })
+      : ({ ok: false, reason: "join_invalid", detail: "joining is not wired on this route" } as const);
+    if (!joined.ok) {
+      throw refuse(joined.reason, "join", joined.detail);
+    }
+    return sdk.Message.fromJSON({
+      messageId: randomUUID(),
+      contextId: peerContextId,
+      role: "ROLE_AGENT",
+      // NOTHING TO READ, like a receipt's answer: the acknowledgement is the fact.
+      parts: [],
+    });
+  }
+
   async function deliver(
     params: SendMessageRequest,
     context: ServerCallContext,
@@ -588,7 +653,11 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
     },
 
     async sendMessage(params, context): Promise<Message | Task> {
-      return (await answerReceipt(params, context)) ?? (await deliver(params, context)).task;
+      return (
+        (await answerReceipt(params, context)) ??
+        (await answerJoin(params, context)) ??
+        (await deliver(params, context)).task
+      );
     },
 
     sendMessageStream(params, context): AsyncGenerator<StreamResponse, void, undefined> {
@@ -597,7 +666,7 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
         // to wait for: no task was opened, so no agent is answering, and holding
         // a streaming slot open for ten minutes over a fact would spend the one
         // budget this path is meant not to spend.
-        const acknowledged = await answerReceipt(params, context);
+        const acknowledged = (await answerReceipt(params, context)) ?? (await answerJoin(params, context));
         if (acknowledged) {
           yield sdk.StreamResponse.fromJSON({ message: sdk.Message.toJSON(acknowledged) });
           return;
