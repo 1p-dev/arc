@@ -211,13 +211,20 @@ export type A2aIngressMessage = {
    * Files the contact it becomes as an agent or a person; nothing else reads it.
    */
   callerDeclaration?: "agent" | "person";
+  /**
+   * The key a public-link conversation's contact is filed under when it began
+   * with a declared visitor id (`open/visitor-declaration.ts`), already bound
+   * to the conversation. Keys the contact; nothing else reads it.
+   */
+  visitorKey?: string;
 };
 
 /**
  * The speaker as the contacts directory keys them, or undefined for a voice
  * that is nobody on the other side (a notice).
  *
- * A visitor is a public-link caller, keyed by its conversation; anyone else is
+ * A visitor is a public-link caller, keyed by the visitor id it declared when
+ * its conversation began, else by its conversation; anyone else is
  * on a connected instance, keyed by the signing installation and the subject
  * id its envelope carried. The subject id is read only from an envelope that
  * was read whole, so a degraded author (the published agent, standing in for
@@ -234,6 +241,7 @@ function a2aSpeakerFor(
       channel: OPEN_LINK_CONTACT_CHANNEL,
       grant,
       visitorId: context.peerContextId,
+      ...(message.visitorKey ? { visitorKey: message.visitorKey } : {}),
       ...(message.callerDeclaration ? { declared: message.callerDeclaration } : {}),
     };
   }

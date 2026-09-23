@@ -827,12 +827,37 @@ function ensureA2aOpenTables(db: DatabaseSync): void {
       first_turn_at  INTEGER,
       last_turn_at   INTEGER,
       created_at     INTEGER NOT NULL,
-      updated_at     INTEGER NOT NULL
+      updated_at     INTEGER NOT NULL,
+      -- See ensureA2aOpenConversationVisitorKey.
+      visitor_key    TEXT
     );
 
     -- For the per-publication concurrent-conversation cap, which counts rows.
     CREATE INDEX IF NOT EXISTS idx_a2a_open_conversations_publication
       ON a2a_open_conversations(publication_id, updated_at);
+  `);
+}
+
+/**
+ * The key a public-link visitor's contact is filed under, when the caller
+ * declared a visitor id (`a2a/open/visitor-declaration.ts`): the keyed digest
+ * marked `v.`, never the id. Bound when the conversation is first counted and
+ * never changed. Nullable, because a caller that declares nothing is keyed by
+ * its conversation as before, and every row written before this column is one.
+ *
+ * Indexed for the contact cleanup's one question, whether the visitor has
+ * another live conversation on the publication, and only over the rows that
+ * have a key.
+ */
+function ensureA2aOpenConversationVisitorKey(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_open_conversations)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "visitor_key")) {
+    db.exec("ALTER TABLE a2a_open_conversations ADD COLUMN visitor_key TEXT");
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_a2a_open_conversations_visitor
+      ON a2a_open_conversations(publication_id, visitor_key)
+      WHERE visitor_key IS NOT NULL;
   `);
 }
 
@@ -2418,6 +2443,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureA2aGrantReturnOriginColumn(db);
   ensureA2aShareProfileColumns(db);
   ensureA2aOpenPublications(db);
+  ensureA2aOpenConversationVisitorKey(db);
   ensureA2aChatInviteTable(db);
   ensureA2aTaskDeliveryColumns(db);
   ensureProjectAvatarColumns(db);

@@ -421,9 +421,18 @@ export type A2aOpenConversation = {
   lastTurnAtMs?: number;
   createdAtMs: number;
   updatedAtMs: number;
+  /**
+   * The key the visitor's contact is filed under when its first message
+   * declared a visitor id (`visitor-declaration.ts`): `v.<keyed digest>`, never
+   * the id. Bound once, when the conversation is first counted, and never
+   * changed after, so one conversation is one contact for its life. A contact
+   * key and nothing else: no lookup that admits anything reads it.
+   */
+  visitorKey?: string;
 };
 
 function rowToA2aOpenConversation(row: Row): A2aOpenConversation {
+  const visitorKey = optionalText(row.visitor_key);
   return {
     contextKey: String(row.context_key),
     publicationId: String(row.publication_id),
@@ -432,6 +441,7 @@ function rowToA2aOpenConversation(row: Row): A2aOpenConversation {
     lastTurnAtMs: optionalNumber(row.last_turn_at),
     createdAtMs: Number(row.created_at),
     updatedAtMs: Number(row.updated_at),
+    ...(visitorKey ? { visitorKey } : {}),
   };
 }
 
@@ -449,7 +459,12 @@ export const A2A_OPEN_ALLOWANCE_WINDOW_MS = 24 * 60 * 60 * 1000;
 export type A2aOpenTurnLimit = "turnsPerConversation" | "dailyAllowance";
 
 export type A2aOpenTurnAcceptance =
-  | { accepted: true; conversationTurnsUsed: number }
+  | {
+      accepted: true;
+      conversationTurnsUsed: number;
+      /** The conversation's bound visitor key (`A2aOpenConversation.visitorKey`), when it has one. */
+      visitorKey?: string;
+    }
   | {
       accepted: false;
       /** `unknown_publication` when the open row has gone: fails closed. */
@@ -484,6 +499,12 @@ export type A2aOpenTurnAcceptance =
 export async function acceptA2aOpenTurn(params: {
   contextKey: string;
   publicationId: string;
+  /**
+   * A first message's declared visitor key. Bound to the conversation when
+   * this turn creates its row, and ignored for a conversation that already has
+   * one: the answer carries the key the conversation is bound to.
+   */
+  visitorKey?: string;
   now?: () => number;
 }): Promise<A2aOpenTurnAcceptance> {
   const now = (params.now ?? Date.now)();
@@ -491,7 +512,7 @@ export async function acceptA2aOpenTurn(params: {
     const database = db();
     database.exec("BEGIN IMMEDIATE");
     try {
-      const verdict = decideAndCountA2aOpenTurn(params.contextKey, params.publicationId, now);
+      const verdict = decideAndCountA2aOpenTurn(params.contextKey, params.publicationId, params.visitorKey, now);
       database.exec(verdict.accepted ? "COMMIT" : "ROLLBACK");
       return verdict;
     } catch (error) {
@@ -501,7 +522,12 @@ export async function acceptA2aOpenTurn(params: {
   });
 }
 
-function decideAndCountA2aOpenTurn(contextKey: string, publicationId: string, now: number): A2aOpenTurnAcceptance {
+function decideAndCountA2aOpenTurn(
+  contextKey: string,
+  publicationId: string,
+  visitorKey: string | undefined,
+  now: number,
+): A2aOpenTurnAcceptance {
   const open = getA2aOpenPublication(publicationId);
   if (!open) {
     return { accepted: false, reason: "unknown_publication" };
@@ -517,17 +543,18 @@ function decideAndCountA2aOpenTurn(contextKey: string, publicationId: string, no
     return { accepted: false, reason: "dailyAllowance", resetsAtMs: windowStartedAtMs + A2A_OPEN_ALLOWANCE_WINDOW_MS };
   }
 
+  // The visitor key goes in with the row and nowhere else: the update arm leaves it.
   db()
     .prepare(
       `INSERT INTO a2a_open_conversations
-         (context_key, publication_id, turns_used, first_turn_at, last_turn_at, created_at, updated_at)
-       VALUES (?, ?, 1, ?, ?, ?, ?)
+         (context_key, publication_id, turns_used, first_turn_at, last_turn_at, created_at, updated_at, visitor_key)
+       VALUES (?, ?, 1, ?, ?, ?, ?, ?)
        ON CONFLICT(context_key) DO UPDATE SET
          turns_used = turns_used + 1,
          last_turn_at = excluded.last_turn_at,
          updated_at = excluded.updated_at`,
     )
-    .run(contextKey, publicationId, now, now, now, now);
+    .run(contextKey, publicationId, now, now, now, now, visitorKey ?? null);
   // A window that has run out starts again with this turn as its first.
   const newConversation = conversation ? 0 : 1;
   db()
@@ -543,7 +570,41 @@ function decideAndCountA2aOpenTurn(contextKey: string, publicationId: string, no
       now,
       publicationId,
     );
-  return { accepted: true, conversationTurnsUsed: conversationTurnsUsed + 1 };
+  // WRITE-ONCE: the key the row was created with, or the one this turn just
+  // bound. A later message's declaration never moves a conversation.
+  const boundKey = conversation ? conversation.visitorKey : visitorKey;
+  return {
+    accepted: true,
+    conversationTurnsUsed: conversationTurnsUsed + 1,
+    ...(boundKey ? { visitorKey: boundKey } : {}),
+  };
+}
+
+/**
+ * Does this visitor have a live conversation on this publication in any chat
+ * but `excludingSessionKey`? For the contact cleanup: a contact keyed on a
+ * declared visitor id is shared by that visitor's conversations, so it goes
+ * only with the last of them (`conversation/contact-cleanup.ts`).
+ *
+ * One probe of `idx_a2a_open_conversations_visitor`, joined to each match's
+ * conversation row by primary key.
+ */
+export function hasOtherLiveA2aOpenVisitorConversation(params: {
+  publicationId: string;
+  visitorKey: string;
+  excludingSessionKey: string;
+}): boolean {
+  return (
+    db()
+      .prepare(
+        `SELECT 1 FROM a2a_open_conversations o
+           JOIN a2a_contexts c ON c.context_key = o.context_key
+          WHERE o.publication_id = ? AND o.visitor_key = ?
+            AND c.state = 'active' AND c.local_session_key != ?
+          LIMIT 1`,
+      )
+      .get(params.publicationId, params.visitorKey, params.excludingSessionKey) !== undefined
+  );
 }
 
 /**
