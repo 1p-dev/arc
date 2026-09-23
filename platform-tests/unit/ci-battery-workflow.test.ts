@@ -237,7 +237,7 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
       "tests-unit": 4,
       "runtime-agents": 3,
       "runtime-channels": 2,
-      "runtime-e2e": 3,
+      "runtime-e2e": 6,
     };
     for (const [lane, n] of Object.entries(expected)) {
       const slices = slicesOf(lane);

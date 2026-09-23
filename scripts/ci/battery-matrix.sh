@@ -59,7 +59,7 @@
 #   tests-unit            4          120                  45
 #   runtime-agents        3           90                  45
 #   runtime-channels      2           90                  60
-#   runtime-e2e           3           90                  45
+#   runtime-e2e           6          180                  45
 #
 # The slicing is test-all.sh's (`--shard=<i>/<n>`), which also says HOW each
 # lane slices and refuses one it cannot -- so a count added here for a lane that
@@ -70,7 +70,11 @@
 shards_for() {
   case "$1" in
     runtime-unit | tests-unit) echo 4 ;;
-    runtime-agents | runtime-e2e) echo 3 ;;
+    runtime-agents) echo 3 ;;
+    # Each A2A e2e file boots real instances for four to eight minutes; at
+    # three slices one reached 42 of its 45 minutes and another ran out
+    # (run 35853871959, after the team-room and web SDK journeys landed).
+    runtime-e2e) echo 6 ;;
     runtime-channels) echo 2 ;;
     *) echo 1 ;;
   esac
@@ -148,7 +152,7 @@ while read -r lane; do
     # One small package: vitest with an injected fetch, and tsc twice. Seconds
     # on the dev box, so the cheapest ceiling the table has.
     web-sdk | tc-web-sdk) t=15 ;;
-    runtime-e2e) t=90 ;;
+    runtime-e2e) t=180 ;;
     *) t=$DEFAULT_TIMEOUT ;;
   esac
   # Every lane whose tests run through runtime/vitest.config.ts. The other
