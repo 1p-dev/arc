@@ -4,8 +4,9 @@
 // applyPackToAgent installs it into the agent's workspace and the create flow
 // surfaces a link to /chat/agent/<id>/aa/welcome. Landing on that fixed session
 // path auto-sends a hidden kickoff (see hiddenKickoff.ts) so the AGENT opens its
-// own first meeting: it reads welcome-pek.md + USER.md and asks only what's still
-// missing, while staying usable in the meantime. The session key is FIXED (not a
+// own first meeting: it reads welcome-pek.md (what it knows about the operator
+// is the operator card's notes, already in its prompt; there is no USER.md any
+// more) and asks only what's still missing, while staying usable in the meantime. The session key is FIXED (not a
 // random UUID) so a reload mid-meeting resumes the same chat instead of
 // re-triggering.
 //
@@ -40,7 +41,7 @@ export function welcomeSessionPath(agentId: string): string {
  * agent's reply is the first thing the operator sees.
  */
 export const WELCOME_KICKOFF = hiddenKickoffAutoSend(
-  "The operator just opened your first meeting. Read your welcome-pek.md and USER.md, " +
-    "then begin: greet them warmly and ask only what's still missing, one topic at a time. " +
+  "The operator just opened your first meeting. Read your welcome-pek.md and the notes about " +
+    "the operator in your prompt, then begin: greet them warmly and ask only what's still missing, one topic at a time. " +
     "You can already help in the meantime.",
 );
