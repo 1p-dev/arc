@@ -1538,10 +1538,17 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   `);
 
   // A contact's picture: a bare same-origin path this instance serves
-  // (`/__avatars__/shared/...`), never a URL. Written only by the A2A ingress,
-  // from the speaker's imported picture, and only when it changed
-  // (`setContactAvatarRef`). Null for a contact nobody has a picture of.
+  // (`/__avatars__/shared/...`), never a URL. Written by the A2A ingress, from
+  // the speaker's imported picture and only when it changed
+  // (`setContactAvatarRef`), and by the operator's upload on the Contacts page
+  // (`flowdown/runtime/contact-avatar.ts`). Null for a contact nobody has a
+  // picture of.
   migrateAddColumn(db, "contacts", "avatarRef", "TEXT");
+  // Who filed that picture: `peer` (the ingress) or `operator` (the upload).
+  // The ingress never replaces an operator's picture; removing it clears both
+  // columns, so the next peer picture may fill it. Null with no picture, and
+  // on a row filed before this column, which reads as the peer's.
+  migrateAddColumn(db, "contacts", "avatarSource", "TEXT");
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);

@@ -2,6 +2,7 @@ import type { EasyConfig } from "../../config/config.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { listAgentIds } from "../agent-scope.js";
+import { decodeAvatarUploadDataUrl } from "../avatar-upload.js";
 
 /**
  * `registeredAgentIdsFromConfig` lived in the `easy-config` seam itself rather
@@ -249,18 +250,13 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       return;
     }
 
-    // Validate data URL format
-    const match = /^data:image\/\w+;base64,(.+)$/.exec(dataUrl);
-    if (!match) {
-      respond(false, { error: "invalid dataUrl format" });
+    // The data URL and size checks every UI avatar upload shares.
+    const decoded = decodeAvatarUploadDataUrl(dataUrl);
+    if (!decoded.ok) {
+      respond(false, { error: decoded.error });
       return;
     }
-
-    const buffer = Buffer.from(match[1], "base64");
-    if (buffer.length > 2 * 1024 * 1024) {
-      respond(false, { error: "avatar too large (max 2 MB)" });
-      return;
-    }
+    const buffer = decoded.bytes;
 
     // Resolve the agent's workspace directory from openclaw.json
     const configPath = resolveEasyConfigPath();

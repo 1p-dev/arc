@@ -54,6 +54,11 @@ export type UiContact = {
    * contact nobody has a picture of, and on an older runtime.
    */
   avatarRef?: string | null;
+  /**
+   * Who filed the picture, present with it: a peer (the connection showed it)
+   * or the operator (uploaded on the Contacts page, and only theirs to remove).
+   */
+  avatarSource?: "peer" | "operator";
   metadata: Record<string, unknown> | null;
   tags: string[];
   channels: UiContactChannel[];

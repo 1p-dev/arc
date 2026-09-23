@@ -8,9 +8,11 @@ import {
   findChannelContactRef,
   getContact,
   getContactList,
+  clearOperatorContactAvatarRef,
   listContacts,
   localContactAvatarRef,
   setContactAvatarRef,
+  setOperatorContactAvatarRef,
   updateChannel,
 } from "../../flowdown/runtime/contacts.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
@@ -257,8 +259,27 @@ describe("a speaker's picture", () => {
   it("is filed with a new contact in the same insert", async () => {
     await setUp("acme");
     const first = await resolveA2aSpeakerContact(connected({ avatarRef: FACE }));
-    expect(getContact(first!.contactId)?.avatarRef).toBe(FACE);
+    expect(getContact(first!.contactId)).toMatchObject({ avatarRef: FACE, avatarSource: "peer" });
     expect(pictureWrites).not.toHaveBeenCalled();
+  });
+
+  it("never replaces the operator's picture, at no write, and fills the contact again once it is removed", async () => {
+    const OPERATOR_FACE = "/__avatars__/shared/contact-0123456789abcdef0123456789abcdef01234567?v=1";
+    await setUp("acme");
+    const first = await resolveA2aSpeakerContact(connected({ avatarRef: FACE }));
+    expect(setOperatorContactAvatarRef(first!.contactId, OPERATOR_FACE)).toMatchObject({
+      avatarRef: OPERATOR_FACE,
+      avatarSource: "operator",
+    });
+
+    await resolveA2aSpeakerContact(connected({ avatarRef: NEW_FACE }));
+    expect(getContact(first!.contactId)).toMatchObject({ avatarRef: OPERATOR_FACE, avatarSource: "operator" });
+    expect(pictureWrites, "an operator's picture cost the ingress a write").not.toHaveBeenCalled();
+
+    clearOperatorContactAvatarRef(first!.contactId);
+    expect(getContact(first!.contactId)).not.toHaveProperty("avatarRef");
+    await resolveA2aSpeakerContact(connected({ avatarRef: NEW_FACE }));
+    expect(getContact(first!.contactId)).toMatchObject({ avatarRef: NEW_FACE, avatarSource: "peer" });
   });
 
   it("costs nothing while it is unchanged, and one write when it changes", async () => {

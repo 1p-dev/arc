@@ -9,11 +9,13 @@
 //   contacts.lists.{list,get,getByName,create,update,delete}
 //   contacts.{list,get,create,update,delete,findByAddress}
 //   contacts.channels.{add,update,delete}
+//   contacts.avatar.{set,remove}      (the operator's own picture of a contact)
 //
 // Permissions: today these are open to any authenticated UI client
 // (same trust level as other UI-call methods like operator.setConfig).
 // Restrict per workspace/role when multi-tenant lands.
 
+import { removeContactAvatarByOperator, setContactAvatarByOperator } from "../../../flowdown/runtime/contact-avatar.js";
 import {
   addChannel,
   ContactChannelAddressInUseError,
@@ -427,6 +429,37 @@ export function registerContactsGateway(api: EasyPluginApi): void {
       return fail(respond, "not_found", `Channel row '${id}' not found`);
     }
     ok(respond, { deletedId: id });
+  });
+
+  // --------------------------- PICTURE -------------------------------
+  //
+  // The operator's own picture of a contact (`flowdown/runtime/contact-avatar.ts`).
+  // Operator-only by construction: an agent reaches contacts through
+  // `contacts_manage`, which has no picture action.
+
+  register("contacts.avatar.set", async ({ params, respond }) => {
+    const id = stringField(params, "id");
+    const image = typeof params?.image === "string" ? params.image : "";
+    if (!id || !image) {
+      return fail(respond, "missing_field", "id + image are required");
+    }
+    const result = await setContactAvatarByOperator({ contactId: id, image });
+    if (!result.ok) {
+      return fail(respond, result.error, result.message);
+    }
+    ok(respond, { contact: result.contact });
+  });
+
+  register("contacts.avatar.remove", async ({ params, respond }) => {
+    const id = stringField(params, "id");
+    if (!id) {
+      return fail(respond, "missing_field", "id is required");
+    }
+    const result = await removeContactAvatarByOperator(id);
+    if (!result.ok) {
+      return fail(respond, result.error, result.message);
+    }
+    ok(respond, { contact: result.contact });
   });
 }
 

@@ -16,7 +16,8 @@
 
 import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { fetchA2aShareProfile, sniffA2aPictureType } from "./fetch.js";
+import { fetchA2aShareProfile } from "./fetch.js";
+import { sniffA2aPictureType } from "./picture-encode.js";
 
 const ONE_PIXEL_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",

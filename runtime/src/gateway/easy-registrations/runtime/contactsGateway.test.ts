@@ -9,15 +9,21 @@
  * (in memory), real registration, real handlers. Only the runtime API surface
  * is faked, because that is the host boundary.
  */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { findA2aSharedAvatar } from "../../../a2a/profile/avatar-store.js";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../../easy-db/orchestration-store.js";
 import {
   addChannel,
+  contactAvatarKey,
   createContact,
   createContactList,
+  getContact,
   setContactAvatarRef,
 } from "../../../flowdown/runtime/contacts.js";
 import { registerContactsGateway } from "./contactsGateway.js";
@@ -235,5 +241,129 @@ describe("contacts.list for the People & agents tab", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the operator's picture of a contact", () => {
+  const ONE_PIXEL_PNG = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const dataUrl = (bytes: Buffer, type = "image/webp") => `data:${type};base64,${bytes.toString("base64")}`;
+  const PEER_FACE = "/__avatars__/shared/peer-0123456789abcdef0123456789abcdef01234567?v=1";
+
+  let stateDir: string;
+  let previousStateDir: string | undefined;
+
+  beforeEach(() => {
+    stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "contact-avatar-"));
+    previousStateDir = process.env.EASY_STATE_DIR;
+    process.env.EASY_STATE_DIR = stateDir;
+    createContact({ id: "contact_01ABC", displayName: "Rae", kind: "external", isAgent: true });
+  });
+
+  afterEach(() => {
+    if (previousStateDir === undefined) {
+      delete process.env.EASY_STATE_DIR;
+    } else {
+      process.env.EASY_STATE_DIR = previousStateDir;
+    }
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  it("stores the upload re-encoded in the shared store, and files it as the operator's", async () => {
+    const handlers = registerAndCapture();
+    const set = await call(handlers, "contacts.avatar.set", { id: "contact_01ABC", image: dataUrl(ONE_PIXEL_PNG) });
+    expect(set.ok, JSON.stringify(set.data)).toBe(true);
+
+    const key = contactAvatarKey("contact_01ABC");
+    expect(key).toMatch(/^contact-[0-9a-f]{40}$/);
+    const stored = findA2aSharedAvatar(key);
+    expect(stored?.filePath.startsWith(stateDir)).toBe(true);
+    // The re-encode, not the bytes the browser sent.
+    const bytes = fs.readFileSync(stored?.filePath ?? "");
+    expect(bytes.subarray(0, 8)).toEqual(PNG_SIGNATURE);
+    expect(bytes).not.toEqual(ONE_PIXEL_PNG);
+
+    const contact = getContact("contact_01ABC");
+    expect(contact?.avatarRef).toMatch(new RegExp(`^/__avatars__/shared/${key}\\?v=`));
+    expect(contact?.avatarSource).toBe("operator");
+    expect(set.data.contact).toMatchObject({ avatarRef: contact?.avatarRef, avatarSource: "operator" });
+  });
+
+  it("is never replaced by a peer's picture, and removing it lets the next one fill it", async () => {
+    const handlers = registerAndCapture();
+    await setContactAvatarRef("contact_01ABC", PEER_FACE);
+    expect(getContact("contact_01ABC")).toMatchObject({ avatarRef: PEER_FACE, avatarSource: "peer" });
+
+    await call(handlers, "contacts.avatar.set", { id: "contact_01ABC", image: dataUrl(ONE_PIXEL_PNG) });
+    const chosen = getContact("contact_01ABC")?.avatarRef;
+    expect(chosen).not.toBe(PEER_FACE);
+
+    // The ingress's write, refused under the lock whatever its caller read.
+    expect(await setContactAvatarRef("contact_01ABC", PEER_FACE)).toBe(false);
+    expect(getContact("contact_01ABC")).toMatchObject({ avatarRef: chosen, avatarSource: "operator" });
+
+    const removed = await call(handlers, "contacts.avatar.remove", { id: "contact_01ABC" });
+    expect(removed.ok, JSON.stringify(removed.data)).toBe(true);
+    expect(getContact("contact_01ABC")).not.toHaveProperty("avatarRef");
+    expect(getContact("contact_01ABC")).not.toHaveProperty("avatarSource");
+    expect(findA2aSharedAvatar(contactAvatarKey("contact_01ABC"))).toBeNull();
+
+    expect(await setContactAvatarRef("contact_01ABC", PEER_FACE)).toBe(true);
+    expect(getContact("contact_01ABC")).toMatchObject({ avatarRef: PEER_FACE, avatarSource: "peer" });
+  });
+
+  it("does not remove a peer's picture: only the operator's is theirs to remove", async () => {
+    const handlers = registerAndCapture();
+    await setContactAvatarRef("contact_01ABC", PEER_FACE);
+    const removed = await call(handlers, "contacts.avatar.remove", { id: "contact_01ABC" });
+    expect(removed.ok).toBe(true);
+    expect(getContact("contact_01ABC")).toMatchObject({ avatarRef: PEER_FACE, avatarSource: "peer" });
+  });
+
+  it("refuses anything but an image, and writes nothing", async () => {
+    const handlers = registerAndCapture();
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>', "utf8");
+    const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+    const refusals: Array<[string, string]> = [
+      [dataUrl(svg, "image/svg+xml"), "invalid_image"],
+      [dataUrl(svg, "image/png"), "not_an_image"],
+      [dataUrl(gif, "image/gif"), "not_an_image"],
+      ["https://peer.example/face.png", "invalid_image"],
+      [dataUrl(Buffer.alloc(2 * 1024 * 1024 + 1), "image/png"), "invalid_image"],
+    ];
+    for (const [image, error] of refusals) {
+      const result = await call(handlers, "contacts.avatar.set", { id: "contact_01ABC", image });
+      expect(result, image.slice(0, 40)).toMatchObject({ ok: false, data: { error } });
+    }
+    expect(getContact("contact_01ABC")).not.toHaveProperty("avatarRef");
+    expect(findA2aSharedAvatar(contactAvatarKey("contact_01ABC"))).toBeNull();
+    expect(fs.existsSync(path.join(stateDir, "a2a", "shared-avatars"))).toBe(false);
+  });
+
+  it("answers not_found for a contact that does not exist, and missing_field without an image", async () => {
+    const handlers = registerAndCapture();
+    expect(await call(handlers, "contacts.avatar.set", { id: "nobody", image: dataUrl(ONE_PIXEL_PNG) })).toMatchObject({
+      ok: false,
+      data: { error: "not_found" },
+    });
+    expect(await call(handlers, "contacts.avatar.set", { id: "contact_01ABC" })).toMatchObject({
+      ok: false,
+      data: { error: "missing_field" },
+    });
+    expect(await call(handlers, "contacts.avatar.remove", { id: "nobody" })).toMatchObject({
+      ok: false,
+      data: { error: "not_found" },
+    });
+  });
+
+  it("deletes the operator's picture with the contact", async () => {
+    const handlers = registerAndCapture();
+    await call(handlers, "contacts.avatar.set", { id: "contact_01ABC", image: dataUrl(ONE_PIXEL_PNG) });
+    expect(findA2aSharedAvatar(contactAvatarKey("contact_01ABC"))).not.toBeNull();
+    expect((await call(handlers, "contacts.delete", { id: "contact_01ABC" })).ok).toBe(true);
+    await vi.waitFor(() => expect(findA2aSharedAvatar(contactAvatarKey("contact_01ABC"))).toBeNull());
   });
 });

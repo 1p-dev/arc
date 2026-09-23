@@ -198,9 +198,12 @@ export type Contact = {
   /**
    * The contact's picture, as a bare path this instance serves
    * (`/__avatars__/shared/...`). Absent when there is none. Set by the A2A
-   * ingress from the speaker's imported picture; nothing else writes it.
+   * ingress from the speaker's imported picture, or by the operator's upload
+   * on the Contacts page; never by an agent.
    */
   avatarRef?: string;
+  /** Who filed `avatarRef`, present with it. The ingress never replaces an operator's. */
+  avatarSource?: ContactAvatarSource;
   isPrimary: boolean;
   metadata: Record<string, unknown> | null;
   /** Free-form labels for ad-hoc filtering within a list. */
@@ -211,6 +214,12 @@ export type Contact = {
 };
 
 export type ContactRef = Pick<Contact, "id" | "displayName" | "kind" | "listId">;
+
+/**
+ * Who filed a contact's picture: the A2A ingress from what a peer showed
+ * (`peer`), or the operator's own upload (`operator`), which wins.
+ */
+export type ContactAvatarSource = "peer" | "operator";
 
 export type ContactChannel = {
   id: string;

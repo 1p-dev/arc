@@ -39,6 +39,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ContactAvatarEditor, type ContactPicture } from "@/components/contacts/ContactAvatarEditor";
 import { ContactFace } from "@/components/contacts/ContactFace";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
@@ -84,6 +85,8 @@ type Contact = {
   isAgent: boolean;
   /** The contact's picture, a bare path this instance serves. Absent when there is none. */
   avatarRef?: string | null;
+  /** Who filed the picture: a peer, or the operator (whose upload only they remove). */
+  avatarSource?: "peer" | "operator";
   isPrimary: boolean;
   metadata: Record<string, unknown> | null;
   tags: string[];
@@ -490,6 +493,7 @@ export default function Contacts() {
               contact={editingContact}
               gw={gw}
               onClose={() => setEditingContactId(null)}
+              onPictureChanged={() => { void refreshContacts(); }}
               onSaved={() => { setEditingContactId(null); refreshContacts(); }}
               onDeleted={() => { setEditingContactId(null); refreshContacts(); }}
             />
@@ -605,15 +609,22 @@ function ContactEditor({
   contact,
   gw,
   onClose,
+  onPictureChanged,
   onSaved,
   onDeleted,
 }: {
   contact: Contact;
   gw: GwClient;
   onClose: () => void;
+  /** The picture was uploaded or removed: applied at once, not on Save, so the rows follow. */
+  onPictureChanged: () => void;
   onSaved: () => void;
   onDeleted: () => void;
 }) {
+  const [picture, setPicture] = useState<ContactPicture>(() => ({
+    avatarRef: contact.avatarRef ?? null,
+    avatarSource: contact.avatarSource,
+  }));
   const [displayName, setDisplayName] = useState(contact.displayName);
   const [kind, setKind] = useState<ContactKind>(contact.kind);
   const [isPrimary, setIsPrimary] = useState(contact.isPrimary);
@@ -799,15 +810,26 @@ function ContactEditor({
   return (
     <>
       <SheetHeader className="pr-8">
-        <SheetTitle className="flex items-center gap-2">
-          <ContactFace contact={contact} className="h-12 w-12 shrink-0 rounded-full object-cover" />
-          <span className={`text-xs px-2 py-0.5 rounded-full border ${KIND_BADGE[kind]}`}>{kind}</span>
-          <span>{displayName || "Untitled contact"}</span>
-          {isPrimary && <Star className="w-4 h-4 text-amber-500 fill-amber-500" />}
-        </SheetTitle>
-        <SheetDescription>
-          Edit details and channels. Changes are applied when you click <strong>Save</strong>.
-        </SheetDescription>
+        <div className="flex items-start gap-4">
+          <ContactAvatarEditor
+            contact={{ ...contact, ...picture }}
+            gateway={gw}
+            onChanged={(next) => {
+              setPicture(next);
+              onPictureChanged();
+            }}
+          />
+          <div className="min-w-0 space-y-1.5">
+            <SheetTitle className="flex items-center gap-2">
+              <span className={`text-xs px-2 py-0.5 rounded-full border ${KIND_BADGE[kind]}`}>{kind}</span>
+              <span>{displayName || "Untitled contact"}</span>
+              {isPrimary && <Star className="w-4 h-4 text-amber-500 fill-amber-500" />}
+            </SheetTitle>
+            <SheetDescription>
+              Edit details and channels. Changes are applied when you click <strong>Save</strong>.
+            </SheetDescription>
+          </div>
+        </div>
       </SheetHeader>
 
       <div className="mt-6 space-y-6">
