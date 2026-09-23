@@ -113,6 +113,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/connections/shared-with-you": { title: "Connections", subtitle: "Agents shared between installations" },
   "/admin/connections/requests": { title: "Connections", subtitle: "Agents shared between installations" },
   "/admin/connections/public-links": { title: "Connections", subtitle: "Agents shared between installations" },
+  "/admin/connections/people": { title: "Connections", subtitle: "Agents shared between installations" },
   "/admin/voice-harness": { title: "Voice Harness", subtitle: "Voice bot test harness" },
   "/trash": { title: "Trash", subtitle: "Deleted chats" },
   "/search": { title: "Search" }, // overridden by dynamic scope title below
@@ -210,6 +211,11 @@ const HEADER_SEARCH_PAGES: ReadonlyArray<{
   { match: (p) => p === "/workspaces", group: "workspaces", placeholder: "Search Files..." },
   { match: (p) => p === "/manage/memories", group: "memories", placeholder: "Search Memories..." },
   { match: (p) => p === "/manage/contacts", group: "contacts", placeholder: "Search Contacts..." },
+  {
+    match: (p) => p === "/admin/connections/people",
+    group: "connections-people",
+    placeholder: "Search People & Agents...",
+  },
   { match: (p) => p === "/cron", group: "cron", placeholder: "Search Scheduled..." },
 ];
 

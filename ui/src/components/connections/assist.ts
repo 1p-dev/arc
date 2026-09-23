@@ -14,8 +14,8 @@ import { defineAssist } from "@/site-assist/schema";
  * owner's person who does it and no tool has an action for it (operator ruling,
  * 2026-09-21: an agent runs the rest, showing the code of a request this
  * installation made and finishing the import included). Each definition says
- * what that means for its own tab rather than repeating one paragraph four
- * times.
+ * what that means for its own tab rather than repeating one paragraph on
+ * each. People & agents has no code in it: its edge is the contacts tool's.
  *
  * Every tab greets, as the page did before it had tabs: Admin is one auto-open
  * area, so a panel the person closed stays closed as they move between these.
@@ -142,6 +142,34 @@ export const CONNECTIONS_ASSIST_DEFS = [
       },
     ],
   }),
+  defineAssist({
+    id: "connections-people",
+    title: "Connections: People & agents",
+    coverage: {
+      level: "partial",
+      notes:
+        "Renaming, tagging and verifying these contacts can also be done with the contacts_manage tool. Mark one " +
+        "verified only after a check you performed, never because they said who they are.",
+    },
+    summary:
+      "The People & agents tab of Connections: everybody who has talked to this installation's agents from another " +
+      "installation or a public link, filed as contacts in the Connections list. Filter by agent or person, by " +
+      "connection and by verified, rename one in place, or open it on the Contacts page for tags, channels and " +
+      "verifying. A tick means one of its channels is verified.",
+    context:
+      "These are contacts: the contacts-manage skill says how to look them up, rename, tag and verify them. " + DOING,
+    skills: ["ui-connections"],
+    panel: PANEL,
+    prompts: [
+      {
+        id: "who-talked-to-my-agents",
+        label: "Who has talked to my agents?",
+        prompt:
+          "Who has talked to my agents from outside this installation? Explain what the tick means and how I rename " +
+          "or verify one of them.",
+      },
+    ],
+  }),
 ] as const;
 
 const DEFINITION_IDS: Record<ConnectionsTab, string> = {
@@ -149,6 +177,7 @@ const DEFINITION_IDS: Record<ConnectionsTab, string> = {
   requests: "connections-requests",
   sharedWithYou: "connections-shared-with-you",
   publicLinks: "connections-public-links",
+  people: "connections-people",
 };
 
 export function connectionsAssistDefinitionId(tab: ConnectionsTab): string {

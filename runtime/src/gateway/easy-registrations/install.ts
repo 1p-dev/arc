@@ -170,6 +170,7 @@ import {
   createFlowRunsTreeTool as createFlowRunsTreeToolV4,
   createFlowRunsClearTool as createFlowRunsClearToolV4,
 } from "./runtime/flowRunsTool.js";
+import { registerSessionParticipantsGateway } from "./runtime/sessionParticipantsGateway.js";
 import { registerCoreVerbs as registerCoreVerbsV4 } from "./runtime/verbs.js";
 // Hooks
 import { installSilentExitReminderHook } from "./silent-exit-reminder.js";
@@ -421,6 +422,9 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // namespace `contacts.*` and `contacts.lists.*`). Mirrors the
   // agent-tool surface so the UI and the LLM stay in lockstep.
   registerContactsGatewayV4(api);
+  // A shared chat's participants joined with their contacts' current names
+  // (`session.participants.get`), read once when the chat opens.
+  registerSessionParticipantsGateway(api);
   registerWebhookVerbs(api);
   registerWebhookIngressRoute(api);
   // Phone lines: the rows persist, the process state does not. Re-arm each

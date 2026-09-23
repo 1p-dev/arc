@@ -1,0 +1,194 @@
+/**
+ * The contacts of the people and agents who reach this installation's agents
+ * from outside: over a connection to another installation, or on a public link.
+ *
+ * The runtime files each one when they first speak
+ * (`runtime/src/a2a/conversation/speaker-contact.ts`): a contact in the
+ * `Connections` list with one channel row whose address is the stable id they
+ * arrived with, `a2a` for a connected installation and `open-link` for a public
+ * link. This module is the page's reading of that, so no component parses a
+ * channel address or a contact's metadata.
+ *
+ * COPIES ACROSS THE WIRE, PINNED. The list id and the two channel names are the
+ * runtime's (`CONNECTIONS_LIST_ID` in `flowdown/runtime/contacts.ts`,
+ * `A2A_CONTACT_CHANNEL` and `OPEN_LINK_CONTACT_CHANNEL` in
+ * `speaker-contact.ts`); the UI cannot import them, so
+ * `test/remote-contacts.test.ts` reads those files and fails when a copy
+ * drifts.
+ */
+
+/** The list remote parties are filed in. */
+export const CONNECTIONS_CONTACT_LIST_ID = "list_connections";
+
+/** A person or an agent on a connected installation: `<peer key id>/<subject>`. */
+export const A2A_CONTACT_CHANNEL = "a2a";
+
+/** A caller on a public link: `<publication id>/<visitor>`. */
+export const OPEN_LINK_CONTACT_CHANNEL = "open-link";
+
+export type UiContactChannel = {
+  id: string;
+  channel: string;
+  address: string;
+  verified: boolean;
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+};
+
+/** The contact row as `contacts.list` sends it, as far as these pages read it. */
+export type UiContact = {
+  id: string;
+  listId: string;
+  displayName: string;
+  /**
+   * The contact's short stable handle (`c-7kq2`), the one id of a remote party
+   * a person or a model is shown. Optional: an older runtime has none, and
+   * then nothing is drawn in its place (never a peer, subject or session id).
+   */
+  handle?: string | null;
+  isAgent: boolean;
+  metadata: Record<string, unknown> | null;
+  tags: string[];
+  channels: UiContactChannel[];
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+/**
+ * Where the Contacts page opens one contact: its list, with its editor open.
+ * Everything the People & agents tab and a chat do not do themselves (tags,
+ * channels, verifying) is done there.
+ */
+export function contactPagePath(contact: { id: string; listId: string }): string {
+  const params = new URLSearchParams({ list: contact.listId, contact: contact.id });
+  return `/manage/contacts?${params.toString()}`;
+}
+
+/**
+ * Whether anybody vouched for this contact: any channel row verified, by the
+ * platform (a signed connection), the operator or an agent.
+ */
+export function hasVerifiedChannel(contact: { channels?: readonly { verified: boolean }[] }): boolean {
+  return (contact.channels ?? []).some((channel) => channel.verified);
+}
+
+/**
+ * The connection a contact arrived over, as the runtime recorded it when it
+ * filed them (`metadata.connection`). `name` is what this installation called
+ * the connection then; the page prefers the connection's current name when it
+ * has the connection loaded.
+ */
+export type ContactConnection =
+  | { channel: typeof A2A_CONTACT_CHANNEL; peerId: string; name?: string }
+  | { channel: typeof OPEN_LINK_CONTACT_CHANNEL; publicationId: string; name?: string };
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+export function readContactConnection(metadata: Record<string, unknown> | null | undefined): ContactConnection | undefined {
+  const raw = metadata?.connection;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const row = raw as Record<string, unknown>;
+  const name = text(row.name);
+  if (row.channel === A2A_CONTACT_CHANNEL) {
+    const peerId = text(row.peerId);
+    return peerId ? { channel: A2A_CONTACT_CHANNEL, peerId, ...(name ? { name } : {}) } : undefined;
+  }
+  if (row.channel === OPEN_LINK_CONTACT_CHANNEL) {
+    const publicationId = text(row.publicationId);
+    return publicationId
+      ? { channel: OPEN_LINK_CONTACT_CHANNEL, publicationId, ...(name ? { name } : {}) }
+      : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * A filter on the connection a contact arrived over, as the `contacts.list`
+ * parameters that express it: every contact with a channel of that type, or
+ * only those whose address starts with one connection's id.
+ */
+export type ContactConnectionFilter = { channel: string; channelAddressPrefix?: string };
+
+/** One connected installation: every speaker whose address starts with its key id. */
+export function peerConnectionFilter(keyId: string): ContactConnectionFilter {
+  return { channel: A2A_CONTACT_CHANNEL, channelAddressPrefix: `${keyId}/` };
+}
+
+/** One public link: every caller whose address starts with its publication id. */
+export function publicLinkConnectionFilter(publicationId: string): ContactConnectionFilter {
+  return { channel: OPEN_LINK_CONTACT_CHANNEL, channelAddressPrefix: `${publicationId}/` };
+}
+
+/** A contact's handle when it has a usable one. */
+export function contactHandle(contact: { handle?: string | null } | null | undefined): string | undefined {
+  return text(contact?.handle);
+}
+
+/**
+ * A remote speaker's contact as `session.participants.get` joins it: what a
+ * shared chat draws for them. The name is the contact's CURRENT one, so a
+ * rename anywhere reaches the chat; `verified` is any of its channels.
+ */
+export type RemoteSpeakerContact = {
+  id: string;
+  listId: string;
+  displayName: string;
+  handle?: string;
+  isAgent: boolean;
+  verified: boolean;
+};
+
+/**
+ * Which participant a chat row's author is: the stored attribution both carry
+ * (the connection, the kind and the name they arrived with). A row whose author
+ * the chat has no participant for keeps the name it was stored with.
+ */
+export function remoteSpeakerKey(author: { peerId: string; kind: string; displayName: string }): string {
+  return `${author.peerId}\u0000${author.kind}\u0000${author.displayName}`;
+}
+
+function readSpeakerContact(value: unknown): RemoteSpeakerContact | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const row = value as Record<string, unknown>;
+  const id = text(row.id);
+  const listId = text(row.listId);
+  const displayName = text(row.displayName);
+  if (!id || !listId || !displayName) return undefined;
+  const handle = text(row.handle);
+  return {
+    id,
+    listId,
+    displayName,
+    ...(handle ? { handle } : {}),
+    isAgent: row.isAgent === true,
+    verified: row.verified === true,
+  };
+}
+
+/**
+ * The speakers a shared chat can name by contact, by `remoteSpeakerKey`, and
+ * every key the chat has a participant for (with a contact or without one).
+ * Rows that will not read are dropped, never guessed at.
+ */
+export function speakerContactIndex(participants: readonly unknown[]): {
+  contacts: Map<string, RemoteSpeakerContact>;
+  keys: Set<string>;
+} {
+  const contacts = new Map<string, RemoteSpeakerContact>();
+  const keys = new Set<string>();
+  for (const value of participants) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const row = value as Record<string, unknown>;
+    const peerId = text(row.peerId);
+    const displayName = text(row.displayName);
+    const kind = row.kind === "agent" || row.kind === "human" || row.kind === "visitor" ? row.kind : undefined;
+    if (!peerId || !displayName || !kind) continue;
+    const key = remoteSpeakerKey({ peerId, kind, displayName });
+    keys.add(key);
+    const contact = readSpeakerContact(row.contact);
+    if (contact) contacts.set(key, contact);
+  }
+  return { contacts, keys };
+}

@@ -39,6 +39,7 @@ describe("header search pages", () => {
       "/workspaces",
       "/manage/memories",
       "/manage/contacts",
+      "/admin/connections/people",
       "/cron",
       "/automations",
       "/manage/flows",

@@ -28,6 +28,7 @@
  */
 
 import { A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME, REMOTE_OPERATOR_NAME } from "./a2a-connections";
+import type { RemoteSpeakerContact } from "./remoteContacts";
 
 export type UiTeamChatRemoteAuthor = {
   kind: "human" | "agent" | "visitor" | "notice";
@@ -127,9 +128,25 @@ export type RemoteAuthorPresentation = {
    * it tells the person, so the thread draws the entry and not this row.
    */
   quietNotice: boolean;
+  /**
+   * The contact this speaker is filed under, when the chat knows it
+   * (`session.participants.get`). Its name is the one shown, the card marks it
+   * verified, and the name opens it. Absent on a row the chat has no contact
+   * for, which keeps the name it was stored with.
+   */
+  contact?: RemoteSpeakerContact;
 };
 
-export function remoteAuthorPresentation(author: UiTeamChatRemoteAuthor): RemoteAuthorPresentation {
+/**
+ * @param contact The speaker's contact, when the chat has one for them: its
+ *   CURRENT name replaces the one the row was stored with, so a rename on the
+ *   Contacts page or by an agent reaches every chat. A notice is nobody's and
+ *   never takes one.
+ */
+export function remoteAuthorPresentation(
+  author: UiTeamChatRemoteAuthor,
+  contact?: RemoteSpeakerContact,
+): RemoteAuthorPresentation {
   // A VISITOR IS NEITHER OF THE OTHER TWO, and both flags below are false for
   // one. `remoteAgent` draws the "Shared with you" badge, which is a statement
   // about an imported agent's controls and says nothing true about a stranger;
@@ -146,18 +163,23 @@ export function remoteAuthorPresentation(author: UiTeamChatRemoteAuthor): Remote
   const unnamedPerson =
     author.kind === "human" &&
     author.displayName.toLowerCase() === A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME.toLowerCase();
-  const displayName = unnamedPerson ? REMOTE_OPERATOR_NAME : author.displayName;
+  const filed = author.kind === "notice" ? undefined : contact;
+  const displayName = filed ? filed.displayName : unnamedPerson ? REMOTE_OPERATOR_NAME : author.displayName;
   // The face keeps its seed (the peer and what it sent), so it does not change
   // under a person when the name shown for them does. The NAME the card reads
   // off the subject is the one shown.
   const subject = remoteAuthorAvatarSubject(author);
   return {
     displayName,
-    avatarSubject: unnamedPerson
-      ? { ...subject, name: displayName, identity: { ...subject.identity, name: displayName } }
-      : subject,
+    avatarSubject:
+      displayName === author.displayName
+        ? subject
+        : { ...subject, name: displayName, identity: { ...subject.identity, name: displayName } },
     remoteAgent,
-    preferLocalAgentIdentity: remoteAgent,
+    // A filed agent is drawn as its contact, which is where the operator named
+    // it; the roster row is only the better answer when there is no contact.
+    preferLocalAgentIdentity: remoteAgent && !filed,
     quietNotice: author.kind === "notice",
+    ...(filed ? { contact: filed } : {}),
   };
 }

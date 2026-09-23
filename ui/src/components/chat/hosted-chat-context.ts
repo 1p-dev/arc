@@ -13,6 +13,8 @@
 // about 500 lines gets an extracted module, not an append).
 import { createContext, useContext } from "react";
 
+import type { RemoteSpeakerContact } from "@/lib/remoteContacts";
+
 export type HostedChatView = {
   /** The chat's own agent, by the roster's name. */
   agentName: string;
@@ -28,6 +30,14 @@ export type HostedChatView = {
    * a peer missing from it simply shows no label.
    */
   connectionLabels: ReadonlyMap<string, string>;
+  /**
+   * Each remote speaker's contact, by `remoteSpeakerKey`: the name the chat
+   * draws them by (the contact's current one), whether they are verified, and
+   * where the contact opens. Read with `session.participants.get` when the chat
+   * opens. Empty until then, and a speaker missing from it keeps the name their
+   * row was stored with.
+   */
+  speakerContacts: ReadonlyMap<string, RemoteSpeakerContact>;
   /**
    * The roster says this chat's agent is sandboxed. Such a chat still crosses by
    * the agent's reply, so "sees only what it sends them" would be false there,

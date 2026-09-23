@@ -217,6 +217,10 @@ describe("a shared chat, as the provider knows it", () => {
       ),
     );
     expect(state.gateway.request.mock.calls.filter(([method]) => method === "a2a.peer.list")).toHaveLength(1);
+    // Who each speaker is, as a contact: one read when the chat opens, for this chat.
+    expect(state.gateway.request.mock.calls.filter(([method]) => method === "session.participants.get")).toEqual([
+      ["session.participants.get", { sessionKey: HOSTED_KEY }],
+    ]);
   });
 
   it("names the other side generically until a label is known, and when the peer is not in the list", async () => {
@@ -263,5 +267,6 @@ describe("a shared chat, as the provider knows it", () => {
     expect(state.converted).toEqual(state.messages);
     expect(state.converted?.every((row, index) => row === state.messages[index])).toBe(true);
     expect(state.gateway.request.mock.calls.filter(([method]) => method === "a2a.peer.list")).toHaveLength(0);
+    expect(state.gateway.request.mock.calls.filter(([method]) => method === "session.participants.get")).toHaveLength(0);
   });
 });

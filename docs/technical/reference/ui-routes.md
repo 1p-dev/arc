@@ -128,7 +128,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/activity` | The operator inbox in the header, and the Dashboard messages card. | Cross-job activity feed: the operator inbox and agent-to-agent traffic. |
 | `/admin/alerts/:tab` | A tab on Admin > Connections > Alerts. | One Alerts tab: `routing` (also the bare route), `channels` or `history`. |
 | `/admin/backups/:tab` | A tab on Admin > Installation > Backups. | One Backups tab: `projects` (also the bare route), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `import` or `audit`. |
-| `/admin/connections/:tab` | A tab on Admin > Security > Connections. | One Connections tab: `shared-by-you` (also the bare route), `requests`, `shared-with-you` or `public-links`. A link carrying `?request=` or `?grant=` moves to the tab that holds that row. |
+| `/admin/connections/:tab` | A tab on Admin > Security > Connections. | One Connections tab: `shared-by-you` (also the bare route), `requests`, `shared-with-you`, `public-links` or `people`. A link carrying `?request=` or `?grant=` moves to the tab that holds that row. |
 | `/admin/engram/history` | A tab on Admin > Memory > Engram. | Past sleep runs and how each ended. |
 | `/admin/engram/settings` | A tab on Admin > Memory > Engram. | Sleep scheduling, health checks and the operator-only recovery controls. |
 | `/admin/models/effort` | A tab on Admin > Models > Agent Models. | Thinking effort defaults, global and per model. |

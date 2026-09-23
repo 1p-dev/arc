@@ -1,0 +1,102 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import {
+  A2A_CONTACT_CHANNEL,
+  CONNECTIONS_CONTACT_LIST_ID,
+  OPEN_LINK_CONTACT_CHANNEL,
+  contactHandle,
+  contactPagePath,
+  hasVerifiedChannel,
+  peerConnectionFilter,
+  publicLinkConnectionFilter,
+  readContactConnection,
+  remoteSpeakerKey,
+  speakerContactIndex,
+} from "@/lib/remoteContacts";
+
+/**
+ * The page's reading of the contacts the runtime files remote parties under.
+ *
+ * The list id and the two channel names are the runtime's and cannot be
+ * imported across the wire, so the files that own them are read here and a
+ * drifted copy turns this red rather than showing an empty tab. Paths are
+ * relative to `ui/`, where vitest runs.
+ */
+describe("the runtime's names, copied", () => {
+  it("files remote parties in the list the page reads", () => {
+    const contacts = readFileSync("../runtime/src/flowdown/runtime/contacts.ts", "utf8");
+    expect(contacts).toContain(`export const CONNECTIONS_LIST_ID = "${CONNECTIONS_CONTACT_LIST_ID}";`);
+  });
+
+  it("names the two channels the way the ingress writes them", () => {
+    const speaker = readFileSync("../runtime/src/a2a/conversation/speaker-contact.ts", "utf8");
+    expect(speaker).toContain(`export const A2A_CONTACT_CHANNEL = "${A2A_CONTACT_CHANNEL}";`);
+    expect(speaker).toContain(`export const OPEN_LINK_CONTACT_CHANNEL = "${OPEN_LINK_CONTACT_CHANNEL}";`);
+  });
+});
+
+describe("reading a remote party's contact", () => {
+  it("links one contact on the Contacts page by its list and id", () => {
+    expect(contactPagePath({ id: "contact 1", listId: "list_connections" })).toBe(
+      "/manage/contacts?list=list_connections&contact=contact+1",
+    );
+  });
+
+  it("is verified when any channel is, and not with none", () => {
+    expect(hasVerifiedChannel({ channels: [{ verified: false }, { verified: true }] })).toBe(true);
+    expect(hasVerifiedChannel({ channels: [{ verified: false }] })).toBe(false);
+    expect(hasVerifiedChannel({})).toBe(false);
+  });
+
+  it("reads the connection it arrived over, and refuses half of one", () => {
+    expect(
+      readContactConnection({ connection: { channel: "a2a", peerId: "peer_1", peerKeyId: "k", name: "Nordvik" } }),
+    ).toEqual({ channel: "a2a", peerId: "peer_1", name: "Nordvik" });
+    expect(readContactConnection({ connection: { channel: "open-link", publicationId: "pub_1" } })).toEqual({
+      channel: "open-link",
+      publicationId: "pub_1",
+    });
+    expect(readContactConnection({ connection: { channel: "a2a" } })).toBeUndefined();
+    expect(readContactConnection({ connection: { channel: "email", peerId: "x" } })).toBeUndefined();
+    expect(readContactConnection(null)).toBeUndefined();
+  });
+
+  it("filters one connection by the id its speakers' addresses start with", () => {
+    expect(peerConnectionFilter("key_1")).toEqual({ channel: "a2a", channelAddressPrefix: "key_1/" });
+    expect(publicLinkConnectionFilter("pub_1")).toEqual({ channel: "open-link", channelAddressPrefix: "pub_1/" });
+  });
+
+  it("shows a handle only when there is one", () => {
+    expect(contactHandle({ handle: " c-7kq2 " })).toBe("c-7kq2");
+    expect(contactHandle({ handle: "" })).toBeUndefined();
+    expect(contactHandle({ handle: null })).toBeUndefined();
+    expect(contactHandle({})).toBeUndefined();
+  });
+});
+
+describe("a shared chat's participants, indexed by speaker", () => {
+  it("keys each participant by connection, kind and stored name, with its contact when it has one", () => {
+    const betsy = { kind: "human", displayName: "Betsy", peerId: "peer_1" };
+    const old = { kind: "agent", displayName: "Helper", peerId: "peer_1" };
+    const index = speakerContactIndex([
+      { ...betsy, contact: { id: "c1", listId: "list_connections", displayName: "Betsy Smith", verified: true } },
+      old,
+      // Rows that will not read are dropped, never guessed at.
+      { kind: "notice", displayName: "Acme", peerId: "peer_1" },
+      { kind: "human", peerId: "peer_1" },
+      { ...betsy, peerId: "peer_2", contact: { id: "c2", displayName: "No list" } },
+      null,
+      "row",
+    ]);
+    expect([...index.keys].sort()).toEqual(
+      [remoteSpeakerKey(betsy), remoteSpeakerKey(old), remoteSpeakerKey({ ...betsy, peerId: "peer_2" })].sort(),
+    );
+    expect([...index.contacts.entries()]).toEqual([
+      [
+        remoteSpeakerKey(betsy),
+        { id: "c1", listId: "list_connections", displayName: "Betsy Smith", isAgent: false, verified: true },
+      ],
+    ]);
+  });
+});

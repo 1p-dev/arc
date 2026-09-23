@@ -43,6 +43,7 @@ const HOSTED: HostedChatView = {
   agentName: "Wanda",
   otherSideName: "Acme Ltd",
   connectionLabels: new Map([["peer-1", "Acme Ltd"]]),
+  speakerContacts: new Map(),
   agentSandboxed: false,
   ownerRefusal: null,
 };

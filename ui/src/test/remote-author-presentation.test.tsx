@@ -147,6 +147,51 @@ describe("remoteAuthorPresentation", () => {
   });
 });
 
+describe("remoteAuthorPresentation with the speaker's contact", () => {
+  const contact = {
+    id: "c_robin",
+    listId: "list_connections",
+    displayName: "Robin Hale",
+    handle: "c-7kq2",
+    isAgent: false,
+    verified: true,
+  };
+
+  it("shows the contact's current name and carries the contact, keeping the face's seed", () => {
+    const plain = remoteAuthorPresentation(human);
+    const filed = remoteAuthorPresentation(human, contact);
+    expect(filed.displayName).toBe("Robin Hale");
+    expect(filed.avatarSubject.name).toBe("Robin Hale");
+    expect(filed.avatarSubject.identity.name).toBe("Robin Hale");
+    expect(filed.contact).toEqual(contact);
+    // A rename must not change the face under a person.
+    expect(filed.avatarSubject.id).toBe(plain.avatarSubject.id);
+    expect(getAgentAvatarUrl(filed.avatarSubject)).toBe(getAgentAvatarUrl(plain.avatarSubject));
+    expect(plain.contact).toBeUndefined();
+  });
+
+  it("names an unnamed person by their contact rather than Remote Operator", () => {
+    const unnamed = { ...human, displayName: A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME };
+    expect(remoteAuthorPresentation(unnamed).displayName).toBe(REMOTE_OPERATOR_NAME);
+    expect(remoteAuthorPresentation(unnamed, contact).displayName).toBe("Robin Hale");
+  });
+
+  it("draws a filed agent as its contact, not the roster row", () => {
+    const filed = remoteAuthorPresentation(agent, { ...contact, displayName: "Planner (of Acme)", isAgent: true });
+    expect(filed.displayName).toBe("Planner (of Acme)");
+    expect(filed.remoteAgent).toBe(true);
+    expect(filed.preferLocalAgentIdentity).toBe(false);
+    expect(remoteAuthorPresentation(agent).preferLocalAgentIdentity).toBe(true);
+  });
+
+  it("never gives a notice a contact: nobody on the other side said it", () => {
+    const notice = { kind: "notice" as const, displayName: "Acme", peerId: "peer_1" };
+    const drawn = remoteAuthorPresentation(notice, contact);
+    expect(drawn.displayName).toBe("Acme");
+    expect(drawn.contact).toBeUndefined();
+  });
+});
+
 describe("the composer's external audience line", () => {
   it("names the agent and says where the words go", () => {
     const text = externalAudienceNotice("Planner");

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { A2aPeerListResult } from "@/lib/a2a-connections";
 import type { RawChatMessage } from "@/lib/message-converter";
+import { remoteSpeakerKey } from "@/lib/remoteContacts";
 
 /**
  * What a shared chat calls the other side, when the other side sent no name.
@@ -16,8 +17,10 @@ import type { RawChatMessage } from "@/lib/message-converter";
 
 const peerList = vi.hoisted(() => ({ result: { peers: [], grants: [] } as A2aPeerListResult }));
 
+const participantsRead = vi.hoisted(() => ({ request: vi.fn(), participants: [] as unknown[] }));
+
 vi.mock("@/gateway/hooks", () => {
-  const gateway = { status: "connected", onStatus: () => () => {} };
+  const gateway = { status: "connected", onStatus: () => () => {}, request: participantsRead.request };
   return { useGateway: () => gateway };
 });
 
@@ -28,6 +31,7 @@ vi.mock("@/gateway/a2aApi", () => ({
 import { useHostedChatView } from "@/hooks/useHostedChatView";
 
 const PEER = "peer_asker";
+const SESSION = "agent:wanda:a2a:0123456789abcdef";
 
 /** A row from the other side, which is how the chat knows which connection it is. */
 const THEIR_ROW = { role: "user", remotePeer: { author: { peerId: PEER } } } as unknown as RawChatMessage;
@@ -50,6 +54,7 @@ function view() {
   return renderHook(() =>
     useHostedChatView({
       hostedChat: true,
+      sessionKey: SESSION,
       messages: [THEIR_ROW],
       agentName: "wanda",
       agentSandboxed: false,
@@ -60,6 +65,13 @@ function view() {
 
 beforeEach(() => {
   peerList.result = { peers: [], grants: [] };
+  participantsRead.participants = [];
+  participantsRead.request.mockReset();
+  participantsRead.request.mockImplementation(async (method: string) =>
+    method === "session.participants.get"
+      ? { ok: true, payload: { participants: participantsRead.participants } }
+      : { ok: false, error: { code: "unexpected", message: method } },
+  );
 });
 
 describe("the other side of a shared chat, by name", () => {
@@ -95,5 +107,94 @@ describe("the other side of a shared chat, by name", () => {
     const { result } = view();
 
     await waitFor(() => expect(result.current?.otherSideName).toBe("Installation abcdef01"));
+  });
+});
+
+describe("who each remote speaker is, as a contact", () => {
+  const betsy = { kind: "human", displayName: "Betsy", peerId: PEER } as const;
+  const betsyRow = { role: "user", remotePeer: { author: betsy } } as unknown as RawChatMessage;
+  const stranger = { kind: "agent", displayName: "Helper", peerId: PEER } as const;
+  const strangerRow = { role: "user", remotePeer: { author: stranger } } as unknown as RawChatMessage;
+
+  function participantCalls() {
+    return participantsRead.request.mock.calls.filter(([method]) => method === "session.participants.get");
+  }
+
+  function chat(hostedChat = true) {
+    return renderHook(
+      ({ messages }: { messages: RawChatMessage[] }) =>
+        useHostedChatView({
+          hostedChat,
+          sessionKey: SESSION,
+          messages,
+          agentName: "wanda",
+          agentSandboxed: false,
+          ownerRefusal: null,
+        }),
+      { initialProps: { messages: [betsyRow] } },
+    );
+  }
+
+  it("reads the participants once when the chat opens, and draws each by the contact's current name", async () => {
+    participantsRead.participants = [
+      {
+        ...betsy,
+        contact: { id: "c_betsy", listId: "list_connections", displayName: "Betsy Smith", isAgent: false, verified: true },
+      },
+    ];
+    const { result, rerender } = chat();
+
+    await waitFor(() =>
+      expect(result.current?.speakerContacts.get(remoteSpeakerKey(betsy))).toEqual({
+        id: "c_betsy",
+        listId: "list_connections",
+        displayName: "Betsy Smith",
+        isAgent: false,
+        verified: true,
+      }),
+    );
+    // Streaming and further rows from somebody it knows cost nothing.
+    rerender({ messages: [betsyRow, betsyRow] });
+    rerender({ messages: [betsyRow, betsyRow, betsyRow] });
+    await Promise.resolve();
+    expect(participantCalls()).toEqual([["session.participants.get", { sessionKey: SESSION }]]);
+  });
+
+  it("reads once more when somebody it has no participant for speaks, and not again for them", async () => {
+    participantsRead.participants = [{ ...betsy }];
+    const { result, rerender } = chat();
+    await waitFor(() => expect(result.current).not.toBeNull());
+    await waitFor(() => expect(participantCalls()).toHaveLength(1));
+
+    participantsRead.participants = [
+      { ...betsy },
+      {
+        ...stranger,
+        contact: { id: "c_helper", listId: "list_connections", displayName: "Helper (of Max)", isAgent: true, verified: false },
+      },
+    ];
+    rerender({ messages: [betsyRow, strangerRow] });
+    await waitFor(() =>
+      expect(result.current?.speakerContacts.get(remoteSpeakerKey(stranger))?.displayName).toBe("Helper (of Max)"),
+    );
+    rerender({ messages: [betsyRow, strangerRow, strangerRow] });
+    await Promise.resolve();
+    expect(participantCalls()).toHaveLength(2);
+  });
+
+  it("does not ask again for a speaker who was on screen when it asked, even with no participant for them", async () => {
+    const { result, rerender } = chat();
+    await waitFor(() => expect(participantCalls()).toHaveLength(1));
+    await waitFor(() => expect(result.current?.speakerContacts.size).toBe(0));
+    rerender({ messages: [betsyRow, betsyRow] });
+    await Promise.resolve();
+    expect(participantCalls()).toHaveLength(1);
+  });
+
+  it("reads nothing for a chat that is not shared", async () => {
+    const { result } = chat(false);
+    expect(result.current).toBeNull();
+    await Promise.resolve();
+    expect(participantCalls()).toHaveLength(0);
   });
 });
