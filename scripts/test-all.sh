@@ -304,6 +304,25 @@ if [ "$WITH_E2E" = "1" ]; then
   add_lane runtime-e2e      runtime "pnpm test:e2e"
 fi
 
+# A lane whose fixtures install OUTSIDE its own package says so before it runs.
+# This script installs nothing for any lane -- every lane assumes its tree is
+# installed, and in CI scripts/ci/battery-plan.sh is the one place that decides
+# what a lane gets. But the deterministic A2A peer that runtime/test/a2a boots
+# lives in planning/a2a-agent-sharing/sdk-proof with its own lockfile, so an
+# installed runtime tree does not include it, and without it four tests in two
+# files fail with a setup error that reads like a red (run 35783009423). The
+# note is printed on stdout and at the top of the lane log, so neither reader
+# has to work out from a failing test that the fixture was never installed.
+lane_note() {
+  case "$1" in
+    runtime-e2e)
+      if [ ! -d "$ROOT/planning/a2a-agent-sharing/sdk-proof/node_modules/@a2a-js/sdk" ]; then
+        echo "NOTE: the A2A peer fixture is not installed, so the test/a2a files that start a peer will fail. Install it with: npm --prefix planning/a2a-agent-sharing/sdk-proof ci --ignore-scripts --no-audit --no-fund"
+      fi
+      ;;
+  esac
+}
+
 # Typechecks are part of "run them all": vitest transpiles without typechecking,
 # so a type error in a package with no typecheck surfaces only if a test happens
 # to execute the broken path. Every package with a tsconfig gets a lane.
@@ -413,7 +432,10 @@ run_all() {
       continue
     fi
     echo "=== ${name} START ==="
-    ( cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
+    local note
+    note=$(lane_note "$name")
+    [ -n "$note" ] && echo "=== ${name} ${note} ==="
+    ( [ -n "$note" ] && printf '%s\n' "$note"; cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
     local rc=$?
     local forced_rc
     if forced_rc=$(fake_rc_for "$name"); then

@@ -18,6 +18,8 @@
 #   search_indexer  npm --prefix services/search-indexer ci
 #   artefacts       scripts/ci/battery-artefacts.sh build && ... verify
 #   identity        scripts/ci/install-runtime-principal.sh
+#   a2a_peer        npm --prefix planning/a2a-agent-sharing/sdk-proof ci
+#                   (the deterministic A2A peer the runtime-e2e lane boots)
 set -euo pipefail
 
 LANE="${1:-}"
@@ -33,6 +35,7 @@ platform_tests=0
 search_indexer=0
 artefacts=0
 identity=0
+a2a_peer=0
 
 case "$LANE" in
   runtime-unit | runtime-gateway | runtime-gateway-full-boot | runtime-concurrency | runtime-turn-path | runtime-channels | runtime-extensions | runtime-auto-reply | runtime-browser | runtime-commands | runtime-line | runtime-agents | runtime-e2e | tc-runtime | runtime-lint | runtime-boundaries)
@@ -92,6 +95,16 @@ case "$LANE" in
   runtime-unit | runtime-agents) identity=1 ;;
 esac
 
+# THE A2A PEER FIXTURE, the same kind of second axis. runtime/test/a2a boots a
+# deterministic A2A peer from planning/a2a-agent-sharing/sdk-proof, which owns
+# its own package-lock.json and belongs to no workspace, so the runtime install
+# does not reach it. Without it every file that starts a peer refuses with
+# "@a2a-js/sdk is not installed for the peer fixture" (run 35783009423: four
+# tests in two files). Only runtime-e2e collects those files.
+case "$LANE" in
+  runtime-e2e) a2a_peer=1 ;;
+esac
+
 echo "runtime=$runtime"
 echo "runtime_build=$runtime_build"
 echo "ui=$ui"
@@ -99,3 +112,4 @@ echo "platform_tests=$platform_tests"
 echo "search_indexer=$search_indexer"
 echo "artefacts=$artefacts"
 echo "identity=$identity"
+echo "a2a_peer=$a2a_peer"

@@ -621,6 +621,7 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     for (const lane of declaredLanes()) {
       const needs = plan(lane);
       expect(Object.keys(needs).sort(), lane).toEqual([
+        "a2a_peer",
         "artefacts",
         "identity",
         "platform_tests",
@@ -655,6 +656,25 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     // used to gate on it, so this pins the plan until the sweep removes it.
     const withIdentity = declaredLanes().filter((lane) => plan(lane).identity === "1");
     expect(withIdentity.sort()).toEqual(["runtime-agents", "runtime-unit"]);
+  });
+
+  it("installs the A2A peer fixture for the e2e lane and for nothing else", () => {
+    // Run 35783009423: four tests in test/a2a refused with "@a2a-js/sdk is not
+    // installed for the peer fixture", because the peer keeps its own lockfile
+    // in planning/a2a-agent-sharing/sdk-proof and no other install reaches it.
+    expect(plan("runtime-e2e").a2a_peer).toBe("1");
+    for (const lane of declaredLanes()) {
+      expect(plan(lane).a2a_peer, lane).toBe("0");
+    }
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml).toMatch(
+      /if: steps\.plan\.outputs\.a2a_peer == '1'\s*\n\s+run: npm --prefix planning\/a2a-agent-sharing\/sdk-proof ci /,
+    );
+    // Cached with the other npm installs, and keyed on the lockfile it installs
+    // from, so a bumped peer dependency cannot restore a stale cache as current.
+    expect(yaml).toContain("steps.plan.outputs.a2a_peer == '1' }}");
+    expect(yaml).toContain("'planning/a2a-agent-sharing/sdk-proof/package-lock.json'");
+    expect(existsSync(join(ROOT, "planning/a2a-agent-sharing/sdk-proof/package-lock.json"))).toBe(true);
   });
 
   it("gates the identity step on that flag, and the installer proves itself", () => {
