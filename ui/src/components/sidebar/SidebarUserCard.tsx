@@ -7,7 +7,6 @@ import { saveConfig, defaultConfig, loadConfig, getEasyAuthUrl, isDirectMode } f
 import { createEasyAuthApi } from "@/gateway/easyAuthApi";
 import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import type { GatewayClient } from "@/gateway/client";
-import type { SiteSettings } from "@/contexts/SiteSettingsContext";
 import { AccountMenuContent } from "./AccountMenuContent";
 /**
  * The footer of the main sidebar: avatar, display name, Trash, and the account
@@ -21,7 +20,9 @@ export interface SidebarUserCardProps {
   drawer: boolean;
   /** Rendered avatar: an <img> when one resolves, otherwise the initials. */
   userAvatar: ReactNode;
-  siteSettings: SiteSettings;
+  /** The operator's name and the line under it, from their contact card. */
+  operatorName: string;
+  operatorDescription?: string;
   trashCount: number;
   gateway: GatewayClient;
   setEmptyTrashOpen: (open: boolean) => void;
@@ -37,7 +38,8 @@ export function SidebarUserCard({
   collapsed,
   drawer,
   userAvatar,
-  siteSettings,
+  operatorName,
+  operatorDescription,
   trashCount,
   gateway,
   setEmptyTrashOpen,
@@ -53,9 +55,8 @@ export function SidebarUserCard({
         <div className={`flex items-center gap-2 ${collapsed ? "flex-col" : ""}`}>
           {/*
            * Avatar precedence:
-           *   1. uploadedAvatarSrc -- hosted /__branding__/user-avatar.png
-           *      (or the optimistic just-cropped dataURL)
-           *   2. derivedAvatarUrl -- Gravatar from userName if email-shaped
+           *   1. the operator's card's picture (Contacts, their own card)
+           *   2. a Gravatar for the card's name if email-shaped
            *   3. initials in a navy circle -- text fallback
            * Brand logos do NOT show here -- this card is the person,
            * not the company.
@@ -86,9 +87,9 @@ export function SidebarUserCard({
                     title="Account menu"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-sm text-sidebar-foreground truncate leading-tight tracking-tight">{siteSettings.userName}</div>
-                      {siteSettings.userRole && (
-                        <div className="text-[11px] text-muted-foreground truncate leading-tight mt-0.5">{siteSettings.userRole}</div>
+                      <div className="font-semibold text-sm text-sidebar-foreground truncate leading-tight tracking-tight">{operatorName}</div>
+                      {operatorDescription && (
+                        <div className="text-[11px] text-muted-foreground truncate leading-tight mt-0.5">{operatorDescription}</div>
                       )}
                     </div>
                     <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" strokeWidth={2} />

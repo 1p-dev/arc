@@ -65,7 +65,7 @@ import { isA2aHostedSessionKey } from "@/lib/a2a-connections";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { useSiteSettings } from "@/contexts/SiteSettingsContext";
+import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { useGateway } from "@/gateway/hooks";
 import { chatProjectMoveMessage, movedChatKeys } from "@/lib/chat-project-move";
 import {
@@ -114,7 +114,8 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
     setChatTitle,
   } = useSession();
   const agents = useAgentList();
-  const { settings } = useSiteSettings();
+  // The folders' local cache is keyed by the operator's name (their contact card).
+  const chatFolderOwner = useOperatorIdentity().displayName;
   const {
     enabled: projectsEnabled,
     projects,
@@ -125,12 +126,12 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const projectOrganisation = projectScopeReady;
   const allProjectOrganisation = projectScopeReady && projectsEnabled && allProjects;
   const concreteFolders = useChatFolders(
-    settings.userName,
+    chatFolderOwner,
     lastProjectId,
     projectScopeReady && !allProjectOrganisation,
   );
   const allProjectFolders = useAllProjectChatFolders(
-    settings.userName,
+    chatFolderOwner,
     projects.map((project) => project.id),
     allProjectOrganisation,
   );

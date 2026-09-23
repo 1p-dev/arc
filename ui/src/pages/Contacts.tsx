@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/dialog";
 import { ContactAvatarEditor, type ContactPicture } from "@/components/contacts/ContactAvatarEditor";
 import { ContactFace } from "@/components/contacts/ContactFace";
+import { notifyOperatorCardChanged } from "@/contexts/OperatorIdentityContext";
 import { ContactHandle } from "@/components/contacts/ContactHandle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -563,8 +564,17 @@ export default function Contacts() {
               contact={editingContact}
               gw={gw}
               onClose={() => setEditingContactId(null)}
-              onPictureChanged={() => { void refreshContacts(); void refreshOperatorCard(); }}
-              onSaved={() => { setEditingContactId(null); refreshContacts(); void refreshOperatorCard(); }}
+              onPictureChanged={() => {
+                void refreshContacts();
+                void refreshOperatorCard();
+                if (editingContact.operatorCard) notifyOperatorCardChanged();
+              }}
+              onSaved={() => {
+                setEditingContactId(null);
+                refreshContacts();
+                void refreshOperatorCard();
+                if (editingContact.operatorCard) notifyOperatorCardChanged();
+              }}
               onDeleted={() => { setEditingContactId(null); refreshContacts(); }}
             />
           )}

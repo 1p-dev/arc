@@ -25,12 +25,9 @@ vi.mock("@assistant-ui/react", () => ({
   useMessage: () => testState.message,
 }));
 
-vi.mock("@/contexts/SiteSettingsContext", () => ({
-  useSiteSettings: () => ({
-    settings: { userName: "Operator" },
-    initials: "O",
-    userAvatarUrl: null,
-  }),
+// The operator's name and picture come from their contact card (`OperatorIdentityContext`).
+vi.mock("@/contexts/OperatorIdentityContext", () => ({
+  useOperatorIdentity: () => ({ displayName: "Operator", initials: "O", cardPath: "/manage/contacts", ready: true }),
 }));
 
 vi.mock("@/hooks/useJobAttentionState", () => ({

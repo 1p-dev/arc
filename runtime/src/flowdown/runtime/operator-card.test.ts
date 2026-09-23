@@ -20,9 +20,15 @@ import {
   listContacts,
   MAIN_LIST_ID,
   OperatorCardProtectedError,
+  setOperatorContactAvatarRef,
   updateContact,
 } from "./contacts.js";
-import { ensureOperatorCard, OPERATOR_CARD_PLACEHOLDER_NAME, operatorCardName } from "./operator-card.js";
+import {
+  ensureOperatorCard,
+  getOperatorIdentity,
+  OPERATOR_CARD_PLACEHOLDER_NAME,
+  operatorCardName,
+} from "./operator-card.js";
 
 type Handler = (ctx: {
   params: unknown;
@@ -114,6 +120,32 @@ describe("the operator's card always exists, once", () => {
   it("reads the placeholder as no name, and a real one as the name", () => {
     expect(operatorCardName({ displayName: OPERATOR_CARD_PLACEHOLDER_NAME })).toBeUndefined();
     expect(operatorCardName({ displayName: "  Ada Example " })).toBe("Ada Example");
+  });
+});
+
+describe("getOperatorIdentity: the one accessor every reader takes", () => {
+  it("answers the card's name, line and picture, and no name while it is the placeholder", async () => {
+    const card = ensureOperatorCard();
+    expect(getOperatorIdentity()).toEqual({
+      contactId: card.id,
+      handle: card.handle,
+      displayName: OPERATOR_CARD_PLACEHOLDER_NAME,
+    });
+    updateContact(card.id, { displayName: "Ada Example", description: "Head of AI" });
+    const picture = "/__avatars__/shared/contact-0123456789abcdef0123456789abcdef01234567?v=1";
+    setOperatorContactAvatarRef(card.id, picture);
+    expect(getOperatorIdentity()).toEqual({
+      contactId: card.id,
+      handle: card.handle,
+      displayName: "Ada Example",
+      name: "Ada Example",
+      description: "Head of AI",
+      avatarRef: picture,
+    });
+    // And the RPC the UI reads it through says the same.
+    const handlers = registerAndCapture();
+    const read = await call(handlers, "contacts.operator.get", {});
+    expect(read.data.identity).toEqual(getOperatorIdentity());
   });
 });
 

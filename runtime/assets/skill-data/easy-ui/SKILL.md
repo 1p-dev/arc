@@ -51,7 +51,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 | **Resources** | `/admin/resources` | Read-only live resource monitor — memory vs the machine's limit, CPU, a storage breakdown per watched mount showing what is filling it, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes by memory. Where to look when "is my machine overloaded?". |
 | **Runtime** | `/admin/gateway` | Connection details, session key and language, live connection status, and Restart Runtime. |
 | **Branding** | `/admin/branding` | Installation identity (name, description, display logo, app icon) and colours: what everyone sees. The Advanced and Development toggles, Flush Caches, Restart Runtime and component versions are on **Runtime**, not here. |
-| **User** | `/admin/user` | The operator's own name, role and picture, plus the browser-local light/dark theme. Was a tab on Branding; the old `/admin/branding/user` redirects here. |
+| **User** | `/admin/user` | A link to the operator's contact card in Contacts, where their name, line and picture are edited, plus the browser-local light/dark theme. Was a tab on Branding; the old `/admin/branding/user` redirects here. |
 | **Usage** | `/admin/usage` | Token and cost usage, broken down by model and by agent, over rolling windows (Today, last 7 / 30 / 90 days, all time). Its **API calls** tab (`/admin/usage/calls`) lists the individual calls external apps made through the LLM endpoints. Use to answer "where is the spend going?". |
 | **Backups** | `/admin/backups` | Snapshot / restore platform state. Create a backup, browse previous ones, download, restore. |
 

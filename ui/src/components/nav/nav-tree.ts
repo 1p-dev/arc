@@ -127,7 +127,7 @@ export const ADMIN_NAV: NavNode[] = [
       { key: "admin-resources", to: "/admin/resources", label: "Resources", description: "Live machine health: memory, CPU, disk, pressure, browser processes and top processes", icon: Cpu },
       { key: "admin-maintenance", to: "/admin/gateway", label: "Runtime", icon: Wrench, description: "Connection details, session key and language, live status, Advanced and Development toggles, flush caches, restart, and component versions" },
       { key: "admin-site", to: "/admin/branding", label: "Branding", icon: Globe, description: "How this installation looks to everyone: its name, logo and colours" },
-      { key: "admin-user", to: "/admin/user", label: "User", icon: UserRound, description: "Your own name, role and picture, and the light or dark theme for this browser" },
+      { key: "admin-user", to: "/admin/user", label: "User", icon: UserRound, description: "A link to your contact card (your name and picture), and the light or dark theme for this browser" },
       { key: "admin-usage", to: "/admin/usage", label: "Usage", description: "Token and cost usage across providers, agents and sessions: where the spend is going", icon: BarChart3 },
       { key: "admin-backups", to: "/admin/backups", label: "Backups", description: "Export and import projects or selected resources as portable zip archives", icon: Archive },
     ],

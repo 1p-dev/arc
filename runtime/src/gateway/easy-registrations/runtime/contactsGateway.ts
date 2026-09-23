@@ -41,7 +41,7 @@ import {
   updateContact,
   updateContactList,
 } from "../../../flowdown/runtime/contacts.js";
-import { ensureOperatorCard } from "../../../flowdown/runtime/operator-card.js";
+import { ensureOperatorCard, getOperatorIdentity } from "../../../flowdown/runtime/operator-card.js";
 import type { ContactKind } from "../../../flowdown/runtime/types.js";
 import { listFlowProvidersByManagedBy } from "../../../flowdown/store/provider-registry.js";
 import type { EasyPluginApi } from "../../../plugins/types.js";
@@ -497,7 +497,9 @@ export function registerContactsGateway(api: EasyPluginApi): void {
   // card belongs to every project, so it is read by itself rather than through
   // the main list's scope. Ensured on the read, so it is never absent.
   register("contacts.operator.get", async ({ respond }) => {
-    ok(respond, { contact: ensureOperatorCard() });
+    // `identity` is the shape every reader of "who the operator is" takes
+    // (`getOperatorIdentity`); `contact` is the card itself, for its editor.
+    ok(respond, { contact: ensureOperatorCard(), identity: getOperatorIdentity() });
   });
 }
 

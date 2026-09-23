@@ -270,9 +270,10 @@ type ClearableSiteSettingKey =
   | "topbarColor"
   | "accentColor"
   | "topbarIconColor"
-  | "userAvatarDataUrl"
-  | "userRole"
   | "brandingCompletedAt";
+
+/** The operator's own fields, kept in the file but no longer the site's (see `writeSiteSettings`). */
+type OperatorSiteSettingKey = "userName" | "userRole" | "userAvatarDataUrl";
 
 /**
  * A patch for `writeSiteSettings`.
@@ -285,7 +286,7 @@ type ClearableSiteSettingKey =
  * the type. Overriding the keys instead of intersecting them says what the
  * function does.
  */
-export type SiteSettingsPatch = Partial<Omit<SiteSettings, ClearableSiteSettingKey>> & {
+export type SiteSettingsPatch = Partial<Omit<SiteSettings, ClearableSiteSettingKey | OperatorSiteSettingKey>> & {
   [K in ClearableSiteSettingKey]?: SiteSettings[K] | null;
 };
 
@@ -300,9 +301,12 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
   if ("siteDescription" in raw) {
     merged.siteDescription = raw.siteDescription;
   }
-  if ("userName" in raw) {
-    merged.userName = raw.userName;
-  }
+  // `userName`, `userRole` and `userAvatarDataUrl` are no longer written here:
+  // the operator's name, line and picture are on their contact card
+  // (`flowdown/runtime/operator-card.ts`, operator ruling 2026-09-23), moved
+  // there once by `migrations/2026-09-23-operator-card-from-branding.ts`. The
+  // stored values stay as they were, for the previous image; a patch naming
+  // them changes nothing.
 
   if ("siteLogoDataUrl" in raw) {
     const logo = cleanLogoDataUrl(raw.siteLogoDataUrl);
@@ -371,24 +375,6 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
     }
   }
 
-  if ("userAvatarDataUrl" in raw) {
-    const avatar = cleanRasterDataUrl(raw.userAvatarDataUrl);
-    if (avatar) {
-      merged.userAvatarDataUrl = avatar;
-    } else {
-      delete merged.userAvatarDataUrl;
-    }
-  }
-
-  if ("userRole" in raw) {
-    const role = cleanOptionalString(raw.userRole, 80);
-    if (role) {
-      merged.userRole = role;
-    } else {
-      delete merged.userRole;
-    }
-  }
-
   if ("brandingCompletedAt" in raw) {
     const completedAt = cleanOptionalString(raw.brandingCompletedAt, 64);
     if (completedAt) {
@@ -417,7 +403,7 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
  * each) are never
  * put on the wire: the UI renders each from its hosted `/__branding__/<file>`
  * asset instead, cache-busted by `updatedAt`. The `hasSiteLogo` /
- * `hasSiteIcon` / `hasTopbarLogo` / `hasUserAvatar` booleans tell the UI which
+ * `hasSiteIcon` / `hasTopbarLogo` booleans tell the UI which
  * hosted URLs exist. The raw bytes remain the on-disk source (and the hosted
  * assets are materialised from them on every write + the boot reconcile); the
  * SET path still accepts a dataURL on upload.
@@ -433,31 +419,33 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
  * operator's help-desk URL shouldn't be published to anonymous origins
  * (the endpoint serves with `Access-Control-Allow-Origin: *`).
  */
+/**
+ * What the UI is sent. The operator's own name, line and picture are not in
+ * it: they are the operator's card's (`contacts.operator.get`), and this shape
+ * is also echoed PRE-AUTH at `/__branding__/settings.json`, where the
+ * operator's name had no business being published to anonymous origins.
+ */
+export type ClientSiteSettings = Omit<SiteSettings, OperatorSiteSettingKey> & {
+  hasSiteLogo: boolean;
+  hasSiteIcon: boolean;
+  hasTopbarLogo: boolean;
+  helpUrl?: string;
+};
+
 export function toClientSettings(
   settings: SiteSettings,
   index?: BrandingIndex | null,
   opts?: { includeHelpUrl?: boolean },
-): SiteSettings & {
-  hasSiteLogo: boolean;
-  hasSiteIcon: boolean;
-  hasTopbarLogo: boolean;
-  hasUserAvatar: boolean;
-  helpUrl?: string;
-} {
+): ClientSiteSettings {
   // Prefer the materialised BrandingIndex (authoritative on-disk truth) over the
   // raw dataURLs: if a materialise failed (disk full, rename error) the dataURL
   // is still in settings but the hosted PNG is absent, and reporting `has*: true`
   // would point the UI at a 404. The index reflects what was actually written.
   // Falls back to the dataURL presence when no index exists yet (pre-first
   // materialise — the boot reconcile writes one before any real GET).
-  const out: SiteSettings & {
-    hasSiteLogo: boolean;
-    hasSiteIcon: boolean;
-    hasTopbarLogo: boolean;
-    hasUserAvatar: boolean;
-    helpUrl?: string;
-  } = {
-    ...settings,
+  const { userName: _userName, userRole: _userRole, userAvatarDataUrl: _userAvatar, ...site } = settings;
+  const out: ClientSiteSettings = {
+    ...site,
     // Source presence is the first gate: during boot a legacy source may have
     // normalised away while the old BrandingIndex still says hasLogo=true.
     // Requiring both prevents that stale hosted logo from flashing before the
@@ -466,12 +454,10 @@ export function toClientSettings(
     hasSiteLogo: Boolean(settings.siteLogoDataUrl) && (index ? index.hasLogo : true),
     hasSiteIcon: Boolean(settings.siteIconDataUrl) && (index ? index.hasIconAssets : true),
     hasTopbarLogo: index ? index.hasTopbarLogo : Boolean(settings.topbarLogoDataUrl),
-    hasUserAvatar: index ? index.hasUserAvatar : Boolean(settings.userAvatarDataUrl),
   };
   delete out.siteLogoDataUrl;
   delete out.siteIconDataUrl;
   delete out.topbarLogoDataUrl;
-  delete out.userAvatarDataUrl;
   delete (out as StoredSiteSettings).siteLogoFormatVersion;
   if (opts?.includeHelpUrl !== false) {
     const helpUrl = resolveHelpUrl();

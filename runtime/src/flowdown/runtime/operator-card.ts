@@ -75,3 +75,40 @@ export function operatorCardName(card: Pick<Contact, "displayName">): string | u
   const name = card.displayName.trim();
   return name && name !== OPERATOR_CARD_PLACEHOLDER_NAME ? name : undefined;
 }
+
+/**
+ * Who the operator is, for every runtime reader: the one accessor. The chat's
+ * user row, the sidebar, the A2A wire's human author and the Admin > User link
+ * all read the operator through this (or its RPC, `contacts.operator.get`),
+ * never Branding, which held these fields until 2026-09-23.
+ *
+ * AN OBJECT, NOT A NAME, so it can carry more of the card without its readers
+ * changing shape (notes for agents are expected next).
+ */
+export type OperatorIdentity = {
+  /** The card's id: the key of its picture in the shared store, and the Contacts page link. */
+  contactId: string;
+  /** The card's short handle (`c-7kq2`). */
+  handle: string;
+  /** What to show for the operator here: the card's name, the placeholder included. */
+  displayName: string;
+  /** The name to tell someone else, or undefined while the card still has the placeholder. */
+  name?: string;
+  /** The line under the name, or undefined when there is none. */
+  description?: string;
+  /** The card's picture: a bare path this instance serves, or undefined. */
+  avatarRef?: string;
+};
+
+export function getOperatorIdentity(): OperatorIdentity {
+  const card = ensureOperatorCard();
+  const name = operatorCardName(card);
+  return {
+    contactId: card.id,
+    handle: card.handle,
+    displayName: card.displayName,
+    ...(name ? { name } : {}),
+    ...(card.description ? { description: card.description } : {}),
+    ...(card.avatarRef ? { avatarRef: card.avatarRef } : {}),
+  };
+}

@@ -20,12 +20,13 @@ const USER_ASSIST_DEF = defineAssist({
   title: "User",
   coverage: {
     level: "partial",
-    notes: "The workspace name is config you can change with confirmation; the theme is a browser-local switch.",
+    notes: "The operator's name, line and picture are on their contact card; the theme is a browser-local switch.",
   },
   summary:
-    "Admin > User: the operator's own name, role badge and avatar, shown in the sidebar user card and " +
-    "beside their chat messages, plus the browser-local light/dark theme. The installation's own name, logo " +
-    "and colours are on Admin > Branding.",
+    "Admin > User: a link to the operator's own contact card in Contacts, where their name, the line under it " +
+    "and their picture are edited (shown in the sidebar user card, beside their chat messages and to their " +
+    "connections), plus the browser-local light/dark theme. The installation's own name, logo and colours are " +
+    "on Admin > Branding.",
   skills: ["ui-site"],
   panel: { autoOpen: true, title: "User", placeholder: "Ask about your name or theme…" },
 });
@@ -41,17 +42,15 @@ export default function AdminUser() {
           title="User"
           titleAction={(
             <AssistExplainButton
-              prompt="Explain the User page: where my name, role and picture appear, who sees them, and what the theme changes."
+              prompt="Explain the User page: where my name and picture are edited, where they appear, who sees them, and what the theme changes."
               title="Help with your user settings"
             />
           )}
-          description="Your own name, role and picture, as they appear to the people and agents you work with, and the light or dark theme for this browser."
+          description="Where your own name and picture live, and the light or dark theme for this browser."
         />
 
         <UserSection />
 
-        {/* The form ends with its own rule above the save button, so the page
-            adds only the gap before Theme. */}
         <div className="border-t border-border pt-6">
           <AppearanceSection />
         </div>

@@ -422,11 +422,14 @@ describe("site-settings/toClientSettings", () => {
     expect(client.hasSiteLogo).toBe(true);
     expect(client.hasSiteIcon).toBe(true);
     expect(client.hasTopbarLogo).toBe(true);
-    expect(client.hasUserAvatar).toBe(false);
     expect(client.siteLogoDataUrl).toBeUndefined();
     expect(client.siteIconDataUrl).toBeUndefined();
     expect(client.topbarLogoDataUrl).toBeUndefined();
-    expect(client.userAvatarDataUrl).toBeUndefined();
+    // The operator's own fields are their contact card's now, and this shape is
+    // echoed pre-auth: none of them leaves.
+    for (const key of ["userName", "userRole", "userAvatarDataUrl", "hasUserAvatar"]) {
+      expect(client, key).not.toHaveProperty(key);
+    }
     expect(client.updatedAt).toBe(7);
   });
 
@@ -443,7 +446,7 @@ describe("site-settings/toClientSettings", () => {
     );
     expect(client.hasSiteLogo).toBe(false);
     expect(client.hasSiteIcon).toBe(true);
-    expect(client.hasUserAvatar).toBe(true);
+    expect(client).not.toHaveProperty("hasUserAvatar");
   });
 
   it("does not expose a stale indexed logo after its legacy source normalises away", () => {

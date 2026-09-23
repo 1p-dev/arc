@@ -22,13 +22,14 @@ describe("Admin > User", () => {
     expect(app).toContain('<Route path="/admin/user" element={<AdminUser />} />');
   });
 
-  it("holds the operator's own settings, and the theme with them", () => {
+  it("links to the operator's contact card, and holds the theme", () => {
     expect(user).toContain("<UserSection />");
     expect(user).toContain("<AppearanceSection />");
-    // Branding keeps only what the whole instance shows.
+    // Branding keeps only what the whole instance shows, and a line to the card.
     expect(branding).toContain("<BrandingSection />");
     expect(branding).not.toContain("AppearanceSection");
-    expect(branding).not.toContain("UserSection");
+    expect(branding).not.toContain("<UserSection />");
+    expect(branding).toContain("<OperatorCardLink />");
   });
 
   // The old path is in the platform skills and in links agents have already

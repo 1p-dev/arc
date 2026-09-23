@@ -29,7 +29,7 @@ import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { CallerEntryBubble } from "@/components/chat/CallerEntryBubble";
 import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { useSiteSettings } from "@/contexts/SiteSettingsContext";
+import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
@@ -87,18 +87,16 @@ export const UserMessage = memo(function UserMessage() {
   const outboard = useContext(OutboardAvatarsContext);
   const { agentName } = useChatComposer();
   const agents = useAgentList();
-  const { settings: siteSettings, initials: operatorInitials, userAvatarUrl } = useSiteSettings();
-  const operatorName = siteSettings.userName || "You";
+  // Who the operator is: their contact card, never Branding (`OperatorIdentityContext`).
+  const operator = useOperatorIdentity();
+  const operatorName = operator.displayName;
   const interruptedAgentName = useMemo(() => {
     const agent = agents.find((candidate) => candidate.id === agentName);
     return agent?.identity?.name ?? agent?.name ?? "the assistant";
   }, [agentName, agents]);
-  // Hosted operator avatar (or the optimistic just-cropped dataURL), falling back
-  // to the generated face. `handleAvatarError` swaps to it if the
-  // hosted asset 404s.
-  const operatorAvatarUrl = siteSettings.userAvatarDataUrl
-    ?? userAvatarUrl
-    ?? getAgentAvatarUrl({ name: operatorName });
+  // The card's picture, falling back to the generated face; `handleAvatarError`
+  // swaps to that if the picture fails to load.
+  const operatorAvatarUrl = operator.avatarUrl ?? getAgentAvatarUrl({ name: operatorName });
   const rawText = typeof message.content === "string"
     ? message.content
     : extractMessageText(getUserContentParts(message.content));

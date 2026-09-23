@@ -24,7 +24,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Resources (`/admin/resources`) | the `ui-system` skill | read-only machine health: memory vs limit, CPU, pressure and history, a storage breakdown per mount, managed browser sessions/processes, top processes |
 | Runtime (`/admin/gateway`) | the `ui-gateway` skill | the running runtime: connection details, session key, language, live status, the Advanced and Development toggles, Flush Caches, the single Restart Runtime in the app, and component versions |
 | Branding (`/admin/branding`) | the `ui-site` skill | how the installation looks to everyone: name, logo, app icon and colours |
-| User (`/admin/user`) | the `ui-site` skill | the operator's own name, role and picture, and the browser-local theme |
+| User (`/admin/user`) | the `ui-site` skill | a link to the operator's contact card (their name, line and picture live there now), and the browser-local theme |
 | Usage (`/admin/usage`) | -- (info) | two tabs: **Overview** (token and cost totals, an over-time chart, and breakdowns by model and by agent, over rolling Today / 7 / 30 / 90 day windows) and **API calls** (`/admin/usage/calls`, one row per call external apps made through the LLM endpoints) |
 | Backups (`/admin/backups`) | the `ui-backups` skill | snapshot and restore platform state |
 | Providers (`/admin/providers`) | the `ui-providers` skill | connected AI services, signed-in accounts, healing stale models |
