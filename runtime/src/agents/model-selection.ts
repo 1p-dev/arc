@@ -4,7 +4,13 @@ import {
   resolveOperatorDisabledProviderIds,
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
-import { CURATED, type CuratedModel, isCuratedModel, isCuratedProvider } from "../catalog/curated-models.js";
+import {
+  CURATED,
+  type CuratedModel,
+  curatedSuccessor,
+  isCuratedModel,
+  isCuratedProvider,
+} from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
@@ -329,6 +335,44 @@ export function resolveSubagentConfiguredEffortSelection(params: {
  * and per-model settings. Provider setup may seed only its recommended model.
  * Those entries can extend the runtime catalogue, but must never narrow it.
  */
+/**
+ * The ref an allowlist key or fallback admits. For a provider the catalogue
+ * curates, the catalogue is the only source of models: a key naming a current
+ * row admits it; a key naming a superseded row admits its SUCCESSOR, so a chat
+ * or channel pinned to a removed model keeps running on the model that
+ * replaced it rather than falling back to the default (operator ruling,
+ * 2026-09-23); a key naming a dropped row with no successor admits nothing.
+ * Boot repair then moves the key itself (catalog/model-routing-check.ts). An
+ * uncurated provider's keys are the operator's own and extend the catalogue.
+ */
+function admittedAllowlistRef(ref: ModelRef): ModelRef | null {
+  if (!isCuratedProvider(ref.provider) || isCuratedModel(ref.provider, ref.model)) {
+    return ref;
+  }
+  const successor = curatedSuccessor(ref.provider, ref.model);
+  return successor ? { provider: ref.provider, model: successor } : null;
+}
+
+function admitConfiguredRef(
+  parsed: ModelRef | null,
+  allowedKeys: Set<string>,
+  catalogKeys: ReadonlySet<string>,
+  syntheticCatalogEntries: Map<string, ModelCatalogEntry>,
+): void {
+  const ref = parsed ? admittedAllowlistRef(parsed) : null;
+  if (!ref) {
+    return;
+  }
+  const key = modelKey(ref.provider, ref.model);
+  allowedKeys.add(key);
+  if (!catalogKeys.has(key) && !syntheticCatalogEntries.has(key)) {
+    const row = Object.values(CURATED)
+      .flat()
+      .find((m) => m.provider === ref.provider && m.id === ref.model);
+    syntheticCatalogEntries.set(key, { id: ref.model, name: row?.name ?? ref.model, provider: ref.provider });
+  }
+}
+
 export function buildAllowedModelSet(params: {
   cfg: EasyConfig;
   catalog: ModelCatalogEntry[];
@@ -367,49 +411,23 @@ export function buildAllowedModelSet(params: {
   // only a default, alias, or effort setting for one model.
   const allowedKeys = new Set(catalogKeys);
   const syntheticCatalogEntries = new Map<string, ModelCatalogEntry>();
-  // For a provider the catalogue curates, the catalogue is the only source of
-  // models: a key naming one of its dropped rows must neither list nor admit
-  // it (it is repaired at boot, a superseded key moving to its successor, in
-  // catalog/model-routing-check.ts). Only an uncurated provider's keys extend
-  // the catalogue.
-  const isDroppedCuratedRow = (provider: string, model: string) =>
-    isCuratedProvider(provider) && !isCuratedModel(provider, model);
   for (const raw of rawAllowlist) {
-    const parsed = parseModelRef(raw, params.defaultProvider);
-    if (!parsed || isDroppedCuratedRow(parsed.provider, parsed.model)) {
-      continue;
-    }
-    const key = modelKey(parsed.provider, parsed.model);
     // Explicit allowlist entries are always trusted, even when bundled catalog
-    // data is stale and does not include the configured model yet.
-    allowedKeys.add(key);
-
-    if (!catalogKeys.has(key) && !syntheticCatalogEntries.has(key)) {
-      syntheticCatalogEntries.set(key, {
-        id: parsed.model,
-        name: parsed.model,
-        provider: parsed.provider,
-      });
-    }
+    // data is stale and does not include the configured model yet -- except
+    // on a curated provider, see admittedAllowlistRef.
+    admitConfiguredRef(parseModelRef(raw, params.defaultProvider), allowedKeys, catalogKeys, syntheticCatalogEntries);
   }
 
   for (const fallback of resolveAllowedFallbacks({
     cfg: params.cfg,
     agentId: params.agentId,
   })) {
-    const parsed = parseModelRef(fallback, params.defaultProvider);
-    if (parsed && !isDroppedCuratedRow(parsed.provider, parsed.model)) {
-      const key = modelKey(parsed.provider, parsed.model);
-      allowedKeys.add(key);
-
-      if (!catalogKeys.has(key) && !syntheticCatalogEntries.has(key)) {
-        syntheticCatalogEntries.set(key, {
-          id: parsed.model,
-          name: parsed.model,
-          provider: parsed.provider,
-        });
-      }
-    }
+    admitConfiguredRef(
+      parseModelRef(fallback, params.defaultProvider),
+      allowedKeys,
+      catalogKeys,
+      syntheticCatalogEntries,
+    );
   }
 
   if (defaultKey) {

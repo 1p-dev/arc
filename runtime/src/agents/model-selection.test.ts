@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it, expect } from "vitest";
-import { CURATED } from "../catalog/curated-models.js";
+import { CURATED, curatedSuccessor } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { ModelRoutingConfig } from "../config/types.model-routing.js";
 import {
@@ -411,7 +411,7 @@ describe("model-selection", () => {
     // The picker bug of 2026-09-23: agents.defaults.models still keyed
     // anthropic/claude-opus-5 and openai-codex/gpt-5.6-terra after the
     // catalogue dropped them, and each key came back as a stand-in row.
-    it("never lists or admits a dropped row of a curated provider", () => {
+    it("lists a superseded key as its successor, and never the dropped row itself", () => {
       const cfg = {
         agents: {
           defaults: {
@@ -427,10 +427,22 @@ describe("model-selection", () => {
       expect(result.allowedCatalog.map((entry) => `${entry.provider}/${entry.id}`)).toEqual([
         "anthropic/claude-sonnet-4-5",
         "openai/gpt-5.2",
+        `anthropic/${curatedSuccessor("anthropic", "claude-opus-5")}`,
+        `openai-codex/${curatedSuccessor("openai-codex", "gpt-5.6-terra")}`,
         "custom-proxy/some-model",
       ]);
       expect(result.allowedKeys.has("anthropic/claude-opus-5")).toBe(false);
       expect(result.allowedKeys.has("openai-codex/gpt-5.6-terra")).toBe(false);
+    });
+
+    it("admits a superseded key's successor in its place", () => {
+      const cfg = { agents: { defaults: { models: { "anthropic/claude-opus-5": {} } } } } as EasyConfig;
+      const result = buildAllowedModelSet({ cfg, catalog: [], defaultProvider: "anthropic" });
+      const successor = curatedSuccessor("anthropic", "claude-opus-5");
+      expect(result.allowedKeys.has(`anthropic/${successor}`)).toBe(true);
+      expect(result.allowedCatalog).toEqual([
+        expect.objectContaining({ provider: "anthropic", id: successor, name: expect.stringContaining("Opus") }),
+      ]);
     });
 
     it("still admits a dated snapshot of a current curated row", () => {
@@ -441,15 +453,15 @@ describe("model-selection", () => {
 
     it("does not let per-model settings narrow the gateway catalogue", () => {
       const catalog = [
-        { provider: "openai-codex", id: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
-        { provider: "openai-codex", id: "gpt-5.6-terra", name: "GPT-5.6 Terra" },
-        { provider: "openai-codex", id: "gpt-5.6-luna", name: "GPT-5.6 Luna" },
+        { provider: "openai-codex", id: "gpt-6-astra", name: "GPT-6 Astra" },
+        { provider: "openai-codex", id: "gpt-6-sol", name: "GPT-6 Sol" },
+        { provider: "openai-codex", id: "gpt-6-luna", name: "GPT-6 Luna" },
       ];
       const cfg = {
         agents: {
           defaults: {
             models: {
-              "openai-codex/gpt-5.6-terra": { params: { thinking: "high" } },
+              "openai-codex/gpt-6-sol": { params: { thinking: "high" } },
             },
           },
         },
@@ -464,7 +476,7 @@ describe("model-selection", () => {
       expect(result.allowAny).toBe(false);
       expect(result.allowedCatalog).toEqual(catalog);
       expect(result.allowedKeys).toEqual(
-        new Set(["openai-codex/gpt-5.6-sol", "openai-codex/gpt-5.6-terra", "openai-codex/gpt-5.6-luna"]),
+        new Set(["openai-codex/gpt-6-astra", "openai-codex/gpt-6-sol", "openai-codex/gpt-6-luna"]),
       );
     });
 

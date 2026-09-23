@@ -458,6 +458,42 @@ describe("createModelSelectionState respects session model override", () => {
     expect(state.model).toBe("deepseek-v3-4bit-mlx");
   });
 
+  // Operator ruling, 2026-09-23: a removed model still referenced anywhere runs
+  // on its SUCCESSOR, never the default. This is the channel-turn path with no
+  // model directive, which admits models from config and allowlist keys rather
+  // than the full catalogue, so the successor must be admitted from the key.
+  it("runs a channel turn pinned to a superseded model on its successor, not the default", async () => {
+    const { curatedSuccessor } = await import("../../catalog/curated-models.js");
+    const successor = curatedSuccessor("anthropic", "claude-opus-5")!;
+    const cfg = {
+      agents: {
+        defaults: {
+          model: { primary: "anthropic/claude-test-opus" },
+          models: { "anthropic/claude-opus-5": { alias: "opus" } },
+        },
+      },
+    } as EasyConfig;
+    const sessionKey = "agent:main:telegram:group:123:topic:7";
+    const sessionEntry = makeEntry({ providerOverride: "anthropic", modelOverride: "claude-opus-5" });
+    const state = await createModelSelectionState({
+      cfg,
+      agentCfg: cfg.agents?.defaults,
+      sessionEntry,
+      sessionStore: { [sessionKey]: sessionEntry },
+      sessionKey,
+      defaultProvider: "anthropic",
+      defaultModel: "claude-test-opus",
+      provider: "anthropic",
+      model: "claude-test-opus",
+      hasModelDirective: false,
+    });
+
+    expect(state.provider).toBe("anthropic");
+    expect(state.model).toBe(successor);
+    expect(state.allowedModelKeys.has(`anthropic/${successor}`)).toBe(true);
+    expect(state.allowedModelKeys.has("anthropic/claude-opus-5")).toBe(false);
+  });
+
   // xai is a curated provider, so its catalogue is its only model source: a
   // pin on an id it does not list (here a deprecated beta alias, normalised
   // first) is not admitted through an allowlist key, and the turn runs on the
