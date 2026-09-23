@@ -78,7 +78,7 @@ import {
   isKeyableSegment,
 } from "./correlation.js";
 import { type A2aExchangeState, notifyA2aExchangeState } from "./native-state.js";
-import { recordA2aConversationParticipant } from "./participants.js";
+import { a2aParticipantSpeakerKey, recordA2aConversationParticipant } from "./participants.js";
 import { appendA2aProjectedReply } from "./projection-append.js";
 import {
   A2A_CONTACT_CHANNEL,
@@ -270,7 +270,7 @@ export async function identifyA2aIngressSpeaker(
   grant: A2aGrant,
   context: A2aContext,
   deps: Partial<Pick<A2aIngressDeps, "peerPicture" | "resolveSpeakerContact">> = {},
-): Promise<{ remoteAuthor: TeamChatRemoteAuthor; contact?: A2aSpeakerContact } | null> {
+): Promise<{ remoteAuthor: TeamChatRemoteAuthor; contact?: A2aSpeakerContact; speakerKey?: string } | null> {
   const peerId = resolveA2aGrantPeerId(grant);
   // An explicit author short-circuits the conversion AND the peer lookup it
   // needs: the caller that built it already knows which link the visitor is on,
@@ -306,7 +306,10 @@ export async function identifyA2aIngressSpeaker(
       log.warn(`evt=a2a_speaker_contact_failed context=${context.contextKey} error=${JSON.stringify(String(error))}`);
     }
   }
-  return { remoteAuthor, ...(contact ? { contact } : {}) };
+  // The key the chat's participant entry tells this speaker apart by, from the
+  // same id the contact is filed under, so it holds while the directory fails.
+  const speakerKey = a2aParticipantSpeakerKey(speaker);
+  return { remoteAuthor, ...(contact ? { contact } : {}), ...(speakerKey ? { speakerKey } : {}) };
 }
 
 export type A2aIngressOutcome = {
@@ -572,13 +575,19 @@ export async function receiveA2aPeerMessage(
       disposition,
     );
   }
-  const { remoteAuthor, contact } = identified;
-  // Who the other side is, kept on the chat's entry when it changed, so a send
-  // back to them names its addressee (`participants.ts`). Before the delivery,
+  const { remoteAuthor, contact, speakerKey } = identified;
+  // Who spoke, kept on the chat's entry as this speaker of this conversation
+  // when they are new or changed, so their tag, their name on the page and a
+  // send back to them all find them (`participants.ts`). Before the delivery,
   // so the turn this wakes already sees it. A display fact: a store that cannot
   // be written costs the card its name and never the message.
   try {
-    await (deps.recordParticipant ?? recordA2aConversationParticipant)(context, remoteAuthor, contact);
+    await (deps.recordParticipant ?? recordA2aConversationParticipant)(
+      context,
+      remoteAuthor,
+      contact,
+      speakerKey ? { speakerKey } : undefined,
+    );
   } catch (error) {
     log.warn(`evt=a2a_participant_not_recorded context=${context.contextKey} error=${JSON.stringify(String(error))}`);
   }

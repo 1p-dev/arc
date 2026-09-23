@@ -204,7 +204,12 @@ export async function admitA2aChatJoin(
   ).catch(() => null);
   if (identified) {
     try {
-      await recordA2aConversationParticipant(context, identified.remoteAuthor, identified.contact);
+      await recordA2aConversationParticipant(
+        context,
+        identified.remoteAuthor,
+        identified.contact,
+        identified.speakerKey ? { speakerKey: identified.speakerKey } : undefined,
+      );
     } catch (error) {
       log.warn(`evt=a2a_participant_not_recorded context=${context.contextKey} error=${JSON.stringify(String(error))}`);
     }
