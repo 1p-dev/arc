@@ -30,7 +30,7 @@ export function ExternalAudienceNotice({
 }) {
   return (
     <p
-      className={cn("flex items-start gap-1.5 text-xs text-muted-foreground", className)}
+      className={cn("flex items-start gap-1.5 text-xs text-muted-foreground/50", className)}
       data-external-audience-notice="true"
     >
       <Globe className="mt-px h-3 w-3 shrink-0" aria-hidden="true" />
