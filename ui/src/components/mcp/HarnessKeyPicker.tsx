@@ -38,6 +38,8 @@ import {
   type HeldHarnessKey,
 } from "@/lib/harnessKeys";
 import { relativeTime } from "@/lib/relativeTime";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 /**
  * The one place a harness key is chosen, on the MCP page and on the API keys
@@ -63,6 +65,20 @@ async function issue(gw: GwClient, method: "apikeys.create" | "apikeys.reissue",
   if (!answer.token || !answer.record) throw new Error("The runtime did not return a key.");
   return { record: answer.record, token: answer.token };
 }
+
+const REISSUE_ASSIST_DEF = defineAssist({
+  id: "harness-key-reissue",
+  title: "Reissue harness key",
+  coverage: {
+    level: "info",
+    notes: "Reissuing is an operator-only security action in this confirmation dialog.",
+  },
+  summary:
+    "Reissuing gives this harness key a new secret, shown once, and stops the old one at once wherever it is used. " +
+    "The key keeps its id, name, permissions, contact and history, so the harness still speaks as the same contact. " +
+    "Every harness still using the old secret needs the new one before it can connect again.",
+  skills: ["ui-mcp"],
+});
 
 /** Every scope but the owner switch starts on: a harness that can do little is little use. */
 const DEFAULT_SCOPES: readonly McpScope[] = MCP_SCOPE_CHOICES.map((choice) => choice.scope);
@@ -328,6 +344,7 @@ function ExistingKey({
   const [confirming, setConfirming] = useState(false);
   const [reissuing, setReissuing] = useState(false);
   const wrong = pasted.length >= record.keyPrefix.length && !pasted.startsWith(record.keyPrefix);
+  useAssistDefinition(confirming ? REISSUE_ASSIST_DEF : null, "modal");
 
   const reissue = async () => {
     setReissuing(true);
@@ -394,7 +411,7 @@ function ExistingKey({
           if (!open && !reissuing) setConfirming(false);
         }}
       >
-        <AlertDialogContent data-assist-surface="Admin › MCP › Reissue key">
+        <AlertDialogContent data-assist-surface="Harness key › Reissue">
           <AlertDialogHeader>
             <AlertDialogTitle>Reissue {record.name}?</AlertDialogTitle>
             <AlertDialogDescription>
