@@ -289,6 +289,65 @@ async function waitForHostedChat(owner: EasyInstance, deadlineMs: number): Promi
   throw new Error(`a2a setup step "hosted chat" found none within ${deadlineMs}ms; saw ${JSON.stringify(seen)}`);
 }
 
+/**
+ * The opening message is in the hosted chat, its turn has answered, and the
+ * importer holds no unfinished exchange: the conversation is open AND at rest.
+ *
+ * WHY THE CHAT BEING LISTED IS NOT ENOUGH. The host creates the chat at
+ * admission (`a2a/conversation/admission.ts`), before the message is delivered,
+ * and the session-input queue writes a message's row only when its turn starts.
+ * So a listed chat says nothing about where the opening turn is, and this
+ * fixture used to return on the listing alone. A scenario that snapshots the
+ * hosted chat and then counts what arrived after its own send is only right if
+ * the opening row is already in the snapshot and no opening run is left for its
+ * message to be steered into. The file journey's first case, which snapshots
+ * first thing, counted two peer rows where it sent one on CI (battery run
+ * 35858590016, 2026-09-23); every road to that count found in the code needs
+ * the opening exchange still in flight. On a quiet box it is at rest by the
+ * time the chat is listed, so the wait costs nothing there. An opening turn
+ * that starts late would also take the first step a scenario scripts for its
+ * own message, since steps are consumed in arrival order per key.
+ *
+ * All three conditions, because each alone can hold early: the row exists
+ * before its turn has answered, and the importer's task row may not exist yet
+ * when the host already has the message.
+ */
+async function waitForOpeningAtRest(
+  params: { owner: EasyInstance; requester: EasyInstance; hostedChatKey: string; opening: string },
+  deadlineMs: number,
+): Promise<void> {
+  const until = Date.now() + deadlineMs;
+  let rowAt = -1;
+  let answered = false;
+  let open = Number.NaN;
+  let lastFailure = "nothing has been read yet";
+  while (Date.now() < until) {
+    try {
+      const history = await params.owner.rpc<{ messages?: Array<{ role?: string }> }>("chat.history", {
+        sessionKey: params.hostedChatKey,
+        limit: 200,
+      });
+      const rows = history.messages ?? [];
+      rowAt = rows.findIndex((row) => row.role === "user" && JSON.stringify(row).includes(params.opening));
+      answered = rowAt >= 0 && rows.slice(rowAt + 1).some((row) => row.role === "assistant");
+      open = unfinishedImporterExchanges(params);
+      if (answered && open === 0) {
+        return;
+      }
+      lastFailure = "the condition has not held yet";
+    } catch (error) {
+      // A dropped socket or a reader that met the gateway's write is a retry, not an answer.
+      lastFailure = error instanceof Error ? error.message : String(error);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+  throw new Error(
+    `a2a setup step "opening at rest" did not hold within ${deadlineMs}ms: ` +
+      `opening row in the hosted chat: ${rowAt >= 0}; answered: ${answered}; ` +
+      `importer's unfinished exchanges: ${open}; last: ${lastFailure}`,
+  );
+}
+
 export async function startPairedConversation(options: {
   timeoutMs: number;
   names?: [string, string];
@@ -428,6 +487,8 @@ export async function startPairedConversation(options: {
     ) {
       throw new Error(`a2a setup step "host model" did not resolve ${HARNESS_RESPONSES_MODEL}: ${confirmed}`);
     }
+
+    await waitForOpeningAtRest({ owner, requester, hostedChatKey, opening }, 5 * 60 * 1000);
 
     return {
       owner,
