@@ -39,6 +39,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ContactFace } from "@/components/contacts/ContactFace";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
 import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
@@ -79,6 +80,10 @@ type Contact = {
   workspaceId: string;
   displayName: string;
   kind: ContactKind;
+  /** An agent rather than a person. */
+  isAgent: boolean;
+  /** The contact's picture, a bare path this instance serves. Absent when there is none. */
+  avatarRef?: string | null;
   isPrimary: boolean;
   metadata: Record<string, unknown> | null;
   tags: string[];
@@ -550,8 +555,11 @@ function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => vo
         )}
       </div>
 
-      <div className="font-medium text-sm truncate" title={contact.displayName}>
-        {contact.displayName}
+      <div className="flex items-center gap-2.5 min-w-0">
+        <ContactFace contact={contact} className="h-9 w-9 shrink-0 rounded-full object-cover" />
+        <div className="font-medium text-sm truncate" title={contact.displayName}>
+          {contact.displayName}
+        </div>
       </div>
 
       {(contact.tags ?? []).length > 0 && (
@@ -792,6 +800,7 @@ function ContactEditor({
     <>
       <SheetHeader className="pr-8">
         <SheetTitle className="flex items-center gap-2">
+          <ContactFace contact={contact} className="h-12 w-12 shrink-0 rounded-full object-cover" />
           <span className={`text-xs px-2 py-0.5 rounded-full border ${KIND_BADGE[kind]}`}>{kind}</span>
           <span>{displayName || "Untitled contact"}</span>
           {isPrimary && <Star className="w-4 h-4 text-amber-500 fill-amber-500" />}

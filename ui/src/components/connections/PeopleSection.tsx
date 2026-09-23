@@ -4,15 +4,14 @@ import { BadgeCheck, ChevronLeft, ChevronRight, Copy, ExternalLink, Loader2, Pen
 import { toast } from "sonner";
 
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
+import { ContactFace } from "@/components/contacts/ContactFace";
 import { RowAction } from "@/components/connections/RowAction";
 import { Input } from "@/components/ui/input";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { contactsListPage, contactsRename } from "@/gateway/contactsApi";
 import { useGateway } from "@/gateway/hooks";
 import { peerName, type A2aPeerRow, type A2aPublicationRow } from "@/lib/a2a-connections";
-import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { copyText } from "@/lib/copy-text";
-import { isLocalAvatarRef } from "@/lib/localAvatarRef";
 import {
   A2A_CONTACT_CHANNEL,
   CONNECTIONS_CONTACT_LIST_ID,
@@ -300,17 +299,6 @@ function PersonRow({
   const [saving, setSaving] = useState(false);
   const verified = hasVerifiedChannel(contact);
   const handle = contactHandle(contact);
-  // Their picture when the runtime filed one (a path of ours, never a URL).
-  // Without one, a person is the anonymous person and an agent a generated face
-  // seeded on the contact id, the one id that is this party's alone. A name is
-  // not (two Betsys), and a rename must not change a face.
-  const picture = isLocalAvatarRef(contact.avatarRef) ? contact.avatarRef : undefined;
-  const face = {
-    id: `contact:${contact.id}`,
-    name: contact.displayName,
-    person: !contact.isAgent,
-    ...(picture ? { identity: { name: contact.displayName, avatarUrl: picture } } : {}),
-  };
 
   const startEditing = () => {
     setDraft(contact.displayName);
@@ -341,13 +329,8 @@ function PersonRow({
       className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-3"
       data-people-contact={contact.id}
     >
-      <img
-        src={getAgentAvatarUrl(face)}
-        alt=""
-        onError={handleAvatarError(face)}
-        className="h-9 w-9 shrink-0 rounded-full object-cover"
-        draggable={false}
-      />
+      {/* The contact's face, by the rule every contact surface shares. */}
+      <ContactFace contact={contact} className="h-9 w-9 shrink-0 rounded-full object-cover" />
       <div className="min-w-0 flex-1">
         {editing ? (
           <form className="flex items-center gap-2" onSubmit={(event) => void save(event)}>
