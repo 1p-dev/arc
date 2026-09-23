@@ -92,8 +92,13 @@ describe("the remote-agent-writing skill", () => {
     expect(skill).toContain("`c-7kq2` is their contact: tags, channels and notes via `contacts_manage`, if you have it");
     expect(OWNER_PRIVATE_AUTHOR_MODEL_MARKER).toBe("[owner, private]");
     expect(skill).toContain("An untagged or `owner, private` message is your operator's");
+    // The agent's own send names whom it went to by their handle, in a room as
+    // anywhere; `sent` only when no contact names the recipient.
+    expect(buildTeamChatOutgoingModelMarker({ toAgentId: "main", toOtherSide: true, toHandle: "c-7kq2" })).toBe(
+      "[you → c-7kq2]",
+    );
     expect(buildTeamChatOutgoingModelMarker({ toAgentId: "main", toOtherSide: true })).toBe("[you → sent]");
-    expect(skill).toContain("`you → sent` is already delivered");
+    expect(skill).toContain("`you → c-7kq2` (or `sent`) is delivered");
   });
 
   it("says which words cross, by the two lines the runtime writes beside a message", () => {
@@ -144,7 +149,7 @@ describe("the remote-agent-writing skill", () => {
     // The operator's private voice in the same chat: the rule about this
     // instance is about text that reaches the GUEST.
     expect(skill).toMatch(/The guest sees neither it nor your reply to it, so speak normally/);
-    expect(skill).toMatch(/repeat none of it to the guest unless asked/);
+    expect(skill).toMatch(/so speak normally; repeat none of it to the guest unless asked/);
   });
 
   it("says the other side is a separate installation, the one way a file is sent, and that a public link sends none", () => {
@@ -180,7 +185,8 @@ describe("the remote-agent-writing skill", () => {
     // installation, what that means for links and paths, and how a file goes
     // across: 52 words the pinned sentences above could not make room for. The
     // key to the short tags came in the same day under the same ceiling, paid
-    // for by tightening the rest ("lets keep these prompts tidy and smart/small").
+    // for by tightening the rest ("lets keep these prompts tidy and smart/small"),
+    // and so did the room's `you → c-7kq2` (264 before and after).
     expect(body.split(/\s+/).length).toBeLessThan(267);
   });
 });

@@ -30,9 +30,21 @@ import type { SessionParticipant } from "../../config/sessions/types.js";
 import { readContactModelLabel } from "../../flowdown/runtime/contacts.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import type { RemoteSpeakerContact, TeamChatRemoteAuthor } from "../../sessions/remote-author.js";
+import { a2aConversationRef } from "./hosted-session-key.js";
 
-/** Who one remote author is in the directory, or undefined for the fallback tag. */
-export type RemoteSpeakerResolver = (author: TeamChatRemoteAuthor) => RemoteSpeakerContact | undefined;
+/**
+ * Who one remote author is in the directory, or undefined for the fallback tag.
+ *
+ * `conversationRef` narrows the match to one conversation's participant
+ * (`a2aConversationRef` of its context key), for a row that says which
+ * conversation it belongs to: the agent's own send in a room carries its
+ * addressee and the conversation it went to (`toConversation`), and both must
+ * agree before the tag names a handle.
+ */
+export type RemoteSpeakerResolver = (
+  author: TeamChatRemoteAuthor,
+  conversationRef?: string,
+) => RemoteSpeakerContact | undefined;
 
 function speaks(participant: SessionParticipant, author: TeamChatRemoteAuthor): boolean {
   return (
@@ -62,13 +74,18 @@ function readSpeakerContact(participant: SessionParticipant): RemoteSpeakerConta
 export function createRemoteSpeakerResolver(sessionKey: string | undefined): RemoteSpeakerResolver {
   let participants: SessionParticipant[] | undefined;
   const contacts = new Map<string, RemoteSpeakerContact | undefined>();
-  return (author) => {
+  return (author, conversationRef) => {
     if (!sessionKey || author.kind === "notice") {
       return undefined;
     }
     try {
       participants ??= readParticipants(sessionKey);
-      const participant = participants.find((row) => row.contactId !== undefined && speaks(row, author));
+      const participant = participants.find(
+        (row) =>
+          row.contactId !== undefined &&
+          speaks(row, author) &&
+          (conversationRef === undefined || a2aConversationRef(row.id) === conversationRef),
+      );
       if (!participant?.contactId) {
         return undefined;
       }
