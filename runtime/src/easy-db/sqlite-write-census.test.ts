@@ -362,6 +362,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // cross-process store without the decision being taken. Taken now, and the
   // answer is the one the guard wants -- a peer's request must never stop the
   // event loop waiting on another writer's WAL lock.
+  "a2a/conversation/contact-cleanup.ts": {
+    store: "easy.db+orchestration.db",
+    route: "sync",
+    note: "runs once when a chat is deleted for good (sessions.delete removing the runtime row), never on a message's path: marks that chat's conversations deleted and point-deletes an untouched automatic contact.",
+  },
   "a2a/store/contexts.ts": { store: "easy.db", route: "slot" },
   "a2a/store/file-transfers.ts": { store: "easy.db", route: "slot" },
   "a2a/store/grants.ts": { store: "easy.db", route: "slot" },
@@ -430,6 +435,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "flowdown/compile-dispatch-registry.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/ingress/subscriptions.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/ingress/webhook-registry.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/runtime/contact-handle.ts": {
+    store: "orchestration.db",
+    route: "sync",
+    note: "issues a contact's handle inside the caller's own write: the contact insert (which is on the slot for the ingress path) or the one lazy backfill of an older row.",
+  },
   "flowdown/runtime/contacts.ts": {
     store: "orchestration.db",
     route: "slot",
