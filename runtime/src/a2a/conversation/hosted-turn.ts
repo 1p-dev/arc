@@ -199,8 +199,10 @@ export function buildA2aSharedChatReminder(hostedSessionKey: string): string {
     ? `${A2A_REMOTE_SEND_TOOL}(to="<handle>", message="...")`
     : `teammate(action="send", to="<handle>", message="...")`;
   // One short sentence (operator, 2026-09-23); what the tags mean is the
-  // skill's key, and the skill is in the prompt already.
-  return `[Shared chat: only what you send with ${send} reaches the other side]`;
+  // skill's key, and the skill is in the prompt already. The second clause is
+  // load-bearing: without it the owner's questions were answered with a
+  // send (live, 2026-09-23), because the line only said what crosses.
+  return `[Shared chat: only what you send with ${send} reaches the other side; your plain reply is for your owner only]`;
 }
 
 export function resolveA2aHostedTurn(sessionKey: string | null | undefined): A2aHostedTurn | null {

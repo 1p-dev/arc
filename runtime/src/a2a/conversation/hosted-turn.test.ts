@@ -238,7 +238,7 @@ describe("what the model is given in a hosted chat", () => {
     // ONE short sentence (operator, 2026-09-23): what the tags mean, and that
     // the ordinary reply stays here, is the skill's key.
     expect(line).toBe(
-      `[Shared chat: only what you send with teammate(action="send", to="<handle>", message="...") reaches the other side]`,
+      `[Shared chat: only what you send with teammate(action="send", to="<handle>", message="...") reaches the other side; your plain reply is for your owner only]`,
     );
     expect(buildA2aHostedTurnContext(`agent:${ADVISOR}:main`)).toBeUndefined();
   });
@@ -266,7 +266,7 @@ describe("what the model is given in a hosted chat", () => {
     expect(line).not.toContain("teammate(");
     expect(line).not.toContain(paired);
     expect(line).toBe(
-      `[Shared chat: only what you send with ${A2A_REMOTE_SEND_TOOL}(to="<handle>", message="...") reaches the other side]`,
+      `[Shared chat: only what you send with ${A2A_REMOTE_SEND_TOOL}(to="<handle>", message="...") reaches the other side; your plain reply is for your owner only]`,
     );
 
     // THE CONTROLS. The ordinary agent's connection chat names `teammate` and
