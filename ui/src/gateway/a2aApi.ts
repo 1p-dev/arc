@@ -149,8 +149,13 @@ export function a2aPairPoll(gateway: GatewayClient, requestId: string): Promise<
  * and `a2aPairApprove`. The runtime asks the other installation again itself;
  * nothing this call says about the state is believed.
  */
-export function a2aPairClaim(gateway: GatewayClient, requestId: string): Promise<A2aPairClaimResult> {
-  return call<A2aPairClaimResult>(gateway, A2A_RPC.pairClaim, { requestId });
+export function a2aPairClaim(
+  gateway: GatewayClient,
+  requestId: string,
+  /** The project the person is in, where the imported agent is filed. Absent means the default project. */
+  projectId?: string | null,
+): Promise<A2aPairClaimResult> {
+  return call<A2aPairClaimResult>(gateway, A2A_RPC.pairClaim, projectId ? { requestId, projectId } : { requestId });
 }
 
 export function a2aPairList(

@@ -410,7 +410,18 @@ export const A2aPairPollResultSchema = Type.Object(
  * Safe to call repeatedly: an already-claimed request answers with the
  * registration it already made rather than a second one.
  */
-export const A2aPairClaimParamsSchema = Type.Object({ requestId: NonEmptyString }, { additionalProperties: false });
+export const A2aPairClaimParamsSchema = Type.Object(
+  {
+    requestId: NonEmptyString,
+    /**
+     * The project the person is in. The imported agent is filed there; absent
+     * files it in the instance's default project. An agent already imported
+     * keeps the project it has.
+     */
+    projectId: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
 
 export const A2aPairClaimResultSchema = Type.Object(
   {

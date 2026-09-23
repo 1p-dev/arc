@@ -29,7 +29,12 @@
  */
 
 import { invalidateImportedAgentCache } from "../../agents/policy/imported-agents.js";
-import { applyAgentConfig, findAgentEntryIndex, listAgentEntries } from "../../commands/agents.config.js";
+import {
+  applyAgentConfig,
+  findAgentEntryIndex,
+  listAgentEntries,
+  pruneAgentConfig,
+} from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "../../config/io.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
@@ -115,11 +120,19 @@ export type RegisterImportedAgentResult = {
  * on the same row and the same local id. The config write comes first: if it
  * fails there is no mapping either, which is the recoverable order -- the
  * reverse would leave a mapping pointing at an agent the roster does not have.
+ *
+ * `projectId` is the project the import happened in, and the new agent is filed
+ * there in the same write as its mapping (`registerA2aImportedAgent`). The
+ * caller has already checked it may use that project. If that write fails the
+ * roster entry just written is taken out again, so a failure leaves no agent
+ * behind at all rather than one with no mapping in the default project. An
+ * import that already has a registration keeps the project it has.
  */
 export async function registerImportedAgent(params: {
   grantId: string;
   peer: A2aPeer;
   publication: A2aPublishedAgent;
+  projectId?: string;
   now?: () => number;
 }): Promise<RegisterImportedAgentResult> {
   const existing = getA2aImportedAgentByGrant(params.grantId);
@@ -145,11 +158,18 @@ export async function registerImportedAgent(params: {
   // The registration decides what is imported, and the cache reads it.
   invalidateImportedAgentCache();
 
-  const registration = await registerA2aImportedAgent({
-    localAgentId,
-    grantId: params.grantId,
-    now: params.now,
-  });
+  let registration: A2aImportedAgent;
+  try {
+    registration = await registerA2aImportedAgent({
+      localAgentId,
+      grantId: params.grantId,
+      ...(params.projectId ? { projectId: params.projectId } : {}),
+      now: params.now,
+    });
+  } catch (error) {
+    await removeUnmappedEntry(localAgentId);
+    throw error;
+  }
   // The roster just changed, so it is announced the way every other agent
   // mutation announces it -- `agents.create`, `agent.delete` and the forge all
   // call this one publisher, and the open pages refetch from it. Without it the
@@ -158,6 +178,24 @@ export async function registerImportedAgent(params: {
   // badge until they reload.
   emitAgentsUpdated({ action: "a2a_import_registered", agentId: localAgentId });
   return { registration, created: true };
+}
+
+/**
+ * Take back a roster entry this registration wrote and could not map.
+ *
+ * The same writer `remove-imported.ts` uses (`pruneAgentConfig`), so the entry
+ * leaves the way every other agent does. No agent files are deleted: nothing
+ * was created on disk for an imported agent. A failure here is not allowed to
+ * hide the error that caused it.
+ */
+async function removeUnmappedEntry(localAgentId: string): Promise<void> {
+  try {
+    const baseline = await readConfigFileSnapshotForWrite({ writerLabel: WRITER_LABEL });
+    await writeConfigFile(pruneAgentConfig(loadConfig(), localAgentId).config, baseline.writeOptions);
+    invalidateImportedAgentCache();
+  } catch {
+    // The caller rethrows the original failure.
+  }
 }
 
 /**

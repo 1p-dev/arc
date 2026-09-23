@@ -14,6 +14,7 @@ import {
   a2aPairRequest,
   a2aSharePreview,
 } from "@/gateway/a2aApi";
+import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useNow } from "@/hooks/useNow";
@@ -79,6 +80,13 @@ export function RequestAccessSection({
   onChanged: () => Promise<void>;
 }) {
   const gateway = useGateway();
+  const project = useProjectOptional();
+  /**
+   * The project the person is in, so an agent they import lands there and not
+   * in the default project. None when projects are off or they are looking at
+   * all of them, which files it in the default project as before.
+   */
+  const importProjectId = project?.enabled ? project.requireProjectId() : null;
   const now = useNow(15_000).getTime();
   const [url, setUrl] = useState("");
   const [label, setLabel] = useState("");
@@ -155,7 +163,7 @@ export function RequestAccessSection({
           return;
         }
         setBusyId(requestId);
-        const result = await a2aPairClaim(gateway, requestId);
+        const result = await a2aPairClaim(gateway, requestId, importProjectId);
         if (result.state === "approved") {
           forget(requestId);
           toast.success("Done. The agent is in your list now.");
@@ -167,7 +175,7 @@ export function RequestAccessSection({
         setBusyId((current) => (current === requestId ? null : current));
       }
     },
-    [gateway, onChanged, forget, refused],
+    [gateway, importProjectId, onChanged, forget, refused],
   );
 
   useVisiblePolling(

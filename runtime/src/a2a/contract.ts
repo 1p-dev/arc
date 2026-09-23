@@ -661,7 +661,7 @@ export const A2A_OPERATOR_REFUSAL_REASONS = [
   "self_peer",
   "unknown_agent",
   "imported_agent",
-  /** The project named on a publish is not one this instance has. */
+  /** The project named on a publish or a claim is not one this caller may use. */
   "unknown_project",
   /** The name or description on a publish is not text this instance will show. */
   "invalid_profile",

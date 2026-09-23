@@ -534,7 +534,16 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       refuse(respond, "identity_unavailable");
       return;
     }
-    const result = await claimOutgoingPairingRequest({ requestId, caller: callerFor(client), transport });
+    // The project the person is in, so the agent lands where they imported it.
+    // Checked by the claim exactly as a publish checks one; absent files it in
+    // the default project, as before.
+    const projectId = stringParam(params, "projectId");
+    const result = await claimOutgoingPairingRequest({
+      requestId,
+      caller: callerFor(client),
+      transport,
+      ...(projectId ? { projectId } : {}),
+    });
     if (!result.ok) {
       refuse(respond, result.reason, result.detail);
       return;

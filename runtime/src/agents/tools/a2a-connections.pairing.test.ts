@@ -51,6 +51,7 @@ import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
 import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
 import { db } from "../../a2a/store/rows.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { createProject, linkEntity, listProjectsForEntity, setSessionProjectId } from "../../projects/store.js";
 import { toToolDefinitions } from "../pi-tool-definition-adapter.js";
 import { createA2aConnectionsTool } from "./a2a-connections.js";
 
@@ -75,9 +76,14 @@ function theirPersonEntersTheCode(requestId: string): void {
 type AnyTool = Parameters<typeof toToolDefinitions>[0][number];
 
 /** As the runner calls it, and what the model reads back. */
-async function run(args: Record<string, unknown>, transport?: A2aPeerPairingTransport): Promise<string> {
+async function run(
+  args: Record<string, unknown>,
+  transport?: A2aPeerPairingTransport,
+  chat?: { sessionKey: string; agentId: string },
+): Promise<string> {
   const tool = createA2aConnectionsTool({
     pairingTransport: () => transport ?? owner.transport,
+    ...chat,
   }) as unknown as AnyTool;
   const [definition] = toToolDefinitions([tool]);
   if (!definition) {
@@ -335,6 +341,33 @@ describe("finishing the import", () => {
     const again = await run({ action: "claim", requestId: requestIdIn(asked) });
     expect(again).toContain("no such pending request");
     expect(listA2aImportedAgents()).toHaveLength(1);
+  }, 30_000);
+
+  it("files the agent in the project of the chat the claim was made in, not the default one", async () => {
+    // The operator's report of 2026-09-23: "i added a shared agent in a
+    // project ... but it appeared in the default project, not in mine".
+    const project = createProject({ name: "Acme" });
+    linkEntity("agent", "helper", project.id);
+    const chat = { sessionKey: "agent:helper:chat-in-acme", agentId: "helper" };
+    setSessionProjectId(chat.sessionKey, project.id);
+    const asked = await run({ action: "request", url: SHARE_URL }, undefined, chat);
+    theirPersonEntersTheCode(requestIdIn(asked));
+    const said = await run({ action: "claim", requestId: requestIdIn(asked) }, undefined, chat);
+    expect(said).toContain("Connected");
+    const localAgentId = listA2aImportedAgents()[0]?.localAgentId ?? "no roster row";
+    expect(listProjectsForEntity("agent", localAgentId).map((row) => row.id)).toEqual([project.id]);
+  }, 30_000);
+
+  it("imports nothing into a chat's project the calling agent is not a member of, and says what to do", async () => {
+    const project = createProject({ name: "Finance" });
+    const chat = { sessionKey: "agent:helper:chat-in-finance", agentId: "helper" };
+    setSessionProjectId(chat.sessionKey, project.id);
+    const asked = await run({ action: "request", url: SHARE_URL }, undefined, chat);
+    theirPersonEntersTheCode(requestIdIn(asked));
+    const said = await run({ action: "claim", requestId: requestIdIn(asked) }, undefined, chat);
+    expect(said).toContain("Nothing was imported");
+    expect(listA2aImportedAgents()).toHaveLength(0);
+    expect(listA2aPairingRequests()).toHaveLength(1);
   }, 30_000);
 
   it("imports NOTHING from a link whose answerer says approved and cannot prove it, and says so in words", async () => {

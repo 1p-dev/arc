@@ -15,6 +15,7 @@
 import crypto from "node:crypto";
 import { isA2aGrantUsable, type A2aGrantDirection, type A2aGrantState } from "../../canon/a2a-grant-state.js";
 import { runEasyDbWrite } from "../../easy-db/database.js";
+import { ensureEntityLinked } from "../../projects/store.js";
 import { normalizeA2aOrigin } from "../origin.js";
 import { markA2aContextsRevoked } from "./contexts.js";
 import { db, type Row, rowToGrant } from "./rows.js";
@@ -260,11 +261,22 @@ export async function deleteA2aImportedAgent(localAgentId: string): Promise<bool
  *
  * Idempotent on the grant: a reconnect or a retried approval returns the
  * existing registration rather than minting a second roster row, which is the
- * duplicate-roster defect `docs/access.md` calls out by name.
+ * duplicate-roster defect `docs/access.md` calls out by name. It returns it
+ * untouched, project included: a second claim does not move an agent.
+ *
+ * `projectId` FILES THE NEW AGENT WHERE THE IMPORT HAPPENED, through the same
+ * membership write every other agent gets (`ensureEntityLinked`, which
+ * `agents/registry/create.ts` reaches for a forged agent), and in the SAME
+ * transaction as the mapping. So the two land together or neither does: an
+ * import can never be a mapped agent left in the default project because its
+ * link failed, which is the defect this parameter exists for. Absent leaves
+ * the agent unlinked, which is what every import did before and what the boot
+ * reconcile files in the default project.
  */
 export async function registerA2aImportedAgent(params: {
   localAgentId: string;
   grantId: string;
+  projectId?: string;
   now?: () => number;
 }): Promise<A2aImportedAgent> {
   const existing = getA2aImportedAgentByGrant(params.grantId);
@@ -272,10 +284,21 @@ export async function registerA2aImportedAgent(params: {
     return existing;
   }
   const now = (params.now ?? Date.now)();
-  await runEasyDbWrite(() =>
-    db()
-      .prepare("INSERT INTO a2a_imported_agents (local_agent_id, grant_id, created_at) VALUES (?, ?, ?)")
-      .run(params.localAgentId, params.grantId, now),
-  );
+  await runEasyDbWrite(() => {
+    const handle = db();
+    handle.exec("BEGIN IMMEDIATE");
+    try {
+      handle
+        .prepare("INSERT INTO a2a_imported_agents (local_agent_id, grant_id, created_at) VALUES (?, ?, ?)")
+        .run(params.localAgentId, params.grantId, now);
+      if (params.projectId) {
+        ensureEntityLinked("agent", params.localAgentId, [params.projectId]);
+      }
+      handle.exec("COMMIT");
+    } catch (error) {
+      handle.exec("ROLLBACK");
+      throw error;
+    }
+  });
   return { localAgentId: params.localAgentId, grantId: params.grantId, createdAtMs: now };
 }

@@ -30,8 +30,16 @@ const h = vi.hoisted(() => {
     toastError: vi.fn(),
     toastMessage: vi.fn(),
     scrollIntoView: vi.fn(),
+    // The project the person is in, as `ProjectContext` gives it. Null is the
+    // page outside a project provider, which is what every older case sees.
+    project: null as null | Record<string, unknown>,
   };
 });
+
+vi.mock("@/contexts/ProjectContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/contexts/ProjectContext")>()),
+  useProjectOptional: () => h.project,
+}));
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => h.gateway,
@@ -277,6 +285,7 @@ beforeEach(() => {
     { id: "undescribed", name: "Undescribed", isDefault: false, sessions: { count: 0 } },
   ];
   answers = {};
+  h.project = null;
   h.request.mockImplementation(async (method: string) => {
     if (answers[method]) return answers[method];
     if (LISTS[method]) return { ok: true, payload: LISTS[method] };
@@ -487,6 +496,40 @@ describe("Connections page", () => {
     await waitFor(() => expect(methodsCalled()).toContain("a2a.pair.claim"));
     expect(paramsFor("a2a.pair.claim")).toEqual({ requestId: "req_out" });
     await waitFor(() => expect(h.toastSuccess).toHaveBeenCalledWith("Done. The agent is in your list now."));
+  });
+
+  it("files what it imports in the project the person is in", async () => {
+    // The operator's report of 2026-09-23: imported from inside their own
+    // project, the agent turned up in the default one.
+    h.project = { enabled: true, requireProjectId: () => "proj_acme" };
+    answers["a2a.pair.poll"] = { ok: true, payload: { state: "approved" } };
+    answers["a2a.pair.claim"] = {
+      ok: true,
+      payload: { state: "approved", imported: { ...IMPORTED, localAgentId: "a2a:peer_1:planner" } },
+    };
+    renderPage(TAB.sharedWithYou);
+    await settled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Check if they approved" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.pair.claim"));
+    expect(paramsFor("a2a.pair.claim")).toEqual({ requestId: "req_out", projectId: "proj_acme" });
+  });
+
+  it("names no project when the person is looking at all of them, so the default project takes it", async () => {
+    h.project = { enabled: true, requireProjectId: () => null };
+    answers["a2a.pair.poll"] = { ok: true, payload: { state: "approved" } };
+    answers["a2a.pair.claim"] = {
+      ok: true,
+      payload: { state: "approved", imported: { ...IMPORTED, localAgentId: "a2a:peer_1:planner" } },
+    };
+    renderPage(TAB.sharedWithYou);
+    await settled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Check if they approved" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.pair.claim"));
+    expect(paramsFor("a2a.pair.claim")).toEqual({ requestId: "req_out" });
   });
 
   it("imports nothing while they have not entered it, and claims nothing either", async () => {

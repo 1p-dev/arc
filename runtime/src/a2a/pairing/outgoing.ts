@@ -92,7 +92,7 @@ import type {
   A2aPeer,
   A2aPublishedAgent,
 } from "../store/types.js";
-import { authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
+import { authorizeA2aPairingManagement, mayFileIntoA2aProject, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
 import {
   a2aProtocolUrl,
@@ -538,7 +538,9 @@ export type A2aPollResult =
 export type A2aClaimResult =
   | { ok: true; state: "approved"; imported: A2aImportedAgent; peer: A2aPeer; publication: A2aPublishedAgent }
   | { ok: true; state: "pending" }
-  | { ok: false; reason: A2aPairingProgressFailure; detail?: string };
+  | { ok: false; reason: A2aPairingProgressFailure; detail?: string }
+  /** The project named is not one this caller may file the agent in. Nothing was asked or written. */
+  | { ok: false; reason: "unknown_project"; detail?: string };
 
 /**
  * What the peer says about one of our outgoing requests, BELIEVED ONLY AS FAR
@@ -720,6 +722,14 @@ export async function claimOutgoingPairingRequest(input: {
   requestId: string;
   caller: A2aPairingCaller;
   transport: A2aPeerPairingTransport;
+  /**
+   * The project the import is happening in, and the one the new agent is filed
+   * in: the chat's for the tool, the page's for a person. Checked before
+   * anything is asked or written, exactly as a publish checks one. Absent
+   * files it nowhere, which the default project picks up, as every import did
+   * before this was here. An agent imported already keeps its project.
+   */
+  projectId?: string;
   now?: () => number;
 }): Promise<A2aClaimResult> {
   const now = input.now ?? Date.now;
@@ -727,6 +737,10 @@ export async function claimOutgoingPairingRequest(input: {
   const authorized = authorizeA2aPairingManagement(input.caller);
   if (!authorized.ok) {
     return { ok: false, reason: "missing_scope" };
+  }
+  const projectId = input.projectId?.trim() || undefined;
+  if (projectId && !mayFileIntoA2aProject(input.caller, projectId)) {
+    return { ok: false, reason: "unknown_project" };
   }
 
   const asked = await askPeerAboutRequest({ requestId: input.requestId, transport: input.transport, now });
@@ -813,7 +827,13 @@ export async function claimOutgoingPairingRequest(input: {
   // after.
   const imported = await importA2aShareProfileBeforeRegistration({ publication });
   const named = imported.ok ? imported.publication : publication;
-  const registered = await registerImportedAgent({ grantId: grant.grantId, peer, publication: named, now });
+  const registered = await registerImportedAgent({
+    grantId: grant.grantId,
+    peer,
+    publication: named,
+    ...(projectId ? { projectId } : {}),
+    now,
+  });
   if (imported.ok && imported.picture) {
     await writeA2aSharedAvatar({
       key: registered.registration.localAgentId,

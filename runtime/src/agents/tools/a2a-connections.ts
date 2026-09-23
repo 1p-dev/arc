@@ -84,6 +84,7 @@ import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
 import { getA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
 import { getA2aPublishedAgent } from "../../a2a/store/publications.js";
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { getSessionProjectId } from "../../projects/store.js";
 import { resolveAgentLocalResourcePrincipal } from "../policy/local-resource-principal.js";
 import { getAgentProfile } from "../registry/profiles.js";
 
@@ -101,8 +102,15 @@ import { getAgentProfile } from "../registry/profiles.js";
  */
 const TOOL_NAME = "a2a_connections";
 
-/** Every call from this tool is an agent, by construction. */
-const AGENT_CALLER: A2aPairingCaller = { kind: "agent" };
+/**
+ * Every call from this tool is an agent, by construction, and it is the agent
+ * the runner says is calling. The id is what the project checks read
+ * (`mayFileIntoA2aProject`): an agent may only file an import or a publication
+ * into a project it belongs to, and one this tool cannot name belongs to none.
+ */
+function agentCaller(agentId: string | undefined): A2aPairingCaller {
+  return agentId ? { kind: "agent", agentId } : { kind: "agent" };
+}
 
 /**
  * The open terms out of the tool's arguments, for `open` and `open_update`.
@@ -303,6 +311,7 @@ function describeConnections(): string {
 
 export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
   const transportFor = deps.pairingTransport ?? agentPairingTransport;
+  const AGENT_CALLER = agentCaller(deps.agentId);
   return {
     name: TOOL_NAME,
     label: "A2A Connections",
@@ -558,8 +567,18 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
             requestId: args.requestId,
             caller: AGENT_CALLER,
             transport: transportFor(identity.identity),
+            // THE CHAT'S PROJECT, so the agent lands where the import happened
+            // rather than in the default project. Read from the runner's
+            // session and never from an argument a model could fill in.
+            ...(deps.sessionKey ? { projectId: getSessionProjectId(deps.sessionKey) } : {}),
           });
           if (!result.ok) {
+            if (result.reason === "unknown_project") {
+              return text(
+                "Nothing was imported: you are not a member of this chat's project, so you cannot bring an agent into it. " +
+                  `Ask your person to finish it themselves, under ${a2aConnectionsTabPhrase("sharedWithYou")}, from the project they want it in.`,
+              );
+            }
             if (result.reason === "peer_key_changed") {
               return text(
                 "STOP, and do not retry. Their instance answered with a different key from the one it started with, which is either a key nobody approved or somebody between the two instances. " +
