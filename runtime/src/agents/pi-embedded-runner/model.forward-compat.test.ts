@@ -22,29 +22,30 @@ const ANTHROPIC_SONNET_TEMPLATE = buildForwardCompatTemplate({
   baseUrl: "https://api.anthropic.com",
 });
 
-const ZAI_GLM5_CASE = {
-  provider: "zai",
-  id: "glm-5",
+// The dynamic-hook control case. It used zai/glm-5 until GLM-5 left the
+// catalogue on 2026-09-24: zai's suppress hook now drops every uncurated id
+// before the hook runs, so the control needs a provider nothing suppresses.
+const COPILOT_FORWARD_COMPAT_CASE = {
+  provider: "github-copilot",
+  id: "gpt-5.4",
   expectedModel: {
-    provider: "zai",
-    id: "glm-5",
-    api: "openai-completions",
-    baseUrl: "https://api.z.ai/api/paas/v4",
-    reasoning: true,
+    provider: "github-copilot",
+    id: "gpt-5.4",
+    api: "openai-responses",
   },
   registryEntries: [
     {
-      provider: "zai",
-      modelId: "glm-4.7",
+      provider: "github-copilot",
+      modelId: "gpt-5.2-codex",
       model: buildForwardCompatTemplate({
-        id: "glm-4.7",
-        name: "GLM-4.7",
-        provider: "zai",
-        api: "openai-completions",
-        baseUrl: "https://api.z.ai/api/paas/v4",
-        input: ["text"],
+        id: "gpt-5.2-codex",
+        name: "GPT-5.2 Codex",
+        provider: "github-copilot",
+        api: "openai-responses",
+        baseUrl: "https://api.githubcopilot.com",
+        input: ["text", "image"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        maxTokens: 131072,
+        maxTokens: 128000,
       }),
     },
   ],
@@ -52,7 +53,7 @@ const ZAI_GLM5_CASE = {
 
 function createRuntimeHooks() {
   return createProviderRuntimeTestMock({
-    handledDynamicProviders: ["anthropic", "zai", "openai-codex"],
+    handledDynamicProviders: ["anthropic", "github-copilot", "openai-codex"],
   });
 }
 
@@ -98,13 +99,13 @@ function expectNoSiblingSynthesis(params: { modelId: string; templateId: string;
   ).toBeUndefined();
 }
 
-function runZaiForwardCompatFallback() {
+function runCopilotForwardCompatFallback() {
   const result = resolveModelWithRegistry({
-    provider: ZAI_GLM5_CASE.provider,
-    modelId: ZAI_GLM5_CASE.id,
+    provider: COPILOT_FORWARD_COMPAT_CASE.provider,
+    modelId: COPILOT_FORWARD_COMPAT_CASE.id,
     agentDir: "/tmp/agent",
     modelRegistry: createRegistry(
-      ZAI_GLM5_CASE.registryEntries.map((entry) => ({
+      COPILOT_FORWARD_COMPAT_CASE.registryEntries.map((entry) => ({
         provider: entry.provider,
         modelId: entry.modelId,
         model: entry.model,
@@ -114,7 +115,7 @@ function runZaiForwardCompatFallback() {
   });
   expectResolvedForwardCompatFallbackWithRegistryResult({
     result,
-    expectedModel: ZAI_GLM5_CASE.expectedModel,
+    expectedModel: COPILOT_FORWARD_COMPAT_CASE.expectedModel,
   });
 }
 
@@ -139,5 +140,5 @@ describe("resolveModel forward-compat tail", () => {
   // that proves it: a provider whose dynamic-model hook handles the id still
   // resolves one. Without it, a future change could delete dynamic resolution
   // entirely and both assertions above would still pass.
-  it("still resolves a zai forward-compat model through the provider hook", runZaiForwardCompatFallback);
+  it("still resolves a forward-compat model through the provider hook", runCopilotForwardCompatFallback);
 });

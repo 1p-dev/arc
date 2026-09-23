@@ -39,7 +39,7 @@ import {
 
 export function isBinaryThinkingProvider(provider?: string | null, model?: string | null): boolean {
   // Curated models: the catalogue effort spec is authoritative — e.g. zai is a
-  // binary PROVIDER by fallback, but glm-5.2 has real effort tiers.
+  // binary PROVIDER by fallback, but glm-5.3 has real effort tiers.
   const spec = curatedEffortSpec(normalizeProviderId(provider), model?.trim() ?? "");
   if (spec) {
     return spec.binary === true;

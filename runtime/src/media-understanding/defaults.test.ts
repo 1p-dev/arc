@@ -35,7 +35,7 @@ describe("AUTO_IMAGE_KEY_PROVIDERS", () => {
 describe("DEFAULT_IMAGE_MODELS", () => {
   it("uses current Anthropic and Google multimodal defaults", () => {
     expect(DEFAULT_IMAGE_MODELS.anthropic).toBe(recommendedModelForProvider("anthropic"));
-    expect(DEFAULT_IMAGE_MODELS.google).toBe("gemini-3.7-flash");
+    expect(DEFAULT_IMAGE_MODELS.google).toBe(recommendedModelForProvider("google"));
   });
 
   it("includes the MiniMax portal vision default", () => {

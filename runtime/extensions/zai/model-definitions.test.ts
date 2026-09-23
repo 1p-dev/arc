@@ -58,7 +58,17 @@ describe("zai model definitions", () => {
     });
   });
 
-  it("uses curated metadata for older current models", () => {
+  it("uses curated metadata for the flash tier", () => {
+    expect(buildZaiModelDefinition({ id: "glm-5.3-flash" })).toMatchObject({
+      id: "glm-5.3-flash",
+      input: ["text", "image"],
+      contextWindow: 1_310_720,
+      maxTokens: 131_072,
+      cost: { input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0 },
+    });
+  });
+
+  it("still prices a superseded GLM id named explicitly", () => {
     expect(buildZaiModelDefinition({ id: "glm-5" })).toMatchObject({
       id: "glm-5",
       contextWindow: 202_800,

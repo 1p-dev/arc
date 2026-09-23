@@ -18,14 +18,15 @@ describe("resolveOllamaThink", () => {
     expect(resolveOllamaThink(m("qwen3.5:397b"), "max")).toBe(true);
     expect(resolveOllamaThink(m("qwen3.5:397b"), "off")).toBe(false);
     // A second binary row, so this is not qwen-specific. Was kimi-k2.6
-    // until it was uncurated on 2026-08-16 (Ollama Cloud now serves K3).
-    expect(resolveOllamaThink(m("glm-5.1"), "medium")).toBe(true);
+    // until it was uncurated on 2026-08-16, then glm-5.1 until GLM-5.3
+    // superseded it on 2026-09-24.
+    expect(resolveOllamaThink(m("gemma4:31b"), "medium")).toBe(true);
   });
 
-  it("supports GLM 5.2's high/max tiers", () => {
-    expect(resolveOllamaThink(m("glm-5.2"), "max")).toBe("max");
-    expect(resolveOllamaThink(m("glm-5.2"), "high")).toBe("high");
-    expect(resolveOllamaThink(m("glm-5.2"), "off")).toBe(false);
+  it("supports GLM 5.3's high/max tiers", () => {
+    expect(resolveOllamaThink(m("glm-5.3"), "max")).toBe("max");
+    expect(resolveOllamaThink(m("glm-5.3"), "high")).toBe("high");
+    expect(resolveOllamaThink(m("glm-5.3"), "off")).toBe(false);
   });
 
   it("omits the field for always-on, non-reasoning, adaptive, and unset levels", () => {

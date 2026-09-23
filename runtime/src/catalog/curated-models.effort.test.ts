@@ -241,8 +241,8 @@ describe("thinking surface reads the catalogue", () => {
   });
 
   it("treats zai as binary per model, not per provider", () => {
-    expect(listThinkingLevelLabels("zai", "glm-5")).toEqual(["off", "on"]);
-    expect(listThinkingLevelLabels("zai", "glm-5.2")).toEqual(["off", "high", "max", "adaptive"]);
+    // GLM-5.3 always thinks, so its curated tiers carry no off.
+    expect(listThinkingLevelLabels("zai", "glm-5.3")).toEqual(["low", "high", "max"]);
     // Uncurated zai ids keep the provider-level binary fallback.
     expect(listThinkingLevelLabels("zai", "glm-9-hypothetical")).toEqual(["off", "on"]);
   });

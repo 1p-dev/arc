@@ -242,15 +242,17 @@ describe("/model chat UX", () => {
     expect(resolved.errorText).toContain("google/gemini-3-pro-image");
   });
 
-  it("refuses the OpenAI image model (gpt-image-1) for chat selection", () => {
-    const resolved = resolveModelSelectionForCommand({
-      command: "/model openai/gpt-image-1",
-      allowedModelKeys: new Set(),
-      allowedModelCatalog: [],
-    });
+  it("refuses the OpenAI image model for chat selection, superseded id included", () => {
+    for (const id of ["gpt-image-2", "gpt-image-1"]) {
+      const resolved = resolveModelSelectionForCommand({
+        command: `/model openai/${id}`,
+        allowedModelKeys: new Set(),
+        allowedModelCatalog: [],
+      });
 
-    expect(resolved.modelSelection).toBeUndefined();
-    expect(resolved.errorText).toContain("can't run chats or agents");
+      expect(resolved.modelSelection, id).toBeUndefined();
+      expect(resolved.errorText, id).toContain("can't run chats or agents");
+    }
   });
 
   it("treats explicit default /model selection as resettable default", () => {

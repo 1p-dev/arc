@@ -470,11 +470,10 @@ describe("applyZaiConfig", () => {
     });
     const ids = cfg.models?.providers?.zai?.models?.map((m) => m.id);
     expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(ZAI_DEFAULT_MODEL_REF);
-    expect(ids).toContain("glm-5");
-    expect(ids).toContain("glm-5.2");
-    expect(ids).toContain("glm-5.1");
-    expect(ids).toContain("glm-5-turbo");
-    expect(ids).toContain("glm-4.7");
+    // Seeded from the curated list: the GLM-5.3 tiers, never a superseded id.
+    expect(ids).toEqual(expect.arrayContaining(["glm-5.3", "glm-5.3-flash"]));
+    expect(ids).not.toContain("glm-5.2");
+    expect(ids).not.toContain("glm-4.7");
     expect(ids).not.toContain("glm-4.7-flash");
     expect(ids).not.toContain("glm-4.7-flashx");
   });

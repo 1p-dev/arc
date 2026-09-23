@@ -9,7 +9,7 @@ export const ZAI_CODING_GLOBAL_BASE_URL = "https://api.z.ai/api/coding/paas/v4";
 export const ZAI_CODING_CN_BASE_URL = "https://open.bigmodel.cn/api/coding/paas/v4";
 export const ZAI_GLOBAL_BASE_URL = "https://api.z.ai/api/paas/v4";
 export const ZAI_CN_BASE_URL = "https://open.bigmodel.cn/api/paas/v4";
-export const ZAI_DEFAULT_MODEL_ID = recommendedModelForProvider("zai") ?? "glm-5.2";
+export const ZAI_DEFAULT_MODEL_ID = recommendedModelForProvider("zai") ?? "glm-5.3";
 export const ZAI_DEFAULT_MODEL_REF = `zai/${ZAI_DEFAULT_MODEL_ID}`;
 
 type ZaiCatalogEntry = {
@@ -28,8 +28,50 @@ export const ZAI_DEFAULT_COST = {
 } satisfies ModelDefinitionConfig["cost"];
 
 // Compatibility metadata for explicit, non-curated legacy ids. Current models
-// always resolve from the gateway-owned curated catalogue above.
+// always resolve from the gateway-owned curated catalogue above. GLM-5.2, 5.1,
+// 5, 5 Turbo and 4.7 left the catalogue on 2026-09-24 as superseded by the
+// GLM-5.3 tiers; their figures stay here so an explicit id is still priced.
 const ZAI_LEGACY_MODEL_CATALOG = {
+  "glm-5.2": {
+    name: "GLM-5.2",
+    reasoning: true,
+    input: ["text"],
+    contextWindow: 1000000,
+    maxTokens: 131072,
+    cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
+  },
+  "glm-5.1": {
+    name: "GLM-5.1",
+    reasoning: true,
+    input: ["text"],
+    contextWindow: 202800,
+    maxTokens: 131072,
+    cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
+  },
+  "glm-5": {
+    name: "GLM-5",
+    reasoning: true,
+    input: ["text"],
+    contextWindow: 202800,
+    maxTokens: 131072,
+    cost: { input: 1, output: 3.2, cacheRead: 0.2, cacheWrite: 0 },
+  },
+  "glm-5-turbo": {
+    name: "GLM-5 Turbo",
+    reasoning: true,
+    input: ["text"],
+    contextWindow: 202800,
+    maxTokens: 131100,
+    cost: { input: 1.2, output: 4, cacheRead: 0.24, cacheWrite: 0 },
+  },
+  "glm-4.7": {
+    name: "GLM-4.7",
+    reasoning: true,
+    input: ["text"],
+    contextWindow: 204800,
+    maxTokens: 131072,
+    cost: { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
+  },
   "glm-4.7-flash": {
     name: "GLM-4.7 Flash",
     reasoning: true,

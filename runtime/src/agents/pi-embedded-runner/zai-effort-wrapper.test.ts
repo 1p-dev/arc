@@ -27,26 +27,21 @@ function patchZaiPayload(params: {
 }
 
 describe("zai effort wrapper", () => {
-  it("sends reasoning_effort tiers on glm-5.2", () => {
-    expect(patchZaiPayload({ modelId: "glm-5.2", thinkingLevel: "max" }).reasoning_effort).toBe("max");
-    expect(patchZaiPayload({ modelId: "glm-5.2", thinkingLevel: "high" }).reasoning_effort).toBe("high");
+  it("sends reasoning_effort tiers on glm-5.3", () => {
+    expect(patchZaiPayload({ modelId: "glm-5.3", thinkingLevel: "max" }).reasoning_effort).toBe("max");
+    expect(patchZaiPayload({ modelId: "glm-5.3", thinkingLevel: "high" }).reasoning_effort).toBe("high");
+    expect(patchZaiPayload({ modelId: "glm-5.3", thinkingLevel: "low" }).reasoning_effort).toBe("low");
     // xhigh snaps up to max; medium snaps to high.
-    expect(patchZaiPayload({ modelId: "glm-5.2", thinkingLevel: "xhigh" }).reasoning_effort).toBe("max");
-    expect(patchZaiPayload({ modelId: "glm-5.2", thinkingLevel: "medium" }).reasoning_effort).toBe("high");
+    expect(patchZaiPayload({ modelId: "glm-5.3", thinkingLevel: "xhigh" }).reasoning_effort).toBe("max");
+    expect(patchZaiPayload({ modelId: "glm-5.3", thinkingLevel: "medium" }).reasoning_effort).toBe("high");
   });
 
-  it("omits the param for adaptive and off (enable_thinking handles off)", () => {
-    expect(
-      patchZaiPayload({
-        modelId: "glm-5.2",
-        thinkingLevel: "adaptive",
-        payload: { reasoning_effort: "high" },
-      }).reasoning_effort,
-    ).toBeUndefined();
-    expect(patchZaiPayload({ modelId: "glm-5.2", thinkingLevel: "off" }).reasoning_effort).toBeUndefined();
+  it("clamps off and adaptive onto the ladder, since GLM-5.3 always thinks", () => {
+    expect(patchZaiPayload({ modelId: "glm-5.3", thinkingLevel: "off" }).reasoning_effort).toBe("low");
+    expect(patchZaiPayload({ modelId: "glm-5.3-flash", thinkingLevel: "adaptive" }).reasoning_effort).toBe("max");
   });
 
-  it("leaves binary GLMs and uncurated ids untouched", () => {
+  it("leaves uncurated ids untouched", () => {
     expect(patchZaiPayload({ modelId: "glm-5", thinkingLevel: "high" }).reasoning_effort).toBeUndefined();
     expect(patchZaiPayload({ modelId: "glm-4.7", thinkingLevel: "max" }).reasoning_effort).toBeUndefined();
     expect(patchZaiPayload({ modelId: "glm-9-future", thinkingLevel: "high" }).reasoning_effort).toBeUndefined();

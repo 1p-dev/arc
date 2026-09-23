@@ -377,7 +377,7 @@ function matchesCapability(model: CatalogModel, pid: string, key: string): boole
     case "translate":
       return model.capabilities?.translate === "native";
     case "image":
-      // image = GENERATES images (e.g. fal/FLUX, Gemini image, gpt-image-1).
+      // image = GENERATES images (e.g. fal/FLUX, Gemini image, gpt-image-2).
       return model.capabilities?.image === "native";
     default:
       return true;
@@ -472,7 +472,7 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
           type: "array",
           items: { type: "string", enum: [...MODELS_CAPABILITY_FILTERS] },
           description:
-            "list only: keep only models matching ALL of these curated capability facts. image = GENERATES images (fal/FLUX, Gemini image, gpt-image-1); vision = accepts image INPUT; agentic = drives tool-using agent loops; tools = strong tool-use; coding / translate / reasoning; recommended = the provider's default pick; subscription = plan-billed. Same set as the UI model picker. Uncurated models (no grades) are excluded when any capability filter is set.",
+            "list only: keep only models matching ALL of these curated capability facts. image = GENERATES images (fal/FLUX, Gemini image, gpt-image-2); vision = accepts image INPUT; agentic = drives tool-using agent loops; tools = strong tool-use; coding / translate / reasoning; recommended = the provider's default pick; subscription = plan-billed. Same set as the UI model picker. Uncurated models (no grades) are excluded when any capability filter is set.",
         },
         usage: {
           type: "array",

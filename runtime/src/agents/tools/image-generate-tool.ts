@@ -80,7 +80,7 @@ const ImageGenerateToolSchema = Type.Object({
       description: `Optional reference images for edit mode (up to ${MAX_INPUT_IMAGES}).`,
     }),
   ),
-  model: Type.Optional(Type.String({ description: "Optional provider/model override, e.g. openai/gpt-image-1." })),
+  model: Type.Optional(Type.String({ description: "Optional provider/model override, e.g. openai/gpt-image-2." })),
   filename: Type.Optional(
     Type.String({
       description:

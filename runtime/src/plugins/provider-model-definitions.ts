@@ -134,7 +134,7 @@ const ZAI_CODING_GLOBAL_BASE_URL = "https://api.z.ai/api/coding/paas/v4";
 const ZAI_CODING_CN_BASE_URL = "https://open.bigmodel.cn/api/coding/paas/v4";
 const ZAI_GLOBAL_BASE_URL = "https://api.z.ai/api/paas/v4";
 const ZAI_CN_BASE_URL = "https://open.bigmodel.cn/api/paas/v4";
-const ZAI_DEFAULT_MODEL_ID = recommendedModelForProvider("zai") ?? "glm-5.2";
+const ZAI_DEFAULT_MODEL_ID = recommendedModelForProvider("zai") ?? "glm-5.3";
 const ZAI_DEFAULT_ROW = CURATED.zai.find((model) => model.id === ZAI_DEFAULT_MODEL_ID);
 const ZAI_DEFAULT_COST = ZAI_DEFAULT_ROW?.cost ?? {
   input: 1.4,

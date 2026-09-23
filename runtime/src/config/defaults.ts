@@ -27,8 +27,8 @@ const DEFAULT_MODEL_ALIASES: Readonly<Record<string, string>> = {
   "gpt-mini": "openai/gpt-5-mini",
 
   // Google Gemini
-  gemini: "google/gemini-3.6-flash",
-  "gemini-flash": "google/gemini-3.6-flash",
+  gemini: "google/gemini-3.8-flash",
+  "gemini-flash": "google/gemini-3.8-flash",
   "gemini-flash-lite": "google/gemini-3.5-flash-lite",
 };
 

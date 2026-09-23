@@ -792,10 +792,6 @@ const OPENAI_API_COSTS = {
   // GPT-6 Sol and Luna (22 Sep 2026): cache writes are published at 1.25x input.
   "gpt-6-sol": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   "gpt-6-luna": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
-  "gpt-5.5-pro": { input: 30, output: 180, cacheRead: 0, cacheWrite: 0 },
-  "gpt-5.4-pro": { input: 30, output: 180, cacheRead: 0, cacheWrite: 0 },
-  "gpt-5.4-mini": { input: 0.75, output: 4.5, cacheRead: 0.075, cacheWrite: 0 },
-  "gpt-5.4-nano": { input: 0.2, output: 1.25, cacheRead: 0.02, cacheWrite: 0 },
 } as const satisfies Record<string, NonNullable<CuratedModel["cost"]>>;
 
 // Fast mode on the OpenAI API and the ChatGPT subscription alike: the
@@ -914,43 +910,34 @@ const OPENAI: CuratedModel[] = [
       toggles: { verbosity: true },
     },
   },
-  {
-    ...openaiRow("gpt-5.5-pro", "GPT-5.5 Pro", true, {
-      releasedAt: "2026-04-23",
-      tokenUsage: "high",
-      tagline: "Highest-effort GPT-5.5 for the hardest problems",
-      description:
-        "GPT-5.5 Pro (23 Apr 2026): the maximum-capability GPT-5.5 tier for ChatGPT Pro and Enterprise, tuned for the most demanding reasoning, mathematics and research.",
-    }),
-    effort: {
-      levels: ["medium", "high", "xhigh"],
-      native: "high",
-      default: "high",
-      note: "Reasoning floor is medium; responses can take minutes.",
-    },
-  },
   // The whole GPT-5.4 family is retired (operator decision 2026-08-16). Bare
   // GPT-5.5 was dropped on both surfaces on 2026-09-23 as superseded by GPT-6
   // Sol: curation, not retirement, since the API still serves it (ChatGPT and
   // Codex retire it on 14 Oct 2026), so it is not in removed-models.ts and
-  // stale pins repoint to the flagship. GPT-5.5 Pro stays as the only Pro tier
-  // on the API.
-  // Image-generation specialist (gpt-image-1). Display-only like the Google
-  // image rows: NO `api`/`cost`, so toRegistryModels drops it from chat
-  // dispatch and `chat: "unsupported"` gates it out of chat selection. This is
-  // the id the image_generate OpenAI adapter sends to the /images API; surfaced
-  // here so the Images selector can pick it once OpenAI is connected.
+  // stale pins repoint to the flagship. GPT-5.5 Pro followed on 2026-09-24:
+  // GPT-6 Astra is a third of its price ($10/$50 against $30/$180), a
+  // generation newer, on the standard API tiers and not capped at 272K, so it
+  // supersedes it.
+  // Image-generation specialist. Display-only like the Google image rows: NO
+  // `api`/`cost`, so toRegistryModels drops it from chat dispatch and
+  // `chat: "unsupported"` gates it out of chat selection. This is the id the
+  // image_generate OpenAI adapter sends to the /images API; surfaced here so
+  // the Images selector can pick it once OpenAI is connected. gpt-image-2
+  // superseded gpt-image-1 on 2026-09-24: newer and cheaper per token
+  // ($5/$8/$30 text-in/image-in/out against $5/$10/$40). The adapter does not
+  // send reference images, so the row takes text only even though the model
+  // accepts image edits.
   {
-    id: "gpt-image-1",
-    name: "GPT Image 1",
+    id: "gpt-image-2",
+    name: "GPT Image 2",
     provider: "openai",
     reasoning: false,
     input: ["text"],
-    releasedAt: "2025-04-23",
+    releasedAt: "2026-04-21",
     tokenUsage: "average",
     tagline: "OpenAI image generation",
     description:
-      "gpt-image-1: OpenAI's natively multimodal image generation model. An image-generation specialist -- it does not chat or drive agent loops.",
+      "gpt-image-2: OpenAI's current image generation model, billed per token on the API ($5 text in, $8 image in, $30 out per 1M). An image-generation specialist -- it does not chat or drive agent loops.",
     capabilities: {
       agentic: "limited",
       image: "native",
@@ -1110,7 +1097,7 @@ const CODEX: CuratedModel[] = [
     },
   },
   // Image-generation specialist on the ChatGPT subscription. Display-only in the
-  // same way as gpt-image-1 above (no `api`/`cost`, `chat: "unsupported"`), so it
+  // same way as openai/gpt-image-2 above (no `api`/`cost`, `chat: "unsupported"`), so it
   // reaches the Images selector without ever entering chat dispatch.
   //
   // This is the SAME model the paid Images API serves, reached down a different
@@ -1263,7 +1250,7 @@ const XAI: CuratedModel[] = [
       note: "Always-on reasoning — not adjustable.",
     },
   },
-  // image rows: NO `api`/`cost` (same shape as openai/gpt-image-1), so they
+  // image rows: NO `api`/`cost` (same shape as openai/gpt-image-2), so they
   // never enter chat dispatch and `chat: "unsupported"` gates them out of chat
   // selection. These are the ids the image_generate xai adapter
   // (extensions/xai/image-generation-provider.ts) sends to
@@ -1359,16 +1346,17 @@ const googleRow = (
   ...meta,
 });
 
-// Verified against https://ai.google.dev/gemini-api/docs/models (2026-07-26):
-// Gemini 3.6 Flash and 3.5 Flash-Lite are the current stable Flash models.
-// Gemini 3.1 Flash-Lite and Gemini 3 Flash preview remain separately curated.
+// Verified against https://ai.google.dev/gemini-api/docs/models (2026-09-24):
+// Gemini 3.8 Flash and 3.5 Flash-Lite are the current stable Flash models;
+// 3.8 superseded 3.7, 3.6 and 3.5 Flash (see SUPERSEDED). Gemini 3.1
+// Flash-Lite and Gemini 3 Flash preview remain separately curated.
 // Gemini 3.x effort = thinking_level (no true off anywhere in the generation;
 // "high" is dynamic thinking). Per-model level sets + provider defaults are
 // verified in planning/models/effort-control-research.md.
 const GOOGLE: CuratedModel[] = [
-  // The Google default from 2026-09-04 (operator decision). Identical pricing
-  // to 3.7 Flash, so the promotion costs nothing: it is a newer generation at
-  // the same rate, which is the case where moving the default is free.
+  // The Google default from 2026-09-04 (operator decision): a newer
+  // generation at 3.7 Flash's rate, which is the case where moving the
+  // default is free.
   {
     ...googleRow(
       "gemini-3.8-flash",
@@ -1378,7 +1366,7 @@ const GOOGLE: CuratedModel[] = [
         tokenUsage: "average",
         tagline: "Google's newest Flash generation, tuned for long-horizon agents",
         description:
-          "Gemini 3.8 Flash (GA 2 Sep 2026): Google's newest Flash generation, tuned for long-horizon coding and autonomous agents. 1M-token context, 64K output, thinking, function calling and text, image, audio, video and PDF input. Standard $1.50/$7.50 per 1M in/out (introductory $0.75/$3.75 through 31 Dec 2026). Thinking runs low, medium or high: unlike 3.7 Flash there is no minimal tier.",
+          "Gemini 3.8 Flash (GA 2 Sep 2026): Google's newest Flash generation, tuned for long-horizon coding and autonomous agents. 1M-token context, 64K output, thinking, function calling and text, image, audio, video and PDF input. Standard $1.50/$7.50 per 1M in/out (introductory $0.75/$3.75 through 31 Dec 2026). Computer Use (preview). Thinking runs low, medium or high; there is no minimal tier.",
       },
       { coding: "native", "tool-use": "native" },
       true,
@@ -1386,63 +1374,16 @@ const GOOGLE: CuratedModel[] = [
       // introductory pricing ($0.75/$3.75, cache $0.075) runs only to 31 Dec
       // 2026 and then doubles to these figures, and the flat cost shape cannot
       // express a dated tier, so the row carries the rate that outlives the
-      // promotion and the description states both. Same treatment as 3.7 Flash.
+      // promotion and the description states both.
       { input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 0 },
     ),
     // No "minimal" and no "adaptive": Google documents low, medium and high
-    // only for this model, with medium as the provider default. 3.7 Flash's
-    // ladder is deliberately NOT copied here.
+    // only for this model (minimal returns an error), with medium as the
+    // provider default.
     effort: {
       levels: ["low", "medium", "high"],
       native: "medium",
       default: "high",
-    },
-  },
-  {
-    ...googleRow(
-      "gemini-3.7-flash",
-      "Gemini 3.7 Flash",
-      {
-        releasedAt: "2026-08-13",
-        tokenUsage: "average",
-        // "most intelligent" retired when 3.8 Flash took the default.
-        tagline: "Previous Flash workhorse, retained for pinning and fallback",
-        description:
-          "Gemini 3.7 Flash (GA 13 Aug 2026): the previous workhorse Flash model, superseded as the Google default by 3.8 Flash on 2 Sep 2026 and retained for version pinning and fallback. A clear step over 3.6 Flash on agentic workflows (30.4% vs 17.0% AutomationBench) and coding (65.3% DeepSWE v1.1). 1M-token context, 64K output, thinking, function calling and Computer Use. Standard $1.50/$7.50 per 1M in/out (introductory $0.75/$3.75 through 31 Dec 2026).",
-      },
-      { coding: "native", "tool-use": "native" },
-      false,
-      { input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 0 },
-    ),
-    effort: {
-      levels: ["minimal", "low", "medium", "high", "adaptive"],
-      native: "medium",
-      default: "high",
-      adaptive: true,
-      note: "Minimal is near-off, not guaranteed silent.",
-    },
-  },
-  {
-    ...googleRow(
-      "gemini-3.6-flash",
-      "Gemini 3.6 Flash",
-      {
-        releasedAt: "2026-07-21",
-        tokenUsage: "average",
-        tagline: "Google's current balanced model for agentic and multimodal work",
-        description:
-          "Gemini 3.6 Flash (GA 21 Jul 2026): Google's balanced Flash model for code generation, spatial and multimodal reasoning, and multi-step agentic work. It supports a 1M-token context, 64K output, thinking, function calling and Computer Use. Superseded by Gemini 3.7 Flash.",
-      },
-      { coding: "native", "tool-use": "native" },
-      false,
-      { input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 0 },
-    ),
-    effort: {
-      levels: ["minimal", "low", "medium", "high", "adaptive"],
-      native: "medium",
-      default: "high",
-      adaptive: true,
-      note: "Minimal is near-off, not guaranteed silent.",
     },
   },
   {
@@ -1466,31 +1407,6 @@ const GOOGLE: CuratedModel[] = [
       default: "high",
       adaptive: true,
       note: "Thinking cannot be disabled; high is dynamic.",
-    },
-  },
-  {
-    ...googleRow(
-      "gemini-3.5-flash",
-      "Gemini 3.5 Flash",
-      {
-        releasedAt: "2026-05-20",
-        tokenUsage: "average",
-        tagline: "Frontier agentic performance at flash speed and cost",
-        description:
-          "Gemini 3.5 Flash (stable): Google's most intelligent flash-tier model, built for sustained frontier performance on agentic and coding tasks at low latency and cost.",
-      },
-      // The one flash tier that clears the strict agentic bar (Google bills it
-      // for sustained agentic work explicitly).
-      undefined,
-      undefined,
-      { input: 1.5, output: 9, cacheRead: 0.15, cacheWrite: 0 },
-    ),
-    effort: {
-      levels: ["minimal", "low", "medium", "high", "adaptive"],
-      native: "medium",
-      default: "high",
-      adaptive: true,
-      note: "Minimal is near-off, not guaranteed silent.",
     },
   },
   {
@@ -1555,9 +1471,12 @@ const GOOGLE: CuratedModel[] = [
       // Fast tier: great chat value, but held to the strict agentic bar.
       { agentic: "limited", chat: "native" },
       undefined,
-      { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
+      // Google's pricing page (2026-09-24): $0.50/$3.00, cache $0.05 for text,
+      // image and video (audio input is $1.00, which the flat shape drops).
+      { input: 0.5, output: 3, cacheRead: 0.05, cacheWrite: 0 },
     ),
-    // Same level set as 3.5-flash but a different provider default (high).
+    // Minimal to high with adaptive, like the older Flash ladders, but a
+    // different provider default (high).
     effort: {
       levels: ["minimal", "low", "medium", "high", "adaptive"],
       native: "adaptive",
@@ -1735,27 +1654,11 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     ),
     recommended: true,
   },
-  ollamaRow(
-    "deepseek-v4-flash",
-    "DeepSeek V4 Flash",
-    1_048_576,
-    32_768,
-    true,
-    T,
-    {
-      releasedAt: "2026-07-31",
-      tokenUsage: "low",
-      tagline: "Fast, cheaper DeepSeek V4 with 1M context",
-      description:
-        "DeepSeek-V4-Flash (official build 0731, 31 Jul 2026): a lighter 284B-parameter MoE (13B active) sibling of V4-Pro that keeps the 1M-token context but activates fewer parameters for faster, cheaper inference. Strong on knowledge, long-context and agentic tasks.",
-    },
-    undefined,
-    { ...DEEPSEEK_V4_EFFORT },
-  ),
   // Verified live on Ollama Cloud 2026-09-11: /api/tags lists it and /api/show
   // reports family deepseek_v41, 763B parameters, served context 1,048,576 and
   // capabilities completion/thinking/tools/VISION. Vision is new against V4
-  // Flash (text only), so the input is TI here. maxTokens matches its siblings
+  // Flash (text only, superseded by this row on 2026-09-24), so the input is
+  // TI here. maxTokens matches its siblings
   // rather than DeepSeek's own 384K API cap, because /api/show does not report
   // the served output limit and the smaller number is the safe error. The
   // effort ladder reuses V4's three modes on the strength of the `thinking`
@@ -1947,48 +1850,6 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     { coding: "native" },
     { levels: ["off", "high", "max"], native: "max", default: "max" },
   ),
-  ollamaRow(
-    "glm-5.2",
-    "GLM 5.2",
-    1_000_000,
-    32_768,
-    true,
-    T,
-    {
-      releasedAt: "2026-06-16",
-      tokenUsage: "average",
-      tagline: "Z.ai's 1M-context flagship for agentic coding",
-      description:
-        "GLM-5.2 (16 Jun 2026): Z.ai's 756B-parameter flagship, now with a usable ~1M-token context for project-scale engineering from requirements through deployment. Roughly between Claude Opus 4.7 and 4.8; strongest open-source model on Terminal-Bench 2.1 (81.0) and 62.1% on SWE-bench Pro. Served on Ollama Cloud at a ~1M context.",
-    },
-    // Tuned for agentic software engineering (full thinking mode -- info).
-    { coding: "native" },
-    // GLM-5.2 distinguishes High vs Max thinking; chat-template default is max.
-    {
-      levels: ["off", "high", "max"],
-      native: "max",
-      default: "max",
-      note: "Provider default is max effort.",
-    },
-  ),
-  ollamaRow(
-    "glm-5.1",
-    "GLM 5.1",
-    202_752,
-    16_384,
-    true,
-    T,
-    {
-      releasedAt: "2026-04-07",
-      tokenUsage: "average",
-      tagline: "Z.ai flagship for agentic engineering",
-      description:
-        "GLM-5.1 (7 Apr 2026): Z.ai's 756B-parameter flagship with a ~200k-token context, tuned for agentic software engineering with markedly stronger coding than GLM-5. State-of-the-art 58.4% on SWE-bench Pro.",
-    },
-    // Tuned for agentic software engineering (full thinking mode -- info).
-    { coding: "native" },
-    { ...OLLAMA_BINARY_EFFORT },
-  ),
 ];
 
 // ── Z.AI (GLM family; dispatch via the bundled zai provider extension) ──────
@@ -2009,35 +1870,20 @@ const CLOUD_OLLAMA: CuratedModel[] = [
 //     ALL of that endpoint's /models live, NOT this subset (the suppress hook
 //     keys on provider==="zai" only, so a custom id is never pruned).
 //
-// Agentic grading (operator rule: restrict OLDER GLM to chat use, NON-agentic):
-// glm-5 / 5.1 / 5.2 / 5.3 drive agent loops (native); glm-5-turbo (a
-// fast/cheap tier) and every 4.x model are chat-capable but NOT agentic
-// drivers here, so they carry agentic:"limited" + chat:"native".
-const ZAI_GLM5_COST = { input: 1, output: 3.2, cacheRead: 0.2, cacheWrite: 0 } as const;
-const ZAI_GLM52_COST = { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 } as const;
-// agentic:"limited" + chat:"native": the shared grade for the older / fast GLM
-// tiers (every 4.x model and glm-5-turbo). Chat-capable, not an agentic driver.
-const ZAI_OLDER: CuratedModel["capabilities"] = { agentic: "limited", chat: "native" };
-// Z.AI thinking is {type:"enabled"|"disabled"} (default enabled, auto-decides
-// whether to think) for every GLM except 5.2, which adds reasoning_effort.
-// The enabled state IS adaptive, so the binary pair is off/adaptive.
-const ZAI_BINARY_EFFORT: EffortSpec = {
-  levels: ["off", "adaptive"],
-  binary: true,
-  native: "adaptive",
-  default: "adaptive",
-  adaptive: true,
-};
+// Only the GLM-5.3 generation is curated: it superseded every older GLM on
+// 2026-09-24 (see SUPERSEDED). Both 5.3 tiers always think, so each row
+// carries its own reasoning_effort ladder.
+const ZAI_GLM53_COST = { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 } as const;
 const zaiRow = (
   id: string,
   name: string,
   contextWindow: number,
   maxTokens: number,
   meta: CuratedModelMeta,
-  capabilities?: CuratedModel["capabilities"],
-  cost: CuratedModel["cost"] = { ...ZAI_GLM5_COST },
-  recommended?: boolean,
-  effort: EffortSpec = { ...ZAI_BINARY_EFFORT },
+  capabilities: CuratedModel["capabilities"],
+  cost: CuratedModel["cost"],
+  recommended: boolean,
+  effort: EffortSpec,
 ): CuratedModel => ({
   id,
   name,
@@ -2065,10 +1911,10 @@ const ZAI: CuratedModel[] = [
       tokenUsage: "average",
       tagline: "Z.ai's GLM-5.3 flagship: reasoning-heavy engineering and agents",
       description:
-        "GLM-5.3 (26 Aug 2026): Z.ai's GLM-5.3 flagship, a large-scale reasoning model for complex software engineering and long-horizon agent tasks. 1.31M-token context, 131k output, reasoning always on with low/high/max effort. Same $1.40/$4.40 pricing as GLM-5.2.",
+        "GLM-5.3 (26 Aug 2026): Z.ai's GLM-5.3 flagship, a large-scale reasoning model for complex software engineering and long-horizon agent tasks. 1.31M-token context, 131k output, reasoning always on with low/high/max effort. $1.40/$4.40 per 1M in/out.",
     },
     { coding: "native", reasoning: "native" },
-    { ...ZAI_GLM52_COST },
+    { ...ZAI_GLM53_COST },
     true,
     {
       levels: ["low", "high", "max"],
@@ -2088,7 +1934,7 @@ const ZAI: CuratedModel[] = [
         tokenUsage: "low",
         tagline: "Z.ai's first natively multimodal GLM-5, at flash price",
         description:
-          "GLM-5.3-Flash (26 Aug 2026): Z.ai's first natively multimodal GLM-5 -- a 320B-A18B MoE (18B active) with a 1.31M-token context, 131k output, text+image input and open weights. Priced $0.15/$0.50 per 1M in/out ($0.03 cached; 50% promo through 9 Sep 2026).",
+          "GLM-5.3-Flash (26 Aug 2026): Z.ai's first natively multimodal GLM-5 -- a 320B-A18B MoE (18B active) with a 1.31M-token context, 131k output, text+image input and open weights. Beats GLM-5.2 on Z.ai's agentic and coding benchmarks (63.4 vs 46.2 DeepSWE v1.1, 48.8 vs 26.2 AutomationBench) at $0.15/$0.50 per 1M in/out ($0.03 cached). Always thinks.",
       },
       { coding: "native" },
       { input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0 },
@@ -2102,101 +1948,6 @@ const ZAI: CuratedModel[] = [
     ),
     input: ["text", "image"],
   },
-  zaiRow(
-    "glm-5",
-    "GLM-5",
-    202_800,
-    131_072,
-    {
-      releasedAt: "2026-02-25",
-      tokenUsage: "average",
-      tagline: "Z.ai's GLM-5 flagship for agentic coding",
-      description:
-        "GLM-5: Z.ai's earlier GLM flagship with a ~200k-token context, tuned for agentic software engineering and tool use.",
-    },
-    { coding: "native" },
-    { ...ZAI_GLM5_COST },
-  ),
-  zaiRow(
-    "glm-5.2",
-    "GLM-5.2",
-    1_000_000,
-    131_072,
-    {
-      releasedAt: "2026-06-16",
-      tokenUsage: "average",
-      tagline: "Z.ai flagship with a usable 1M-token context",
-      description:
-        "GLM-5.2 (16 Jun 2026): Z.ai's 756B-parameter flagship and the first GLM with a usable ~1M-token context (5x GLM-5.1's ~200k), built for project-scale engineering. Roughly between Claude Opus 4.7 and 4.8; strongest open-source model on Terminal-Bench 2.1 (81.0) and 62.1% on SWE-bench Pro. 131k-token output cap.",
-    },
-    { coding: "native" },
-    { ...ZAI_GLM52_COST },
-    false,
-    // The one GLM with reasoning_effort: 7 accepted values but 3 effective
-    // tiers (skip / high / max); provider default max, auto-decides when on.
-    {
-      levels: ["off", "high", "max", "adaptive"],
-      native: "adaptive",
-      default: "adaptive",
-      adaptive: true,
-      note: "Effective tiers: skip, high, max; provider default is max.",
-    },
-  ),
-  zaiRow(
-    "glm-5.1",
-    "GLM-5.1",
-    202_800,
-    131_072,
-    {
-      releasedAt: "2026-04-07",
-      tokenUsage: "average",
-      tagline: "Z.ai flagship tuned for agentic engineering",
-      description:
-        "GLM-5.1 (7 Apr 2026): Z.ai's 756B-parameter flagship with a ~200k-token context, tuned for agentic software engineering with markedly stronger coding than GLM-5. State-of-the-art 58.4% on SWE-bench Pro.",
-    },
-    { coding: "native" },
-    { ...ZAI_GLM52_COST },
-  ),
-  zaiRow(
-    "glm-5-turbo",
-    "GLM-5 Turbo",
-    202_800,
-    131_100,
-    {
-      releasedAt: "2026-02-25",
-      tokenUsage: "low",
-      tagline: "Faster, cheaper GLM-5 for high-volume chat",
-      description:
-        "GLM-5 Turbo: a faster, cheaper GLM-5 tier for high-volume chat and single-shot work. Not tuned to drive long agent loops.",
-    },
-    ZAI_OLDER,
-    { input: 1.2, output: 4, cacheRead: 0.24, cacheWrite: 0 },
-  ),
-  zaiRow(
-    "glm-4.7",
-    "GLM-4.7",
-    204_800,
-    131_072,
-    {
-      releasedAt: "2026-01-20",
-      tokenUsage: "low",
-      tagline: "Previous-generation GLM flagship",
-      description:
-        "GLM-4.7: the previous-generation GLM flagship with a ~200k-token context. Capable for chat and coding, but superseded by GLM-5 for agentic work.",
-    },
-    ZAI_OLDER,
-    { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
-    undefined,
-    // Unlike the 5.x line, 4.7 never auto-skips: it thinks on EVERY turn while
-    // enabled — a plain on/off pair, not adaptive.
-    {
-      levels: ["off", "high"],
-      binary: true,
-      native: "high",
-      default: "high",
-      note: "Thinks on every turn while enabled.",
-    },
-  ),
 ];
 
 // ── Moonshot (Kimi open platform) ───────────────────────────────────────────
@@ -3017,12 +2768,16 @@ const SUPERSEDED: Readonly<Record<string, string>> = {
   // Fable 5.1 replaced Fable 5 on 2026-09-01.
   "anthropic/claude-fable-5": "claude-fable-5-1",
   // OpenAI API: the GPT-5.4 family (retired 2026-08-16) and GPT-5.5 (dropped
-  // 2026-09-23) -> GPT-6 Sol, small tiers -> GPT-6 Luna, Pro -> GPT-5.5 Pro.
+  // 2026-09-23) -> GPT-6 Sol, small tiers -> GPT-6 Luna, and both Pro tiers ->
+  // GPT-6 Astra (a third of GPT-5.5 Pro's price, dropped 2026-09-24).
   "openai/gpt-5.4": "gpt-6-sol",
   "openai/gpt-5.4-mini": "gpt-6-luna",
   "openai/gpt-5.4-nano": "gpt-6-luna",
-  "openai/gpt-5.4-pro": "gpt-5.5-pro",
+  "openai/gpt-5.4-pro": "gpt-6-astra",
   "openai/gpt-5.5": "gpt-6-sol",
+  "openai/gpt-5.5-pro": "gpt-6-astra",
+  // gpt-image-2 is cheaper per token and newer (2026-09-24).
+  "openai/gpt-image-1": "gpt-image-2",
   // GPT-5.6 (dropped 2026-09-23 on both surfaces): Sol and Terra -> GPT-6 Sol,
   // Luna -> GPT-6 Luna.
   "openai/gpt-5.6-sol": "gpt-6-sol",
@@ -3033,6 +2788,28 @@ const SUPERSEDED: Readonly<Record<string, string>> = {
   // 4.20 and Grok Build rows are not superseded.
   "xai/grok-4.6": "grok-4.7",
   "xai/grok-4.5": "grok-4.7",
+  // Google: 3.8 Flash is priced as 3.7 and 3.6 Flash and below 3.5 Flash's
+  // $9 output, and matches their capabilities (Computer Use included), so it
+  // supersedes all three (2026-09-24). 3 Flash preview and the Flash-Lite rows
+  // are cheaper and stay.
+  "google/gemini-3.7-flash": "gemini-3.8-flash",
+  "google/gemini-3.6-flash": "gemini-3.8-flash",
+  "google/gemini-3.5-flash": "gemini-3.8-flash",
+  // Z.AI (2026-09-24): GLM-5.2 and 5.1 cost what 5.3 costs, so they move to
+  // it. GLM-5.3 Flash beats GLM-5.2 on Z.AI's own agentic and coding
+  // benchmarks (63.4 vs 46.2 DeepSWE, 48.8 vs 26.2 AutomationBench) at
+  // $0.15/$0.50, so every older tier priced above it moves there: GLM-5,
+  // GLM-5 Turbo and GLM-4.7.
+  "zai/glm-5.2": "glm-5.3",
+  "zai/glm-5.1": "glm-5.3",
+  "zai/glm-5": "glm-5.3-flash",
+  "zai/glm-5-turbo": "glm-5.3-flash",
+  "zai/glm-4.7": "glm-5.3-flash",
+  // Ollama Cloud bills by plan, so price is level: the newer generation wins
+  // where it matches or adds capability (2026-09-24).
+  "cloud-ollama/glm-5.2": "glm-5.3",
+  "cloud-ollama/glm-5.1": "glm-5.3",
+  "cloud-ollama/deepseek-v4-flash": "deepseek-v4.1-flash",
   // ChatGPT subscription: the same moves on the Codex surface.
   "openai-codex/gpt-5.4": "gpt-6-sol",
   "openai-codex/gpt-5.4-mini": "gpt-6-luna",
@@ -3253,5 +3030,8 @@ export function clampEffortLevel(level: EffortLevel, spec: EffortSpec): EffortLe
  * (never blocked); the operator picks those themselves.
  */
 export function isCuratedChatUnsupported(provider: string, id: string): boolean {
-  return findCuratedRow(provider, id)?.capabilities?.chat === "unsupported";
+  // A superseded id is graded as its successor, so gpt-image-1 stays out of chat.
+  const successor = curatedSuccessor(provider, id);
+  const row = findCuratedRow(provider, id) ?? (successor ? findCuratedRow(provider, successor) : undefined);
+  return row?.capabilities?.chat === "unsupported";
 }

@@ -235,12 +235,13 @@ describe("buildOpenAIProvider", () => {
     // they named. Assert the capability where it actually lives, so this keeps
     // testing the behaviour rather than a hook that moved.
     expect(provider.supportsXHighThinking).toBeUndefined();
-    for (const modelId of ["gpt-6-sol", "gpt-5.5-pro", "gpt-6-luna"]) {
+    for (const modelId of ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna"]) {
       expect(supportsXHighThinking("openai", modelId)).toBe(true);
     }
     expect(supportsXHighThinking("openai", "gpt-4o")).toBe(false);
-    // Retired, so no longer xhigh from anywhere.
+    // Retired or superseded, so no longer xhigh from anywhere.
     expect(supportsXHighThinking("openai", "gpt-5.4-mini")).toBe(false);
+    expect(supportsXHighThinking("openai", "gpt-5.5-pro")).toBe(false);
 
     // augmentModelCatalog was deliberately dropped, not moved: the easy-models
     // plugin records that it "no longer AUGMENTS the catalogue"

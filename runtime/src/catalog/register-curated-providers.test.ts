@@ -196,7 +196,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
   it("carries the current Google, xAI, Z.AI and Ollama catalogue facts", () => {
     expect(CURATED.google.map((model) => model.id)).toEqual(
       expect.arrayContaining([
-        "gemini-3.6-flash",
+        "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
         "gemini-3.1-flash-image",
         "gemini-3.1-flash-lite-image",
@@ -204,7 +204,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
       ]),
     );
     expect(recommendedModelForProvider("google")).toBe("gemini-3.8-flash");
-    expect(CURATED.google.find((model) => model.id === "gemini-3.6-flash")?.cost).toEqual({
+    expect(CURATED.google.find((model) => model.id === "gemini-3.8-flash")?.cost).toEqual({
       input: 1.5,
       output: 7.5,
       cacheRead: 0.15,
@@ -228,10 +228,10 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     });
     expect(CURATED.xai.map((model) => model.id)).toContain("grok-4.20-0309-reasoning");
 
-    const glm52 = CURATED.zai.find((model) => model.id === "glm-5.2");
+    const glm53 = CURATED.zai.find((model) => model.id === "glm-5.3");
     expect(recommendedModelForProvider("zai")).toBe("glm-5.3");
-    expect(glm52?.cost).toMatchObject({ input: 1.4, output: 4.4, cacheRead: 0.26 });
-    expect(toModelEntry(glm52!).capabilities).toMatchObject({
+    expect(glm53?.cost).toMatchObject({ input: 1.4, output: 4.4, cacheRead: 0.26 });
+    expect(toModelEntry(glm53!).capabilities).toMatchObject({
       agentic: "native",
       coding: "native",
     });

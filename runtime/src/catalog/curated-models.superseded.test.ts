@@ -40,7 +40,11 @@ describe("superseded models", () => {
   it("treats only a date suffix as a snapshot, so a sibling tier keeps its own successor", () => {
     expect(curatedSuccessor("openai", "gpt-5.4")).toBe("gpt-6-sol");
     expect(curatedSuccessor("openai", "gpt-5.4-mini")).toBe("gpt-6-luna");
-    expect(curatedSuccessor("openai", "gpt-5.4-pro")).toBe("gpt-5.5-pro");
+    expect(curatedSuccessor("openai", "gpt-5.4-pro")).toBe("gpt-6-astra");
+    expect(curatedSuccessor("openai", "gpt-5.5-pro")).toBe("gpt-6-astra");
+    expect(curatedSuccessor("zai", "glm-5")).toBe("glm-5.3-flash");
+    expect(curatedSuccessor("zai", "glm-5-turbo")).toBe("glm-5.3-flash");
+    expect(curatedSuccessor("zai", "glm-5.2")).toBe("glm-5.3");
     expect(curatedSuccessor("openai", "gpt-5.4-mini-2026-03-17")).toBe("gpt-6-luna");
     // Withdrawn variants are removed-models.ts's business, not a snapshot of gpt-5.5.
     expect(curatedSuccessor("openai-codex", "gpt-5.5-codex")).toBeUndefined();
@@ -52,7 +56,8 @@ describe("superseded models", () => {
     expect(curatedSuccessor("anthropic", "claude-opus-5-5")).toBeUndefined();
     expect(curatedSuccessor("anthropic", "claude-opus-5-5-20260922")).toBeUndefined();
     expect(curatedSuccessor("anthropic", "claude-fable-5-1")).toBeUndefined();
-    expect(curatedSuccessor("openai", "gpt-5.5-pro")).toBeUndefined();
+    expect(curatedSuccessor("google", "gemini-3.5-flash-lite")).toBeUndefined();
+    expect(curatedSuccessor("zai", "glm-5.3-flash")).toBeUndefined();
   });
 
   it("is scoped to the provider and ignores unknown ids", () => {
