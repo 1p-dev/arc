@@ -100,7 +100,7 @@ Setting things up is normally done by asking the assistant rather than by callin
 
 | Method | Scope | Role | Registered by | Description |
 |---|---|---|---|---|
-| `apikeys.create` | `operator.admin` |  | `gateway/server-methods/api-keys.ts` |  |
+| `apikeys.create` | `operator.admin` |  | `gateway/server-methods/api-keys.ts` | `scopes` is `["completions"]` (a model key, the default) or a non-empty set of `mcp.*` scopes (a coding harness's key, which also makes the harness's contact on channel `mcp`). The token is returned once. |
 | `apikeys.list` | `operator.read` |  | `gateway/server-methods/api-keys.ts` |  |
 | `apikeys.revoke` | `operator.admin` |  | `gateway/server-methods/api-keys.ts` |  |
 | `apikeys.setPreview` | `operator.admin` |  | `gateway/server-methods/api-keys.ts` |  |
@@ -161,7 +161,7 @@ Setting things up is normally done by asking the assistant rather than by callin
 | `chat.mode` | `operator.write` |  | `gateway/server-methods/voice.ts` |  |
 | `chat.reports.list` | `operator.read` |  | `gateway/server-methods/chat-reports.ts` |  |
 | `chat.rewind` | `operator.write` |  | `gateway/server-methods/chat-mutations.ts` |  |
-| `chat.send` | `operator.write` |  | `gateway/server-methods/chat.ts` |  |
+| `chat.send` | `operator.write` |  | `gateway/server-methods/chat.ts` | From a coding harness's key: an existing chat only, delivered through the attributed peer door as the harness and never as the operator, answering `{ status, sessionKey, cursor }`. Also `chat_send` on `/mcp`. |
 
 ## `config`
 
@@ -610,9 +610,10 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | `operator.finaliseAction` | `operator.write` |  | `gateway/server-methods/operator.ts` |  |
 | `operator.getConfig` | `operator.write` |  | `gateway/server-methods/operator.ts` |  |
 | `operator.getRequest` | `operator.write` |  | `gateway/server-methods/operator.ts` |  |
-| `operator.listRequests` | `operator.write` |  | `gateway/server-methods/operator.ts` |  |
+| `operator.listRequests` | `operator.write` |  | `gateway/server-methods/operator.ts` | Newest first; with `after: { createdAt, id }` from a row it returned, it reads forward, oldest first. Also `decisions_list` on `/mcp`. |
+| `operator.notify` | `operator.write` |  | `gateway/server-methods/operator.ts` | One-way notification to the operator's channels; nothing waits for a reply. From a coding harness's key the source is the harness and the text says so. Also `notify_operator` on `/mcp`. |
 | `operator.releaseAction` | `operator.write` |  | `gateway/server-methods/operator.ts` |  |
-| `operator.respondToRequest` | `operator.write` |  | `gateway/server-methods/operator.ts` |  |
+| `operator.respondToRequest` | `operator.write` |  | `gateway/server-methods/operator.ts` | From a coding harness's key the answerer is the harness (`via: "mcp"`, its contact and name), whatever the params say. Also `decision_answer` on `/mcp`. |
 | `operator.setConfig` | `operator.write` |  | `gateway/server-methods/operator.ts` |  |
 | `operator.testChannel` | `operator.write` |  | `gateway/server-methods/operator.ts` |  |
 
@@ -798,7 +799,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | `sessions.active` | `operator.read` |  | `gateway/server-methods/sessions.ts` |  |
 | `sessions.cache_status` | `operator.read` |  | `gateway/server-methods/sessions.ts` |  |
 | `sessions.compact` | `operator.admin` |  | `gateway/server-methods/sessions.ts` |  |
-| `sessions.create` | `operator.write` |  | `gateway/server-methods/sessions.ts` |  |
+| `sessions.create` | `operator.write` |  | `gateway/server-methods/sessions.ts` | Optional `projectId` files the new chat under a project before its first message. From a coding harness's key the chat records the harness as `startedBy`. Also `chat_start` on `/mcp`. |
 | `sessions.delete` | `operator.admin` |  | `gateway/server-methods/sessions.ts` |  |
 | `sessions.get` | `operator.read` |  | `gateway/server-methods/sessions.ts` |  |
 | `sessions.list` | `operator.read` |  | `gateway/server-methods/sessions.ts` |  |

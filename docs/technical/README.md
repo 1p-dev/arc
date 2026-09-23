@@ -42,6 +42,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Update gate and release notes](subsystems/update-gate.md)
 - [Resource awareness](subsystems/resources.md)
 - [Coding harness](subsystems/coding-harness.md)
+- [Easy MCP server](subsystems/easy-mcp.md)
 - [Managed browser](subsystems/browser.md)
 
 ## Flowdown
