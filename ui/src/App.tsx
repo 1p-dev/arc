@@ -27,6 +27,7 @@ import { DevelopmentModeProvider } from "./contexts/DevelopmentModeContext";
 import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
 import { SiteSettingsProvider } from "./contexts/SiteSettingsContext";
 import { OperatorIdentityProvider } from "./contexts/OperatorIdentityContext";
+import { BrowserTimezoneHint } from "./components/BrowserTimezoneHint";
 import { ProjectProvider } from "@/contexts/ProjectContext";
 import { ProjectScopeRouteGuard } from "@/components/ProjectScopeRouteGuard";
 import { SubagentInlineProvider } from "./contexts/SubagentInlineContext";
@@ -148,6 +149,8 @@ const App = () => (
       <GatewayProvider>
         <SiteSettingsProvider>
         <OperatorIdentityProvider>
+        {/* This browser's timezone, a hint for agents, once per connection. */}
+        <BrowserTimezoneHint />
         <BrowserRouter future={{ v7_relativeSplatPath: true }}>
         {/* Reads ?presentation off the chat routes and off /rider, so the
             layout can drop the app shell for a native Easy Rider window or the
