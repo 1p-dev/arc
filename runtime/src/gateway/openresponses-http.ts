@@ -33,11 +33,14 @@ import {
 } from "../media/input-files.js";
 import { getGatewayDrainCause, isGatewayDraining, isGatewayDrainingError } from "../process/command-queue.js";
 import { defaultRuntime } from "../runtime.js";
+import type { InputProvenance } from "../sessions/input-provenance.js";
+import { OPENRESPONSES_HTTP_SOURCE_CHANNEL } from "../sessions/remote-author.js";
 import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
+import { resolveSharedTokenHttpInputProvenance } from "./http-api-provenance.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { resolveGatewayRequestContext, resolveQualifiedModelOverride, wireHeaderReader } from "./http-utils.js";
@@ -395,6 +398,8 @@ async function runResponsesAgentCommand(params: {
   /** The provider/model the caller asked for, when they named one (#562). */
   provider: string | undefined;
   modelOverride: string | undefined;
+  /** Whose words the turn is, when not the operator's (#772): `http-api-provenance.ts`. */
+  inputProvenance: InputProvenance | undefined;
   deps: ReturnType<typeof createDefaultDeps>;
 }) {
   return agentCommandFromIngress(
@@ -411,6 +416,7 @@ async function runResponsesAgentCommand(params: {
       bestEffortDeliver: false,
       // HTTP API callers are authenticated operator clients for this runtime context.
       senderIsOwner: true,
+      ...(params.inputProvenance ? { inputProvenance: params.inputProvenance } : {}),
       allowModelOverride: true,
       // #562: the field was read for an `agent:<id>` prefix and otherwise
       // dropped, so allowModelOverride held a door open that nothing came
@@ -618,6 +624,10 @@ export async function handleOpenResponsesHttpRequest(
   const previousSessionKey = lookupResponseSession(payload.previous_response_id, responseSessionScope);
   const sessionKey = previousSessionKey ?? resolved.sessionKey;
   const messageChannel = resolved.messageChannel;
+  const inputProvenance = resolveSharedTokenHttpInputProvenance({
+    sessionKey,
+    surface: OPENRESPONSES_HTTP_SOURCE_CHANNEL,
+  });
 
   // Build prompt from input
   const prompt = buildAgentPrompt(payload.input);
@@ -668,6 +678,7 @@ export async function handleOpenResponsesHttpRequest(
         messageChannel,
         provider: requestedOverride?.provider,
         modelOverride: requestedOverride?.model,
+        inputProvenance,
         deps,
       });
 
@@ -989,6 +1000,7 @@ export async function handleOpenResponsesHttpRequest(
         messageChannel,
         provider: requestedOverride?.provider,
         modelOverride: requestedOverride?.model,
+        inputProvenance,
         deps,
       });
 

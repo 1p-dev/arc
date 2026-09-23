@@ -1,5 +1,5 @@
 import { redactSensitiveText } from "../../logging/redact.js";
-import { normalizeInputProvenance } from "../../sessions/input-provenance.js";
+import { localSourceModelMarker, normalizeInputProvenance } from "../../sessions/input-provenance.js";
 import {
   buildRemoteAuthorModelMarker,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
@@ -132,9 +132,9 @@ export function historyMessageText(value: unknown, includeTools: boolean): strin
  * (`sessions/remote-author.ts`), without its brackets.
  *
  * A user row is not always the operator. A coding harness's message and a
- * connected instance's both arrive as `remote_peer` with their author, and the
+ * connected instance's both arrive as `remote_peer` with their author, the
  * owner's private message in a chat another instance opened carries its own
- * block. Labelled `User`, a harness reading a chat through `chat_read` or its
+ * block, and an app's message on the API names its surface. Labelled `User`, a harness reading a chat through `chat_read` or its
  * inbox, or an agent reading one through `sessions_history`, was told the
  * operator said what somebody else did.
  *
@@ -144,6 +144,11 @@ export function historyMessageText(value: unknown, includeTools: boolean): strin
  * the tag the model itself gets when the chat names no contact.
  */
 function userSpeakerLabel(message: Record<string, unknown>): string {
+  // An app on the API (#772): a local source, named by its own tag.
+  const localSource = localSourceModelMarker(message.provenance);
+  if (localSource) {
+    return localSource.slice(1, -1);
+  }
   const provenance = normalizeInputProvenance(message.provenance);
   if (provenance?.kind === "remote_peer") {
     const marker = provenance.remoteAuthor

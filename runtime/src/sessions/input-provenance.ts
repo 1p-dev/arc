@@ -1,6 +1,9 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
   type HostedChatLocalAuthor,
+  HTTP_API_MODEL_MARKER,
+  type HttpApiSourceChannel,
+  isHttpApiSourceChannel,
   normalizeHostedChatLocalAuthor,
   normalizeTeamChatRemoteAuthor,
   type TeamChatRemoteAuthor,
@@ -163,6 +166,29 @@ export function inputProvenanceAllowsCommands(value: unknown): boolean {
 export function readRemotePeerAuthor(value: unknown): TeamChatRemoteAuthor | undefined {
   const provenance = normalizeInputProvenance(value);
   return provenance?.kind === "remote_peer" ? provenance.remoteAuthor : undefined;
+}
+
+/**
+ * The OpenAI-compatible surface an app's message came through, or undefined.
+ *
+ * `external_user` with one of the two HTTP surfaces as its channel, which is
+ * exactly what `gateway/http-api-provenance.ts` writes; the kind is the one
+ * every reader already gave such a row, so only who it is said to be changes.
+ */
+export function readHttpApiSourceChannel(value: unknown): HttpApiSourceChannel | undefined {
+  const provenance = normalizeInputProvenance(value);
+  return provenance?.kind === "external_user" && isHttpApiSourceChannel(provenance.sourceChannel)
+    ? provenance.sourceChannel
+    : undefined;
+}
+
+/**
+ * The tag for a user-role turn a local source wrote that is not a person, or
+ * undefined when the provenance names none. One reader for the annotator and
+ * the history formatter, so the two cannot disagree about whose words a row is.
+ */
+export function localSourceModelMarker(value: unknown): string | undefined {
+  return readHttpApiSourceChannel(value) ? HTTP_API_MODEL_MARKER : undefined;
 }
 
 /** True when this is the owner's private message in a chat another instance opened. */

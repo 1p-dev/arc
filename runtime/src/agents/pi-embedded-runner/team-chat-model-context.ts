@@ -1,8 +1,13 @@
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import { isA2aPeerSendRecord } from "../../a2a/conversation/peer-send.js";
-import { isHostedOwnerInputProvenance, readRemotePeerAuthor } from "../../sessions/input-provenance.js";
+import {
+  isHostedOwnerInputProvenance,
+  localSourceModelMarker,
+  readRemotePeerAuthor,
+} from "../../sessions/input-provenance.js";
 import {
   buildRemoteAuthorModelMarker,
+  isHttpApiSourceChannel,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
   REMOTE_AUTHOR_MARKER_LINE,
   type RemoteSpeakerContact,
@@ -177,25 +182,34 @@ export function annotateIncomingTeamChatMessagesForModel(
     const provenance = message.provenance as Record<string, unknown> | undefined;
     if (
       message.role !== "user" ||
-      (!message.teamChat && provenance?.kind !== "remote_peer" && provenance?.localAuthor === undefined)
+      (!message.teamChat &&
+        provenance?.kind !== "remote_peer" &&
+        provenance?.localAuthor === undefined &&
+        !isHttpApiSourceChannel(provenance?.sourceChannel))
     ) {
       continue;
     }
-    if (provenance?.kind === "internal_system") {
+    // A local source that is not a person (an app on the API, #772) is named
+    // by its own provenance, like a peer, and is never the operator typing.
+    const localSourceMarker = localSourceModelMarker(provenance);
+    if (!localSourceMarker && provenance?.kind === "internal_system") {
       continue;
     }
     // The peer's own author wins when the message carries one: it is the
     // stronger claim about who actually spoke, and a record beside it names
     // this instance's handle for the conversation rather than the speaker.
-    const remoteAuthor = readRemotePeerAuthor(provenance);
-    const recordMarker = remoteAuthor ? undefined : ownTeamChatRecordMarker(message, resolveSpeaker);
+    const remoteAuthor = localSourceMarker ? undefined : readRemotePeerAuthor(provenance);
+    const recordMarker =
+      localSourceMarker || remoteAuthor ? undefined : ownTeamChatRecordMarker(message, resolveSpeaker);
     // And the one voice in such a chat that IS the operator here: the owner,
     // writing privately in a chat another instance opened. Without a line of
     // its own it reaches the model bare, between two messages that each say
     // "not the operator here", and was read as the other person's.
-    const marker = remoteAuthor
-      ? buildRemoteAuthorModelMarker(remoteAuthor, resolveSpeaker?.(remoteAuthor))
-      : (recordMarker ?? (isHostedOwnerInputProvenance(provenance) ? OWNER_PRIVATE_AUTHOR_MODEL_MARKER : undefined));
+    const marker =
+      localSourceMarker ??
+      (remoteAuthor
+        ? buildRemoteAuthorModelMarker(remoteAuthor, resolveSpeaker?.(remoteAuthor))
+        : (recordMarker ?? (isHostedOwnerInputProvenance(provenance) ? OWNER_PRIVATE_AUTHOR_MODEL_MARKER : undefined)));
     if (!marker) {
       continue;
     }

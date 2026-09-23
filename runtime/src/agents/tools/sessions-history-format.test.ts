@@ -61,6 +61,13 @@ describe("historyMessageLabel", () => {
     expect(historyMessageLabel(row)).toBe("owner, private");
   });
 
+  it("names an app's message on the API as the app's, never the operator's (#772)", () => {
+    for (const sourceChannel of ["openai-http", "openresponses-http"]) {
+      const row = { role: "user", content: "deploy finished", provenance: { kind: "external_user", sourceChannel } };
+      expect(historyMessageLabel(row)).toBe("an app via the API, not typed by the operator");
+    }
+  });
+
   it("keeps User, Agent and System for everything else", () => {
     expect(historyMessageLabel({ role: "user", content: "hi" })).toBe("User");
     expect(historyMessageLabel({ role: "user", content: "hi", provenance: { kind: "external_user" } })).toBe("User");

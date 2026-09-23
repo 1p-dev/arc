@@ -247,6 +247,33 @@ export function buildMcpHarnessRemoteAuthor(input: { keyId: string; displayName:
   return { kind: "agent", displayName: input.displayName, peerId: mcpHarnessPeerId(input.keyId) };
 }
 
+/**
+ * A LOCAL SOURCE THAT IS NOT A PERSON, and so not the operator typing: an app
+ * on the OpenAI-compatible endpoints (#772).
+ *
+ * It is not remote and has no contact, so it rides neither the peer door nor
+ * the author block above: it is a fact about THIS instance, carried on the
+ * provenance the turn already has (`sessions/input-provenance.ts`), with a tag
+ * here so the model reads whose words they are, as it does a peer's.
+ * Every turn the installation's shared token writes
+ * through `/v1/chat/completions` or `/v1/responses` names the surface as its
+ * `sourceChannel`, whichever chat the session-key header chose, except a chat
+ * with the operator's own live voice call, whose words the voice tunnel carries
+ * and which stay the operator's (`gateway/http-api-provenance.ts`). The token is
+ * the operator's credential, so this is attribution and never authority: the
+ * turn's owner authority is what it was. Nothing the caller sent is quoted.
+ */
+export const OPENAI_HTTP_SOURCE_CHANNEL = "openai-http";
+export const OPENRESPONSES_HTTP_SOURCE_CHANNEL = "openresponses-http";
+export type HttpApiSourceChannel = typeof OPENAI_HTTP_SOURCE_CHANNEL | typeof OPENRESPONSES_HTTP_SOURCE_CHANNEL;
+
+export function isHttpApiSourceChannel(value: unknown): value is HttpApiSourceChannel {
+  return value === OPENAI_HTTP_SOURCE_CHANNEL || value === OPENRESPONSES_HTTP_SOURCE_CHANNEL;
+}
+
+/** The tag for an app's message on the API. Constant: nothing a caller wrote reaches it. */
+export const HTTP_API_MODEL_MARKER = "[an app via the API, not typed by the operator]";
+
 function readString(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
@@ -392,7 +419,7 @@ function literalPattern(value: string): string {
 }
 
 export const REMOTE_AUTHOR_MARKER_LINE = new RegExp(
-  `^(?:${REMOTE_SPEAKER_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${MCP_HARNESS_MARKER_SHAPE.source}|${literalPattern(UNNAMED_REMOTE_AUTHOR_MODEL_MARKER)}|${literalPattern(OWNER_PRIVATE_AUTHOR_MODEL_MARKER)})$`,
+  `^(?:${REMOTE_SPEAKER_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${MCP_HARNESS_MARKER_SHAPE.source}|${literalPattern(UNNAMED_REMOTE_AUTHOR_MODEL_MARKER)}|${literalPattern(OWNER_PRIVATE_AUTHOR_MODEL_MARKER)}|${literalPattern(HTTP_API_MODEL_MARKER)})$`,
 );
 
 /**

@@ -25,7 +25,8 @@ import {
 import { GatewayDrainingError, getGatewayDrainCause, isGatewayDraining } from "../process/command-queue.js";
 import { buildAgentMainSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
-import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import { type InputProvenance, isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import { OPENAI_HTTP_SOURCE_CHANNEL } from "../sessions/remote-author.js";
 import { scheduleTelephonyHangup } from "../voice/telephony/exit.js";
 import { getPhoneLineByApiKeyId, needsReregistration, REREGISTER_MESSAGE } from "../voice/telephony/line-store.js";
 import { recordTelephonyReply, resolveTelephonyTurn, type TelephonyTurn } from "../voice/telephony/resolver.js";
@@ -39,6 +40,7 @@ import type { ResolvedGatewayAuth } from "./auth.js";
 import { peekAutoContinuationPending } from "./auto-continuation.js";
 import { recordClientUsage } from "./client-usage-store.js";
 import { emptyTurnField, resolveEmptyTurnReason } from "./empty-turn.js";
+import { resolveSharedTokenHttpInputProvenance } from "./http-api-provenance.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import {
@@ -290,6 +292,8 @@ function buildAgentCommandInput(params: {
   routingScope?: string;
   /** Fired when the caller disconnects before the turn finishes; the runner stops on it. */
   abortSignal: AbortSignal;
+  /** Whose words the turn is, when not the operator's (#772): `http-api-provenance.ts`. */
+  inputProvenance?: InputProvenance;
 }) {
   return {
     message: params.prompt.message,
@@ -305,6 +309,7 @@ function buildAgentCommandInput(params: {
     messageChannel: params.messageChannel,
     bestEffortDeliver: false as const,
     senderIsOwner: params.senderIsOwner,
+    ...(params.inputProvenance ? { inputProvenance: params.inputProvenance } : {}),
     allowModelOverride: params.allowModelOverride,
     provider: params.provider,
     model: params.model,
@@ -445,6 +450,8 @@ export function resolveOpenAiRequestExecutionContext(params: {
   provider?: string;
   modelOverride?: string;
   allowCatalogModelOverride: boolean;
+  /** Set for the shared token's turns only: the capability and a phone line say who they are elsewhere. */
+  inputProvenance?: InputProvenance;
 } {
   const capability = params.localRuntimeCapability;
   const legacyProxyModel = params.requestedModel ? isProxyModel(params.requestedModel) : false;
@@ -495,11 +502,13 @@ export function resolveOpenAiRequestExecutionContext(params: {
     defaultMessageChannel: "webchat",
     useMessageChannelHeader: true,
   });
+  const sessionKey = proxyMode ? `${context.sessionKey}:proxy:${randomUUID()}` : context.sessionKey;
+  const inputProvenance = resolveSharedTokenHttpInputProvenance({ sessionKey, surface: OPENAI_HTTP_SOURCE_CHANNEL });
   return {
     model,
     proxyMode,
     agentId: context.agentId,
-    sessionKey: proxyMode ? `${context.sessionKey}:proxy:${randomUUID()}` : context.sessionKey,
+    sessionKey,
     messageChannel: context.messageChannel,
     routingSurface: resolveRoutingSurface(params.req, params.clientTag),
     senderIsOwner: true,
@@ -507,6 +516,7 @@ export function resolveOpenAiRequestExecutionContext(params: {
     provider: qualifiedOverride ? qualifiedProvider : undefined,
     modelOverride: qualifiedOverride ? qualifiedModel : undefined,
     allowCatalogModelOverride: qualifiedOverride,
+    ...(inputProvenance ? { inputProvenance } : {}),
   };
 }
 
@@ -971,6 +981,7 @@ export async function handleOpenAiHttpRequest(
     provider,
     modelOverride,
     allowCatalogModelOverride,
+    inputProvenance,
   } = telephony
     ? telephonyExecutionContext(telephony)
     : resolveOpenAiRequestExecutionContext({
@@ -1080,6 +1091,7 @@ export async function handleOpenAiHttpRequest(
     allowCatalogModelOverride,
     routingScope: telephony ? TELEPHONY_TURN_ROUTING.scope : undefined,
     abortSignal: runAbort.signal,
+    inputProvenance,
   });
 
   if (!stream) {

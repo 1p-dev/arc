@@ -78,4 +78,12 @@ describe("whose text may be a command (#773)", () => {
       }),
     ).toBe(true);
   });
+
+  // #772: an app on the OpenAI-compatible endpoints is named, not a peer. The
+  // endpoints keep their own rule (they never parse an inline directive), so the
+  // predicate answers as it did for these rows before they had provenance.
+  it("keeps today's answer for an app's turn on the API, which is not a peer", () => {
+    expect(inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "openai-http" })).toBe(true);
+    expect(inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "openresponses-http" })).toBe(true);
+  });
 });

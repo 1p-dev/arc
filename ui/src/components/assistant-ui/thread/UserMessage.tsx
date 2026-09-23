@@ -2,7 +2,7 @@
 // text bubbles, and the action row.
 
 import { memo, useContext, useMemo, useState } from "react";
-import { AudioLines, Reply } from "lucide-react";
+import { AudioLines, Plug, Reply } from "lucide-react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
 import {
@@ -33,6 +33,7 @@ import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
+import { localSourceLabel, type UiLocalSource } from "@/lib/localSources";
 import { remoteAuthorPresentation, type UiTeamChatRemoteAuthor } from "@/lib/remoteAuthorPresentation";
 import { useAgentList } from "@/monitors/hooks";
 import { CompactLayoutContext, OutboardAvatarsContext } from "./contexts";
@@ -66,6 +67,31 @@ import {
 } from "./smart-text";
 import { VoiceTranscriptionReveal } from "./VoiceTranscriptionReveal";
 import { shouldSuppressTaskEvent, useJobAttentionState } from "@/hooks/useJobAttentionState";
+
+/**
+ * A message a local source wrote that is not a person (`lib/localSources`):
+ * left-aligned like the agent's side, under the source's own name, and never
+ * in the operator's bubble. Decided from the row's provenance, not its text.
+ */
+function LocalSourceMessage({ source, createdAt }: { source: UiLocalSource; createdAt?: Date }) {
+  const label = localSourceLabel(source);
+  return (
+    <MessagePrimitive.Root data-local-source={source.kind}>
+      <div className="flex items-center gap-1.5 pt-3 text-xs font-semibold text-muted-foreground">
+        <Plug aria-hidden="true" className="h-3.5 w-3.5" />
+        <span>{label}</span>
+      </div>
+      <div className="text-foreground py-1 text-base max-w-full">
+        <MessagePrimitive.Content components={smartTextComponents} />
+      </div>
+      <span className="flex items-center gap-1.5 mt-1">
+        <span className="text-[11px] text-muted-foreground">
+          <MessageTime date={createdAt} />
+        </span>
+      </span>
+    </MessagePrimitive.Root>
+  );
+}
 
 function ReplyIndicator() {
   return (
@@ -422,6 +448,14 @@ export const UserMessage = memo(function UserMessage() {
         createdAt={message.createdAt}
       />
     );
+  }
+
+  // A local source that is not a person wrote this (an app on the API): its
+  // own name, never the operator's bubble.
+  const localSource = (message.metadata?.custom as Record<string, unknown> | undefined)
+    ?.localSource as UiLocalSource | undefined;
+  if (localSource) {
+    return <LocalSourceMessage source={localSource} createdAt={message.createdAt} />;
   }
 
   const isSystem = isSystemOriginatedMessage(message.content);

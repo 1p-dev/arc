@@ -1,0 +1,100 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { endVoiceSession, startVoiceSession } from "../voice/sessions.js";
+import { agentCommand, createGatewaySuiteHarness, installGatewayTestHooks } from "./test-helpers.js";
+
+/**
+ * #772: whose words a turn through the OpenAI-compatible endpoints is.
+ *
+ * The shared gateway token names any chat with the session-key header, and
+ * until this the turn reached the model and the chat as the operator typing.
+ * Every turn the shared token writes now carries provenance naming the HTTP
+ * surface, into an API chat or into the operator's own. The one exception is
+ * the operator's own voice: the voice tunnel reaches a chat with a live call
+ * through this same header, and those words are the operator's. The exception
+ * is read from the voice registry, never from anything in the request.
+ */
+
+installGatewayTestHooks({ scope: "suite" });
+
+const SERVER_OPTIONS = {
+  host: "127.0.0.1",
+  auth: { mode: "token" as const, token: "secret" },
+  controlUiEnabled: false,
+  openAiChatCompletionsEnabled: true,
+  openResponsesEnabled: true,
+};
+
+const OPERATOR_CHAT = "agent:main:main";
+
+type Surface = "/v1/chat/completions" | "/v1/responses";
+
+function bodyFor(surface: Surface): unknown {
+  return surface === "/v1/chat/completions"
+    ? { model: "easy:main", messages: [{ role: "user", content: "hello from a script" }] }
+    : { model: "easy:main", input: "hello from a script" };
+}
+
+let harness: Awaited<ReturnType<typeof createGatewaySuiteHarness>>;
+
+beforeAll(async () => {
+  harness = await createGatewaySuiteHarness({ serverOptions: SERVER_OPTIONS });
+});
+
+afterAll(async () => {
+  await harness.close();
+});
+
+async function firstTurnOptions(surface: Surface, headers: Record<string, string> = {}) {
+  agentCommand.mockReset();
+  agentCommand.mockResolvedValueOnce({ payloads: [{ text: "ok" }] } as never);
+  const res = await fetch(`http://127.0.0.1:${harness.port}${surface}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer secret", ...headers },
+    body: JSON.stringify(bodyFor(surface)),
+  });
+  expect(res.status).toBe(200);
+  await res.text();
+  return (agentCommand.mock.calls[0] as unknown[] | undefined)?.[0] as
+    | { sessionKey?: string; inputProvenance?: unknown; senderIsOwner?: boolean }
+    | undefined;
+}
+
+describe("a shared-token turn on the OpenAI-compatible endpoints (#772)", () => {
+  afterEach(() => {
+    endVoiceSession({ sessionKey: OPERATOR_CHAT });
+  });
+
+  it.each([
+    ["/v1/chat/completions", "openai-http"],
+    ["/v1/responses", "openresponses-http"],
+  ] as const)("%s into the operator's own chat is attributed to the HTTP surface", async (surface, channel) => {
+    const options = await firstTurnOptions(surface, { "x-easy-session-key": OPERATOR_CHAT });
+    expect(options?.sessionKey).toBe(OPERATOR_CHAT);
+    expect(options?.inputProvenance).toEqual({ kind: "external_user", sourceChannel: channel });
+  });
+
+  it.each([
+    ["/v1/chat/completions", "openai-http"],
+    ["/v1/responses", "openresponses-http"],
+  ] as const)("%s into a chat of its own is attributed to the HTTP surface too", async (surface, channel) => {
+    const options = await firstTurnOptions(surface);
+    expect(options?.sessionKey).not.toBe(OPERATOR_CHAT);
+    expect(options?.inputProvenance).toEqual({ kind: "external_user", sourceChannel: channel });
+  });
+
+  it("a turn into a chat with the operator's live voice call stays the operator's", async () => {
+    startVoiceSession({ sessionKey: OPERATOR_CHAT, agentId: "main" });
+    const options = await firstTurnOptions("/v1/chat/completions", { "x-easy-session-key": OPERATOR_CHAT });
+    expect(options?.sessionKey).toBe(OPERATOR_CHAT);
+    expect(options?.inputProvenance).toBeUndefined();
+    // Attribution only: the shared token's authority is what it was.
+    expect(options?.senderIsOwner).toBe(true);
+  });
+
+  it("the same chat after the call has ended is attributed to the HTTP surface again", async () => {
+    startVoiceSession({ sessionKey: OPERATOR_CHAT, agentId: "main" });
+    endVoiceSession({ sessionKey: OPERATOR_CHAT });
+    const options = await firstTurnOptions("/v1/chat/completions", { "x-easy-session-key": OPERATOR_CHAT });
+    expect(options?.inputProvenance).toEqual({ kind: "external_user", sourceChannel: "openai-http" });
+  });
+});
