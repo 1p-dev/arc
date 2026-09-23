@@ -158,6 +158,7 @@ const GRANT = {
   grantId: "grant_1",
   direction: "export" as const,
   granteePeerId: "peer_1",
+  granteeKind: "peer" as const,
   publicationId: "pub_1",
   state: "active" as const,
   approvedAtMs: NOW - 3_000_000,
@@ -310,9 +311,9 @@ describe("Connections page", () => {
     // approving is looking at what the asker looked at.
     expect(card).toHaveTextContent("Researcher");
     expect(card).toHaveTextContent("Reads long documents.");
-    // Who, provably who (the key, not just the nickname), which way it runs,
+    // Who (by name, never by key: operator, 2026-09-23), which way it runs,
     // how long the code lasts, and what has already been tried.
-    expect(card).toHaveTextContent("key_abcdef012345…");
+    expect(card).not.toHaveTextContent("key_abcdef");
     expect(card).toHaveTextContent("Someone else's instance uses an agent of ours.");
     expect(card).toHaveTextContent(/good for another/);
     // What is left, not what is spent: a person being read a code wants to
@@ -845,7 +846,8 @@ describe("Connections page", () => {
     expect(where?.textContent).toBe("https://theirs.example");
     const row = document.querySelector(`[data-a2a-request="${OUTGOING.requestId}"]`) as HTMLElement;
     expect(row).toHaveTextContent("on theirs.example");
-    expect(row).toHaveTextContent("f00dfeedf00dfeed");
+    // The key that answered is not a name and is not printed.
+    expect(row).not.toHaveTextContent("f00dfeed");
     expect(document.body).not.toHaveTextContent("secret-internal-name");
     expect(document.body.innerHTML).not.toContain("secret-internal-name");
   });
@@ -1171,7 +1173,7 @@ describe("what another installation is called", () => {
 
     const grant = document.querySelector(`[data-a2a-grant="${IMPORT_GRANT.grantId}"]`);
     expect(grant).toHaveTextContent("theirs.example");
-    expect(grant).toHaveTextContent("key_abcdef012345");
+    expect(grant).not.toHaveTextContent("key_abcdef");
     expect(document.body).not.toHaveTextContent("key_self");
     // The asking row and the shared agent's row say the same name.
     expect(document.querySelector(`[data-a2a-request="${OUTGOING.requestId}"]`)).toHaveTextContent("on theirs.example");
@@ -1198,7 +1200,7 @@ describe("what another installation is called", () => {
     expect(await screen.findByText("asking.example wants this agent")).toBeVisible();
   });
 
-  it("falls back to the start of its key when no name and no address are known", async () => {
+  it("is plain words, never the start of its key, when no name and no address are known", async () => {
     // An installation we approved that shares nothing with us: its request is
     // answered and gone, and the approval row carries no address.
     listsWith(UNNAMED);
@@ -1207,9 +1209,135 @@ describe("what another installation is called", () => {
     answers["a2a.peer.list"] = { ok: true, payload: { peers: [SELF, UNNAMED, approved], grants: [theirGrant] } };
     renderPage(TAB.sharedByYou);
     await settled();
-    expect(document.querySelector(`[data-a2a-grant="${theirGrant.grantId}"]`)).toHaveTextContent(
-      "Installation key_9f8e",
-    );
+    const row = document.querySelector(`[data-a2a-grant="${theirGrant.grantId}"]`);
+    expect(row?.querySelector("[data-a2a-grant-holder]")).toHaveTextContent("Another installation");
+    expect(row).not.toHaveTextContent("key_9f8e");
+  });
+});
+
+/**
+ * "Who has access" and its mirror, named and drawn (operator report,
+ * 2026-09-23): the cards read "Testy / host.example · c083aaac30994b22…",
+ * "Testy / Installation @open" and "eira / …", with no faces. Each row now
+ * says which agent, as the roster names and draws it, and who has it: an
+ * installation (an icon, it is neither agent nor person) or a public link.
+ */
+describe("who has access, named and drawn", () => {
+  const EIRA_FACE = "/__avatars__/eira?v=k3";
+  // A share nobody named: its card says the neutral name, and the row used to
+  // fall back to the agent's id.
+  const EIRA_PUBLICATION = {
+    publicationId: "pub_eira",
+    hostPeerId: "peer_self",
+    hostAgentId: "eira",
+    isLocal: true,
+    createdAtMs: NOW - 3_600_000,
+  };
+  const ASKER = { ...PEER, peerId: "peer_4", keyId: "c083aaac30994b22c083aaac30994b22", label: undefined };
+  const EIRA_GRANT = {
+    ...GRANT,
+    grantId: "grant_eira",
+    granteePeerId: ASKER.peerId,
+    publicationId: EIRA_PUBLICATION.publicationId,
+    returnOrigin: "https://asker.example",
+  };
+  const OPEN_GRANT = {
+    ...GRANT,
+    grantId: "grant_open",
+    granteePeerId: "@open",
+    granteeKind: "open" as const,
+    state: "revoked" as const,
+    revokedAtMs: NOW - 1_000,
+  };
+
+  beforeEach(() => {
+    h.roster.push({
+      id: "eira",
+      name: "eira",
+      isDefault: false,
+      sessions: { count: 0 },
+      executionKind: "embedded",
+      identity: { name: "Eira Lund", avatarUrl: EIRA_FACE },
+    });
+    answers["a2a.publication.list"] = {
+      ok: true,
+      payload: { publications: [OUR_PUBLICATION, THEIR_PUBLICATION, EIRA_PUBLICATION] },
+    };
+    answers["a2a.peer.list"] = {
+      ok: true,
+      payload: { peers: [SELF, PEER, ASKER], grants: [GRANT, EIRA_GRANT, OPEN_GRANT] },
+    };
+  });
+
+  function grantRow(grantId: string): HTMLElement {
+    const row = document.querySelector<HTMLElement>(`[data-a2a-grant="${grantId}"]`);
+    if (!row) throw new Error(`no row for ${grantId}`);
+    return row;
+  }
+
+  it("names our agent as the roster does, over the agent's id, with its face", async () => {
+    renderPage(TAB.sharedByYou);
+    await settled();
+    const row = grantRow(EIRA_GRANT.grantId);
+    expect(row.querySelector("[data-a2a-grant-agent]")).toHaveTextContent("Eira Lund");
+    expect(row.querySelector('img[data-a2a-grant-face="agent"]')).toHaveAttribute("src", EIRA_FACE);
+    // Who has it: the host it asked to be called back at, drawn as an installation.
+    expect(row.querySelector("[data-a2a-grant-holder]")).toHaveTextContent("asker.example");
+    expect(row.querySelector('[data-a2a-grant-face="installation"]')).not.toBeNull();
+    // Never the key, whole or in part.
+    expect(row).not.toHaveTextContent("c083aaac");
+    expect(row).not.toHaveTextContent(/\u2026/);
+  });
+
+  it("calls a public link's approval a public link, never its reserved grantee", async () => {
+    renderPage(TAB.sharedByYou);
+    await settled();
+    const row = grantRow(OPEN_GRANT.grantId);
+    expect(row.querySelector("[data-a2a-grant-agent]")).toHaveTextContent("Researcher");
+    expect(row.querySelector('img[data-a2a-grant-face="agent"]')).toHaveAttribute("src", RESEARCHER_FACE);
+    expect(row.querySelector("[data-a2a-grant-holder]")).toHaveTextContent("Public link");
+    expect(row.querySelector('[data-a2a-grant-face="public-link"]')).not.toBeNull();
+    expect(row).toHaveTextContent("Ended");
+    expect(row).not.toHaveTextContent("@open");
+    expect(row).not.toHaveTextContent("Installation");
+    // A public link has no installation to rename.
+    expect(within(row).queryByRole("button", { name: "Rename" })).toBeNull();
+  });
+
+  it("names access we were given by the agent's own roster row, with its imported face", async () => {
+    const IMPORT_GRANT = {
+      ...GRANT,
+      grantId: IMPORTED.grantId,
+      direction: "import" as const,
+      granteePeerId: SELF.peerId,
+      publicationId: THEIR_PUBLICATION.publicationId,
+    };
+    answers["a2a.peer.list"] = { ok: true, payload: { peers: [SELF, PEER], grants: [IMPORT_GRANT] } };
+    // The operator renamed the import; the card still says "Planner".
+    h.roster = h.roster.map((agent) => (agent.id === IMPORTED.localAgentId ? { ...agent, name: "Their planner" } : agent));
+    renderPage(TAB.sharedWithYou);
+    await settled();
+    const row = grantRow(IMPORT_GRANT.grantId);
+    expect(row.querySelector("[data-a2a-grant-agent]")).toHaveTextContent("Their planner");
+    expect(row.querySelector('img[data-a2a-grant-face="agent"]')).toHaveAttribute("src", PLANNER_FACE);
+    expect(row.querySelector("[data-a2a-grant-holder]")).toHaveTextContent("Nordvik");
+    expect(row).not.toHaveTextContent("key_abcdef");
+    // The imported agent's own row says the same name.
+    const imported = document.querySelector(`[data-a2a-imported="${IMPORTED.localAgentId}"]`);
+    expect(imported).toHaveTextContent("Their planner");
+    expect(imported).not.toHaveTextContent("key_abcdef");
+  });
+
+  it("names a shared agent of ours as the roster does, and says what the other side sees", async () => {
+    renderPage(TAB.sharedByYou);
+    await settled();
+    const row = document.querySelector(`[data-a2a-publication="${EIRA_PUBLICATION.publicationId}"]`);
+    expect(row).toHaveTextContent("Eira Lund");
+    expect(row?.querySelector("img")).toHaveAttribute("src", EIRA_FACE);
+    expect(row?.querySelector("[data-a2a-publication-shared-as]")).toHaveTextContent("They see it as “A shared agent”.");
+    // One whose card already carries the roster's name says nothing more.
+    const researcher = document.querySelector(`[data-a2a-publication="${OUR_PUBLICATION.publicationId}"]`);
+    expect(researcher?.querySelector("[data-a2a-publication-shared-as]")).toBeNull();
   });
 });
 
@@ -1231,6 +1359,19 @@ describe("Join a chat, on the Shared with you tab", () => {
     await waitFor(() => expect(paramsFor("a2a.chat.join")).toEqual({ link: INVITE }));
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(chatPathForSessionKey(JOINED_CHAT)));
     expect(h.toastSuccess).toHaveBeenCalledWith("Joined Planner's chat.");
+  });
+
+  it("names the joined agent as this installation's roster does, over the other side's card", async () => {
+    answers["a2a.chat.join"] = {
+      ok: true,
+      payload: { sessionKey: JOINED_CHAT, importedAgentId: "a2a:peer_1:planner", agentName: "Planner" },
+    };
+    h.roster = h.roster.map((agent) => (agent.id === "a2a:peer_1:planner" ? { ...agent, name: "Their planner" } : agent));
+    renderPage(TAB.sharedWithYou);
+    await settled();
+    fireEvent.change(screen.getByLabelText("Invite link"), { target: { value: INVITE } });
+    fireEvent.click(screen.getByRole("button", { name: "Join chat" }));
+    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalledWith("Joined Their planner's chat."));
   });
 
   it("keeps a refusal on screen in the page's words, and goes nowhere", async () => {

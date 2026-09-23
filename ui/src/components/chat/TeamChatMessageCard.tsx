@@ -234,7 +234,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // chat. Who it went to is the chat's own connection, by what THIS instance
   // calls it: a name with no face and no page here, and no conversation to open.
   const peerSend = isA2aPeerSendRecord(teamChat);
-  const peerSendRecipientName = peerSend ? (hosted?.otherSideName ?? peerName(undefined, "")) : undefined;
+  const peerSendRecipientName = peerSend ? (hosted?.otherSideName ?? peerName(undefined)) : undefined;
   // WHO IT WENT TO, when the row says: the other side's latest speaker as the
   // runtime recorded them when this send was written (`remoteRecipient`), drawn
   // with the name and face their own card is drawn with and the same muted

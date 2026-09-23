@@ -19,6 +19,7 @@ import {
   ownPublicationAgent,
   publicationCard,
   publicationName,
+  sharedAsWords,
   type A2aPublicationRow,
   type A2aShareCard as A2aShareCardData,
 } from "@/lib/a2a-connections";
@@ -140,7 +141,7 @@ export function PublishSection({
 
   const newLink = async (row: A2aPublicationRow) => {
     const go = await confirm({
-      title: `Give ${publicationName(row, row.publicationId)} a new link?`,
+      title: `Give ${publicationName(row, roster)} a new link?`,
       description:
         "The link you have sent out stops opening straight away. People you have already approved keep their access.",
       action: "New link",
@@ -149,7 +150,7 @@ export function PublishSection({
   };
 
   const unpublish = async (row: A2aPublicationRow) => {
-    const name = publicationName(row, row.publicationId);
+    const name = publicationName(row, roster);
     const go = await confirm({
       title: `Stop sharing ${name}?`,
       description:
@@ -271,46 +272,61 @@ export function PublishSection({
         </ConnectionsEmpty>
       ) : (
         <ul className="space-y-2">
-          {ours.map((row) => (
-            <li key={row.publicationId} data-a2a-publication={row.publicationId}>
-              {/* OUR agent, so its own face: the one the roster, the picker
-                  and the chat draw for it. Looked up in the roster, with the
-                  bare id while the roster has not answered, which falls back
-                  to the same generated face as everywhere else. */}
-              <ShareCard
-                card={publicationCard(row)}
-                agent={ownPublicationAgent(row, roster)}
-                direction="export"
-                footnote={
-                  row.shareUrl ? (
-                    <ShareLink url={row.shareUrl} label="Link" />
-                  ) : (
-                    "This installation has no public address, so there is no link to give out."
-                  )
-                }
-                actions={
-                  <>
-                    <RowAction
-                      icon={Link2}
-                      busy={busyId === row.publicationId}
-                      disabled={busyId === row.publicationId}
-                      onClick={() => void newLink(row)}
-                    >
-                      New link
-                    </RowAction>
-                    <RowAction
-                      destructive
-                      icon={Trash2}
-                      disabled={busyId === row.publicationId}
-                      onClick={() => void unpublish(row)}
-                    >
-                      Stop sharing
-                    </RowAction>
-                  </>
-                }
-              />
-            </li>
-          ))}
+          {ours.map((row) => {
+            // Named as the roster names it, like every other row here. The
+            // card's own name is what a holder of the link is shown, and is
+            // said under it when it is a different one (for a share nobody
+            // named, the neutral name).
+            const name = publicationName(row, roster);
+            const sharedAs = sharedAsWords(row, name);
+            return (
+              <li key={row.publicationId} data-a2a-publication={row.publicationId}>
+                {/* OUR agent, so its own face: the one the roster, the picker
+                    and the chat draw for it. Looked up in the roster, with the
+                    bare id while the roster has not answered, which falls back
+                    to the same generated face as everywhere else. */}
+                <ShareCard
+                  card={{ ...publicationCard(row), displayName: name }}
+                  agent={ownPublicationAgent(row, roster)}
+                  direction="export"
+                  footnote={
+                    <>
+                      {sharedAs ? (
+                        <span className="block" data-a2a-publication-shared-as={row.publicationId}>
+                          {sharedAs}
+                        </span>
+                      ) : null}
+                      {row.shareUrl ? (
+                        <ShareLink url={row.shareUrl} label="Link" />
+                      ) : (
+                        "This installation has no public address, so there is no link to give out."
+                      )}
+                    </>
+                  }
+                  actions={
+                    <>
+                      <RowAction
+                        icon={Link2}
+                        busy={busyId === row.publicationId}
+                        disabled={busyId === row.publicationId}
+                        onClick={() => void newLink(row)}
+                      >
+                        New link
+                      </RowAction>
+                      <RowAction
+                        destructive
+                        icon={Trash2}
+                        disabled={busyId === row.publicationId}
+                        onClick={() => void unpublish(row)}
+                      >
+                        Stop sharing
+                      </RowAction>
+                    </>
+                  }
+                />
+              </li>
+            );
+          })}
         </ul>
       )}
       {dialog}

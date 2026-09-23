@@ -19,7 +19,7 @@ import {
   peerName,
   publicationCard,
   publicationName,
-  shortKeyId,
+  sharedAsWords,
   type A2aPairingRequestRow,
   type A2aPeerRow,
   type A2aPublicationRow,
@@ -134,8 +134,8 @@ function IncomingRequestRow({
   const [refusal, setRefusal] = useState<string | null>(null);
 
   const remaining = formatTimeUntil(row.expiresAtMs, now);
-  const who = peerName(peer, row.granteePeerId, host);
-  const what = publicationName(publication, row.publicationId);
+  const who = peerName(peer, host);
+  const what = publicationName(publication, roster);
 
   const approve = async () => {
     setBusy("approve");
@@ -183,18 +183,18 @@ function IncomingRequestRow({
       {/* WHAT THEY WILL GET, as the card they were shown when they opened the
           link. The same component the publish preview drew, so an operator
           approving somebody is looking at what that person is looking at.
-          The agent they are asking for is OURS, so it wears its own face. */}
+          The agent they are asking for is OURS, so it wears its own face and
+          the name the roster gives it, with the name they were shown beside
+          it when that is a different one. */}
       <ShareCard
-        card={publicationCard(publication)}
+        card={{ ...publicationCard(publication), displayName: what }}
         agent={ownPublicationAgent(publication, roster)}
         direction="export"
         compact
         className="mt-1.5"
+        footnote={sharedAsWords(publication, what)}
       />
-      <p className="mt-1.5 text-[11px] text-muted-foreground">
-        {peer ? `${shortKeyId(peer.keyId)} · ` : ""}
-        {directionWords(row.direction).sentence}
-      </p>
+      <p className="mt-1.5 text-[11px] text-muted-foreground">{directionWords(row.direction).sentence}</p>
       <p className="text-[11px] text-muted-foreground" title={formatLocalInstant(row.expiresAtMs)}>
         {remaining ? `Their code is good for another ${remaining}` : "Their code has run out"}
         {` · ${attemptsLeftWords(row)}`}

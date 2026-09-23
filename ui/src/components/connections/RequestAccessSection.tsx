@@ -288,8 +288,8 @@ export function RequestAccessSection({
           {outgoing.map((row) => {
             // The installation that was ASKED. A request we started names no
             // publication and no peer until the other side has proved itself,
-            // so what the row can say is where the link led and which key
-            // answered there, both from the request's own row.
+            // so what the row can say is where the link led, from the
+            // request's own row.
             const publication = publicationById.get(row.publicationId);
             const hostPeerId = counterpartPeerId(row, publication);
             const peer = peerById.get(hostPeerId);
@@ -297,8 +297,7 @@ export function RequestAccessSection({
             <OutgoingRequestRow
               key={row.requestId}
               row={row}
-              peer={peer}
-              hostName={peerName(peer, hostPeerId, peerHostById.get(hostPeerId) ?? hostOfOrigin(row.askedOrigin))}
+              hostName={peerName(peer, peerHostById.get(hostPeerId) ?? hostOfOrigin(row.askedOrigin))}
               publication={publication}
               now={now}
               askedUrl={askedUrls[row.requestId] ?? row.askedOrigin}

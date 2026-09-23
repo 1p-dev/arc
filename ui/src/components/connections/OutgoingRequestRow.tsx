@@ -2,13 +2,7 @@ import { KeyRound, RefreshCw } from "lucide-react";
 
 import { ShareCard } from "@/components/a2a/ShareCard";
 import { PairingCodeHandover } from "@/components/connections/PairingCodeHandover";
-import {
-  publicationCard,
-  shortKeyId,
-  type A2aPairingRequestRow,
-  type A2aPeerRow,
-  type A2aPublicationRow,
-} from "@/lib/a2a-connections";
+import { publicationCard, type A2aPairingRequestRow, type A2aPublicationRow } from "@/lib/a2a-connections";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 
 import { RowAction } from "./RowAction";
@@ -44,7 +38,6 @@ function originOnly(address: string | undefined): string | null {
  */
 export function OutgoingRequestRow({
   row,
-  peer,
   hostName,
   publication,
   now,
@@ -56,9 +49,7 @@ export function OutgoingRequestRow({
   onPoll,
 }: {
   row: A2aPairingRequestRow;
-  /** The installation that was asked, which hosts the agent. */
-  peer: A2aPeerRow | undefined;
-  /** What to call it (`peerName`). */
+  /** What to call the installation that was asked (`peerName`): a name, its host, never its key. */
   hostName: string;
   publication: A2aPublicationRow | undefined;
   now: number;
@@ -85,12 +76,7 @@ export function OutgoingRequestRow({
         card={publicationCard(publication)}
         compact
         className="border-0 bg-transparent p-0"
-        footnote={
-          <>
-            on {hostName}
-            {peer ? ` · ${shortKeyId(peer.keyId)}` : row.askedKeyId ? ` · ${shortKeyId(row.askedKeyId)}` : ""}
-          </>
-        }
+        footnote={`on ${hostName}`}
       />
       {where ? (
         <p className="truncate text-[11px] text-muted-foreground" data-a2a-request-origin={row.requestId}>

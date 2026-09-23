@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { contactsListPage, contactsRename } from "@/gateway/contactsApi";
 import { useGateway } from "@/gateway/hooks";
-import { peerName, type A2aPeerRow, type A2aPublicationRow } from "@/lib/a2a-connections";
+import { peerName, publicationName, type A2aPeerRow, type A2aPublicationRow } from "@/lib/a2a-connections";
 import {
   A2A_CONTACT_CHANNEL,
   CONNECTIONS_CONTACT_LIST_ID,
@@ -25,6 +25,7 @@ import {
   type ContactConnectionFilter,
   type UiContact,
 } from "@/lib/remoteContacts";
+import { useAgentList } from "@/monitors/hooks";
 
 /** Rows per page. One `contacts.list` call per page, which also answers the total. */
 export const PEOPLE_PAGE_SIZE = 25;
@@ -88,6 +89,7 @@ export function PeopleSection({
   peerHostById: Map<string, string>;
 }) {
   const gateway = useGateway();
+  const roster = useAgentList();
   const { query } = useHeaderSearch();
   const [kind, setKind] = useState<KindFilter>("all");
   const [connection, setConnection] = useState(ANY_CONNECTION);
@@ -144,12 +146,13 @@ export function PeopleSection({
   }, [gateway, query, kind, filterChannel, filterPrefix, verified, sort, page]);
 
   // A connection this installation has, by what it calls it; public links by
-  // the name on their card. Only connections that can have spoken here.
+  // what the roster calls the agent behind them. Only connections that can have
+  // spoken here.
   const peerOptions = useMemo(
     () =>
       [...peerById.values()]
         .filter((peer) => !peer.isSelf)
-        .map((peer) => ({ value: `peer:${peer.peerId}`, label: peerName(peer, peer.peerId, peerHostById.get(peer.peerId)) }))
+        .map((peer) => ({ value: `peer:${peer.peerId}`, label: peerName(peer, peerHostById.get(peer.peerId)) }))
         .sort((a, b) => a.label.localeCompare(b.label)),
     [peerById, peerHostById],
   );
@@ -159,10 +162,10 @@ export function PeopleSection({
         .filter((publication) => publication.isLocal)
         .map((publication) => ({
           value: `publication:${publication.publicationId}`,
-          label: publication.displayName ?? publication.hostAgentId,
+          label: publicationName(publication, roster),
         }))
         .sort((a, b) => a.label.localeCompare(b.label)),
-    [publicationById],
+    [publicationById, roster],
   );
 
   const connectionName = (contact: UiContact): string | undefined => {
@@ -170,9 +173,10 @@ export function PeopleSection({
     if (!recorded) return undefined;
     if (recorded.channel === A2A_CONTACT_CHANNEL) {
       const peer = peerById.get(recorded.peerId);
-      return peer ? peerName(peer, recorded.peerId, peerHostById.get(recorded.peerId)) : recorded.name;
+      return peer ? peerName(peer, peerHostById.get(recorded.peerId)) : recorded.name;
     }
-    return publicationById.get(recorded.publicationId)?.displayName ?? recorded.name;
+    const publication = publicationById.get(recorded.publicationId);
+    return publication ? publicationName(publication, roster) : recorded.name;
   };
 
   const replaceRow = (next: UiContact) => setRows((current) => current.map((row) => (row.id === next.id ? next : row)));

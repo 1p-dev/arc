@@ -389,19 +389,45 @@ export type A2aImportedRefreshResult = { localAgentId: string; card: A2aShareCar
 /**
  * What to call another installation: the best name this one truthfully has.
  *
- * A name somebody gave it, then the host it answers at, and only then the start
- * of its key. Nothing on the pairing wire carries an installation's own name,
- * so there is none to prefer, and the name on a share card is the AGENT's and
- * says nothing about who runs it. `keyId` still rides along wherever this does,
- * shortened, because two installations may be given the same name and one host
- * may change hands; the key is what actually distinguishes them.
+ * A name somebody gave it, then the host it answers at, and otherwise the
+ * plain words for one. Nothing on the pairing wire carries an installation's
+ * own name, so there is none to prefer, and the name on a share card is the
+ * AGENT's and says nothing about who runs it.
+ *
+ * NEVER AN ID. This used to end on the start of the key ("Installation
+ * c083aaac") and printed the key beside every name, and a public link's grant,
+ * whose grantee is the reserved `@open`, came out as "Installation @open"
+ * (operator report, 2026-09-23). A key, a peer id or a grant id is support
+ * detail and not a name; an installation nobody has named and whose address
+ * is unknown is "Another installation", and the Rename control is how a person
+ * tells two of those apart.
  */
-export function peerName(peer: A2aPeerRow | undefined, peerId: string, host?: string): string {
+export function peerName(peer: A2aPeerRow | undefined, host?: string): string {
   const label = peer?.label?.trim();
   if (label) return label;
   if (host) return host;
-  const id = peer?.keyId ?? peerId;
-  return id ? `Installation ${id.slice(0, 8)}` : "Another installation";
+  return A2A_UNNAMED_INSTALLATION;
+}
+
+/** What an installation with no name and no known address is called. */
+export const A2A_UNNAMED_INSTALLATION = "Another installation";
+
+/** Who holds a public link's grant: anybody with the address, and nobody in particular. */
+export const A2A_PUBLIC_LINK_HOLDER = "Public link";
+
+/**
+ * Who holds an approval, as a row names them.
+ *
+ * A public link's grant has no installation behind it (its grantee is the
+ * reserved `@open`), so it is "Public link", decided on `granteeKind` and never
+ * on the literal. Everything else is the installation on the other side.
+ */
+export function grantHolderName(
+  row: Pick<A2aGrantRow, "granteeKind">,
+  peer: A2aPeerRow | undefined,
+  host?: string,
+): string {
+  return row.granteeKind === "open" ? A2A_PUBLIC_LINK_HOLDER : peerName(peer, host);
 }
 
 /** The host an address answers at, and nothing after it. Undefined when it will not parse. */
@@ -466,14 +492,66 @@ export function counterpartPeerId(
   return row.direction === "export" ? row.granteePeerId : (publication?.hostPeerId ?? "");
 }
 
-export function shortKeyId(keyId: string): string {
-  return keyId.length > 16 ? `${keyId.slice(0, 16)}…` : keyId;
+/** As much of a roster row as a name needs. A whole row is fine. */
+export type A2aNamedAgent = { id: string; name?: string; identity?: { name?: string } | null };
+
+/** The roster's name for an agent, the one every other surface shows, or undefined. */
+export function rosterName(agent: A2aNamedAgent | undefined): string | undefined {
+  return agent?.identity?.name?.trim() || agent?.name?.trim() || undefined;
 }
 
-export function publicationName(publication: A2aPublicationRow | undefined, publicationId: string): string {
-  const name = publication?.displayName?.trim();
-  if (name) return name;
-  return publication ? publication.hostAgentId : `Agent ${publicationId.slice(0, 8)}`;
+/**
+ * What THIS installation calls the agent behind a publication.
+ *
+ * One of OURS is called what the roster calls it, then the name on its share
+ * card, and its id only when there is nothing else. The card's name is what the
+ * other side sees, and a card left unnamed shows them the neutral name; neither
+ * is how the operator knows their own agent, and the row on "Who has access"
+ * that said "eira" was the id of an agent the roster calls something else.
+ *
+ * A PEER'S is called by its card, and never by its `hostAgentId`: that is the
+ * other operator's private word for their agent. An import has a better name
+ * still, its own roster row (`importedAgentName`); this is for the rows that
+ * have no import behind them.
+ */
+export function publicationName(
+  publication: A2aPublicationRow | undefined,
+  roster: readonly A2aNamedAgent[],
+): string {
+  if (!publication) return A2A_NEUTRAL_SHARE_NAME;
+  if (publication.isLocal) {
+    const agent = roster.find((row) => row.id === publication.hostAgentId);
+    return rosterName(agent) || publication.displayName?.trim() || publication.hostAgentId;
+  }
+  return publication.displayName?.trim() || A2A_NEUTRAL_SHARE_NAME;
+}
+
+/**
+ * What this installation calls an agent that was shared with it: its own roster
+ * row's name, which the operator may have changed, then the card it arrived
+ * with.
+ */
+export function importedAgentName(
+  row: Pick<A2aImportedAgentRow, "localAgentId">,
+  publication: A2aPublicationRow | undefined,
+  roster: readonly A2aNamedAgent[],
+): string {
+  const agent = roster.find((entry) => entry.id === row.localAgentId);
+  return rosterName(agent) || publicationCard(publication).displayName;
+}
+
+/**
+ * The sentence under one of our own agents when the other side sees it by
+ * another name, or null when the two agree.
+ *
+ * The row names the agent the way the operator knows it; the card's name is
+ * what a person holding the link is shown, and that is worth saying when it
+ * differs, most of all when it is the neutral name because nobody wrote one.
+ */
+export function sharedAsWords(publication: A2aPublicationRow | undefined, ownName: string): string | null {
+  if (!publication?.isLocal) return null;
+  const shown = publicationCard(publication).displayName;
+  return shown === ownName ? null : `They see it as “${shown}”.`;
 }
 
 /**

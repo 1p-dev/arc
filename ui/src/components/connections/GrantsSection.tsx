@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState } from "react";
-import { Pencil, ShieldCheck, ShieldOff } from "lucide-react";
+import { Globe, Pencil, Server, ShieldCheck, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
 
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
@@ -12,16 +12,26 @@ import { useGateway } from "@/gateway/hooks";
 import {
   A2A_PEER_LABEL_MAX_CHARS,
   counterpartPeerId,
+  grantHolderName,
   grantStateWords,
+  importedAgentName,
+  importedLocalAgent,
+  ownPublicationAgent,
   peerName,
+  publicationCard,
   publicationName,
-  shortKeyId,
   type A2aGrantDirection,
   type A2aGrantRow,
+  type A2aImportedAgentRow,
   type A2aPeerRow,
   type A2aPublicationRow,
 } from "@/lib/a2a-connections";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { shareCardAvatarSubject } from "@/lib/share-card-face";
 import { cn } from "@/lib/utils";
+import { useAgentList } from "@/monitors/hooks";
+
+const NO_IMPORTS: A2aImportedAgentRow[] = [];
 
 /** The words for each direction: one owner, so the heading, its line and the empty state agree. */
 const WORDS: Record<
@@ -57,10 +67,19 @@ const WORDS: Record<
  * out and what it has been given, and a grant belongs to exactly one of those,
  * so each tab draws this block for its own direction. A mixed list made the
  * person read "which way does this one run" off every row.
+ *
+ * A ROW SAYS WHICH AGENT AND WHO HAS IT, each with its face (operator,
+ * 2026-09-23). The agent is named and drawn as it is everywhere else here: one
+ * of ours by its roster row, one we were given by the roster row its import
+ * minted. Who has it is an installation, drawn as one (an icon, since there is
+ * no agent or person to give a face), or a public link. No key, peer id or
+ * grant id is printed: they are not names, and "Installation @open" was a
+ * public link's reserved grantee read as if it were somebody.
  */
 export function GrantsSection({
   direction,
   grants,
+  imported = NO_IMPORTS,
   peerById,
   publicationById,
   peerHostById,
@@ -68,12 +87,15 @@ export function GrantsSection({
 }: {
   direction: A2aGrantDirection;
   grants: A2aGrantRow[];
+  /** Agents shared with us, so an approval we were given is named as its import is. */
+  imported?: A2aImportedAgentRow[];
   peerById: Map<string, A2aPeerRow>;
   publicationById: Map<string, A2aPublicationRow>;
   peerHostById: Map<string, string>;
   onChanged: () => Promise<void>;
 }) {
   const gateway = useGateway();
+  const roster = useAgentList();
   const heading = useRef<HTMLHeadingElement>(null);
   const { confirm, dialog } = useConfirmDialog();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -94,19 +116,38 @@ export function GrantsSection({
     [grants, direction],
   );
 
-  // The OTHER installation, which for access we were given is the agent's host
-  // and not the row's grantee (that is us).
+  const importByGrant = useMemo(() => new Map(imported.map((row) => [row.grantId, row])), [imported]);
+
+  // The OTHER side, which for access we were given is the agent's host and not
+  // the row's grantee (that is us). A public link has no installation at all.
   const otherSide = (row: A2aGrantRow) => {
     const peerId = counterpartPeerId(row, publicationById.get(row.publicationId));
-    const peer = peerById.get(peerId);
-    return { peer, name: peerName(peer, peerId, peerHostById.get(peerId)) };
+    const peer = row.granteeKind === "open" ? undefined : peerById.get(peerId);
+    return { peer, name: grantHolderName(row, peer, peerHostById.get(peerId)) };
+  };
+
+  // The agent the row is about, named and drawn as the rest of the product does.
+  const agentOf = (row: A2aGrantRow) => {
+    const publication = publicationById.get(row.publicationId);
+    const imports = row.direction === "import" ? importByGrant.get(row.grantId) : undefined;
+    const name = imports
+      ? importedAgentName(imports, publication, roster)
+      : publicationName(publication, roster);
+    const agent = imports ? importedLocalAgent(imports, roster) : ownPublicationAgent(publication, roster);
+    const face = shareCardAvatarSubject({ card: publicationCard(publication), displayName: name, agent });
+    return { name, face };
   };
 
   const revoke = async (row: A2aGrantRow) => {
     const who = otherSide(row).name;
-    const what = publicationName(publicationById.get(row.publicationId), row.publicationId);
+    const what = agentOf(row).name;
     const go = await confirm({
-      title: row.direction === "export" ? `End ${who}'s access to ${what}?` : `End your access to ${what} on ${who}?`,
+      title:
+        row.granteeKind === "open"
+          ? `End public access to ${what}?`
+          : row.direction === "export"
+            ? `End ${who}'s access to ${what}?`
+            : `End your access to ${what} on ${who}?`,
       description: "This ends only this one connection. Anything already sent stays where it went.",
       action: "End access",
     });
@@ -151,6 +192,8 @@ export function GrantsSection({
         <ul className="space-y-2">
           {rows.map((row) => {
             const { peer, name } = otherSide(row);
+            const agent = agentOf(row);
+            const HolderIcon = row.granteeKind === "open" ? Globe : Server;
             const ended = row.state === "revoked";
             return (
               <li
@@ -161,13 +204,34 @@ export function GrantsSection({
                 )}
                 data-a2a-grant={row.grantId}
               >
+                <img
+                  src={getAgentAvatarUrl(agent.face)}
+                  onError={handleAvatarError(agent.face)}
+                  alt=""
+                  aria-hidden="true"
+                  className={cn("h-9 w-9 shrink-0 rounded-full object-cover", ended && "opacity-60")}
+                  data-a2a-grant-face="agent"
+                  draggable={false}
+                />
                 <div className="min-w-0 flex-1">
-                  <p className={cn("truncate text-sm font-medium", ended ? "text-muted-foreground" : "text-foreground")}>
-                    {publicationName(publicationById.get(row.publicationId), row.publicationId)}
+                  <p
+                    className={cn("truncate text-sm font-medium", ended ? "text-muted-foreground" : "text-foreground")}
+                    data-a2a-grant-agent="true"
+                  >
+                    {agent.name}
                   </p>
-                  <p className="truncate text-[11px] text-muted-foreground">
-                    {name}
-                    {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
+                  {/* WHO HAS IT: an installation or a public link, with an
+                      icon rather than a face, because neither is an agent or a
+                      person. */}
+                  <p className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
+                    <HolderIcon
+                      className="h-3.5 w-3.5 shrink-0"
+                      aria-hidden="true"
+                      data-a2a-grant-face={row.granteeKind === "open" ? "public-link" : "installation"}
+                    />
+                    <span className="truncate" data-a2a-grant-holder="true">
+                      {name}
+                    </span>
                   </p>
                   {/* The state only. Which way it runs is the heading's to say,
                       now that a block holds one direction. */}
@@ -202,7 +266,7 @@ export function GrantsSection({
                 {peer && renamingId === row.grantId ? (
                   <RenameConnection
                     current={peer.label}
-                    fallback={peerName(undefined, peer.peerId, peerHostById.get(peer.peerId))}
+                    fallback={peerName(undefined, peerHostById.get(peer.peerId))}
                     busy={busyId === row.grantId}
                     onSave={(label) => void rename(row, peer, label)}
                     onCancel={() => setRenamingId(null)}
@@ -234,7 +298,7 @@ function RenameConnection({
   onCancel,
 }: {
   current: string | undefined;
-  /** What the row will say with no name: its address, or the start of its key. */
+  /** What the row will say with no name: its address, or "Another installation". */
   fallback: string;
   busy: boolean;
   onSave: (label: string | null) => void;

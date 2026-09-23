@@ -17,12 +17,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => {
   const request = vi.fn();
   // One client for the life of the page, as the real context gives.
-  return { request, gateway: { request }, search: "", toastError: vi.fn() };
+  return {
+    request,
+    gateway: { request },
+    search: "",
+    toastError: vi.fn(),
+    roster: [] as Array<{ id: string; name?: string; identity?: { name?: string } }>,
+  };
 });
 
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => h.gateway }));
 vi.mock("@/contexts/HeaderSearchContext", () => ({ useHeaderSearch: () => ({ query: h.search }) }));
 vi.mock("sonner", () => ({ toast: { error: h.toastError, success: vi.fn() } }));
+vi.mock("@/monitors/hooks", () => ({ useAgentList: () => h.roster }));
 
 import { PEOPLE_PAGE_SIZE, PeopleSection } from "@/components/connections/PeopleSection";
 import { PERSON_AVATAR_URL, getAgentAvatarUrl } from "@/lib/agentAvatar";
@@ -111,6 +118,11 @@ function renderTab() {
   );
 }
 
+async function findRow(id: string): Promise<HTMLElement> {
+  await waitFor(() => expect(document.querySelector(`[data-people-contact="${id}"]`)).not.toBeNull());
+  return contactRow(id);
+}
+
 function contactRow(id: string): HTMLElement {
   const row = document.querySelector<HTMLElement>(`[data-people-contact="${id}"]`);
   if (!row) throw new Error(`no row for ${id}`);
@@ -121,12 +133,29 @@ beforeEach(() => {
   h.request.mockReset();
   h.request.mockImplementation(answer);
   h.search = "";
+  h.roster = [];
   rows = [];
 });
 
 afterEach(cleanup);
 
 describe("People & agents", () => {
+  it("names a public link's agent as the roster does, in the row and in the filter", async () => {
+    // Our agent, so the roster's name, over the name on its share card.
+    h.roster = [{ id: "support", name: "support", identity: { name: "Support desk" } }];
+    rows = [
+      remote(3, {
+        metadata: { connection: { channel: "open-link", publicationId: "pub_1", name: "old" } },
+        channels: [{ id: "b", channel: "open-link", address: "pub_1/v", verified: false }],
+      }),
+    ];
+    renderTab();
+    expect(await within(await findRow("contact_03")).findByText("Person · Support desk")).toBeInTheDocument();
+    const select = screen.getByRole("combobox", { name: "Connection" });
+    expect(within(select).getByRole("option", { name: "Support desk" })).toBeInTheDocument();
+    expect(within(select).queryByRole("option", { name: "support" })).toBeNull();
+  });
+
   it("lists the Connections contacts with face, name, kind, connection, handle and a tick only when verified", async () => {
     rows = [
       remote(1, { isAgent: true, handle: "c-7kq2", channels: [{ id: "a", channel: "a2a", address: "key_nordvik/s1", verified: true }] }),

@@ -54,7 +54,7 @@ export function ConnectionsPanels({
       <TabsContent value="sharedWithYou" className="mt-0 space-y-8">
         <RequestAccessSection requests={data.requests} {...lookups} />
         <ImportedAgentsSection imported={data.imported} {...lookups} />
-        <GrantsSection direction="import" grants={data.grants} {...lookups} />
+        <GrantsSection direction="import" grants={data.grants} imported={data.imported} {...lookups} />
         <JoinChatSection />
       </TabsContent>
       <TabsContent value="publicLinks" className="mt-0 space-y-8">

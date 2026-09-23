@@ -14,9 +14,11 @@ import {
   importedUnavailableReason,
   counterpartPeerId,
   peerHosts,
+  grantHolderName,
+  importedAgentName,
   peerName,
   publicationName,
-  shortKeyId,
+  sharedAsWords,
   REMOTE_AGENT_CONTROL_REASON,
 } from "@/lib/a2a-connections";
 
@@ -158,16 +160,21 @@ describe("the wire vocabulary the UI copies", () => {
     expect(A2A_HUMAN_ONLY_RPC).not.toContain(A2A_RPC.openCreate);
   });
 
-  it("names an installation by the best name it truthfully has: a given name, then its host, then its key", () => {
+  it("names an installation by the best name it truthfully has, and never by an id", () => {
     const peer = { peerId: "peer_1", keyId: "key_abcdef0123456789", label: "Nordvik", isSelf: false, createdAtMs: 0 };
-    expect(peerName(peer, "peer_1", "nordvik.example")).toBe("Nordvik");
-    expect(peerName({ ...peer, label: "  " }, "peer_1", "nordvik.example")).toBe("nordvik.example");
-    expect(peerName({ ...peer, label: undefined }, "peer_1")).toBe("Installation key_abcd");
-    expect(peerName(undefined, "peer_longid")).toBe("Installation peer_lon");
-    // A row whose chain is broken names nobody rather than an empty id.
-    expect(peerName(undefined, "")).toBe("Another installation");
-    // And the key always rides along, because two may be given one name.
-    expect(shortKeyId(peer.keyId)).toBe("key_abcdef012345…");
+    expect(peerName(peer, "nordvik.example")).toBe("Nordvik");
+    expect(peerName({ ...peer, label: "  " }, "nordvik.example")).toBe("nordvik.example");
+    // No name and no address: plain words, not the start of its key
+    // (operator, 2026-09-23: no key, peer or grant id is ever a name).
+    expect(peerName({ ...peer, label: undefined })).toBe("Another installation");
+    expect(peerName(undefined)).toBe("Another installation");
+  });
+
+  it("calls a public link's grant a public link, never its reserved grantee", () => {
+    // The row said "Installation @open" (operator report, 2026-09-23).
+    expect(grantHolderName({ granteeKind: "open" }, undefined)).toBe("Public link");
+    expect(grantHolderName({ granteeKind: "open" }, undefined, "open.example")).toBe("Public link");
+    expect(grantHolderName({ granteeKind: "peer" }, undefined, "asker.example")).toBe("asker.example");
   });
 
   it("learns a host from what the lists already carry, and only the host", () => {
@@ -222,7 +229,7 @@ describe("the wire vocabulary the UI copies", () => {
       ],
     );
     expect(Object.fromEntries(hosts)).toEqual({ peer_7: "asker.example" });
-    expect(peerName({ peerId: "peer_7", keyId: "k7", isSelf: false, createdAtMs: 0 }, "peer_7", hosts.get("peer_7"))).toBe(
+    expect(peerName({ peerId: "peer_7", keyId: "k7", isSelf: false, createdAtMs: 0 }, hosts.get("peer_7"))).toBe(
       "asker.example",
     );
   });
@@ -235,17 +242,40 @@ describe("the wire vocabulary the UI copies", () => {
     expect(counterpartPeerId({ direction: "import", granteePeerId: "peer_self" }, undefined)).toBe("");
   });
 
-  it("falls back to the host's own agent id when a publication has no name", () => {
-    const publication = {
-      publicationId: "pub_2",
-      hostPeerId: "peer_1",
-      hostAgentId: "planner",
-      isLocal: false,
-      createdAtMs: 0,
-    };
-    expect(publicationName(publication, "pub_2")).toBe("planner");
-    expect(publicationName({ ...publication, displayName: "Planner" }, "pub_2")).toBe("Planner");
-    expect(publicationName(undefined, "pub_2abcdef")).toBe("Agent pub_2abc");
+  it("names one of our agents as the roster does, then by its card, and its id only as a last resort", () => {
+    const ours = { publicationId: "pub_1", hostPeerId: "peer_self", hostAgentId: "eira", isLocal: true, createdAtMs: 0 };
+    const roster = [{ id: "eira", name: "Eira", identity: { name: "Eira Lund" } }];
+    // The screenshot's row: a share nobody named read "eira", the agent's id.
+    expect(publicationName(ours, roster)).toBe("Eira Lund");
+    expect(publicationName(ours, [{ id: "eira", name: "Eira" }])).toBe("Eira");
+    expect(publicationName({ ...ours, displayName: "Testy" }, roster)).toBe("Eira Lund");
+    expect(publicationName({ ...ours, displayName: "Testy" }, [])).toBe("Testy");
+    expect(publicationName(ours, [])).toBe("eira");
+  });
+
+  it("names a peer's agent by its card, never by the other operator's id for it", () => {
+    const theirs = { publicationId: "pub_2", hostPeerId: "peer_1", hostAgentId: "planner", isLocal: false, createdAtMs: 0 };
+    // Even when a local agent happens to share the id.
+    const roster = [{ id: "planner", name: "Our planner" }];
+    expect(publicationName(theirs, roster)).toBe("A shared agent");
+    expect(publicationName({ ...theirs, displayName: "Planner" }, roster)).toBe("Planner");
+    // A row whose publication is gone names no id fragment either.
+    expect(publicationName(undefined, roster)).toBe("A shared agent");
+  });
+
+  it("names an imported agent by its own roster row first, as the operator may have renamed it", () => {
+    const theirs = { publicationId: "pub_2", hostPeerId: "peer_1", hostAgentId: "planner", isLocal: false, displayName: "Planner", createdAtMs: 0 };
+    const row = { localAgentId: "a2a:peer_1:planner" };
+    expect(importedAgentName(row, theirs, [{ id: row.localAgentId, name: "Their planner" }])).toBe("Their planner");
+    expect(importedAgentName(row, theirs, [])).toBe("Planner");
+    expect(importedAgentName(row, undefined, [])).toBe("A shared agent");
+  });
+
+  it("says what the other side sees only when it is not what the row says", () => {
+    const ours = { publicationId: "pub_1", hostPeerId: "peer_self", hostAgentId: "eira", isLocal: true, createdAtMs: 0 };
+    expect(sharedAsWords(ours, "Eira")).toBe("They see it as “A shared agent”.");
+    expect(sharedAsWords({ ...ours, displayName: "Eira" }, "Eira")).toBeNull();
+    expect(sharedAsWords({ ...ours, isLocal: false, displayName: "Other" }, "Eira")).toBeNull();
   });
 });
 

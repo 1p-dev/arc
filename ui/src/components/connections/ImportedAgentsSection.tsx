@@ -11,11 +11,11 @@ import { useConfirmDialog } from "@/components/connections/useConfirmDialog";
 import { a2aImportedRemove } from "@/gateway/a2aApi";
 import { useGateway } from "@/gateway/hooks";
 import {
+  importedAgentName,
   importedLocalAgent,
   importedUnavailableReason,
   peerName,
   publicationCard,
-  shortKeyId,
   type A2aImportedAgentRow,
   type A2aPeerRow,
   type A2aPublicationRow,
@@ -62,11 +62,9 @@ export function ImportedAgentsSection({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const remove = async (row: A2aImportedAgentRow) => {
-    // The CARD's name, not `publicationName`, which falls back to the host's
-    // own agent id. The row above already draws the card; a confirm dialog and
-    // a toast naming the other operator's private word for their agent is the
-    // same defect in a smaller place.
-    const what = publicationCard(publicationById.get(row.publicationId)).displayName;
+    // The name the row shows: this installation's roster name for it, then its
+    // card's, and never the other operator's private word for their agent.
+    const what = importedAgentName(row, publicationById.get(row.publicationId), roster);
     const go = await confirm({
       title: `Remove ${what} from your agents?`,
       description: "This takes it out of your agent list. If access has not been ended, it is ended too.",
@@ -102,6 +100,7 @@ export function ImportedAgentsSection({
           {imported.map((row) => {
             const unavailable = importedUnavailableReason(row);
             const peer = peerById.get(row.peerId);
+            const publication = publicationById.get(row.publicationId);
             return (
               <li key={row.localAgentId} data-a2a-imported={row.localAgentId}>
                 {/* The card its operator wrote, with the picture this
@@ -112,7 +111,9 @@ export function ImportedAgentsSection({
                     THE FACE IS THE ROSTER ROW'S, which carries that imported
                     picture, so this row and the agent list cannot disagree:
                     with no picture imported, both fall back to the one face
-                    generated from the local agent id.
+                    generated from the local agent id. So is THE NAME: the
+                    roster's, which the operator may have changed, before the
+                    card's.
 
                     The unavailable sentence keeps `{roster}`'s attribute: "this
                     agent is usable" is a fact the browser journey asserts, and
@@ -121,13 +122,12 @@ export function ImportedAgentsSection({
                     became available, because the words it waited for had been
                     deleted rather than changed. */}
                 <ShareCard
-                  card={publicationCard(publicationById.get(row.publicationId))}
+                  card={{ ...publicationCard(publication), displayName: importedAgentName(row, publication, roster) }}
                   agent={importedLocalAgent(row, roster)}
                   direction="import"
                   footnote={
                     <>
-                      {peerName(peer, row.peerId, peerHostById.get(row.peerId))}
-                      {peer ? ` · ${shortKeyId(peer.keyId)}` : ""}
+                      {peerName(peer, peerHostById.get(row.peerId))}
                       {unavailable ? (
                         <span className="block" data-a2a-imported-unavailable={row.localAgentId}>
                           {unavailable}

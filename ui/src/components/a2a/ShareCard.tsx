@@ -1,5 +1,6 @@
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { shareCardAvatarSubject, type ShareCardAgent } from "@/lib/share-card-face";
 import {
   A2A_NEUTRAL_SHARE_NAME,
   type A2aGrantDirection,
@@ -27,7 +28,7 @@ import { cn } from "@/lib/utils";
  * in an `<img src>`, because that would be a request from the operator's
  * browser to somebody else's host, and a tracking pixel with it.
  *
- * WHOSE FACE, IN ONE RULE (`shareCardAvatarSubject` below). A card about an
+ * WHOSE FACE, IN ONE RULE (`shareCardAvatarSubject`, `lib/share-card-face.ts`). A card about an
  * agent this instance HAS -- one of ours that is shared, or one that was
  * imported and sits in the roster -- draws THAT agent through
  * `lib/agentAvatar.ts`, so it wears the face the roster, the picker and the
@@ -123,63 +124,4 @@ export function ShareCard({
       </div>
     </div>
   );
-}
-
-/** As much of a roster row as a face needs. A whole row is fine. */
-export type ShareCardAgent = {
-  id: string;
-  name?: string;
-  identity?: { avatarUrl?: string; emoji?: string; name?: string } | null;
-};
-
-/**
- * Who `lib/agentAvatar.ts` is asked to draw for a card.
- *
- * WITH A LOCAL AGENT, that agent: its own picture, and without one the same
- * generated face (or brand mark) every other surface falls back to, because the
- * seed is its id on this instance. The roster's path comes first and the card's
- * second, which are the same file for an import; the card's covers the moment
- * before the roster has answered.
- *
- * WITHOUT ONE, the card's imported picture, and failing that a face seeded on
- * the NAME and never on an agent id.
- *
- * Both paths go through `isLocallyServedPath`, the agent's included: a roster
- * row's `avatarUrl` is a path this runtime built, and this is what keeps the
- * `<img>` same-origin if that ever stops being true.
- */
-function shareCardAvatarSubject(params: {
-  card: A2aShareCardData;
-  displayName: string;
-  agent?: ShareCardAgent;
-}): ShareCardAgent {
-  const { card, displayName, agent } = params;
-  const cardPath = isLocallyServedPath(card.avatarPath) ? card.avatarPath : undefined;
-  if (agent) {
-    const ownPath = agent.identity?.avatarUrl;
-    return {
-      id: agent.id,
-      name: agent.name,
-      identity: { ...agent.identity, avatarUrl: isLocallyServedPath(ownPath) ? ownPath : cardPath },
-    };
-  }
-  return {
-    id: `a2a-share:${displayName}`,
-    name: displayName,
-    identity: { name: displayName, ...(cardPath ? { avatarUrl: cardPath } : {}) },
-  };
-}
-
-/**
- * Is this reference safe to put in an `<img src>`?
- *
- * Only a same-origin path is, and the rule is `remoteAuthorPresentation.ts`'s:
- * `getAgentAvatarUrl` passes an absolute `http(s):`, `data:` or `blob:` value
- * straight through, which for anything another instance had a hand in would be
- * a request to somebody else's host from the operator's browser. The runtime
- * only ever sends a local path here, and this is the check that keeps that true
- * if something upstream ever stops being careful.
- */
-function isLocallyServedPath(value: string | undefined): value is string {
-  return Boolean(value && value.startsWith("/") && !value.startsWith("//"));
 }

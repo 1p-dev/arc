@@ -106,7 +106,7 @@ export function useHostedChatView(params: {
             new Map(
               peers
                 .filter((peer) => !peer.isSelf)
-                .map((peer) => [peer.peerId, peerName(peer, peer.peerId, hosts.get(peer.peerId))]),
+                .map((peer) => [peer.peerId, peerName(peer, hosts.get(peer.peerId))]),
             ),
           );
         })
@@ -195,7 +195,7 @@ export function useHostedChatView(params: {
   const peerId = useMemo(() => (hostedChat ? a2aSharedChatPeerId(messages) : null), [hostedChat, messages]);
   return useMemo(() => {
     if (!hostedChat) return null;
-    const otherSideName = (peerId ? connectionLabels.get(peerId) : undefined) ?? peerName(undefined, "");
+    const otherSideName = (peerId ? connectionLabels.get(peerId) : undefined) ?? peerName(undefined);
     return { agentName, otherSideName, connectionLabels, speakerContacts, agentSandboxed, ownerRefusal };
   }, [hostedChat, peerId, connectionLabels, speakerContacts, agentName, agentSandboxed, ownerRefusal]);
 }

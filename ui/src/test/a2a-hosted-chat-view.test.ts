@@ -115,7 +115,7 @@ describe("the other side of a shared chat, by name", () => {
     await waitFor(() => expect(result.current?.otherSideName).toBe("Acme Ltd"));
   });
 
-  it("falls back to the start of its key when it gave no address", async () => {
+  it("is plain words, never the start of its key, when it gave no address", async () => {
     peerList.result = {
       peers: [{ peerId: PEER, keyId: "abcdef0123456789", isSelf: false, createdAtMs: 0 }],
       grants: [grant(false)],
@@ -123,7 +123,11 @@ describe("the other side of a shared chat, by name", () => {
 
     const { result } = view();
 
-    await waitFor(() => expect(result.current?.otherSideName).toBe("Installation abcdef01"));
+    // The label, which exists only once the list has answered: the fallback
+    // before it would pass this for the wrong reason.
+    await waitFor(() => expect(result.current?.connectionLabels.get(PEER)).toBe("Another installation"));
+    expect(result.current?.otherSideName).toBe("Another installation");
+    expect(result.current?.otherSideName).not.toContain("abcdef");
   });
 });
 
