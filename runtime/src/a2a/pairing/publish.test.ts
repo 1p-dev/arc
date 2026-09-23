@@ -126,6 +126,29 @@ describe("the share link and the profile on its card", () => {
   });
 });
 
+describe("an agent somebody else shares with us", () => {
+  // Operator, 2026-09-23: "make sure an agent cant share another shared agent".
+  // An imported agent runs on another installation; re-publishing it would hand
+  // out access that installation granted to us alone.
+  it("cannot be shared onwards, and nothing is written", async () => {
+    env.writeAgentsConfig([{ id: "main" }, { id: "their-rae", runtime: { type: "a2a" } }]);
+    const result = await publishLocalAgent({ agentId: "their-rae", origin: ORIGIN, caller: OPERATOR });
+    expect(result).toMatchObject({ ok: false, reason: "imported_agent" });
+    expect(listA2aPublications()).toEqual([]);
+  });
+
+  it("cannot be shared onwards by an agent either", async () => {
+    env.writeAgentsConfig([{ id: "main" }, { id: "their-rae", runtime: { type: "a2a" } }]);
+    const result = await publishLocalAgent({
+      agentId: "their-rae",
+      origin: ORIGIN,
+      caller: { kind: "agent", agentId: "main", scopes: [A2A_PAIRING_SCOPE] } as A2aPairingCaller,
+    });
+    expect(result).toMatchObject({ ok: false, reason: "imported_agent" });
+    expect(listA2aPublications()).toEqual([]);
+  });
+});
+
 describe("publishing into a project", () => {
   it("files the publication where the publisher said", async () => {
     const project = createProject({ name: "Acme" });
