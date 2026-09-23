@@ -1,21 +1,24 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ApiKeyScope } from "../canon/api-key-scopes.js";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { EASY_DB_SCHEMA_VERSION, migrateEasyDb } from "../easy-db/schema.js";
 import {
   API_KEY_TOKEN_PREFIX,
   HISTORY_READ_SERVICE_KEY_NAME,
   createApiKey,
+  describeApiKeyScopeProblem,
   ensureHistoryReadServiceApiKey,
   generateApiKey,
   hashApiKey,
   listApiKeys,
+  mintApiKeyId,
   resolveApiKeyByToken,
   revokeApiKey,
   touchApiKeyUsage,
-  type ApiKeyScope,
 } from "./api-keys-store.js";
 
 let directory = "";
@@ -59,6 +62,97 @@ describe("api_keys migration", () => {
     // that a new migration must be acknowledged by a person lives in
     // `easy-db/schema.test.ts`, where it is the subject rather than a detail.
     expect(readSchemaVersion()).toBe(String(EASY_DB_SCHEMA_VERSION));
+  });
+});
+
+describe("api_keys.contact_id", () => {
+  it("is added to a table made before it, once, without a schema-version bump, and old rows read as no contact", () => {
+    closeEasyDb();
+    const path = join(directory, "legacy.db");
+    // The table as it stood before harness keys: no contact_id column.
+    const legacy = new DatabaseSync(path);
+    legacy.exec(`CREATE TABLE api_keys (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, key_prefix TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE,
+      scopes_json TEXT NOT NULL CHECK (json_valid(scopes_json)), created_at INTEGER NOT NULL,
+      expires_at INTEGER, revoked_at INTEGER, last_used_at INTEGER, use_count INTEGER NOT NULL DEFAULT 0 CHECK (use_count >= 0)
+    )`);
+    legacy
+      .prepare(
+        "INSERT INTO api_keys (id, name, key_prefix, key_hash, scopes_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run("ak_old", "old key", "ek_old", "hash-old", JSON.stringify(["completions"]), 1);
+    legacy.close();
+
+    setEasyDbPathForTests(path);
+    const db = getEasyDb();
+    const columns = () =>
+      (db.prepare("PRAGMA table_info(api_keys)").all() as Array<{ name: string }>).map((column) => column.name);
+    expect(columns()).toContain("contact_id");
+    migrateEasyDb(db); // Idempotent: a second run adds nothing and does not throw.
+    expect(columns().filter((name) => name === "contact_id")).toHaveLength(1);
+    expect(
+      (db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get() as { value: string }).value,
+    ).toBe(String(EASY_DB_SCHEMA_VERSION));
+    expect(storedRecord("ak_old")).toMatchObject({ name: "old key", scopes: ["completions"], contactId: null });
+  });
+});
+
+describe("harness keys (MCP scopes)", () => {
+  it("stores the contact with the key and reads it back through every lookup", () => {
+    const id = mintApiKeyId();
+    const { record, token } = createApiKey({
+      id,
+      name: "Claude Code",
+      scopes: ["mcp.read", "mcp.chat"],
+      contactId: "contact_1",
+    });
+    expect(record).toMatchObject({ id, scopes: ["mcp.read", "mcp.chat"], contactId: "contact_1" });
+    expect(resolveApiKeyByToken(token)).toMatchObject({ id, contactId: "contact_1", scopes: ["mcp.read", "mcp.chat"] });
+    expect(storedRecord(id)?.contactId).toBe("contact_1");
+    // A model key has no contact.
+    expect(createApiKey({ name: "model key" }).record.contactId).toBeNull();
+  });
+
+  it("never makes a harness key without a contact, nor gives a model key one", () => {
+    expect(() => createApiKey({ name: "x", scopes: ["mcp.read"] })).toThrow(/needs a contact/);
+    expect(() => createApiKey({ name: "x", scopes: ["mcp.read"], contactId: "  " })).toThrow(/needs a contact/);
+    expect(() => createApiKey({ name: "x", scopes: ["completions"], contactId: "contact_1" })).toThrow(
+      /only a key with MCP scopes/,
+    );
+    expect(listApiKeys()).toEqual([]);
+  });
+
+  it("refuses a scope set that is not one surface's: mixed families, mcp.owner alone, empty, unknown", () => {
+    for (const scopes of [
+      ["mcp.read", "completions"],
+      ["history.read", "mcp.chat"],
+      ["mcp.owner"],
+      ["mcp.owner", "mcp.read"],
+      [],
+      ["mcp.admin"],
+    ]) {
+      expect(describeApiKeyScopeProblem(scopes), JSON.stringify(scopes)).not.toBeNull();
+      expect(
+        () => createApiKey({ name: "x", scopes: scopes as ApiKeyScope[], contactId: "contact_1" }),
+        JSON.stringify(scopes),
+      ).toThrow();
+    }
+    expect(describeApiKeyScopeProblem(["mcp.owner", "mcp.chat"])).toBeNull();
+    expect(describeApiKeyScopeProblem(["history.read", "completions"])).toBeNull();
+    expect(listApiKeys()).toEqual([]);
+  });
+
+  it("keeps MCP scopes when it reads a row back, and drops a scope nobody knows", () => {
+    const { record } = createApiKey({ name: "harness", scopes: ["mcp.memory", "mcp.decide"], contactId: "contact_1" });
+    getEasyDb()
+      .prepare("UPDATE api_keys SET scopes_json = ? WHERE id = ?")
+      .run(JSON.stringify(["mcp.memory", "mcp.admin", "mcp.decide"]), record.id);
+    expect(storedRecord(record.id)?.scopes).toEqual(["mcp.memory", "mcp.decide"]);
+  });
+
+  it("takes only an id it could have minted", () => {
+    expect(mintApiKeyId()).toMatch(/^ak_[A-Za-z0-9_-]{22}$/);
+    expect(() => createApiKey({ id: "contact_1", name: "x" })).toThrow(/start with ak_/);
   });
 });
 

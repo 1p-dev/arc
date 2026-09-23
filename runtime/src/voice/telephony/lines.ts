@@ -4,6 +4,7 @@
  * boot. The tool (agents/tools/phone-line-tool.ts) is a thin caller of this.
  */
 import { randomBytes } from "node:crypto";
+import type { ApiKeyScope } from "../../canon/api-key-scopes.js";
 import {
   listRegisteredCallbacks,
   registerSubscriptionCallback,
@@ -14,7 +15,7 @@ import {
   registerSubscription,
   unregisterSubscriptionsByOwnerTag,
 } from "../../flowdown/ingress/subscriptions.js";
-import { type ApiKeyScope, createApiKey, listApiKeys, revokeApiKey } from "../../gateway/api-keys-store.js";
+import { createApiKey, listApiKeys, revokeApiKey } from "../../gateway/api-keys-store.js";
 import { webhookPublicBaseUrl } from "../../gateway/webhook-create.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { classifySessionKeyShape, normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";

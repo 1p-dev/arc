@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
-import { API_KEY_TOKEN_PREFIX } from "../api-keys-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
+import { findChannelContactRef, getContact, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
+import { API_KEY_TOKEN_PREFIX, MCP_KEY_CONTACT_CHANNEL, resolveApiKeyByToken } from "../api-keys-store.js";
 import { PROTOCOL_PROXY_ENDPOINTS } from "../protocol-proxy-endpoints.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { apiKeysHandlers } from "./api-keys.js";
@@ -56,10 +58,15 @@ let root = "";
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "api-keys-rpc-"));
+  // Contacts live in orchestration.db. Its test override also repoints
+  // easy.db, so it goes first and easy.db is set after it.
+  setOrchestrationDbPathForTests(join(root, "orchestration.db"));
   setEasyDbPathForTests(join(root, "easy.db"));
 });
 
 afterEach(() => {
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
   closeEasyDb();
   setEasyDbPathForTests(null);
   rmSync(root, { recursive: true, force: true });
@@ -105,6 +112,71 @@ describe("apikeys.create", () => {
     expect(broadcast).toHaveBeenCalledWith("apikeys.changed", {}, { dropIfSlow: true });
   });
 
+  it("makes a harness key with its own contact: channel mcp, the key id as address, an agent the operator verified", async () => {
+    const { respond, broadcast, run } = call("apikeys.create", {
+      name: "Claude Code (laptop)",
+      scopes: ["mcp.read", "mcp.chat"],
+    });
+    await run();
+    expect(ok(respond)?.[0]).toBe(true);
+    const payload = ok(respond)?.[1] as {
+      record: { id: string; scopes: string[]; contactId: string };
+      token: string;
+      contactId: string;
+    };
+    expect(payload.record.scopes).toEqual(["mcp.read", "mcp.chat"]);
+    expect(payload.contactId).toBe(payload.record.contactId);
+    expect(resolveApiKeyByToken(payload.token)).toMatchObject({ id: payload.record.id, contactId: payload.contactId });
+
+    const channel = findChannelContactRef({ channel: MCP_KEY_CONTACT_CHANNEL, address: payload.record.id });
+    expect(channel).toMatchObject({
+      contactId: payload.contactId,
+      isAgent: true,
+      verified: true,
+      verifiedBy: OPERATOR_VERIFIER,
+    });
+    expect(getContact(payload.contactId)).toMatchObject({ displayName: "Claude Code (laptop)", kind: "external" });
+    expect(broadcast).toHaveBeenCalledWith("apikeys.changed", {}, { dropIfSlow: true });
+  });
+
+  it("gives every harness key a contact of its own, and a model key none", async () => {
+    const first = await createKey({ name: "same name", scopes: ["mcp.read"] });
+    const second = await createKey({ name: "same name", scopes: ["mcp.read"] });
+    const model = await createKey({ name: "model" });
+    const contactOf = (created: Awaited<ReturnType<typeof createKey>>) =>
+      (ok(created.respond)![1] as { record: { contactId: string | null } }).record.contactId;
+    expect(contactOf(first)).toBeTruthy();
+    expect(contactOf(second)).toBeTruthy();
+    expect(contactOf(first)).not.toBe(contactOf(second));
+    expect(contactOf(model)).toBeNull();
+    expect("contactId" in (ok(model.respond)![1] as object)).toBe(false);
+  });
+
+  it("refuses mixed, owner-only and service scope sets before making a key or a contact", async () => {
+    for (const scopes of [
+      ["mcp.read", "completions"],
+      ["mcp.owner"],
+      ["mcp.owner", "mcp.read"],
+      ["history.read"],
+      ["phone-line"],
+      ["mcp.read", "mcp.bogus"],
+    ]) {
+      const { respond, broadcast, run } = call("apikeys.create", { name: "x", scopes });
+      await run();
+      expect(ok(respond)?.[0], JSON.stringify(scopes)).toBe(false);
+      expect(ok(respond)?.[2]?.code, JSON.stringify(scopes)).toBe(ErrorCodes.INVALID_REQUEST);
+      expect(broadcast).not.toHaveBeenCalled();
+    }
+    const listed = call("apikeys.list", {});
+    await listed.run();
+    expect((ok(listed.respond)![1] as { keys: unknown[] }).keys).toHaveLength(0);
+  });
+
+  it("accepts mcp.owner beside mcp.chat", async () => {
+    const created = await createKey({ name: "owner", scopes: ["mcp.chat", "mcp.owner"] });
+    expect(ok(created.respond)?.[0]).toBe(true);
+  });
+
   it("accepts an explicit scope list and a future expiry", async () => {
     const expiresAt = Date.now() + 60_000;
     const { respond, run } = call("apikeys.create", {
@@ -145,6 +217,8 @@ describe("apikeys.list", () => {
     expect(Number(keys[1]["createdAt"])).toBeGreaterThanOrEqual(Number(keys[2]["createdAt"]));
     for (const key of keys) {
       expect(Object.keys(key).toSorted()).toEqual([
+        // The contact a harness key speaks as, null on every other key.
+        "contactId",
         "createdAt",
         "expiresAt",
         "id",
@@ -167,6 +241,19 @@ describe("apikeys.list", () => {
 });
 
 describe("apikeys.revoke", () => {
+  it("revokes a harness key and leaves its contact, so history stays attributed", async () => {
+    const created = await createKey({ name: "lost laptop", scopes: ["mcp.read"] });
+    const { record, token } = ok(created.respond)![1] as { record: { id: string; contactId: string }; token: string };
+    const revoked = call("apikeys.revoke", { id: record.id });
+    await revoked.run();
+    expect(ok(revoked.respond)?.[0]).toBe(true);
+    expect(resolveApiKeyByToken(token)).toBeNull();
+    expect(getContact(record.contactId)).toMatchObject({ displayName: "lost laptop" });
+    expect(findChannelContactRef({ channel: MCP_KEY_CONTACT_CHANNEL, address: record.id })?.contactId).toBe(
+      record.contactId,
+    );
+  });
+
   it("revokes a key once and broadcasts; a second revoke errors", async () => {
     const created = await createKey();
     const id = (ok(created.respond)![1] as { record: { id: string } }).record.id;

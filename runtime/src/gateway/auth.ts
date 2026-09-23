@@ -1,9 +1,10 @@
 import type { IncomingMessage } from "node:http";
+import type { ApiKeyScope } from "../canon/api-key-scopes.js";
 import type { GatewayAuthConfig, GatewayTailscaleMode, GatewayTrustedProxyConfig } from "../config/config.js";
 import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { readTailscaleWhoisIdentity, type TailscaleWhoisIdentity } from "../infra/tailscale.js";
 import { safeEqualSecret } from "../security/secret-equal.js";
-import { API_KEY_TOKEN_PREFIX, resolveApiKeyByToken, touchApiKeyUsage, type ApiKeyScope } from "./api-keys-store.js";
+import { API_KEY_TOKEN_PREFIX, type ApiKeyRecord, resolveApiKeyByToken, touchApiKeyUsage } from "./api-keys-store.js";
 import {
   AUTH_RATE_LIMIT_SCOPE_API_KEY,
   AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET,
@@ -48,6 +49,12 @@ export type GatewayAuthResult = {
   apiKeyName?: string;
   /** Whether the usage log may keep a prompt excerpt for this key (#430). */
   apiKeyStorePreview?: boolean;
+  /**
+   * The whole resolved key, scopes and contact included, so a route that
+   * needs more than "the key holds this scope" reads it here rather than
+   * looking the token up a second time.
+   */
+  apiKey?: ApiKeyRecord;
   user?: string;
   reason?: string;
   /** Present when the request was blocked by the rate limiter. */
@@ -465,14 +472,27 @@ export async function authorizeGatewayConnect(params: AuthorizeGatewayConnectPar
   return { ok: false, reason: "unauthorized" };
 }
 
+/**
+ * `requiredApiKeyScope` is the scope an `ek_` key must hold for this route, or
+ * a list of which it must hold at least one (`/mcp` takes any MCP scope). The
+ * result carries the resolved key (`apiKey`), so every key route checks scopes
+ * against the same record.
+ *
+ * `auth` is the gateway's own credential, read only when the route also
+ * accepts it (`allowGatewayAuth`); a key-only route has none to pass, and a
+ * request that would need it without one is refused.
+ */
 export async function authorizeHttpGatewayConnect(
-  params: Omit<AuthorizeGatewayConnectParams, "authSurface"> & {
-    requiredApiKeyScope?: ApiKeyScope;
+  params: Omit<AuthorizeGatewayConnectParams, "authSurface" | "auth"> & {
+    auth?: ResolvedGatewayAuth;
+    requiredApiKeyScope?: ApiKeyScope | readonly ApiKeyScope[];
     allowGatewayAuth?: boolean;
   },
 ): Promise<GatewayAuthResult> {
-  const { requiredApiKeyScope, allowGatewayAuth = true, ...gatewayParams } = params;
+  const { requiredApiKeyScope, allowGatewayAuth = true, auth, ...gatewayParams } = params;
   if (requiredApiKeyScope) {
+    const acceptedScopes: readonly ApiKeyScope[] =
+      typeof requiredApiKeyScope === "string" ? [requiredApiKeyScope] : requiredApiKeyScope;
     const presented = gatewayParams.connectAuth?.token;
     const clientIp =
       gatewayParams.clientIp ??
@@ -492,7 +512,7 @@ export async function authorizeHttpGatewayConnect(
         };
       }
       const record = resolveApiKeyByToken(presented);
-      if (record?.scopes.includes(requiredApiKeyScope)) {
+      if (record?.scopes.some((scope) => acceptedScopes.includes(scope))) {
         gatewayParams.rateLimiter?.reset(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
         try {
           touchApiKeyUsage(record.id);
@@ -505,6 +525,7 @@ export async function authorizeHttpGatewayConnect(
           apiKeyId: record.id,
           apiKeyName: record.name,
           apiKeyStorePreview: record.storePreview,
+          apiKey: record,
         };
       }
       gatewayParams.rateLimiter?.recordFailure(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
@@ -517,8 +538,12 @@ export async function authorizeHttpGatewayConnect(
       return { ok: false, reason: presented ? "token_mismatch" : "token_missing" };
     }
   }
+  if (!auth) {
+    return { ok: false, reason: "unauthorized" };
+  }
   return authorizeGatewayConnect({
     ...gatewayParams,
+    auth,
     authSurface: "http",
   });
 }

@@ -23,14 +23,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The runtime's answer to `apikeys.create`: the plaintext token TOP-LEVEL,
- * beside the redacted record. Source of truth:
- * runtime/src/gateway/server-methods/api-keys.ts -> `respond(true, { record, token })`,
+ * beside the redacted record (and, for a harness key, the contact it speaks as).
+ * Source of truth: runtime/src/gateway/server-methods/api-keys.ts ->
+ * `respond(true, { record, token, ...contactId })`,
  * held there by runtime/src/gateway/server-methods/api-keys.test.ts
  * ("returns the plaintext token once, a redacted record, and broadcasts").
  * The anchor test at the bottom of this file fails if that moves.
  */
 const GATEWAY_HANDLER = "runtime/src/gateway/server-methods/api-keys.ts";
-const GATEWAY_CREATE_RESPOND = "respond(true, { record, token }, undefined);";
+const GATEWAY_CREATE_RESPOND =
+  "respond(true, { record, token, ...(record.contactId ? { contactId: record.contactId } : {}) }, undefined);";
 
 const TOKEN = "ek_live_abc123def456ghi789";
 

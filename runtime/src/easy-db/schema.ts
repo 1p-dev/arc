@@ -395,6 +395,16 @@ function ensureApiKeyStorePreviewColumn(db: DatabaseSync): void {
   }
 }
 
+function ensureApiKeyContactColumn(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(api_keys)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "contact_id")) {
+    // The contact a coding harness's key speaks as (channel `mcp`, address the
+    // key id). Contacts live in orchestration.db, so this is a soft reference,
+    // null for every key that is not a harness key (planning/easy-mcp/README.md).
+    db.exec("ALTER TABLE api_keys ADD COLUMN contact_id TEXT");
+  }
+}
+
 /**
  * The two columns only the REQUESTING side of a pairing fills in.
  *
@@ -2432,6 +2442,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   db.exec(`UPDATE instance_transfer_sets SET manifest=json_extract(data, '$.manifest'), data=json_remove(data, '$.manifest')
     WHERE json_type(data, '$.manifest') IS NOT NULL`);
   ensureApiKeyStorePreviewColumn(db);
+  ensureApiKeyContactColumn(db);
   ensureA2aPairingRequesterColumns(db);
   ensureA2aPairingCodeSaltColumn(db);
   ensureA2aPublicationProjectColumn(db);

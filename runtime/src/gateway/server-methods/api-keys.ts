@@ -1,5 +1,15 @@
+import { type ApiKeyScope, isMcpScope } from "../../canon/api-key-scopes.js";
 import { loadConfig } from "../../config/config.js";
-import { createApiKey, listApiKeys, revokeApiKey, setApiKeyStorePreview, type ApiKeyScope } from "../api-keys-store.js";
+import { ensureChannelContact, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
+import {
+  createApiKey,
+  describeApiKeyScopeProblem,
+  listApiKeys,
+  MCP_KEY_CONTACT_CHANNEL,
+  mintApiKeyId,
+  revokeApiKey,
+  setApiKeyStorePreview,
+} from "../api-keys-store.js";
 import { PROTOCOL_PROXY_ENDPOINTS, type ProtocolProxyId, type ProtocolProxyWire } from "../protocol-proxy-endpoints.js";
 import { listProtocolProxyModels } from "../protocol-proxy-inference.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -7,11 +17,16 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 // Scoped API-key control plane (api-keys-store.ts) plus the read-only descriptor
 // for the generic completion endpoint (protocol-proxy-endpoints.ts). The
-// /manage/endpoints UI drives these. `apikeys.create` returns the plaintext
+// /admin/api-keys UI drives these. `apikeys.create` returns the plaintext
 // token EXACTLY ONCE -- only its hash persists -- so the UI must show it in a
 // copy-now dialog. Records returned here are already redacted (no key_hash).
 // Every mutation broadcasts `apikeys.changed` (dropIfSlow) so connected UIs
 // refetch their key list.
+//
+// Two kinds of key are made here: a model key (`completions`, the default)
+// and a coding harness's key (a non-empty set of `mcp.*` scopes), which is
+// also a contact on channel `mcp` so what the harness says is attributed to it
+// (planning/easy-mcp/README.md, "Keys and contacts").
 
 /** Descriptor for one protocol proxy endpoint, as shown on /manage/endpoints. */
 export type EndpointDescriptor = {
@@ -33,9 +48,13 @@ export type EndpointDescriptor = {
   modelCount: number;
 };
 
-// The RPC layer validates against the same scope vocabulary the store enforces
-// (KNOWN_SCOPES in api-keys-store.ts); the store remains the backstop.
-const KNOWN_API_KEY_SCOPES: readonly ApiKeyScope[] = ["completions"];
+// What the page may issue: a model key, or a harness key made of MCP scopes.
+// The other service scopes (`history.read`, `phone-line`) are minted by the
+// runtime for its own services and never from here. The set rules (one
+// surface per key, `mcp.owner` needs `mcp.chat`) are the store's.
+function isOperatorIssuableScope(scope: unknown): scope is ApiKeyScope {
+  return scope === "completions" || isMcpScope(scope);
+}
 
 const CREATE_PARAM_FIELDS = new Set(["name", "scopes", "expiresAt"]);
 
@@ -65,16 +84,17 @@ function parseCreateParams(
       return { ok: false, message: "scopes must be an array of scope names" };
     }
     const scopeList: unknown[] = scopes;
-    const invalidScope = scopeList.find(
-      (scope) => typeof scope !== "string" || !KNOWN_API_KEY_SCOPES.includes(scope as ApiKeyScope),
-    );
-    if (scopeList.length === 0 || invalidScope !== undefined) {
+    if (scopeList.length === 0 || !scopeList.every(isOperatorIssuableScope)) {
       return {
         ok: false,
-        message: `scopes must be a non-empty subset of: ${KNOWN_API_KEY_SCOPES.join(", ")}`,
+        message: 'scopes must be ["completions"] or a non-empty set of mcp.* scopes',
       };
     }
-    parsedScopes = scopeList as ApiKeyScope[];
+    const problem = describeApiKeyScopeProblem(scopeList);
+    if (problem) {
+      return { ok: false, message: problem };
+    }
+    parsedScopes = [...new Set(scopeList)];
   }
   let parsedExpiresAt: number | null | undefined;
   if (expiresAt === null) {
@@ -120,6 +140,28 @@ async function countEndpointModels(): Promise<Map<ProtocolProxyId, number>> {
   return counts;
 }
 
+/**
+ * A coding harness's key, and the contact it speaks as.
+ *
+ * The id is minted first because the contact is addressed by it: channel
+ * `mcp`, address the key id, the key's name, an agent the operator verified by
+ * making the key. The row is inserted last with the contact's id, so a key
+ * never exists without its contact; a failed insert leaves at most an unused
+ * contact. Revoking the key later leaves the contact, so history stays
+ * attributed.
+ */
+async function createHarnessApiKey(params: CreateApiKeyParams): Promise<ReturnType<typeof createApiKey>> {
+  const id = mintApiKeyId();
+  const contact = await ensureChannelContact({
+    channel: MCP_KEY_CONTACT_CHANNEL,
+    address: id,
+    create: { displayName: params.name, kind: "external", isAgent: true },
+    verified: true,
+    verifiedBy: OPERATOR_VERIFIER,
+  });
+  return createApiKey({ ...params, id, contactId: contact.contactId });
+}
+
 export const apiKeysHandlers: GatewayRequestHandlers = {
   "apikeys.list": async ({ respond }) => {
     respond(true, { keys: listApiKeys() }, undefined);
@@ -132,9 +174,11 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
-      const { record, token } = createApiKey(parsed.value);
+      const { record, token } = parsed.value.scopes?.some(isMcpScope)
+        ? await createHarnessApiKey(parsed.value)
+        : createApiKey(parsed.value);
       context.broadcast("apikeys.changed", {}, { dropIfSlow: true });
-      respond(true, { record, token }, undefined);
+      respond(true, { record, token, ...(record.contactId ? { contactId: record.contactId } : {}) }, undefined);
     } catch (err) {
       respond(
         false,

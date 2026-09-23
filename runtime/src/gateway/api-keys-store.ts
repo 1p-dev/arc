@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { type ApiKeyScope, isApiKeyScope, isMcpScope } from "../canon/api-key-scopes.js";
 import { getEasyDb } from "../easy-db/database.js";
 
 // Scoped runtime API keys for service HTTP endpoints. Tokens are
@@ -9,11 +10,13 @@ import { getEasyDb } from "../easy-db/database.js";
 // (easy-db/database.ts). The easy.db handle is shared, so a separate
 // store-path override would be redundant and is deliberately not exported.
 
-// `phone-line`: the key a telephony provider presents on /v1/chat/completions
-// for one registered line (voice/telephony/lines.ts). The direct endpoint,
-// which refuses every other scoped key, accepts this scope as a line and
-// nothing else; the line row, not the key, says which agent answers.
-export type ApiKeyScope = "completions" | "history.read" | "phone-line";
+// The scope vocabulary is the canon's (`canon/api-key-scopes.ts`). Of the
+// service scopes, `phone-line` is the key a telephony provider presents on
+// /v1/chat/completions for one registered line (voice/telephony/lines.ts): the
+// direct endpoint, which refuses every other scoped key, accepts this scope as
+// a line and nothing else; the line row, not the key, says which agent
+// answers. The MCP scopes open `/mcp` for a coding harness, which speaks as its
+// own contact (planning/easy-mcp/README.md).
 
 export type ApiKeyRecord = {
   id: string;
@@ -27,16 +30,25 @@ export type ApiKeyRecord = {
   useCount: number;
   /** Whether the usage log may keep a short excerpt of this key's prompts (#430). */
   storePreview: boolean;
+  /**
+   * The contact a harness key speaks as, in orchestration.db (a soft
+   * reference). Set on every key with MCP scopes, null on every other key.
+   */
+  contactId: string | null;
 };
 
 export const API_KEY_TOKEN_PREFIX = "ek_";
 export const HISTORY_READ_SERVICE_KEY_NAME = "search-indexer history reader";
 
+/**
+ * The contact channel a harness key's contact is filed under. Its address is
+ * the key id, which is also how an Easy agent addresses the harness.
+ */
+export const MCP_KEY_CONTACT_CHANNEL = "mcp";
+
 const API_KEY_ID_PREFIX = "ak_";
 const KEY_PREFIX_DISPLAY_LENGTH = 12;
 const LAST_USED_WRITE_THROTTLE_MS = 60_000;
-
-const KNOWN_SCOPES = new Set<string>(["completions", "history.read", "phone-line"]);
 
 type ApiKeyRow = {
   id: string;
@@ -49,6 +61,7 @@ type ApiKeyRow = {
   last_used_at: number | null;
   use_count: number;
   store_preview: number;
+  contact_id: string | null;
 };
 
 export function hashApiKey(token: string): string {
@@ -71,7 +84,7 @@ function parseScopes(value: string): ApiKeyScope[] {
       return [];
     }
     const items: unknown[] = parsed;
-    return items.filter((scope): scope is ApiKeyScope => typeof scope === "string" && KNOWN_SCOPES.has(scope));
+    return items.filter(isApiKeyScope);
   } catch {
     return [];
   }
@@ -89,10 +102,54 @@ function toRecord(row: ApiKeyRow): ApiKeyRecord {
     lastUsedAt: row.last_used_at === null ? null : row.last_used_at,
     useCount: row.use_count,
     storePreview: (row.store_preview ?? 1) === 1,
+    contactId: row.contact_id ?? null,
   };
 }
 
-export function createApiKey(input: { name: string; scopes?: ApiKeyScope[]; expiresAt?: number | null }): {
+/**
+ * Why a set of scopes cannot be one key's, or null when it can.
+ *
+ * One key opens one surface: a key with any MCP scope carries only MCP scopes,
+ * and `mcp.owner` (owner authority for the harness's chat turns) means nothing
+ * without `mcp.chat`. The RPC asks this before minting anything; the store
+ * asks it again as the backstop.
+ */
+export function describeApiKeyScopeProblem(scopes: readonly unknown[]): string | null {
+  if (scopes.length === 0) {
+    return "scopes must not be empty";
+  }
+  const unknown = scopes.find((scope) => !isApiKeyScope(scope));
+  if (unknown !== undefined) {
+    return `unknown API key scope: ${JSON.stringify(unknown)}`;
+  }
+  const mcp = scopes.filter(isMcpScope);
+  if (mcp.length > 0 && mcp.length < scopes.length) {
+    return "a key with MCP scopes carries only MCP scopes";
+  }
+  if (mcp.includes("mcp.owner") && !mcp.includes("mcp.chat")) {
+    return "mcp.owner requires mcp.chat";
+  }
+  return null;
+}
+
+/** A fresh key id, for a caller that files something under it before the row exists. */
+export function mintApiKeyId(): string {
+  return `${API_KEY_ID_PREFIX}${randomBytes(16).toString("base64url")}`;
+}
+
+/**
+ * `id` is for a caller that minted it first (`mintApiKeyId`) because something
+ * else is filed under it before the row exists: a harness key's contact is
+ * addressed by its key id. `contactId` is required exactly when the scopes are
+ * MCP scopes, so a harness key can never exist without someone to speak as.
+ */
+export function createApiKey(input: {
+  id?: string;
+  name: string;
+  scopes?: ApiKeyScope[];
+  expiresAt?: number | null;
+  contactId?: string | null;
+}): {
   record: ApiKeyRecord;
   token: string;
 } {
@@ -101,26 +158,37 @@ export function createApiKey(input: { name: string; scopes?: ApiKeyScope[]; expi
     throw new Error("name is required");
   }
   const scopes = input.scopes ?? ["completions"];
-  for (const scope of scopes) {
-    if (!KNOWN_SCOPES.has(scope)) {
-      throw new Error(`unknown API key scope: ${scope}`);
-    }
+  const scopeProblem = describeApiKeyScopeProblem(scopes);
+  if (scopeProblem) {
+    throw new Error(scopeProblem);
+  }
+  const contactId = input.contactId?.trim() || null;
+  const isMcpKey = scopes.some(isMcpScope);
+  if (isMcpKey && !contactId) {
+    throw new Error("a key with MCP scopes needs a contact");
+  }
+  if (!isMcpKey && contactId) {
+    throw new Error("only a key with MCP scopes has a contact");
   }
   const expiresAt = input.expiresAt ?? null;
   if (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || expiresAt <= 0)) {
     throw new Error("expiresAt must be a positive integer ms epoch");
   }
+  const id = input.id ?? mintApiKeyId();
+  if (!id.startsWith(API_KEY_ID_PREFIX)) {
+    throw new Error(`API key ids start with ${API_KEY_ID_PREFIX}`);
+  }
 
   const { token, keyPrefix, keyHash } = generateApiKey();
-  const id = `${API_KEY_ID_PREFIX}${randomBytes(16).toString("base64url")}`;
   const createdAt = Date.now();
   getEasyDb()
     .prepare(
       `INSERT INTO api_keys
-         (id, name, key_prefix, key_hash, scopes_json, created_at, expires_at, revoked_at, last_used_at, use_count)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0)`,
+         (id, name, key_prefix, key_hash, scopes_json, created_at, expires_at, revoked_at, last_used_at, use_count,
+          contact_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?)`,
     )
-    .run(id, name, keyPrefix, keyHash, JSON.stringify(scopes), createdAt, expiresAt);
+    .run(id, name, keyPrefix, keyHash, JSON.stringify(scopes), createdAt, expiresAt, contactId);
 
   return {
     record: {
@@ -134,6 +202,7 @@ export function createApiKey(input: { name: string; scopes?: ApiKeyScope[]; expi
       lastUsedAt: null,
       useCount: 0,
       storePreview: true,
+      contactId,
     },
     token,
   };
@@ -200,7 +269,7 @@ export function listApiKeys(): ApiKeyRecord[] {
   const rows = getEasyDb()
     .prepare(
       `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
-              use_count, store_preview
+              use_count, store_preview, contact_id
          FROM api_keys
         ORDER BY created_at DESC, id DESC`,
     )
@@ -229,7 +298,7 @@ export function resolveApiKeyByToken(token: string): ApiKeyRecord | null {
     const row = getEasyDb()
       .prepare(
         `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
-              use_count, store_preview
+              use_count, store_preview, contact_id
            FROM api_keys
           WHERE key_hash = ?`,
       )
