@@ -10,6 +10,7 @@ import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import { useGateway } from "@/gateway/hooks";
 import { useOperatorRequests, type OperatorRequest } from "@/gateway/jobsApi";
+import { operatorAnswerSource } from "@/lib/operator-answer";
 import {
   Bell,
   Check,
@@ -147,7 +148,8 @@ const ALERTS_ASSIST_DEF = defineAssist({
     "This page is about how the PLATFORM notifies the OPERATOR (not inbound chat). The `communication` " +
     "skill covers setting up or changing where alerts go -- the `operator_notify` tool (one-way alerts) " +
     "and the `operator_channel_config` tool (managing the operator's alert channels). The page itself " +
-    "mostly lists rules and recent requests.",
+    "mostly lists rules and recent requests. In the history, `Via` is where each answer came from; an answer " +
+    "a connected coding tool gave on the operator's behalf reads `MCP · <its name>`.",
   panel: {
     autoOpen: true,
     title: "Alerts",
@@ -727,7 +729,7 @@ export default function Alerts() {
                               {r.status === "answered" ? "replied" : r.status === "timed_out" ? "timed out" : r.status}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-muted-foreground text-xs">{r.answeredVia ?? "—"}</td>
+                          <td className="px-4 py-3 text-muted-foreground text-xs">{operatorAnswerSource(r)}</td>
                         </tr>
                       ))}
                     </tbody>

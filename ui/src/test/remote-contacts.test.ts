@@ -4,13 +4,17 @@ import { describe, expect, it } from "vitest";
 import {
   A2A_CONTACT_CHANNEL,
   CONNECTIONS_CONTACT_LIST_ID,
+  MCP_CONTACT_CHANNEL,
+  MCP_PEER_ID_PREFIX,
   OPEN_LINK_CONTACT_CHANNEL,
   contactHandle,
   contactPagePath,
   hasVerifiedChannel,
+  isMcpHarnessPeerId,
   peerConnectionFilter,
   publicLinkConnectionFilter,
   readContactConnection,
+  remoteChannelLabel,
   remoteSpeakerKey,
   speakerContactIndex,
 } from "@/lib/remoteContacts";
@@ -33,6 +37,26 @@ describe("the runtime's names, copied", () => {
     const speaker = readFileSync("../runtime/src/a2a/conversation/speaker-contact.ts", "utf8");
     expect(speaker).toContain(`export const A2A_CONTACT_CHANNEL = "${A2A_CONTACT_CHANNEL}";`);
     expect(speaker).toContain(`export const OPEN_LINK_CONTACT_CHANNEL = "${OPEN_LINK_CONTACT_CHANNEL}";`);
+  });
+
+  it("names a coding harness's channel and peer ids the way the runtime writes them", () => {
+    const author = readFileSync("../runtime/src/sessions/remote-author.ts", "utf8");
+    expect(author).toContain(`export const MCP_HARNESS_CHANNEL = "${MCP_CONTACT_CHANNEL}";`);
+    expect(author).toContain(`export const MCP_HARNESS_PEER_ID_PREFIX = "${MCP_PEER_ID_PREFIX}";`);
+  });
+});
+
+describe("a coding harness", () => {
+  it("is told apart from a connected installation by its peer id alone", () => {
+    expect(isMcpHarnessPeerId("mcp:ak_laptop")).toBe(true);
+    expect(isMcpHarnessPeerId("peer_1")).toBe(false);
+    expect(isMcpHarnessPeerId("mcp:")).toBe(false);
+    expect(isMcpHarnessPeerId(undefined)).toBe(false);
+  });
+
+  it("reads its channel as the kind of connection, never the key id it is filed under", () => {
+    expect(remoteChannelLabel({ channel: MCP_CONTACT_CHANNEL }, null)).toEqual({ kind: "Harness (MCP)" });
+    expect(remoteChannelLabel({ channel: "email" }, null)).toBeUndefined();
   });
 });
 

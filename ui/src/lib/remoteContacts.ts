@@ -28,6 +28,21 @@ export const A2A_CONTACT_CHANNEL = "a2a";
 /** A caller on a public link: `<publication id>/<visitor>`. */
 export const OPEN_LINK_CONTACT_CHANNEL = "open-link";
 
+/**
+ * A coding harness the operator connected over MCP (Claude Code, Codex,
+ * Cursor): an agent contact whose address is its API key's id. Its messages in
+ * a chat carry the peer id `mcp:<key id>`. Both are the runtime's
+ * (`MCP_HARNESS_CHANNEL` and `MCP_HARNESS_PEER_ID_PREFIX` in
+ * `sessions/remote-author.ts`), pinned by the same test as the names above.
+ */
+export const MCP_CONTACT_CHANNEL = "mcp";
+export const MCP_PEER_ID_PREFIX = "mcp:";
+
+/** Is this speaker a coding harness rather than somebody on another installation? */
+export function isMcpHarnessPeerId(peerId: string | undefined | null): boolean {
+  return typeof peerId === "string" && peerId.startsWith(MCP_PEER_ID_PREFIX) && peerId.length > MCP_PEER_ID_PREFIX.length;
+}
+
 export type UiContactChannel = {
   id: string;
   channel: string;
@@ -120,8 +135,8 @@ export function readContactConnection(metadata: Record<string, unknown> | null |
  * How a channel row of a remote party reads: which kind of connection it is
  * and, when the contact was filed with it, the connection's name. Never the
  * address, which is an internal key (`<peer key id>/<subject>`,
- * `<publication id>/<visitor>`) nobody can act on. Undefined for any other
- * channel, whose address is the thing to show.
+ * `<publication id>/<visitor>`, a harness's API key id) nobody reading the page
+ * acts on. Undefined for any other channel, whose address is the thing to show.
  */
 export function remoteChannelLabel(
   channel: { channel: string },
@@ -132,7 +147,9 @@ export function remoteChannelLabel(
       ? "Connected instance"
       : channel.channel === OPEN_LINK_CONTACT_CHANNEL
         ? "Public link"
-        : undefined;
+        : channel.channel === MCP_CONTACT_CHANNEL
+          ? "Harness (MCP)"
+          : undefined;
   if (!kind) return undefined;
   const connection = readContactConnection(metadata);
   const name = connection && connection.channel === channel.channel ? connection.name : undefined;

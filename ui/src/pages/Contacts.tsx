@@ -4,7 +4,7 @@ import PageShell from "@/components/PageShell";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useGateway } from "@/gateway/hooks";
-import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical, Network, Link2, Merge } from "lucide-react";
+import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical, Network, Link2, Merge, Terminal } from "lucide-react";
 import { DragDropContext, Droppable, Draggable, type DropResult, type DraggableProvidedDragHandleProps } from "@hello-pangea/dnd";
 import PageHeader from "@/components/PageHeader";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -47,6 +47,7 @@ import { ContactMergeDialog } from "@/components/contacts/ContactMergeDialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   A2A_CONTACT_CHANNEL,
+  MCP_CONTACT_CHANNEL,
   OPEN_LINK_CONTACT_CHANNEL,
   channelVerifiedLabel,
   contactClaimedName,
@@ -138,6 +139,7 @@ const CHANNEL_ICON: Record<string, typeof Mail> = {
   web: Globe,
   [A2A_CONTACT_CHANNEL]: Network,
   [OPEN_LINK_CONTACT_CHANNEL]: Link2,
+  [MCP_CONTACT_CHANNEL]: Terminal,
 };
 
 /** Agents only, people only, or both: the `isAgent` filter `contacts.list` takes. */

@@ -29,6 +29,7 @@ import {
   isA2aPeerSendRecord,
   peerName,
 } from "@/lib/a2a-connections";
+import { useChatSpeakerContacts } from "@/components/chat/chat-speakers-context";
 import { useHostedChat } from "@/components/chat/hosted-chat-context";
 import { CompactLayoutContext, OutboardAvatarsContext } from "@/components/assistant-ui/thread/contexts";
 import {
@@ -171,11 +172,14 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
     [agents],
   );
   const hosted = useHostedChat();
-  // THE CONTACT A REMOTE SPEAKER IS FILED UNDER, in a shared chat that has read
-  // its participants: their current name, the verified mark and the contact to
-  // open. A row the chat has no contact for keeps the name it was stored with.
+  // THE CONTACT A SPEAKER WHO IS NOT THE OPERATOR IS FILED UNDER, in any chat
+  // that has read its participants (a shared chat, or the operator's own chat a
+  // coding harness wrote in): their current name, the verified mark and the
+  // contact to open. A row the chat has no contact for keeps the name it was
+  // stored with.
+  const speakerContacts = useChatSpeakerContacts();
   const speakerContactFor = (author: UiTeamChatRemoteAuthor | undefined) =>
-    author && hosted ? hosted.speakerContacts.get(remoteSpeakerKey(author)) : undefined;
+    author ? speakerContacts.get(remoteSpeakerKey(author)) : undefined;
   // Who actually spoke, when the speaker is on another instance. The decision
   // is made in `lib/remoteAuthorPresentation`, so this component never reads an
   // A2A shape -- it renders the same name-avatar-tint layout it always has.
@@ -226,7 +230,8 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // "Shared with you" says an agent was shared WITH this instance. In a chat
   // another instance started, this instance did the sharing, so the other
   // side's agent was never shared with it and the badge would say the opposite
-  // of the truth. Everywhere else it stays.
+  // of the truth. A coding harness was never shared either: its presentation
+  // is not a remote agent (`remoteAuthorPresentation`). Everywhere else it stays.
   const showRemoteAgentBadge = senderIsRemoteAgent && !hosted;
   // THE AGENT'S SEND TO THE OTHER SIDE OF A SHARED CHAT. The record names this
   // chat's agent at both ends (`isA2aPeerSendRecord`), so drawn as any other

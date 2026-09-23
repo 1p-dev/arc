@@ -2160,6 +2160,8 @@ export type OperatorRequest = {
   answer?: string;
   answeredAt?: string;
   answeredVia?: string;
+  /** Who answered, when the channel knows: for a coding harness (`via: "mcp"`), its contact and name. */
+  answeredFrom?: { conversationId?: string; senderId?: string; displayName?: string };
   createdAt: string;
   deadline?: string;
   timedOutAt?: string;

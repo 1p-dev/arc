@@ -74,7 +74,9 @@ import { useAgentList } from "@/monitors/hooks";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { useRemoteReplyWaiting } from "@/hooks/useRemoteReplyWaiting";
 import { useHostedChatView } from "@/hooks/useHostedChatView";
+import { useSessionSpeakers } from "@/hooks/useSessionSpeakers";
 import { HostedChatContext } from "@/components/chat/hosted-chat-context";
+import { ChatSpeakerContactsContext } from "@/components/chat/chat-speakers-context";
 import { isA2aHostedSessionKey } from "@/lib/a2a-connections";
 import {
   AGENT_AUDIO_AUTOPLAY_GROUP,
@@ -624,6 +626,15 @@ export function AgentRuntimeProvider({
     agentName: chatAgent?.identity?.name ?? chatAgent?.name ?? chatAgentId,
     agentSandboxed: chatAgent?.sandbox === true,
     ownerRefusal: hostedOwnerRefusal?.sessionKey === effectiveKey ? hostedOwnerRefusal.sentence : null,
+  });
+  // Any other chat reads its participants once somebody who is not the
+  // operator speaks in it (a coding harness over MCP), so the card draws them
+  // by their contact. A shared chat's view carries its own read.
+  const chatSpeakers = useSessionSpeakers({
+    enabled: !hostedChat,
+    sessionKey: effectiveKey,
+    messages,
+    readOnOpen: false,
   });
 
   // The telephone calls in the loaded transcript, derived once here from the
@@ -1597,6 +1608,7 @@ export function AgentRuntimeProvider({
       <ChatAgentIsRemoteContext.Provider value={remoteAgent}>
       <ChatRemoteReplyWaitingContext.Provider value={remoteReplyWaitingFor}>
       <HostedChatContext.Provider value={hostedChatView}>
+      <ChatSpeakerContactsContext.Provider value={chatSpeakers.contacts}>
       <ChatCompactionBannerContext.Provider value={isCompacting && !readOnly}>
       <ChatAudioAutoplayTargetsContext.Provider value={audioAutoplayTargets}>
       <ChatAudioPlaybackEventsContext.Provider value={audioPlaybackEvents}>
@@ -1608,6 +1620,7 @@ export function AgentRuntimeProvider({
       </ChatAudioPlaybackEventsContext.Provider>
       </ChatAudioAutoplayTargetsContext.Provider>
       </ChatCompactionBannerContext.Provider>
+      </ChatSpeakerContactsContext.Provider>
       </HostedChatContext.Provider>
       </ChatRemoteReplyWaitingContext.Provider>
       </ChatAgentIsRemoteContext.Provider>

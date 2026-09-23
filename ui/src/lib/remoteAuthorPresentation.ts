@@ -29,7 +29,7 @@
 
 import { A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME, REMOTE_OPERATOR_NAME } from "./a2a-connections";
 import { isLocalAvatarRef } from "./localAvatarRef";
-import type { RemoteSpeakerContact } from "./remoteContacts";
+import { isMcpHarnessPeerId, type RemoteSpeakerContact } from "./remoteContacts";
 
 export type UiTeamChatRemoteAuthor = {
   kind: "human" | "agent" | "visitor" | "notice";
@@ -128,6 +128,13 @@ export type RemoteAuthorPresentation = {
    */
   quietNotice: boolean;
   /**
+   * A coding harness the operator connected over MCP, on their own machine
+   * (`mcp:<key id>`). An agent, drawn as its contact, but never one that was
+   * shared with this installation, so it carries no "Shared with you" badge
+   * and is never looked up in the roster.
+   */
+  harness: boolean;
+  /**
    * The contact this speaker is filed under, when the chat knows it
    * (`session.participants.get`). Its name is the one shown, the card marks it
    * verified, and the name opens it. Absent on a row the chat has no contact
@@ -153,7 +160,11 @@ export function remoteAuthorPresentation(
   // roster, which cannot contain them. So a visitor renders as its own name on
   // the left of the chat, with the deterministic face its peer-scoped seed
   // gives it, and is never confused with an agent the operator imported.
-  const remoteAgent = author.kind === "agent";
+  // A HARNESS IS AN AGENT BUT NOT A SHARED ONE: it runs on the operator's own
+  // machine and speaks through a key the operator made, so neither the badge
+  // nor the roster says anything true about it.
+  const harness = isMcpHarnessPeerId(author.peerId);
+  const remoteAgent = author.kind === "agent" && !harness;
   // A PERSON WHO GAVE NO NAME IS "REMOTE OPERATOR". The runtime stores that name
   // itself now (`presentRemoteAuthorName`); a row stored before it did carries
   // the wire's role word, "Operator", which is also what this instance's own
@@ -190,6 +201,7 @@ export function remoteAuthorPresentation(
     // it; the roster row is only the better answer when there is no contact.
     preferLocalAgentIdentity: remoteAgent && !filed,
     quietNotice: author.kind === "notice",
+    harness,
     ...(filed ? { contact: filed } : {}),
   };
 }
