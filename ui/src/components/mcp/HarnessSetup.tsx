@@ -50,7 +50,10 @@ export function CopyBlock({
         </div>
         <button
           type="button"
-          onClick={() => copyText(text, copyWhat)}
+          onClick={() => {
+            copyText(text, copyWhat);
+            if (secret?.value && text.includes(secret.value)) secret.onCopied?.();
+          }}
           className="inline-flex shrink-0 items-center gap-1 rounded text-[11px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           title={`Copy ${copyWhat}`}
           aria-label={`Copy ${copyWhat}`}
@@ -93,17 +96,20 @@ export function HarnessConnect({
   held,
   revealed,
   onNeedKey,
+  onKeyCopied,
 }: {
   origin: string;
   held: HeldHarnessKey | null;
   revealed: boolean;
   /** Takes the operator back to the key step; omitted where the key is chosen just above. */
   onNeedKey?: () => void;
+  /** Told when a block carrying the key is copied. */
+  onKeyCopied?: () => void;
 }) {
   const [harness, setHarness] = useState<HarnessId>(DEFAULT_HARNESS);
   const [mode, setMode] = useState<ConnectMode>("agent");
   const key = held?.token ?? null;
-  const secret = heldKeySecret(held, revealed);
+  const secret = heldKeySecret(held, revealed, onKeyCopied);
 
   return (
     <div className="space-y-3" data-harness-connect>

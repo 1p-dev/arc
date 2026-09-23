@@ -18,6 +18,7 @@ import {
   HARNESS_WATCH_PROMPT,
   MCP_PAGE_PATH,
 } from "@/lib/harnessConnect";
+import { UNSAVED_HARNESS_KEY_WARNING } from "@/lib/harnessKeys";
 import { HARNESS_SKILL_TEXT, HARNESS_SKILL_VERSION, readHarnessSkillVersion } from "@/lib/harnessSkill";
 import { MCP_SETUP_TOOL, MCP_TOOL_SUMMARIES } from "@/lib/mcpTools";
 
@@ -546,5 +547,57 @@ describe("the MCP page's assist coverage", () => {
     const pages = read("../runtime/assets/skills/admin-ui-pages/SKILL.md");
     expect(pages).toContain("| `/admin/mcp` | MCP |");
     expect(pages).toContain("| `/admin/api-keys/mcp` | API keys: MCP |");
+  });
+});
+
+describe("leaving with a new key that was never copied", () => {
+  /** Whether leaving the page now would be stopped to ask. */
+  function unloadIsHeld(): boolean {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it("asks before the page is closed or left by a link, and stays when told to", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    renderPage();
+    await createKey();
+    expect(unloadIsHeld()).toBe(true);
+    const leave = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    screen.getByRole("link", { name: /Manage keys/ }).dispatchEvent(leave);
+    expect(confirm).toHaveBeenCalledWith(UNSAVED_HARNESS_KEY_WARNING);
+    expect(leave.defaultPrevented).toBe(true);
+  });
+
+  it("stops asking once the key, or a prompt carrying it, is copied", async () => {
+    renderPage();
+    await createKey();
+    expect(await copied("Claude Code agent prompt")).toMatch(REAL_KEY);
+    expect(unloadIsHeld()).toBe(false);
+
+    cleanup();
+    renderPage();
+    await createKey();
+    fireEvent.click(screen.getByRole("button", { name: "Copy key" }));
+    expect(unloadIsHeld()).toBe(false);
+  });
+
+  it("asks again after a reissue, since the new secret is copied nowhere yet", async () => {
+    state.keys = [record()];
+    renderPage();
+    await chooseKey(/Claude Code \(laptop\)/);
+    fireEvent.click(screen.getByRole("button", { name: "Reissue key" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Reissue key" }));
+    await screen.findByText(/New secret; the old one no longer works/);
+    expect(unloadIsHeld()).toBe(true);
+  });
+
+  it("never asks about a key the operator pasted: it is theirs already", async () => {
+    state.keys = [record()];
+    renderPage();
+    await chooseKey(/Claude Code \(laptop\)/);
+    fireEvent.change(screen.getByRole("textbox", { name: "Paste the key" }), { target: { value: SAVED } });
+    await screen.findByText("Filled into everything below, and kept on this page only.");
+    expect(unloadIsHeld()).toBe(false);
   });
 });

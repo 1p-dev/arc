@@ -174,6 +174,7 @@ export function HarnessKeyPicker({
           onRevealedChange={choice.setRevealed}
           takeFocus={focusHeld}
           onFocusTaken={() => setFocusHeld(false)}
+          onCopied={choice.markHeldCopied}
         />
       ) : record ? (
         <ExistingKey
@@ -450,12 +451,14 @@ function HeldKey({
   onRevealedChange,
   takeFocus,
   onFocusTaken,
+  onCopied,
 }: {
   held: HeldHarnessKey;
   revealed: boolean;
   onRevealedChange: (revealed: boolean) => void;
   takeFocus: boolean;
   onFocusTaken: () => void;
+  onCopied: () => void;
 }) {
   const copyButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -493,7 +496,10 @@ function HeldKey({
           size="sm"
           className="h-8 text-xs"
           aria-label="Copy key"
-          onClick={() => copyText(held.token, "Key")}
+          onClick={() => {
+            copyText(held.token, "Key");
+            onCopied();
+          }}
         >
           <Copy aria-hidden="true" />
           Copy

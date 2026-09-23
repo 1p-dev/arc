@@ -18,7 +18,13 @@ import {
   harnessStdioConfig,
   mcpEndpointUrl,
 } from "@/lib/harnessConnect";
-import { heldKeySecret, useHarnessKeyChoice, useLiveHarnessKeys } from "@/lib/harnessKeys";
+import {
+  heldKeySecret,
+  UNSAVED_HARNESS_KEY_WARNING,
+  useHarnessKeyChoice,
+  useLiveHarnessKeys,
+} from "@/lib/harnessKeys";
+import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
 import { HARNESS_SKILL_FILE_NAME, HARNESS_SKILL_TEXT, HARNESS_SKILL_VERSION } from "@/lib/harnessSkill";
 import { MCP_ANY_SCOPE, MCP_TOOL_SUMMARIES } from "@/lib/mcpTools";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
@@ -150,7 +156,9 @@ export default function Mcp() {
   const { keys, refresh } = useLiveHarnessKeys();
   const keyChoice = useHarnessKeyChoice();
   const keyStep = useRef<HTMLDivElement>(null);
-  const secret = heldKeySecret(keyChoice.held, keyChoice.revealed);
+  const secret = heldKeySecret(keyChoice.held, keyChoice.revealed, keyChoice.markHeldCopied);
+  // A key just made or reissued lives only on this page until it is copied.
+  useUnsavedChangesWarning(keyChoice.unsavedKey, UNSAVED_HARNESS_KEY_WARNING);
   const skillHref = `data:text/markdown;charset=utf-8,${encodeURIComponent(HARNESS_SKILL_TEXT)}`;
 
   const backToKey = () => {
@@ -215,6 +223,7 @@ export default function Mcp() {
                 held={keyChoice.held}
                 revealed={keyChoice.revealed}
                 onNeedKey={backToKey}
+                onKeyCopied={keyChoice.markHeldCopied}
               />
             </div>
           </Step>

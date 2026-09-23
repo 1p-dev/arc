@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UNSAVED_HARNESS_KEY_WARNING } from "@/lib/harnessKeys";
 import {
   harnessAgentPrompt,
   harnessConnectLines,
@@ -304,6 +305,7 @@ describe("Admin > API keys > Harness access (MCP)", () => {
   });
 
   it("gives the setup prompt with the key's name and never the key, and links to the MCP page", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     await openHarnessDialog("Claude Code (laptop)");
     await createInDialog();
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Do it myself" }));
@@ -316,7 +318,9 @@ describe("Admin > API keys > Harness access (MCP)", () => {
     const link = within(screen.getByRole("dialog", { name: "Harness key" })).getByRole("link", { name: "MCP page" });
     expect(link.getAttribute("href")).toBe(MCP_PAGE_PATH);
     fireEvent.click(link);
-    // Following it closes the dialog, and the key with it.
+    // The key was never copied, so following the link asks first; told to go,
+    // it closes the dialog and the key with it.
+    expect(confirm).toHaveBeenCalledWith(UNSAVED_HARNESS_KEY_WARNING);
     await waitFor(() => expect(document.querySelector("[data-harness-key-value]")).toBeNull());
   });
 
@@ -336,13 +340,36 @@ describe("Admin > API keys > Harness access (MCP)", () => {
   });
 
   it("closing the dialog forgets the key", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     await openHarnessDialog();
     await createInDialog();
     fireEvent.click(within(screen.getByRole("dialog", { name: "Harness key" })).getByRole("button", { name: "Done" }));
+    expect(confirm).toHaveBeenCalledWith(UNSAVED_HARNESS_KEY_WARNING);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Harness key" })).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: /new harness key/i }));
     expect(await screen.findByPlaceholderText("Claude Code (laptop)")).toBeTruthy();
     expect(document.querySelector("[data-harness-key-value]")).toBeNull();
+  });
+
+  it("warns before closing on a new key that was never copied, and stays open when told to", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await openHarnessDialog();
+    await createInDialog();
+    const dialog = screen.getByRole("dialog", { name: "Harness key" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    expect(confirm).toHaveBeenCalledWith(UNSAVED_HARNESS_KEY_WARNING);
+    expect(screen.getByRole("dialog", { name: "Harness key" })).toBeTruthy();
+    expect(document.querySelector("[data-harness-key-value]")).toBeTruthy();
+  });
+
+  it("closes without a word once the key is copied", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await openHarnessDialog();
+    await createInDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Copy key" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Harness key" })).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Harness key" })).toBeNull());
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it("does not show harness setup for a model key", async () => {

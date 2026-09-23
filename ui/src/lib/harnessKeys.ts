@@ -52,13 +52,29 @@ export function maskHarnessKey(held: Pick<HeldHarnessKey, "record" | "token">): 
   return `${prefix}••••••••`;
 }
 
-/** A secret inside a block of text: masked on screen until revealed, always copied in full. */
-export type KeySecret = { value: string; masked: string; revealed: boolean };
+/**
+ * A secret inside a block of text: masked on screen until revealed, always
+ * copied in full. `onCopied` is told when a block carrying it is copied, so
+ * the page knows the operator has the key somewhere.
+ */
+export type KeySecret = { value: string; masked: string; revealed: boolean; onCopied?: () => void };
 
 /** How a held key shows inside the blocks that carry it. */
-export function heldKeySecret(held: HeldHarnessKey | null, revealed: boolean): KeySecret | undefined {
-  return held ? { value: held.token, masked: maskHarnessKey(held), revealed } : undefined;
+export function heldKeySecret(
+  held: HeldHarnessKey | null,
+  revealed: boolean,
+  onCopied?: () => void,
+): KeySecret | undefined {
+  return held ? { value: held.token, masked: maskHarnessKey(held), revealed, onCopied } : undefined;
 }
+
+/**
+ * Said before the page, or the key dialog, is left while a key just created or
+ * reissued has not been copied anywhere: its secret cannot be shown again
+ * (operator, 2026-09-24: "add the warning").
+ */
+export const UNSAVED_HARNESS_KEY_WARNING =
+  "Your new key has not been copied anywhere. Leave now and it cannot be shown again (you could only reissue it). Leave anyway?";
 
 /**
  * Whether a pasted value is plausibly the secret of this key: it starts with
@@ -115,6 +131,9 @@ export function useHarnessKeyChoice(initial = "") {
   const [choice, setChoiceState] = useState(initial);
   const [heldById, setHeldById] = useState<ReadonlyMap<string, HeldHarnessKey>>(() => new Map());
   const [revealed, setRevealed] = useState(false);
+  // Keys whose secret the operator has copied: the key itself, or a prompt or
+  // command carrying it. A pasted key is theirs already and never counts.
+  const [copiedIds, setCopiedIds] = useState<ReadonlySet<string>>(() => new Set());
 
   const setChoice = useCallback((next: string) => {
     setChoiceState(next);
@@ -123,9 +142,22 @@ export function useHarnessKeyChoice(initial = "") {
 
   const hold = useCallback((key: HeldHarnessKey) => {
     setHeldById((current) => new Map(current).set(key.record.id, key));
+    // A second reissue is a new secret, not yet copied anywhere.
+    setCopiedIds((current) => {
+      if (!current.has(key.record.id)) return current;
+      const next = new Set(current);
+      next.delete(key.record.id);
+      return next;
+    });
     setChoiceState(key.record.id);
     setRevealed(false);
   }, []);
+
+  const markHeldCopied = useCallback(() => {
+    setCopiedIds((current) =>
+      heldById.has(choice) && !current.has(choice) ? new Set(current).add(choice) : current,
+    );
+  }, [choice, heldById]);
 
   return {
     choice,
@@ -137,6 +169,10 @@ export function useHarnessKeyChoice(initial = "") {
     heldRecords: [...heldById.values()].map((key) => key.record),
     revealed,
     setRevealed,
+    /** The operator copied the held key, or a block carrying it. */
+    markHeldCopied,
+    /** A key just created or reissued is held and has not been copied anywhere. */
+    unsavedKey: [...heldById.values()].some((key) => key.how !== "pasted" && !copiedIds.has(key.record.id)),
   };
 }
 

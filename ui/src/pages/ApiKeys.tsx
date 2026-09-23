@@ -11,7 +11,14 @@ import { useApiKeyUsage } from "@/gateway/jobsApi";
 import { formatCost, formatTokens } from "@/lib/format-usage";
 import { isMcpScope, mcpScopeLabel } from "@/lib/apiKeyScopes";
 import { MCP_PAGE_PATH } from "@/lib/harnessConnect";
-import { isLiveKey, NEW_KEY_CHOICE, useHarnessKeyChoice, type HarnessKeyRecord } from "@/lib/harnessKeys";
+import {
+  isLiveKey,
+  NEW_KEY_CHOICE,
+  UNSAVED_HARNESS_KEY_WARNING,
+  useHarnessKeyChoice,
+  type HarnessKeyRecord,
+} from "@/lib/harnessKeys";
+import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
 import { useTabRoute } from "@/lib/tab-routes";
 import {
   API_KEYS_BASE_PATH,
@@ -336,6 +343,15 @@ export default function ApiKeys() {
   // The model-key dialog. A harness key has its own, which holds the shared picker.
   const [createOpen, setCreateOpen] = useState(false);
   const [harnessOpen, setHarnessOpen] = useState(false);
+  // The harness dialog holds a key just made or reissued until it is copied:
+  // closing it, or leaving the page, would lose that key for good.
+  const [harnessKeyUnsaved, setHarnessKeyUnsaved] = useState(false);
+  useUnsavedChangesWarning(harnessOpen && harnessKeyUnsaved, UNSAVED_HARNESS_KEY_WARNING);
+  const closeHarnessDialog = () => {
+    if (harnessKeyUnsaved && !window.confirm(UNSAVED_HARNESS_KEY_WARNING)) return;
+    setHarnessKeyUnsaved(false);
+    setHarnessOpen(false);
+  };
   const [keyName, setKeyName] = useState("");
   const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("never");
   const [customExpiry, setCustomExpiry] = useState("");
@@ -881,7 +897,7 @@ export default function ApiKeys() {
       </Dialog>
 
       {/* Harness key: the MCP page's picker, then how to connect with the key it holds */}
-      <Dialog open={harnessOpen} onOpenChange={setHarnessOpen}>
+      <Dialog open={harnessOpen} onOpenChange={(open) => (open ? setHarnessOpen(true) : closeHarnessDialog())}>
         <DialogContent
           className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
           data-assist-surface="Admin › API keys › Harness key"
@@ -897,9 +913,10 @@ export default function ApiKeys() {
             origin={origin}
             onKeysChanged={() => void refresh(true)}
             onLeave={() => setHarnessOpen(false)}
+            onUnsavedKeyChange={setHarnessKeyUnsaved}
           />
           <DialogFooter>
-            <Button onClick={() => setHarnessOpen(false)}>Done</Button>
+            <Button onClick={closeHarnessDialog}>Done</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -947,14 +964,21 @@ function HarnessKeyDialogBody({
   origin,
   onKeysChanged,
   onLeave,
+  onUnsavedKeyChange,
 }: {
   keys: HarnessKeyRecord[];
   origin: string;
   onKeysChanged: () => void;
   /** Following the link leaves the page, and the key with it. */
   onLeave: () => void;
+  /** Whether a key just made or reissued is held and not yet copied. */
+  onUnsavedKeyChange: (unsaved: boolean) => void;
 }) {
   const choice = useHarnessKeyChoice(NEW_KEY_CHOICE);
+  const { unsavedKey } = choice;
+  useEffect(() => {
+    onUnsavedKeyChange(unsavedKey);
+  }, [unsavedKey, onUnsavedKeyChange]);
   return (
     <div className="space-y-5">
       <HarnessKeyPicker keys={keys} choice={choice} onKeysChanged={onKeysChanged} />
@@ -963,7 +987,12 @@ function HarnessKeyDialogBody({
           <h3 id="harness-key-connect" className="text-sm font-semibold">
             Connect a harness
           </h3>
-          <HarnessConnect origin={origin} held={choice.held} revealed={choice.revealed} />
+          <HarnessConnect
+            origin={origin}
+            held={choice.held}
+            revealed={choice.revealed}
+            onKeyCopied={choice.markHeldCopied}
+          />
           <p className="text-xs text-muted-foreground">
             The same steps, and what a harness can do, are on the{" "}
             <Link to={MCP_PAGE_PATH} onClick={onLeave} className="underline underline-offset-2 hover:text-foreground">
