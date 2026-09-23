@@ -53,9 +53,14 @@
  */
 
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
+import { scheduleAutoTitle } from "../../gateway/auto-title/titler.js";
 import { appendAssistantTranscriptMessage } from "../../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { indexTranscriptMessage } from "../../sessions/session-index-message.js";
 import type { A2aContext } from "../store/types.js";
+
+const log = createSubsystemLogger("a2a-conversation");
 
 export type A2aProjectionAppendResult =
   /** Written, and the transcript event has gone out. */
@@ -99,15 +104,16 @@ export function appendA2aProjectedReply(params: {
     };
   }
 
+  // The chat's own agent, resolved the way every other writer resolves it.
+  // For this path it is the imported agent, which is the point: the row is
+  // that agent's, in that agent's chat.
+  const agentId = resolveSessionAgentId({ sessionKey: params.context.localSessionKey, config: cfg });
   const appended = appendAssistantTranscriptMessage({
     message: text,
     sessionId,
     storePath,
     sessionFile: entry?.sessionFile,
-    // The chat's own agent, resolved the way every other writer resolves it.
-    // For this path it is the imported agent, which is the point: the row is
-    // that agent's, in that agent's chat.
-    agentId: resolveSessionAgentId({ sessionKey: params.context.localSessionKey, config: cfg }),
+    agentId,
     easySessionVersion: entry?.easySessionVersion,
     createIfMissing: false,
     idempotencyKey: params.correlationKey,
@@ -123,5 +129,19 @@ export function appendA2aProjectedReply(params: {
   if (!appended.messageId) {
     return { status: "duplicate" };
   }
+  // THE CATALOGUE AND THE TITLE, AS A LOCAL REPLY GETS THEM. A local agent's
+  // answer is counted by the hook its run fires and titled when the run ends;
+  // this answer has no run here, so both are asked for by name, from the same
+  // two functions. Without them the chat never reached the sidebar at all.
+  if (appended.message) {
+    indexTranscriptMessage({
+      sessionKey: canonicalKey,
+      agentId,
+      message: appended.message,
+      logger: log,
+      source: "a2a projection",
+    });
+  }
+  scheduleAutoTitle({ sessionKey: canonicalKey });
   return { status: "appended", messageId: appended.messageId };
 }

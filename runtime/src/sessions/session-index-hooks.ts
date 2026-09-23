@@ -5,7 +5,6 @@ import {
   sessionIndexGetUsage,
   sessionIndexOnCompaction,
   sessionIndexOnEnd,
-  sessionIndexOnMessage,
   sessionIndexOnStart,
   sessionIndexSetModelProvider,
 } from "../chat-catalog/session-index.js";
@@ -19,9 +18,9 @@ import { textFromUnknown } from "../shared/unknown-text.js";
 import { recordSessionCompactionPolicy } from "./context-usage.js";
 import { derivePromptTokensFromRawUsage } from "./last-call-usage.js";
 import { loadSessionMeta, loadSessionMetaPoint } from "./session-files.js";
+import { indexTranscriptMessage } from "./session-index-message.js";
 import { lineageFromEntry } from "./session-lineage.js";
 import { reconcileAuthoritativeSessionTitle, setAuthoritativeSessionTitle } from "./session-title-authority.js";
-import { hasDynamicSurface } from "./surface-presence.js";
 
 const MAX_UNSUPPORTED_USAGE_MEMO = 512;
 const unsupportedUsageSessions = new Map<string, string>();
@@ -79,7 +78,9 @@ async function selfHealUsageTracking(params: {
  *   - `subagent_spawned` — use the supplied task/session label instead of
  *     deriving a title from the synthetic worker bootstrap message
  *   - `before_message_write` — extract text content from each transcript
- *     entry, update the session's last-text + message-count. (The Flow
+ *     entry, update the session's last-text + message-count, through
+ *     `indexTranscriptMessage`, the one function every transcript writer
+ *     outside a run calls for the same row (`session-index-message.ts`). (The Flow
  *     Runtime v4 outbound auto-touch that used to ride this hook is the
  *     dispatcher's own `before_message_write` observer now, beside its
  *     inbound counterpart.)
@@ -175,64 +176,13 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
   });
 
   api.on("before_message_write", (_event: any, ctx: any) => {
-    const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-    if (!sessionKey) {
-      return;
-    }
-    const msg = _event.message;
-    if (!msg) {
-      return;
-    }
-    // Extract text content from the message
-    const role = typeof msg.role === "string" ? msg.role : undefined;
-    let text = "";
-    if (typeof msg.content === "string") {
-      text = msg.content;
-    } else if (Array.isArray(msg.content)) {
-      text = msg.content
-        .filter((p: any) => p.type === "text" && typeof p.text === "string")
-        .map((p: any) => p.text)
-        .join("\n");
-    }
-    if (!text.trim()) {
-      return;
-    }
-    // Runtime system entries (call started/ended, errors, notices) are stored
-    // as user-role messages with internal_system provenance -- bookkeeping,
-    // not conversation, so they must not drive titles or previews.
-    const internal = (msg as { provenance?: { kind?: string } }).provenance?.kind === "internal_system";
-    try {
-      // An assistant reply makes an unattended thread unread. Presence is an
-      // in-memory point lookup; the decision is folded into the existing
-      // session-index UPDATE, so this adds no database call to the turn path.
-      const unread = role === "assistant" ? !hasDynamicSurface(sessionKey, "webchat") : undefined;
-      const { titleCandidate, leadKey, rootKey } = sessionIndexOnMessage({
-        sessionKey,
-        text,
-        role,
-        agentId: ctx.agentId,
-        internal,
-        unread,
-      });
-      // Lineage on the event, as on session_start: it is what lets the team
-      // view ignore every unrelated chat's messages and still catch a helper
-      // spawned for the open chat before its first answer.
-      emitSessionIndexUpdated(sessionKey, { action: "message", agentId: ctx.agentId, leadKey, rootKey });
-      if (titleCandidate) {
-        // before_message_write is sync-only. The title store serialises writes
-        // independently, so contain this best-effort async projection here.
-        void setAuthoritativeSessionTitle({
-          sessionKey,
-          agentId: ctx.agentId,
-          title: titleCandidate,
-          source: "derived",
-        }).catch((err) => {
-          api.logger.warn(`session-index: before_message_write title update failed: ${err}`);
-        });
-      }
-    } catch (err) {
-      api.logger.warn(`session-index: before_message_write failed: ${textFromUnknown(err)}`);
-    }
+    indexTranscriptMessage({
+      sessionKey: typeof ctx.sessionKey === "string" ? ctx.sessionKey : "",
+      agentId: ctx.agentId,
+      message: _event.message,
+      logger: api.logger,
+      source: "before_message_write",
+    });
   });
 
   // Capture the session's active model + provider at request time. The

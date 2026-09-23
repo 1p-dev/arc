@@ -43,6 +43,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
+import { DEFAULT_PROJECT_ID } from "../../src/projects/types.js";
 import { readHarnessRequests, waitForAssistantText } from "./harness-provider.js";
 import {
   hostedChatKeys,
@@ -254,6 +255,53 @@ describe("a person on one instance talks to an agent on another", () => {
       });
       expect(JSON.stringify(history.messages ?? [])).toContain(followUp);
       expect(JSON.stringify(history.messages ?? [])).toContain(sent);
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  it(
+    "puts each chat in its own instance's sidebar, counted and previewed",
+    async () => {
+      // THE OPERATOR'S REPORT (2026-09-23): the importer's chat held both sides
+      // of every exchange and its catalogue row said `messageCount 0` with no
+      // preview and no title, so the sidebar, which lists nothing below one
+      // message, never showed it. No local run writes that chat's rows, which
+      // is how they missed the hook a local chat is counted by. The hosted chat
+      // IS written by a local run, and is asserted beside it so that both halves
+      // of one conversation are shown to be listed, not only the one that broke.
+      type IndexRow = {
+        messageCount?: number;
+        lastText?: string | null;
+        lastTextAt?: string | null;
+        title?: string | null;
+      };
+      const sides = [
+        { side: "importer", instance: paired.requester, sessionKey: paired.directChatKey },
+        { side: "host", instance: paired.owner, sessionKey: paired.hostedChatKey },
+      ];
+      for (const { side, instance, sessionKey } of sides) {
+        const { session } = await instance.rpc<{ session?: IndexRow | null }>("session_index.get", { sessionKey });
+        const described = `${side}: ${JSON.stringify(session)}`;
+        // Two exchanges at least, each a question and an answer.
+        expect(session?.messageCount ?? 0, described).toBeGreaterThanOrEqual(4);
+        expect(session?.lastText, described).toBeTruthy();
+        expect(session?.lastTextAt, described).toBeTruthy();
+        const listed = await instance.rpc<{ sessions?: Array<{ sessionKey?: string }> }>("sidebar.chats.list", {
+          projectId: DEFAULT_PROJECT_ID,
+          folder: null,
+          allProjects: true,
+        });
+        expect(
+          (listed.sessions ?? []).map((row) => row.sessionKey),
+          `${side}: the chat is not in the sidebar`,
+        ).toContain(sessionKey);
+      }
+      // The importer's chat is named from the operator's first words, as a
+      // local chat is; it stayed nameless while it went uncounted.
+      const { session: direct } = await paired.requester.rpc<{ session?: IndexRow | null }>("session_index.get", {
+        sessionKey: paired.directChatKey,
+      });
+      expect(direct?.title, JSON.stringify(direct)).toBeTruthy();
     },
     CASE_TIMEOUT_MS,
   );
