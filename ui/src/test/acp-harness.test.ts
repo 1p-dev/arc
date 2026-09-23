@@ -64,7 +64,7 @@ describe("avatar fallback harness mapping", () => {
   });
 
   it("keeps the generated fallback for harnesses without a bundled asset", () => {
-    expect(getAgentAvatarFallback({ id: "opencode" })).toContain("dicebear.com");
+    expect(getAgentAvatarFallback({ id: "opencode" })).toMatch(/^\/__avatars__\/generated\/opencode\?v=/);
   });
 
   it("never overrides an uploaded custom avatar", () => {

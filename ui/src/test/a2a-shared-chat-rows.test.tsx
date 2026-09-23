@@ -71,6 +71,7 @@ vi.mock("@/components/chat/SubagentInline", () => ({
 
 import { UserMessage } from "@/components/assistant-ui/thread/UserMessage";
 import { HostedChatContext, type HostedChatView } from "@/components/chat/hosted-chat-context";
+import { PERSON_AVATAR_URL } from "@/lib/agentAvatar";
 
 afterEach(() => cleanup());
 
@@ -276,11 +277,11 @@ describe("this agent's send to the other side", () => {
     expect(screen.queryByText("to conversation")).toBeNull();
   });
 
-  it("draws a person on the other side the way their own card does, with the generated face", () => {
+  it("draws a person on the other side the way their own card does, as the anonymous person", () => {
     renderRow(sendToTheirSide({ remoteRecipient: { kind: "human", displayName: "Operator", peerId: "peer-1" } }));
     const recipient = document.querySelector("[data-a2a-peer-send-to]");
     expect(recipient).toHaveTextContent("Remote Operator");
-    expect(screen.getByAltText("Remote Operator avatar")).toBeInTheDocument();
+    expect(screen.getByAltText("Remote Operator avatar").getAttribute("src")).toBe(PERSON_AVATAR_URL);
   });
 
   it("names the other side generically when the chat's view has no label for it", () => {

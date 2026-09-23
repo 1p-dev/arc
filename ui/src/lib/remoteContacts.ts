@@ -17,6 +17,8 @@
  * drifts.
  */
 
+import { isLocalAvatarRef } from "./localAvatarRef";
+
 /** The list remote parties are filed in. */
 export const CONNECTIONS_CONTACT_LIST_ID = "list_connections";
 
@@ -47,6 +49,11 @@ export type UiContact = {
    */
   handle?: string | null;
   isAgent: boolean;
+  /**
+   * The contact's picture, as a bare path this instance serves. Absent on a
+   * contact nobody has a picture of, and on an older runtime.
+   */
+  avatarRef?: string | null;
   metadata: Record<string, unknown> | null;
   tags: string[];
   channels: UiContactChannel[];
@@ -138,6 +145,8 @@ export type RemoteSpeakerContact = {
   handle?: string;
   isAgent: boolean;
   verified: boolean;
+  /** The contact's picture, a bare path this instance serves. Absent when there is none. */
+  avatarRef?: string;
 };
 
 /**
@@ -157,6 +166,8 @@ function readSpeakerContact(value: unknown): RemoteSpeakerContact | undefined {
   const displayName = text(row.displayName);
   if (!id || !listId || !displayName) return undefined;
   const handle = text(row.handle);
+  // Only a path of ours: anything else would be a request to another host.
+  const avatarRef = typeof row.avatarRef === "string" && isLocalAvatarRef(row.avatarRef) ? row.avatarRef : undefined;
   return {
     id,
     listId,
@@ -164,6 +175,7 @@ function readSpeakerContact(value: unknown): RemoteSpeakerContact | undefined {
     ...(handle ? { handle } : {}),
     isAgent: row.isAgent === true,
     verified: row.verified === true,
+    ...(avatarRef ? { avatarRef } : {}),
   };
 }
 

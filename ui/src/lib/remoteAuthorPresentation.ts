@@ -19,15 +19,16 @@
  * way an incoming teammate already renders, and the right-hand bubble stays the
  * local human's alone (`planning/a2a-agent-sharing/docs/conversations.md`).
  *
- * A PEER'S AVATAR IS NEVER FETCHED FROM THE PEER. `avatarRef` is whatever this
- * instance resolved for that author, so an absolute URL is dropped here rather
- * than handed to an `<img>`: the exchange and the cache are section 04's, and
- * until they exist the existing deterministic fallback is the truthful answer.
- * The seed is peer-scoped, so two people called "Alex" on two instances do not
- * share a face.
+ * A PEER'S AVATAR IS NEVER FETCHED FROM THE PEER. `avatarRef` is the local
+ * copy this instance made for that author, so anything but a bare path of ours
+ * is dropped here rather than handed to an `<img>`. With no picture, a PERSON
+ * (a human or a visitor) is the anonymous person (`PERSON_AVATAR_URL`), and an
+ * agent the deterministic generated face, whose seed is peer-scoped so two
+ * agents called "Helper" on two instances do not share one.
  */
 
 import { A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME, REMOTE_OPERATOR_NAME } from "./a2a-connections";
+import { isLocalAvatarRef } from "./localAvatarRef";
 import type { RemoteSpeakerContact } from "./remoteContacts";
 
 export type UiTeamChatRemoteAuthor = {
@@ -70,23 +71,20 @@ export type RemoteAuthorAvatarSubject = {
   id: string;
   name: string;
   identity: { name: string; avatarUrl?: string };
+  /** A human or a visitor: drawn as the anonymous person when there is no picture. */
+  person?: boolean;
 };
 
 /**
- * Is this reference safe to put in an `<img src>` for a peer-supplied author?
+ * A face for one remote author, bound to the connection that vouched for them.
  *
- * Only a same-origin path is. `getAgentAvatarUrl` passes an absolute `http(s):`,
- * `data:` or `blob:` value straight through, which for a peer-scoped identity
- * would be a request to somebody else's host from the operator's browser, and a
- * tracking pixel with it.
+ * Only a same-origin path becomes the picture (`isLocalAvatarRef`):
+ * `getAgentAvatarUrl` passes an absolute `http(s):`, `data:` or `blob:` value
+ * straight through, which for a peer-scoped identity would be a request to
+ * somebody else's host from the operator's browser, and a tracking pixel with it.
  */
-function isLocallyResolvedAvatarRef(ref: string | undefined): ref is string {
-  return Boolean(ref && ref.startsWith("/") && !ref.startsWith("//"));
-}
-
-/** A face for one remote author, bound to the connection that vouched for them. */
 export function remoteAuthorAvatarSubject(author: UiTeamChatRemoteAuthor): RemoteAuthorAvatarSubject {
-  const avatarUrl = isLocallyResolvedAvatarRef(author.avatarRef) ? author.avatarRef : undefined;
+  const avatarUrl = isLocalAvatarRef(author.avatarRef) ? author.avatarRef : undefined;
   return {
     // Peer-scoped, and never an agent id: the seed decides the generated face,
     // and an id that collided with a local agent's would hand a remote person
@@ -94,6 +92,7 @@ export function remoteAuthorAvatarSubject(author: UiTeamChatRemoteAuthor): Remot
     id: `a2a:${author.peerId}:${author.kind}:${author.displayName}`,
     name: author.displayName,
     identity: { name: author.displayName, ...(avatarUrl ? { avatarUrl } : {}) },
+    ...(author.kind === "human" || author.kind === "visitor" ? { person: true } : {}),
   };
 }
 
@@ -140,8 +139,8 @@ export type RemoteAuthorPresentation = {
 /**
  * @param contact The speaker's contact, when the chat has one for them: its
  *   CURRENT name replaces the one the row was stored with, so a rename on the
- *   Contacts page or by an agent reaches every chat. A notice is nobody's and
- *   never takes one.
+ *   Contacts page or by an agent reaches every chat, and its picture (or, with
+ *   none, the row's own) is the face. A notice is nobody's and never takes one.
  */
 export function remoteAuthorPresentation(
   author: UiTeamChatRemoteAuthor,
@@ -165,16 +164,27 @@ export function remoteAuthorPresentation(
     author.displayName.toLowerCase() === A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME.toLowerCase();
   const filed = author.kind === "notice" ? undefined : contact;
   const displayName = filed ? filed.displayName : unnamedPerson ? REMOTE_OPERATOR_NAME : author.displayName;
-  // The face keeps its seed (the peer and what it sent), so it does not change
-  // under a person when the name shown for them does. The NAME the card reads
-  // off the subject is the one shown.
+  // The NAME the card reads off the subject is the one shown; the face's seed
+  // does not follow it, so a rename never changes a face.
+  //
+  // A FILED SPEAKER WEARS THEIR CONTACT'S FACE, the one the People & agents tab
+  // draws: the contact's picture, else the row's own, a person or an agent as
+  // the contact is filed, and a generated face seeded on the contact
+  // (`contact:<id>`, the tab's seed), so one party has one face. A row with no
+  // contact keeps what it carries, seeded on the peer and what it sent.
   const subject = remoteAuthorAvatarSubject(author);
+  const avatarUrl = (filed?.avatarRef && isLocalAvatarRef(filed.avatarRef) ? filed.avatarRef : undefined) ??
+    subject.identity.avatarUrl;
+  const face: RemoteAuthorAvatarSubject = filed
+    ? { ...subject, id: `contact:${filed.id}`, person: !filed.isAgent }
+    : subject;
   return {
     displayName,
-    avatarSubject:
-      displayName === author.displayName
-        ? subject
-        : { ...subject, name: displayName, identity: { ...subject.identity, name: displayName } },
+    avatarSubject: {
+      ...face,
+      name: displayName,
+      identity: { name: displayName, ...(avatarUrl ? { avatarUrl } : {}) },
+    },
     remoteAgent,
     // A filed agent is drawn as its contact, which is where the operator named
     // it; the roster row is only the better answer when there is no contact.

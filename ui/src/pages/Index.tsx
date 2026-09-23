@@ -343,7 +343,7 @@ function AgentSelector({
           )}
           aria-label={`Talking to ${name}`}
         >
-          {/* Always renders a face via the helper — uploaded avatar or DiceBear seeded fallback. */}
+          {/* Always renders a face via the helper — uploaded avatar or the seeded generated face. */}
           <img data-agent-avatar-target src={getAgentAvatarUrl(selected ?? { name })} onError={handleAvatarError(selected ?? { name })} alt={name} className="w-8 h-8 rounded-full object-cover" />
           <ChevronDown className={cn("w-3 h-3 text-muted-foreground group-hover:text-foreground transition-colors group-data-[state=open]:text-black", selectorChevron)} />
         </button>

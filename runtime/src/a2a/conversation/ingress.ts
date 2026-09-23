@@ -248,6 +248,9 @@ function a2aSpeakerFor(
     claimedName: author.displayName,
     ...(subjectId ? { subjectId } : {}),
     signedRequest: message.signedRequest === true,
+    // The picture the author block was just given (`peerAuthorAvatarRef`), so
+    // the contact wears the face the chat row does.
+    ...(author.avatarRef ? { avatarRef: author.avatarRef } : {}),
   };
 }
 

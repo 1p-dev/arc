@@ -67,7 +67,9 @@ vi.mock("@/components/chat/SubagentInline", () => ({
 import { UserMessage } from "@/components/assistant-ui/thread/UserMessage";
 import { HostedChatContext, type HostedChatView } from "@/components/chat/hosted-chat-context";
 
-import { remoteSpeakerKey, type RemoteSpeakerContact } from "@/lib/remoteContacts";
+import { PERSON_AVATAR_URL, getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { remoteAuthorAvatarSubject } from "@/lib/remoteAuthorPresentation";
+import { remoteSpeakerKey, speakerContactIndex, type RemoteSpeakerContact } from "@/lib/remoteContacts";
 
 afterEach(() => cleanup());
 
@@ -216,5 +218,75 @@ describe("a remote speaker filed as a contact", () => {
       hostedWith([[agent, { ...BETSY, id: "contact_helper", displayName: "Helper (of Max)", isAgent: true }]]),
     );
     expect(screen.getByRole("button", { name: "Open Helper (of Max)'s contact (c-7kq2)" })).toBeInTheDocument();
+  });
+});
+
+describe("a filed speaker's face", () => {
+  const HELPER_AUTHOR = { kind: "agent", displayName: "Helper", peerId: "peer-1" } as const;
+  const HELPER: RemoteSpeakerContact = {
+    ...BETSY,
+    id: "contact_helper",
+    displayName: "Helper (of Max)",
+    isAgent: true,
+  };
+  const CONTACT_FACE = "/__avatars__/shared/peer-contact?v=2";
+  const ROW_FACE = "/__avatars__/shared/peer-row?v=1";
+
+  function faces(alt: string): string[] {
+    return screen.getAllByAltText(alt).map((image) => image.getAttribute("src") ?? "");
+  }
+
+  it("is the contact's picture, over the one the row carries", () => {
+    renderRow(
+      fromPeer({ ...HELPER_AUTHOR, avatarRef: ROW_FACE }),
+      hostedWith([[HELPER_AUTHOR, { ...HELPER, avatarRef: CONTACT_FACE }]]),
+    );
+    const drawn = faces("Helper (of Max)");
+    expect(drawn.length).toBeGreaterThan(0);
+    for (const src of drawn) expect(src).toBe(CONTACT_FACE);
+  });
+
+  it("keeps the row's own picture when the contact has none", () => {
+    renderRow(fromPeer({ ...HELPER_AUTHOR, avatarRef: ROW_FACE }), hostedWith([[HELPER_AUTHOR, HELPER]]));
+    for (const src of faces("Helper (of Max)")) expect(src).toBe(ROW_FACE);
+  });
+
+  it("is a generated face for an agent nobody has a picture of, and the anonymous person for a person", () => {
+    renderRow(fromPeer(HELPER_AUTHOR), hostedWith([[HELPER_AUTHOR, HELPER]]));
+    // Seeded on the contact, as the People & agents tab seeds it: one agent, one face.
+    const generated = getAgentAvatarUrl({ id: `contact:${HELPER.id}` });
+    expect(generated).not.toBe(getAgentAvatarUrl({ id: remoteAuthorAvatarSubject(HELPER_AUTHOR).id }));
+    for (const src of faces("Helper (of Max)")) {
+      expect(src).toBe(generated);
+      expect(src).not.toBe(PERSON_AVATAR_URL);
+    }
+    cleanup();
+
+    renderRow(fromPeer(BETSY_AUTHOR), hostedWith([[BETSY_AUTHOR, BETSY]]));
+    for (const src of faces("Betsy Smith")) expect(src).toBe(PERSON_AVATAR_URL);
+    cleanup();
+
+    renderRow(fromPeer(BETSY_AUTHOR), hostedWith([[BETSY_AUTHOR, { ...BETSY, avatarRef: CONTACT_FACE }]]));
+    for (const src of faces("Betsy Smith")) expect(src).toBe(CONTACT_FACE);
+  });
+
+  it("never draws a contact picture that is not a path of ours", () => {
+    renderRow(
+      fromPeer(HELPER_AUTHOR),
+      hostedWith([[HELPER_AUTHOR, { ...HELPER, avatarRef: "https://peer.example/helper.png" }]]),
+    );
+    for (const src of faces("Helper (of Max)")) expect(src).not.toContain("peer.example");
+    // And the participants reader drops it before it reaches the chat.
+    const { contacts } = speakerContactIndex([
+      { ...HELPER_AUTHOR, contact: { ...HELPER, avatarRef: "//peer.example/helper.png" } },
+      { ...BETSY_AUTHOR, contact: { ...BETSY, avatarRef: CONTACT_FACE } },
+    ]);
+    expect(contacts.get(remoteSpeakerKey(HELPER_AUTHOR))).not.toHaveProperty("avatarRef");
+    expect(contacts.get(remoteSpeakerKey(BETSY_AUTHOR))?.avatarRef).toBe(CONTACT_FACE);
+  });
+
+  it("is on the recipient of the agent's send too", () => {
+    renderRow(sendToTheirSide(HELPER_AUTHOR), hostedWith([[HELPER_AUTHOR, { ...HELPER, avatarRef: CONTACT_FACE }]]));
+    expect(screen.getByAltText("Helper (of Max) avatar").getAttribute("src")).toBe(CONTACT_FACE);
   });
 });

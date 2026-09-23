@@ -1,14 +1,28 @@
 import type React from "react";
 import { acpHarnessAvatarUrl } from "@/lib/acp-harness";
 import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
+import { generatedFacePath } from "@/lib/generated-face";
+import { PERSON_AVATAR_DATA_URI } from "@/lib/person-avatar";
 
 type AgentLike = {
   id?: string;
   name?: string;
   identity?: { avatarUrl?: string; emoji?: string; name?: string } | null;
+  /**
+   * A person from outside rather than an agent: a contact filed as a person,
+   * or a remote author who is a human or a visitor. Without a picture they are
+   * drawn as the anonymous person (`PERSON_AVATAR_URL`), never a generated
+   * face, which would pass for somebody in particular. Never set for this
+   * instance's own operator, whose identity is drawn elsewhere.
+   */
+  person?: boolean;
 };
 
-const BG_POOL = ["232351", "4338ca", "5b21b6", "1e3a8a", "0c4a6e", "3730a3"];
+/**
+ * The anonymous person, for common use: the face of a person nobody has a
+ * picture of. The one fallback for a person, wherever one is drawn.
+ */
+export const PERSON_AVATAR_URL = PERSON_AVATAR_DATA_URI;
 
 // The lead "Easy" agent (id "main") shows the brand mark rather than a
 // generated avatar. It's a transparent square SVG (src/lib/easy-mark.ts)
@@ -27,24 +41,19 @@ export function setGatewayBaseUrl(url: string): void {
   gatewayBaseUrl = url ? url.replace(/\/+$/, "") : "";
 }
 
-function hashSeed(seed: string): number {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) {
-    h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  }
-  return h;
-}
-
 /**
- * DiceBear fallback URL for an agent — deterministic per agent id/name.
- * Use as the `onError` swap when an uploaded avatar 404s (which happens
- * for agents whose gateway-returned /__avatars__/<id> path resolves to a
- * missing file).
+ * The fallback face, deterministic per agent id/name: the brand mark for the
+ * lead agent, a harness's mark for a harness, the anonymous person for a
+ * person, and otherwise the face this instance generates for the seed
+ * (`lib/generated-face.ts`, never a third party). Also the `onError` swap
+ * when an uploaded avatar 404s (which happens for agents whose
+ * gateway-returned /__avatars__/<id> path resolves to a missing file).
  */
 export function getAgentAvatarFallback(agent: AgentLike): string {
+  if (agent.person) return PERSON_AVATAR_URL;
   // The lead agent gets the Easy brand mark, not a generated face. Putting it
   // here (rather than only in getAgentAvatarUrl) means the onError swap lands
-  // on the mark too, so a transient load hiccup never reveals a DiceBear face.
+  // on the mark too, so a transient load hiccup never reveals a generated face.
   if (agent.id === EASY_AGENT_ID) return EASY_MARK_AVATAR;
   // ACP coding-harness identities (message avatars carry the harness id from
   // the session key, e.g. "claude"/"codex") show the provider's bundled brand
@@ -53,9 +62,8 @@ export function getAgentAvatarFallback(agent: AgentLike): string {
   // getAgentAvatarUrl -- only the fallback changes.
   const harnessAvatar = acpHarnessAvatarUrl(agent.id);
   if (harnessAvatar) return harnessAvatar;
-  const seed = encodeURIComponent(agent.id || agent.identity?.name || agent.name || "agent");
-  const bg = BG_POOL[hashSeed(seed) % BG_POOL.length];
-  return `https://api.dicebear.com/9.x/personas/svg?seed=${seed}&radius=50&scale=110&backgroundColor=${bg}`;
+  // A path of ours, made a URL here for the same reason an uploaded one is.
+  return resolveAvatarRef(generatedFacePath(agent.id || agent.identity?.name || agent.name || "agent")) ?? "";
 }
 
 /**
@@ -86,7 +94,7 @@ export function getAgentAvatarUrl(agent: AgentLike): string {
 }
 
 /**
- * React-friendly onError handler: swap to the DiceBear fallback on
+ * React-friendly onError handler: swap to the fallback face on
  * image load failure. Idempotent (clears the handler after the swap so
  * a second failure doesn't loop).
  */

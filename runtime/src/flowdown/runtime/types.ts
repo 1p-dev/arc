@@ -195,6 +195,12 @@ export type Contact = {
    * `isAgent: true`.
    */
   isAgent: boolean;
+  /**
+   * The contact's picture, as a bare path this instance serves
+   * (`/__avatars__/shared/...`). Absent when there is none. Set by the A2A
+   * ingress from the speaker's imported picture; nothing else writes it.
+   */
+  avatarRef?: string;
   isPrimary: boolean;
   metadata: Record<string, unknown> | null;
   /** Free-form labels for ad-hoc filtering within a list. */

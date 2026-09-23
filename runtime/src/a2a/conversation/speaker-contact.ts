@@ -39,8 +39,16 @@
  * own declaration on a public link (a person when it declares nothing). `kind`
  * stays the relationship, and a party created here is `external`.
  *
+ * A PICTURE, when the speaker's author carries one: the local copy the ingress
+ * already made of an agent's face (`profile/peer-picture.ts` on a connection we
+ * host; the imported agent's stored picture on one we imported). Filed with a
+ * new contact in the same insert, and on a known one only when it differs from
+ * the stored picture: the one read already returns it, so an unchanged face
+ * costs nothing and a changed one is one point write (`setContactAvatarRef`).
+ * No author picture never clears one.
+ *
  * NEVER IN THE WAY OF A MESSAGE. One indexed read per message, one write only
- * for somebody new. Any failure is one log line and an undefined answer; the
+ * for somebody new or a changed picture. Any failure is one log line and an undefined answer; the
  * message is delivered regardless, because the directory is a record of who
  * spoke and never a condition of being heard.
  */
@@ -52,6 +60,7 @@ import {
   ensureChannelContact,
   findChannelContactRef,
   PLATFORM_VERIFIER,
+  setContactAvatarRef,
 } from "../../flowdown/runtime/contacts.js";
 import type { Contact, ContactKind } from "../../flowdown/runtime/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -91,6 +100,8 @@ export type A2aSpeaker =
       subjectId?: string;
       /** The message arrived on a request whose signature this instance checked. */
       signedRequest: boolean;
+      /** The local copy of their picture, as the author block carries it (a bare `/__avatars__/` path). */
+      avatarRef?: string;
     }
   | {
       channel: typeof OPEN_LINK_CONTACT_CHANNEL;
@@ -195,6 +206,17 @@ function connectionName(grant: A2aGrant, peer: { peerId: string; label?: string;
   return a2aGranteeLabel(peer.peerId, peer, origin);
 }
 
+/**
+ * The speaker's picture onto their contact, when it differs from the stored
+ * one. Compared against what the one read returned, so an unchanged picture
+ * writes nothing; no picture on the author leaves the stored one alone.
+ */
+async function fileChangedPicture(ref: ChannelContactRef, avatarRef: string | undefined): Promise<void> {
+  if (avatarRef && avatarRef !== ref.avatarRef) {
+    await setContactAvatarRef(ref.contactId, avatarRef);
+  }
+}
+
 function toSpeakerContact(ref: ChannelContactRef): A2aSpeakerContact {
   return { contactId: ref.contactId, channelId: ref.channelId, isAgent: ref.isAgent };
 }
@@ -213,6 +235,7 @@ async function resolveConnectedSpeaker(
   // The common case, and all it costs: the speaker is known and there is
   // nothing to upgrade.
   if (held && !(verified && !held.verified && held.verifiedBy === null)) {
+    await fileChangedPicture(held, speaker.avatarRef);
     return toSpeakerContact(held);
   }
   const name = connectionName(speaker.grant, peer);
@@ -223,6 +246,7 @@ async function resolveConnectedSpeaker(
       displayName: a2aAutoContactName(speaker.claimedName, name),
       kind: REMOTE_PARTY_CONTACT_KIND,
       isAgent: speaker.kind === "agent",
+      ...(speaker.avatarRef ? { avatarRef: speaker.avatarRef } : {}),
       metadata: {
         claimedName: speaker.claimedName,
         connection: { channel: A2A_CONTACT_CHANNEL, peerId: peer.peerId, peerKeyId: peer.keyId, name },
@@ -232,6 +256,9 @@ async function resolveConnectedSpeaker(
     ...(verified ? { verifiedBy: PLATFORM_VERIFIER } : {}),
     ...(speaker.subjectId ? { rekeyFrom: fallback } : {}),
   });
+  if (!ensured.created) {
+    await fileChangedPicture(ensured, speaker.avatarRef);
+  }
   return toSpeakerContact(ensured);
 }
 

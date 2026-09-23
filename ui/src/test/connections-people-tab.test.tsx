@@ -25,7 +25,7 @@ vi.mock("@/contexts/HeaderSearchContext", () => ({ useHeaderSearch: () => ({ que
 vi.mock("sonner", () => ({ toast: { error: h.toastError, success: vi.fn() } }));
 
 import { PEOPLE_PAGE_SIZE, PeopleSection } from "@/components/connections/PeopleSection";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { PERSON_AVATAR_URL, getAgentAvatarUrl } from "@/lib/agentAvatar";
 import type { A2aPeerRow, A2aPublicationRow } from "@/lib/a2a-connections";
 
 type Row = {
@@ -34,6 +34,7 @@ type Row = {
   displayName: string;
   handle?: string;
   isAgent: boolean;
+  avatarRef?: string;
   metadata: Record<string, unknown> | null;
   tags: string[];
   channels: Array<{ id: string; channel: string; address: string; verified: boolean }>;
@@ -145,7 +146,7 @@ describe("People & agents", () => {
     expect(within(agent).getByText("Agent · Nordvik")).toBeInTheDocument();
     expect(within(agent).getByRole("img", { name: "Verified" })).toBeInTheDocument();
     expect(within(agent).getByText("c-7kq2")).toBeInTheDocument();
-    // The face is generated from the contact id, never fetched.
+    // An agent with no picture: the face generated from the contact id, never fetched.
     expect(agent.querySelector("img")?.getAttribute("src")).toBe(
       getAgentAvatarUrl({ id: "contact:contact_01", name: "Speaker 01" }),
     );
@@ -156,6 +157,8 @@ describe("People & agents", () => {
 
     const person = contactRow("contact_02");
     expect(within(person).getByText("Person · Nordvik")).toBeInTheDocument();
+    // A person nobody has a picture of is the anonymous person, not a made-up face.
+    expect(person.querySelector("img")?.getAttribute("src")).toBe(PERSON_AVATAR_URL);
     expect(within(person).queryByRole("img", { name: "Verified" })).toBeNull();
     // No handle, nothing in its place.
     expect(person.querySelector("[data-people-handle]")).toBeNull();
@@ -163,6 +166,24 @@ describe("People & agents", () => {
     expect(within(contactRow("contact_03")).getByText("Person · Support")).toBeInTheDocument();
     // One read for the page, none per row.
     expect(h.request).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws each contact's own picture, and never one that is not a path of ours", async () => {
+    rows = [
+      remote(1, { isAgent: true, avatarRef: "/__avatars__/shared/peer-agent?v=1" }),
+      remote(2, { avatarRef: "/__avatars__/shared/peer-person?v=1" }),
+      remote(3, { isAgent: true, avatarRef: "https://peer.example/face.png" }),
+      remote(4, { avatarRef: "//peer.example/face.png" }),
+    ];
+    renderTab();
+    await screen.findByText("Speaker 01");
+
+    const face = (id: string) => contactRow(id).querySelector("img")?.getAttribute("src");
+    expect(face("contact_01")).toBe("/__avatars__/shared/peer-agent?v=1");
+    expect(face("contact_02")).toBe("/__avatars__/shared/peer-person?v=1");
+    // Refused, so the fallback: a generated face for the agent, the anonymous person for the person.
+    expect(face("contact_03")).toBe(getAgentAvatarUrl({ id: "contact:contact_03", name: "Speaker 03" }));
+    expect(face("contact_04")).toBe(PERSON_AVATAR_URL);
   });
 
   it("filters by agent or person, connection and verified, one call each", async () => {
