@@ -88,5 +88,16 @@ describe("the sidebar chat row", () => {
     const row = document.querySelector("[data-sidebar-navigation-row]");
     expect(row).not.toHaveAttribute("data-sidebar-chat-live-call");
     expect(screen.queryByRole("img", { name: LIVE_CALL_BADGE_LABEL })).toBeNull();
+    expect(screen.queryByRole("img", { name: "Team room" })).toBeNull();
+  });
+
+  // Beside the live-call glyph because it is the same kind of mark on the same
+  // line: the runtime's derived room marker, drawn only for a team room.
+  it("marks a team room, and not a chat with one other side", () => {
+    const { unmount } = render(<>{renderChatRow({ ...SESSION, room: "team" }, rowContext())}</>);
+    expect(screen.getByRole("img", { name: "Team room" })).toBeInTheDocument();
+    unmount();
+    render(<>{renderChatRow({ ...SESSION, room: "shared" }, rowContext())}</>);
+    expect(screen.queryByRole("img", { name: "Team room" })).toBeNull();
   });
 });

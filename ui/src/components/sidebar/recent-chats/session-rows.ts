@@ -60,6 +60,8 @@ export type SessionIndexListRow = {
   unreadAgentCount?: number;
   kind: string | null; model: string | null; lastText: string | null;
   lastTextAt: string | null; updatedAt: string; createdAt: string;
+  /** Absent on every chat no other instance is in. */
+  room?: "shared" | "team" | null;
 };
 export function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
   const unreadAgentCount = Math.max(0, Number(r.unreadAgentCount ?? 0));
@@ -77,6 +79,7 @@ export function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
     unread: unreadAgentCount > 0 || !!r.unread,
     unreadAgentCount,
     pinLabel: r.pinLabel ?? null,
+    ...(r.room ? { room: r.room } : {}),
   };
 }
 

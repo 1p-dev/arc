@@ -11,8 +11,9 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getEasyDb } from "../../easy-db/database.js";
+import { isA2aHostedChat } from "../conversation/admission.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
-import { openA2aContext } from "../store/contexts.js";
+import { listA2aContextsForSession, markA2aContextDeleted, openA2aContext } from "../store/contexts.js";
 import {
   A2A_CHAT_INVITE_DEFAULT_DAYS,
   createA2aChatInvite,
@@ -171,6 +172,48 @@ describe("making an invite", () => {
     const connection = await room.connect({ publicationId: jailedPublication });
     const chat = await room.hostedChat(connection, JAILED_AGENT);
     expect((await invite({ sessionKey: chat })).ok).toBe(true);
+  });
+});
+
+describe("a room's facts are asked of every conversation in it, never the oldest", () => {
+  // The team room's audit (`lanes/tr3.md`): a fact about the CHAT may use any
+  // conversation, and must not depend on which one is first.
+  async function joinRoom(connection: { grantId: string }, peerContextId: string) {
+    return await openA2aContext({
+      grantId: connection.grantId,
+      role: "server",
+      peerContextId,
+      localSessionKey: room.sessionKey,
+      localAgentId: ROOM_AGENT,
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+    });
+  }
+
+  it("is a hosted chat while anybody from another installation is still in it", async () => {
+    const second = await joinRoom(await room.connect(), "second-in-room");
+    const firstContext = listA2aContextsForSession(room.sessionKey).find(
+      (context) => context.grantId === room.first.grantId,
+    );
+    expect(isA2aHostedChat(room.sessionKey)).toBe(true);
+
+    // The one who opened the room is gone; the one who joined is not.
+    expect(firstContext).toBeDefined();
+    await markA2aContextDeleted(firstContext?.contextKey ?? "");
+    expect(isA2aHostedChat(room.sessionKey)).toBe(true);
+    expect((await invite()).ok).toBe(true);
+
+    await markA2aContextDeleted(second.contextKey);
+    expect(isA2aHostedChat(room.sessionKey)).toBe(false);
+    expect(isA2aHostedChat(`agent:${ROOM_AGENT}:main`)).toBe(false);
+  });
+
+  it("refuses an invite into a room whose conversations do not name one publication", async () => {
+    // A join is admitted only on the invite's publication, so this is a room the
+    // product never makes; the oldest conversation must not answer for it.
+    const otherPublication = await room.publishOther(JAILED_AGENT);
+    await joinRoom(await room.connect({ publicationId: otherPublication }), "other-publication-in-room");
+    expect(await invite()).toMatchObject({ ok: false, reason: "not_hosted_chat" });
+    expect(getEasyDb().prepare("SELECT COUNT(*) AS n FROM a2a_chat_invites").get()).toEqual({ n: 0 });
   });
 });
 

@@ -736,6 +736,27 @@ describe("easy.db schema", () => {
     db.close();
   });
 
+  it("adds the room marker's count to an existing chat catalogue, at 0 for every row it had", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    migrateEasyDb(db);
+    db.exec("ALTER TABLE session_index DROP COLUMN participantCount");
+    db.prepare("INSERT INTO session_index (sessionKey, createdAt, updatedAt) VALUES (?, ?, ?)").run(
+      "agent:general:a2a:0123456789abcdef",
+      "2026-09-23T00:00:00.000Z",
+      "2026-09-23T00:00:00.000Z",
+    );
+
+    migrateEasyDb(db);
+
+    expect(db.prepare("PRAGMA table_info(session_index)").all()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "participantCount", dflt_value: "0", notnull: 1 })]),
+    );
+    expect(db.prepare("SELECT participantCount FROM session_index").get()).toEqual({ participantCount: 0 });
+    expect(() => db.prepare("UPDATE session_index SET participantCount = -1").run()).toThrow(/CHECK/);
+    db.close();
+  });
+
   it("stores several browser profiles per Project with one default", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");

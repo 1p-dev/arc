@@ -27,12 +27,6 @@ vi.mock("../policy/local-resource-principal.js", async (importOriginal) => ({
   isAgentJailed: () => facts.jailed,
 }));
 
-vi.mock("../../a2a/conversation/admission.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  findA2aHostedConversation: (key: string) =>
-    facts.conversation && key === facts.conversation.localSessionKey ? facts.conversation : null,
-}));
-
 vi.mock("../../a2a/store/contexts.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   listA2aContextsForSession: (key: string) =>

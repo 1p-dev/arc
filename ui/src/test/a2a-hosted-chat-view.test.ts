@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { A2aPeerListResult } from "@/lib/a2a-connections";
@@ -19,10 +19,27 @@ const peerList = vi.hoisted(() => ({ result: { peers: [], grants: [] } as A2aPee
 
 const participantsRead = vi.hoisted(() => ({ request: vi.fn(), participants: [] as unknown[] }));
 
+/** What the gateway's `on` was given, so a test can send the runtime's event. */
+const gatewayEvents = vi.hoisted(() => ({ handlers: new Map<string, Set<(payload: unknown) => void>>() }));
+
 vi.mock("@/gateway/hooks", () => {
-  const gateway = { status: "connected", onStatus: () => () => {}, request: participantsRead.request };
+  const gateway = {
+    status: "connected",
+    onStatus: () => () => {},
+    request: participantsRead.request,
+    on: (event: string, handler: (payload: unknown) => void) => {
+      const set = gatewayEvents.handlers.get(event) ?? new Set<(payload: unknown) => void>();
+      set.add(handler);
+      gatewayEvents.handlers.set(event, set);
+      return () => set.delete(handler);
+    },
+  };
   return { useGateway: () => gateway };
 });
+
+function sendGatewayEvent(event: string, payload: unknown): void {
+  for (const handler of gatewayEvents.handlers.get(event) ?? []) handler(payload);
+}
 
 vi.mock("@/gateway/a2aApi", () => ({
   a2aPeerList: async () => peerList.result,
@@ -189,6 +206,30 @@ describe("who each remote speaker is, as a contact", () => {
     rerender({ messages: [betsyRow, betsyRow] });
     await Promise.resolve();
     expect(participantCalls()).toHaveLength(1);
+  });
+
+  it("reads again when the runtime says who is in this chat changed, and not for another chat", async () => {
+    participantsRead.participants = [{ ...betsy }];
+    const { result } = chat();
+    await waitFor(() => expect(participantCalls()).toHaveLength(1));
+
+    // Somebody joined the room: nobody has spoken yet, so only the event can say so.
+    participantsRead.participants = [
+      { ...betsy },
+      {
+        ...stranger,
+        contact: { id: "c_helper", listId: "list_connections", displayName: "Helper (of Max)", isAgent: true, verified: false },
+      },
+    ];
+    act(() => sendGatewayEvent("session.participants.changed", { sessionKey: "agent:wanda:a2a:ffffffffffffffff" }));
+    await Promise.resolve();
+    expect(participantCalls()).toHaveLength(1);
+
+    act(() => sendGatewayEvent("session.participants.changed", { sessionKey: SESSION }));
+    await waitFor(() => expect(participantCalls()).toHaveLength(2));
+    await waitFor(() =>
+      expect(result.current?.speakerContacts.get(remoteSpeakerKey(stranger))?.displayName).toBe("Helper (of Max)"),
+    );
   });
 
   it("reads nothing for a chat that is not shared", async () => {

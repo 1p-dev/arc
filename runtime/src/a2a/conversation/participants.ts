@@ -29,14 +29,21 @@
  * declaration only files the contact.
  */
 
+import { sessionIndexSetParticipantCountAsync } from "../../chat-catalog/session-index.js";
 import { mutateSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry, SessionParticipant } from "../../config/sessions/types.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { emitSessionParticipantsChanged } from "../../sessions/participant-events.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import type { A2aContext } from "../store/types.js";
 import type { A2aSpeakerContact } from "./speaker-contact.js";
 
 type Conversation = Pick<A2aContext, "contextKey" | "localSessionKey">;
+
+/** Test seam: the catalogue mirror's writer. */
+export type ParticipantWriteDeps = {
+  setParticipantCount?: (sessionKey: string, participantCount: number) => Promise<unknown>;
+};
 
 function participantFor(
   contextKey: string,
@@ -98,11 +105,20 @@ function withParticipant(entry: SessionEntry, incoming: SessionParticipant): Ses
  *
  * No entry, no write: the chat's entry is created with the chat, and a
  * participant is not a reason to create one.
+ *
+ * AND SAYS SO, ONCE PER WRITE. The chat's catalogue row mirrors how many other
+ * sides it has (`participantCount`, from which the list row's `room` marker is
+ * derived), and the chat's open pages are told to read `session.participants.get`
+ * again (`session.participants.changed`). Both here, beside the one write,
+ * because this is the only place participants change: nothing counts them on a
+ * list call and nothing polls them. A catalogue that will not take the count
+ * costs the marker until the next write, never the participant.
  */
 export async function recordA2aConversationParticipant(
   conversation: Conversation,
   author: TeamChatRemoteAuthor,
   contact?: A2aSpeakerContact,
+  deps?: ParticipantWriteDeps,
 ): Promise<boolean> {
   const next = participantFor(conversation.contextKey, author, contact);
   if (!next) {
@@ -112,7 +128,8 @@ export async function recordA2aConversationParticipant(
   if (!loaded.entry || !withParticipant(loaded.entry, next)) {
     return false;
   }
-  let wrote = false;
+  // A holder, not a `let`: the compiler does not see a closure assign a local.
+  const outcome: { written?: SessionParticipant[] } = {};
   // Asked again under the lock, so two messages racing cannot both write, and
   // a stale read cannot put back a speaker a later message replaced.
   await mutateSessionStoreEntry({
@@ -120,11 +137,21 @@ export async function recordA2aConversationParticipant(
     sessionKey: loaded.canonicalKey,
     mutate: (existing) => {
       const updated = existing ? withParticipant(existing, next) : undefined;
-      wrote = updated !== undefined;
+      outcome.written = updated?.participants;
       return updated;
     },
   });
-  return wrote;
+  const written = outcome.written;
+  if (written === undefined) {
+    return false;
+  }
+  try {
+    await (deps?.setParticipantCount ?? sessionIndexSetParticipantCountAsync)(loaded.canonicalKey, written.length);
+  } catch {
+    // The marker is a mirror; the participant is written.
+  }
+  emitSessionParticipantsChanged({ sessionKey: loaded.canonicalKey });
+  return true;
 }
 
 /**

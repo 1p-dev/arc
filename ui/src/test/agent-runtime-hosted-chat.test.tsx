@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
     status: "connected",
     request: vi.fn(),
     onStatus: vi.fn(() => () => {}),
+    on: vi.fn(() => () => {}),
   },
   roster: [] as Array<Record<string, unknown>>,
   messages: [] as Array<Record<string, unknown>>,

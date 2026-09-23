@@ -17,7 +17,7 @@
  * override bag and its validation; `chat-append/inline-user-turn.ts` holds the
  * 30 KiB rejection envelope and its reader.
  */
-import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
+import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
 import { A2A_CAPTURE_CHAT_OWNER_REFUSAL, a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { loadConfig } from "../../config/config.js";
@@ -286,7 +286,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         // The owner's block is what the hosted-chat guard in the `agent` method
         // admits the turn on, so it is written through its own door and never
         // by a caller's say-so.
-        const hostedOwner = findA2aHostedConversation(sessionKey) !== null;
+        const hostedOwner = isA2aHostedChat(sessionKey);
         if (hostedOwner && a2aHostedCrossing(sessionKey) === "capture") {
           // THE DOOR IS SHUT WHERE THE ANSWER WOULD CROSS. A jailed agent's chat
           // still reaches the other side by the agent's reply, so its answer to

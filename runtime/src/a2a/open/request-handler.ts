@@ -103,6 +103,7 @@ import { streamA2aConversationReplies, type A2aReplyWatcher } from "../transport
 import type { A2aSdk } from "../transport/sdk-load.js";
 import { A2A_SDK_TASK_STATE_UNSPECIFIED, a2aSdkPartsText, a2aSdkTaskStateName } from "../transport/sdk-mapping.js";
 import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
+import { writeA2aReplyAuthorMetadata } from "../wire/reply-author.js";
 import { readA2aOpenCallerDeclaration } from "./caller-declaration.js";
 import { resolveA2aOpenEligibility } from "./eligibility.js";
 import type { A2aOpenFloodGuard } from "./flood-guard.js";
@@ -613,12 +614,14 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
    *
    * AND THE EASY ENVELOPE DOES NOT LEAVE BY THIS DOOR (`{a80}`, ruling of
    * 2026-09-21). The shared generator writes one on every reply, for a paired
-   * peer that reads it. A stranger's client has no use for it and it names
-   * internals: the causal chain's id and hop, and the agent's published name as
-   * an "author". The open card does not advertise the extension, so nothing is
-   * being withheld that was offered. It is deleted here, by the key's OWNER
-   * (`wire/metadata-key.ts`), which is the same constant the route deletes on
-   * the way in, so the two cannot drift; and the generator is untouched.
+   * peer that reads it. A stranger's client has no use for most of it and it
+   * names internals: the causal chain's id and hop, and the subject digest. It
+   * is deleted here, by the key's OWNER (`wire/metadata-key.ts`), which is the
+   * same constant the route deletes on the way in, so the two cannot drift;
+   * and the generator is untouched. WHO ANSWERED is put back in its place, the
+   * author alone (`{a80}`, team-room round, 2026-09-23: a client must be able
+   * to show who answered): kind and the published agent's name, which the
+   * link's card already shows (`wire/reply-author.ts`).
    *
    * NOR DOES A LINK THAT ONLY WORKS ON THIS INSTANCE (operator, 2026-09-21;
    * `{a80}`'s ruling for this door). An agent names a file in a reply as
@@ -692,13 +695,12 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
           part.text = rewriteA2aWorkspaceLinksForCrossing(part.text, () => false);
         }
       }
-      if (message?.metadata && typeof message.metadata === "object") {
-        delete message.metadata[A2A_EASY_METADATA_KEY];
-        if (Object.keys(message.metadata).length === 0) {
-          // An empty bag is not a fact worth sending, and leaving `{}` behind
-          // would tell a careful reader that something had been removed.
-          delete message.metadata;
-        }
+      if (message) {
+        // The envelope the generator wrote goes; who answered stays, as the
+        // author alone (`wire/reply-author.ts`).
+        const kept = message.metadata && typeof message.metadata === "object" ? { ...message.metadata } : {};
+        delete kept[A2A_EASY_METADATA_KEY];
+        message.metadata = { ...kept, ...writeA2aReplyAuthorMetadata(params.call.publishedAgentName) };
       }
       yield sdk.StreamResponse.fromJSON(json);
     }
@@ -755,6 +757,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
         contextId: exchange.contextId,
         taskId: exchange.taskId,
         parts: said,
+        metadata: writeA2aReplyAuthorMetadata(call.publishedAgentName),
       });
     }
     return taskFor({ taskId: exchange.taskId, contextId: exchange.contextId, state });

@@ -198,7 +198,10 @@ describe("a plain SendMessage, over the route", () => {
     expect(String(answer.headers["content-type"])).toContain("application/json");
     expect(answer.body).toContain("Yes, within five days.");
     expect(answer.body).toContain("ROLE_AGENT");
-    expect(answer.body).not.toContain("easy.a2a");
+    // Who answered, and nothing else of Easy's: no chain, no subject digest.
+    expect(answer.body).toContain('"easy.a2a"');
+    expect(answer.body).toContain('"author"');
+    expect(answer.body).not.toMatch(/chain|subjectId/);
     expect(db().prepare("SELECT state FROM a2a_tasks").all()).toEqual([{ state: "completed" }]);
   });
 });

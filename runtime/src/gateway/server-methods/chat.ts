@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
+import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
 import { cancelA2aDirectChatTurns } from "../../a2a/conversation/cancel.js";
 import { resetA2aChainsForLocalTurn } from "../../a2a/conversation/local-actor.js";
 import { sendA2aConversationMessage } from "../../a2a/conversation/outbound.js";
@@ -1299,7 +1299,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     // be open their words reach the peer inside the AGENT's next projected
     // reply, attributed to the agent. So they are told, in the chat they are
     // looking at, that it does not go anywhere yet.
-    if (findA2aHostedConversation(sessionKey)) {
+    if (isA2aHostedChat(sessionKey)) {
       respond(
         false,
         undefined,

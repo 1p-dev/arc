@@ -2,6 +2,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { CHAT_KINDS, type ChatKind } from "../sessions/session-kind.js";
+import { type SessionRoom, sessionRoomOf } from "../sessions/session-room.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";
 
 export const SIDEBAR_CHAT_PAGE_SIZE = 40;
@@ -37,6 +38,14 @@ export type SidebarChatRow = {
    * almost every row (see sessions/session-kind.ts).
    */
   chatKind: ChatKind;
+  /**
+   * `shared` for a chat one other instance is in, `team` for a room of two or
+   * more, null for every other chat: derived from the row's `participantCount`
+   * (`sessionRoomOf`), which is written when the chat's participants change and
+   * never counted here. Who they are is `session.participants.get`, not this.
+   */
+  room: SessionRoom | null;
+  participantCount: number;
   lastTextAt: string | null;
   updatedAt: string;
 };
@@ -88,7 +97,7 @@ export type SidebarChatPage = {
   folderPages?: SidebarFolderPage[];
 };
 
-type SidebarChatDbRow = Omit<SidebarChatRow, "isPinned" | "unread" | "chatKind"> & {
+type SidebarChatDbRow = Omit<SidebarChatRow, "isPinned" | "unread" | "chatKind" | "room"> & {
   isPinned: number;
   unread: number;
   chatKind: string;
@@ -295,6 +304,8 @@ function rowToSidebarChat(row: SidebarChatDbRow): SidebarChatRow {
     unreadAgentCount: row.unreadAgentCount,
     kind: row.kind,
     chatKind: (CHAT_KINDS as readonly string[]).includes(row.chatKind) ? (row.chatKind as ChatKind) : "chat",
+    room: sessionRoomOf(Number(row.participantCount ?? 0)),
+    participantCount: Number(row.participantCount ?? 0),
     lastTextAt: row.lastTextAt,
     updatedAt: row.updatedAt,
   };
@@ -362,7 +373,7 @@ function readPrefetchedFolderPages(
                requested.ordinal AS folderOrdinal,
                chat.sessionKey, chat.sessionId, chat.agentId, chat.title,
                chat.isPinned, chat.pinLabel, chat.unread, chat.unreadAgentCount,
-               chat.kind, chat.chatKind, chat.lastTextAt, chat.updatedAt,
+               chat.kind, chat.chatKind, chat.participantCount, chat.lastTextAt, chat.updatedAt,
                COALESCE(chat.lastTextAt, chat.updatedAt) AS sortAt,
                ROW_NUMBER() OVER (
                  PARTITION BY assignment.project_id, assignment.folder_id
@@ -444,7 +455,7 @@ export function listSidebarChats(options: SidebarChatListOptions, db: DatabaseSy
        SELECT chat.sessionKey, chat.sessionId, chat.agentId, chat.title,
               chat.actualProjectId AS projectId,
               chat.isPinned, chat.pinLabel, chat.unread, chat.unreadAgentCount,
-              chat.kind, chat.chatKind, chat.lastTextAt, chat.updatedAt,
+              chat.kind, chat.chatKind, chat.participantCount, chat.lastTextAt, chat.updatedAt,
               COALESCE(chat.lastTextAt, chat.updatedAt) AS sortAt
          FROM ${chatSource()}
     LEFT JOIN folder_assignments assignment

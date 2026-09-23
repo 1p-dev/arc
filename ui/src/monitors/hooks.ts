@@ -1267,7 +1267,12 @@ export interface SessionRow {
   pinLabel?: string | null;
 }
 
-export type TaggedSessionRow = SessionRow & { agentId?: string; projectId?: string };
+export type TaggedSessionRow = SessionRow & {
+  agentId?: string;
+  projectId?: string;
+  /** `team` for a chat two or more other instances are in (the runtime's derived marker). */
+  room?: "shared" | "team" | null;
+};
 
 // ---------------------------------------------------------------------------
 // Session index helpers

@@ -64,8 +64,9 @@ type SpeakerRead = {
  * person renamed on the Contacts page is drawn by the new name. Once when the
  * chat opens, and again only when the transcript names a speaker the chat had
  * no participant for and that was not already on screen when the last read
- * went out: somebody new spoke, or history arrived after the read. Never a poll
- * and never per message.
+ * went out: somebody new spoke, or history arrived after the read; and when the
+ * runtime says the chat's participants changed (`session.participants.changed`,
+ * somebody joined a team room). Never a poll and never per message.
  */
 export function useHostedChatView(params: {
   hostedChat: boolean;
@@ -165,6 +166,17 @@ export function useHostedChatView(params: {
       unsubscribe();
     };
   }, [gateway, hostedChat, sessionKey, speakerReadSeq]);
+
+  // Who is in the chat changed on the runtime (somebody joined the room, or a
+  // speaker's contact changed): `session.participants.changed`, sent to this
+  // chat's own subscribers when the participants are written. One more read.
+  useEffect(() => {
+    if (!hostedChat) return;
+    return gateway.on("session.participants.changed", (raw: unknown) => {
+      if ((raw as { sessionKey?: unknown } | null)?.sessionKey !== sessionKey) return;
+      setSpeakerReadSeq((seq) => seq + 1);
+    });
+  }, [gateway, hostedChat, sessionKey]);
 
   // A speaker the chat has no participant for, and nobody asked about.
   useEffect(() => {

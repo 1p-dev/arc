@@ -15,6 +15,7 @@ import { addChannel, createContact, updateChannel, updateContact } from "../../f
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/remote-author.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
+import { a2aConversationRef } from "./hosted-session-key.js";
 import { recordA2aConversationParticipant } from "./participants.js";
 import { createRemoteSpeakerResolver, readSessionParticipantsWithContacts } from "./speaker-label.js";
 
@@ -112,6 +113,16 @@ describe("a remote speaker's tag", () => {
     // And nobody at all for a chat with no entry.
     expect(createRemoteSpeakerResolver("agent:wanda:a2a:ffffffffffffffff")(RAE)).toBeUndefined();
     expect(createRemoteSpeakerResolver(undefined)(RAE)).toBeUndefined();
+  });
+
+  it("names the recipient of the agent's own send only on the conversation the send went to", async () => {
+    const { contact } = await seedRae();
+    const resolve = createRemoteSpeakerResolver(CHAT);
+    expect(resolve(RAE, a2aConversationRef(CONVERSATION.contextKey))?.handle).toBe(contact.handle);
+    // The same speaker named on a conversation she is not the participant of: no handle, never a guess.
+    expect(resolve(RAE, a2aConversationRef("grant-1:ctx-2"))).toBeUndefined();
+    // Without a conversation, the author alone decides, as for an incoming row.
+    expect(resolve(RAE)?.handle).toBe(contact.handle);
   });
 
   it("gives the chat's participants their contact's handle, name and trust bit at read time", async () => {

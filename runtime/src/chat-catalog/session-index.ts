@@ -8,6 +8,7 @@ import {
   setSessionProjectIds as setStoredSessionProjectIds,
 } from "../projects/store.js";
 import { CHAT_KINDS, type ChatKind, chatKindSqlCase, deriveChatKind } from "../sessions/session-kind.js";
+import { type SessionRoom, sessionRoomOf } from "../sessions/session-room.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { CHAT_TRASH_TYPE, reconcileChatMissingFromRuntime, trashChatRestore } from "../trash/chat-trash.js";
 import { getChatCatalogDb as getDb } from "./store.js";
@@ -54,6 +55,15 @@ export type SessionIndexRow = {
   depth: number;
   /** What kind of thing this row is. NOT `kind`, which means something else. */
   chatKind: ChatKind;
+  /**
+   * How many other sides a chat another instance started holds: one per
+   * conversation on its session entry's `participants`. 0 for every other chat.
+   * A disposable mirror, written only when those participants change
+   * (`a2a/conversation/participants.ts`), never counted on a list call.
+   */
+  participantCount: number;
+  /** Derived from `participantCount` (`sessionRoomOf`), never stored beside it. */
+  room: SessionRoom | null;
   /** JSON `{url, mode, workspaceId}` of the wide preview this session last had
    *  open, or null. Used to offer a re-open on a fresh load. See
    *  sessionIndexSetCurrentPreview. */
@@ -178,6 +188,7 @@ const SLIM_COLUMNS = [
   "rootKey",
   "depth",
   "chatKind",
+  "participantCount",
 ] as const;
 
 // The recent-chats sidebar renders only the title (sessionTitle uses
@@ -201,6 +212,9 @@ export const MICRO_COLUMNS = [
   "rootKey",
   "depth",
   "chatKind",
+  // The room marker's one input (`sessionRoomOf`); a small integer, dropped
+  // from the wire when it is 0 like every other empty field here.
+  "participantCount",
 ] as const;
 
 // ---------------------------------------------------------------------------
@@ -464,6 +478,7 @@ export function titleTextFromMessage(text: string): string {
 
 function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
   const unreadAgentCount = Math.max(0, Number(row.unreadAgentCount ?? 0));
+  const participantCount = Math.max(0, Math.trunc(Number(row.participantCount ?? 0)) || 0);
   return {
     sessionKey: textFromUnknown(row.sessionKey ?? ""),
     sessionId: row.sessionId != null ? textFromUnknown(row.sessionId) : "",
@@ -495,6 +510,8 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     rootKey: row.rootKey != null ? textFromUnknown(row.rootKey) : null,
     depth: Math.max(0, Number(row.depth ?? 0)),
     chatKind: (CHAT_KINDS as readonly string[]).includes(String(row.chatKind)) ? (row.chatKind as ChatKind) : "chat",
+    participantCount,
+    room: sessionRoomOf(participantCount),
     handoffFromSessionKey: row.handoffFromSessionKey != null ? textFromUnknown(row.handoffFromSessionKey) : null,
     handoffFromAgentId: row.handoffFromAgentId != null ? textFromUnknown(row.handoffFromAgentId) : null,
     currentPreview: row.currentPreview != null ? textFromUnknown(row.currentPreview) : null,
@@ -1250,6 +1267,30 @@ export function sessionIndexSetKind(sessionKey: string, kind: string | null): vo
        updatedAt = excluded.updatedAt,
        deletedAt = NULL`,
   ).run(...sqlParams(sessionKey, agentId, ts, ts, kind));
+}
+
+/**
+ * Mirror how many other sides a hosted chat holds onto its catalogue row.
+ *
+ * The ONE writer, called by the one writer of the participants themselves
+ * (`a2a/conversation/participants.ts`), and only when a participant was added
+ * or dropped, so a list never counts anything and a message that changed no
+ * participant costs nothing here. An UPDATE and never an insert: the chat's row
+ * is made with the chat, and a participant is no reason to make one. Neither
+ * `updatedAt` nor `deletedAt` moves, so the chat keeps its place in the list
+ * and a chat in the trash stays there. Answers whether the row changed.
+ */
+export function sessionIndexSetParticipantCount(sessionKey: string, participantCount: number): boolean {
+  const count = Math.max(0, Math.trunc(Number(participantCount) || 0));
+  const result = getDb()
+    .prepare("UPDATE session_index SET participantCount = ? WHERE sessionKey = ? AND participantCount <> ?")
+    .run(...sqlParams(count, sessionKey, count));
+  return Number(result.changes) > 0;
+}
+
+/** The same write through the write slot, for a caller already on an await (the A2A ingress). */
+export function sessionIndexSetParticipantCountAsync(sessionKey: string, participantCount: number): Promise<boolean> {
+  return runEasyDbWrite(() => sessionIndexSetParticipantCount(sessionKey, participantCount));
 }
 
 /**

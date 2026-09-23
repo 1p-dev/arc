@@ -36,3 +36,11 @@
 
 /** The single key Easy writes into an A2A metadata bag. */
 export const A2A_EASY_METADATA_KEY = "easy.a2a";
+
+/**
+ * The envelope version this build emits under the key. Owned here beside the
+ * key, and re-exported by `envelope.ts`, for the same reason the key is: the
+ * open route writes its reply's author (`reply-author.ts`) and must not reach
+ * the envelope reader to learn the number.
+ */
+export const A2A_EASY_WIRE_VERSION = 1;

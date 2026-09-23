@@ -90,8 +90,15 @@ function hasLeadingTeamChatMarker(text: string): boolean {
   });
 }
 
-/** Who a remote author is in the directory, or undefined for the stored name alone. */
-export type RemoteSpeakerLookup = (author: TeamChatRemoteAuthor) => RemoteSpeakerContact | undefined;
+/**
+ * Who a remote author is in the directory, or undefined for the stored name
+ * alone. `conversationRef`, when given, is the conversation the row belongs to
+ * (`speaker-label.ts` says how it narrows the match).
+ */
+export type RemoteSpeakerLookup = (
+  author: TeamChatRemoteAuthor,
+  conversationRef?: string,
+) => RemoteSpeakerContact | undefined;
 
 /** The line a message's own persisted record calls for, when it calls for one. */
 function ownTeamChatRecordMarker(
@@ -106,7 +113,18 @@ function ownTeamChatRecordMarker(
     );
   }
   if (record?.direction === "outgoing") {
-    return buildTeamChatOutgoingModelMarker({ toAgentId: record.toAgentId, toOtherSide: isA2aPeerSendRecord(record) });
+    const toOtherSide = isA2aPeerSendRecord(record);
+    // Whom a send to the other side went to, as the handle the agent addresses
+    // them by: the row's recipient on the row's own conversation.
+    const recipient =
+      toOtherSide && record.remoteRecipient && resolveSpeaker
+        ? resolveSpeaker(record.remoteRecipient, record.toConversation)
+        : undefined;
+    return buildTeamChatOutgoingModelMarker({
+      toAgentId: record.toAgentId,
+      toOtherSide,
+      ...(recipient?.handle ? { toHandle: recipient.handle } : {}),
+    });
   }
   return undefined;
 }

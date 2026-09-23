@@ -226,6 +226,13 @@ describe("Engram sidebar refresh events", () => {
   });
 });
 
+describe("the room marker on a sidebar row", () => {
+  it("keeps the runtime's marker for a chat other instances are in, and adds nothing to any other", () => {
+    expect(rowToSidebarSession({ ...row("agent:main:a2a:0123456789abcdef"), room: "team" }).room).toBe("team");
+    expect(rowToSidebarSession(row("agent:main:main"))).not.toHaveProperty("room");
+  });
+});
+
 describe("all-projects sidebar scope", () => {
   it("renders each loaded chat once with pin, folder, then Recent precedence", () => {
     const pinned = rowToSidebarSession({ ...row("pinned", "project-a"), isPinned: true });

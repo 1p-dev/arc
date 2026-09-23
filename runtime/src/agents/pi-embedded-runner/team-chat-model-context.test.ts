@@ -519,6 +519,39 @@ describe("the agent's own teammate send", () => {
     );
   });
 
+  it("names whom a send across a room went to by their handle, and only when the row's conversation agrees", () => {
+    // The team room: the agent addressed Dana with `to: c-7kq2`, and the row
+    // keeps her as `remoteRecipient` on her own conversation.
+    const toDana: TeamChatRecord = { ...peerSend, remoteRecipient: REMOTE_HUMAN, toConversation: "0123456789abcdef" };
+    const asked: Array<[string, string | undefined]> = [];
+    const resolveSpeaker = (author: { displayName: string }, conversationRef?: string) => {
+      asked.push([author.displayName, conversationRef]);
+      return conversationRef === "0123456789abcdef"
+        ? { handle: "c-7kq2", displayName: "Dana (of acme)", isAgent: false, verified: false }
+        : undefined;
+    };
+    const annotated = annotateIncomingTeamChatMessagesForModel(
+      [
+        sendRow("Hello Dana", toDana),
+        sendRow("Hello whoever", { ...toDana, toConversation: "fedcba9876543210" }),
+        // Written before a recipient was known: nothing to resolve.
+        sendRow("Hello", peerSend),
+      ],
+      resolveSpeaker,
+    );
+    expect(annotated.map((message) => (message as unknown as { content: string }).content)).toEqual([
+      "[you → c-7kq2]\n\nHello Dana",
+      `${PEER_SEND_MARKER}\n\nHello whoever`,
+      `${PEER_SEND_MARKER}\n\nHello`,
+    ]);
+    expect(asked).toEqual([
+      ["Dana", "0123456789abcdef"],
+      ["Dana", "fedcba9876543210"],
+    ]);
+    // A tag the runtime wrote is recognised as one, so a second pass adds none.
+    expect(annotateIncomingTeamChatMessagesForModel(annotated, resolveSpeaker)).toBe(annotated);
+  });
+
   it("is never marked twice, and the stored row is untouched", () => {
     const stored = sendRow("Please check the logs", outgoing);
     const once = annotateIncomingTeamChatMessagesForModel([stored]);

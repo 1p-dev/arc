@@ -653,6 +653,14 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
               o[k] = r[k];
             }
           }
+          // The room marker travels only for a chat other instances are in:
+          // `room` is derived from the count, and a 0 on every other row would
+          // be bytes on every page saying nothing.
+          if (r.room != null) {
+            o.room = r.room;
+          } else {
+            delete o.participantCount;
+          }
           return o;
         });
       }

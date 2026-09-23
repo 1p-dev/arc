@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { CONTACT_HANDLE_PATTERN } from "../flowdown/runtime/contact-handle.js";
 import {
   isToolsLoadContinuationInputProvenance,
   normalizeInputProvenance,
@@ -386,9 +387,11 @@ export function buildTeamChatModelMarker(
 
 /**
  * The tag the agent's OWN teammate send carries in the provider copy:
- * `[you → sent]` for a send to the other side of a shared chat, and
- * `[you → sent to agent "x"]` for one to a local teammate. Short, and explained
- * once in the `remote-agent-writing` skill's key: already delivered.
+ * `[you → c-7kq2]` for a send to the other side of a shared chat whose
+ * recipient is a contact with a handle, `[you → sent]` for one whose recipient
+ * is not known, and `[you → sent to agent "x"]` for one to a local teammate.
+ * Short, and explained once in the `remote-agent-writing` skill's key:
+ * delivered.
  *
  * An outgoing row is a user-role row, because that is where the card is drawn
  * from, so without a line of its own it reaches the model as a bare user turn:
@@ -398,16 +401,35 @@ export function buildTeamChatModelMarker(
  * the owner for the other side's person, and answered the owner's question by sending it across. "Already delivered" is there so the model does
  * not send it again.
  *
+ * WHOM, IN A ROOM. A chat can hold several other sides (the team room), and a
+ * send there names one with `to: <handle>`; the tag says the same handle, so
+ * the model reads back whom each of its sends went to in the one id it uses to
+ * address them. The handle is the recipient's contact, drawn at read time from
+ * the row's `remoteRecipient` on its own conversation (`toConversation`); a
+ * send whose recipient no contact names keeps `[you → sent]`, never a guess.
+ *
  * `toOtherSide` is a send to the other side of a chat another instance started
  * (`a2a/conversation/peer-send.ts`), whose record names this chat's own agent at
  * both ends, so the agent id in it is no recipient.
  */
-export function buildTeamChatOutgoingModelMarker(params: { toAgentId: string; toOtherSide: boolean }): string {
-  return params.toOtherSide ? "[you → sent]" : `[you → sent to agent ${JSON.stringify(params.toAgentId)}]`;
+export function buildTeamChatOutgoingModelMarker(params: {
+  toAgentId: string;
+  toOtherSide: boolean;
+  /** The recipient contact's handle, for a send to the other side; ignored otherwise. */
+  toHandle?: string;
+}): string {
+  if (!params.toOtherSide) {
+    return `[you → sent to agent ${JSON.stringify(params.toAgentId)}]`;
+  }
+  return params.toHandle && CONTACT_HANDLE_PATTERN.test(params.toHandle)
+    ? `[you → ${params.toHandle}]`
+    : "[you → sent]";
 }
 
 /** Recognises any line the function above produces, and nothing else. */
-export const TEAM_CHAT_OUTGOING_MARKER_LINE = /^\[you → sent(?: to agent "[^"\r\n]+")?\]$/;
+export const TEAM_CHAT_OUTGOING_MARKER_LINE = new RegExp(
+  `^\\[you → (?:sent(?: to agent "[^"\\r\\n]+")?|${CONTACT_HANDLE_PATTERN.source.slice(1, -1)})\\]$`,
+);
 
 /**
  * Route and etiquette are different things and only one of them may be rationed.
