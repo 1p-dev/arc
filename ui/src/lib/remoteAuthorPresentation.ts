@@ -139,8 +139,8 @@ export type RemoteAuthorPresentation = {
 /**
  * @param contact The speaker's contact, when the chat has one for them: its
  *   CURRENT name replaces the one the row was stored with, so a rename on the
- *   Contacts page or by an agent reaches every chat. A notice is nobody's and
- *   never takes one.
+ *   Contacts page or by an agent reaches every chat, and its picture (or, with
+ *   none, the row's own) is the face. A notice is nobody's and never takes one.
  */
 export function remoteAuthorPresentation(
   author: UiTeamChatRemoteAuthor,
@@ -167,13 +167,21 @@ export function remoteAuthorPresentation(
   // The face keeps its seed (the peer and what it sent), so it does not change
   // under a person when the name shown for them does. The NAME the card reads
   // off the subject is the one shown.
+  //
+  // A FILED SPEAKER WEARS THEIR CONTACT'S FACE, the one the People & agents tab
+  // draws: the contact's picture, else the row's own, and a person or an agent
+  // as the contact is filed. A row with no contact keeps what it carries.
   const subject = remoteAuthorAvatarSubject(author);
+  const avatarUrl = (filed?.avatarRef && isLocalAvatarRef(filed.avatarRef) ? filed.avatarRef : undefined) ??
+    subject.identity.avatarUrl;
+  const face: RemoteAuthorAvatarSubject = filed ? { ...subject, person: !filed.isAgent } : subject;
   return {
     displayName,
-    avatarSubject:
-      displayName === author.displayName
-        ? subject
-        : { ...subject, name: displayName, identity: { ...subject.identity, name: displayName } },
+    avatarSubject: {
+      ...face,
+      name: displayName,
+      identity: { name: displayName, ...(avatarUrl ? { avatarUrl } : {}) },
+    },
     remoteAgent,
     // A filed agent is drawn as its contact, which is where the operator named
     // it; the roster row is only the better answer when there is no contact.

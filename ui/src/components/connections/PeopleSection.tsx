@@ -12,6 +12,7 @@ import { useGateway } from "@/gateway/hooks";
 import { peerName, type A2aPeerRow, type A2aPublicationRow } from "@/lib/a2a-connections";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { copyText } from "@/lib/copy-text";
+import { isLocalAvatarRef } from "@/lib/localAvatarRef";
 import {
   A2A_CONTACT_CHANNEL,
   CONNECTIONS_CONTACT_LIST_ID,
@@ -70,9 +71,10 @@ const SELECT_CLASS =
  *
  * ONE CALL PER PAGE. The runtime answers a page and the number of matches in
  * the same call, and each row is drawn from what that call and the page's own
- * connection lists already hold: the face is the anonymous person for a person
- * and generated from the contact id for an agent, the connection is named from
- * the loaded peers and publications. No per-row read.
+ * connection lists already hold: the face is the contact's picture, else the
+ * anonymous person for a person and a face generated from the contact id for
+ * an agent; the connection is named from the loaded peers and publications. No
+ * per-row read.
  *
  * LAST CHANGED, NOT LAST SEEN. The directory keeps no last-seen time: a
  * speaker's later messages read it and write nothing. The sort says what it is.
@@ -298,10 +300,17 @@ function PersonRow({
   const [saving, setSaving] = useState(false);
   const verified = hasVerifiedChannel(contact);
   const handle = contactHandle(contact);
-  // A person is the anonymous person; an agent a generated face seeded on the
-  // contact id, the one id that is this party's alone. A name is not (two
-  // Betsys), and a rename must not change a face.
-  const face = { id: `contact:${contact.id}`, name: contact.displayName, person: !contact.isAgent };
+  // Their picture when the runtime filed one (a path of ours, never a URL).
+  // Without one, a person is the anonymous person and an agent a generated face
+  // seeded on the contact id, the one id that is this party's alone. A name is
+  // not (two Betsys), and a rename must not change a face.
+  const picture = isLocalAvatarRef(contact.avatarRef) ? contact.avatarRef : undefined;
+  const face = {
+    id: `contact:${contact.id}`,
+    name: contact.displayName,
+    person: !contact.isAgent,
+    ...(picture ? { identity: { name: contact.displayName, avatarUrl: picture } } : {}),
+  };
 
   const startEditing = () => {
     setDraft(contact.displayName);
