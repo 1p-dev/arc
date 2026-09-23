@@ -1121,10 +1121,11 @@ export default function Dashboard() {
   // welcome-pek.md gets a fixed session path `agent:<id>:aa:welcome` (the
   // create flow relays it as a plain link). Landing here -- recognised purely by
   // the key suffix, no router state needed -- fires a HIDDEN kickoff so the agent
-  // opens its own first meeting (reads welcome-pek.md + USER.md, asks what's
-  // missing). onlyWhenEmpty means a reload mid-meeting resumes instead of
-  // re-triggering. Generalises the onboarding kickoff (pinned to main) to any
-  // agent. See ui/src/lib/welcomeSession.ts.
+  // opens its own first meeting (reads its welcome-pek.md and the notes about
+  // the operator in its prompt, asks what's missing). onlyWhenEmpty means a
+  // reload mid-meeting resumes instead of re-triggering. Generalises the
+  // onboarding kickoff (pinned to main) to any agent. See
+  // ui/src/lib/welcomeSession.ts.
   const welcomeAutoSend = useMemo(
     () => (isWelcomeSessionKey(sessionKeyFromPath) ? WELCOME_KICKOFF : undefined),
     [sessionKeyFromPath],

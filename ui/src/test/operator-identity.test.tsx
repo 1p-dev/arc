@@ -140,7 +140,7 @@ describe("Admin no longer edits the operator's profile", () => {
     it(`${label} has no profile fields and links to the operator's card`, async () => {
       const client = gateway([{ contactId: "contact_card", displayName: "Ada Example" }]);
       render(<Tree client={client}><Page /></Tree>);
-      const link = await screen.findByRole("link", { name: "Your name and picture are on your contact card" });
+      const link = await screen.findByRole("link", { name: "Your name, picture and timezone are on your contact card" });
       await waitFor(() =>
         expect(link).toHaveAttribute("href", "/manage/contacts?list=list_main&contact=contact_card"),
       );

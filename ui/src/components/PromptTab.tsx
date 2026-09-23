@@ -30,6 +30,7 @@ import {
 // ---------------------------------------------------------------------------
 
 import { estimateTokens, estimateTokensFromText, formatCount } from "@/lib/estimateTokens";
+import { bootstrapSectionsFor } from "@/lib/promptBootstrapSections";
 
 function formatTimeAgo(ts: number): string {
   const secs = Math.round((Date.now() - ts) / 1000);
@@ -728,23 +729,12 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
     setTimeout(() => setToast(null), 3000);
   }, []);
 
-  // Merge inspect sections with draft state so toggles reflect local changes immediately
-  const bootstrapSections = useMemo(() => {
-    const raw = inspectSections.filter(s => s.kind === "bootstrap" || s.kind === "custom");
-    if (!draft) return raw;
-    return raw
-      .filter(s => s.kind !== "custom" || draft.bootstrap.custom.some(c => c.path === s.name))
-      .map(s => {
-        if (s.kind === "bootstrap" && s.name in draft.bootstrap.standard) {
-          return { ...s, enabled: draft.bootstrap.standard[s.name] !== false };
-        }
-        if (s.kind === "custom") {
-          const match = draft.bootstrap.custom.find(c => c.path === s.name);
-          if (match) return { ...s, enabled: match.enabled };
-        }
-        return s;
-      });
-  }, [inspectSections, draft]);
+  // Merge inspect sections with draft state so toggles reflect local changes
+  // immediately. Only files the runtime lists become switches.
+  const bootstrapSections = useMemo(
+    () => bootstrapSectionsFor(inspectSections, draft?.bootstrap),
+    [inspectSections, draft],
+  );
 
   const bootstrapTokens = useMemo(
     () => bootstrapSections.filter(s => s.enabled && s.chars > 0).reduce((sum, s) => sum + s.tokens, 0),

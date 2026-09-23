@@ -44,6 +44,8 @@ import { ContactFace } from "@/components/contacts/ContactFace";
 import { notifyOperatorCardChanged } from "@/contexts/OperatorIdentityContext";
 import { ContactHandle } from "@/components/contacts/ContactHandle";
 import { ContactMergeDialog } from "@/components/contacts/ContactMergeDialog";
+import { OperatorCardAgentFields, type OperatorCardFieldRefusal } from "@/components/contacts/OperatorCardAgentFields";
+import { formatBytes, utf8ByteLength } from "@/lib/bytes";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   A2A_CONTACT_CHANNEL,
@@ -114,9 +116,29 @@ type Contact = {
    * edited but never deleted, demoted or re-kinded.
    */
   operatorCard?: boolean;
+  /**
+   * The operator card only: the timezone agents give times in (an IANA name
+   * such as `Europe/Malta`), absent while none is chosen.
+   */
+  timezone?: string | null;
+  /**
+   * The operator card only, and only on its own reads (`contacts.operator.get`,
+   * `contacts.get`, `contacts.update`), never in a list: the notes for agents,
+   * which replaced each agent's USER.md, and the revision a write must name.
+   */
+  agentNotes?: string | null;
+  agentNotesRevision?: string;
   metadata: Record<string, unknown> | null;
   tags: string[];
   channels: ContactChannel[];
+};
+
+/** What `contacts.operator.get` says beside the card, for its editor. */
+type OperatorCardContext = {
+  /** The browser's zone as the gateway last heard it (`contacts.operator.timezoneHint.set`). */
+  timezoneHint?: string;
+  /** The most the notes for agents may hold, in UTF-8 bytes. */
+  agentNotesMaxBytes?: number;
 };
 
 const KIND_OPTIONS: ContactKind[] = ["operator", "team", "customer", "external"];
@@ -272,16 +294,27 @@ export default function Contacts() {
   // and this card belongs to every project (operator ruling, 2026-09-23), so it
   // is shown above the lists whatever the scope hides.
   const [operatorCard, setOperatorCard] = useState<Contact | null>(null);
+  const [operatorCardContext, setOperatorCardContext] = useState<OperatorCardContext>({});
   const refreshOperatorCard = useCallback(async () => {
     try {
-      const data = await gwCall<{ contact?: Contact }>(gw, "contacts.operator.get");
+      const data = await gwCall<{ contact?: Contact } & OperatorCardContext>(gw, "contacts.operator.get");
       setOperatorCard(data.contact ?? null);
+      setOperatorCardContext({
+        ...(typeof data.timezoneHint === "string" && data.timezoneHint ? { timezoneHint: data.timezoneHint } : {}),
+        ...(typeof data.agentNotesMaxBytes === "number" ? { agentNotesMaxBytes: data.agentNotesMaxBytes } : {}),
+      });
     } catch {
       // An older runtime without the method: the card still shows in its list.
       setOperatorCard(null);
     }
   }, [gw]);
   useEffect(() => { void refreshOperatorCard(); }, [refreshOperatorCard]);
+  // The card's notes are written by agents too: read them afresh whenever its
+  // editor opens, so the draft starts from what is there now.
+  const operatorCardId = operatorCard?.id;
+  useEffect(() => {
+    if (operatorCardId && editingContactId === operatorCardId) void refreshOperatorCard();
+  }, [editingContactId, operatorCardId, refreshOperatorCard]);
   useEffect(() => {
     if (linkedListId) setActiveListId(linkedListId);
     if (linkedContactId) setEditingContactId(linkedContactId);
@@ -378,9 +411,10 @@ export default function Contacts() {
 
   const editingContact = useMemo(
     () =>
-      contacts.find((c) => c.id === editingContactId)
-      ?? (linkedContact && linkedContact.id === editingContactId ? linkedContact : null)
-      ?? (operatorCard && operatorCard.id === editingContactId ? operatorCard : null),
+      // The card's own read first: a list row never carries its notes for agents.
+      (operatorCard && operatorCard.id === editingContactId ? operatorCard : null)
+      ?? contacts.find((c) => c.id === editingContactId)
+      ?? (linkedContact && linkedContact.id === editingContactId ? linkedContact : null),
     [contacts, editingContactId, linkedContact, operatorCard],
   );
 
@@ -569,6 +603,8 @@ export default function Contacts() {
               contact={editingContact}
               lists={projectLists}
               gw={gw}
+              operatorCardContext={operatorCardContext}
+              onRefreshOperatorCard={() => { void refreshOperatorCard(); }}
               onClose={() => setEditingContactId(null)}
               onPictureChanged={() => {
                 void refreshContacts();
@@ -755,6 +791,8 @@ function ContactEditor({
   contact,
   lists,
   gw,
+  operatorCardContext,
+  onRefreshOperatorCard,
   onClose,
   onPictureChanged,
   onSaved,
@@ -765,9 +803,14 @@ function ContactEditor({
   /** The lists the merge picker may search. */
   lists: ContactList[];
   gw: GwClient;
+  /** Beside the operator card: the browser's timezone hint and the notes limit. */
+  operatorCardContext: OperatorCardContext;
+  /** Read the operator card again (its notes, after a conflict). */
+  onRefreshOperatorCard: () => void;
   onClose: () => void;
   /** The picture was uploaded or removed: applied at once, not on Save, so the rows follow. */
   onPictureChanged: () => void;
+  /** Saved: the page closes the editor. A refusal of the details never gets here; the editor stays open. */
   onSaved: () => void;
   onDeleted: () => void;
   /** This contact was merged into `target`, which the page opens next. */
@@ -785,6 +828,40 @@ function ContactEditor({
   const [isAgent, setIsAgent] = useState(contact.isAgent === true);
   const [isPrimary, setIsPrimary] = useState(contact.isPrimary);
   const [tagsInput, setTagsInput] = useState((contact.tags ?? []).join(", "));
+  // The operator card's fields for agents. `cardBase` is what the drafts were
+  // read from. Agents write these too, so a fresh read of the card is taken up
+  // at render time (ui/AGENTS.md) for each field whose draft is untouched, and
+  // never over an edit: an edited draft keeps the revision it started from, so
+  // saving it over newer notes is refused as a conflict rather than lost.
+  const incomingTimezone = contact.timezone ?? "";
+  const incomingNotes = contact.agentNotes ?? "";
+  const incomingCardKey = `${incomingTimezone}\u0000${contact.agentNotesRevision ?? incomingNotes}`;
+  const [seenCardKey, setSeenCardKey] = useState(incomingCardKey);
+  const [cardBase, setCardBase] = useState({
+    timezone: incomingTimezone,
+    agentNotes: incomingNotes,
+    agentNotesRevision: contact.agentNotesRevision,
+  });
+  const [timezone, setTimezone] = useState(incomingTimezone);
+  const [agentNotes, setAgentNotes] = useState(incomingNotes);
+  if (seenCardKey !== incomingCardKey) {
+    setSeenCardKey(incomingCardKey);
+    const takeTimezone = timezone === cardBase.timezone;
+    const takeNotes = agentNotes === cardBase.agentNotes;
+    setCardBase({
+      timezone: takeTimezone ? incomingTimezone : cardBase.timezone,
+      agentNotes: takeNotes ? incomingNotes : cardBase.agentNotes,
+      agentNotesRevision: takeNotes ? contact.agentNotesRevision : cardBase.agentNotesRevision,
+    });
+    if (takeTimezone) setTimezone(incomingTimezone);
+    if (takeNotes) setAgentNotes(incomingNotes);
+  }
+  const [timezoneRefusal, setTimezoneRefusal] = useState<OperatorCardFieldRefusal | null>(null);
+  const [notesRefusal, setNotesRefusal] = useState<(OperatorCardFieldRefusal & { conflict?: boolean }) | null>(null);
+  const timezoneDirty = operatorCard && timezone !== cardBase.timezone;
+  const notesDirty = operatorCard && agentNotes !== cardBase.agentNotes;
+  const notesMaxBytes = operatorCardContext.agentNotesMaxBytes;
+  const notesOverLimit = notesDirty && notesMaxBytes !== undefined && utf8ByteLength(agentNotes) > notesMaxBytes;
   const handle = contactHandle(contact);
   const claimedName = contactClaimedName(contact);
 
@@ -819,7 +896,9 @@ function ContactEditor({
     kind !== contact.kind ||
     isAgent !== (contact.isAgent === true) ||
     isPrimary !== contact.isPrimary ||
-    tagsInput !== (contact.tags ?? []).join(", ");
+    tagsInput !== (contact.tags ?? []).join(", ") ||
+    timezoneDirty ||
+    notesDirty;
 
   const markChannelDirty = (id: string, patch: Partial<DraftChannel>) => {
     setChannels((prev) =>
@@ -871,16 +950,55 @@ function ContactEditor({
     }
   };
 
+  /**
+   * The operator card's own fields are refused inline, beside the field, in
+   * words for the operator. True when the error was one of those.
+   */
+  const showCardFieldRefusal = (error: Error & { code?: string; payload?: Record<string, unknown> }): boolean => {
+    if (error.code === "invalid_timezone") {
+      const suggestions = Array.isArray(error.payload?.suggestions)
+        ? (error.payload.suggestions as unknown[]).filter((zone): zone is string => typeof zone === "string")
+        : [];
+      setTimezoneRefusal({
+        message: `\u201c${timezone}\u201d is not a timezone your agents can use. Choose a place from the list.`,
+        suggestions,
+      });
+      return true;
+    }
+    if (error.code === "notes_too_long") {
+      const maxBytes = typeof error.payload?.maxBytes === "number" ? error.payload.maxBytes : notesMaxBytes;
+      setNotesRefusal({
+        message: maxBytes !== undefined
+          ? `Too long to save: the notes may hold at most ${formatBytes(maxBytes)}.`
+          : "Too long to save: shorten the notes and try again.",
+      });
+      return true;
+    }
+    if (error.code === "revision_conflict") {
+      setNotesRefusal({
+        conflict: true,
+        message:
+          "These notes changed after you opened them, most likely an agent adding to them. Copy anything of yours you want to keep, then load the latest notes.",
+      });
+      return true;
+    }
+    return false;
+  };
+
   const save = async () => {
+    if (notesOverLimit) return;
     setSaving(true);
     setErr(null);
-    const tasks: Array<{ label: string; run: () => Promise<unknown> }> = [];
+    setTimezoneRefusal(null);
+    setNotesRefusal(null);
 
+    // The details go first and alone: a refusal of them (a timezone, the
+    // notes) keeps the editor open with every draft, so nothing else may have
+    // been applied yet, or a second Save would add the same channel twice.
     if (metaDirty) {
       const tags = tagsInput.split(",").map((t) => t.trim()).filter(Boolean);
-      tasks.push({
-        label: "contact details",
-        run: () => gwCall(gw, "contacts.update", {
+      try {
+        await gwCall(gw, "contacts.update", {
           id: contact.id,
           displayName: displayName.trim(),
           description: description.trim() || null,
@@ -888,10 +1006,25 @@ function ContactEditor({
           isAgent,
           isPrimary,
           tags,
-        }),
-      });
+          // The card's own fields, only when changed: the runtime checks the
+          // zone strictly and refuses notes written over a newer revision.
+          ...(timezoneDirty ? { timezone } : {}),
+          ...(notesDirty
+            ? {
+                agentNotes: agentNotes.trim() ? agentNotes : null,
+                ...(cardBase.agentNotesRevision ? { agentNotesRevision: cardBase.agentNotesRevision } : {}),
+              }
+            : {}),
+        });
+      } catch (e) {
+        const error = e as Error & { code?: string; payload?: Record<string, unknown> };
+        if (!showCardFieldRefusal(error)) setErr(`Contact details were not saved: ${error.message}`);
+        setSaving(false);
+        return;
+      }
     }
 
+    const tasks: Array<{ label: string; run: () => Promise<unknown> }> = [];
     for (const id of deletedIds) {
       tasks.push({
         label: `delete channel ${id}`,
@@ -943,7 +1076,7 @@ function ContactEditor({
       }
     }
 
-    if (tasks.length === 0) {
+    if (!metaDirty && tasks.length === 0) {
       setSaving(false);
       onClose();
       return;
@@ -957,11 +1090,18 @@ function ContactEditor({
     setSaving(false);
     if (failures.length > 0) {
       setErr(`${failures.length} change(s) failed: ${failures.map((f) => `${f.label} (${f.reason})`).join("; ")}`);
-      // Still refresh so the user sees the partial success
-      onSaved();
-      return;
     }
+    // Still refresh so the user sees the partial success.
     onSaved();
+  };
+
+  const reloadNotes = () => {
+    // Take the notes as last read, and read again: a newer read is then taken
+    // up too, because the draft no longer differs from what it came from.
+    setCardBase((base) => ({ ...base, agentNotes: incomingNotes, agentNotesRevision: contact.agentNotesRevision }));
+    setAgentNotes(incomingNotes);
+    setNotesRefusal(null);
+    onRefreshOperatorCard();
   };
 
   const deleteContact = async () => {
@@ -1077,6 +1217,23 @@ function ContactEditor({
           </div>
         </section>
 
+        {operatorCard ? (
+          <OperatorCardAgentFields
+            timezone={timezone}
+            onTimezoneChange={(zone) => {
+              setTimezone(zone);
+              setTimezoneRefusal(null);
+            }}
+            timezoneHint={operatorCardContext.timezoneHint}
+            timezoneRefusal={timezoneRefusal}
+            agentNotes={agentNotes}
+            onAgentNotesChange={setAgentNotes}
+            agentNotesMaxBytes={notesMaxBytes}
+            notesRefusal={notesRefusal}
+            onReloadNotes={reloadNotes}
+          />
+        ) : null}
+
         {/* Channels */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">
@@ -1168,7 +1325,7 @@ function ContactEditor({
           </div>
         )}
         <Button variant="outline" onClick={onClose}>Cancel</Button>
-        <Button onClick={save} disabled={saving}>
+        <Button onClick={save} disabled={saving || notesOverLimit}>
           {saving ? "Saving…" : "Save"}
         </Button>
       </SheetFooter>

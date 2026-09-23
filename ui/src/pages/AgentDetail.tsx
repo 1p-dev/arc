@@ -1,4 +1,4 @@
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { Link as RouterLink, useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield, Save, Trash2, AlertTriangle, Link } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -45,12 +45,15 @@ import { canManageAgentProjects, isSystemAgentTag } from "@/lib/agent-project-po
 import { PROJECT_MANAGE_SKILLS_ROUTE } from "@/lib/project-routes";
 import { AgentChatButton } from "@/components/AgentChatButton";
 import { agentDetailAccess, isRemoteAgent, remoteAgentControlPolicy } from "@/lib/agent-detail-policy";
+import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
+// No USER.md: what agents know about the operator is the notes on the
+// operator's contact card, which every agent reads (operator, 2026-09-23: "we
+// also need to remove 'user' from the agents page"). The Info tab links there.
 const FILE_TABS = [
   { key: "ROLE.md", label: "Role", safeEdit: true },
-  { key: "USER.md", label: "User", safeEdit: true },
   { key: "AGENTS.md", label: "Agents", safeEdit: false },
 ] as const;
 
@@ -664,6 +667,8 @@ function AgentDetailContent({
       {displayTopTab === "Info" && (
         <InfoTab
           workspaceId={agentWorkspace?.workspace.id}
+          // An agent that runs on another installation reads its own owner's card, never this one.
+          showOperatorNotesLink={remoteControls.hiddenTabs.length === 0}
           initialSubTab={urlSubTab ?? undefined}
           onSubTabChange={handleSubTabChange}
         />
@@ -1779,8 +1784,9 @@ function TasksTab({ agentId, api }: { agentId: string | undefined; api: ReturnTy
 // Info tab (file tabs + editor) -- uses workspace.files.* directly
 // ---------------------------------------------------------------------------
 
-function InfoTab({ workspaceId, initialSubTab, onSubTabChange }: { workspaceId: string | undefined; initialSubTab?: string; onSubTabChange?: (tab: string) => void }) {
+export function InfoTab({ workspaceId, showOperatorNotesLink = true, initialSubTab, onSubTabChange }: { workspaceId: string | undefined; showOperatorNotesLink?: boolean; initialSubTab?: string; onSubTabChange?: (tab: string) => void }) {
   const api = useJobsApi();
+  const operator = useOperatorIdentity();
   const [activeTab, setActiveTabState] = useState<string>(() => {
     if (initialSubTab) {
       const match = FILE_TABS.find((t) => t.key.toLowerCase() === initialSubTab.toLowerCase() || t.label.toLowerCase() === initialSubTab.toLowerCase());
@@ -1879,7 +1885,7 @@ function InfoTab({ workspaceId, initialSubTab, onSubTabChange }: { workspaceId: 
   return (
     <div>
       {/* Sub-tab bar -- pill style to distinguish from primary tabs */}
-      <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-background pt-1 -mt-1 pb-0 mb-6">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1.5 bg-background pt-1 -mt-1 pb-0 mb-6">
         {FILE_TABS.map((tab) => (
           <button
             key={tab.key}
@@ -1893,6 +1899,15 @@ function InfoTab({ workspaceId, initialSubTab, onSubTabChange }: { workspaceId: 
             {tab.label}
           </button>
         ))}
+        {/* Where the User tab was: the operator's notes live on their card. */}
+        {showOperatorNotesLink ? (
+          <p className="px-1.5 text-xs text-muted-foreground" data-operator-notes-link="true">
+            Notes about you are on{" "}
+            <RouterLink to={operator.cardPath} className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
+              your contact card
+            </RouterLink>
+          </p>
+        ) : null}
 
         <div className="ml-auto">
           <button
