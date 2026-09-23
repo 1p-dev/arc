@@ -138,10 +138,12 @@ function renderControls({
   withLocation = false,
   readOnly = false,
   onOpenPreview,
+  sessionKey = SESSION_KEY,
 }: {
   withLocation?: boolean;
   readOnly?: boolean;
   onOpenPreview?: () => void;
+  sessionKey?: string;
 } = {}) {
   return render(
     <MemoryRouter
@@ -150,7 +152,7 @@ function renderControls({
     >
       <NowContext.Provider value={NOW}>
         <ChatHeaderControls
-          sessionKey={SESSION_KEY}
+          sessionKey={sessionKey}
           readOnly={readOnly}
           onOpenPreview={onOpenPreview}
         />
@@ -609,5 +611,71 @@ describe("ChatHeaderControls live telephone call badge", () => {
     renderControls();
     await waitForSessionMeta();
     expect(document.querySelector("[data-live-call-badge]")).toBeNull();
+  });
+});
+
+describe("Invite to this chat", () => {
+  const HOSTED_KEY = "agent:researcher:a2a:0123456789abcdef";
+  const JOIN_LINK = "https://ours.example/__a2a__/join/researcher/tok_en";
+
+  it("is offered only in a chat another installation started", async () => {
+    renderControls();
+    await waitForSessionMeta();
+    await openActions();
+    expect(screen.queryByRole("menuitem", { name: "Invite to this chat" })).not.toBeInTheDocument();
+  });
+
+  it("makes the link when asked, shows it once with a copy button, and calls nothing before", async () => {
+    const base = state.gateway.request.getMockImplementation();
+    state.gateway.request.mockImplementation(async (method: string, params?: unknown) => {
+      if (method === "a2a.chat.invite.create") {
+        return {
+          ok: true,
+          payload: {
+            url: JOIN_LINK,
+            invite: {
+              inviteId: "inv_1",
+              sessionKey: HOSTED_KEY,
+              publicationId: "pub_1",
+              state: "live",
+              uses: 0,
+              expiresAtMs: NOW.getTime() + 7 * 24 * 60 * 60 * 1000,
+              createdAtMs: NOW.getTime(),
+            },
+          },
+        };
+      }
+      return base ? base(method, params) : { ok: true, payload: {} };
+    });
+    renderControls({ sessionKey: HOSTED_KEY });
+    await openActions();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Invite to this chat" }));
+    const dialog = await screen.findByRole("dialog", { name: "Invite to this chat" });
+    // Opening the dialog makes nothing.
+    expect(state.gateway.request.mock.calls.some(([method]) => method === "a2a.chat.invite.create")).toBe(false);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create invite link" }));
+    expect(await within(dialog).findByText(JOIN_LINK)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Copy invite link" })).toBeInTheDocument();
+    expect(state.gateway.request).toHaveBeenCalledWith("a2a.chat.invite.create", { sessionKey: HOSTED_KEY });
+    expect(within(dialog).queryByRole("button", { name: "Create invite link" })).not.toBeInTheDocument();
+  });
+
+  it("says why when the runtime refuses", async () => {
+    const base = state.gateway.request.getMockImplementation();
+    state.gateway.request.mockImplementation(async (method: string, params?: unknown) => {
+      if (method === "a2a.chat.invite.create") {
+        return {
+          ok: false,
+          error: { code: "INVALID_REQUEST", message: "no_origin", details: { reason: "no_origin" } },
+        };
+      }
+      return base ? base(method, params) : { ok: true, payload: {} };
+    });
+    renderControls({ sessionKey: HOSTED_KEY });
+    await openActions();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Invite to this chat" }));
+    const dialog = await screen.findByRole("dialog", { name: "Invite to this chat" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create invite link" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("does not know its own address");
   });
 });

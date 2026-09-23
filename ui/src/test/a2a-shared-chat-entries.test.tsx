@@ -203,6 +203,25 @@ describe("a message that could not be announced to the other installation", () =
   });
 });
 
+describe("somebody joining the chat with an invite", () => {
+  it("shows the runtime's line naming who joined, with nothing to press", () => {
+    render(
+      <Frame>
+        <SystemNoticeCard
+          system={{
+            type: "a2a-chat-joined",
+            severity: "info",
+            data: { a2aChatJoined: { contextKey: "g:c", contactId: "contact-1", handle: "c-7kq2" } },
+          }}
+          text="Rae (of acme.example) joined"
+        />
+      </Frame>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Rae (of acme.example) joined");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
 const SANDBOXED_SENTENCE =
   "This conversation's agent is sandboxed, so everything it says in this chat goes to the other side. Your message was not sent.";
 
