@@ -7,6 +7,7 @@ import {
   getSessionProjectIds,
   setSessionProjectIds as setStoredSessionProjectIds,
 } from "../projects/store.js";
+import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { CHAT_KINDS, type ChatKind, chatKindSqlCase, deriveChatKind } from "../sessions/session-kind.js";
 import { type SessionRoom, sessionRoomOf } from "../sessions/session-room.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
@@ -909,13 +910,76 @@ export type SessionProjectAssignment = {
   changed: boolean;
 };
 
+/**
+ * These chats and every chat in their teams: the lead and every helper chat
+ * under the same root, at any depth. The requested chats come first.
+ *
+ * A team moves together (operator, 2026-09-23: "when moving a chat to a project
+ * all the helper chats and the lead chat should move together"), so the move
+ * path assigns this set rather than the keys it was given. Before that a
+ * helper could sit in another project than its lead -- a helper spawned before
+ * its lead moved kept the old project, and a helper could be moved on its own
+ * -- and nothing depended on it; it was a way for a team to come apart.
+ *
+ * No scan: one point read per requested chat for its root, then one range read
+ * per distinct root on idx_session_index_root_depth_recency. A root stamped
+ * before lineage existed carries `rootKey` NULL while its helpers point at it,
+ * so the root joins by its own key, as in `readSessionTeamTree`. A chat with no
+ * lineage roots at itself and answers only itself. Trashed rows stay where they
+ * are: a restore stamps the project the trash row recorded.
+ *
+ * Engram chats are pinned to the default project, so one found in a team stays
+ * behind rather than refusing the whole move; asking for one by key still
+ * refuses, as it always has.
+ */
+export function sessionIndexTeamKeys(sessionKeyValues: string[]): string[] {
+  const requested = [...new Set(sessionKeyValues.map((value) => value.trim()).filter(Boolean))];
+  if (requested.length === 0) {
+    return [];
+  }
+  const db = getDb();
+  const rootOf = db.prepare("SELECT rootKey FROM session_index WHERE sessionKey = ?");
+  const liveRow = db.prepare("SELECT 1 AS present FROM session_index WHERE sessionKey = ? AND deletedAt IS NULL");
+  const members = db.prepare(
+    `SELECT sessionKey FROM session_index
+      WHERE rootKey = ? AND deletedAt IS NULL
+      ORDER BY depth, sessionKey`,
+  );
+  const roots = new Set<string>();
+  for (const sessionKey of requested) {
+    const row = rootOf.get(...sqlParams(sessionKey)) as { rootKey?: unknown } | undefined;
+    const rootKey = typeof row?.rootKey === "string" ? row.rootKey.trim() : "";
+    roots.add(rootKey || sessionKey);
+  }
+  const keys = new Set(requested);
+  const addMember = (sessionKey: string) => {
+    if (deriveAgentId(sessionKey) !== ENGRAM_AGENT_ID) {
+      keys.add(sessionKey);
+    }
+  };
+  for (const rootKey of roots) {
+    if (liveRow.get(...sqlParams(rootKey))) {
+      addMember(rootKey);
+    }
+    for (const row of members.all(...sqlParams(rootKey)) as Array<{ sessionKey: string }>) {
+      addMember(row.sessionKey);
+    }
+  }
+  return [...keys];
+}
+
 export function sessionIndexSetProjectIds(
   sessionKeyValues: string[],
   projectIdValue: string,
+  options?: {
+    /** Move each chat's whole team with it (`sessionIndexTeamKeys`). The move
+     *  path sets this; stamping a new or restored chat does not. */
+    withTeams?: boolean;
+  },
 ): SessionProjectAssignment[] {
-  const sessionKeys = [...new Set(sessionKeyValues.map((value) => value.trim()).filter(Boolean))];
+  const requestedKeys = [...new Set(sessionKeyValues.map((value) => value.trim()).filter(Boolean))];
   const projectId = projectIdValue.trim();
-  if (sessionKeys.length === 0) {
+  if (requestedKeys.length === 0) {
     throw new Error("session_keys_required");
   }
   if (!projectId) {
@@ -924,6 +988,9 @@ export function sessionIndexSetProjectIds(
   if (!getProject(projectId)) {
     throw new Error("project_not_found");
   }
+  // Read inside the same write-slot turn as the writes below, so a retry after
+  // a lost lock race recomputes the team rather than reusing a stale one.
+  const sessionKeys = options?.withTeams ? sessionIndexTeamKeys(requestedKeys) : requestedKeys;
   const previousProjectIds = getSessionProjectIds(sessionKeys);
   const assignments = sessionKeys.map((sessionKey) => {
     const previousProjectId = previousProjectIds.get(sessionKey) ?? DEFAULT_PROJECT_ID;
@@ -983,8 +1050,9 @@ export function sessionIndexSetProjectIds(
 export function sessionIndexSetProjectIdsAsync(
   sessionKeyValues: string[],
   projectIdValue: string,
+  options?: { withTeams?: boolean },
 ): Promise<SessionProjectAssignment[]> {
-  return runEasyDbWrite(() => sessionIndexSetProjectIds(sessionKeyValues, projectIdValue));
+  return runEasyDbWrite(() => sessionIndexSetProjectIds(sessionKeyValues, projectIdValue, options));
 }
 
 export function sessionIndexSetProjectId(sessionKeyValue: string, projectIdValue: string): void {

@@ -33,7 +33,7 @@ export function createProjectCurrentTool(sessionKey?: string) {
     name: "project_current",
     label: "Current Project",
     description:
-      "Read or switch the current chat's project. Job coordinator and worker sessions are pinned to their job's Project and cannot switch away from it. Switching an ordinary chat changes the project inherited by new entities and the scope used by project-aware search and skills. A switch clears session-loaded skills and the cached skill snapshot, then appends a model-visible system notice so the agent can reload task-specific skills. It does not change another chat or the operator's sidebar selection.",
+      "Read or switch the current chat's project. Job coordinator and worker sessions are pinned to their job's Project and cannot switch away from it. Switching an ordinary chat changes the project inherited by new entities and the scope used by project-aware search and skills. A switch clears session-loaded skills and the cached skill snapshot, then appends a model-visible system notice so the agent can reload task-specific skills. The chat's team (its lead and helper chats) moves with it; no other chat changes, nor the operator's sidebar selection.",
     parameters: {
       type: "object",
       properties: {
