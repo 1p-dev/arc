@@ -87,6 +87,7 @@
     "contacts.channels.add",
     "contacts.channels.update",
     "contacts.channels.delete",
+    "session.participants.get",
     "webhook.register",
     "webhook.revoke",
     "webhook.setEnabled",
