@@ -45,6 +45,7 @@ import {
   a2aHostedCrossing,
   buildA2aHostedTurnContext,
   buildA2aSharedChatReminder,
+  resolveA2aHostedAdmission,
   resolveA2aHostedTurn,
 } from "./hosted-turn.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
@@ -272,6 +273,26 @@ describe("what the model is given in a hosted chat", () => {
     expect(buildA2aHostedTurnContext(ordinary)).not.toContain(A2A_REMOTE_SEND_TOOL);
     expect(a2aHostedChatOffersRemoteSend(ordinary)).toBe(false);
     expect(a2aHostedChatOffersRemoteSend(`agent:${harness.agentId}:main`)).toBe(false);
+  });
+
+  it("a chat several parties share is a public link's if any of them came by the link: the narrow answer, not the first", async () => {
+    // A jailed agent's connection chat, which a visitor's conversation then
+    // joins (a team room). Asking only the first conversation would say
+    // `connection`, offer `remote_send` and let the owner's door open.
+    const shared = await hostedChat({ grantId: await jailedPairedGrantId(), agentId: harness.agentId });
+    expect(resolveA2aHostedAdmission(shared)?.kind).toBe("connection");
+    await openA2aContext({
+      grantId: link.grantId,
+      role: "server",
+      peerContextId: mintA2aOpenVisitorId().storedId,
+      localSessionKey: shared,
+      localAgentId: harness.agentId,
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+    });
+
+    expect(resolveA2aHostedAdmission(shared)?.kind).toBe("open");
+    expect(a2aHostedCrossing(shared)).toBe("capture");
+    expect(a2aHostedChatOffersRemoteSend(shared)).toBe(false);
   });
 
   it("a jailed agent whose grant the store will not name keeps capture, which keeps the owner's door shut", async () => {

@@ -704,6 +704,50 @@ describe("a person stopping a turn that runs on the other instance", () => {
     expect(stopped, "the cancel was recorded and the turn kept running").toEqual([LOCAL_SESSION]);
   });
 
+  it("leaves the turn running while another party in the same chat waits on it, and stops it once none does", async () => {
+    // A TEAM ROOM: a second installation's conversation in the SAME chat, with
+    // a request of its own still open. The agent has one turn, and this
+    // party's cancel is about its own task, not the other party's answer.
+    await configureWith([{ kind: "settled", reason: "deadline" }]);
+    const first = await streamAndCollect("something long", "m-cancel-room");
+    const second = await harness.addPeer("recovery-room");
+    const theirs = await openA2aContext({
+      grantId: second.grantId,
+      role: "server",
+      peerContextId: "ctx-room",
+      localSessionKey: LOCAL_SESSION,
+      localAgentId: A2A_TEST_HOST_AGENT,
+      returnRoute: { delivery: { deliver: false } },
+    });
+    await touchA2aTask({
+      contextKey: theirs.contextKey,
+      grantId: second.grantId,
+      peerTaskId: "task-room",
+      initialState: "working",
+      now: Date.now,
+    });
+    stopped = [];
+
+    const outcome = await transport.cancel({
+      correlation: correlationFor("m-cancel-room"),
+      peerTaskId: first.taskId ?? "",
+    });
+
+    expect(outcome.status).toBe("requested");
+    expect(stopped, "one party's cancel stopped the turn another party is waiting on").toEqual([]);
+    expect(getA2aTask(a2aTaskKey(harness.grantId, first.taskId ?? ""))?.cancelRequestedAtMs).toBeDefined();
+
+    // THE CONTROL: once the other party's request has ended, the same cancel stops it.
+    await recordA2aTaskState({
+      contextKey: theirs.contextKey,
+      grantId: second.grantId,
+      peerTaskId: "task-room",
+      state: "completed",
+    });
+    await transport.cancel({ correlation: correlationFor("m-cancel-room"), peerTaskId: first.taskId ?? "" });
+    expect(stopped).toEqual([LOCAL_SESSION]);
+  });
+
   it("stops nothing when the task belongs to ANOTHER grant", async () => {
     // The inversion, and for the same reason as its sibling above: an id nobody
     // has is refused with or without the grant scoping, so the case that

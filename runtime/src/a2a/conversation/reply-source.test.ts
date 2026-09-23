@@ -208,6 +208,69 @@ describe("what the conversation's agent has sent the other side", () => {
     ]);
   });
 
+  /**
+   * A TEAM ROOM: a second party's conversation in the same chat. Each party's
+   * reply is read for its OWN conversation, so a send to one never rides the
+   * other's task or the other's late pull.
+   */
+  it("in a chat with several conversations, reads each party only what was sent to them", () => {
+    const joined = { contextKey: "grant-2:ctx-joined", localSessionKey: SESSION_KEY, localAgentId: "general" };
+    appendUser("both of you, hello");
+    appendSend("for the opener", HOSTED);
+    appendSend("for the one who joined", joined);
+
+    const texts = (contextKey?: string) => {
+      const read = readA2aConversationReplies({
+        localSessionKey: SESSION_KEY,
+        ...(contextKey === undefined ? {} : { contextKey }),
+      });
+      return read.ok
+        ? read.replies.flatMap((reply) => reply.parts.map((part) => (part as { text?: string }).text))
+        : null;
+    };
+    expect(texts(HOSTED.contextKey)).toEqual(["for the opener"]);
+    expect(texts(joined.contextKey)).toEqual(["for the one who joined"]);
+    // Asked for nobody in particular, every send of the chat.
+    expect(texts()).toEqual(["for the opener", "for the one who joined"]);
+  });
+
+  it("reads a send written before rows named their conversation to the chat's opener, and to nobody who joined", () => {
+    appendUser("hello");
+    // As the arm wrote it before a chat could hold two conversations.
+    const legacy = buildA2aPeerSendRecord({ conversation: HOSTED, replyId: "reply-legacy" });
+    delete legacy.toConversation;
+    appendTranscriptMessage(
+      transcriptPath,
+      buildTeamChatTranscriptMessage({ message: "from before", teamChat: legacy }) as TranscriptAppendableMessage,
+    );
+
+    const opener = readA2aConversationReplies({ localSessionKey: SESSION_KEY, contextKey: HOSTED.contextKey });
+    const joined = readA2aConversationReplies({ localSessionKey: SESSION_KEY, contextKey: "grant-2:ctx-joined" });
+    expect(opener.ok ? opener.replies.length : null).toBe(1);
+    expect(joined.ok ? joined.replies.length : null).toBe(0);
+  });
+
+  it("watches for one conversation's sends only", async () => {
+    appendUser("both of you, hello");
+    appendSend("for the one who joined", {
+      contextKey: "grant-2:ctx-joined",
+      localSessionKey: SESSION_KEY,
+      localAgentId: "general",
+    });
+    appendSend("for the opener");
+
+    const outputs: A2aConversationOutput[] = [];
+    for await (const output of watchA2aConversationReplies({
+      localSessionKey: SESSION_KEY,
+      contextKey: HOSTED.contextKey,
+      deps: A2A_FINISHED_TASK_READ,
+    })) {
+      outputs.push(output);
+    }
+    const replies = outputs.flatMap((output) => (output.kind === "reply" ? [output.reply.parts] : []));
+    expect(replies).toEqual([[{ kind: "text", text: "for the opener" }]]);
+  });
+
   it("still crosses by the agent's reply when the chat's agent is jailed, because it has no teammate tool to send with", () => {
     doubles.jailed = true;
     appendUser("what are your opening hours?");

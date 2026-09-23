@@ -97,18 +97,26 @@ export type A2aHostedAdmission =
 
 export function resolveA2aHostedAdmission(sessionKey: string | null | undefined): A2aHostedAdmission | null {
   const hosted = resolveA2aHostedTurn(sessionKey)?.context;
-  if (hosted === undefined) {
+  if (hosted === undefined || !sessionKey) {
     return null;
   }
   if (hosted === null) {
     return { kind: "unknown" };
   }
   try {
-    const grant = getA2aGrant(hosted.grantId);
-    if (!grant) {
+    // A FACT ABOUT THE CHAT, and a chat can hold several conversations (a team
+    // room), so it is asked of every one of them and never of the first: a
+    // public link's in it at all makes it a public link's, the narrow answer
+    // for the tool list and the crossing alike.
+    const grants = listA2aContextsForSession(sessionKey)
+      .filter((row) => row.role === "server")
+      .map((row) => getA2aGrant(row.grantId));
+    const [first] = grants;
+    if (!first || grants.some((grant) => !grant)) {
       return { kind: "unknown" };
     }
-    return { kind: isA2aOpenGranteePeerId(grant.granteePeerId) ? "open" : "connection", grant };
+    const open = grants.find((grant) => grant && isA2aOpenGranteePeerId(grant.granteePeerId));
+    return open ? { kind: "open", grant: open } : { kind: "connection", grant: first };
   } catch {
     return { kind: "unknown" };
   }

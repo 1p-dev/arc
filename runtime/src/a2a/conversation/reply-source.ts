@@ -18,6 +18,11 @@
  * set below are what they were. No audience test is needed: whoever's turn a
  * send was made in, it was meant for the other side, and prose never is.
  *
+ * A CHAT MAY HOLD SEVERAL CONVERSATIONS (a team room, operator 2026-09-23),
+ * and each send names the one it is for, so each reader passes its own
+ * `contextKey` and carries that conversation's sends alone: an answer to one
+ * party never rides another party's task or late pull (`peer-send.ts`).
+ *
  * ONE EXCEPTION, BY A FACT AND NOT BY A ROUTE: a JAILED agent's chat on a
  * public link still crosses by its assistant rows, because that turn has no
  * send to make (`hosted-turn.ts` `a2aHostedCrossing` owns the fact and the
@@ -226,6 +231,12 @@ export function markA2aConversationLeaf(localSessionKey: string): string | undef
  */
 export function readA2aConversationReplies(params: {
   localSessionKey: string;
+  /**
+   * The conversation reading, so only the sends addressed to it cross
+   * (`peer-send.ts`): a chat can hold several. Every reader that answers a
+   * party passes it; absent reads every send of the chat.
+   */
+  contextKey?: string;
   sinceEntryId?: string;
   maxEntries?: number;
   /**
@@ -299,7 +310,10 @@ export function readA2aConversationReplies(params: {
     if (crossing === "capture") {
       item = { kind: "transcript_message", message };
     } else {
-      const sentText = readA2aPeerSendText(message, { localSessionKey: params.localSessionKey });
+      const sentText = readA2aPeerSendText(message, {
+        localSessionKey: params.localSessionKey,
+        ...(params.contextKey === undefined ? {} : { contextKey: params.contextKey }),
+      });
       item = sentText === null ? null : { kind: "local_message", text: sentText };
     }
     const parts = item ? project(item) : null;
@@ -432,6 +446,8 @@ export function a2aReplyWatchDeadlineMs(env: NodeJS.ProcessEnv = process.env): n
  */
 export async function* watchA2aConversationReplies(params: {
   localSessionKey: string;
+  /** The conversation watching; see `readA2aConversationReplies`. */
+  contextKey?: string;
   sinceEntryId?: string;
   /** Threaded to every row read; see `readA2aConversationReplies`. */
   project?: (item: A2aProjectable) => A2aPublicPart[] | null;
@@ -447,7 +463,10 @@ export async function* watchA2aConversationReplies(params: {
 
   const startedAt = now();
   const sent = new Set<string>();
-  const project = params.project ? { project: params.project } : {};
+  const readOptions = {
+    ...(params.project ? { project: params.project } : {}),
+    ...(params.contextKey === undefined ? {} : { contextKey: params.contextKey }),
+  };
   let mark = params.sinceEntryId;
   let seenInFlight = false;
   // Counted across the whole watch, not per poll: a caller wants to know what
@@ -462,7 +481,7 @@ export async function* watchA2aConversationReplies(params: {
     let read = readA2aConversationReplies({
       localSessionKey: params.localSessionKey,
       ...(mark ? { sinceEntryId: mark } : {}),
-      ...project,
+      ...readOptions,
     });
     if (!read.ok && read.reason === "mark_not_on_branch") {
       // RESYNCHRONISE, IN THIS SAME POLL. The mark is unreachable -- the branch
@@ -475,7 +494,7 @@ export async function* watchA2aConversationReplies(params: {
       // iteration and the rows would go with it.
       resynced += 1;
       mark = undefined;
-      read = readA2aConversationReplies({ localSessionKey: params.localSessionKey, ...project });
+      read = readA2aConversationReplies({ localSessionKey: params.localSessionKey, ...readOptions });
     }
     if (!read.ok) {
       // A transcript that cannot be read YET is ordinary: the file is created

@@ -313,6 +313,7 @@ export function watchForA2aLateReply(
     try {
       for await (const output of watch({
         localSessionKey: conversation.localSessionKey,
+        contextKey,
         // NOTHING IS PROJECTED. This watcher wants the moment the turn settles
         // and never a row: what the importer may read is decided when it pulls.
         project: () => null,

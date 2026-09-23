@@ -32,7 +32,7 @@
 
 import { normalizeTeamChatRecord, type TeamChatRecord, type TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import type { A2aContext } from "../store/types.js";
-import { a2aConversationRef } from "./hosted-session-key.js";
+import { a2aConversationRef, isA2aOpeningConversation } from "./hosted-session-key.js";
 
 /**
  * The record of one send to the other side of `conversation`, naming that
@@ -89,10 +89,18 @@ export function isA2aPeerSendRecord(record: TeamChatRecord | undefined): boolean
  * The words of a send to this conversation's other side, or null for any other row.
  *
  * `message` is the pi message inside a transcript entry, not the entry.
+ *
+ * A CHAT MAY HOLD SEVERAL CONVERSATIONS (a team room), so with `contextKey`
+ * a send crosses only to the conversation it names (`toConversation`), and a
+ * row from before rows named one only to the conversation that opened the
+ * chat, which was then its only one. Words meant for one party must never
+ * ride another's reply. Without `contextKey` every send of the chat is read,
+ * which only a caller that watches for no party (the late-send watcher, which
+ * projects nothing) may ask.
  */
 export function readA2aPeerSendText(
   message: unknown,
-  conversation: Pick<A2aContext, "localSessionKey">,
+  conversation: Pick<A2aContext, "localSessionKey"> & { contextKey?: string },
 ): string | null {
   if (!message || typeof message !== "object") {
     return null;
@@ -105,5 +113,14 @@ export function readA2aPeerSendText(
   if (!isA2aPeerSendRecord(record) || record?.fromSessionKey !== conversation.localSessionKey) {
     return null;
   }
+  if (conversation.contextKey !== undefined && !addressedTo(record, conversation.contextKey)) {
+    return null;
+  }
   return row.content.trim() ? row.content : null;
+}
+
+function addressedTo(record: TeamChatRecord, contextKey: string): boolean {
+  return record.toConversation
+    ? record.toConversation === a2aConversationRef(contextKey)
+    : isA2aOpeningConversation(record.fromSessionKey, contextKey);
 }
