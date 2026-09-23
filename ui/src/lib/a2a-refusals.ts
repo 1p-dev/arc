@@ -89,6 +89,17 @@ const A2A_REFUSAL_SENTENCES: Record<string, string> = {
     "Only a chat another installation or a visitor started with one of your shared agents can have others invited into it.",
   invalid_invite: "That expiry or number of uses is outside what an invite can be set to.",
   unknown_invite: "There is no such invite here.",
+  // Joining a chat another installation hosts. An invite gives no access by
+  // itself, so the first one says what to do instead.
+  bad_join_link: "That is not an invite to a chat. Ask them to send the invite link again.",
+  join_no_grant:
+    "You are not connected to the agent that invite is for, so you cannot join its chat. Ask for its share link and connect to it first.",
+  join_unconfirmed: "Their installation could not be asked, or did not confirm the join. Nothing was joined; try again shortly.",
+  join_invalid: "Their installation does not recognise that invite for your connection. Ask them for a new one.",
+  join_revoked: "They took that invite back.",
+  join_expired: "That invite has run out. Ask them for a new one.",
+  join_used_up: "That invite has been used as many times as it allows. Ask them for a new one.",
+  join_chat_gone: "The chat that invite was for is not there any more.",
 };
 
 /**

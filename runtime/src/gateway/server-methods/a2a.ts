@@ -29,6 +29,7 @@ import {
   listA2aChatInvitesForCaller,
   revokeA2aChatInviteForCaller,
 } from "../../a2a/invites/invites.js";
+import { joinA2aChat } from "../../a2a/invites/join.js";
 import { isA2aOpenEligible } from "../../a2a/open/eligibility.js";
 import { confirmOpenPublication, createOpenPublication } from "../../a2a/open/lifecycle.js";
 import {
@@ -965,6 +966,37 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
       return;
     }
     respond(true, { invite: result.invite }, undefined);
+  },
+
+  // The other end of an invite. A person on the Connections page pastes the
+  // link; this opens a NEW direct chat with the imported agent the link names,
+  // placed in the host's chat, or says why not and makes nothing. The token
+  // travels only over the grant this installation already holds.
+  "a2a.chat.join": async ({ params, respond, client }) => {
+    const link = stringParam(params, "link");
+    if (!link) {
+      invalid(respond, "invalid a2a.chat.join params: link is required");
+      return;
+    }
+    const result = await joinA2aChat({
+      link,
+      caller: callerFor(client),
+      from: { kind: "new_direct_chat" },
+      provenance: { kind: "external_user", sourceChannel: "webchat" },
+    });
+    if (!result.ok) {
+      refuse(respond, result.reason, result.detail);
+      return;
+    }
+    respond(
+      true,
+      {
+        sessionKey: result.sessionKey,
+        importedAgentId: result.importedAgentId,
+        ...(result.agentName ? { agentName: result.agentName } : {}),
+      },
+      undefined,
+    );
   },
 };
 

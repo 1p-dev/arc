@@ -67,6 +67,8 @@ import {
   A2aChatInviteListResultSchema,
   A2aChatInviteRevokeParamsSchema,
   A2aChatInviteRevokeResultSchema,
+  A2aChatJoinParamsSchema,
+  A2aChatJoinResultSchema,
   A2aOpenCloseParamsSchema,
   A2aOpenCloseResultSchema,
 } from "./a2a.js";
@@ -523,6 +525,8 @@ export const ProtocolSchemas = {
   A2aChatInviteListResult: A2aChatInviteListResultSchema,
   A2aChatInviteRevokeParams: A2aChatInviteRevokeParamsSchema,
   A2aChatInviteRevokeResult: A2aChatInviteRevokeResultSchema,
+  A2aChatJoinParams: A2aChatJoinParamsSchema,
+  A2aChatJoinResult: A2aChatJoinResultSchema,
   DevicePairListParams: DevicePairListParamsSchema,
   DevicePairApproveParams: DevicePairApproveParamsSchema,
   DevicePairRejectParams: DevicePairRejectParamsSchema,

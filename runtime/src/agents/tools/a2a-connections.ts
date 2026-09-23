@@ -49,6 +49,7 @@ import {
 import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import { loadA2aInstanceIdentity, type A2aInstanceIdentity } from "../../a2a/identity.js";
 import { createA2aChatInvite } from "../../a2a/invites/invites.js";
+import { joinA2aChat } from "../../a2a/invites/join.js";
 import { createOpenPublication } from "../../a2a/open/lifecycle.js";
 import { describeA2aOpenProtections } from "../../a2a/open/limits.js";
 import {
@@ -84,6 +85,7 @@ import { getA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
 import { getA2aPublishedAgent } from "../../a2a/store/publications.js";
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { resolveAgentLocalResourcePrincipal } from "../policy/local-resource-principal.js";
+import { getAgentProfile } from "../registry/profiles.js";
 
 /**
  * The tool's name, as a literal, beside the contract that owns it.
@@ -134,6 +136,33 @@ function openFailureText(what: string, reason: string, detail?: string): string 
     return `Could not ${what}: ${detail ?? "one of the settings was not something a person could have typed"}.`;
   }
   return `Could not ${what}: ${reason}${detail ? `. ${detail}` : ""}`;
+}
+
+/** One sentence per join refusal, because a model reads it and acts on it. */
+function joinRefusalText(reason: string, detail?: string): string {
+  switch (reason) {
+    case "bad_join_link":
+      return "That is not an invite link. Ask for the link again; it looks like https://<their address>/__a2a__/join/...";
+    case "join_no_grant":
+      return (
+        "This installation has no live connection to the agent that link is for, so it cannot join: an invite gives no access by itself. " +
+        `If your operator wants it, they pair with that agent first, under ${a2aConnectionsTabPhrase("sharedWithYou")}.`
+      );
+    case "already_in_conversation":
+      return "This chat already talks to that agent, and a join is a new conversation. Join from a new chat.";
+    case "join_invalid":
+      return "Their installation does not recognise that link for this connection. Ask them for a new one.";
+    case "join_revoked":
+      return "Their operator took that invite back. Ask them for a new one if they still want you in.";
+    case "join_expired":
+      return "That invite has run out. Ask them for a new one.";
+    case "join_used_up":
+      return "That invite has already been used as many times as it allows. Ask them for a new one.";
+    case "join_chat_gone":
+      return "The chat that invite was for is not there any more. Nothing was joined.";
+    default:
+      return `Could not join, and nothing was joined: ${reason}${detail ? `. ${detail}` : ""}. Try again shortly.`;
+  }
 }
 
 type ToolAnswer = { content: Array<{ type: "text"; text: string }> };
@@ -289,6 +318,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
       "ASK YOUR OPERATOR FIRST whether they want a daily turn allowance, a per-conversation turn cap or a retention window; all three are off unless they say otherwise, because an arbitrary limit can cut a customer off mid-conversation. Flood protection is always on either way. " +
       "`open_update` changes those, `open_suspend` stops the link, `open_resume` starts it again, `open_rotate` gives it a new address and ends the conversations on the old one, `open_close` ends it for good. " +
       "`invite` makes a link another connection uses to join THIS chat, when this chat is one another installation or a visitor started with an agent published here; it works a week unless `expiresInDays` says otherwise, for any number of joins unless `maxUses` says otherwise, and it gives nobody access to the agent: only an installation that already holds a live grant for it can join. The link is shown once. " +
+      "`join` takes such a link from another installation and joins its chat from THIS chat, over the grant this installation already holds for that agent; what you then send that agent with `teammate` lands in their chat. " +
       "ENTERING A CODE IS NOT AVAILABLE HERE, on either side: the person who owns the shared agent types it on their own Connections page, and this tool has no action and no argument for it.",
     parameters: {
       type: "object",
@@ -358,6 +388,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           type: "number",
           description: "invite: how many joins it admits. Omit for no limit.",
         },
+        link: { type: "string", description: "join: the invite link the other installation gave." },
       },
       required: ["action"],
       additionalProperties: false,
@@ -810,6 +841,39 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
               "It is not shown again. It gives nobody access to the agent: only an installation that already holds a live grant for it can join, and whoever joins lands in this chat. " +
               `The person joining pastes it on their own Easy, under ${a2aConnectionsTabPhrase("sharedWithYou")}, or gives it to their agent.`,
             { kind: "chat_invite", value: result.url },
+          );
+        }
+
+        case "join": {
+          if (!args.link) {
+            return text("join needs the invite link the other installation gave.");
+          }
+          // The same belt as `invite`: a jailed agent never holds this tool,
+          // and it never takes its visitor's chat into somebody else's room.
+          if (resolveAgentLocalResourcePrincipal(deps.agentId) === "sandboxed") {
+            return text("A sandboxed agent cannot join another installation's chat.");
+          }
+          if (!deps.sessionKey || !deps.agentId) {
+            return text("join works from the chat it is called in, and this call has no chat.");
+          }
+          const profileName = getAgentProfile(deps.agentId)?.name?.trim();
+          const result = await joinA2aChat({
+            link: args.link,
+            caller: AGENT_CALLER,
+            from: {
+              kind: "local_agent",
+              sessionKey: deps.sessionKey,
+              localAgentId: deps.agentId,
+              ...(profileName && profileName !== deps.agentId ? { agentDisplayName: profileName } : {}),
+            },
+            provenance: { kind: "inter_session", sourceSessionKey: deps.sessionKey, sourceTool: TOOL_NAME },
+          });
+          if (!result.ok) {
+            return text(joinRefusalText(result.reason, result.detail));
+          }
+          return text(
+            `Joined${result.agentName ? ` "${result.agentName}"'s chat` : " their chat"}. ` +
+              `Send to it with \`teammate\` action=send agentId="${result.importedAgentId}" from this chat: what you send lands in the chat you joined, where others may be talking too, and its answers come back here.`,
           );
         }
 

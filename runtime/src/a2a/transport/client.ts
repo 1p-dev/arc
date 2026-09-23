@@ -413,6 +413,9 @@ export function createA2aSdkTransport(deps: A2aSdkTransportDeps = {}): A2aTransp
         // finishing. `writeEasyWireEnvelope` is the one writer of this bag, so
         // the receipt is a MEMBER of the envelope and is versioned with it.
         ...(message.receipt ? { receipt: message.receipt } : {}),
+        // The same for an invitation to join a chat: a member of the envelope,
+        // never a word of the text.
+        ...(message.join ? { join: message.join } : {}),
       }),
     });
   }

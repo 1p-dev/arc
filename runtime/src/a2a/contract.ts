@@ -139,6 +139,13 @@ export const A2A_RPC_METHODS = {
   chatInviteCreate: "a2a.chat.invite.create",
   chatInviteList: "a2a.chat.invite.list",
   chatInviteRevoke: "a2a.chat.invite.revoke",
+  /**
+   * The other end of an invite: join a chat another installation hosts, over a
+   * grant this installation already holds for its agent. Opens a NEW direct
+   * chat with that imported agent, placed in the host's chat, or refuses with
+   * the reason and makes nothing (`invites/join.ts`).
+   */
+  chatJoin: "a2a.chat.join",
 } as const;
 
 export type A2aRpcMethod = (typeof A2A_RPC_METHODS)[keyof typeof A2A_RPC_METHODS];
@@ -300,6 +307,11 @@ export const A2A_MANAGEMENT_TOOL_ACTIONS = [
    * already hold a live grant for this agent.
    */
   "invite",
+  /**
+   * Join a chat another installation hosts, from a link it gave: the chat this
+   * call is made in joins it, over a grant this installation already holds.
+   */
+  "join",
 ] as const;
 
 export type A2aManagementToolAction = (typeof A2A_MANAGEMENT_TOOL_ACTIONS)[number];
@@ -357,6 +369,8 @@ export type A2aManagementToolArgs = {
   expiresInDays?: number;
   /** `invite`: how many joins it admits, unlimited when left out. */
   maxUses?: number;
+  /** `join`: the invite link the other installation gave. */
+  link?: string;
 };
 
 /**
@@ -676,6 +690,16 @@ export const A2A_OPERATOR_REFUSAL_REASONS = [
   "invalid_invite",
   /** No such invite here. */
   "unknown_invite",
+  // Joining a chat another installation hosts (`invites/join-refusals.ts` owns
+  // what each one means; pinned against it by `invites/join.test.ts`).
+  "bad_join_link",
+  "join_no_grant",
+  "join_unconfirmed",
+  "join_invalid",
+  "join_revoked",
+  "join_expired",
+  "join_used_up",
+  "join_chat_gone",
 ] as const;
 
 export type A2aOperatorRefusalReason = (typeof A2A_OPERATOR_REFUSAL_REASONS)[number];

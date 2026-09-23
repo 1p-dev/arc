@@ -138,6 +138,13 @@ export type A2aOutboundMessage = {
    */
   receipt?: A2aWireReceipt;
   /**
+   * An invitation to join one hosted chat, sent on the FIRST message of a new
+   * conversation and on no other (`a2a/invites/join.ts`). Rides the versioned
+   * envelope, never the text. Like a receipt it is why a message may carry no
+   * words: a join is not a turn, so the host answers it without waking anybody.
+   */
+  join?: string;
+  /**
    * Where the host may say "a reply is ready" once this send's stream has
    * ended (`conversation/reply-poke.ts`). Rides A2A's own
    * `configuration.taskPushNotificationConfig`, not the Easy envelope, and
@@ -416,10 +423,17 @@ export function getA2aTransport(): A2aTransport | null {
  * never disagree, because that path has no way to carry a receipt at all. The
  * day it gains one it asks this instead of counting the projected parts.
  */
-export function a2aOutboundMessageIsEmpty(message: Pick<A2aOutboundMessage, "text" | "receipt" | "files">): boolean {
+export function a2aOutboundMessageIsEmpty(
+  message: Pick<A2aOutboundMessage, "text" | "receipt" | "files" | "join">,
+): boolean {
   // FILES ARE CONTENT. A person may attach files and say nothing, and that message crosses with no
-  // text part at all: words are never invented for anybody.
-  return message.text.trim().length === 0 && message.receipt === undefined && !message.files?.length;
+  // text part at all: words are never invented for anybody. A join is a fact like a receipt.
+  return (
+    message.text.trim().length === 0 &&
+    message.receipt === undefined &&
+    message.join === undefined &&
+    !message.files?.length
+  );
 }
 
 export function assertA2aTransportCarriesFiles(

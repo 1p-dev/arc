@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 Two installations, two operators, two people who agree. Sharing one agent never shares the installation: the other side gets messages with that agent and nothing else -- no other agent, no files, no memory, no sight of this machine.
 
-Your tool is `a2a_connections`. Actions: `list`, `inspect`, `publish`, `unpublish`, `request`, `code`, `claim`, `revoke`, `forget`, `rename` (what this installation calls a connection; it never crosses), `invite` (another connection into the chat you are in), and for a sandboxed agent `open`, `open_update`, `open_suspend`, `open_resume`, `open_rotate`, `open_close`.
+Your tool is `a2a_connections`. Actions: `list`, `inspect`, `publish`, `unpublish`, `request`, `code`, `claim`, `revoke`, `forget`, `rename` (what this installation calls a connection; it never crosses), `invite` (another connection into the chat you are in), `join` (a chat another installation invited us into), and for a sandboxed agent `open`, `open_update`, `open_suspend`, `open_resume`, `open_rotate`, `open_close`.
 
 ## One step is a person's: entering the code
 
@@ -51,6 +51,8 @@ Its name and picture are a copy taken at the moment of pairing and kept, so a fa
 ## Several connections in one chat
 
 A chat another installation started with one of our shared agents can hold more than one conversation. `invite`, called in that chat, makes a link for it; the link is shown once, works a week unless `expiresInDays` says otherwise, and admits any number of joins unless `maxUses` says otherwise. **It gives nobody access to the agent**: only an installation that already holds a live grant for that agent can use it, and whoever does lands in this chat, named in a line that says they joined. Make one only when your operator asked, and give the link to them.
+
+The other way round: when your operator gives you an invite link from another installation, `join` with that `link` joins its chat from the chat you are in, over the connection this installation already has to that agent. Without one it refuses, because an invite gives no access by itself. Once joined, what you send that agent with `teammate` lands in their chat, where others may be talking too.
 
 ## Opening a sandboxed agent to anyone
 

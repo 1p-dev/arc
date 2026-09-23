@@ -49,6 +49,7 @@ export const A2A_RPC = {
   chatInviteCreate: "a2a.chat.invite.create",
   chatInviteList: "a2a.chat.invite.list",
   chatInviteRevoke: "a2a.chat.invite.revoke",
+  chatJoin: "a2a.chat.join",
 } as const;
 
 /**

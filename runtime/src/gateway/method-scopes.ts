@@ -109,6 +109,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "a2a.chat.invite.create",
     "a2a.chat.invite.list",
     "a2a.chat.invite.revoke",
+    "a2a.chat.join",
   ],
   [READ_SCOPE]: [
     "health",

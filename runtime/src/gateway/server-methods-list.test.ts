@@ -43,6 +43,7 @@ const ADVERTISED = [
   "a2a.chat.invite.create",
   "a2a.chat.invite.list",
   "a2a.chat.invite.revoke",
+  "a2a.chat.join",
   "a2a.grant.revoke",
   "a2a.imported.list",
   "a2a.imported.refresh",

@@ -871,3 +871,16 @@ export const A2aChatInviteRevokeResultSchema = Type.Object(
   { invite: A2aChatInviteRowSchema },
   { additionalProperties: false },
 );
+
+/** Join a chat another installation hosts, from the link it gave. */
+export const A2aChatJoinParamsSchema = Type.Object({ link: NonEmptyString }, { additionalProperties: false });
+
+/** The new direct chat that now holds the conversation, and the agent it is with. */
+export const A2aChatJoinResultSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+    importedAgentId: NonEmptyString,
+    agentName: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
