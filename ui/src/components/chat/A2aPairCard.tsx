@@ -4,6 +4,7 @@ import { CheckCircle, KeyRound, ShieldOff } from "lucide-react";
 import { ShareCard } from "@/components/a2a/ShareCard";
 import {
   CONNECTIONS_BASE_PATH,
+  CONNECTIONS_PAGE_LABEL,
   CONNECTIONS_DEFAULT_TAB,
   CONNECTIONS_TAB_LABELS,
   CONNECTIONS_TAB_SLUGS,
@@ -110,7 +111,7 @@ export function A2aPairCard({
           to={target}
           className="mt-1.5 inline-flex h-7 items-center rounded-md border border-border px-2 text-[11px] text-foreground transition-colors hover:bg-muted"
         >
-          {tab ? `Open ${CONNECTIONS_TAB_LABELS[tab]}` : "Open Connections"}
+          {tab ? `Open ${CONNECTIONS_TAB_LABELS[tab]}` : `Open ${CONNECTIONS_PAGE_LABEL}`}
         </Link>
       </div>
     </div>

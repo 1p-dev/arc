@@ -39,7 +39,7 @@ function renderCard(type: string, text: string, data?: Record<string, unknown>) 
 
 describe("a2a pairing cards", () => {
   it("shows a request with the runtime's words and a way to the page", () => {
-    const text = "Nordvik asked to use Researcher. Open Connections to review it and enter the code they send you.";
+    const text = "Nordvik asked to use Researcher. Open Agent Sharing to review it and enter the code they send you.";
     renderCard("a2a-pair-requested", text, { requestId: "req_in", direction: "export" });
 
     const card = screen.getByRole("status");
@@ -51,7 +51,7 @@ describe("a2a pairing cards", () => {
       "href",
       `${routeFor("requests")}?request=req_in`,
     );
-    expect(routeFor("requests")).toBe("/admin/connections/requests");
+    expect(routeFor("requests")).toBe("/admin/agent-sharing/requests");
   });
 
   it("sends a request THIS installation made to Shared with you, where its row is", () => {
@@ -122,6 +122,6 @@ describe("a2a pairing cards", () => {
     // Wire data: a card written by an older build, or one whose data was lost,
     // must not render a dead button or throw.
     renderCard("a2a-pair-approved", "A connection was approved.", {});
-    expect(screen.getByRole("link", { name: "Open Connections" })).toHaveAttribute("href", CONNECTIONS_BASE_PATH);
+    expect(screen.getByRole("link", { name: "Open Agent Sharing" })).toHaveAttribute("href", CONNECTIONS_BASE_PATH);
   });
 });

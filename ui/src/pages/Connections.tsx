@@ -10,6 +10,7 @@ import { ConnectionsPanels } from "@/components/connections/ConnectionsPanels";
 import {
   CONNECTIONS_BASE_PATH,
   CONNECTIONS_DEFAULT_TAB,
+  CONNECTIONS_PAGE_LABEL,
   CONNECTIONS_TAB_LABELS,
   CONNECTIONS_TAB_SLUGS,
   CONNECTIONS_TABS,
@@ -25,13 +26,14 @@ import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
 
 /**
- * Connections: the page where a person pairs this installation with another.
+ * Agent Sharing (`CONNECTIONS_PAGE_LABEL`; the code keeps the old word
+ * "connections"): the page where a person pairs this installation with another.
  *
- * It sits in Admin > Security, beside Devices, because that is the page an
- * operator already knows for "who may reach this installation, and how do I
- * stop them". It is also the page the runtime already names: the refusal an
- * agent gets for touching a code, and all three pairing cards, tell the
- * operator to open Connections.
+ * It sits in Admin > Communications, after Webhooks, with the other ways
+ * somebody outside reaches an agent here (operator, 2026-09-23; it was under
+ * Security before). It is also the page the runtime already names: the refusal
+ * an agent gets for touching a code, and all three pairing cards, tell the
+ * operator to open it.
  *
  * The page owns the two calls a model may never make. Reading a code and
  * entering one are the whole point of pairing: they prove a person on each side
@@ -51,27 +53,27 @@ const TAB_HEADERS: Record<ConnectionsTab, { description: string; prompt: string 
   sharedByYou: {
     description: "Agents of yours that other installations can ask to use, and who you have approved.",
     prompt:
-      "Explain sharing an agent from the Connections page: what publishing does, what somebody holding the link can see, and how I end one person's access or stop sharing altogether.",
+      "Explain sharing an agent from the Agent Sharing page: what publishing does, what somebody holding the link can see, and how I end one person's access or stop sharing altogether.",
   },
   sharedWithYou: {
     description: "Agents other people have shared with this installation, and the links you have asked about.",
     prompt:
-      "Someone sent me a link to one of their agents. Explain what happens when I paste it on the Connections page, why there is a code to send them, and where the agent ends up.",
+      "Someone sent me a link to one of their agents. Explain what happens when I paste it on the Agent Sharing page, why there is a code to send them, and where the agent ends up.",
   },
   requests: {
     description: "People who have asked to use one of your agents and are waiting for you.",
     prompt:
-      "Explain the requests on the Connections page: how I check who is asking, why I have to enter a code they send me, and what turning one down does.",
+      "Explain the requests on the Agent Sharing page: how I check who is asking, why I have to enter a code they send me, and what turning one down does.",
   },
   publicLinks: {
     description: "A sandboxed agent anyone can talk to, with no pairing and no approval.",
     prompt:
-      "Explain public links on the Connections page: which agents can have one, what the three limits do, and what suspending, a new address and closing each cost.",
+      "Explain public links on the Agent Sharing page: which agents can have one, what the three limits do, and what suspending, a new address and closing each cost.",
   },
   people: {
     description: "Everybody who has talked to your agents from another installation or a public link.",
     prompt:
-      "Explain the People & agents tab on the Connections page: where these contacts come from, what the tick means, and what renaming or verifying one changes.",
+      "Explain the People & agents tab on the Agent Sharing page: where these contacts come from, what the tick means, and what renaming or verifying one changes.",
   },
 };
 
@@ -81,7 +83,7 @@ export default function Connections() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // Each tab is a route: /admin/connections/<slug>, with Shared by you at the
+  // Each tab is a route: /admin/agent-sharing/<slug>, with Shared by you at the
   // bare path.
   const { tab, routeFor } = useTabRoute<ConnectionsTab>({
     basePath: CONNECTIONS_BASE_PATH,
@@ -136,7 +138,7 @@ export default function Connections() {
   // shared strip's buttons already say; the landmark gives a screen reader a
   // way to reach it and a name to reach it by.
   const stickyHeader = (
-    <ResponsiveTabHeader role="navigation" aria-label="Connections sections">
+    <ResponsiveTabHeader role="navigation" aria-label={`${CONNECTIONS_PAGE_LABEL} sections`}>
       {CONNECTIONS_TABS.map((value) => (
         <ResponsiveTab
           key={value}
@@ -161,7 +163,7 @@ export default function Connections() {
         <PageHeader
           icon={Link2}
           title={CONNECTIONS_TAB_LABELS[tab]}
-          titleAction={<AssistExplainButton prompt={TAB_HEADERS[tab].prompt} title="Help with connections" />}
+          titleAction={<AssistExplainButton prompt={TAB_HEADERS[tab].prompt} title="Help with agent sharing" />}
           description={TAB_HEADERS[tab].description}
           actions={(
             <Button variant="outline" size="sm" className="h-8 text-xs" disabled={loading} onClick={() => void reload()}>
@@ -172,7 +174,7 @@ export default function Connections() {
         />
       )}
     >
-      <div className="w-full" data-assist-surface={`Admin › Connections › ${CONNECTIONS_TAB_LABELS[tab]}`}>
+      <div className="w-full" data-assist-surface={`Admin › ${CONNECTIONS_PAGE_LABEL} › ${CONNECTIONS_TAB_LABELS[tab]}`}>
         {error ? (
           <div
             role="alert"

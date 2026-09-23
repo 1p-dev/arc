@@ -21,7 +21,12 @@
  * projection into the wire rows the contract promised.
  */
 
-import { a2aConnectionsTabName, isHumanOnlyA2aRpcMethod, type A2aImportUnavailableReason } from "../../a2a/contract.js";
+import {
+  A2A_CONNECTIONS_PAGE_LABEL,
+  a2aConnectionsTabName,
+  isHumanOnlyA2aRpcMethod,
+  type A2aImportUnavailableReason,
+} from "../../a2a/contract.js";
 import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
 import {
@@ -463,7 +468,7 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
         respond,
         result.reason,
         result.reason === "destination_not_allowed"
-          ? "that address is on this machine's own network, and only the Connections page may pair over one: open it there and paste the link"
+          ? `that address is on this machine's own network, and only the ${A2A_CONNECTIONS_PAGE_LABEL} page may pair over one: open it there and paste the link`
           : result.detail,
       );
       return;

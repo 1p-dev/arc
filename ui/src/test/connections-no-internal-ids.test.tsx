@@ -284,11 +284,11 @@ afterEach(cleanup);
 
 const TABS: Array<[string, string, string]> = [
   // [tab, path, a row the tab must have drawn before its text is read]
-  ["Shared by you", "/admin/connections", "[data-a2a-grant]"],
-  ["Requests", "/admin/connections/requests", "[data-a2a-request]"],
-  ["Shared with you", "/admin/connections/shared-with-you", "[data-a2a-imported]"],
-  ["Public links", "/admin/connections/public-links", "[data-a2a-open]"],
-  ["People & agents", "/admin/connections/people", "[data-people-contact]"],
+  ["Shared by you", "/admin/agent-sharing", "[data-a2a-grant]"],
+  ["Requests", "/admin/agent-sharing/requests", "[data-a2a-request]"],
+  ["Shared with you", "/admin/agent-sharing/shared-with-you", "[data-a2a-imported]"],
+  ["Public links", "/admin/agent-sharing/public-links", "[data-a2a-open]"],
+  ["People & agents", "/admin/agent-sharing/people", "[data-people-contact]"],
 ];
 
 describe("the Connections page shows no internal id as text", () => {

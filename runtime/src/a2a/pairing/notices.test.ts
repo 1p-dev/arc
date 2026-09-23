@@ -144,17 +144,17 @@ describe("where a pairing notice sends a person", () => {
     // The owner enters the code under Requests. The card beside the sentence
     // carries the real link, so the words a person reads carry no bare path and
     // no origin of this instance.
-    expect(asked).toContain(`Connections > ${A2A_CONNECTIONS_TAB_LABELS.requests}`);
+    expect(asked).toContain(`Agent Sharing > ${A2A_CONNECTIONS_TAB_LABELS.requests}`);
     const made = a2aPairingNoticeTextForTests(
       notice({ kind: "requested", requestId: "req-1", direction: "import" } as never),
     );
-    expect(made).toContain(`Connections > ${A2A_CONNECTIONS_TAB_LABELS.sharedWithYou}`);
+    expect(made).toContain(`Agent Sharing > ${A2A_CONNECTIONS_TAB_LABELS.sharedWithYou}`);
     // And the other person's step is said to be on THEIR Easy.
     expect(made).toMatch(/on their own Easy/);
     const opened = a2aPairingNoticeTextForTests(
       notice({ kind: "approved", grantId: "grant-1", direction: "export", grantee: "open" } as never),
     );
-    expect(opened).toContain(`Connections > ${A2A_CONNECTIONS_TAB_LABELS.publicLinks}`);
+    expect(opened).toContain(`Agent Sharing > ${A2A_CONNECTIONS_TAB_LABELS.publicLinks}`);
     for (const said of [asked, made, opened]) {
       expect(said).not.toMatch(/\/admin\//);
       expect(said).not.toMatch(/https?:\/\//);

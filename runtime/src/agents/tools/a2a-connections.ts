@@ -38,6 +38,7 @@
  */
 
 import {
+  A2A_CONNECTIONS_PAGE_LABEL,
   A2A_MANAGEMENT_TOOL_ACTIONS,
   A2A_TOOL_HUMAN_ONLY_REFUSAL,
   a2aConnectionsTabPhrase,
@@ -342,7 +343,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
       "`open_update` changes those, `open_suspend` stops the link, `open_resume` starts it again, `open_rotate` gives it a new address and ends the conversations on the old one, `open_close` ends it for good. " +
       "`invite` makes a link another connection uses to join THIS chat, when this chat is one another installation started with an agent published here (never a public link's chat); it works a week unless `expiresInDays` says otherwise, for any number of joins unless `maxUses` says otherwise, and it gives nobody access to the agent: only an installation that already holds a live grant for it can join. The link is shown once. " +
       "`join` takes such a link from another installation and joins its chat from THIS chat, over the grant this installation already holds for that agent; what you then send that agent with `teammate` lands in their chat. " +
-      "ENTERING A CODE IS NOT AVAILABLE HERE, on either side: the person who owns the shared agent types it on their own Connections page, and this tool has no action and no argument for it.",
+      `ENTERING A CODE IS NOT AVAILABLE HERE, on either side: the person who owns the shared agent types it on their own ${A2A_CONNECTIONS_PAGE_LABEL} page, and this tool has no action and no argument for it.`,
     parameters: {
       type: "object",
       properties: {
@@ -757,7 +758,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           if (!result.opened) {
             return text(
               "Prepared, and it admits nobody yet: this instance is set to ask a person before a link opens. " +
-                "Tell your operator to open Connections and confirm it. Only they can turn it into a link, and only they see the address.",
+                `Tell your operator to open ${A2A_CONNECTIONS_PAGE_LABEL} and confirm it. Only they can turn it into a link, and only they see the address.`,
             );
           }
           return textWithCopyBox(

@@ -397,15 +397,15 @@ export type A2aManagementToolArgs = {
  */
 export const A2A_CONNECTIONS_PATHS = {
   /** Shared by you: publish, the link, who has access. */
-  sharedByYou: "/admin/connections",
+  sharedByYou: "/admin/agent-sharing",
   /** Requests: where the OWNER of an agent enters the code. */
-  requests: "/admin/connections/requests",
+  requests: "/admin/agent-sharing/requests",
   /** Shared with you: requests this instance made, and the agents that arrived. */
-  sharedWithYou: "/admin/connections/shared-with-you",
+  sharedWithYou: "/admin/agent-sharing/shared-with-you",
   /** Public links: a sandboxed agent anyone may talk to. */
-  publicLinks: "/admin/connections/public-links",
+  publicLinks: "/admin/agent-sharing/public-links",
   /** People & agents: everybody who reached an agent here, as contacts. */
-  people: "/admin/connections/people",
+  people: "/admin/agent-sharing/people",
 } as const;
 
 export type A2aConnectionsTab = keyof typeof A2A_CONNECTIONS_PATHS;
@@ -418,9 +418,16 @@ export const A2A_CONNECTIONS_TAB_LABELS: Record<A2aConnectionsTab, string> = {
   people: "People & agents",
 };
 
-/** "Connections > Requests", the way a person finds the tab by eye. */
+/**
+ * The page's name, the way a person and a model read it: "Agent Sharing"
+ * (operator, 2026-09-23; it was "Connections", at `/admin/connections`).
+ * Pinned to the page's `CONNECTIONS_PAGE_LABEL` by the same test as the tabs.
+ */
+export const A2A_CONNECTIONS_PAGE_LABEL = "Agent Sharing";
+
+/** "Agent Sharing > Requests", the way a person finds the tab by eye. */
 export function a2aConnectionsTabName(tab: A2aConnectionsTab): string {
-  return `Connections > ${A2A_CONNECTIONS_TAB_LABELS[tab]}`;
+  return `${A2A_CONNECTIONS_PAGE_LABEL} > ${A2A_CONNECTIONS_TAB_LABELS[tab]}`;
 }
 
 /**

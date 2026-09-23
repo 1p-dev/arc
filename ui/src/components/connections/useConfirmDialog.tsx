@@ -64,7 +64,7 @@ export function useConfirmDialog(): {
         if (!open) settle(false);
       }}
     >
-      <AlertDialogContent data-assist-surface="Admin › Connections › Confirm">
+      <AlertDialogContent data-assist-surface="Admin › Agent Sharing › Confirm">
         <AlertDialogHeader>
           <AlertDialogTitle>{question?.title}</AlertDialogTitle>
           <AlertDialogDescription>{question?.description}</AlertDialogDescription>

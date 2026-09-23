@@ -73,9 +73,9 @@ describe("the agent-sharing skill", () => {
     expect(skill).not.toMatch(/presses the finish button/i);
   });
 
-  it("names no address under the Connections page that the contract does not", () => {
+  it("names no address under the Agent Sharing page that the contract does not", () => {
     const known = new Set<string>(Object.values(A2A_CONNECTIONS_PATHS));
-    for (const named of skill.matchAll(/`(\/admin\/connections[^`\s]*)`/g)) {
+    for (const named of skill.matchAll(/`(\/admin\/agent-sharing[^`\s]*)`/g)) {
       expect(known.has(named[1]!), `the skill names ${named[1]}, which is not a tab`).toBe(true);
     }
   });

@@ -137,10 +137,10 @@ async function capturePhone(page: Page, name: string): Promise<void> {
 
 /** Where each tab lives, for the steps that arrive by address rather than by the strip. */
 const TAB_PATHS = {
-  "shared-by-you": "/admin/connections",
-  "shared-with-you": "/admin/connections/shared-with-you",
-  requests: "/admin/connections/requests",
-  "public-links": "/admin/connections/public-links",
+  "shared-by-you": "/admin/agent-sharing",
+  "shared-with-you": "/admin/agent-sharing/shared-with-you",
+  requests: "/admin/agent-sharing/requests",
+  "public-links": "/admin/agent-sharing/public-links",
 } as const;
 
 /**
@@ -252,15 +252,15 @@ async function openInstance(
   );
 
   const page = await context.newPage();
-  await page.goto("/admin/connections");
+  await page.goto("/admin/agent-sharing");
   await expect(
     page.getByRole("heading", { name: "Agents you share" }),
-    `${instance.name} never reached the Connections page -- check it is not sitting on the sign-in screen`,
+    `${instance.name} never reached the Agent Sharing page -- check it is not sitting on the sign-in screen`,
   ).toBeVisible({ timeout: 90_000 });
   return page;
 }
 
-test.describe("two instances pair through the Connections page", () => {
+test.describe("two instances pair through the Agent Sharing page", () => {
   test.skip(!ENABLED, "set PLAYWRIGHT_A2A=1; this boots two full runtimes");
   test.describe.configure({ mode: "serial" });
 
@@ -552,7 +552,7 @@ test.describe("two instances pair through the Connections page", () => {
     });
 
     await test.step("alpha ends the access", async () => {
-      await alpha.goto("/admin/connections");
+      await alpha.goto("/admin/agent-sharing");
       await alpha.getByRole("button", { name: "End access" }).click();
       // ASKED FIRST, in Easy's own dialog, which says what ending costs. The
       // same verb is on the button that goes ahead, so it is looked for inside

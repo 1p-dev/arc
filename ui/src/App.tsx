@@ -295,8 +295,8 @@ const App = () => (
                     <Route path="/admin/alerts/:tab" element={<Alerts />} />
                     <Route path="/admin/vault/*" element={<Vault />} />
                     <Route path="/admin/devices" element={<Devices />} />
-                    <Route path="/admin/connections" element={<Connections />} />
-                    <Route path="/admin/connections/:tab" element={<Connections />} />
+                    <Route path="/admin/agent-sharing" element={<Connections />} />
+                    <Route path="/admin/agent-sharing/:tab" element={<Connections />} />
                     <Route path="/admin/engram" element={<EngramCoordinator />} />
                     <Route path="/admin/engram/history" element={<EngramCoordinator />} />
                     <Route path="/admin/engram/settings" element={<EngramCoordinator />} />

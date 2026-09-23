@@ -180,7 +180,7 @@ describe("the copy box in a chat message", () => {
     expect(copied).toEqual([LINK]);
     // The owner enters the code HERE, so this is a link, to the tab itself.
     expect(within(card).getByRole("link", { name: "Requests" })).toHaveAttribute("href", REQUESTS);
-    expect(REQUESTS).toBe("/admin/connections/requests");
+    expect(REQUESTS).toBe("/admin/agent-sharing/requests");
     // And the agent's own words are still there beside it.
     expect(screen.getByText("I have shared Mai.")).toBeInTheDocument();
   });

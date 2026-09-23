@@ -42,6 +42,7 @@ import {
   Wrench,
   Zap,
 } from "lucide-react";
+import { CONNECTIONS_PAGE_LABEL } from "@/components/connections/tabs";
 import { PROJECT_ROUTE } from "@/lib/project-routes";
 
 /**
@@ -152,6 +153,7 @@ export const ADMIN_NAV: NavNode[] = [
       { key: "admin-channels", to: "/admin/channels", label: "Messaging", description: "Messaging and email connections: connect, disconnect, test and inspect status", icon: MessageCircle },
       { key: "admin-phone-lines", to: "/admin/phone-lines", label: "Phone lines", description: "Telephone lines your agents answer and call from, and the calls they have taken", icon: Phone },
       { key: "admin-webhooks", to: "/admin/webhooks", label: "Webhooks", description: "Inbound webhook endpoints that trigger flows and agents", icon: Webhook },
+      { key: "admin-agent-connections", to: "/admin/agent-sharing", label: CONNECTIONS_PAGE_LABEL, description: "Agents shared with other installations: publish one, ask for one, approve a request with a code, end access", icon: Link2 },
       { key: "admin-alerts", to: "/admin/alerts", label: "Alerts", description: "Operator alert rules: how and where the platform reaches you", icon: Bell },
     ],
   },
@@ -163,7 +165,6 @@ export const ADMIN_NAV: NavNode[] = [
       { key: "admin-vault", to: "/admin/vault", label: "Vault", description: "Encrypted API keys, private keys, passwords, bundles and secure notes", icon: FileKey2 },
       { key: "admin-api-keys", to: "/admin/api-keys", label: "API keys", description: "The keys external apps use to reach this installation through its LLM endpoints", icon: KeyRound },
       { key: "admin-devices", to: "/admin/devices", label: "Devices", description: "Paired devices: pair a new one or revoke access", icon: MonitorSmartphone },
-      { key: "admin-agent-connections", to: "/admin/connections", label: "Connections", description: "Agents shared with other installations: publish one, ask for one, approve a request with a code, end access", icon: Link2 },
     ],
   },
   {

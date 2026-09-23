@@ -184,7 +184,7 @@ describe("asking, and showing the code of a request this instance made", () => {
     // Where the OTHER person goes is a path on their own instance: the real tab,
     // and no origin of ours in front of it.
     expect(said).toContain(A2A_CONNECTIONS_PATHS.requests);
-    expect(said).not.toMatch(/https?:\/\/[^\s]*\/admin\/connections/);
+    expect(said).not.toMatch(/https?:\/\/[^\s]*\/admin\/agent-sharing/);
     expect(said).toContain("`claim`");
   });
 

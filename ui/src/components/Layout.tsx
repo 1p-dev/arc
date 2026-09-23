@@ -12,6 +12,7 @@ import {
 } from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
+import { CONNECTIONS_PAGE_LABEL } from "@/components/connections/tabs";
 import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import { allAccountsOperatorDisabled, isDisableStanding, providerFamilySwitchedOff } from "@/gateway/providerAccounts";
@@ -109,11 +110,11 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin/search": { title: "Chat Index", subtitle: "Your chat list and what your agents can search" },
   "/admin/development-testing": { title: "Development Testing", subtitle: "Internal test surfaces" },
   "/admin/devices": { title: "Devices", subtitle: "Paired devices and access" },
-  "/admin/connections": { title: "Connections", subtitle: "Agents shared between installations" },
-  "/admin/connections/shared-with-you": { title: "Connections", subtitle: "Agents shared between installations" },
-  "/admin/connections/requests": { title: "Connections", subtitle: "Agents shared between installations" },
-  "/admin/connections/public-links": { title: "Connections", subtitle: "Agents shared between installations" },
-  "/admin/connections/people": { title: "Connections", subtitle: "Agents shared between installations" },
+  "/admin/agent-sharing": { title: CONNECTIONS_PAGE_LABEL, subtitle: "Agents shared between installations" },
+  "/admin/agent-sharing/shared-with-you": { title: CONNECTIONS_PAGE_LABEL, subtitle: "Agents shared between installations" },
+  "/admin/agent-sharing/requests": { title: CONNECTIONS_PAGE_LABEL, subtitle: "Agents shared between installations" },
+  "/admin/agent-sharing/public-links": { title: CONNECTIONS_PAGE_LABEL, subtitle: "Agents shared between installations" },
+  "/admin/agent-sharing/people": { title: CONNECTIONS_PAGE_LABEL, subtitle: "Agents shared between installations" },
   "/admin/voice-harness": { title: "Voice Harness", subtitle: "Voice bot test harness" },
   "/trash": { title: "Trash", subtitle: "Deleted chats" },
   "/search": { title: "Search" }, // overridden by dynamic scope title below
@@ -212,7 +213,7 @@ const HEADER_SEARCH_PAGES: ReadonlyArray<{
   { match: (p) => p === "/manage/memories", group: "memories", placeholder: "Search Memories..." },
   { match: (p) => p === "/manage/contacts", group: "contacts", placeholder: "Search Contacts..." },
   {
-    match: (p) => p === "/admin/connections/people",
+    match: (p) => p === "/admin/agent-sharing/people",
     group: "connections-people",
     placeholder: "Search People & Agents...",
   },

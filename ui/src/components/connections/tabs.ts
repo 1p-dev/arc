@@ -16,7 +16,16 @@ import { tabRoutePath } from "@/lib/tab-routes";
  */
 export type ConnectionsTab = "sharedByYou" | "sharedWithYou" | "requests" | "publicLinks" | "people";
 
-export const CONNECTIONS_BASE_PATH = "/admin/connections";
+export const CONNECTIONS_BASE_PATH = "/admin/agent-sharing";
+
+/**
+ * What the page is called wherever a person or an agent reads it: the Admin
+ * sidebar, the page header, the assist panel, the chat card's button. Renamed
+ * from "Connections", with its address, on 2026-09-23 (operator; nothing had
+ * shipped, so no redirect). The code keeps the old word. The runtime's pinned
+ * copy is `A2A_CONNECTIONS_PAGE_LABEL` in `a2a/contract.ts`.
+ */
+export const CONNECTIONS_PAGE_LABEL = "Agent Sharing";
 
 /**
  * In strip order. Requests is second, straight after the tab whose agents the

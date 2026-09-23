@@ -58,7 +58,7 @@ function describe(instance: EasyInstancePair["alpha"]): InstanceDescriptor {
  *
  * `onboard.status` answers `hasCredentials: false` on a fresh home, and
  * `OnboardingGate` then replaces EVERY route with the connect-a-provider
- * screen -- so a browser sent to `/admin/connections` lands on provider setup
+ * screen -- so a browser sent to `/admin/agent-sharing` lands on provider setup
  * instead. The first live run of this check found exactly that, and the second
  * found the subtler half: the gate re-probes on every navigation, so an
  * instance that passes once can fail on the next click.

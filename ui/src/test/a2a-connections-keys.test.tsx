@@ -169,10 +169,10 @@ afterEach(() => {
  * warning check the moment somebody gives this fixture a row for it.
  */
 const TABS: ReadonlyArray<readonly [name: string, path: string, rows: Record<string, number>]> = [
-  ["Shared by you", "/admin/connections", {}],
-  ["Shared with you", "/admin/connections/shared-with-you", { "[data-a2a-imported]": 2, "[data-a2a-grant]": 2 }],
-  ["Requests", "/admin/connections/requests", { "[data-a2a-request]": 2 }],
-  ["Public links", "/admin/connections/public-links", {}],
+  ["Shared by you", "/admin/agent-sharing", {}],
+  ["Shared with you", "/admin/agent-sharing/shared-with-you", { "[data-a2a-imported]": 2, "[data-a2a-grant]": 2 }],
+  ["Requests", "/admin/agent-sharing/requests", { "[data-a2a-request]": 2 }],
+  ["Public links", "/admin/agent-sharing/public-links", {}],
 ];
 
 describe("the Connections page's list keys", () => {

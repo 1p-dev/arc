@@ -113,7 +113,7 @@ describe("a2a.pair.request and the private-network opening", () => {
     expect(answer.ok).toBe(false);
     expect(answer.reason).toBe("destination_not_allowed");
     // And the operator is told where to go rather than handed a token.
-    expect(answer.detail).toContain("Connections page");
+    expect(answer.detail).toContain("Agent Sharing page");
     expect(connections).toBe(0);
   });
 

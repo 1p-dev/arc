@@ -5,7 +5,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Admin > Security > Connections, against a gateway double answering the
+ * Admin > Communications > Agent Sharing, against a gateway double answering the
  * contract's fifteen methods from fixtures. The runtime handlers do not exist
  * yet, so the double IS the contract: every shape here is read off
  * `runtime/src/gateway/protocol/schema/a2a.ts`.
@@ -229,10 +229,10 @@ function listsWithCardUrl() {
 
 /** Where each tab lives. Spelled out rather than derived, so a slug that moves fails here. */
 const TAB = {
-  sharedByYou: "/admin/connections",
-  sharedWithYou: "/admin/connections/shared-with-you",
-  requests: "/admin/connections/requests",
-  publicLinks: "/admin/connections/public-links",
+  sharedByYou: "/admin/agent-sharing",
+  sharedWithYou: "/admin/agent-sharing/shared-with-you",
+  requests: "/admin/agent-sharing/requests",
+  publicLinks: "/admin/agent-sharing/public-links",
 } as const;
 
 /** The router's own idea of where the page is, for the cases that move it. */
@@ -303,10 +303,16 @@ afterEach(() => {
 });
 
 describe("Connections page", () => {
-  it("is reachable from the Admin menu, under Security", () => {
+  it("is reachable from the Admin menu as Agent Sharing, under Communications after Webhooks", () => {
+    // Operator, 2026-09-23: renamed from Connections (and its address from
+    // /admin/connections) and moved out of Security.
+    const communications = ADMIN_NAV.find((node) => node.label === "Communications");
+    const rows = communications?.children?.map((child) => child.to) ?? [];
+    const row = communications?.children?.find((child) => child.to === "/admin/agent-sharing");
+    expect(row?.label).toBe("Agent Sharing");
+    expect(rows.indexOf("/admin/agent-sharing")).toBe(rows.indexOf("/admin/webhooks") + 1);
     const security = ADMIN_NAV.find((node) => node.key === "admin-security");
-    const row = security?.children?.find((child) => child.to === "/admin/connections");
-    expect(row?.label).toBe("Connections");
+    expect(security?.children?.some((child) => child.to === "/admin/agent-sharing")).toBe(false);
   });
 
   it("shows an incoming request with the facts a person needs to decide", async () => {
@@ -473,7 +479,7 @@ describe("Connections page", () => {
     expect(within(row).getByText(TAB.requests).tagName).toBe("CODE");
     expect(within(row).getByRole("button", { name: "Copy path" })).toBeVisible();
     // And never a link: one made here would open THIS installation.
-    expect(row.querySelector('a[href*="/admin/connections"]')).toBeNull();
+    expect(row.querySelector('a[href*="/admin/agent-sharing"]')).toBeNull();
     // It goes to a person, and the row says that is the whole of their part.
     expect(row).toHaveTextContent(/Whoever enters it is who gets connected/);
     // Nothing is left for this side's person to press: no read-it-out, no
@@ -1103,7 +1109,7 @@ describe("Connections page tabs", () => {
 
     // In a landmark with a name, so a screen reader can reach the strip and
     // knows what it is a strip of.
-    const strip = screen.getByRole("navigation", { name: "Connections sections" });
+    const strip = screen.getByRole("navigation", { name: "Agent Sharing sections" });
     for (const name of ["Shared by you", "Shared with you", /^Requests/, "Public links"]) {
       expect(within(strip).getByRole("button", { name })).toBeVisible();
     }
@@ -1208,7 +1214,7 @@ describe("Connections page tabs", () => {
   it("takes a chat card's request link to the tab that holds the request", async () => {
     // The card links to the bare page with the id and no tab, because it cannot
     // know how the page is laid out.
-    renderPage(`/admin/connections?request=${INCOMING.requestId}`);
+    renderPage(`/admin/agent-sharing?request=${INCOMING.requestId}`);
 
     expect(await screen.findByText(/Nordvik wants this agent/)).toBeVisible();
     expect(screen.getByTestId("location")).toHaveTextContent(`${TAB.requests}?request=${INCOMING.requestId}`);
@@ -1218,7 +1224,7 @@ describe("Connections page tabs", () => {
   });
 
   it("takes a request this side started to Shared with you, where its code is", async () => {
-    renderPage(`/admin/connections?request=${OUTGOING.requestId}`);
+    renderPage(`/admin/agent-sharing?request=${OUTGOING.requestId}`);
 
     expect(await screen.findByRole("button", { name: "Show the code" })).toBeVisible();
     expect(screen.getByTestId("location")).toHaveTextContent(`${TAB.sharedWithYou}?request=${OUTGOING.requestId}`);

@@ -91,7 +91,7 @@ Specs that don't pin a project run against `chromium`.
   exit at the pairing screen even with the right env vars.
 
 - **`a2a-pairing.spec.ts`** — the whole agent-sharing journey through the
-  Connections page, between two real instances. Boots a full-boot pair with
+  Agent Sharing page, between two real instances. Boots a full-boot pair with
   `runtime/test/a2a/pairing-ui-journey.harness.ts`, mints a bootstrap token per
   browser context, then publishes on one side, asks on the other, reads the code
   out of one browser and types it into the other, gets it wrong once, gets it
