@@ -60,7 +60,7 @@ describe("applyModelDefaults", () => {
         defaults: {
           models: {
             "anthropic/claude-opus-5-5": {},
-            "openai/gpt-5.6-terra": {},
+            "openai/gpt-6-sol": {},
           },
         },
       },
@@ -68,7 +68,7 @@ describe("applyModelDefaults", () => {
     const next = applyModelDefaults(cfg);
 
     expect(next.agents?.defaults?.models?.["anthropic/claude-opus-5-5"]?.alias).toBe("opus");
-    expect(next.agents?.defaults?.models?.["openai/gpt-5.6-terra"]?.alias).toBe("gpt");
+    expect(next.agents?.defaults?.models?.["openai/gpt-6-sol"]?.alias).toBe("gpt");
   });
 
   it("does not override existing aliases", () => {

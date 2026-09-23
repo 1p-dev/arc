@@ -41,9 +41,9 @@ import {
   resetVoiceRoutingSessionsForTests,
 } from "./voice-session.js";
 
-const SONNET = "anthropic/claude-sonnet-4-6";
-const GPT = "openai/gpt-5.4";
-const CODEX_GPT = "openai-codex/gpt-5.4";
+const SONNET = "anthropic/claude-test-sonnet";
+const GPT = "openai/gpt-test-4";
+const CODEX_GPT = "openai-codex/gpt-test-4";
 const HAIKU = "anthropic/claude-haiku-4-5-20251001";
 
 function freshStore(): void {
@@ -475,8 +475,8 @@ describe("routing store", () => {
     const cfg = {
       models: {
         providers: {
-          anthropic: { models: [{ id: "claude-opus-4-8" }, { id: "claude-haiku-4-5" }] },
-          openai: { models: [{ id: "gpt-5.5" }, { id: "gpt-5.4" }] },
+          anthropic: { models: [{ id: "claude-test-opus-b" }, { id: "claude-haiku-4-5" }] },
+          openai: { models: [{ id: "gpt-test-5" }, { id: "gpt-test-4" }] },
         },
       },
     } as unknown as EasyConfig;
@@ -484,15 +484,15 @@ describe("routing store", () => {
     writeRoutingTable({ providerOrder: ["openai", "anthropic"] });
     const route = resolveRoute({ cfg, context: {} });
     expect(route.source).toBe("platform");
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe("openai/gpt-5.5");
-    expect(route.fallbacks[0]).toBe("anthropic/claude-opus-4-8");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe("openai/gpt-test-5");
+    expect(route.fallbacks[0]).toBe("anthropic/claude-test-opus-b");
 
     // Re-order -> store revision bump -> the very next resolution flips,
     // with no cache flush or restart.
     writeRoutingTable({ providerOrder: ["anthropic", "openai"] });
     const flipped = resolveRoute({ cfg, context: {} });
-    expect(`${flipped.primary.provider}/${flipped.primary.model}`).toBe("anthropic/claude-opus-4-8");
-    expect(flipped.fallbacks[0]).toBe("openai/gpt-5.5");
+    expect(`${flipped.primary.provider}/${flipped.primary.model}`).toBe("anthropic/claude-test-opus-b");
+    expect(flipped.fallbacks[0]).toBe("openai/gpt-test-5");
   });
 
   it("implicit default skips an operator-ignored provider flagship", () => {
@@ -502,17 +502,17 @@ describe("routing store", () => {
     const cfg = {
       models: {
         providers: {
-          anthropic: { models: [{ id: "claude-opus-4-8" }] },
-          openai: { models: [{ id: "gpt-5.5" }] },
+          anthropic: { models: [{ id: "claude-test-opus-b" }] },
+          openai: { models: [{ id: "gpt-test-5" }] },
         },
       },
     } as unknown as EasyConfig;
     writeRoutingTable({ providerOrder: ["anthropic", "openai"] });
-    setModelIgnored("anthropic/claude-opus-4-8", true);
+    setModelIgnored("anthropic/claude-test-opus-b", true);
 
     const route = resolveRoute({ cfg, context: {} });
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe("openai/gpt-5.5");
-    expect(route.fallbacks).not.toContain("anthropic/claude-opus-4-8");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe("openai/gpt-test-5");
+    expect(route.fallbacks).not.toContain("anthropic/claude-test-opus-b");
   });
 
   it("implicit default prefers the provider's recommended row over position", () => {
@@ -524,7 +524,7 @@ describe("routing store", () => {
           anthropic: {
             models: [
               { id: "claude-fable-5" },
-              { id: "claude-opus-4-8", recommended: true },
+              { id: "claude-test-opus-b", recommended: true },
               { id: "claude-haiku-4-5", capabilities: { reasoning: "limited" } },
             ],
           },
@@ -535,7 +535,7 @@ describe("routing store", () => {
     writeRoutingTable({ providerOrder: ["anthropic"] });
     const route = resolveRoute({ cfg, context: {} });
     expect(route.source).toBe("platform");
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe("anthropic/claude-opus-4-8");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe("anthropic/claude-test-opus-b");
   });
 
   it("implicit default skips non-agentic models (agentic:limited)", () => {
@@ -555,7 +555,7 @@ describe("routing store", () => {
           anthropic: {
             models: [
               { id: "claude-haiku-4-5", capabilities: { agentic: "limited" } },
-              { id: "claude-opus-4-8", capabilities: { agentic: "native" } },
+              { id: "claude-test-opus-b", capabilities: { agentic: "native" } },
             ],
           },
         },
@@ -566,7 +566,7 @@ describe("routing store", () => {
     const route = resolveRoute({ cfg, context: {} });
     expect(route.source).toBe("platform");
     expect(`${route.primary.provider}/${route.primary.model}`).toBe("xai/grok-4.3");
-    expect(route.fallbacks[0]).toBe("anthropic/claude-opus-4-8");
+    expect(route.fallbacks[0]).toBe("anthropic/claude-test-opus-b");
   });
 
   it("does NOT skip a model that is both a coding specialist AND agentic", () => {
@@ -591,7 +591,7 @@ describe("routing store", () => {
     const cfg = {
       models: {
         providers: {
-          anthropic: { models: [{ id: "claude-opus-4-8" }] },
+          anthropic: { models: [{ id: "claude-test-opus-b" }] },
         },
       },
     } as unknown as EasyConfig;
@@ -599,12 +599,12 @@ describe("routing store", () => {
     // Anthropic has a keyless catalogue-injection row but no connection.
     // OpenAI's connection lives only in providers.db after the config scrub.
     _routerInternals.primedCatalogForTests = {
-      known: new Set(["anthropic/claude-opus-4-8", "openai/gpt-5.5"]),
+      known: new Set(["anthropic/claude-test-opus-b", "openai/gpt-test-5"]),
       capabilities: new Map(),
       contextWindows: new Map(),
       firstModelByProvider: new Map([
-        ["anthropic", "claude-opus-4-8"],
-        ["openai", "gpt-5.5"],
+        ["anthropic", "claude-test-opus-b"],
+        ["openai", "gpt-test-5"],
       ]),
       signature: "test",
     };
@@ -612,7 +612,7 @@ describe("routing store", () => {
       writeRoutingTable({ providerOrder: ["anthropic", "openai"] });
       const route = resolveRoute({ cfg, context: {} });
       expect(route.source).toBe("platform");
-      expect(`${route.primary.provider}/${route.primary.model}`).toBe("openai/gpt-5.5");
+      expect(`${route.primary.provider}/${route.primary.model}`).toBe("openai/gpt-test-5");
       expect(route.fallbacks).toEqual([]);
     } finally {
       _routerInternals.primedCatalogForTests = null;
@@ -655,11 +655,11 @@ describe("routing store", () => {
       },
     } as EasyConfig;
     _routerInternals.primedCatalogForTests = {
-      known: new Set(["anthropic/claude-opus-4-8", "openai-codex/gpt-5.6-luna"]),
+      known: new Set(["anthropic/claude-test-opus-b", "openai-codex/gpt-5.6-luna"]),
       capabilities: new Map(),
       contextWindows: new Map(),
       firstModelByProvider: new Map([
-        ["anthropic", "claude-opus-4-8"],
+        ["anthropic", "claude-test-opus-b"],
         ["openai-codex", "gpt-5.6-luna"],
       ]),
       signature: "test",
@@ -774,7 +774,7 @@ describe("routing store", () => {
       known: new Set([SONNET]),
       capabilities: new Map(),
       contextWindows: new Map(),
-      firstModelByProvider: new Map([["anthropic", "claude-sonnet-4-6"]]),
+      firstModelByProvider: new Map([["anthropic", "claude-test-sonnet"]]),
       signature: "test",
     };
     try {
@@ -826,7 +826,7 @@ describe("routing store", () => {
     freshStore();
     connectProvider("anthropic");
     const cfg = {
-      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+      models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
     } as unknown as EasyConfig;
     writeRoutingTable({ default: { models: [GPT, HAIKU] } });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
@@ -894,7 +894,7 @@ describe("quarantine last-resort demotion", () => {
       known: new Set([SONNET]),
       capabilities: new Map(),
       contextWindows: new Map(),
-      firstModelByProvider: new Map([["anthropic", "claude-sonnet-4-6"]]),
+      firstModelByProvider: new Map([["anthropic", "claude-test-sonnet"]]),
       signature: "test",
     };
     try {
@@ -953,7 +953,7 @@ describe("quarantine last-resort demotion", () => {
     freshStore();
     connectProvider("anthropic");
     const cfg = {
-      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+      models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
     } as unknown as EasyConfig;
     writeRoutingTable({ default: { models: [SONNET, GPT] } });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
@@ -975,7 +975,7 @@ describe("quarantine last-resort demotion", () => {
     freshStore();
     connectProvider("anthropic");
     const cfg = {
-      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+      models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
     } as unknown as EasyConfig;
     writeRoutingTable({ default: { models: [SONNET, HAIKU] } });
     flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
@@ -993,7 +993,7 @@ describe("quarantine last-resort demotion", () => {
     freshStore();
     connectProvider("anthropic");
     const cfg = {
-      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+      models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
     } as unknown as EasyConfig;
     writeRoutingTable({ default: { models: [SONNET, HAIKU, GPT] } });
     flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
@@ -1082,7 +1082,7 @@ describe("catalogue-miss verdicts follow connectivity", () => {
       known: new Set(keys),
       capabilities: new Map(),
       contextWindows: new Map(),
-      firstModelByProvider: new Map([["anthropic", "claude-sonnet-4-6"]]),
+      firstModelByProvider: new Map([["anthropic", "claude-test-sonnet"]]),
       signature: "catalogue-miss-test",
     };
   };
@@ -1269,7 +1269,7 @@ describe("legacy migration", () => {
     const fallbackOnlyCfg = {
       models: {
         providers: {
-          "openai-codex": { models: [{ id: "gpt-5.4" }] },
+          "openai-codex": { models: [{ id: "gpt-test-4" }] },
         },
       },
       agents: {
@@ -1680,7 +1680,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     freshStore();
     connectProvider("anthropic");
     const cfg = {
-      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+      models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
     } as unknown as EasyConfig;
     writeRoutingTable({
       rules: [{ id: "r1", when: [{ provider: "agent", value: "linus" }], use: { models: [GPT] } }],
@@ -1732,7 +1732,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     // treating one as a connection is what put unauthenticated Anthropic in
     // front of real credentials in the first place.
     const cfg = {
-      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+      models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
     } as unknown as EasyConfig;
     writeRoutingTable({
       rules: [
@@ -1754,7 +1754,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     connectProvider("openai");
     const cfg = {
       models: {
-        providers: { anthropic: { apiKey: "sk-test", models: [{ id: "claude-sonnet-4-6" }] } },
+        providers: { anthropic: { apiKey: "sk-test", models: [{ id: "claude-test-sonnet" }] } },
       },
     } as unknown as EasyConfig;
     writeRoutingTable({
@@ -1845,7 +1845,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     freshStore();
     connectProvider("anthropic");
     const cfg = {
-      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+      models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
     } as unknown as EasyConfig;
     // Both configured entries name providers with no credentials, so the
     // default tier collapses entirely; the connection-aware implicit default
@@ -1897,7 +1897,7 @@ describe("collectRoutedModelKeys (#181)", () => {
       rules: [{ id: "r1", when: [{ provider: "agent", value: "linus" }], use: { models: [GPT] } }],
     });
     const cfg = {
-      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+      models: { providers: { anthropic: { models: [{ id: "claude-test-sonnet" }] } } },
     } as never;
     const keys = collectRoutedModelKeys(cfg);
     expect(keys.has(GPT)).toBe(true);

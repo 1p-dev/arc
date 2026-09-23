@@ -625,6 +625,132 @@ export function pruneRoutingReferences(params: {
   return removed;
 }
 
+/**
+ * Pass every chain in the routing TABLE through `rewrite`: named lists, inline
+ * rule chains and the default. `rewrite` returns the new chain, or undefined
+ * for a chain it leaves alone; role and list references carry no models and
+ * are never touched. Per-chat routes and activations are deliberately not
+ * walked here: they are one row per chat, so they are repaired by point write
+ * when a turn reads them (compareAndSwapSessionRoute), never by a scan.
+ *
+ * Atomic: the read and every write happen inside one `BEGIN IMMEDIATE` on the
+ * write slot, so a second trigger, in this process or another, waits for the
+ * first and then finds nothing left to change. Returns how many chains
+ * changed, or 0 when the store is unavailable.
+ */
+export async function rewriteStoredModelChains(
+  rewrite: (models: readonly string[]) => string[] | undefined,
+): Promise<number> {
+  const s = open();
+  if (!s) {
+    return 0;
+  }
+  const changed = await runRoutingDbWrite((db) => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      let count = 0;
+      for (const row of db.prepare(`SELECT id, models_json FROM routing_lists`).all() as Array<{
+        id: string;
+        models_json: string;
+      }>) {
+        const models = parseJson<string[]>(row.models_json);
+        const next = Array.isArray(models) ? rewrite(models) : undefined;
+        if (next) {
+          db.prepare(`UPDATE routing_lists SET models_json = ? WHERE id = ?`).run(JSON.stringify(next), row.id);
+          count += 1;
+        }
+      }
+      for (const row of db.prepare(`SELECT id, use_json FROM routing_rules`).all() as Array<{
+        id: string;
+        use_json: string;
+      }>) {
+        const next = rewriteListRef(row.use_json, rewrite);
+        if (next) {
+          db.prepare(`UPDATE routing_rules SET use_json = ? WHERE id = ?`).run(next, row.id);
+          count += 1;
+        }
+      }
+      const defaultRow = db.prepare(`SELECT value_json FROM routing_settings WHERE key = 'default'`).get() as
+        | { value_json: string }
+        | undefined;
+      const nextDefault = defaultRow ? rewriteListRef(defaultRow.value_json, rewrite) : undefined;
+      if (nextDefault) {
+        db.prepare(`UPDATE routing_settings SET value_json = ? WHERE key = 'default'`).run(nextDefault);
+        count += 1;
+      }
+      db.exec("COMMIT");
+      return count;
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  });
+  if (changed) {
+    bump(s);
+    emitRouteEvent({ type: "route.table_updated" });
+  }
+  return changed ?? 0;
+}
+
+function rewriteListRef(
+  raw: string,
+  rewrite: (models: readonly string[]) => string[] | undefined,
+): string | undefined {
+  const use = parseJson<RoutingListRef>(raw);
+  if (!use || !("models" in use) || !Array.isArray(use.models)) {
+    return undefined;
+  }
+  const models = rewrite(use.models);
+  return models ? JSON.stringify({ ...use, models }) : undefined;
+}
+
+/**
+ * Point-replace one chat's route, but only while the row still holds exactly
+ * `expected`. A single conditional UPDATE, so a route the operator changed
+ * between the read and this write is never overwritten. Resolves true when the
+ * row was replaced.
+ */
+export async function compareAndSwapSessionRoute(
+  sessionKey: string,
+  expected: RoutingListRef,
+  next: RoutingListRef,
+): Promise<boolean> {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  const expectedJson = JSON.stringify(expected);
+  const replaced = await runRoutingDbWrite((db) => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const row = db.prepare(`SELECT use_json FROM routing_sessions WHERE session_key = ?`).get(sessionKey) as
+        | { use_json: string }
+        | undefined;
+      // Compare parsed, not raw: the same route written by another writer may
+      // differ only in formatting.
+      const current = row ? JSON.stringify(parseJson<RoutingListRef>(row.use_json) ?? null) : undefined;
+      if (current !== expectedJson) {
+        db.exec("COMMIT");
+        return false;
+      }
+      db.prepare(`UPDATE routing_sessions SET use_json = ?, updated_at = ? WHERE session_key = ?`).run(
+        JSON.stringify(next),
+        Date.now(),
+        sessionKey,
+      );
+      db.exec("COMMIT");
+      return true;
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  });
+  if (replaced) {
+    bump(s);
+  }
+  return replaced === true;
+}
+
 // ── Per-chat routes ─────────────────────────────────────────────────────────
 
 /** Point lookup on the hot path: one cached prepared SELECT by session key. */

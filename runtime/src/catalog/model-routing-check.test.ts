@@ -4,7 +4,7 @@ import * as nodePath from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 // Curated id lists now live on the runtime-owned catalogue, read through the
 // plugin-SDK subpath (aliased to ../runtime/dist/plugin-sdk in vitest.config).
-import { recommendedModelForProvider } from "./curated-models.js";
+import { curatedSuccessor, recommendedModelForProvider } from "./curated-models.js";
 import { checkAndFixModelRouting } from "./model-routing-check.js";
 
 // Flagships are each provider's `recommended: true` row (NOT array[0], which is
@@ -211,6 +211,43 @@ describe("checkAndFixModelRouting", () => {
       expect(result.edits.every((e) => e.action === "drop")).toBe(true);
       const cfg = readConfig();
       expect(cfg.agents.defaults.model.fallbacks).toEqual([`anthropic/${ANTHROPIC_FLAGSHIP}`]);
+    });
+
+    it("moves a superseded pin to its same-tier successor, not the flagship", async () => {
+      const luna = curatedSuccessor("openai", "gpt-5.4-mini");
+      expect(luna).toBeDefined();
+      expect(luna).not.toBe(OPENAI_FLAGSHIP);
+      writeConfig({ agents: { defaults: { model: { primary: "openai/gpt-5.4-mini" } } } });
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      expect(result.edits).toEqual([
+        {
+          path: "agents.defaults.model.primary",
+          before: "openai/gpt-5.4-mini",
+          after: `openai/${luna}`,
+          action: "replace",
+        },
+      ]);
+      expect(readConfig().agents.defaults.model.primary).toBe(`openai/${luna}`);
+    });
+
+    it("replaces a superseded fallback in place, keeping its position", async () => {
+      const successor = curatedSuccessor("openai", "gpt-5.4-mini");
+      writeConfig({
+        agents: {
+          defaults: {
+            model: {
+              primary: `anthropic/${ANTHROPIC_FLAGSHIP}`,
+              fallbacks: ["openai/gpt-5.4-mini", "anthropic/claude-sonnet-4-6"],
+            },
+          },
+        },
+      });
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      expect(result.edits.every((e) => e.action === "replace")).toBe(true);
+      expect(readConfig().agents.defaults.model.fallbacks).toEqual([
+        `openai/${successor}`,
+        `anthropic/${curatedSuccessor("anthropic", "claude-sonnet-4-6")}`,
+      ]);
     });
 
     it("logs a per-edit warning showing before/after", async () => {

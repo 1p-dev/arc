@@ -170,6 +170,7 @@ import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
+import { supersedeSessionModelPin } from "../sessions/superseded-model-pin.js";
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
@@ -1556,6 +1557,9 @@ async function agentCommandInternalAdmitted(
     let model = defaultModel;
     let preDispatchFallbackTransition: ModelFallbackTransition | undefined;
     const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
+    // A chat pinned to a superseded model moves to its successor before the pin
+    // is read (this entry in memory now, the stored entry off the turn's path).
+    supersedeSessionModelPin({ entry: sessionEntry, storePath, sessionKey });
     const hasStoredOverride = Boolean(sessionEntry?.modelOverride || sessionEntry?.providerOverride);
     const shouldApplyStoredOverride = hasStoredOverride && !voiceRouteOverridesSessionModel;
     const explicitProviderOverride =

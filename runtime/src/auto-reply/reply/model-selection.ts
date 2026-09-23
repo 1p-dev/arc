@@ -19,6 +19,7 @@ import { SessionStore } from "../../config/sessions/session-store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { resolveThreadParentSessionKey } from "../../sessions/session-key-utils.js";
+import { supersedeSessionModelPin } from "../../sessions/superseded-model-pin.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
 import type { ThinkLevel } from "./directives.js";
 
@@ -100,6 +101,8 @@ export function resolveStoredModelOverride(params: {
   sessionKey?: string;
   parentSessionKey?: string;
 }): StoredModelOverride | null {
+  // A pin on a superseded model moves to its successor before it is read.
+  supersedeSessionModelPin({ entry: params.sessionEntry, storePath: params.storePath, sessionKey: params.sessionKey });
   const direct = resolveModelOverrideFromEntry(params.sessionEntry);
   if (direct) {
     return { ...direct, source: "session" };
@@ -113,6 +116,7 @@ export function resolveStoredModelOverride(params: {
   }
   // Point-query the parent entry (O(1)) rather than materialising the whole store.
   const parentEntry = SessionStore.get(params.storePath, parentKey);
+  supersedeSessionModelPin({ entry: parentEntry, storePath: params.storePath, sessionKey: parentKey });
   const parentOverride = resolveModelOverrideFromEntry(parentEntry);
   if (!parentOverride) {
     return null;

@@ -7,9 +7,11 @@
 // agents.defaults.model.*, agents.list[*].*, channels.modelByChannel.*,
 // heartbeat.model, etc. that references a curated
 // provider but a model id not in that provider's CURATED_* list is
-// considered stale and gets rewritten to the provider's flagship -- its
-// `recommended: true` row via recommendedModelForProvider, NOT the first entry
-// in CURATED_*_MODELS. Those arrays are presentation-ordered (Anthropic leads
+// considered stale. A stale id the catalogue names as superseded
+// (curatedSuccessor) is rewritten to that successor, which is the same-tier
+// replacement; any other stale id is rewritten to the provider's flagship --
+// its `recommended: true` row via recommendedModelForProvider, NOT the first
+// entry in CURATED_*_MODELS. Those arrays are presentation-ordered (Anthropic leads
 // with Fable 5 for capability-first display), so array[0] is not the routing
 // default; rewriting to it would silently escalate a stale Anthropic pin from
 // the recommended Opus 4.8 to Fable 5 at 2x the price.
@@ -22,8 +24,10 @@
 //  - Only rewrites strings of the form `<curated-provider>/<id>`
 //    where the provider is one we curate (anthropic, openai, openai-codex).
 //  - Custom providers, openrouter, bare ids, aliases left alone.
-//  - Fallback arrays: stale entries are DROPPED, not replaced (avoids
-//    duplicating with the primary or flagship).
+//  - Fallback arrays: a superseded entry is REPLACED in place by its
+//    successor (unless the successor is already listed); any other stale
+//    entry is DROPPED, not replaced (avoids duplicating the primary or
+//    flagship).
 //  - Scalar slots (primary, heartbeat.model, channel
 //    overrides): stale value REPLACED with provider flagship.
 //  - The deprecated agents.defaults.compaction.model compatibility field is
@@ -51,6 +55,7 @@ import {
   CURATED_ANTHROPIC_MODELS,
   CURATED_CODEX_MODELS,
   CURATED_OPENAI_MODELS,
+  curatedSuccessor,
   recommendedModelForProvider,
 } from "./curated-models.js";
 import { isRemovedModel } from "./removed-models.js";
@@ -79,7 +84,12 @@ const PROVIDERS: Record<string, ProviderInfo> = {
   },
 };
 
-type ReplacementDecision = { kind: "fresh" } | { kind: "not-curated" } | { kind: "stale"; replacement: string | null };
+type ReplacementDecision =
+  | { kind: "fresh" }
+  | { kind: "not-curated" }
+  // `superseded` means the replacement is the catalogue's named successor
+  // (curatedSuccessor), not the provider flagship stood in for an unknown id.
+  | { kind: "stale"; replacement: string | null; superseded: boolean };
 
 function classify(modelRef: string): ReplacementDecision {
   const slashIdx = modelRef.indexOf("/");
@@ -95,9 +105,14 @@ function classify(modelRef: string): ReplacementDecision {
   if (info.curated.has(id)) {
     return { kind: "fresh" };
   }
+  const successor = curatedSuccessor(provider, id);
+  if (successor) {
+    return { kind: "stale", replacement: `${provider}/${successor}`, superseded: true };
+  }
   return {
     kind: "stale",
     replacement: info.flagship ? `${provider}/${info.flagship}` : null,
+    superseded: false,
   };
 }
 
@@ -119,12 +134,23 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
           // Withdrawn model on the remove list: drop it (no substitute).
           edits.push({ path: `${breadcrumbs}[${i}]`, before: v, after: null, action: "drop", reason: "removed" });
           node.splice(i, 1);
-        } else if (classify(v).kind === "stale") {
-          // For arrays (typically `fallbacks: []`) drop the stale entry
-          // rather than substitute -- the flagship is almost certainly
-          // already listed elsewhere, and dedup is the safer default.
-          edits.push({ path: `${breadcrumbs}[${i}]`, before: v, after: null, action: "drop", reason: "stale" });
-          node.splice(i, 1);
+        } else {
+          const decision = classify(v);
+          if (decision.kind !== "stale") {
+            continue;
+          }
+          // A superseded entry moves to its successor in place, keeping its
+          // position in the fallback order, unless the successor is already
+          // listed. Any other stale entry is dropped rather than substituted:
+          // the flagship is almost certainly listed elsewhere already, and
+          // dedup is the safer default.
+          if (decision.superseded && decision.replacement && !node.includes(decision.replacement)) {
+            edits.push({ path: `${breadcrumbs}[${i}]`, before: v, after: decision.replacement, action: "replace" });
+            node[i] = decision.replacement;
+          } else {
+            edits.push({ path: `${breadcrumbs}[${i}]`, before: v, after: null, action: "drop", reason: "stale" });
+            node.splice(i, 1);
+          }
         }
       } else if (v && typeof v === "object") {
         walk(v, `${breadcrumbs}[${i}]`, edits);

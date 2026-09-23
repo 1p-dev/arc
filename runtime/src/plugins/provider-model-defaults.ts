@@ -3,7 +3,7 @@ import type { EasyConfig } from "../config/config.js";
 import { ensureModelAllowlistEntry } from "./provider-model-allowlist.js";
 import { applyAgentDefaultPrimaryModel } from "./provider-model-primary.js";
 
-export const OPENAI_DEFAULT_MODEL = `openai/${recommendedModelForProvider("openai") ?? "gpt-5.6-terra"}`;
+export const OPENAI_DEFAULT_MODEL = `openai/${recommendedModelForProvider("openai") ?? "gpt-6-sol"}`;
 export const OPENAI_CODEX_DEFAULT_MODEL = `openai-codex/${recommendedModelForProvider("codex") ?? "gpt-5.6-terra"}`;
 export const OPENAI_DEFAULT_IMAGE_MODEL = "gpt-image-1";
 export const OPENAI_DEFAULT_TTS_MODEL = "gpt-4o-mini-tts";

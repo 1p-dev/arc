@@ -23,7 +23,7 @@ const DEFAULT_MODEL_ALIASES: Readonly<Record<string, string>> = {
   sonnet: "anthropic/claude-sonnet-5",
 
   // OpenAI
-  gpt: "openai/gpt-5.6-terra",
+  gpt: "openai/gpt-6-sol",
   "gpt-mini": "openai/gpt-5-mini",
 
   // Google Gemini

@@ -38,14 +38,14 @@ const { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests, writeRouti
 const { setProvidersDbPathForTests } = await import("../providers/store.js");
 const { diagnoseRoutingTable } = await import("./diagnostics.js");
 
-const FIRST_CHOICE = "anthropic/claude-opus-5";
-const SECOND_CHOICE = "openai/gpt-5.4";
+const FIRST_CHOICE = "anthropic/claude-test-opus";
+const SECOND_CHOICE = "openai/gpt-test-4";
 
 const CFG = {
   models: {
     providers: {
-      anthropic: { apiKey: "sk-test", models: [{ id: "claude-opus-5" }] },
-      openai: { apiKey: "sk-test", models: [{ id: "gpt-5.4" }] },
+      anthropic: { apiKey: "sk-test", models: [{ id: "claude-test-opus" }] },
+      openai: { apiKey: "sk-test", models: [{ id: "gpt-test-4" }] },
     },
   },
 } as unknown as EasyConfig;
@@ -73,8 +73,8 @@ const TABLE: ModelRoutingConfig = {
 
 function catalogueRows() {
   return [
-    { provider: "anthropic", id: "claude-opus-5", contextWindow: 200_000, input: ["text"] },
-    { provider: "openai", id: "gpt-5.4", contextWindow: 200_000, input: ["text"] },
+    { provider: "anthropic", id: "claude-test-opus", contextWindow: 200_000, input: ["text"] },
+    { provider: "openai", id: "gpt-test-4", contextWindow: 200_000, input: ["text"] },
   ];
 }
 

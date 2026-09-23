@@ -56,8 +56,8 @@ type SimulatedRoute = {
 };
 
 /** In the stubbed catalogue. */
-const KNOWN_A = "anthropic/claude-opus-5";
-const KNOWN_B = "openai/gpt-5.4";
+const KNOWN_A = "anthropic/claude-test-opus";
+const KNOWN_B = "openai/gpt-test-4";
 /** Deliberately absent from the stubbed catalogue. */
 const UNKNOWN = "kimi/k3";
 

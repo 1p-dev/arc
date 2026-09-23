@@ -33,14 +33,14 @@ const { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests, writeRouti
 const { setProvidersDbPathForTests, upsertProvider } = await import("../providers/store.js");
 const { formatRouteDropReason } = await import("./drop-reason.js");
 
-const IGNORED = "anthropic/claude-opus-5";
-const SERVING = "openai/gpt-5.4";
+const IGNORED = "anthropic/claude-test-opus";
+const SERVING = "openai/gpt-test-4";
 
 const CFG = {
   models: {
     providers: {
-      anthropic: { apiKey: "sk-test", models: [{ id: "claude-opus-5" }] },
-      openai: { apiKey: "sk-test", models: [{ id: "gpt-5.4" }] },
+      anthropic: { apiKey: "sk-test", models: [{ id: "claude-test-opus" }] },
+      openai: { apiKey: "sk-test", models: [{ id: "gpt-test-4" }] },
     },
   },
 } as unknown as EasyConfig;
@@ -56,8 +56,8 @@ describe("operator_ignored survives from the store to the presenter", () => {
     flushRouterCaches();
     loadModelCatalog.mockReset();
     loadModelCatalog.mockResolvedValue([
-      { provider: "anthropic", id: "claude-opus-5", contextWindow: 200_000, input: ["text"] },
-      { provider: "openai", id: "gpt-5.4", contextWindow: 200_000, input: ["text"] },
+      { provider: "anthropic", id: "claude-test-opus", contextWindow: 200_000, input: ["text"] },
+      { provider: "openai", id: "gpt-test-4", contextWindow: 200_000, input: ["text"] },
     ]);
     await primeRouterCatalog(CFG);
   });
@@ -94,7 +94,7 @@ describe("operator_ignored survives from the store to the presenter", () => {
 
   it("keeps the fault path exactly as it was: model_not_found still reads as a failure", async () => {
     writeRoutingTable({ default: { models: [IGNORED, SERVING] } });
-    markRouteModelUnavailable("anthropic", "claude-opus-5");
+    markRouteModelUnavailable("anthropic", "claude-test-opus");
     flushRouterCaches();
     await primeRouterCatalog(CFG);
 
@@ -120,8 +120,8 @@ describe("the drop reason follows the intent ladder", () => {
     flushRouterCaches();
     loadModelCatalog.mockReset();
     loadModelCatalog.mockResolvedValue([
-      { provider: "anthropic", id: "claude-opus-5", contextWindow: 200_000, input: ["text"] },
-      { provider: "openai", id: "gpt-5.4", contextWindow: 200_000, input: ["text"] },
+      { provider: "anthropic", id: "claude-test-opus", contextWindow: 200_000, input: ["text"] },
+      { provider: "openai", id: "gpt-test-4", contextWindow: 200_000, input: ["text"] },
     ]);
     await primeRouterCatalog(CFG);
   });

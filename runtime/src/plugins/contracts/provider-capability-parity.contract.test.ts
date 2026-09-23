@@ -87,7 +87,7 @@ describe("the catalogue answers xhigh; nobody hardcodes model ids", () => {
   it("answers xhigh for the models in use, from the catalogue alone", () => {
     // No plugin registry is active here, so this is the plugin-less answer:
     // whatever a bare install would do.
-    for (const modelId of ["gpt-5.5", "gpt-5.5-pro"]) {
+    for (const modelId of ["gpt-6-sol", "gpt-5.5-pro"]) {
       expect({ modelId, xhigh: supportsXHighThinking("openai", modelId) }).toEqual({
         modelId,
         xhigh: true,

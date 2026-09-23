@@ -163,8 +163,8 @@ function mockConfig(
   const cfg = {
     agents: {
       defaults: {
-        model: { primary: "anthropic/claude-opus-4-5" },
-        models: { "anthropic/claude-opus-4-5": {} },
+        model: { primary: "anthropic/claude-test-opus-d" },
+        models: { "anthropic/claude-test-opus-d": {} },
         workspace: path.join(home, "openclaw"),
         ...agentOverrides,
       },
@@ -413,8 +413,8 @@ describe("agentCommand", () => {
       const loadedConfig = {
         agents: {
           defaults: {
-            model: { primary: "anthropic/claude-opus-4-5" },
-            models: { "anthropic/claude-opus-4-5": {} },
+            model: { primary: "anthropic/claude-test-opus-d" },
+            models: { "anthropic/claude-test-opus-d": {} },
             workspace: path.join(home, "openclaw"),
           },
         },
@@ -521,7 +521,7 @@ describe("agentCommand", () => {
           usageModelProvider: "openai",
           usageModel: "gpt-small",
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-4-5",
+          modelOverride: "claude-test-opus-d",
         },
       });
       mockConfig(home, store);
@@ -543,7 +543,7 @@ describe("agentCommand", () => {
       }>(store)[sessionKey];
       expect(saved).toMatchObject({
         providerOverride: "anthropic",
-        modelOverride: "claude-opus-4-5",
+        modelOverride: "claude-test-opus-d",
       });
       expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
       expect(readSessionMessages(sessionId, store, saved?.sessionFile)).toContainEqual(
@@ -585,11 +585,11 @@ describe("agentCommand", () => {
           usageModelProvider: "openai",
           usageModel: "gpt-small",
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-4-5",
+          modelOverride: "claude-test-opus-d",
         },
       });
       mockConfig(home, store);
-      seedRoutingDefaultChain(["anthropic/claude-opus-4-5"]);
+      seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
       MODEL_CONTEXT_TOKEN_CACHE.set("gpt-small", 128_000);
       let dispatchSawRefusal = false;
       vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
@@ -607,7 +607,7 @@ describe("agentCommand", () => {
       );
 
       expect(dispatchSawRefusal).toBe(true);
-      expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+      expectLastRunProviderModel("anthropic", "claude-test-opus-d");
       expect(getLastEmbeddedCall()?.prompt).toContain("Continue here");
       const saved = readSessionStore<{
         providerOverride?: string;
@@ -615,7 +615,7 @@ describe("agentCommand", () => {
       }>(store)[sessionKey];
       expect(saved).toMatchObject({
         providerOverride: "anthropic",
-        modelOverride: "claude-opus-4-5",
+        modelOverride: "claude-test-opus-d",
       });
     });
   });
@@ -984,7 +984,7 @@ describe("agentCommand", () => {
       try {
         await agentCommandFromIngress(
           {
-            message: "/model anthropic/claude-opus-4-5",
+            message: "/model anthropic/claude-test-opus-d",
             sessionKey,
             senderIsOwner: true,
             allowModelOverride: true,
@@ -1340,7 +1340,7 @@ describe("agentCommand", () => {
             updatedAt: Date.now(),
           }),
         });
-        return [{ id: "claude-opus-4-5", name: "Opus", provider: "anthropic" }];
+        return [{ id: "claude-test-opus-d", name: "Opus", provider: "anthropic" }];
       });
 
       await expect(
@@ -1669,7 +1669,7 @@ describe("agentCommand", () => {
         throw new FailoverError("model unavailable", {
           reason: "model_not_found",
           provider: "anthropic",
-          model: "claude-opus-4-5",
+          model: "claude-test-opus-d",
         });
       });
       const order: string[] = [];
@@ -1775,7 +1775,7 @@ describe("agentCommand", () => {
       seedRoutingDefaultChain(["openai/gpt-4.1-mini"]);
       mockConfig(home, store, {
         models: {
-          "anthropic/claude-opus-4-5": {},
+          "anthropic/claude-test-opus-d": {},
           "openai/gpt-4.1-mini": {},
         },
       });
@@ -1805,7 +1805,7 @@ describe("agentCommand", () => {
           },
         });
 
-        seedRoutingDefaultChain(["anthropic/claude-sonnet-4-6"]);
+        seedRoutingDefaultChain(["anthropic/claude-test-sonnet"]);
         writeRoutingTable({
           rules: [
             {
@@ -1814,12 +1814,12 @@ describe("agentCommand", () => {
               use: { models: ["anthropic/claude-haiku-4-5-20251001"] },
             },
           ],
-          default: { models: ["anthropic/claude-sonnet-4-6"] },
+          default: { models: ["anthropic/claude-test-sonnet"] },
         });
         mockConfig(home, store, {
           models: {
             "anthropic/claude-haiku-4-5-20251001": {},
-            "anthropic/claude-sonnet-4-6": {},
+            "anthropic/claude-test-sonnet": {},
             "openai/gpt-4.1-mini": {},
           },
         });
@@ -1829,7 +1829,7 @@ describe("agentCommand", () => {
             name: "Haiku",
             provider: "anthropic",
           },
-          { id: "claude-sonnet-4-6", name: "Sonnet", provider: "anthropic" },
+          { id: "claude-test-sonnet", name: "Sonnet", provider: "anthropic" },
           { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
         ]);
 
@@ -1902,7 +1902,7 @@ describe("agentCommand", () => {
               use: { models: ["anthropic/claude-haiku-4-5-20251001"] },
             },
           ],
-          default: { models: ["anthropic/claude-sonnet-4-6"] },
+          default: { models: ["anthropic/claude-test-sonnet"] },
         });
         await agentCommand(
           {
@@ -1938,7 +1938,7 @@ describe("agentCommand", () => {
           },
         });
 
-        seedRoutingDefaultChain(["anthropic/claude-sonnet-4-6"]);
+        seedRoutingDefaultChain(["anthropic/claude-test-sonnet"]);
         writeRoutingTable({
           rules: [
             {
@@ -1947,13 +1947,13 @@ describe("agentCommand", () => {
               use: { models: ["anthropic/claude-haiku-4-5-20251001"] },
             },
           ],
-          default: { models: ["anthropic/claude-sonnet-4-6"] },
+          default: { models: ["anthropic/claude-test-sonnet"] },
         });
         mockConfig(home, store, {
           models: {
             "anthropic/claude-haiku-4-5-20251001": {},
-            "anthropic/claude-opus-4-5": {},
-            "anthropic/claude-sonnet-4-6": {},
+            "anthropic/claude-test-opus-d": {},
+            "anthropic/claude-test-sonnet": {},
             "openai/gpt-4.1-mini": {},
           },
         });
@@ -1963,8 +1963,8 @@ describe("agentCommand", () => {
             name: "Haiku",
             provider: "anthropic",
           },
-          { id: "claude-opus-4-5", name: "Opus", provider: "anthropic" },
-          { id: "claude-sonnet-4-6", name: "Sonnet", provider: "anthropic" },
+          { id: "claude-test-opus-d", name: "Opus", provider: "anthropic" },
+          { id: "claude-test-sonnet", name: "Sonnet", provider: "anthropic" },
           { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
         ]);
 
@@ -1987,13 +1987,13 @@ describe("agentCommand", () => {
                   ...entry,
                   updatedAt: Date.now(),
                   providerOverride: "anthropic",
-                  modelOverride: "claude-opus-4-5",
+                  modelOverride: "claude-test-opus-d",
                 }
               : undefined,
         });
 
         await agentCommand({ message: "post-call chat turn", sessionKey }, runtime);
-        expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+        expectLastRunProviderModel("anthropic", "claude-test-opus-d");
       });
     });
 
@@ -2010,14 +2010,14 @@ describe("agentCommand", () => {
           },
         });
 
-        seedRoutingDefaultChain(["anthropic/claude-sonnet-4-6"]);
+        seedRoutingDefaultChain(["anthropic/claude-test-sonnet"]);
         writeRoutingTable({
           rules: [
             {
               id: "voice-calls",
               when: [{ provider: "voice", value: "on" }],
               use: {
-                models: ["anthropic/claude-haiku-4-5-20251001", "anthropic/claude-sonnet-4-6"],
+                models: ["anthropic/claude-haiku-4-5-20251001", "anthropic/claude-test-sonnet"],
               },
             },
           ],
@@ -2026,7 +2026,7 @@ describe("agentCommand", () => {
         mockConfig(home, store, {
           models: {
             "anthropic/claude-haiku-4-5-20251001": {},
-            "anthropic/claude-sonnet-4-6": {},
+            "anthropic/claude-test-sonnet": {},
             "openai/gpt-4.1-mini": {},
           },
         });
@@ -2036,7 +2036,7 @@ describe("agentCommand", () => {
             name: "Haiku",
             provider: "anthropic",
           },
-          { id: "claude-sonnet-4-6", name: "Sonnet", provider: "anthropic" },
+          { id: "claude-test-sonnet", name: "Sonnet", provider: "anthropic" },
           { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
         ]);
         vi.mocked(runEmbeddedPiAgent)
@@ -2048,7 +2048,7 @@ describe("agentCommand", () => {
               agentMeta: {
                 sessionId: "session-voice-fallback",
                 provider: "anthropic",
-                model: "claude-sonnet-4-6",
+                model: "claude-test-sonnet",
               },
             },
           });
@@ -2068,7 +2068,7 @@ describe("agentCommand", () => {
         }));
         expect(attempts).toEqual([
           { provider: "anthropic", model: "claude-haiku-4-5-20251001" },
-          { provider: "anthropic", model: "claude-sonnet-4-6" },
+          { provider: "anthropic", model: "claude-test-sonnet" },
         ]);
         expect(readSessionStore(store)[sessionKey]).toMatchObject({
           providerOverride: "openai",
@@ -2086,21 +2086,21 @@ describe("agentCommand", () => {
           sessionId: "session-subagent",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-4-5",
+          modelOverride: "claude-test-opus-d",
         },
       });
 
       seedRoutingDefaultChain(["openai/gpt-4.1-mini", "openai/gpt-5.2"]);
       mockConfig(home, store, {
         models: {
-          "anthropic/claude-opus-4-5": {},
+          "anthropic/claude-test-opus-d": {},
           "openai/gpt-4.1-mini": {},
           "openai/gpt-5.2": {},
         },
       });
 
       vi.mocked(loadModelCatalog).mockResolvedValueOnce([
-        { id: "claude-opus-4-5", name: "Opus", provider: "anthropic" },
+        { id: "claude-test-opus-d", name: "Opus", provider: "anthropic" },
         { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
         { id: "gpt-5.2", name: "GPT-5.2", provider: "openai" },
       ]);
@@ -2131,7 +2131,7 @@ describe("agentCommand", () => {
         model: call[0]?.model,
       }));
       expect(attempts).toEqual([
-        { provider: "anthropic", model: "claude-opus-4-5" },
+        { provider: "anthropic", model: "claude-test-opus-d" },
         { provider: "openai", model: "gpt-5.2" },
       ]);
     });
@@ -2457,12 +2457,12 @@ describe("agentCommand", () => {
       });
 
       mockConfig(home, store, {
-        model: { primary: "anthropic/claude-opus-4-5" },
+        model: { primary: "anthropic/claude-test-opus-d" },
         models: {},
       });
 
       vi.mocked(loadModelCatalog).mockResolvedValueOnce([
-        { id: "claude-opus-4-5", name: "Opus", provider: "anthropic" },
+        { id: "claude-test-opus-d", name: "Opus", provider: "anthropic" },
       ]);
 
       await runAgentWithSessionKey("agent:main:subagent:allow-any");
@@ -2488,7 +2488,7 @@ describe("agentCommand", () => {
           sessionId: "session-catalog-override",
           updatedAt: Date.now(),
           providerOverride: "anthropic",
-          modelOverride: "claude-opus-4-5",
+          modelOverride: "claude-test-opus-d",
         },
       });
 
@@ -2500,13 +2500,13 @@ describe("agentCommand", () => {
       });
 
       vi.mocked(loadModelCatalog).mockResolvedValueOnce([
-        { id: "claude-opus-4-5", name: "Opus", provider: "anthropic" },
+        { id: "claude-test-opus-d", name: "Opus", provider: "anthropic" },
         { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
       ]);
 
       await runAgentWithSessionKey("agent:main:subagent:catalog-override");
 
-      expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+      expectLastRunProviderModel("anthropic", "claude-test-opus-d");
       expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toBeUndefined();
 
       const saved = loadSessionStore(store, "test") as unknown as Record<
@@ -2514,7 +2514,7 @@ describe("agentCommand", () => {
         { providerOverride?: string; modelOverride?: string }
       >;
       expect(saved["agent:main:subagent:catalog-override"]?.providerOverride).toBe("anthropic");
-      expect(saved["agent:main:subagent:catalog-override"]?.modelOverride).toBe("claude-opus-4-5");
+      expect(saved["agent:main:subagent:catalog-override"]?.modelOverride).toBe("claude-test-opus-d");
     });
   });
 
@@ -2600,9 +2600,9 @@ describe("agentCommand", () => {
   it("records a routing primary dropped before provider dispatch", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
-      seedRoutingDefaultChain(["anthropic/claude-opus-4-5", "openai/gpt-4.1-mini"]);
+      seedRoutingDefaultChain(["anthropic/claude-test-opus-d", "openai/gpt-4.1-mini"]);
       flagModelUnavailable({
-        modelKey: "anthropic/claude-opus-4-5",
+        modelKey: "anthropic/claude-test-opus-d",
         reason: "model_not_found",
         catalogSignature: "",
       });
@@ -2617,21 +2617,21 @@ describe("agentCommand", () => {
       expectLastRunProviderModel("openai", "gpt-4.1-mini");
       expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toMatchObject({
         fromProvider: "anthropic",
-        fromModel: "claude-opus-4-5",
+        fromModel: "claude-test-opus-d",
         toProvider: "openai",
         toModel: "gpt-4.1-mini",
         reason: "Model not found",
         // A fault keeps the recovery framing and gains the explainer.
         trace: [
           {
-            ref: "anthropic/claude-opus-4-5",
+            ref: "anthropic/claude-test-opus-d",
             outcome: "skipped",
             reason: "flagged_unavailable",
           },
           { ref: "openai/gpt-4.1-mini", outcome: "served" },
         ],
         why:
-          "Why: anthropic/claude-opus-4-5: model not found. To: anthropic/claude-opus-4-5 → openai/gpt-4.1-mini (serving). " +
+          "Why: anthropic/claude-test-opus-d: model not found. To: anthropic/claude-test-opus-d → openai/gpt-4.1-mini (serving). " +
           "What you can do: fix or replace the routing entry, or pick another model.",
         attempt: 1,
       });
@@ -2648,7 +2648,7 @@ describe("agentCommand", () => {
       const store = path.join(home, "sessions.json");
       mockConfig(home, store, {
         models: {
-          "anthropic/claude-opus-4-5": {},
+          "anthropic/claude-test-opus-d": {},
           "openai/gpt-4.1-mini": {},
         },
       });
@@ -2679,7 +2679,7 @@ describe("agentCommand", () => {
       const store = path.join(home, "sessions.json");
       mockConfig(home, store, {
         models: {
-          "anthropic/claude-opus-4-5": {},
+          "anthropic/claude-test-opus-d": {},
         },
       });
       vi.mocked(loadModelCatalog).mockResolvedValueOnce([
@@ -2707,7 +2707,7 @@ describe("agentCommand", () => {
       const store = path.join(home, "sessions.json");
       mockConfig(home, store, {
         models: {
-          "anthropic/claude-opus-4-5": {},
+          "anthropic/claude-test-opus-d": {},
           "openai/gpt-4.1-mini": {},
         },
       });
@@ -2764,7 +2764,7 @@ describe("agentCommand", () => {
   // code path. The catalogue still lists the model (visible-but-unusable).
   describe("a switched-off provider cannot become the run primary (#488)", () => {
     const catalogue = [
-      { id: "claude-opus-4-5", name: "Opus", provider: "anthropic" },
+      { id: "claude-test-opus-d", name: "Opus", provider: "anthropic" },
       { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
     ];
 
@@ -2875,7 +2875,7 @@ describe("agentCommand", () => {
       // ai.host.example.com 0.3.238, shakedown item 12: a chat pinned to xai/grok-4.6
       // with `low` set in the same sessions.patch -- xai not connected on that
       // tenant -- was substituted BEFORE the run and served
-      // anthropic/claude-opus-5 at low, while the sibling chat pinned to Opus 5
+      // anthropic/claude-test-opus at low, while the sibling chat pinned to Opus 5
       // with no level ran Opus 5's own default. The pre-dispatch substitution
       // has to answer exactly as the mid-run walk does: the chat's level
       // belongs to the model it was typed against, so the model that actually
@@ -2945,7 +2945,7 @@ describe("agentCommand", () => {
 
   describe("an ignored model is routed around, and that is news only when you chose it (ruling 25)", () => {
     const catalogue = [
-      { id: "claude-opus-4-5", name: "Opus", provider: "anthropic" },
+      { id: "claude-test-opus-d", name: "Opus", provider: "anthropic" },
       { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
     ];
 
@@ -2966,8 +2966,8 @@ describe("agentCommand", () => {
     it("says nothing on a default selection whose chain primary you ignored", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
-        seedRoutingDefaultChain(["anthropic/claude-opus-4-5", "openai/gpt-4.1-mini"]);
-        ignore("anthropic/claude-opus-4-5");
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d", "openai/gpt-4.1-mini"]);
+        ignore("anthropic/claude-test-opus-d");
         mockConfig(home, store, { models: { "openai/gpt-4.1-mini": {} } });
 
         await runAgentWithSessionKey("agent:main:subagent:ignored-default-silent");
@@ -2982,7 +2982,7 @@ describe("agentCommand", () => {
     it("is silent on a default selection whose chain primary's PROVIDER you switched off (provider-off joins ignore)", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
-        seedRoutingDefaultChain(["openai/gpt-4.1-mini", "anthropic/claude-opus-4-5"]);
+        seedRoutingDefaultChain(["openai/gpt-4.1-mini", "anthropic/claude-test-opus-d"]);
         setProvidersDbPathForTests(path.join(home, "providers.db"));
         upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false }, "operator");
         upsertProvider(
@@ -2995,7 +2995,7 @@ describe("agentCommand", () => {
           "operator",
         );
         mockConfig(home, store, {
-          models: { "anthropic/claude-opus-4-5": {} },
+          models: { "anthropic/claude-test-opus-d": {} },
         });
 
         await runAgentWithSessionKey("agent:main:subagent:provider-off-default-silent");
@@ -3003,7 +3003,7 @@ describe("agentCommand", () => {
         // The operator's live row of 2026-08-20 was this case; ruled the same
         // evening: "silence operator-caused displacement on default chats
         // (provider-off joins ignore)". Routed around, served, no card.
-        expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+        expectLastRunProviderModel("anthropic", "claude-test-opus-d");
         expect(getLastEmbeddedCall()?.preDispatchFallbackTransition).toBeUndefined();
       });
     });
@@ -3020,7 +3020,7 @@ describe("agentCommand", () => {
             modelOverride: "gpt-4.1-mini",
           },
         });
-        seedRoutingDefaultChain(["anthropic/claude-opus-4-5"]);
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
         ignore("openai/gpt-4.1-mini");
         mockConfig(home, store, { models: {} });
         vi.mocked(loadModelCatalog).mockResolvedValue(catalogue as never);
@@ -3043,11 +3043,11 @@ describe("agentCommand", () => {
               outcome: "skipped",
               reason: "model_ignored",
             },
-            { ref: "anthropic/claude-opus-4-5", outcome: "served" },
+            { ref: "anthropic/claude-test-opus-d", outcome: "served" },
           ],
           why:
             "You pinned openai/gpt-4.1-mini. Why: openai/gpt-4.1-mini: ignored by you. " +
-            "To: openai/gpt-4.1-mini → anthropic/claude-opus-4-5 (serving). The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. " +
+            "To: openai/gpt-4.1-mini → anthropic/claude-test-opus-d (serving). The chat stays pinned to openai/gpt-4.1-mini; it serves again as soon as that changes. " +
             "What you can do: unignore the model from its info panel, or pick another model.",
         });
         // The pin survives (same logic as a switched-off provider): unignore
@@ -3068,7 +3068,7 @@ describe("agentCommand", () => {
     it("refuses an explicit pick of an ignored model with the calm sentence and the remedy", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
-        seedRoutingDefaultChain(["anthropic/claude-opus-4-5"]);
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
         ignore("openai/gpt-4.1-mini");
         mockConfig(home, store, { models: {} });
         vi.mocked(loadModelCatalog).mockResolvedValue(catalogue as never);
@@ -3105,7 +3105,7 @@ describe("agentCommand", () => {
       });
       mockConfig(home, store, {
         models: {
-          "anthropic/claude-opus-4-5": {},
+          "anthropic/claude-test-opus-d": {},
           "openai/gpt-4.1-mini": {},
         },
       });
@@ -3562,7 +3562,7 @@ describe("agentCommand", () => {
   it("defaults thinking to low for reasoning-capable models", async () => {
     await expectDefaultThinkLevel({
       catalogEntry: {
-        id: "claude-opus-4-5",
+        id: "claude-test-opus-d",
         name: "Opus 4.5",
         provider: "anthropic",
         reasoning: true,
@@ -3618,23 +3618,23 @@ describe("agentCommand", () => {
 
     const catalogue = [
       {
-        id: "claude-opus-4-5",
+        id: "claude-test-opus-d",
         name: "Opus",
         provider: "anthropic",
         reasoning: true,
       },
       {
-        id: "claude-sonnet-4-6",
+        id: "claude-test-sonnet",
         name: "Sonnet",
         provider: "anthropic",
         reasoning: true,
       },
     ];
     const allowed = {
-      "anthropic/claude-opus-4-5": {},
-      "anthropic/claude-sonnet-4-6": {},
+      "anthropic/claude-test-opus-d": {},
+      "anthropic/claude-test-sonnet": {},
     };
-    const chain = ["anthropic/claude-opus-4-5[low]", "anthropic/claude-sonnet-4-6[medium]"];
+    const chain = ["anthropic/claude-test-opus-d[low]", "anthropic/claude-test-sonnet[medium]"];
 
     it("runs the primary at its entry's level", async () => {
       await withTempHome(async (home) => {
@@ -3644,7 +3644,7 @@ describe("agentCommand", () => {
         vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
 
         await agentCommand({ message: "hi", sessionKey: "agent:main:main" }, runtime);
-        expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+        expectLastRunProviderModel("anthropic", "claude-test-opus-d");
         expect(getLastEmbeddedCall()?.thinkLevel).toBe("low");
       });
     });
@@ -3657,10 +3657,10 @@ describe("agentCommand", () => {
         vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
         // The dev hook throws a rate-limit failover for the primary, so the
         // walk lands on the fallback the way a real limit would.
-        process.env.EASY_DEV_RATELIMIT_MODELS = "anthropic/claude-opus-4-5";
+        process.env.EASY_DEV_RATELIMIT_MODELS = "anthropic/claude-test-opus-d";
 
         await agentCommand({ message: "hi", sessionKey: "agent:main:main" }, runtime);
-        expectLastRunProviderModel("anthropic", "claude-sonnet-4-6");
+        expectLastRunProviderModel("anthropic", "claude-test-sonnet");
         expect(getLastEmbeddedCall()?.thinkLevel).toBe("medium");
       });
     });
@@ -3681,7 +3681,7 @@ describe("agentCommand", () => {
         vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
 
         await agentCommand({ message: "hi", sessionKey }, runtime);
-        expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+        expectLastRunProviderModel("anthropic", "claude-test-opus-d");
         expect(getLastEmbeddedCall()?.thinkLevel).toBe("high");
       });
     });
@@ -4018,13 +4018,13 @@ describe("agentCommand", () => {
 
     const catalogue = [
       { id: "claude-haiku-4-5-20251001", name: "Haiku", provider: "anthropic" },
-      { id: "claude-sonnet-4-6", name: "Sonnet", provider: "anthropic" },
-      { id: "claude-opus-4-5", name: "Opus", provider: "anthropic" },
+      { id: "claude-test-sonnet", name: "Sonnet", provider: "anthropic" },
+      { id: "claude-test-opus-d", name: "Opus", provider: "anthropic" },
     ];
     const allowed = {
       "anthropic/claude-haiku-4-5-20251001": {},
-      "anthropic/claude-sonnet-4-6": {},
-      "anthropic/claude-opus-4-5": {},
+      "anthropic/claude-test-sonnet": {},
+      "anthropic/claude-test-opus-d": {},
     };
     const telephony = {
       routing: { surface: "voice", voiceMode: true, scope: "telephony" },
@@ -4034,10 +4034,10 @@ describe("agentCommand", () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
         const sessionKey = "agent:main:voice:tel-1";
-        seedRoutingDefaultChain(["anthropic/claude-opus-4-5"]);
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
         writeRoutingTable({
           rules: [],
-          default: { models: ["anthropic/claude-opus-4-5"] },
+          default: { models: ["anthropic/claude-test-opus-d"] },
         });
         mockConfig(home, store, { models: allowed });
         vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
@@ -4046,7 +4046,7 @@ describe("agentCommand", () => {
         const plain = getLastEmbeddedCall();
         await agentCommand({ message: "caller turn", sessionKey, runContext: telephony }, runtime);
         // The default chain's model, not a cheaper pick, and the same thinking a plain turn on it gets.
-        expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+        expectLastRunProviderModel("anthropic", "claude-test-opus-d");
         const call = getLastEmbeddedCall();
         expect(call?.thinkLevel).toBe(plain?.thinkLevel);
         expect(call?.discardAbortedTurnWithoutReply).toBe(true);
@@ -4094,22 +4094,22 @@ describe("agentCommand", () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
         const sessionKey = "agent:main:voice:tel-3";
-        seedRoutingDefaultChain(["anthropic/claude-opus-4-5"]);
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
         writeRoutingTable({
           rules: [
             {
               id: "phone-calls",
               when: [{ provider: "scope", value: "telephony" }],
-              use: { models: ["anthropic/claude-sonnet-4-6[off]"] },
+              use: { models: ["anthropic/claude-test-sonnet[off]"] },
             },
           ],
-          default: { models: ["anthropic/claude-opus-4-5"] },
+          default: { models: ["anthropic/claude-test-opus-d"] },
         });
         mockConfig(home, store, { models: allowed });
         vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
 
         await agentCommand({ message: "caller turn", sessionKey, runContext: telephony }, runtime);
-        expectLastRunProviderModel("anthropic", "claude-sonnet-4-6");
+        expectLastRunProviderModel("anthropic", "claude-test-sonnet");
         expect(getLastEmbeddedCall()?.thinkLevel).toBe("off");
       });
     });
@@ -4118,10 +4118,10 @@ describe("agentCommand", () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
         const sessionKey = "agent:main:voice:browser-1";
-        seedRoutingDefaultChain(["anthropic/claude-opus-4-5"]);
+        seedRoutingDefaultChain(["anthropic/claude-test-opus-d"]);
         writeRoutingTable({
           rules: [],
-          default: { models: ["anthropic/claude-opus-4-5"] },
+          default: { models: ["anthropic/claude-test-opus-d"] },
         });
         mockConfig(home, store, { models: allowed });
         vi.mocked(loadModelCatalog).mockResolvedValue(catalogue);
@@ -4136,7 +4136,7 @@ describe("agentCommand", () => {
           },
           runtime,
         );
-        expectLastRunProviderModel("anthropic", "claude-opus-4-5");
+        expectLastRunProviderModel("anthropic", "claude-test-opus-d");
         const call = getLastEmbeddedCall();
         // The same thinking a plain chat turn gets: the telephony default is not applied.
         expect(call?.thinkLevel).toBe(plain?.thinkLevel);

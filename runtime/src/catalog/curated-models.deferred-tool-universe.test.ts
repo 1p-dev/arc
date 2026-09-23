@@ -52,7 +52,7 @@ describe("compat.supportsDeferredToolUniverse on the curated rows", () => {
     // compat at all; Terra keeps its OpenAI flag and gains nothing.
     const haiku = CURATED.anthropic.find((m) => m.id === "claude-haiku-4-5-20251001");
     expect(toModelDefinition(haiku!).compat).toBeUndefined();
-    const terra = CURATED.openai.find((m) => m.id === "gpt-5.6-terra");
+    const terra = CURATED.openai.find((m) => m.id === "gpt-6-sol");
     expect(toModelDefinition(terra!).compat).toStrictEqual({ supportsToolSearch: true });
   });
 

@@ -142,9 +142,9 @@ describe("effortSpecForModel lookup", () => {
   });
 
   it("resolves a dated suffix against the full variant id", () => {
-    const base = effortSpecForModel({ provider: "openai", id: "gpt-5.5" });
+    const base = effortSpecForModel({ provider: "openai", id: "gpt-6-sol" });
     expect(base.toggles?.verbosity).toBe(true);
-    const dated = effortSpecForModel({ provider: "openai", id: "gpt-5.5-2026-04-23" });
+    const dated = effortSpecForModel({ provider: "openai", id: "gpt-6-sol-2026-09-22" });
     expect(dated).toEqual(base);
   });
 
@@ -214,8 +214,8 @@ describe("thinking surface reads the catalogue", () => {
       "max",
       "adaptive",
     ]);
-    expect(listThinkingLevels("openai-codex", "gpt-5.5")).toContain("xhigh");
-    expect(listThinkingLevels("openai", "gpt-5.6-terra")).toEqual(["off", "low", "medium", "high", "xhigh", "max"]);
+    expect(listThinkingLevels("openai-codex", "gpt-6-sol")).toContain("xhigh");
+    expect(listThinkingLevels("openai", "gpt-6-sol")).toEqual(["off", "low", "medium", "high", "xhigh", "max"]);
     expect(listThinkingLevels("openai-codex", "gpt-5.6-sol")).not.toContain("ultra");
     expect(listThinkingLevels("xai", "grok-4.5")).toEqual(["low", "medium", "high"]);
     expect(curatedEffortSpec("xai", "grok-4.5")?.native).toBe("high");

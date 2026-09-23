@@ -39,22 +39,22 @@ const { flushRouterCaches, markRouteModelUnavailable, primeRouterCatalog, resolv
 const { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } = await import("./store.js");
 const { setProvidersDbPathForTests } = await import("../providers/store.js");
 
-const QUARANTINED = "anthropic/claude-opus-5";
-const HEALTHY = "openai/gpt-5.4";
+const QUARANTINED = "anthropic/claude-test-opus";
+const HEALTHY = "openai/gpt-test-4";
 
 const CFG = {
   models: {
     providers: {
-      anthropic: { apiKey: "sk-test", models: [{ id: "claude-opus-5" }] },
-      openai: { apiKey: "sk-test", models: [{ id: "gpt-5.4" }] },
+      anthropic: { apiKey: "sk-test", models: [{ id: "claude-test-opus" }] },
+      openai: { apiKey: "sk-test", models: [{ id: "gpt-test-4" }] },
     },
   },
 } as unknown as EasyConfig;
 
 function catalogueRows() {
   return [
-    { provider: "anthropic", id: "claude-opus-5", contextWindow: 200_000, input: ["text"] },
-    { provider: "openai", id: "gpt-5.4", contextWindow: 200_000, input: ["text"] },
+    { provider: "anthropic", id: "claude-test-opus", contextWindow: 200_000, input: ["text"] },
+    { provider: "openai", id: "gpt-test-4", contextWindow: 200_000, input: ["text"] },
   ];
 }
 
@@ -90,7 +90,7 @@ describe("the three availability facts behind one table", () => {
   it("restores a model_not_found model at the BACK when the chain would collapse", async () => {
     writeRoutingTable({ default: { models: [QUARANTINED] } });
     // Dispatch feedback: one provider said it does not have this model.
-    markRouteModelUnavailable("anthropic", "claude-opus-5");
+    markRouteModelUnavailable("anthropic", "claude-test-opus");
     flushRouterCaches();
     await primeRouterCatalog(CFG);
 
@@ -133,7 +133,7 @@ describe("the three availability facts behind one table", () => {
     const ignored = resolveRoute({ cfg: CFG, context: {} });
 
     setModelIgnored(QUARANTINED, false);
-    markRouteModelUnavailable("anthropic", "claude-opus-5");
+    markRouteModelUnavailable("anthropic", "claude-test-opus");
     flushRouterCaches();
     await primeRouterCatalog(CFG);
     const quarantined = resolveRoute({ cfg: CFG, context: {} });

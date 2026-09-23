@@ -758,25 +758,15 @@ const OPENAI_API_COSTS = {
   // standard rate is what the row carries. No cache-write fee is published for
   // this model, hence 0 rather than the 5.6 line's 1.25x.
   "gpt-6-astra": { input: 10, output: 50, cacheRead: 1, cacheWrite: 0 },
-  "gpt-5.6-sol": { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 6.25 },
-  "gpt-5.6-terra": { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 3.125 },
-  "gpt-5.6-luna": { input: 1, output: 6, cacheRead: 0.1, cacheWrite: 1.25 },
-  "gpt-5.5": { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 0 },
+  // GPT-6 Sol and Luna (22 Sep 2026): cache writes are published at 1.25x input.
+  "gpt-6-sol": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  "gpt-6-luna": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
   "gpt-5.5-pro": { input: 30, output: 180, cacheRead: 0, cacheWrite: 0 },
   "gpt-5.4-pro": { input: 30, output: 180, cacheRead: 0, cacheWrite: 0 },
   "gpt-5.4-mini": { input: 0.75, output: 4.5, cacheRead: 0.075, cacheWrite: 0 },
   "gpt-5.4-nano": { input: 0.2, output: 1.25, cacheRead: 0.02, cacheWrite: 0 },
 } as const satisfies Record<string, NonNullable<CuratedModel["cost"]>>;
 
-// GPT-5.5 metadata is shared with the Codex row below (same model, different
-// transport/window) -- author it once.
-const GPT_55_META: CuratedModelMeta = {
-  releasedAt: "2026-04-23",
-  tokenUsage: "high",
-  tagline: "Long-horizon agentic flagship, smarter per token",
-  description:
-    "GPT-5.5 (23 Apr 2026): built for long-horizon agentic tasks (plan, use tools, and keep going for minutes or hours), using fewer tokens per task at GPT-5.4 latency, with lower hallucination in law, medicine and finance. Up to 1M-token context.",
-};
 const openaiRow = (id: string, name: string, large: boolean, meta: CuratedModelMeta): CuratedModel => ({
   tokenizerFamily: OPENAI_TOKENIZER_O200K,
   id,
@@ -803,17 +793,16 @@ const openaiRow = (id: string, name: string, large: boolean, meta: CuratedModelM
 // medium and self-calibrates. Pro tiers floor at medium. "fast" = the priority
 // service tier (where offered); "verbosity" = text.verbosity.
 const OPENAI: CuratedModel[] = [
-  // Deliberately NOT `recommended`: gpt-5.6-terra keeps the default. Astra is
-  // 4x Terra's input price and 2x Sol's, so it must not become the silent
-  // default for every session. It stays selectable and routable for work that
+  // Deliberately NOT `recommended`: gpt-6-sol is. Astra is 5x GPT-6 Sol's
+  // price, so it must not become the silent default for every session. It stays selectable and routable for work that
   // earns it, which is the same treatment Fable 5.1 gets on the Anthropic side.
   {
     ...openaiRow("gpt-6-astra", "GPT-6 Astra", true, {
       releasedAt: "2026-09-03",
       tokenUsage: "high",
-      tagline: "OpenAI's GPT-6 frontier tier, at 4x Terra's price",
+      tagline: "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price",
       description:
-        "GPT-6 Astra (3 Sep 2026): OpenAI's first GPT-6 model and a generational step above the GPT-5.6 line for the hardest reasoning, coding and agentic work. 1.05M-token context (922k of it input), 128k-token output cap, and reasoning effort from low through max that cannot be switched off. At $10/$50 per 1M tokens it is twice Sol and four times Terra, so route it at work that earns it. Rollout is phased and began with OpenAI's cybersecurity access programme, so an account outside it may not resolve the id yet.",
+        "GPT-6 Astra (3 Sep 2026): OpenAI's first GPT-6 model and a generational step above the GPT-5.6 line for the hardest reasoning, coding and agentic work. 1.05M-token context (922k of it input), 128k-token output cap, and reasoning effort from low through max that cannot be switched off. At $10/$50 per 1M tokens it is five times GPT-6 Sol, so route it at work that earns it. Rollout is phased and began with OpenAI's cybersecurity access programme, so an account outside it may not resolve the id yet.",
     }),
     capabilities: { coding: "native" },
     // TOKENISER UNVERIFIED. This row inherits o200k from openaiRow because the
@@ -844,62 +833,44 @@ const OPENAI: CuratedModel[] = [
       toggles: { fast: true },
     },
   },
+  // GPT-6 Sol and Luna (22 Sep 2026) bring Astra's advances to cheaper tiers
+  // and superseded the whole GPT-5.6 line on this surface on 2026-09-23 (Sol
+  // and Terra -> gpt-6-sol, Luna -> gpt-6-luna, as Codex's own catalogue maps
+  // them; see SUPERSEDED). There is no GPT-6 Terra. Unlike Astra, both accept
+  // reasoning effort "none".
+  // Tokeniser inherits o200k unverified, exactly as Astra's note above says.
   {
-    ...openaiRow("gpt-5.6-sol", "GPT-5.6 Sol", true, {
-      releasedAt: "2026-07-09",
-      tokenUsage: "high",
-      tagline: "Frontier GPT-5.6 tier for the hardest professional work",
-      description:
-        "GPT-5.6 Sol (9 Jul 2026): OpenAI's frontier GPT-5.6 tier for complex professional work, reasoning and coding. 1.05M-token context, 128k-token output cap and reasoning effort from none through max.",
-    }),
-    capabilities: { coding: "native" },
-    effort: {
-      levels: ["off", "low", "medium", "high", "xhigh", "max"],
-      native: "off",
-      default: "high",
-      toggles: { fast: true, verbosity: true },
-    },
-  },
-  {
-    ...openaiRow("gpt-5.6-terra", "GPT-5.6 Terra", true, {
-      releasedAt: "2026-07-09",
+    ...openaiRow("gpt-6-sol", "GPT-6 Sol", true, {
+      releasedAt: "2026-09-22",
       tokenUsage: "average",
-      tagline: "Balanced GPT-5.6 intelligence and cost for everyday work",
+      tagline: "Workhorse GPT-6 for coding and everyday work",
       description:
-        "GPT-5.6 Terra (9 Jul 2026): the balanced GPT-5.6 tier for general professional and agentic work, trading some of Sol's peak depth for lower cost. 1.05M-token context, 128k-token output cap and reasoning effort from none through max.",
+        "GPT-6 Sol (22 Sep 2026): built for complex coding and agentic workflows, bringing much of GPT-6 Astra's strengths into a faster, cheaper model. OpenAI reports about half as many mistakes as GPT-5.6 Sol, with stronger factual reliability and clearer communication. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $2/$10 per 1M tokens.",
     }),
+    // The OpenAI API default since 2026-09-23 (operator ruling), replacing
+    // GPT-5.6 Terra: cheaper than Terra and the successor to the whole 5.6 line.
     recommended: true,
     capabilities: { coding: "native" },
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "max"],
-      native: "off",
+      native: "medium",
       default: "high",
       toggles: { fast: true, verbosity: true },
     },
   },
   {
-    ...openaiRow("gpt-5.6-luna", "GPT-5.6 Luna", true, {
-      releasedAt: "2026-07-09",
+    ...openaiRow("gpt-6-luna", "GPT-6 Luna", true, {
+      releasedAt: "2026-09-22",
       tokenUsage: "low",
-      tagline: "Cost-sensitive GPT-5.6 tier for high-volume workloads",
+      tagline: "OpenAI's most efficient model for high-volume work",
       description:
-        "GPT-5.6 Luna (9 Jul 2026): the speed- and cost-focused GPT-5.6 tier for high-volume professional and agentic work. 1.05M-token context, 128k-token output cap and reasoning effort from none through max.",
+        "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens.",
     }),
     capabilities: { coding: "native" },
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "max"],
-      native: "off",
-      default: "high",
-      toggles: { fast: true, verbosity: true },
-    },
-  },
-  {
-    ...openaiRow("gpt-5.5", "GPT-5.5", true, GPT_55_META),
-    effort: {
-      levels: ["off", "low", "medium", "high", "xhigh", "adaptive"],
       native: "medium",
       default: "high",
-      adaptive: true,
       toggles: { fast: true, verbosity: true },
     },
   },
@@ -918,9 +889,12 @@ const OPENAI: CuratedModel[] = [
       note: "Reasoning floor is medium; responses can take minutes.",
     },
   },
-  // The whole GPT-5.4 family is retired: only 5.5 and 5.6 are in use, on the
-  // OpenAI API as well as the subscription surfaces (operator decision
-  // 2026-08-16). Bare GPT-5.4 had already been absent since 2026-07-20.
+  // The whole GPT-5.4 family is retired (operator decision 2026-08-16). Bare
+  // GPT-5.5 was dropped on both surfaces on 2026-09-23 as superseded by GPT-6
+  // Sol: curation, not retirement, since the API still serves it (ChatGPT and
+  // Codex retire it on 14 Oct 2026), so it is not in removed-models.ts and
+  // stale pins repoint to the flagship. GPT-5.5 Pro stays as the only Pro tier
+  // on the API.
   // Image-generation specialist (gpt-image-1). Display-only like the Google
   // image rows: NO `api`/`cost`, so toRegistryModels drops it from chat
   // dispatch and `chat: "unsupported"` gates it out of chat selection. This is
@@ -947,11 +921,10 @@ const OPENAI: CuratedModel[] = [
 ];
 
 // ── OpenAI Codex (ChatGPT OAuth) ────────────────────────────────────────────
-// GPT-5.5 in Codex advertises a 400K total window, but that is 272K input +
-// 128K reserved output (openai/codex#19409, #19319) -- contextWindow is the
-// INPUT window (maxTokens is the output budget), so 272K. NOT the old flat
-// 240K and NOT the 400K total. Direct-OpenAI gpt-5.5 is 1M via the API -- a
-// different provider entry above.
+// contextWindow here is the INPUT window and maxTokens the reserved output.
+// The builder's 272K default is GPT-5.5's Codex input window (400K total =
+// 272K input + 128K output, openai/codex#19409, #19319), kept as the floor for
+// a row that declares nothing; every current row sets its own.
 // gpt-5.3-codex was withdrawn by OpenAI (see runtime/src/catalog/removed-models.ts):
 // do NOT re-add it -- it no longer resolves, and the boot model-routing
 // scanner strips withdrawn ids from injected definitions.
@@ -970,7 +943,7 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
   contextWindow: CODEX_CONTEXT_TOKENS,
   maxTokens: CODEX_MAX_TOKENS,
   // Same gpt-5.4+ tool_search gate as openaiRow above: every codex row is
-  // gpt-5.5+. NOTE the codex transport (chatgpt.com backend) has not yet been
+  // gpt-5.6+. NOTE the codex transport (chatgpt.com backend) has not yet been
   // live-probed with defer_loading -- if the backend rejects it, drop this
   // here first. Mechanism detail: CuratedModelCompat.supportsToolSearch.
   compat: { supportsToolSearch: true },
@@ -979,9 +952,9 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
   // This is not a coding-only restriction: effectiveCapabilities also projects
   // `agentic: "native"`, the general autonomous-work signal, unless overridden.
   capabilities: { coding: "native" },
-  // The Codex/ChatGPT GPT-5.5 surface advertises low..xhigh (per-account truth:
-  // GET /backend-api/codex/models supported_reasoning_levels) — no "none" on
-  // this surface. GPT-5.6 rows override this ladder below. "fast" = service_tier
+  // Floor ladder from GPT-5.5 on this surface: low..xhigh, no "none"
+  // (per-account truth: GET /backend-api/codex/models supported_reasoning_levels).
+  // Every current row overrides it with low..max. "fast" = service_tier
   // "priority" (1.5x speed at 2-2.5x credit burn, Plus/Pro).
   effort: {
     levels: ["low", "medium", "high", "xhigh"],
@@ -1006,12 +979,13 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
 // 128k reserved output. Codex's separate Ultra mode is not a model reasoning
 // effort and must not appear in this catalogue.
 // gpt-5.6-terra is the codex `recommended` default (operator decision
-// 2026-07-12). CAVEAT: the coding-harness path still runs the codex-acp ACP
-// adapter pinned at ^0.0.44 (latest 1.1.2), whose baked registry rejects the
-// 5.6 ids -- until it catches up, keep an operator route `harness:codex ->
-// openai-codex/gpt-5.5` on live instances so the codex coding harness stays
-// on a model its adapter can set (the chat/dispatch path is unaffected: the
-// runtime's openai-codex-responses adapter talks to the backend directly).
+// 2026-07-12). The coding harness runs `npx -y @agentclientprotocol/codex-acp`
+// (unpinned, so latest: 1.13.1 on 2026-09-23). Older adapters rejected the 5.6
+// ids, which is why live instances were given an operator route
+// `harness:codex -> openai-codex/gpt-5.5`; that model left this catalogue on
+// 2026-09-23 and retires from Codex on 14 Oct 2026, so any such route must move
+// to a curated id (the chat/dispatch path is unaffected: the runtime's
+// openai-codex-responses adapter talks to the backend directly).
 const CODEX_56_CONTEXT_TOKENS = 372_000;
 
 const CODEX: CuratedModel[] = [
@@ -1053,7 +1027,47 @@ const CODEX: CuratedModel[] = [
       toggles: { fast: true },
     },
   },
-  codexRow("gpt-5.5", "GPT-5.5", GPT_55_META),
+  // GPT-6 Sol and Luna on the ChatGPT subscription (22 Sep 2026). Evidence is
+  // first-party but not live: the Codex changelog and models page, plus the
+  // Codex CLI's bundled catalogue (codex-rs/models-manager/models.json), which
+  // lists both at low through max with a medium account default and a Fast
+  // tier ("priority", 1.5x speed). Ultra is a subagent mode, not an effort.
+  // The window follows the GPT-5.6 rows: the bundled catalogue now reads
+  // 272k by default and 872k at most for the whole GPT-6 and 5.6 line, which
+  // disagrees with the 372k measured live in July, and only a live
+  // /backend-api/codex/models reading can settle it.
+  {
+    ...codexRow("gpt-6-sol", "GPT-6 Sol", {
+      releasedAt: "2026-09-22",
+      tokenUsage: "average",
+      tagline: "Workhorse GPT-6 for coding and everyday work",
+      description:
+        "GPT-6 Sol (22 Sep 2026) on the ChatGPT subscription surface: built for complex coding and agentic workflows, with stronger factual reliability and clearer communication than GPT-5.6 Sol. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, rolling out, and Enterprise administrators must enable it. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
+    }),
+    contextWindow: CODEX_56_CONTEXT_TOKENS,
+    effort: {
+      levels: ["low", "medium", "high", "xhigh", "max"],
+      native: "medium",
+      default: "high",
+      toggles: { fast: true, verbosity: true },
+    },
+  },
+  {
+    ...codexRow("gpt-6-luna", "GPT-6 Luna", {
+      releasedAt: "2026-09-22",
+      tokenUsage: "low",
+      tagline: "Most efficient GPT-6 for focused, high-volume work",
+      description:
+        "GPT-6 Luna (22 Sep 2026) on the ChatGPT subscription surface: OpenAI's most efficient model for focused, high-volume tasks, including summarisation, extraction and focused coding. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, and in the desktop app for Free and Go. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
+    }),
+    contextWindow: CODEX_56_CONTEXT_TOKENS,
+    effort: {
+      levels: ["low", "medium", "high", "xhigh", "max"],
+      native: "medium",
+      default: "high",
+      toggles: { fast: true, verbosity: true },
+    },
+  },
   {
     ...codexRow("gpt-5.6-sol", "GPT-5.6 Sol", {
       releasedAt: "2026-07-09",
@@ -1076,7 +1090,7 @@ const CODEX: CuratedModel[] = [
     // balanced middle ground for general agentic work. `recommended` drives
     // the picker badge, flagshipForProvider, and the coding-harness default;
     // the coding-harness (acpx) path is guarded on live instances by a
-    // harness:codex route until the codex-acp ACP adapter learns the 5.6 ids.
+    // harness:codex route while the codex-acp adapter lacked the 5.6 ids.
     recommended: true,
     ...codexRow("gpt-5.6-terra", "GPT-5.6 Terra", {
       releasedAt: "2026-07-09",
@@ -3012,6 +3026,96 @@ export function curatedEffortSpec(provider: string, id: string): EffortSpec | un
  */
 export function isCuratedModel(provider: string, id: string): boolean {
   return !!findCuratedRowFuzzy(provider, id);
+}
+
+// ── Superseded models ───────────────────────────────────────────────────────
+// A row dropped because a newer row replaces it, keyed `provider/id` and
+// valued with the successor's id on the SAME provider. The successor is the
+// replacement in the same tier, not the provider's flagship: a cheap tier
+// moves to the new cheap tier, so a high-volume route never silently
+// multiplies its cost (Codex's own catalogue maps its `upgrade` targets the
+// same way). Consumers repoint to the successor and persist it: the routing
+// store's chains (routing/superseded.ts), config pins (model-routing-check.ts)
+// and a chat's own pinned model.
+//
+// This is curation, not retirement. A superseded id usually still resolves at
+// the provider; an id the provider no longer serves at all belongs in
+// removed-models.ts instead, where pins are dropped rather than replaced.
+//
+// Every value must be a current row, never another superseded id, so a lookup
+// is one step (curated-models.superseded.test.ts pins both).
+const SUPERSEDED: Readonly<Record<string, string>> = {
+  // Anthropic Opus line -> Opus 5.5 (Opus 5 and 4.8 dropped 2026-09-22).
+  "anthropic/claude-opus-4": "claude-opus-5-5",
+  "anthropic/claude-opus-4-1": "claude-opus-5-5",
+  "anthropic/claude-opus-4-5": "claude-opus-5-5",
+  "anthropic/claude-opus-4-6": "claude-opus-5-5",
+  "anthropic/claude-opus-4-7": "claude-opus-5-5",
+  "anthropic/claude-opus-4-8": "claude-opus-5-5",
+  "anthropic/claude-opus-5": "claude-opus-5-5",
+  // Sonnet line -> Sonnet 5 (Sonnet 4.6 paused in DISABLED since 2026-08-09).
+  "anthropic/claude-sonnet-4": "claude-sonnet-5",
+  "anthropic/claude-sonnet-4-5": "claude-sonnet-5",
+  "anthropic/claude-sonnet-4-6": "claude-sonnet-5",
+  // Fable 5.1 replaced Fable 5 on 2026-09-01.
+  "anthropic/claude-fable-5": "claude-fable-5-1",
+  // OpenAI API: the GPT-5.4 family (retired 2026-08-16) and GPT-5.5 (dropped
+  // 2026-09-23) -> GPT-6 Sol, small tiers -> GPT-6 Luna, Pro -> GPT-5.5 Pro.
+  "openai/gpt-5.4": "gpt-6-sol",
+  "openai/gpt-5.4-mini": "gpt-6-luna",
+  "openai/gpt-5.4-nano": "gpt-6-luna",
+  "openai/gpt-5.4-pro": "gpt-5.5-pro",
+  "openai/gpt-5.5": "gpt-6-sol",
+  // GPT-5.6 on the API (dropped 2026-09-23): Sol and Terra -> GPT-6 Sol, Luna ->
+  // GPT-6 Luna. GPT-6 is generally available on the API, unlike the ChatGPT
+  // plans below, where it is still rolling out.
+  "openai/gpt-5.6-sol": "gpt-6-sol",
+  "openai/gpt-5.6-terra": "gpt-6-sol",
+  "openai/gpt-5.6-luna": "gpt-6-luna",
+  // ChatGPT subscription: the same moves on the Codex surface.
+  "openai-codex/gpt-5.4": "gpt-6-sol",
+  "openai-codex/gpt-5.4-mini": "gpt-6-luna",
+  "openai-codex/gpt-5.5": "gpt-6-sol",
+};
+
+/** A provider's dated snapshot suffix: Anthropic `-20260205`, OpenAI `-2026-04-23`. */
+const DATED_SNAPSHOT_SUFFIX = /^-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
+
+/**
+ * The current row that replaces `provider/id`, or undefined when the id is
+ * current (a row, or a dated snapshot of one) or simply unknown. A dated
+ * snapshot of a superseded id (`claude-opus-4-6-20260205`) resolves through
+ * its base id. Only a DATE suffix counts: `gpt-5.4-nano` is a sibling of
+ * `gpt-5.4`, not a snapshot of it, and `claude-opus-5-5` is the row that
+ * replaced `claude-opus-5` (the prefix-shadowing trap in the models runbook).
+ * The current-row check still runs first, as a second guard on that trap.
+ */
+export function curatedSuccessor(provider: string, id: string): string | undefined {
+  const p = provider.trim();
+  const m = id.trim();
+  if (!p || !m || findCuratedRowFuzzy(p, m)) {
+    return undefined;
+  }
+  const lower = m.toLowerCase();
+  for (const [key, successor] of Object.entries(SUPERSEDED)) {
+    const slash = key.indexOf("/");
+    if (key.slice(0, slash) !== p) {
+      continue;
+    }
+    const base = key.slice(slash + 1).toLowerCase();
+    if (lower === base || (lower.startsWith(base) && DATED_SNAPSHOT_SUFFIX.test(lower.slice(base.length)))) {
+      return successor;
+    }
+  }
+  return undefined;
+}
+
+/** Every superseded `provider/id` with its successor id, for invariant tests and audits. */
+export function listSupersededModels(): ReadonlyArray<{ provider: string; id: string; successor: string }> {
+  return Object.entries(SUPERSEDED).map(([key, successor]) => {
+    const slash = key.indexOf("/");
+    return { provider: key.slice(0, slash), id: key.slice(slash + 1), successor };
+  });
 }
 
 const CURATED_PROVIDER_IDS: ReadonlySet<string> = new Set(

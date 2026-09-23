@@ -76,14 +76,14 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     }
   });
 
-  it("uses GPT-5.6 Terra as the agentic, coding-native OpenAI and Codex flagship", () => {
-    expect(recommendedModelForProvider("openai")).toBe("gpt-5.6-terra");
+  it("uses GPT-6 Sol on the API and GPT-5.6 Terra on Codex as the agentic, coding-native flagships", () => {
+    expect(recommendedModelForProvider("openai")).toBe("gpt-6-sol");
     expect(recommendedModelForProvider("codex")).toBe("gpt-5.6-terra");
-    const apiTerra = CURATED.openai.find((model) => model.id === "gpt-5.6-terra");
+    const apiSol = CURATED.openai.find((model) => model.id === "gpt-6-sol");
     const terra = CURATED.codex.find((model) => model.id === "gpt-5.6-terra");
-    expect(apiTerra).toBeDefined();
+    expect(apiSol).toBeDefined();
     expect(terra).toBeDefined();
-    expect(toModelEntry(apiTerra!).capabilities).toMatchObject({
+    expect(toModelEntry(apiSol!).capabilities).toMatchObject({
       agentic: "native",
       coding: "native",
     });
@@ -91,11 +91,11 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
       agentic: "native",
       coding: "native",
     });
-    expect(apiTerra?.cost).toEqual({
-      input: 2.5,
-      output: 15,
-      cacheRead: 0.25,
-      cacheWrite: 3.125,
+    expect(apiSol?.cost).toEqual({
+      input: 2,
+      output: 10,
+      cacheRead: 0.2,
+      cacheWrite: 2.5,
     });
     expect(terra?.reasoning).toBe(true);
   });
@@ -272,11 +272,17 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
       cacheRead: 0.1,
       cacheWrite: 2,
     });
-    expect(CURATED.openai.find((model) => model.id === "gpt-5.6-sol")?.cost).toEqual({
-      input: 5,
-      output: 30,
-      cacheRead: 0.5,
-      cacheWrite: 6.25,
+    expect(CURATED.openai.find((model) => model.id === "gpt-6-sol")?.cost).toEqual({
+      input: 2,
+      output: 10,
+      cacheRead: 0.2,
+      cacheWrite: 2.5,
+    });
+    expect(CURATED.openai.find((model) => model.id === "gpt-6-luna")?.cost).toEqual({
+      input: 0.1,
+      output: 0.5,
+      cacheRead: 0.01,
+      cacheWrite: 0.125,
     });
     expect(CURATED.xai.find((model) => model.id === "grok-4.5")?.cost).toEqual({
       input: 2,

@@ -72,7 +72,7 @@ function buildContext(model: Model<"openai-responses">): Context {
 
 function buildModel(compat: Model<"openai-responses">["compat"]): Model<"openai-responses"> {
   return {
-    id: "gpt-5.6-terra",
+    id: "gpt-6-sol",
     name: "GPT-5.6 Terra",
     api: "openai-responses",
     provider: "openai",
@@ -158,7 +158,7 @@ describe("curated gpt-5.4+ rows enable OpenAI tool_search deferral", () => {
 describe("openai-responses request with a supportsToolSearch model", () => {
   it("defers the tools_load-added tool into tool_search replay items", async () => {
     // The curated row's compat is the exact object that reaches dispatch.
-    const terra = CURATED.openai.find((m) => m.id === "gpt-5.6-terra");
+    const terra = CURATED.openai.find((m) => m.id === "gpt-6-sol");
     expect(terra?.compat?.supportsToolSearch).toBe(true);
     const model = buildModel(terra?.compat);
     const params = await captureRequestParams(model, buildContext(model));

@@ -11,7 +11,7 @@ import { createModelSelectionState } from "./model-selection.js";
 
 vi.mock("../../agents/model-catalog.js", () => ({
   loadModelCatalog: vi.fn(async () => [
-    { provider: "anthropic", id: "claude-opus-4-5", name: "Claude Opus 4.5" },
+    { provider: "anthropic", id: "claude-test-opus", name: "Claude Test Opus" },
     { provider: "inferencer", id: "deepseek-v3-4bit-mlx", name: "DeepSeek V3" },
     { provider: "kimi", id: "kimi-code", name: "Kimi Code" },
     { provider: "openai", id: "gpt-4o-mini", name: "GPT-4o mini" },
@@ -256,7 +256,7 @@ describe("createModelSelectionState parent inheritance", () => {
       defaultProvider,
       defaultModel,
       provider: "anthropic",
-      model: "claude-opus-4-5",
+      model: "claude-test-opus",
       hasModelDirective: false,
       hasResolvedSentryModelOverride,
     });
@@ -333,7 +333,7 @@ describe("createModelSelectionState parent inheritance", () => {
     });
     const sessionEntry = makeEntry({
       providerOverride: "anthropic",
-      modelOverride: "claude-opus-4-5",
+      modelOverride: "claude-test-opus",
     });
     const state = await resolveStateWithParent({
       cfg,
@@ -344,7 +344,7 @@ describe("createModelSelectionState parent inheritance", () => {
     });
 
     expect(state.provider).toBe("anthropic");
-    expect(state.model).toBe("claude-opus-4-5");
+    expect(state.model).toBe("claude-test-opus");
   });
 
   it("ignores parent override when disallowed", async () => {
@@ -361,7 +361,7 @@ describe("createModelSelectionState parent inheritance", () => {
     const sessionKey = "agent:main:slack:channel:c1:thread:123";
     const parentEntry = makeEntry({
       providerOverride: "anthropic",
-      modelOverride: "claude-opus-4-5",
+      modelOverride: "claude-test-opus",
     });
     const state = await resolveStateWithParent({
       cfg,
@@ -385,7 +385,7 @@ describe("createModelSelectionState parent inheritance", () => {
     const state = await resolveHeartbeatStoredOverrideState(true);
 
     expect(state.provider).toBe("anthropic");
-    expect(state.model).toBe("claude-opus-4-5");
+    expect(state.model).toBe("claude-test-opus");
   });
 });
 
@@ -439,12 +439,12 @@ describe("createModelSelectionState respects session model override", () => {
         modelProvider: "kimi",
         contextTokens: 262_000,
         providerOverride: "anthropic",
-        modelOverride: "claude-opus-4-5",
+        modelOverride: "claude-test-opus",
       }),
     );
 
     expect(state.provider).toBe("anthropic");
-    expect(state.model).toBe("claude-opus-4-5");
+    expect(state.model).toBe("claude-test-opus");
   });
 
   it("uses default provider when providerOverride is not set but modelOverride is", async () => {

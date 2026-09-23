@@ -41,6 +41,7 @@ import {
   resetRoutingStoreFailure,
   routingStoreRevision,
 } from "./store.js";
+import { migrateSupersededRoutingChains, persistSupersededSessionRoute, supersedeListRef } from "./superseded.js";
 import { shouldVoiceRouteOverrideSessionModel } from "./voice-session.js";
 
 const log = createSubsystemLogger("model-router");
@@ -291,6 +292,13 @@ export async function primeRouterCatalog(cfg?: EasyConfig): Promise<void> {
       const purged = purgeStaleUnavailable(signature);
       if (purged > 0) {
         log.info(`catalogue changed; re-trying ${purged} previously unavailable model(s)`);
+      }
+      // A catalogue change is also when a row may have been superseded: move
+      // every stored chain naming it onto its successor before recompiling.
+      try {
+        await migrateSupersededRoutingChains();
+      } catch (err) {
+        log.warn(`superseded-model migration failed: ${err instanceof Error ? err.message : String(err)}`);
       }
       compiledCache = null;
     }
@@ -1189,7 +1197,9 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
     // per-chat/rule/default chain resolves and the caller can apply the sticky
     // session selection on top of it.
     if (!isLiveVoiceActivation || liveVoiceRouteHasPriority(ctx)) {
-      const chain = resolveListRef({ use: activation.use, compiled, where: "activation" });
+      // Activations are short-lived and never rewritten in the store, so a
+      // superseded model in one is replaced in memory only.
+      const chain = resolveListRef({ use: supersedeListRef(activation.use) ?? activation.use, compiled, where: "activation" });
       if (chain && chain.refs.length > 0) {
         return toResolved({
           chain,
@@ -1205,7 +1215,15 @@ function resolveRouteTier(params: { cfg: EasyConfig | undefined; context: Routin
     }
   }
 
-  const sessionRoute = ctx.sessionRouting ?? getSessionRoute(ctx.sessionId);
+  // A per-chat route naming a superseded model resolves to the successor at
+  // once; a stored one is also repaired for this chat alone, by point write off
+  // the turn's path. The routing table itself is rewritten at re-prime.
+  const storedSessionRoute = ctx.sessionRouting ? undefined : getSessionRoute(ctx.sessionId);
+  const sessionRoute = ctx.sessionRouting
+    ? (supersedeListRef(ctx.sessionRouting) ?? ctx.sessionRouting)
+    : storedSessionRoute && ctx.sessionId
+      ? (persistSupersededSessionRoute(ctx.sessionId, storedSessionRoute) ?? storedSessionRoute)
+      : storedSessionRoute;
   if (sessionRoute) {
     const chain = resolveListRef({ use: sessionRoute, compiled, where: "session" });
     if (chain && chain.refs.length > 0) {

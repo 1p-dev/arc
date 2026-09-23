@@ -130,7 +130,7 @@ describe("the persisted window is the SERVING provider's, not a bare-id match", 
       await persistedContextTokens({
         cap: 1_000_000,
         provider: "openai-codex",
-        model: "gpt-5.6-terra",
+        model: "gpt-6-sol",
         modelWindow: 1_050_000, // the ambiguous bare cache entry, as live
       }),
     ).toBe(372_000);
@@ -142,7 +142,7 @@ describe("the persisted window is the SERVING provider's, not a bare-id match", 
       await persistedContextTokens({
         cap: 2_000_000,
         provider: "openai",
-        model: "gpt-5.6-terra",
+        model: "gpt-6-sol",
         modelWindow: 372_000,
       }),
     ).toBe(1_050_000);
