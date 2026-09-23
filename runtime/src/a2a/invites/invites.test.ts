@@ -11,6 +11,8 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getEasyDb } from "../../easy-db/database.js";
+import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
+import { openA2aContext } from "../store/contexts.js";
 import {
   A2A_CHAT_INVITE_DEFAULT_DAYS,
   createA2aChatInvite,
@@ -117,6 +119,25 @@ describe("making an invite", () => {
       const made = await invite({ sessionKey });
       expect(made).toMatchObject({ ok: false, reason: "not_hosted_chat" });
     }
+    expect(getEasyDb().prepare("SELECT COUNT(*) AS n FROM a2a_chat_invites").get()).toEqual({ n: 0 });
+  });
+
+  it("refuses a public link's chat, and a chat holding a public link's conversation", async () => {
+    // A visitor's chat is a sandboxed agent's, and a chat of several
+    // conversations sends its replies to every party: never a room.
+    const visitor = await room.connect({ open: true });
+    const visitorChat = await room.hostedChat(visitor);
+    expect(await invite({ sessionKey: visitorChat })).toMatchObject({ ok: false, reason: "not_hosted_chat" });
+    // The paired chat, once a public link's conversation is in it too.
+    await openA2aContext({
+      grantId: visitor.grantId,
+      role: "server",
+      peerContextId: "visitor-in-room",
+      localSessionKey: room.sessionKey,
+      localAgentId: ROOM_AGENT,
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+    });
+    expect(await invite()).toMatchObject({ ok: false, reason: "not_hosted_chat" });
     expect(getEasyDb().prepare("SELECT COUNT(*) AS n FROM a2a_chat_invites").get()).toEqual({ n: 0 });
   });
 

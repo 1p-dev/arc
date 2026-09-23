@@ -16,6 +16,7 @@ import { a2aHostedSessionKey } from "../conversation/admission.js";
 import { a2aContextKey } from "../conversation/correlation.js";
 import { ensureA2aLocalChat } from "../conversation/local-chat.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
+import { A2A_OPEN_GRANTEE_PEER_ID } from "../open/types.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "../pairing/authz.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { openA2aContext } from "../store/contexts.js";
@@ -42,7 +43,12 @@ export type RoomTestHarness = {
   /** The hosted chat that connection started. */
   sessionKey: string;
   /** Another installation granted the same agent, or another one when `publicationId` is given. */
-  connect: (options?: { publicationId?: string; state?: "active" | "revoked" }) => Promise<RoomConnection>;
+  /** `open`: the public link's shared grant instead of a paired installation's. */
+  connect: (options?: {
+    publicationId?: string;
+    state?: "active" | "revoked";
+    open?: boolean;
+  }) => Promise<RoomConnection>;
   /** A publication of another agent here, for the wrong-publication cases. */
   publishOther: (agentId: string) => Promise<string>;
   /** A hosted chat on a connection, with its session record. */
@@ -61,14 +67,16 @@ export async function startRoomTestHarness(prefix = "a2a-room-"): Promise<RoomTe
   const publication = await upsertA2aPublishedAgent({ hostPeerId: self.peer.peerId, hostAgentId: ROOM_AGENT });
 
   const connect: RoomTestHarness["connect"] = async (options) => {
-    const peer = await upsertA2aPeer({ publicKey: createA2aTestKeys().publicKey });
+    const peerId = options?.open
+      ? A2A_OPEN_GRANTEE_PEER_ID
+      : (await upsertA2aPeer({ publicKey: createA2aTestKeys().publicKey })).peerId;
     const grant = await createA2aGrant({
       direction: A2A_INCOMING_GRANT_DIRECTION,
-      granteePeerId: peer.peerId,
+      granteePeerId: peerId,
       publicationId: options?.publicationId ?? publication.publicationId,
       state: options?.state ?? "active",
     });
-    return { peerId: peer.peerId, grantId: grant.grantId };
+    return { peerId, grantId: grant.grantId };
   };
 
   const hostedChat: RoomTestHarness["hostedChat"] = async (connection, agentId = ROOM_AGENT) => {

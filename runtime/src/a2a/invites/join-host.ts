@@ -8,8 +8,10 @@
  * grant for it. So the checks, in order, each refusing with nothing written:
  *
  *   the token's digest names an invite            else `join_invalid`
- *   the grant the signed request came on is live
- *     and for the invite's publication            else `join_invalid`
+ *   the grant the signed request came on is live,
+ *     paired (never a public link's), and for the
+ *     invite's publication; the chat holds paired
+ *     conversations only                          else `join_invalid`
  *   the conversation is new on that grant         else `join_invalid`
  *     (a retry of the same join is answered again and changes nothing)
  *   the invite is not revoked, expired or used up  else its own reason
@@ -42,11 +44,13 @@ import type { EnsureA2aLocalChatDeps } from "../conversation/local-chat.js";
 import { recordA2aConversationParticipant } from "../conversation/participants.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { hashA2aOpenServerSecret } from "../open/server-secret.js";
+import { isA2aOpenGranteePeerId } from "../open/types.js";
 import { findA2aContext } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import type { A2aContext } from "../store/types.js";
 import type { A2aWireEnvelopeRead } from "../wire/envelope.js";
+import { a2aChatHoldsOnlyPairedConversations } from "./invites.js";
 import type { A2aChatJoinHostRefusal } from "./join-refusals.js";
 import { a2aChatInviteState, findA2aChatInviteByDigest, getA2aChatInvite, takeA2aChatInviteUse } from "./store.js";
 
@@ -111,6 +115,16 @@ export async function admitA2aChatJoin(
   // costs the invite no use.
   if (!isA2aGrantUsable(grant.state)) {
     return refuse("join_invalid", `the grant is ${grant.state}`, fields);
+  }
+  // A PAIRED GRANT, NEVER A PUBLIC LINK'S. The open route strips the envelope a
+  // token rides in, so a visitor cannot get here; this holds whichever route a
+  // join arrives on. And the room is still one of paired installations only
+  // (`invites.ts` says why a public link's chat is never a room).
+  if (isA2aOpenGranteePeerId(grant.granteePeerId)) {
+    return refuse("join_invalid", "a public link's conversation cannot join a chat", fields);
+  }
+  if (!a2aChatHoldsOnlyPairedConversations(invite.localSessionKey)) {
+    return refuse("join_invalid", "the invited chat holds a public link's conversation", fields);
   }
   const existing = findA2aContext({ grantId, peerContextId: params.peerContextId });
   if (existing) {

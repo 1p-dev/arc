@@ -317,7 +317,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
       "`open` puts a SANDBOXED agent on a public A2A endpoint anybody can talk to, in one step and with no approval, and returns the address once: give it to your operator or put it where it was going, because it is not shown again. " +
       "ASK YOUR OPERATOR FIRST whether they want a daily turn allowance, a per-conversation turn cap or a retention window; all three are off unless they say otherwise, because an arbitrary limit can cut a customer off mid-conversation. Flood protection is always on either way. " +
       "`open_update` changes those, `open_suspend` stops the link, `open_resume` starts it again, `open_rotate` gives it a new address and ends the conversations on the old one, `open_close` ends it for good. " +
-      "`invite` makes a link another connection uses to join THIS chat, when this chat is one another installation or a visitor started with an agent published here; it works a week unless `expiresInDays` says otherwise, for any number of joins unless `maxUses` says otherwise, and it gives nobody access to the agent: only an installation that already holds a live grant for it can join. The link is shown once. " +
+      "`invite` makes a link another connection uses to join THIS chat, when this chat is one another installation started with an agent published here (never a public link's chat); it works a week unless `expiresInDays` says otherwise, for any number of joins unless `maxUses` says otherwise, and it gives nobody access to the agent: only an installation that already holds a live grant for it can join. The link is shown once. " +
       "`join` takes such a link from another installation and joins its chat from THIS chat, over the grant this installation already holds for that agent; what you then send that agent with `teammate` lands in their chat. " +
       "ENTERING A CODE IS NOT AVAILABLE HERE, on either side: the person who owns the shared agent types it on their own Connections page, and this tool has no action and no argument for it.",
     parameters: {
@@ -821,7 +821,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           if (!result.ok) {
             if (result.reason === "not_hosted_chat") {
               return text(
-                "This chat cannot be joined: only a chat another installation or a visitor started with an agent published here has anybody to invite in. Nothing was made.",
+                "This chat cannot be joined: only a chat another installation started with an agent published here can hold more than one conversation, and a public link's chat never can. Nothing was made.",
               );
             }
             if (result.reason === "no_origin") {

@@ -21,7 +21,8 @@ import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcr
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
-import { findA2aContext, listA2aContextsForSession } from "../store/contexts.js";
+import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
+import { findA2aContext, listA2aContextsForSession, openA2aContext } from "../store/contexts.js";
 import { revokeA2aGrant } from "../store/grants.js";
 import { readEasyWireEnvelope, writeEasyWireEnvelope, type A2aWireAuthor } from "../wire/envelope.js";
 import { createA2aChatInvite } from "./invites.js";
@@ -284,6 +285,27 @@ describe("a join that is refused", () => {
     expect(await join(await room.connect(), token)).toMatchObject({ ok: false, reason: "join_used_up" });
     expect(contextCount()).toBe(before);
     expect(getA2aChatInvite(inviteId)?.uses).toBe(1);
+  });
+
+  it("refuses a public link's grant, and a room that has come to hold a public link's conversation", async () => {
+    const { inviteId, token } = await invite();
+    const visitor = await room.connect({ open: true });
+    const before = contextCount();
+    expect(await join(visitor, token)).toMatchObject({ ok: false, reason: "join_invalid" });
+    expectNothingWritten(inviteId, before);
+
+    await openA2aContext({
+      grantId: visitor.grantId,
+      role: "server",
+      peerContextId: "visitor-in-room",
+      localSessionKey: room.sessionKey,
+      localAgentId: ROOM_AGENT,
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+    });
+    const after = contextCount();
+    expect(await join(await room.connect(), token)).toMatchObject({ ok: false, reason: "join_invalid" });
+    expect(contextCount()).toBe(after);
+    expect(getA2aChatInvite(inviteId)?.uses).toBe(0);
   });
 
   it("refuses a join over a revoked grant without taking a use", async () => {

@@ -9,11 +9,13 @@
  * ordinary management, under the same authorisation as publishing: the people
  * it can reach have been approved already, by a person entering a code.
  *
- * ONLY A HOSTED CHAT OF A PUBLISHED AGENT. The chat a paired installation or a
- * visitor started with an agent this instance published: a live server-role
- * conversation in it names the grant, and the grant names the publication the
- * invite is bound to. An operator's own chat, a direct chat with an agent we
- * imported and a teammate thread have no publication and are refused.
+ * ONLY A HOSTED CHAT OF A PUBLISHED AGENT, WITH PAIRED INSTALLATIONS IN IT. The
+ * chat a paired installation started with an agent this instance published: a
+ * live server-role conversation in it names the grant, and the grant names the
+ * publication the invite is bound to. An operator's own chat, a direct chat with
+ * an agent we imported and a teammate thread have no publication, and a public
+ * link's chat holds a stranger (`a2aChatHoldsOnlyPairedConversations`); all are
+ * refused.
  *
  * THE LINK IS SHOWN ONCE. The row keeps the token's digest, never the token
  * (`store.ts`), so a lost link is replaced by a new invite rather than read
@@ -23,7 +25,9 @@
 import { randomUUID } from "node:crypto";
 import { findA2aHostedConversation } from "../conversation/admission.js";
 import { mintA2aOpenServerSecret } from "../open/server-secret.js";
+import { isA2aOpenGranteePeerId } from "../open/types.js";
 import { authorizeA2aPairingManagement, type A2aPairingCaller } from "../pairing/authz.js";
+import { listA2aContextsForSession } from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
 import { getSelfA2aPeer } from "../store/peers.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
@@ -50,7 +54,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type A2aChatInviteRefusal =
   | "missing_scope"
-  /** The chat is not one a peer or a visitor started with an agent published here. */
+  /** The chat is not one a paired installation started with an agent published here. */
   | "not_hosted_chat"
   /** An expiry or a use limit that is not a whole number in range. */
   | "invalid_invite"
@@ -108,7 +112,30 @@ export function resolveA2aHostedChatPublication(sessionKey: string): A2aPublishe
   const publication = grant ? getA2aPublishedAgent(grant.publicationId) : null;
   const self = getSelfA2aPeer();
   // Ours, or nothing: a hosted chat is for an agent this instance publishes.
-  return publication && self && publication.hostPeerId === self.peerId ? publication : null;
+  if (!publication || !self || publication.hostPeerId !== self.peerId) {
+    return null;
+  }
+  return a2aChatHoldsOnlyPairedConversations(sessionKey) ? publication : null;
+}
+
+/**
+ * Whether every conversation in a chat is with a PAIRED installation.
+ *
+ * A PUBLIC LINK'S CHAT IS NEVER A ROOM. A visitor's chat belongs to a sandboxed
+ * agent, and a chat holding more than one conversation sends that agent's
+ * ordinary replies to every party in it (the team room's addressed sends,
+ * `lane/a2a-tr1`): a visitor's words and the agent's answers to them would
+ * reach whoever joined. So a chat with any conversation on a public link's
+ * grant cannot be invited into, and a join is admitted over a paired grant
+ * only (`join-host.ts`).
+ */
+export function a2aChatHoldsOnlyPairedConversations(sessionKey: string): boolean {
+  return listA2aContextsForSession(sessionKey)
+    .filter((context) => context.role === "server")
+    .every((context) => {
+      const grant = getA2aGrant(context.grantId);
+      return grant !== null && !isA2aOpenGranteePeerId(grant.granteePeerId);
+    });
 }
 
 /** A whole number in range, the default when absent, or null when it is neither. */
@@ -139,7 +166,8 @@ export async function createA2aChatInvite(input: {
     return {
       ok: false,
       reason: "not_hosted_chat",
-      detail: "only a chat another installation or a visitor started with an agent published here can be joined",
+      detail:
+        "only a chat another installation started with an agent published here can be joined, and never a public link's chat",
     };
   }
   const days = wholeNumber(input.expiresInDays, A2A_CHAT_INVITE_DEFAULT_DAYS, A2A_CHAT_INVITE_MAX_DAYS);

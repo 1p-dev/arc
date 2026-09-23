@@ -302,7 +302,7 @@ export const A2A_MANAGEMENT_TOOL_ACTIONS = [
   /**
    * Invite another connection into THIS hosted chat, and get the link back once.
    *
-   * Only in a chat another installation or a visitor started with an agent
+   * Only in a chat another installation started with an agent
    * published here. The link opens nothing by itself: whoever uses it must
    * already hold a live grant for this agent.
    */
