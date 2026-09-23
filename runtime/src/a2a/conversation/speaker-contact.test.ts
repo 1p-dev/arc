@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveOrchestrationDbPath } from "../../easy-db/orchestration-store-path.js";
 import { closeOrchestrationDb, getOrchestrationDb } from "../../easy-db/orchestration-store.js";
 import {
@@ -9,6 +9,8 @@ import {
   getContact,
   getContactList,
   listContacts,
+  localContactAvatarRef,
+  setContactAvatarRef,
   updateChannel,
 } from "../../flowdown/runtime/contacts.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
@@ -38,6 +40,13 @@ import {
  * creating two contacts for one person, and a claim (a name, a declaration, a
  * reply we asked for) being filed as something the platform proved.
  */
+
+// The real store, with the picture write counted: an unchanged picture must
+// not reach it at all.
+vi.mock("../../flowdown/runtime/contacts.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../flowdown/runtime/contacts.js")>();
+  return { ...actual, setContactAvatarRef: vi.fn(actual.setContactAvatarRef) };
+});
 
 const REMOTE = createA2aTestKeys();
 const SUBJECT = "Rae_subject-id_0123456789abcdefABCDEFxyz";
@@ -233,6 +242,94 @@ describe("a connected instance's speaker", () => {
     expect(list?.name).not.toBe(CONNECTIONS_LIST_NAME);
     expect(list?.name.startsWith(CONNECTIONS_LIST_NAME)).toBe(true);
     expect(connections()).toHaveLength(1);
+  });
+});
+
+describe("a speaker's picture", () => {
+  const FACE = "/__avatars__/shared/peer-0123456789abcdef0123456789abcdef01234567?v=1";
+  const NEW_FACE = "/__avatars__/shared/peer-0123456789abcdef0123456789abcdef01234567?v=2";
+  const pictureWrites = vi.mocked(setContactAvatarRef);
+
+  beforeEach(() => {
+    pictureWrites.mockClear();
+  });
+
+  it("is filed with a new contact in the same insert", async () => {
+    await setUp("acme");
+    const first = await resolveA2aSpeakerContact(connected({ avatarRef: FACE }));
+    expect(getContact(first!.contactId)?.avatarRef).toBe(FACE);
+    expect(pictureWrites).not.toHaveBeenCalled();
+  });
+
+  it("costs nothing while it is unchanged, and one write when it changes", async () => {
+    await setUp("acme");
+    const first = await resolveA2aSpeakerContact(connected({ avatarRef: FACE }));
+    await resolveA2aSpeakerContact(connected({ avatarRef: FACE }));
+    await resolveA2aSpeakerContact(connected({ avatarRef: FACE }));
+    expect(pictureWrites, "an unchanged picture was written").not.toHaveBeenCalled();
+
+    await resolveA2aSpeakerContact(connected({ avatarRef: NEW_FACE }));
+    expect(pictureWrites).toHaveBeenCalledTimes(1);
+    expect(getContact(first!.contactId)?.avatarRef).toBe(NEW_FACE);
+    await resolveA2aSpeakerContact(connected({ avatarRef: NEW_FACE }));
+    expect(pictureWrites).toHaveBeenCalledTimes(1);
+  });
+
+  it("is added to a contact filed before it had one, and kept when a message comes without one", async () => {
+    await setUp("acme");
+    const first = await resolveA2aSpeakerContact(connected());
+    expect(getContact(first!.contactId)).not.toHaveProperty("avatarRef");
+
+    await resolveA2aSpeakerContact(connected({ avatarRef: FACE }));
+    expect(getContact(first!.contactId)?.avatarRef).toBe(FACE);
+
+    await resolveA2aSpeakerContact(connected());
+    expect(getContact(first!.contactId)?.avatarRef).toBe(FACE);
+    expect(pictureWrites).toHaveBeenCalledTimes(1);
+  });
+
+  it("reaches a contact found on the upgrade path too", async () => {
+    await setUp("acme");
+    const first = await resolveA2aSpeakerContact(connected({ signedRequest: false }));
+    // Signed now, so the channel is upgraded through the write path, and the
+    // picture rides the same resolution.
+    await resolveA2aSpeakerContact(connected({ avatarRef: FACE }));
+    expect(getContact(first!.contactId)).toMatchObject({
+      avatarRef: FACE,
+      channels: [expect.objectContaining({ verified: true })],
+    });
+  });
+
+  it("refuses anything but a path this instance serves, on a new contact and a known one", async () => {
+    await setUp("acme");
+    const refused = [
+      "https://peer.example/avatar.png",
+      "//peer.example/avatar.png",
+      "/\\peer.example/avatar.png",
+      "data:image/png;base64,AAAA",
+      "javascript:alert(1)",
+      "__avatars__/relative.png",
+      "/__avatars__/with space.png",
+      `/${"a".repeat(600)}`,
+    ];
+    for (const [index, ref] of refused.entries()) {
+      expect(localContactAvatarRef(ref), ref).toBeNull();
+      const made = await resolveA2aSpeakerContact(
+        connected({ subjectId: `${SUBJECT.slice(0, 30)}${index}`, avatarRef: ref }),
+      );
+      expect(getContact(made!.contactId), ref).not.toHaveProperty("avatarRef");
+    }
+    const known = await resolveA2aSpeakerContact(connected({ avatarRef: FACE }));
+    for (const ref of refused) {
+      await resolveA2aSpeakerContact(connected({ avatarRef: ref }));
+      await expect(setContactAvatarRef(known!.contactId, ref)).resolves.toBe(false);
+    }
+    expect(getContact(known!.contactId)?.avatarRef).toBe(FACE);
+    // Written round the guard, a row still never hands one out.
+    getOrchestrationDb()
+      .prepare("UPDATE contacts SET avatarRef = ? WHERE id = ?")
+      .run("//peer.example/x", known!.contactId);
+    expect(getContact(known!.contactId)).not.toHaveProperty("avatarRef");
   });
 });
 

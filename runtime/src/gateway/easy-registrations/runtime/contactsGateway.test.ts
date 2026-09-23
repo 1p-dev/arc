@@ -14,7 +14,12 @@ import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../../easy-db/orchestration-store.js";
-import { addChannel, createContact, createContactList } from "../../../flowdown/runtime/contacts.js";
+import {
+  addChannel,
+  createContact,
+  createContactList,
+  setContactAvatarRef,
+} from "../../../flowdown/runtime/contacts.js";
 import { registerContactsGateway } from "./contactsGateway.js";
 
 type Handler = (ctx: {
@@ -196,6 +201,22 @@ describe("contacts.list for the People & agents tab", () => {
     expect(await ids(handlers, { limit: 2, offset: 0 })).toEqual({ ids: ["agent-a", "agent-d"], total: 5 });
     expect(await ids(handlers, { limit: 2, offset: 2 })).toEqual({ ids: ["person-b", "person-e"], total: 5 });
     expect(await ids(handlers, { limit: 2, offset: 4 })).toEqual({ ids: ["visitor-c"], total: 5 });
+  });
+
+  it("carries a contact's picture on the list and the get, and nothing for one without", async () => {
+    seed();
+    const face = "/__avatars__/shared/peer-0123456789abcdef0123456789abcdef01234567?v=1";
+    await setContactAvatarRef("agent-a", face);
+    const handlers = registerAndCapture();
+
+    const listed = await call(handlers, "contacts.list", { listId: "list_people", isAgent: true });
+    const byId = new Map(
+      (listed.data.contacts as Array<{ id: string; avatarRef?: string }>).map((row) => [row.id, row]),
+    );
+    expect(byId.get("agent-a")?.avatarRef).toBe(face);
+    expect(byId.get("agent-d")).not.toHaveProperty("avatarRef");
+    const got = await call(handlers, "contacts.get", { id: "agent-a" });
+    expect((got.data.contact as { avatarRef?: string }).avatarRef).toBe(face);
   });
 
   it("sorts the most recently changed first when asked, and by name otherwise", async () => {

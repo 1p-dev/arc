@@ -19,6 +19,7 @@ import {
   getChannel,
   getContact,
   resolveContactRef,
+  setContactAvatarRef,
 } from "../../../flowdown/runtime/contacts.js";
 import { createContactsManageTool } from "./contactsAgentTools.js";
 
@@ -91,6 +92,19 @@ describe("contacts_manage for remote parties", () => {
 
     const missing = await tool("bay")({ action: "contact.get", id: "c-0000" });
     expect(missing).toMatchObject({ status: "error", error: "not_found" });
+  });
+
+  it("shows a contact's picture, and gives an agent no way to set one", async () => {
+    const { contact } = seedVisitor();
+    const face = "/__avatars__/shared/peer-0123456789abcdef0123456789abcdef01234567?v=1";
+    await setContactAvatarRef(contact.id, face);
+    const got = await tool("bay")({ action: "contact.get", id: contact.handle });
+    expect(got.contact).toMatchObject({ id: contact.id, avatarRef: face });
+    const listed = await tool("bay")({ action: "list", listId: CONNECTIONS_LIST_ID });
+    expect(listed.contacts).toEqual([expect.objectContaining({ avatarRef: face })]);
+
+    await tool("bay")({ action: "contact.update", id: contact.handle, avatarRef: "/__avatars__/other", tags: ["x"] });
+    expect(getContact(contact.id)).toMatchObject({ avatarRef: face, tags: ["x"] });
   });
 
   it("records an agent's verify and unverify as that agent, whatever the arguments claim", async () => {

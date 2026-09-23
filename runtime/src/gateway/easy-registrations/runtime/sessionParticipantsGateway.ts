@@ -11,7 +11,7 @@
 //
 // What it answers is what the page draws and nothing else: the stored
 // attribution the chat's rows carry (to match them), and the contact's name,
-// handle, agent-or-person and whether any of its channels is verified. The
+// handle, picture, agent-or-person and whether any of its channels is verified. The
 // conversation's context key and the contact's channel addresses stay here.
 
 import { getContact } from "../../../flowdown/runtime/contacts.js";
@@ -33,6 +33,8 @@ export type SessionParticipantContactView = {
   isAgent: boolean;
   /** Any of the contact's channels is verified. */
   verified: boolean;
+  /** The contact's picture, a bare path this instance serves. Absent when there is none. */
+  avatarRef?: string;
 };
 
 export type SessionParticipantView = {
@@ -67,6 +69,7 @@ function contactView(contactId: string | undefined): SessionParticipantContactVi
     ...(handle ? { handle } : {}),
     isAgent: contact.isAgent,
     verified: contact.channels.some((channel) => channel.verified),
+    ...(contact.avatarRef ? { avatarRef: contact.avatarRef } : {}),
   };
 }
 

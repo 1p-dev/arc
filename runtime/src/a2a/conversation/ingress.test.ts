@@ -645,6 +645,9 @@ describe("receiving a peer's message", () => {
     // The row carries the path the store serves, and the store has the bytes.
     const key = /\/shared\/([^?]+)/.exec(refs[0] ?? "")?.[1] ?? "";
     expect(findA2aSharedAvatar(key)).not.toBeNull();
+    // The contact they are filed under wears the same face, so the People &
+    // agents tab and a chat with no row picture draw it too.
+    expect(listContacts({ listId: CONNECTIONS_LIST_ID }).map((contact) => contact.avatarRef)).toEqual([refs[0]]);
     resetA2aPeerPictureMemory();
   });
 
@@ -709,6 +712,10 @@ describe("receiving a peer's message", () => {
       // beginning with one slash, never a peer's address.
       expect(author?.avatarRef).toBe(findA2aSharedAvatarPath("acme-researcher"));
       expect(author?.avatarRef).toMatch(/^\/(?!\/)/);
+      // And the contact the imported agent is filed under here carries it.
+      expect(listContacts({ listId: CONNECTIONS_LIST_ID })).toEqual([
+        expect.objectContaining({ isAgent: true, avatarRef: author?.avatarRef }),
+      ]);
     });
 
     it("carries none when no picture was stored", async () => {
@@ -733,6 +740,9 @@ describe("receiving a peer's message", () => {
       );
       expect(deliveredAuthor()).toMatchObject({ kind: "human", displayName: "Dana" });
       expect(deliveredAuthor()).not.toHaveProperty("avatarRef");
+      expect(listContacts({ listId: CONNECTIONS_LIST_ID })).toEqual([
+        expect.not.objectContaining({ avatarRef: expect.anything() }),
+      ]);
     });
   });
 

@@ -15,6 +15,7 @@ import {
   createContactList,
   deleteContact,
   getContact,
+  setContactAvatarRef,
   updateContact,
 } from "../../../flowdown/runtime/contacts.js";
 
@@ -141,6 +142,24 @@ describe("session.participants.get", () => {
     // Nothing of the conversation's own key crosses to the page.
     expect(JSON.stringify(result.data)).not.toContain("ctx1");
     expect(JSON.stringify(result.data)).not.toContain("subject-b");
+  });
+
+  it("carries the contact's picture, and nothing in its place when it has none", async () => {
+    const face = "/__avatars__/shared/peer-0123456789abcdef0123456789abcdef01234567?v=1";
+    createContact({ id: "c_bot", listId: "list_connections", displayName: "Helper", kind: "external", isAgent: true });
+    createContact({ id: "c_betsy", listId: "list_connections", displayName: "Betsy", kind: "external" });
+    await setContactAvatarRef("c_bot", face);
+    session.participants = [
+      { id: "g1:ctx1", kind: "agent", displayName: "Helper", peerId: "peer_1", contactId: "c_bot", isAgent: true },
+      { id: "g1:ctx2", kind: "human", displayName: "Betsy", peerId: "peer_1", contactId: "c_betsy", isAgent: false },
+    ];
+
+    const participants = (await call({ sessionKey: KEY })).data.participants as Array<{
+      contact?: Record<string, unknown>;
+    }>;
+
+    expect(participants[0]?.contact?.avatarRef).toBe(face);
+    expect(participants[1]?.contact).not.toHaveProperty("avatarRef");
   });
 
   it("answers the stored attribution alone for a row with no contact, or a contact since deleted", async () => {

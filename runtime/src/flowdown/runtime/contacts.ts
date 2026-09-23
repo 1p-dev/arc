@@ -79,10 +79,40 @@ export function agentVerifier(agentId: string | undefined): string {
 
 type Row = Record<string, unknown>;
 
+/** Bounds a stored picture path; a served one is well under this. */
+const CONTACT_AVATAR_REF_MAX_LENGTH = 512;
+
+/**
+ * A contact picture reference, or null when it is not one this instance may
+ * hold: a bare path on this instance's own origin (`/__avatars__/...`).
+ *
+ * A URL is refused, and so is a path a browser would read as another host:
+ * `//host/...`, and `/\host/...`, which browsers normalise to the same thing.
+ * The picture in the column is what an `<img>` in the operator's browser asks
+ * for, so anything but our own path would be a request to somebody else.
+ * Applied on write and again on read, because a restored bundle writes the
+ * row as it came.
+ */
+export function localContactAvatarRef(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  if (!value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) {
+    return null;
+  }
+  // Printable ASCII only: a served path is percent-encoded, so a space, a
+  // control character or anything wider is not one of ours.
+  if (value.length > CONTACT_AVATAR_REF_MAX_LENGTH || !/^[\x21-\x7e]+$/.test(value)) {
+    return null;
+  }
+  return value;
+}
+
 function rowToContact(row: Row, channels: ContactChannel[]): Contact {
   const parsedMeta = row.metadata == null ? null : safeJson(row.metadata);
   const tagsParsed = safeJson(row.tags);
   const tags = Array.isArray(tagsParsed) ? tagsParsed.filter((v): v is string => typeof v === "string") : [];
+  const avatarRef = localContactAvatarRef(row.avatarRef);
   return {
     id: String(row.id),
     handle: handleOf(row),
@@ -91,6 +121,7 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
     displayName: String(row.displayName),
     kind: String(row.kind) as ContactKind,
     isAgent: Number(row.isAgent) === 1,
+    ...(avatarRef ? { avatarRef } : {}),
     isPrimary: Number(row.isPrimary) === 1,
     metadata: parsedMeta && !Array.isArray(parsedMeta) ? parsedMeta : null,
     tags,
@@ -809,6 +840,8 @@ export type ChannelContactRef = {
   isAgent: boolean;
   verified: boolean;
   verifiedBy: string | null;
+  /** The contact's picture (`localContactAvatarRef`), or null. Read so a changed one costs no second read. */
+  avatarRef: string | null;
 };
 
 function readChannelContactRef(channel: string, address: string): ChannelContactRef | null {
@@ -819,7 +852,7 @@ function readChannelContactRef(channel: string, address: string): ChannelContact
   const row = getDb()
     .prepare(
       `SELECT ch.id AS channelId, ch.contactId AS contactId, ch.verified AS verified,
-              ch.verifiedBy AS verifiedBy, c.isAgent AS isAgent
+              ch.verifiedBy AS verifiedBy, c.isAgent AS isAgent, c.avatarRef AS avatarRef
          FROM contact_channels ch JOIN contacts c ON c.id = ch.contactId
         WHERE ch.channel = ? AND ch.address = ?
         ORDER BY (ch.listId = ?) DESC
@@ -835,6 +868,7 @@ function readChannelContactRef(channel: string, address: string): ChannelContact
     isAgent: Number(row.isAgent) === 1,
     verified: Number(row.verified) === 1,
     verifiedBy: (row.verifiedBy as string | null) ?? null,
+    avatarRef: localContactAvatarRef(row.avatarRef),
   };
 }
 
@@ -852,6 +886,8 @@ export type EnsureChannelContactInput = {
     kind: ContactKind;
     isAgent: boolean;
     metadata?: Record<string, unknown> | null;
+    /** Their picture, filed with them; a reference `localContactAvatarRef` refuses is dropped. */
+    avatarRef?: string;
   };
   /**
    * The platform proved this address itself on this occasion. A new channel
@@ -984,9 +1020,10 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
         const listCreated = ensureConnectionsListInTx(now);
         const contactId = `contact_${ulid()}`;
         const channelId = `cch_${ulid()}`;
+        const avatarRef = localContactAvatarRef(input.create.avatarRef);
         db.prepare(
-          `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, isPrimary, metadata, tags, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, '[]', ?, ?)`,
+          `INSERT INTO contacts (id, handle, listId, workspaceId, displayName, kind, isAgent, avatarRef, isPrimary, metadata, tags, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, '[]', ?, ?)`,
         ).run(
           ...sqlParams(
             contactId,
@@ -996,6 +1033,7 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
             input.create.displayName,
             input.create.kind,
             input.create.isAgent ? 1 : 0,
+            avatarRef,
             input.create.metadata == null ? null : JSON.stringify(input.create.metadata),
             now,
             now,
@@ -1027,6 +1065,7 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
             isAgent: input.create.isAgent,
             verified: input.verified,
             verifiedBy: input.verified ? (input.verifiedBy ?? null) : null,
+            avatarRef,
             created: true,
             rekeyed: false,
           },
@@ -1055,6 +1094,33 @@ export async function ensureChannelContact(input: EnsureChannelContactInput): Pr
     }
   }
   return result;
+}
+
+/**
+ * File a contact's picture, when it differs from the one on the row.
+ *
+ * For the ingress, which knows the stored picture from its one read
+ * (`ChannelContactRef.avatarRef`) and calls this only when the speaker's
+ * differs, so a speaker whose picture did not change costs nothing here. The
+ * statement compares again under the write lock (`IS NOT`), so a repeat or a
+ * race writes nothing. A reference `localContactAvatarRef` refuses is never
+ * written. Nobody sets a contact's picture by hand, so there is no operator's
+ * choice to protect; `updatedAt` is left alone because the picture is the
+ * platform's record, not an edit (the "last changed" sort says so).
+ *
+ * @returns true when the row changed.
+ */
+export async function setContactAvatarRef(contactId: string, avatarRef: string): Promise<boolean> {
+  const ref = localContactAvatarRef(avatarRef);
+  if (!ref) {
+    return false;
+  }
+  return await runOrchestrationWrite(() => {
+    const result = getDb()
+      .prepare("UPDATE contacts SET avatarRef = ? WHERE id = ? AND avatarRef IS NOT ?")
+      .run(...sqlParams(ref, contactId, ref));
+    return Number(result.changes) > 0;
+  });
 }
 
 // ---------------------------------------------------------------------------

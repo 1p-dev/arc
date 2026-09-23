@@ -139,6 +139,24 @@ describe("orchestration schema: a fresh store", () => {
     expect(schemaObjects(reopen())).toEqual(before);
   });
 
+  it("gives contacts every column added after the first schema, the picture last", () => {
+    expect(columns(getOrchestrationDb(), "contacts")).toEqual([
+      "id",
+      "listId",
+      "workspaceId",
+      "displayName",
+      "kind",
+      "isPrimary",
+      "metadata",
+      "createdAt",
+      "updatedAt",
+      "tags",
+      "isAgent",
+      "handle",
+      "avatarRef",
+    ]);
+  });
+
   it("stamps the flowdown schema version and seeds the main contact list", () => {
     const db = getOrchestrationDb();
     expect(db.prepare("SELECT value FROM meta WHERE key = 'flowdown_schema_version'").get()).toEqual({
