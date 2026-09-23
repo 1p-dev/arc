@@ -452,6 +452,58 @@ describe("finishing the import", () => {
   });
 });
 
+describe("where a shared agent's new chats land", () => {
+  const helper = { sessionKey: "agent:helper:main", agentId: "helper" };
+
+  async function publishing<T>(body: () => Promise<T>): Promise<T> {
+    process.env.EASY_GATEWAY_PUBLIC_URL = "https://host.example";
+    env.writeAgentsConfig([
+      { id: "main", name: "Main" },
+      { id: "helper", name: "Helper" },
+    ]);
+    try {
+      return await body();
+    } finally {
+      delete process.env.EASY_GATEWAY_PUBLIC_URL;
+    }
+  }
+
+  it("files them in a project the agent belongs to, and says so on publish, list and inspect", async () => {
+    await publishing(async () => {
+      const project = createProject({ name: "Acme" });
+      linkEntity("agent", "helper", project.id);
+      const said = await run({ action: "publish", agentId: "helper", projectId: project.id }, undefined, helper);
+      expect(said).toContain(`New chats with it go to the project "Acme" (${project.id})`);
+      const publication = listA2aPublications()[0];
+      expect(publication?.projectId).toBe(project.id);
+      expect(await run({ action: "list" }, undefined, helper)).toContain(`helper (new chats go to the project "Acme"`);
+      expect(await run({ action: "inspect", publicationId: publication?.publicationId }, undefined, helper)).toContain(
+        `New chats with it go to the project "Acme"`,
+      );
+    });
+  });
+
+  it("refuses a project the agent is not a member of, and leaves the publication where it was", async () => {
+    await publishing(async () => {
+      const project = createProject({ name: "Finance" });
+      const said = await run({ action: "publish", agentId: "helper", projectId: project.id }, undefined, helper);
+      expect(said).toContain("you are not a member of it");
+      expect(listA2aPublications()).toHaveLength(0);
+    });
+  });
+
+  it("puts them back in the default project on null", async () => {
+    await publishing(async () => {
+      const project = createProject({ name: "Acme" });
+      linkEntity("agent", "helper", project.id);
+      await run({ action: "publish", agentId: "helper", projectId: project.id }, undefined, helper);
+      await run({ action: "publish", agentId: "helper", projectId: null }, undefined, helper);
+      expect(listA2aPublications()[0]?.projectId).toBeUndefined();
+      expect(await run({ action: "list" }, undefined, helper)).not.toContain('"Acme"');
+    });
+  });
+});
+
 describe("what `list` says about pending pairings", () => {
   it("tells ours from theirs, and sends theirs to the real Requests tab", async () => {
     const asked = await run({ action: "request", url: SHARE_URL });

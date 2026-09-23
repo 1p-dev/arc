@@ -46,6 +46,7 @@ import {
   type A2aManagementToolArgs,
   type A2aToolCopyBox,
 } from "../../a2a/contract.js";
+import { resolveA2aHostedProjectId } from "../../a2a/conversation/admission.js";
 import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import { loadA2aInstanceIdentity, type A2aInstanceIdentity } from "../../a2a/identity.js";
 import { createA2aChatInvite } from "../../a2a/invites/invites.js";
@@ -81,10 +82,11 @@ import { A2A_NEUTRAL_SHARE_NAME } from "../../a2a/profile/share-profile.js";
 import { resolveImportedA2aTarget } from "../../a2a/service.js";
 import { listA2aGrants, listA2aImportedAgents } from "../../a2a/store/grants.js";
 import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
-import { getA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
+import { getA2aPeer, getSelfA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
 import { getA2aPublishedAgent } from "../../a2a/store/publications.js";
+import type { A2aPublishedAgent } from "../../a2a/store/types.js";
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { getSessionProjectId } from "../../projects/store.js";
+import { getProject, getSessionProjectId } from "../../projects/store.js";
 import { resolveAgentLocalResourcePrincipal } from "../policy/local-resource-principal.js";
 import { getAgentProfile } from "../registry/profiles.js";
 
@@ -254,6 +256,18 @@ export type A2aConnectionsToolDeps = {
   agentId?: string;
 };
 
+/**
+ * Where a publication's new chats land, as a name and the id to set it with.
+ *
+ * `resolveA2aHostedProjectId` is the one answer to that question, the one
+ * admission stamps a new chat with, so this cannot describe a project the chat
+ * would not actually go to.
+ */
+function hostedProjectPhrase(publication: A2aPublishedAgent): string {
+  const project = getProject(resolveA2aHostedProjectId(publication));
+  return project ? `the project "${project.name}" (${project.id})` : "the default project";
+}
+
 function describeImports(): string[] {
   return listA2aImportedAgents().map((row) => {
     const resolved = resolveImportedA2aTarget(row.localAgentId);
@@ -277,7 +291,7 @@ function describeConnections(): string {
     `Published here: ${
       publications
         .filter((publication) => publication.hostPeerId === (listA2aPeers().find((peer) => peer.isSelf)?.peerId ?? ""))
-        .map((publication) => publication.hostAgentId)
+        .map((publication) => `${publication.hostAgentId} (new chats go to ${hostedProjectPhrase(publication)})`)
         .join(", ") || "none"
     }`,
   );
@@ -358,6 +372,11 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           type: "boolean",
           description: "publish: mint a new link, so the one already given out stops working.",
         },
+        projectId: {
+          type: ["string", "null"],
+          description:
+            "publish: the project new chats with this agent land in here (an id from `project_list`), or null for the default project. Omit to leave it. Only a project you belong to.",
+        },
         grantId: { type: "string", description: "revoke: which grant to end." },
         localAgentId: { type: "string", description: "forget: which imported roster row." },
         requestId: {
@@ -425,7 +444,11 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
             const origin = resolveA2aExpectedOrigin();
             const link =
               origin && publication.shareToken ? a2aShareUrl({ origin, shareToken: publication.shareToken }) : null;
-            const named = `${publication.hostAgentId} on peer ${publication.hostPeerId}${publication.displayName ? ` ("${publication.displayName}")` : ""}`;
+            const named = `${publication.hostAgentId} on peer ${publication.hostPeerId}${publication.displayName ? ` ("${publication.displayName}")` : ""}${
+              publication.hostPeerId === getSelfA2aPeer()?.peerId
+                ? `\nNew chats with it go to ${hostedProjectPhrase(publication)}.`
+                : ""
+            }`;
             return link
               ? textWithCopyBox(`${named}\n${link}\n${HOW_TO_SHOW_IT}`, { kind: "share_link", value: link })
               : text(
@@ -461,14 +484,24 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
             ...(args.label ? { displayName: args.label } : {}),
             ...(args.description ? { description: args.description } : {}),
             ...(args.newLink ? { newLink: true } : {}),
+            // Where this agent's new chats land. Checked by the publish, which
+            // refuses a project this agent does not belong to.
+            ...(args.projectId === undefined
+              ? {}
+              : { projectId: typeof args.projectId === "string" && args.projectId.trim() ? args.projectId : null }),
             origin: resolveA2aExpectedOrigin(),
             caller: AGENT_CALLER,
           });
           if (!result.ok) {
+            if (result.reason === "unknown_project") {
+              return text(
+                "Could not publish: that project does not exist here, or you are not a member of it. `project_list` shows the ones you can use; null puts new chats back in the default project.",
+              );
+            }
             return text(`Could not publish: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`);
           }
           return textWithCopyBox(
-            `Published. The link to send the other person is:\n${result.shareUrl}\n` +
+            `Published. New chats with it go to ${hostedProjectPhrase(result.publication)}. The link to send the other person is:\n${result.shareUrl}\n` +
               `${HOW_TO_SHOW_IT} It grants nothing by itself: nobody has access until they ask with it and your operator enters the code they are given, ` +
               `under ${a2aConnectionsTabPhrase("requests")}. Entering that code is the one step no agent takes.`,
             { kind: "share_link", value: result.shareUrl },

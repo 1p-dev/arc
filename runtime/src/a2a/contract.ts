@@ -330,6 +330,12 @@ export type A2aManagementToolArgs = {
   description?: string;
   /** `publish`: mint a new link, so the one already given out stops working. */
   newLink?: boolean;
+  /**
+   * `publish`: the project new chats with this agent land in, on this side.
+   * Null puts them back in the default project; absent leaves it as it is.
+   * Refused unless the calling agent belongs to that project.
+   */
+  projectId?: string | null;
   /** `unpublish`, `inspect`: a publication. */
   publicationId?: string;
   /** `request`: the URL the other person sent. */

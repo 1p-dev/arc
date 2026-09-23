@@ -26,6 +26,8 @@ In the Easy chat the person sees the link, and the code, in a copy box beside th
 
 The card is written FOR the share, by you or the operator: a name and a line about what the agent does, for people at another company who have never met it. Do not hand over the agent's internal name or its configured description. The picture is the agent's own.
 
+New chats with a shared agent, from a connection or a public link, land in the project its publication names, or the default project when it names none. `publish` with `projectId` sets it (a project you belong to; null for the default), and `list` and `inspect` say where they go. An agent you import lands in the project of the chat you `claim` it from.
+
 `unpublish` stops offering it and ends every live grant. `revoke` ends one connection and leaves the others.
 
 ## Asking for one of theirs
