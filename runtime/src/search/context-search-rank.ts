@@ -109,6 +109,22 @@ export function mergeSameFileResults(winner: UnifiedResult, loser: UnifiedResult
   };
 }
 
+/**
+ * Which file a row is: its source and its path, never the path alone (#774).
+ * A relative path only names a file inside the index that returned it, and
+ * Memory Spaces are engram-shaped, so `memory.md` in one Space and `memory.md`
+ * in another are two files. Keyed on the path alone they became one row, which
+ * could carry one Space's text under the other Space's path and source.
+ *
+ * The source is the FIRST provider tag. Every merge below lists the row whose
+ * path the result carries first (`fold:a+fts5`), so a row merged by an earlier
+ * pass, or by the other query angle, still names its own source.
+ */
+function fileIdentity(r: UnifiedResult, normPath: string): string {
+  const source = r.provider.split("+", 1)[0] ?? "";
+  return `${source}\u0000${normPath}`;
+}
+
 export function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
   const seen = new Map<string, UnifiedResult>();
   const seenKeyByResult = new Map<UnifiedResult, string>();
@@ -140,8 +156,9 @@ export function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
 
     // Content dedup, and the whole rule it follows:
     //
-    //   - same file: fall through to the path merge below, which preserves both
-    //     sides' line ranges and sections (`mergeSameFileResults`);
+    //   - same file (same source AND same path, #774): fall through to the path
+    //     merge below, which preserves both sides' line ranges and sections
+    //     (`mergeSameFileResults`);
     //   - different files, identical snippets (one boilerplate paragraph copied
     //     into two documents): one row survives, the higher-scored one -- ties
     //     go to the copy carrying line information, then to the incumbent. It
@@ -163,8 +180,8 @@ export function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
         snippetSeen.set(snippetKey, r);
       } else {
         const dupNormPath = dup.path.replace(/:\d+(-\d+)?$/, "").trim();
-        const samePath = normPath !== "" && dupNormPath === normPath;
-        if (!samePath) {
+        const sameFile = normPath !== "" && fileIdentity(dup, dupNormPath) === fileIdentity(r, normPath);
+        if (!sameFile) {
           const dupScore = dup.score ?? -1;
           const score = r.score ?? -1;
           const incomingWins = score > dupScore || (score === dupScore && hasLineInfo(r) && !hasLineInfo(dup));
@@ -203,9 +220,10 @@ export function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
       continue;
     }
 
-    const existing = seen.get(normPath);
+    const fileKey = fileIdentity(r, normPath);
+    const existing = seen.get(fileKey);
     if (!existing) {
-      store(normPath, r);
+      store(fileKey, r);
     } else {
       // Keep the result with the higher score, or the one with a score if the
       // other lacks one -- but merge so the loser's line ranges and sections
@@ -214,7 +232,7 @@ export function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
       const newScore = r.score ?? -1;
       const merged = newScore > existingScore ? mergeSameFileResults(r, existing) : mergeSameFileResults(existing, r);
       seenKeyByResult.delete(existing);
-      store(normPath, merged);
+      store(fileKey, merged);
     }
   }
 

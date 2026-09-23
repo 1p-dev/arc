@@ -1,9 +1,14 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, test, vi } from "vitest";
+import { createInMemorySessionStore } from "../acp/session.js";
+import { AcpGatewayAgent } from "../acp/translator.js";
+import { createAcpConnection } from "../acp/translator.test-helpers.js";
 import type { GetReplyOptions } from "../auto-reply/types.js";
 import { resolveSessionEntryByKey } from "../config/sessions.js";
+import type { GatewayClient } from "./client.js";
 import { __setMaxChatHistoryMessagesBytesForTest } from "./server-constants.js";
 import {
   connectOk,
@@ -449,6 +454,77 @@ describe("gateway server chat", () => {
         expect(again.ok).toBe(true);
         expect(again.payload?.status).toBe("ok");
       }, FAST_WAIT_OPTS);
+    });
+  });
+});
+
+describe("the ACP bridge's own session key (#771)", () => {
+  type RpcOutcome = { method: string; ok: boolean; error?: string };
+
+  /**
+   * The REAL bridge, talking to the real gateway over the test socket: every
+   * request it makes is a real RPC, and a refusal reaches the bridge as the
+   * error the gateway answered.
+   */
+  function bridgeOn(ws: Awaited<ReturnType<typeof startServerWithClient>>["ws"], outcomes: RpcOutcome[]) {
+    const gateway = {
+      request: async (method: string, params?: unknown) => {
+        const res = await rpcReq(ws, method, params);
+        outcomes.push({ method, ok: res.ok, error: res.error?.message });
+        if (!res.ok) {
+          throw new Error(res.error?.message ?? `${method} failed`);
+        }
+        return res.payload;
+      },
+    } as unknown as GatewayClient;
+    return new AcpGatewayAgent(createAcpConnection(), gateway, { sessionStore: createInMemorySessionStore() });
+  }
+
+  test("a new session whose client names no key is accepted by chat.send", async () => {
+    await withGatewayChatHarness(async ({ ws, createSessionDir }) => {
+      await connectOk(ws);
+      const sessionDir = await createSessionDir();
+      await writeMainSessionStore();
+      mockGetReplyFromConfigOnce(async () => undefined);
+
+      const outcomes: RpcOutcome[] = [];
+      const bridge = bridgeOn(ws, outcomes);
+      // No `_meta.sessionKey` and no `--session`: the bridge picks the key.
+      const { sessionId } = await bridge.newSession({ cwd: sessionDir, mcpServers: [] });
+      const prompted = bridge.prompt({ sessionId, prompt: [{ type: "text", text: "hello" }] });
+      prompted.catch(() => {});
+
+      await vi.waitFor(() => {
+        expect(outcomes.map((outcome) => outcome.method)).toContain("chat.send");
+      }, FAST_WAIT_OPTS);
+      // Before #771 the bridge's `acp:<uuid>` sat in the coding harness's key
+      // space, and the gateway refused it: "chat.send unavailable ACP session".
+      expect(outcomes.find((outcome) => outcome.method === "chat.send")).toEqual({
+        method: "chat.send",
+        ok: true,
+        error: undefined,
+      });
+
+      await bridge.cancel({ sessionId });
+      await expect(prompted).resolves.toEqual({ stopReason: "cancelled" });
+    });
+  });
+
+  test("a harness child key with no ACP runtime behind it is still refused", async () => {
+    await withGatewayChatHarness(async ({ ws, createSessionDir }) => {
+      await connectOk(ws);
+      await createSessionDir();
+      await writeMainSessionStore();
+
+      // The other side of the same gate: the bridge moved out of the harness's
+      // key space; the gate itself did not loosen.
+      const sendRes = await rpcReq(ws, "chat.send", {
+        sessionKey: `agent:main:acp:${randomUUID()}`,
+        message: "hello",
+        idempotencyKey: "idem-acp-child",
+      });
+      expect(sendRes.ok).toBe(false);
+      expect(sendRes.error?.message).toBe("chat.send unavailable ACP session");
     });
   });
 });
