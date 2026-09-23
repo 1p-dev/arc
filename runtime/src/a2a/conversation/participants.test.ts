@@ -26,13 +26,13 @@ import {
 
 const CHAT = "agent:wanda:main";
 const CONVERSATION = { contextKey: "grant-1:ctx-1", localSessionKey: CHAT };
-const RAE: TeamChatRemoteAuthor = {
+const RAE = {
   kind: "agent",
   displayName: "Rae",
   peerId: "peer-acme",
   avatarRef: "/__avatars__/shared/peer-abc?v=1",
-};
-const DANA: TeamChatRemoteAuthor = { kind: "human", displayName: "Dana", peerId: "peer-acme" };
+} satisfies TeamChatRemoteAuthor;
+const DANA = { kind: "human", displayName: "Dana", peerId: "peer-acme" } satisfies TeamChatRemoteAuthor;
 const RAE_CONTACT = { contactId: "contact_rae", channelId: "cch_rae", isAgent: true };
 const DANA_CONTACT = { contactId: "contact_dana", channelId: "cch_dana", isAgent: false };
 

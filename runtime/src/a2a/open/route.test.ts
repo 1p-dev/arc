@@ -99,7 +99,8 @@ function isSimpleContentType(value: string | null): boolean {
 }
 
 function allowedHeaders(headers: Record<string, unknown>): string[] {
-  return String(headers["access-control-allow-headers"] ?? "")
+  const value = headers["access-control-allow-headers"];
+  return (typeof value === "string" ? value : "")
     .split(",")
     .map((name) => name.trim().toLowerCase())
     .filter(Boolean);
@@ -149,9 +150,10 @@ describe("CORS, because the caller is a browser", () => {
       if (answer.headers["access-control-allow-origin"] !== "*") {
         throw new TypeError("CORS: no access-control-allow-origin");
       }
+      const contentType = answer.headers["content-type"];
       return new Response(answer.body, {
         status: answer.status,
-        headers: { "content-type": String(answer.headers["content-type"] ?? "") },
+        headers: { "content-type": typeof contentType === "string" ? contentType : "" },
       });
     };
 

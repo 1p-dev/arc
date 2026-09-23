@@ -217,7 +217,7 @@ describe("contacts_manage contact.merge", () => {
     const kept = createContact({ id: "kept", displayName: "Dana Example", kind: "customer" });
     const jailed = createContactsManageTool("default", "public-bot", true);
     const result = (await jailed.execute("call", { action: "contact.merge", id: visitor.id, into: kept.id })) as Result;
-    expect(result).toMatchObject({ status: "error", error: "not_allowed" });
+    expect(result).toMatchObject({ status: "error", error: "access_denied" });
     expect(resolveContactRef(visitor.id)).toBe(visitor.id);
   });
 

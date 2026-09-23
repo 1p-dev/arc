@@ -527,7 +527,7 @@ function doContactDelete(params: Record<string, unknown>): ToolResult {
  */
 async function doContactMerge(params: Record<string, unknown>, by: string, sandboxed: boolean): Promise<ToolResult> {
   if (sandboxed) {
-    return err("not_allowed", "A sandboxed agent cannot merge contacts.");
+    return err("access_denied", "A sandboxed agent cannot merge contacts.");
   }
   const from = optString(params.id);
   const into = optString(params.into);

@@ -35,6 +35,9 @@ vi.mock("../../config/sessions.js", () => ({
   updateSessionStore: vi.fn(async () => {}),
   upsertSessionStoreEntry: vi.fn(async () => {}),
   mutateSessionStoreEntry: vi.fn(async () => {}),
+  // Read at module load by the chat title authority, reached through the
+  // session index; never called here.
+  SessionStore: {},
 }));
 
 vi.mock("../../infra/system-events.js", () => ({

@@ -6,7 +6,7 @@
  * never authority (`runtime/src/a2a/open/visitor-declaration.ts`, which reads
  * base64url of 16 to 64 characters). This module imports nothing, so the
  * runtime's own test can import it and prove every id minted here is one the
- * server reads (`runtime/src/a2a/open/visitor-declaration.web-sdk.test.ts`).
+ * server reads (`platform-tests/unit/web-sdk-visitor-id.test.ts`).
  */
 
 /** The key a stable visitor id rides under. */

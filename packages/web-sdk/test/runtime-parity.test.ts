@@ -58,8 +58,8 @@ describe("the metadata keys match the runtime's owners", () => {
   });
 
   it("sends the visitor id under the key the route reads (open/visitor-declaration.ts)", () => {
-    // That the ids themselves pass the route's check is proved on the runtime
-    // side, which imports both: open/visitor-declaration.web-sdk.test.ts.
+    // That the ids themselves pass the route's check is proved on the
+    // platform-tests side, which imports both: unit/web-sdk-visitor-id.test.ts.
     expect(VISITOR_METADATA_KEY).toBe(stringConst(runtime("open/visitor-declaration.ts"), "A2A_OPEN_VISITOR_METADATA_KEY"));
   });
 

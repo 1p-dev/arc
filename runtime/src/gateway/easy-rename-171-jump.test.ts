@@ -22,7 +22,7 @@ import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
 import { applyConfigOverrides } from "../config/runtime-overrides.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
-import { runEasyMigrations } from "../migrations/index.js";
+import { prepareEasyMigrations, runEasyMigrations } from "../migrations/index.js";
 import type { EasyMigrationRunSummary } from "../migrations/types.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { ensureGatewayStartupAuth } from "./startup-auth.js";
@@ -84,6 +84,11 @@ afterEach(() => {
 });
 
 const quietLogger = { info: () => {}, warn: () => {} };
+
+// Found by id: other migrations sort after the Easy step as the list grows.
+function easyNameAliasesResult(results: EasyMigrationRunSummary["results"]) {
+  return results.find((result) => result.id === "2026-09-01-easy-name-aliases");
+}
 
 /** Content-addressed tree snapshot: byte-level no-op means equal snapshots. */
 function snapshotTree(root: string): Record<string, string> {
@@ -206,7 +211,9 @@ async function bootOnce(): Promise<{
   const ownership = claimGatewayProcessOwnership();
   let migrations: EasyMigrationRunSummary;
   try {
-    migrations = runEasyMigrations({ log: quietLogger });
+    // As boot does: prepare (reads the Branding file), then run.
+    const prepared = await prepareEasyMigrations({ log: quietLogger });
+    migrations = runEasyMigrations({ log: quietLogger, prepared });
   } finally {
     ownership.release();
   }
@@ -327,12 +334,12 @@ describe("the 171 jump, tenant-shaped (env-pinned split layout)", () => {
         // Agents arrived byte-for-byte.
         expect(fs.readFileSync(agentFile)).toEqual(agentBytes);
 
-        // Every registered migration ran in id order, the Easy step last, and
-        // the Easy step was ADOPTED: a structural no-op behind the hard guard.
+        // Every registered migration ran in id order, and the Easy step was
+        // ADOPTED: a structural no-op behind the hard guard.
         const ids = first.migrations.results.map((result) => result.id);
         expect(ids).toEqual([...ids].toSorted());
-        expect(ids.at(-1)).toBe("2026-09-01-easy-name-aliases");
-        const aliasResult = first.migrations.results.at(-1);
+        expect(ids).toContain("2026-09-01-easy-name-aliases");
+        const aliasResult = easyNameAliasesResult(first.migrations.results);
         expect(aliasResult?.outcome).toBe("adopted");
 
         // Structural no-op: no Easy-named entry anywhere, the mountpoint-
@@ -504,7 +511,7 @@ describe("the 171 jump, bare-metal-shaped (mai: no path env at all)", () => {
         expect(converged.gateway?.auth?.token).toBe(first.authGeneratedToken);
 
         // The Easy step RAN here: this is the write surface.
-        const aliasResult = first.migrations.results.at(-1);
+        const aliasResult = easyNameAliasesResult(first.migrations.results);
         expect(aliasResult?.id).toBe("2026-09-01-easy-name-aliases");
         expect(aliasResult?.outcome).toBe("ran");
         expect(aliasResult?.verified).toBe(true);
@@ -625,7 +632,7 @@ describe("the re-homed install (mai, 2026-09-02: the real tree carries the Easy 
         // reason. (The journal line and the audit record that name the Easy
         // spelling are pinned in the migration's own suite, where `run` can be
         // driven past the adopt.)
-        const aliasResult = first.migrations.results.at(-1);
+        const aliasResult = easyNameAliasesResult(first.migrations.results);
         expect(aliasResult?.id).toBe("2026-09-01-easy-name-aliases");
         expect(aliasResult?.outcome).toBe("adopted");
         expect(fs.lstatSync(realHome).isSymbolicLink()).toBe(false);
@@ -662,7 +669,7 @@ describe("the fresh install (never learns the old name)", () => {
 
         const first = await bootOnce();
         expect(first.reconcile.reason).toBe("missing-config");
-        const aliasResult = first.migrations.results.at(-1);
+        const aliasResult = easyNameAliasesResult(first.migrations.results);
         expect(aliasResult?.id).toBe("2026-09-01-easy-name-aliases");
         expect(aliasResult?.outcome).toBe("adopted");
 
@@ -707,7 +714,7 @@ describe("the shipped boot order (source pin)", () => {
       "const authBootstrap = await prepareGatewayStartupConfig({",
       "configWriteOptions: startupAuthConfigRead.writeOptions,",
       "migrateProvidersStore(",
-      "runEasyMigrations()",
+      "runEasyMigrations({ prepared: await prepareEasyMigrations() })",
       'coreBootMark("before-plugins")',
     ];
     let cursor = -1;

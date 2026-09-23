@@ -210,6 +210,16 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // of this file; it is marked at birth by `toolRefusalResult` as well, and is
   // here so a copy of the same envelope arriving unmarked reads alike.
   "main_agent_only",
+  // `contacts_manage`: the operator's own card cannot be deleted or taken out
+  // of the main list; the sentence says to edit its name, description or
+  // picture instead.
+  "operator_card_protected",
+  // `contacts_manage` merge (`ContactMergeRefusal`): each sentence says what
+  // to do instead (pick another contact, trim the notes, drop the address).
+  "same_contact",
+  "already_merged",
+  "address_in_use",
+  "notes_too_long",
   // ── Absorbed from `memory/turn-failures.ts`, which kept a SECOND list of the
   // same fact (`EXPLORATORY_ERROR_CODES`) and a sentence regex beside it. Two
   // owners for one distinction is the habitat this defect kept coming back in:

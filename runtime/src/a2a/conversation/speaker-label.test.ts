@@ -21,8 +21,8 @@ import { createRemoteSpeakerResolver, readSessionParticipantsWithContacts } from
 
 const CHAT = "agent:wanda:a2a:0123456789abcdef";
 const CONVERSATION = { contextKey: "grant-1:ctx-1", localSessionKey: CHAT };
-const RAE: TeamChatRemoteAuthor = { kind: "agent", displayName: "Rae", peerId: "peer-acme" };
-const DANA: TeamChatRemoteAuthor = { kind: "human", displayName: "Dana", peerId: "peer-acme" };
+const RAE = { kind: "agent", displayName: "Rae", peerId: "peer-acme" } satisfies TeamChatRemoteAuthor;
+const DANA = { kind: "human", displayName: "Dana", peerId: "peer-acme" } satisfies TeamChatRemoteAuthor;
 
 let env: A2aTestEnvironment;
 

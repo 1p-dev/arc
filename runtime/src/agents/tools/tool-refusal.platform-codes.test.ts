@@ -209,6 +209,12 @@ describe("guard B: the producers are found by reading the tree", () => {
     "writeResult.error": "agents/tools/acpx-setup.ts",
     "permitted.code": "knowledge/memory-system-access.ts",
     "invocation.code": "gateway/easy-registrations/runtime/flowRunsTool.ts",
+    // `OperatorCardProtectedError`: `operator_card_protected`, registered in
+    // `tool-refusal.ts`.
+    "e.code": "flowdown/runtime/contacts.ts",
+    // `mergeContacts`: a `ContactMergeRefusal`, each registered in
+    // `tool-refusal.ts`.
+    "result.error": "flowdown/runtime/contacts.ts",
     // The jailed agent's search tool, visible to the census only since its
     // `err` stopped hiding behind its own comment. All three are descriptors
     // built in the same module and forwarded to `err` at the tool boundary.

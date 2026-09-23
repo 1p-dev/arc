@@ -10,8 +10,11 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { mintVisitorId, VISITOR_METADATA_KEY } from "../../../../packages/web-sdk/src/visitor.js";
-import { A2A_OPEN_VISITOR_METADATA_KEY, readA2aOpenVisitorDeclaration } from "./visitor-declaration.js";
+import { mintVisitorId, VISITOR_METADATA_KEY } from "../../packages/web-sdk/src/visitor.js";
+import {
+  A2A_OPEN_VISITOR_METADATA_KEY,
+  readA2aOpenVisitorDeclaration,
+} from "../../runtime/src/a2a/open/visitor-declaration.js";
 
 describe("the web SDK's visitor id, read by the open route", () => {
   it("is sent under the key the route reads", () => {
