@@ -26,6 +26,7 @@ import {
   A2A_OPEN_GRANTEE_PEER_ID,
   A2A_OPEN_GRANT_DIRECTION,
   A2A_OPEN_ROUTE_PREFIX,
+  A2A_UNNAMED_INSTALLATION_LABEL,
   a2aGranteeLabel,
   a2aOpenUrl,
   isA2aOpenGranteePeerId,
@@ -62,8 +63,11 @@ describe("the open vocabulary", () => {
     expect(a2aGranteeLabel(A2A_OPEN_GRANTEE_PEER_ID, null)).toBe(A2A_OPEN_GRANTEE_LABEL);
     // The inverse, so a rule that always said "the public link" could not pass.
     expect(a2aGranteeLabel("peer-1", { label: "Acme", keyId: "k".repeat(64) })).toBe("Acme");
-    expect(a2aGranteeLabel("peer-1", { keyId: "abcdef0123456789" })).toBe("abcdef012345");
-    expect(a2aGranteeLabel("peer-1", null)).toBe("a peer");
+    // Never the start of its key (operator, 2026-09-23): plain words instead.
+    expect(a2aGranteeLabel("peer-1", { keyId: "abcdef0123456789" })).toBe(A2A_UNNAMED_INSTALLATION_LABEL);
+    expect(a2aGranteeLabel("peer-1", { label: "  ", keyId: "abcdef0123456789" })).toBe(A2A_UNNAMED_INSTALLATION_LABEL);
+    expect(a2aGranteeLabel("peer-1", null)).toBe(A2A_UNNAMED_INSTALLATION_LABEL);
+    expect(A2A_UNNAMED_INSTALLATION_LABEL).toBe("Another installation");
   });
 
   it("names a peer that sent no name by the host it is called back at, before its key", () => {
@@ -73,7 +77,7 @@ describe("the open vocabulary", () => {
     expect(a2aGranteeLabel("peer-1", unnamed, "https://asker.example:8443")).toBe("asker.example:8443");
     // Our person's own name for it still wins, and an unreadable address names nobody.
     expect(a2aGranteeLabel("peer-1", { ...unnamed, label: "Acme" }, "https://asker.example")).toBe("Acme");
-    expect(a2aGranteeLabel("peer-1", unnamed, "not an address")).toBe("abcdef012345");
+    expect(a2aGranteeLabel("peer-1", unnamed, "not an address")).toBe(A2A_UNNAMED_INSTALLATION_LABEL);
     expect(a2aGranteeLabel(A2A_OPEN_GRANTEE_PEER_ID, null, "https://asker.example")).toBe(A2A_OPEN_GRANTEE_LABEL);
   });
 

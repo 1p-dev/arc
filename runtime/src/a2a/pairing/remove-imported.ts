@@ -32,6 +32,7 @@ import { pruneAgentConfig } from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "../../config/io.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { a2aGranteeLabel } from "../open/types.js";
 import { deleteA2aImportedAgent, getA2aGrant, getA2aImportedAgent, revokeA2aGrant } from "../store/grants.js";
 import { getA2aPeer } from "../store/peers.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
@@ -68,7 +69,8 @@ export async function removeImportedAgent(input: {
     await appendA2aPairingNotice({
       kind: "revoked",
       grantId: grant.grantId,
-      peerLabel: peer?.label ?? peer?.keyId.slice(0, 12) ?? "a peer",
+      // The one label every operator surface uses: never a key fragment.
+      peerLabel: a2aGranteeLabel(publication?.hostPeerId ?? "", peer, publication?.cardUrl),
       publication,
       direction: "import",
     });

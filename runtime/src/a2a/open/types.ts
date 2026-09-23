@@ -69,6 +69,13 @@ export function isA2aOpenGranteePeerId(value: unknown): boolean {
  */
 export const A2A_OPEN_GRANTEE_LABEL = "the public link";
 
+/**
+ * How an operator surface names an installation with no name and no known
+ * address. The Connections page says the same ("Another installation"); a
+ * notice sentence starts with it as often as not, so it is capitalised.
+ */
+export const A2A_UNNAMED_INSTALLATION_LABEL = "Another installation";
+
 export function a2aGranteeLabel(
   granteePeerId: string,
   peer: { label?: string; keyId: string } | null | undefined,
@@ -77,11 +84,14 @@ export function a2aGranteeLabel(
   if (isA2aOpenGranteePeerId(granteePeerId)) {
     return A2A_OPEN_GRANTEE_LABEL;
   }
-  // THE HOST BEFORE THE KEY. An instance that asked us sends no name for
+  // THE HOST, AND NEVER THE KEY. An instance that asked us sends no name for
   // itself (`pairing/peer-client.ts`, `A2aPairingRequestBody.label`), so unless
   // our person has named it, the address it asked to be called back at is what
-  // names it, as the Connections page names it.
-  return peer?.label ?? originHost(returnOrigin) ?? peer?.keyId.slice(0, 12) ?? "a peer";
+  // names it, as the Connections page names it. With neither, it is plain
+  // words: a key fragment is not a name (operator, 2026-09-23), and this label
+  // becomes a notice sentence and a new contact's connection name, where it
+  // outlives any later rename.
+  return peer?.label?.trim() || originHost(returnOrigin) || A2A_UNNAMED_INSTALLATION_LABEL;
 }
 
 function originHost(origin: string | undefined): string | undefined {

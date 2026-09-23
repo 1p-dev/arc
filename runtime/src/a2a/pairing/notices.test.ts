@@ -18,6 +18,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import type { EasyConfig } from "../../config/config.js";
 import { A2A_CONNECTIONS_TAB_LABELS } from "../contract.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
 import type { A2aPublishedAgent } from "../store/types.js";
@@ -66,15 +67,58 @@ describe("the agent label on a pairing notice", () => {
     ).toBe("Rae");
   });
 
-  it("keeps OUR own agent id on an EXPORT, which is our own word", () => {
+  it("keeps OUR own agent id on an EXPORT only when the agent has no name at all", () => {
     // The rule is about whose agent it is, not about the field. On an export
     // the publication is ours and it is shown to our own operator, so our own
-    // id is both safe and more useful than a neutral word.
+    // id is safe, and better than a neutral word when nothing names the agent.
     expect(
       a2aPairingNoticeAgentLabel(
         notice({ direction: "export", publication: publication({ hostAgentId: "researcher" }) }),
       ),
     ).toBe("researcher");
+    expect(
+      a2aPairingNoticeAgentLabel(
+        notice({ direction: "export", publication: publication({ hostAgentId: "researcher" }) }),
+        { agents: { list: [{ id: "researcher" }] } } as EasyConfig,
+      ),
+    ).toBe("researcher");
+  });
+
+  it("names OUR agent on an EXPORT as the agent list does, before the share's name", () => {
+    // Operator, 2026-09-23: a row that said "eira" was an agent the roster
+    // calls something else. The roster's order: identity.name, then name.
+    const ours = publication({ hostAgentId: "eira", displayName: "Testy" });
+    const cfg = (entry: Record<string, unknown>) => ({ agents: { list: [{ id: "eira", ...entry }] } }) as EasyConfig;
+    expect(
+      a2aPairingNoticeAgentLabel(
+        notice({ direction: "export", publication: ours }),
+        cfg({ name: "Eira", identity: { name: "Eira Lund" } }),
+      ),
+    ).toBe("Eira Lund");
+    expect(a2aPairingNoticeAgentLabel(notice({ direction: "export", publication: ours }), cfg({ name: "Eira" }))).toBe(
+      "Eira",
+    );
+    // No configured name: the share's name, then (above) the id.
+    expect(a2aPairingNoticeAgentLabel(notice({ direction: "export", publication: ours }), cfg({}))).toBe("Testy");
+    // And the sentence carries it.
+    expect(
+      a2aPairingNoticeTextForTests(
+        notice({ direction: "export", publication: ours }),
+        cfg({ identity: { name: "Eira Lund" } }),
+      ),
+    ).toBe("acme can now use Eira Lund.");
+  });
+
+  it("never looks a PEER'S agent up in our config, even when the ids collide", () => {
+    const theirs = publication({ hostAgentId: "eira", displayName: "Planner" });
+    const cfg = { agents: { list: [{ id: "eira", name: "Our Eira" }] } } as EasyConfig;
+    expect(a2aPairingNoticeAgentLabel(notice({ direction: "import", publication: theirs }), cfg)).toBe("Planner");
+    expect(
+      a2aPairingNoticeAgentLabel(
+        notice({ direction: "import", publication: publication({ hostAgentId: "eira" }) }),
+        cfg,
+      ),
+    ).toBe(A2A_NEUTRAL_SHARE_NAME);
   });
 
   it("falls back to the neutral word when the chain behind a grant has gone", () => {

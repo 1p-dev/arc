@@ -22,8 +22,8 @@
  */
 
 import { createHash } from "node:crypto";
-import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
-import { loadConfig } from "../../config/config.js";
+import { resolveAgentConfig, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { loadConfig, type EasyConfig } from "../../config/config.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { buildAgentMainSessionKey } from "../../routing/session-key.js";
 import {
@@ -63,24 +63,37 @@ import type { A2aPublishedAgent } from "../store/types.js";
  * falling back to it would put an arbitrary string into a line the module below
  * requires to stay one line.
  *
- * On an EXPORT the publication is OURS. `hostAgentId` is this instance's own id
- * for its own agent, shown to its own operator, and falling back to it is both
- * safe and more useful than a neutral word.
+ * On an EXPORT the publication is OURS, and the notice is read by our own
+ * operator, who knows the agent by the name the agent list gives it: its
+ * configured `identity.name`, then its `name` (the roster's own order,
+ * `listAgentsForGateway`). That comes first, then the share's name, and
+ * `hostAgentId` only when the agent has no name at all: it is this instance's
+ * own id for its own agent, so it is safe, but it is not a name (operator,
+ * 2026-09-23: a row that said "eira" was an agent the roster calls something
+ * else). The config is optional so a caller without one still gets the old,
+ * safe answer.
  *
  * The callers used to write `publication.displayName ?? publication.hostAgentId`
  * inline at six sites, three of them on the import side, and every one of those
  * three was the ruling broken. Taking the publication instead of a rendered
  * label is what makes a seventh site impossible to get wrong.
  */
-export function a2aPairingNoticeAgentLabel(notice: A2aPairingNotice): string {
+export function a2aPairingNoticeAgentLabel(notice: A2aPairingNotice, cfg?: EasyConfig): string {
   const named = notice.publication?.displayName?.trim();
-  if (named) {
-    return named;
+  if (notice.direction === "export" && notice.publication) {
+    return (
+      (cfg ? configuredAgentName(cfg, notice.publication.hostAgentId) : undefined) ||
+      named ||
+      notice.publication.hostAgentId
+    );
   }
-  if (notice.direction === "export") {
-    return notice.publication?.hostAgentId ?? A2A_NEUTRAL_SHARE_NAME;
-  }
-  return A2A_NEUTRAL_SHARE_NAME;
+  return named || A2A_NEUTRAL_SHARE_NAME;
+}
+
+/** The name the agent list shows for one of our agents, or undefined when it has none. */
+function configuredAgentName(cfg: EasyConfig, agentId: string): string | undefined {
+  const agent = resolveAgentConfig(cfg, agentId);
+  return agent?.identity?.name?.trim() || agent?.name?.trim() || undefined;
 }
 
 type A2aPairingNoticeCommon = {
@@ -139,8 +152,8 @@ export type A2aPairingNotice =
     });
 
 /** The card's profile, or undefined when there is nothing to draw with. */
-function noticeProfile(notice: A2aPairingNotice): A2aPairCardProfile | undefined {
-  const displayName = a2aPairingNoticeAgentLabel(notice).trim();
+function noticeProfile(notice: A2aPairingNotice, cfg?: EasyConfig): A2aPairCardProfile | undefined {
+  const displayName = a2aPairingNoticeAgentLabel(notice, cfg).trim();
   if (!displayName) {
     return undefined;
   }
@@ -148,8 +161,8 @@ function noticeProfile(notice: A2aPairingNotice): A2aPairCardProfile | undefined
   return { displayName, ...(avatarPath ? { avatarPath } : {}) };
 }
 
-function noticeText(notice: A2aPairingNotice): string {
-  const agentLabel = a2aPairingNoticeAgentLabel(notice);
+function noticeText(notice: A2aPairingNotice, cfg?: EasyConfig): string {
+  const agentLabel = a2aPairingNoticeAgentLabel(notice, cfg);
   if (notice.kind === "requested") {
     return notice.direction === "export"
       ? `${notice.peerLabel} asked to use ${agentLabel}. Open ${a2aConnectionsTabName("requests")} to review it and enter the code they give you. If you were not expecting it, enter nothing.`
@@ -176,8 +189,8 @@ function noticeText(notice: A2aPairingNotice): string {
 }
 
 /** The sentence a notice would carry, for the test that pins where it sends a person. */
-export function a2aPairingNoticeTextForTests(notice: A2aPairingNotice): string {
-  return noticeText(notice);
+export function a2aPairingNoticeTextForTests(notice: A2aPairingNotice, cfg?: EasyConfig): string {
+  return noticeText(notice, cfg);
 }
 
 // The trio has one owner: `../contract.ts`, which the UI lane reads too.
@@ -216,15 +229,15 @@ export async function appendA2aPairingNotice(notice: A2aPairingNotice): Promise<
     await appendSystemEntryInSessionLane({
       sessionKey,
       type: A2A_PAIR_CARD_TYPES[notice.kind],
-      text: noticeText(notice),
+      text: noticeText(notice, cfg),
       severity: "info",
       // Safe facts only. The code is never here.
       data: (notice.kind === "requested"
-        ? { requestId: notice.requestId, direction: notice.direction, profile: noticeProfile(notice) }
+        ? { requestId: notice.requestId, direction: notice.direction, profile: noticeProfile(notice, cfg) }
         : {
             grantId: notice.grantId,
             direction: notice.direction,
-            profile: noticeProfile(notice),
+            profile: noticeProfile(notice, cfg),
           }) satisfies A2aPairCardData,
       // Keyed on the subject so a retried approval, or the same pass rewritten
       // after a restart, is discarded by the transcript rather than said twice.

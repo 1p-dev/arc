@@ -58,7 +58,7 @@ let env: A2aTestEnvironment;
 let peer: A2aPeer;
 let grant: A2aGrant;
 
-async function setUp(label?: string): Promise<void> {
+async function setUp(label?: string, returnOrigin: string | null = "https://acme.example"): Promise<void> {
   const self = await ensureSelfA2aPeer();
   if (!self.ok) {
     throw new Error("self peer unavailable");
@@ -74,7 +74,7 @@ async function setUp(label?: string): Promise<void> {
     granteePeerId: peer.peerId,
     publicationId: publication.publicationId,
     state: "active",
-    returnOrigin: "https://acme.example",
+    ...(returnOrigin ? { returnOrigin } : {}),
   });
 }
 
@@ -109,6 +109,17 @@ afterEach(() => {
 });
 
 describe("a connected instance's speaker", () => {
+  it("files the connection by its host, else plain words, and never by the start of its key", async () => {
+    // Operator, 2026-09-23: a key fragment is not a name, and a contact's
+    // connection name outlives any later rename of the installation.
+    await setUp(undefined, null);
+    const filed = await resolveA2aSpeakerContact(connected());
+    const contact = getContact(filed!.contactId)!;
+    expect(contact.metadata).toMatchObject({ connection: { name: "Another installation" } });
+    expect(contact.displayName).not.toContain(peer.keyId.slice(0, 8));
+    expect(JSON.stringify(contact.metadata?.connection)).not.toMatch(/"name":"[0-9a-f]{8,}/);
+  });
+
   it("becomes one verified agent contact on the first message and is found, not made, after", async () => {
     await setUp("acme");
     const first = await resolveA2aSpeakerContact(connected());

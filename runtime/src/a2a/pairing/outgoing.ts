@@ -62,6 +62,7 @@
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
 import { resolveA2aExpectedOrigin } from "../http/request-url.js";
+import { a2aGranteeLabel } from "../open/types.js";
 import { normalizeA2aOrigin } from "../origin.js";
 import {
   A2A_PAIRING_CODE_MAX_ATTEMPTS,
@@ -825,7 +826,8 @@ export async function claimOutgoingPairingRequest(input: {
     await appendA2aPairingNotice({
       kind: "approved",
       grantId: grant.grantId,
-      peerLabel: peer.label ?? peer.keyId.slice(0, 12),
+      // The one label every operator surface uses: never a key fragment.
+      peerLabel: a2aGranteeLabel(peer.peerId, peer, named.cardUrl),
       publication: named,
       // The roster row, so the card can draw the picture this instance has
       // just imported rather than a nameless strip.
