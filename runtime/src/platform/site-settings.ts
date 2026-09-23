@@ -458,7 +458,7 @@ export function toClientSettings(
   delete out.siteLogoDataUrl;
   delete out.siteIconDataUrl;
   delete out.topbarLogoDataUrl;
-  delete (out as StoredSiteSettings).siteLogoFormatVersion;
+  delete (out as { siteLogoFormatVersion?: unknown }).siteLogoFormatVersion;
   if (opts?.includeHelpUrl !== false) {
     const helpUrl = resolveHelpUrl();
     if (helpUrl) {
