@@ -125,3 +125,70 @@ export function publicLinkConnectionFilter(publicationId: string): ContactConnec
 export function contactHandle(contact: { handle?: string | null } | null | undefined): string | undefined {
   return text(contact?.handle);
 }
+
+/**
+ * A remote speaker's contact as `session.participants.get` joins it: what a
+ * shared chat draws for them. The name is the contact's CURRENT one, so a
+ * rename anywhere reaches the chat; `verified` is any of its channels.
+ */
+export type RemoteSpeakerContact = {
+  id: string;
+  listId: string;
+  displayName: string;
+  handle?: string;
+  isAgent: boolean;
+  verified: boolean;
+};
+
+/**
+ * Which participant a chat row's author is: the stored attribution both carry
+ * (the connection, the kind and the name they arrived with). A row whose author
+ * the chat has no participant for keeps the name it was stored with.
+ */
+export function remoteSpeakerKey(author: { peerId: string; kind: string; displayName: string }): string {
+  return `${author.peerId}\u0000${author.kind}\u0000${author.displayName}`;
+}
+
+function readSpeakerContact(value: unknown): RemoteSpeakerContact | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const row = value as Record<string, unknown>;
+  const id = text(row.id);
+  const listId = text(row.listId);
+  const displayName = text(row.displayName);
+  if (!id || !listId || !displayName) return undefined;
+  const handle = text(row.handle);
+  return {
+    id,
+    listId,
+    displayName,
+    ...(handle ? { handle } : {}),
+    isAgent: row.isAgent === true,
+    verified: row.verified === true,
+  };
+}
+
+/**
+ * The speakers a shared chat can name by contact, by `remoteSpeakerKey`, and
+ * every key the chat has a participant for (with a contact or without one).
+ * Rows that will not read are dropped, never guessed at.
+ */
+export function speakerContactIndex(participants: readonly unknown[]): {
+  contacts: Map<string, RemoteSpeakerContact>;
+  keys: Set<string>;
+} {
+  const contacts = new Map<string, RemoteSpeakerContact>();
+  const keys = new Set<string>();
+  for (const value of participants) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const row = value as Record<string, unknown>;
+    const peerId = text(row.peerId);
+    const displayName = text(row.displayName);
+    const kind = row.kind === "agent" || row.kind === "human" || row.kind === "visitor" ? row.kind : undefined;
+    if (!peerId || !displayName || !kind) continue;
+    const key = remoteSpeakerKey({ peerId, kind, displayName });
+    keys.add(key);
+    const contact = readSpeakerContact(row.contact);
+    if (contact) contacts.set(key, contact);
+  }
+  return { contacts, keys };
+}

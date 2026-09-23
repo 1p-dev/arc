@@ -619,6 +619,7 @@ export function AgentRuntimeProvider({
     : null;
   const hostedChatView = useHostedChatView({
     hostedChat,
+    sessionKey: effectiveKey,
     messages,
     agentName: chatAgent?.identity?.name ?? chatAgent?.name ?? chatAgentId,
     agentSandboxed: chatAgent?.sandbox === true,

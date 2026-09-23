@@ -61,3 +61,12 @@ export async function contactsRename(gateway: GatewayClient, id: string, display
   const data = await call<{ contact: UiContact }>(gateway, "contacts.update", { id, displayName });
   return data.contact;
 }
+
+/**
+ * A shared chat's participants, joined with their contacts' current names
+ * (`session.participants.get`). Rows as sent; `speakerContactIndex` reads them.
+ */
+export async function sessionParticipantsGet(gateway: GatewayClient, sessionKey: string): Promise<unknown[]> {
+  const data = await call<{ participants?: unknown }>(gateway, "session.participants.get", { sessionKey });
+  return Array.isArray(data.participants) ? data.participants : [];
+}

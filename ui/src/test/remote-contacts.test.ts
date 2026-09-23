@@ -11,6 +11,8 @@ import {
   peerConnectionFilter,
   publicLinkConnectionFilter,
   readContactConnection,
+  remoteSpeakerKey,
+  speakerContactIndex,
 } from "@/lib/remoteContacts";
 
 /**
@@ -70,5 +72,31 @@ describe("reading a remote party's contact", () => {
     expect(contactHandle({ handle: "" })).toBeUndefined();
     expect(contactHandle({ handle: null })).toBeUndefined();
     expect(contactHandle({})).toBeUndefined();
+  });
+});
+
+describe("a shared chat's participants, indexed by speaker", () => {
+  it("keys each participant by connection, kind and stored name, with its contact when it has one", () => {
+    const betsy = { kind: "human", displayName: "Betsy", peerId: "peer_1" };
+    const old = { kind: "agent", displayName: "Helper", peerId: "peer_1" };
+    const index = speakerContactIndex([
+      { ...betsy, contact: { id: "c1", listId: "list_connections", displayName: "Betsy Smith", verified: true } },
+      old,
+      // Rows that will not read are dropped, never guessed at.
+      { kind: "notice", displayName: "Acme", peerId: "peer_1" },
+      { kind: "human", peerId: "peer_1" },
+      { ...betsy, peerId: "peer_2", contact: { id: "c2", displayName: "No list" } },
+      null,
+      "row",
+    ]);
+    expect([...index.keys].sort()).toEqual(
+      [remoteSpeakerKey(betsy), remoteSpeakerKey(old), remoteSpeakerKey({ ...betsy, peerId: "peer_2" })].sort(),
+    );
+    expect([...index.contacts.entries()]).toEqual([
+      [
+        remoteSpeakerKey(betsy),
+        { id: "c1", listId: "list_connections", displayName: "Betsy Smith", isAgent: false, verified: true },
+      ],
+    ]);
   });
 });

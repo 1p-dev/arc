@@ -8,7 +8,7 @@
 // only the footer link routes to the session. Routed here by UserMessage via
 // `metadata.custom.interSession` (runtime `provenance.kind === "inter_session"`).
 import { memo, useContext, useMemo } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, BadgeCheck } from "lucide-react";
 import { MessagePrimitive } from "@assistant-ui/react";
 import { useNavigate } from "react-router-dom";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
@@ -18,8 +18,10 @@ import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import {
   remoteAuthorPresentation,
+  type RemoteAuthorPresentation,
   type UiTeamChatRemoteAuthor,
 } from "@/lib/remoteAuthorPresentation";
+import { contactPagePath, remoteSpeakerKey } from "@/lib/remoteContacts";
 import {
   A2A_PEER_SEND_ROUTE_LABEL,
   REMOTE_AUTHOR_FALLBACK_NAME,
@@ -168,12 +170,18 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
     () => new Map(agents.map((agent) => [agent.id, agent])),
     [agents],
   );
+  const hosted = useHostedChat();
+  // THE CONTACT A REMOTE SPEAKER IS FILED UNDER, in a shared chat that has read
+  // its participants: their current name, the verified mark and the contact to
+  // open. A row the chat has no contact for keeps the name it was stored with.
+  const speakerContactFor = (author: UiTeamChatRemoteAuthor | undefined) =>
+    author && hosted ? hosted.speakerContacts.get(remoteSpeakerKey(author)) : undefined;
   // Who actually spoke, when the speaker is on another instance. The decision
   // is made in `lib/remoteAuthorPresentation`, so this component never reads an
   // A2A shape -- it renders the same name-avatar-tint layout it always has.
   const resolvedRemoteAuthor = teamChat?.remoteAuthor ?? remoteAuthor;
   const remotePresentation = resolvedRemoteAuthor
-    ? remoteAuthorPresentation(resolvedRemoteAuthor)
+    ? remoteAuthorPresentation(resolvedRemoteAuthor, speakerContactFor(resolvedRemoteAuthor))
     : null;
   const rosterSender = agentsById.get(sourceAgentId ?? "");
   // A person on the other instance is theirs, not an agent's: their own name and
@@ -200,7 +208,6 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // In a chat another instance STARTED that somebody is their person, who is
   // "Remote Operator" until a name is known. Everywhere else it stays the shared
   // agent it always was.
-  const hosted = useHostedChat();
   const unauthoredRemoteName =
     remotePeer && !remotePresentation ? (hosted ? REMOTE_OPERATOR_NAME : REMOTE_AUTHOR_FALLBACK_NAME) : undefined;
   // What THIS instance calls the connection the row came over, beside the name
@@ -234,7 +241,39 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // connection mark. A row written before they had spoken, or before the
   // record carried it, keeps the connection's name above.
   const peerSendRecipient =
-    peerSend && teamChat?.remoteRecipient ? remoteAuthorPresentation(teamChat.remoteRecipient) : null;
+    peerSend && teamChat?.remoteRecipient
+      ? remoteAuthorPresentation(teamChat.remoteRecipient, speakerContactFor(teamChat.remoteRecipient))
+      : null;
+  // A filed speaker's name opens their contact, where they are renamed, tagged
+  // and verified, with the tick beside it when a channel of theirs is verified.
+  // The handle is in the tooltip: the one id of theirs a person is shown.
+  const renderRemoteName = (presentation: RemoteAuthorPresentation | null, name: string, className: string) => {
+    const contact = presentation?.contact;
+    if (!contact) return <span className={className}>{name}</span>;
+    const label = contact.handle ? `Open ${name}'s contact (${contact.handle})` : `Open ${name}'s contact`;
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => navigate(contactPagePath(contact))}
+          className={`${className} cursor-pointer hover:underline`}
+          title={label}
+          aria-label={label}
+          data-remote-contact={contact.id}
+        >
+          {name}
+        </button>
+        {contact.verified ? (
+          <BadgeCheck
+            className="h-3.5 w-3.5 shrink-0 text-emerald-600"
+            role="img"
+            aria-label="Verified"
+            data-remote-verified="true"
+          />
+        ) : null}
+      </>
+    );
+  };
   const destinationAgent = agentsById.get(destinationAgentId ?? "") ?? {
     id: destinationAgentId ?? "agent",
   };
@@ -327,7 +366,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
                   className="h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-card shadow-sm"
                   draggable={false}
                 />
-                <span className="ml-1.5 min-w-0 truncate">{peerSendRecipient.displayName}</span>
+                {renderRemoteName(peerSendRecipient, peerSendRecipient.displayName, "ml-1.5 min-w-0 truncate")}
                 {connectionLabelMarkFor(teamChat?.remoteRecipient?.peerId)}
               </span>
             ) : peerSendRecipientName ? (
@@ -381,7 +420,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
           </>
         ) : (
           <>
-            <span className="truncate">{senderDisplayName}</span>
+            {renderRemoteName(remotePresentation, senderDisplayName, "truncate")}
             {connectionLabelMark}
             {showRemoteAgentBadge ? <RemoteAgentBadge /> : null}
           </>
