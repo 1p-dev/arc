@@ -186,6 +186,25 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     expect(new Set(lanes).size).toBe(lanes.length);
   });
 
+  it("keeps the two timing files out of the e2e lane and in their own lanes", () => {
+    // Run 35783009423: collected by the shared e2e lane as well, the turn-path
+    // budget failed on the load of fifty other files (300 > 130) while its own
+    // lane passed. The exclusion is in the e2e lane's COMMAND, so the config the
+    // two dedicated lanes run through still collects them.
+    const rows = sh(join(ROOT, "scripts/test-all.sh"), ["--list", "--with-e2e"]).split("\n");
+    const command = (lane: string) => rows.find((line) => line.startsWith(`${lane} `));
+    const timing = {
+      "runtime-turn-path": "src/gateway/turn-path-scan-budget.e2e.test.ts",
+      "runtime-concurrency": "src/gateway/concurrency-readiness.e2e.test.ts",
+    };
+    for (const [lane, file] of Object.entries(timing)) {
+      expect(command(lane), lane).toContain(file);
+      expect(command("runtime-e2e")).toContain(`--exclude ${file}`);
+    }
+    const config = readFileSync(join(ROOT, "runtime/vitest.e2e.config.ts"), "utf8");
+    for (const file of Object.values(timing)) expect(config).not.toContain(file);
+  });
+
   it("the workflow matrix IS that lane list, lane for lane", () => {
     const lanes = declaredLanes();
     const entries = matrixEntries();

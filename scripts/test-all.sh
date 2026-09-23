@@ -300,8 +300,15 @@ add_lane ui-dev-boot         ui                   "node ../scripts/dev-server-bo
 add_lane ui                  ui                   "npm test"
 add_lane tests-unit          platform-tests       "npm run test:unit"
 add_lane search-indexer      services/search-indexer "npm test"
+# Every *.e2e.test.ts EXCEPT the two files that own lanes above. runtime-turn-path
+# and runtime-concurrency are timing measurements, each given a lane of its own
+# so nothing else runs beside it; collected here as well they ran a second time
+# among fifty other files, and the turn-path budget failed on the load around it
+# rather than on the code (run 35783009423: `expected 300 to be less than 130`,
+# while its own lane passed). The exclusion lives in THIS command, not in
+# vitest.e2e.config.ts, because the two lanes above run through that config.
 if [ "$WITH_E2E" = "1" ]; then
-  add_lane runtime-e2e      runtime "pnpm test:e2e"
+  add_lane runtime-e2e      runtime "pnpm test:e2e --exclude src/gateway/turn-path-scan-budget.e2e.test.ts --exclude src/gateway/concurrency-readiness.e2e.test.ts"
 fi
 
 # A lane whose fixtures install OUTSIDE its own package says so before it runs.
