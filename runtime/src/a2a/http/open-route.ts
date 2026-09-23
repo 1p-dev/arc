@@ -130,12 +130,22 @@ export function parseA2aOpenPath(rawUrl: string | undefined): string | null {
  * so a cache cannot serve one site's answer to another, and it is set even when
  * the answer does not vary yet, because the origin allowlist will make it vary
  * and a cache populated before that lands would outlive the change.
+ *
+ * THE A2A HEADERS ARE ALLOWED BESIDE `Content-Type` (`{a80}`, 2026-09-23). A
+ * stock `@a2a-js/sdk` client sends `A2A-Version` on its card request, and
+ * `A2A-Extensions` when it negotiates one; neither is a CORS-safelisted
+ * header, so a browser preflights, and a preflight that does not name them
+ * fails the request before it is sent. With only `Content-Type` here, a stock
+ * client in a browser on another origin could not read the card at all. Node
+ * never enforces CORS, which is why the SDK-only journey did not see it.
  */
+export const A2A_OPEN_CORS_ALLOWED_HEADERS = "Content-Type, A2A-Version, A2A-Extensions";
+
 function corsHeaders(): Record<string, string> {
   return {
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "POST, GET, OPTIONS",
-    "access-control-allow-headers": "Content-Type",
+    "access-control-allow-headers": A2A_OPEN_CORS_ALLOWED_HEADERS,
     vary: "Origin",
   };
 }
