@@ -250,6 +250,23 @@ function withoutAmbientTrustedRunAuthority(client: GatewayRequestOptions["client
   };
 }
 
+/**
+ * The ambient client a nested in-process dispatch may run as.
+ *
+ * A coding harness's client (`internal.apiKeyCaller`) is only ever the
+ * top-level caller of the methods its tools name. What those handlers do
+ * in-process, a queued turn's `agent` call say, runs as the runtime: the
+ * harness's allowlist would refuse it, and nothing the harness did asked for
+ * it. So that client is never inherited, and the synthetic client stands in,
+ * exactly as when there is no ambient client. Who said what still rides on the
+ * input's provenance, which never makes a remote peer the owner.
+ */
+function inheritableAmbientClient(
+  client: GatewayRequestOptions["client"] | undefined,
+): GatewayRequestOptions["client"] | undefined {
+  return client?.internal?.apiKeyCaller ? null : client;
+}
+
 async function dispatchGatewayMethod<T>(
   method: string,
   params: Record<string, unknown>,
@@ -274,7 +291,7 @@ async function dispatchGatewayMethod<T>(
   }
 
   const baseClient = withoutAmbientTrustedRunAuthority(
-    (options?.forceSyntheticClient ? undefined : scope?.client) ??
+    (options?.forceSyntheticClient ? undefined : inheritableAmbientClient(scope?.client)) ??
       createSyntheticOperatorClient({
         allowModelOverride: options?.allowSyntheticModelOverride === true,
         allowInternalSystemEntry: options?.allowInternalSystemEntry === true,
@@ -399,6 +416,9 @@ function createApiKeyCallerClient(caller: ApiKeyCaller): GatewayRequestOptions["
     internal: { apiKeyCaller: caller },
   };
 }
+
+/** For tests that dispatch through the ambient request scope, as a plugin runtime does. */
+export const __testing = { dispatchGatewayMethod };
 
 /**
  * Calls one gateway method as a coding harness (planning/easy-mcp/README.md,
@@ -574,14 +594,18 @@ function createGatewaySubagentRuntime(options?: {
       );
       const overrideRequested = directOverrideRequested || sessionModelOverrideRequested;
       const durableSessionInput = options?.sessionInputRow !== undefined;
-      const hasRequestScopeClient = !durableSessionInput && Boolean(scope?.client);
+      // A harness's client is withheld here as it is from the dispatch below,
+      // so the plugin's own override policy applies, as with no client at all.
+      const requestScopeClient = durableSessionInput ? undefined : inheritableAmbientClient(scope?.client);
+      const hasRequestScopeClient = Boolean(requestScopeClient);
       const storedSessionOverrideAllowed =
         durableSessionInput &&
         options.sessionInputRow?.modelOverrideAuthorized === true &&
         sessionModelOverrideRequested &&
         !directOverrideRequested;
       let allowOverride =
-        storedSessionOverrideAllowed || (hasRequestScopeClient && canClientUseModelOverride(scope?.client ?? null));
+        storedSessionOverrideAllowed ||
+        (hasRequestScopeClient && canClientUseModelOverride(requestScopeClient ?? null));
       let allowSyntheticModelOverride = storedSessionOverrideAllowed;
       if (overrideRequested && !allowOverride && !hasRequestScopeClient && !durableSessionInput) {
         const fallbackAuth = authorizeFallbackModelOverride({

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { type ApiKeyCaller, resolveCallerIdentity } from "./api-key-caller.js";
 import { registerCoreGatewayHandler } from "./server-methods.js";
 import type { GatewayRequestContext, GatewayRequestOptions } from "./server-methods/types.js";
-import { dispatchGatewayMethodAs, setFallbackGatewayContext } from "./server-plugins.js";
+import { __testing, dispatchGatewayMethodAs, setFallbackGatewayContext } from "./server-plugins.js";
 
 /**
  * A coding harness calls the gateway in-process as its key, over the REAL
@@ -18,6 +18,12 @@ import { dispatchGatewayMethodAs, setFallbackGatewayContext } from "./server-plu
 const WHOAMI = "test.mcp.whoami";
 const seen: Array<GatewayRequestOptions["client"]> = [];
 
+/** A method the key may call, whose handler dispatches another in-process, as `chat.send` hands a turn to the queue. */
+const OUTER = "test.mcp.outer";
+/** The nested method: outside every key's allowlist, as `agent` is. */
+const INNER = "test.mcp.inner";
+const innerClients: Array<GatewayRequestOptions["client"]> = [];
+
 function caller(allowed: readonly string[]): ApiKeyCaller {
   return {
     keyId: "ak_test",
@@ -32,6 +38,20 @@ beforeAll(() => {
   registerCoreGatewayHandler(WHOAMI, ({ client, respond }) => {
     seen.push(client);
     respond(true, { ok: true });
+  });
+  registerCoreGatewayHandler(OUTER, async ({ respond }) => {
+    // Through the ambient request scope, exactly as a plugin runtime or the
+    // session-input queue dispatches from inside a handler.
+    const nested = await __testing.dispatchGatewayMethod<{ ran: boolean }>(
+      INNER,
+      {},
+      { allowRemoteAuthorAttribution: true },
+    );
+    respond(true, { nested });
+  });
+  registerCoreGatewayHandler(INNER, ({ client, respond }) => {
+    innerClients.push(client);
+    respond(true, { ran: true });
   });
   setFallbackGatewayContext({} as GatewayRequestContext);
 });
@@ -57,6 +77,25 @@ describe("dispatchGatewayMethodAs", () => {
       /not permitted for this API key/,
     );
     expect(seen).toHaveLength(0);
+  });
+
+  it("never lends the harness's client to what its methods dispatch in-process: the nested call runs as the runtime", async () => {
+    innerClients.length = 0;
+    const harness = caller([OUTER]);
+
+    await expect(dispatchGatewayMethodAs(OUTER, {}, harness)).resolves.toEqual({ nested: { ran: true } });
+
+    expect(innerClients).toHaveLength(1);
+    const inner = innerClients[0];
+    expect(resolveCallerIdentity(inner)).toEqual({ kind: "connection" });
+    expect(inner?.internal?.apiKeyCaller).toBeUndefined();
+    expect(inner?.connect?.client.displayName).toBeUndefined();
+    // The synthetic runtime client, with the permission the nested caller asked for.
+    expect(inner?.connect?.scopes).toEqual(["operator.write"]);
+    expect(inner?.internal?.allowRemoteAuthorAttribution).toBe(true);
+    // The harness itself still cannot call the nested method.
+    await expect(dispatchGatewayMethodAs(INNER, {}, harness)).rejects.toThrow(/not permitted for this API key/);
+    expect(innerClients).toHaveLength(1);
   });
 
   it("keeps a read-only key off chat.send and off configuration, although operator.write would open them", async () => {
