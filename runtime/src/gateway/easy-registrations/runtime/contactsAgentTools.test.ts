@@ -161,6 +161,38 @@ describe("contacts_manage for remote parties", () => {
   });
 });
 
+describe("contacts_manage for a coding harness", () => {
+  it("takes the key id as the harness's persistent address, shows it to the agent, and refuses the other grammars", async () => {
+    // The harness is filed on channel `mcp` with its API key's id as the
+    // address (planning/easy-mcp/README.md). That id is what an agent names
+    // to leave the harness work, so unlike a remote party's address it stays
+    // on what the tool shows, and the channel takes no minted or session
+    // address.
+    createContactList({ id: CONNECTIONS_LIST_ID, name: "Connections" });
+    const contact = createContact({
+      listId: CONNECTIONS_LIST_ID,
+      displayName: "Claude Code (laptop)",
+      kind: "external",
+      isAgent: true,
+    });
+    const added = await tool("bay")({
+      action: "channel.add",
+      contactId: contact.id,
+      channel: "mcp",
+      address: "ak_laptop",
+    });
+    expect(added.status).toBe("ok");
+    const listed = await tool("bay")({ action: "list", listId: CONNECTIONS_LIST_ID });
+    const [row] = listed.contacts as Array<Record<string, unknown>>;
+    expect(row.channels).toEqual([expect.objectContaining({ channel: "mcp", address: "ak_laptop" })]);
+
+    for (const address of ["new", "session:agent:main:main"]) {
+      const refused = await tool("bay")({ action: "channel.add", contactId: contact.id, channel: "mcp", address });
+      expect(refused).toMatchObject({ status: "error", error: "invalid_address" });
+    }
+  });
+});
+
 describe("contact handles", () => {
   it("issues every contact a short handle that no other contact has held", () => {
     const handles = new Set<string>();

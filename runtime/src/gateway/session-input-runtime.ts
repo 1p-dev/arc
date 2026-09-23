@@ -13,6 +13,7 @@ import {
 } from "../agents/session-input/types.js";
 import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
+import { isMcpHarnessPeerId, MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
 import { ADMIN_SCOPE } from "./method-scopes.js";
 
 type GatewaySessionInputDeliveryTarget = {
@@ -69,8 +70,47 @@ function claimsRemotePeerAuthorship(params: DeliverSessionInputParams): boolean 
 
 const REMOTE_PEER_NOT_AUTHORIZED = "remote peer attribution is not authorized for this caller.";
 
-const A2A_PEER_DELIVERY_REQUIRED =
-  "the A2A peer door takes a remote_peer delivery with an attributed peer, and nothing else.";
+/**
+ * Who may come through the attributed-peer door, and what each one's
+ * delivery must look like.
+ *
+ * TWO PRINCIPALS, ONE DOOR. An A2A peer on a connected instance, and a coding
+ * harness the operator connected over MCP with an API key
+ * (planning/easy-mcp/README.md, "Harness messages"). Both are somebody who is
+ * not the operator, named by what authenticated them, and everything below
+ * the door (the steer, the queue, the `agent` method's attribution gate, the
+ * annotator, the chat's card) already treats them alike. What tells them apart
+ * is the provenance's `sourceChannel` and the author's peer id, and each
+ * principal owns both: a harness's peer id is `mcp:<keyId>` and nothing else
+ * is, so the A2A door refuses that namespace and the harness door takes only
+ * it. The owner switch keys on exactly that pair
+ * (`agents/session-owner-authority.ts`), which is why neither door may carry
+ * the other's.
+ *
+ * The A2A channel is `a2a/conversation/ingress.ts`'s `A2A_INGRESS_SOURCE_CHANNEL`,
+ * spelled here because that module imports this one; the door's test pins the
+ * two together. An A2A delivery that names no channel is still taken, as it
+ * was before the harness door existed; one that names another channel is not.
+ */
+export type AttributedPeerPrincipal = "a2a" | "mcp";
+
+const ATTRIBUTED_PEER_PRINCIPALS: Record<
+  AttributedPeerPrincipal,
+  { sourceChannel: string; channelRequired: boolean; ownsPeerId: (peerId: string) => boolean; refusal: string }
+> = {
+  a2a: {
+    sourceChannel: "a2a",
+    channelRequired: false,
+    ownsPeerId: (peerId) => !isMcpHarnessPeerId(peerId),
+    refusal: "the A2A peer door takes a remote_peer delivery with an attributed peer, and nothing else.",
+  },
+  mcp: {
+    sourceChannel: MCP_HARNESS_CHANNEL,
+    channelRequired: true,
+    ownsPeerId: isMcpHarnessPeerId,
+    refusal: "the MCP harness door takes a remote_peer delivery attributed to a harness key, and nothing else.",
+  },
+};
 
 /**
  * The positive check the door's name implies.
@@ -94,11 +134,25 @@ const A2A_PEER_DELIVERY_REQUIRED =
  * cannot be read, reaching the input arm because that import's registration
  * was also removed -- is refused with a token by the ingress before it gets
  * here, and this is the backstop behind that.
+ *
+ * AND WHOSE, since there are two principals: the channel and the peer id
+ * namespace are the principal's own (`ATTRIBUTED_PEER_PRINCIPALS`), and a
+ * harness is always an agent.
  */
-function assertA2aPeerDelivery(params: DeliverSessionInputParams): void {
+function assertAttributedPeerDelivery(params: DeliverSessionInputParams, principal: AttributedPeerPrincipal): void {
+  const spec = ATTRIBUTED_PEER_PRINCIPALS[principal];
   const provenance = params.input.kind === "user" ? params.input.inputProvenance : undefined;
-  if (provenance?.kind !== "remote_peer" || !provenance.remoteAuthor?.peerId) {
-    throw new Error(A2A_PEER_DELIVERY_REQUIRED);
+  const author = provenance?.remoteAuthor;
+  const channel = provenance?.sourceChannel;
+  const channelMatches = channel === undefined ? !spec.channelRequired : channel === spec.sourceChannel;
+  if (
+    provenance?.kind !== "remote_peer" ||
+    !author?.peerId ||
+    !channelMatches ||
+    !spec.ownsPeerId(author.peerId) ||
+    (principal === "mcp" && author.kind !== "agent")
+  ) {
+    throw new Error(spec.refusal);
   }
 }
 
@@ -120,16 +174,17 @@ function assertA2aPeerDelivery(params: DeliverSessionInputParams): void {
  * it came through -- the same shape `deliverWithRunAuthority` already uses for
  * a trusted run authority, and for the same reason: ambient request scope
  * grants nothing, and a boolean in a bag is a boolean somebody passes by
- * accident. `a2a/conversation/ingress.ts` is the one caller, and it derives
- * the author from the grant the signed request arrived on.
+ * accident. `a2a/conversation/ingress.ts` derives the author from the grant
+ * the signed request arrived on, and `chat.send` derives a harness's from the
+ * API key its request arrived with (`deliverAttributedPeerSessionInput`).
  *
  * Bound by `createGatewayBoundSessionInputRuntime`, which the gateway calls
  * once with the constructed queue, so the two doors can never be wired to
  * different queues. And it carries the positive check its name implies
- * (`assertA2aPeerDelivery`), because a named door with nothing behind the name
- * is the defect F8 was corrected for one module over.
+ * (`assertAttributedPeerDelivery`), because a named door with nothing behind
+ * the name is the defect F8 was corrected for one module over.
  */
-let a2aPeerTarget: GatewaySessionInputDeliveryTarget | null = null;
+let attributedPeerTarget: GatewaySessionInputDeliveryTarget | null = null;
 
 /** Does this delivery claim to be the owner writing privately in a hosted chat? */
 function claimsHostedOwnerAuthorship(params: DeliverSessionInputParams): boolean {
@@ -198,14 +253,29 @@ export async function deliverA2aHostedOwnerSessionInput(
   return await hostedOwnerDeliver(params);
 }
 
+/**
+ * The attributed-peer door onto the durable queue, for either principal.
+ *
+ * `chat.send` calls it for a harness (`principal: "mcp"`), with the author
+ * built from the key the request arrived with; the A2A ingress calls it
+ * through `deliverA2aPeerSessionInput`. Everything past the positive check is
+ * the queue's, exactly as before.
+ */
+export async function deliverAttributedPeerSessionInput(
+  params: DeliverSessionInputParams,
+  principal: AttributedPeerPrincipal,
+): Promise<DeliverSessionInputResult> {
+  if (!attributedPeerTarget) {
+    throw new Error("Plugin runtime sessionInput is only available while the gateway is running.");
+  }
+  assertAttributedPeerDelivery(params, principal);
+  return await attributedPeerTarget.deliver(params);
+}
+
 export async function deliverA2aPeerSessionInput(
   params: DeliverSessionInputParams,
 ): Promise<DeliverSessionInputResult> {
-  if (!a2aPeerTarget) {
-    throw new Error("Plugin runtime sessionInput is only available while the gateway is running.");
-  }
-  assertA2aPeerDelivery(params);
-  return await a2aPeerTarget.deliver(params);
+  return await deliverAttributedPeerSessionInput(params, "a2a");
 }
 
 /**
@@ -216,7 +286,7 @@ export async function deliverA2aPeerSessionInput(
 export function createGatewayBoundSessionInputRuntime(
   target: GatewaySessionInputDeliveryTarget,
 ): PluginRuntime["sessionInput"] {
-  a2aPeerTarget = target;
+  attributedPeerTarget = target;
   /** What every local door does once it has decided the delivery may be made. */
   const deliverBound = async (params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> => {
     const runAuthority = resolveGatewayBoundRunAuthority(params);
@@ -248,7 +318,7 @@ export function createGatewayBoundSessionInputRuntime(
     async deliver(params) {
       // The one fact this door may not carry, refused rather than dropped: a
       // caller that believed it was attributing a message to somebody deserves
-      // to be told it was not. `deliverA2aPeerSessionInput` is the door that
+      // to be told it was not. `deliverAttributedPeerSessionInput` is the door that
       // may, and it is not on the plugin runtime.
       if (claimsRemotePeerAuthorship(params)) {
         throw new Error(REMOTE_PEER_NOT_AUTHORIZED);

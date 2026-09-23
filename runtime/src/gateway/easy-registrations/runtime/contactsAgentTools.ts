@@ -94,6 +94,11 @@ const CAPABILITIES: Record<string, CapabilityFlags> = {
   // party arrived with.
   a2a: { persistentAddress: true, sessionPointer: false, autoMint: false },
   "open-link": { persistentAddress: true, sessionPointer: false, autoMint: false },
+  // A coding harness the operator connected over MCP, filed when its key is
+  // made: the address is the key's id, which is also what an agent names as
+  // the `message` tool's target to leave the harness work. Not a remote party
+  // below, because that id is the one handle an agent needs (and not a secret).
+  mcp: { persistentAddress: true, sessionPointer: false, autoMint: false },
 };
 
 function validateAddressForChannel(channel: string, address: string): string | null {

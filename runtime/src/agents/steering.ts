@@ -3,7 +3,7 @@ import { getQueueSize } from "../process/command-queue.js";
 import { isHostedOwnerInputProvenance, type InputProvenance } from "../sessions/input-provenance.js";
 import {
   buildRemoteAuthorModelMarker,
-  MID_TURN_REMOTE_AUTHOR_HEADER,
+  midTurnRemoteAuthorHeader,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
   type RemoteSpeakerContact,
   type TeamChatRemoteAuthor,
@@ -98,7 +98,7 @@ export function formatMidTurnSteerText(
       : source === "inter_session"
         ? buildMidTurnInterSessionHeader(senderAgentId)
         : source === "remote_peer"
-          ? MID_TURN_REMOTE_AUTHOR_HEADER
+          ? midTurnRemoteAuthorHeader(remoteAuthor)
           : MID_TURN_USER_HEADER;
   // The marker goes in the steered text, not only in the header, for the same
   // reason the teammate marker does: replaying the text replays the marker, so

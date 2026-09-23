@@ -216,7 +216,33 @@ export function countA2aOtherSides(participants: readonly SessionParticipant[]):
 
 /**
  * Keep this speaker of the conversation on its chat, when they are new or
- * changed. Answers whether it wrote.
+ * changed. Answers whether it wrote. The A2A ingress's half: it builds the
+ * participant from the author it delivered and the contact it found, then
+ * writes it through `recordSessionParticipant`.
+ */
+export async function recordA2aConversationParticipant(
+  conversation: Conversation,
+  author: TeamChatRemoteAuthor,
+  contact?: A2aSpeakerContact,
+  options?: ParticipantWriteOptions,
+): Promise<boolean> {
+  const next = participantFor(conversation.contextKey, author, contact, options?.speakerKey);
+  if (!next) {
+    return false;
+  }
+  return await recordSessionParticipant(conversation.localSessionKey, next, options);
+}
+
+/**
+ * Keep one participant on a chat's entry, when they are new or changed.
+ * Answers whether it wrote.
+ *
+ * ANY CHAT, ANY SPEAKER WHO IS NOT THE OPERATOR. The A2A ingress writes a
+ * connected instance's speakers here, and `chat.send` writes a coding harness
+ * that spoke into an operator's chat (planning/easy-mcp/README.md), so the
+ * contact tag resolves wherever the speaker spoke
+ * (`speaker-label.ts`). The participant's `id` is its conversation: an A2A
+ * context key, or a harness's own peer id.
  *
  * No entry, no write: the chat's entry is created with the chat, and a
  * participant is not a reason to create one.
@@ -233,17 +259,12 @@ export function countA2aOtherSides(participants: readonly SessionParticipant[]):
  * call and nothing polls them. A catalogue that will not take the count costs
  * the marker until the next write, never the participant.
  */
-export async function recordA2aConversationParticipant(
-  conversation: Conversation,
-  author: TeamChatRemoteAuthor,
-  contact?: A2aSpeakerContact,
-  options?: ParticipantWriteOptions,
+export async function recordSessionParticipant(
+  sessionKey: string,
+  next: SessionParticipant,
+  options?: Pick<ParticipantWriteOptions, "setParticipantCount">,
 ): Promise<boolean> {
-  const next = participantFor(conversation.contextKey, author, contact, options?.speakerKey);
-  if (!next) {
-    return false;
-  }
-  const loaded = loadSessionEntry(conversation.localSessionKey);
+  const loaded = loadSessionEntry(sessionKey);
   if (!loaded.entry || !withParticipant(loaded.entry, next)) {
     return false;
   }

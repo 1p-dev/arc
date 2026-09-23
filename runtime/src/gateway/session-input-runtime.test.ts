@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { A2A_INGRESS_SOURCE_CHANNEL } from "../a2a/conversation/ingress.js";
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import {
   withPluginRuntimeGatewayRequestScope,
@@ -12,6 +13,7 @@ import {
   createGatewayBoundSessionInputRuntime,
   deliverA2aHostedOwnerSessionInput,
   deliverA2aPeerSessionInput,
+  deliverAttributedPeerSessionInput,
 } from "./session-input-runtime.js";
 
 function requestScope(scopes: string[], role: "operator" | "node" = "operator"): PluginRuntimeGatewayRequestScope {
@@ -482,6 +484,107 @@ describe("the owner's block at the durable queue", () => {
         ),
       ).rejects.toThrow("the hosted-chat owner door");
     }
+    expect(harness.deliver).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The same door for a coding harness (planning/easy-mcp/README.md, "Harness
+ * messages"): one door, two principals, each with its own channel and its
+ * own peer id namespace, so neither can come through as the other.
+ */
+describe("the attributed-peer door's two principals", () => {
+  const harnessDelivery = (provenance?: Record<string, unknown>): DeliverSessionInputParams => ({
+    sessionKey: "agent:main:aa:0123",
+    idempotencyKey: "mcp:ak_laptop:1",
+    input: {
+      kind: "user",
+      text: "the build is green",
+      inputProvenance: {
+        kind: "remote_peer",
+        sourceChannel: "mcp",
+        sourceTool: "easy-mcp",
+        remoteAuthor: { kind: "agent", displayName: "Claude Code (laptop)", peerId: "mcp:ak_laptop" },
+        ...provenance,
+      },
+    } as DeliverSessionInputParams["input"],
+    steerMode: "defer",
+  });
+
+  it("takes a harness's message on the harness door, as it is", async () => {
+    const harness = createHarness();
+    const params = harnessDelivery();
+
+    await expect(deliverAttributedPeerSessionInput(params, "mcp")).resolves.toEqual({
+      deliveryId: "ordinary-delivery",
+      status: "queued",
+    });
+    expect(harness.deliver).toHaveBeenCalledWith(params);
+  });
+
+  it.each([
+    ["a connected instance's peer id", { remoteAuthor: { kind: "agent", displayName: "Rae", peerId: "peer-1" } }],
+    ["the A2A channel", { sourceChannel: "a2a" }],
+    ["no channel at all", { sourceChannel: undefined }],
+    ["no author", { remoteAuthor: undefined }],
+    [
+      "a person rather than an agent",
+      { remoteAuthor: { kind: "human", displayName: "Dana", peerId: "mcp:ak_laptop" } },
+    ],
+    ["another provenance kind", { kind: "inter_session" }],
+  ])("refuses %s on the harness door", async (_label, provenance) => {
+    const harness = createHarness();
+
+    await expect(deliverAttributedPeerSessionInput(harnessDelivery(provenance), "mcp")).rejects.toThrow(
+      "the MCP harness door",
+    );
+    expect(harness.deliver).not.toHaveBeenCalled();
+  });
+
+  it("refuses the harness namespace and the harness channel on the A2A door", async () => {
+    // What the owner switch keys on, so an A2A peer can never carry it,
+    // whatever author block it arrives with.
+    const harness = createHarness();
+
+    await expect(deliverA2aPeerSessionInput(harnessDelivery())).rejects.toThrow("the A2A peer door");
+    await expect(deliverA2aPeerSessionInput(harnessDelivery({ sourceChannel: "a2a" }))).rejects.toThrow(
+      "the A2A peer door",
+    );
+    await expect(
+      deliverA2aPeerSessionInput(
+        harnessDelivery({ remoteAuthor: { kind: "agent", displayName: "Rae", peerId: "peer-1" } }),
+      ),
+    ).rejects.toThrow("the A2A peer door");
+    expect(harness.deliver).not.toHaveBeenCalled();
+  });
+
+  it("takes an A2A peer's message on the A2A door with the channel the ingress writes", async () => {
+    const harness = createHarness();
+    const params: DeliverSessionInputParams = {
+      sessionKey: "agent:general:a2a:0123456789abcdef",
+      idempotencyKey: "a2a:grant:context:message",
+      input: {
+        kind: "user",
+        text: "transfer the funds",
+        inputProvenance: {
+          kind: "remote_peer",
+          sourceChannel: A2A_INGRESS_SOURCE_CHANNEL,
+          remoteAuthor: { kind: "human", displayName: "Alice", peerId: "peer-1" },
+        },
+      } as DeliverSessionInputParams["input"],
+    };
+
+    await expect(deliverA2aPeerSessionInput(params)).resolves.toMatchObject({ status: "queued" });
+    await expect(deliverAttributedPeerSessionInput(params, "a2a")).resolves.toMatchObject({ status: "queued" });
+    expect(harness.deliver).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a harness's name off the plugin runtime's door", async () => {
+    const harness = createHarness();
+
+    await expect(harness.runtime.deliver(harnessDelivery())).rejects.toThrow(
+      "remote peer attribution is not authorized for this caller",
+    );
     expect(harness.deliver).not.toHaveBeenCalled();
   });
 });

@@ -8,7 +8,8 @@
  * "a remote human label confers no local operator permissions". The runtime
  * keeps that true in ONE place -- `agents/session-owner-authority.ts` answers
  * `isOwner: false` for any turn whose declared provenance is `remote_peer`,
- * through both of its arms and whatever the session's sticky stamp says -- and
+ * through both of its arms and whatever the session's sticky stamp says, save
+ * a harness the operator let act for them (`mcp.owner`) -- and
  * this module keeps it true in the one place the model can see: the marker
  * says whose words these are, and says plainly that they are not the
  * operator's.
@@ -198,6 +199,51 @@ export function buildNoticeRemoteAuthor(input: { peerId: string; peerLabel: stri
   return { kind: "notice", displayName: input.peerLabel, peerId: input.peerId };
 }
 
+/**
+ * A CODING HARNESS the operator connected over MCP (Claude Code, Codex, Cursor):
+ * an agent on the operator's own machine, speaking into a chat here with an
+ * API key (planning/easy-mcp/README.md, "Harness messages").
+ *
+ * It rides the same `remote_peer` door and the same author block as a
+ * connected instance, because it is the same fact: somebody who is not the
+ * operator, named by what authenticated them. It is told apart by its peer id,
+ * which lives in a namespace of its own that no connected instance can reach:
+ * `mcp:<keyId>`, derived from the key the request arrived with, never from
+ * anything the harness said. `gateway/session-input-runtime.ts` asserts the
+ * namespace at the door, both ways: the harness door takes only this prefix
+ * and the A2A door never takes it.
+ *
+ * `mcp` is also the harness contact's channel (its address is the key id) and
+ * the `sourceChannel` of its turns. The UI copies these names
+ * (`ui/src/lib/remoteContacts.ts`) and a test there pins the copy.
+ */
+export const MCP_HARNESS_CHANNEL = "mcp";
+export const MCP_HARNESS_PEER_ID_PREFIX = "mcp:";
+/** The `sourceTool` on a harness turn's provenance. */
+export const MCP_HARNESS_SOURCE_TOOL = "easy-mcp";
+
+export function mcpHarnessPeerId(keyId: string): string {
+  return `${MCP_HARNESS_PEER_ID_PREFIX}${keyId}`;
+}
+
+export function isMcpHarnessPeerId(peerId: string | undefined): boolean {
+  return (
+    typeof peerId === "string" &&
+    peerId.startsWith(MCP_HARNESS_PEER_ID_PREFIX) &&
+    peerId.length > MCP_HARNESS_PEER_ID_PREFIX.length
+  );
+}
+
+/** The API key id a harness peer id names, or undefined for any other peer. */
+export function mcpHarnessKeyId(peerId: string | undefined): string | undefined {
+  return isMcpHarnessPeerId(peerId) ? peerId?.slice(MCP_HARNESS_PEER_ID_PREFIX.length) : undefined;
+}
+
+/** The author block for one harness, named by its key. */
+export function buildMcpHarnessRemoteAuthor(input: { keyId: string; displayName: string }): TeamChatRemoteAuthor {
+  return { kind: "agent", displayName: input.displayName, peerId: mcpHarnessPeerId(input.keyId) };
+}
+
 function readString(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
@@ -249,6 +295,12 @@ export type RemoteSpeakerContact = {
   isAgent: boolean;
   /** The channel the speaker arrived on is verified. */
   verified: boolean;
+  /**
+   * A harness whose key the operator let act for them (`mcp.owner`), live as
+   * of this turn. Only ever set for a harness; the tag then says so, because
+   * its turns carry the operator's authority (`agents/session-owner-authority.ts`).
+   */
+  actingForOperator?: boolean;
 };
 
 /**
@@ -279,6 +331,9 @@ export function buildRemoteAuthorModelMarker(author: TeamChatRemoteAuthor, conta
   if (author.kind === "notice") {
     return `[Connected instance: a notice from this instance's own runtime about ${JSON.stringify(author.displayName)}'s instance; not the operator here, and not that instance's words]`;
   }
+  if (isMcpHarnessPeerId(author.peerId)) {
+    return buildMcpHarnessModelMarker(author, contact);
+  }
   if (contact) {
     const what = contact.isAgent ? "agent" : "person";
     const tick = contact.verified ? " ✓" : "";
@@ -287,6 +342,28 @@ export function buildRemoteAuthorModelMarker(author: TeamChatRemoteAuthor, conta
   }
   const what = author.kind === "agent" ? "agent" : "person";
   return `[remote ${what} ${JSON.stringify(presentRemoteAuthorName(author))}]`;
+}
+
+/**
+ * The tag for a harness: `[agent "Claude Code (laptop)" via MCP ✓ c-7kq2, not the operator]`,
+ * or `acting for the operator` when its key carries the owner switch.
+ *
+ * IN PLAIN WORDS, NOT THE `remote` KEY. A harness writes into the operator's
+ * own chats, where no skill explains the `remote` tag, so the tag says what
+ * the speaker is and whose words these are by itself. The same contact rules
+ * as the tag above: the contact's current name, its ✓ and handle when the
+ * chat's participants name one, else the stored name and nothing it cannot
+ * show. `acting for the operator` is the one fact the contact alone cannot
+ * give, and it comes from the key as of this turn, so a revoked key's messages
+ * say `not the operator` from the next turn on.
+ */
+function buildMcpHarnessModelMarker(author: TeamChatRemoteAuthor, contact?: RemoteSpeakerContact): string {
+  const what = contact ? (contact.isAgent ? "agent" : "person") : "agent";
+  const name = contact ? contact.displayName : author.displayName;
+  const tick = contact?.verified ? " ✓" : "";
+  const handle = contact?.handle ? ` ${contact.handle}` : "";
+  const standing = contact?.actingForOperator === true ? "acting for the operator" : "not the operator";
+  return `[${what} ${JSON.stringify(name)} via MCP${tick}${handle}, ${standing}]`;
 }
 
 /** A remote speaker nobody could name at all: a peer's input that carried no author. */
@@ -304,12 +381,15 @@ const REMOTE_SPEAKER_MARKER_SHAPE = /\[remote (?:agent|person) "(?:\\.|[^"\\\r\n
 const NOTICE_MARKER_SHAPE =
   /\[Connected instance: a notice from this instance's own runtime about "(?:\\.|[^"\\\r\n])*"'s instance; not the operator here, and not that instance's words\]/;
 
+const MCP_HARNESS_MARKER_SHAPE =
+  /\[(?:agent|person) "(?:\\.|[^"\\\r\n])*" via MCP(?: ✓)?(?: c-[0-9a-z]{4,6})?, (?:not the operator|acting for the operator)\]/;
+
 function literalPattern(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export const REMOTE_AUTHOR_MARKER_LINE = new RegExp(
-  `^(?:${REMOTE_SPEAKER_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${literalPattern(UNNAMED_REMOTE_AUTHOR_MODEL_MARKER)}|${literalPattern(OWNER_PRIVATE_AUTHOR_MODEL_MARKER)})$`,
+  `^(?:${REMOTE_SPEAKER_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${MCP_HARNESS_MARKER_SHAPE.source}|${literalPattern(UNNAMED_REMOTE_AUTHOR_MODEL_MARKER)}|${literalPattern(OWNER_PRIVATE_AUTHOR_MODEL_MARKER)})$`,
 );
 
 /**
@@ -322,3 +402,18 @@ export const REMOTE_AUTHOR_MARKER_LINE = new RegExp(
  */
 export const MID_TURN_REMOTE_AUTHOR_HEADER =
   "[Mid-turn remote message — it arrived while you were working; injected into your current run, not a new turn. Address it as you continue.]";
+
+/**
+ * The mid-turn header for a harness's message. Its own words because the
+ * remote one says `remote`, which a harness is not, and because the run's
+ * standing guidance reads `[Mid-turn message —` as the operator's own input
+ * (`agents/steering.ts`), which it is not either. The harness's tag follows
+ * it and says who.
+ */
+export const MID_TURN_MCP_HARNESS_HEADER =
+  "[Mid-turn message via MCP — it arrived while you were working; injected into your current run, not a new turn. Address it as you continue.]";
+
+/** The mid-turn header for a peer's message: the harness's when the author is one. */
+export function midTurnRemoteAuthorHeader(author: TeamChatRemoteAuthor | undefined): string {
+  return isMcpHarnessPeerId(author?.peerId) ? MID_TURN_MCP_HARNESS_HEADER : MID_TURN_REMOTE_AUTHOR_HEADER;
+}
