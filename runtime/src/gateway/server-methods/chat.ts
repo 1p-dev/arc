@@ -60,6 +60,7 @@ import {
 } from "../../utils/message-channel.js";
 import { peekAcceptPending } from "../accept-pending.js";
 import { markRunEnded, prepareGatewayRestartRecoveryForOperatorTurn } from "../active-runs.js";
+import { resolveCallerIdentity } from "../api-key-caller.js";
 import { peekAutoContinuationPending } from "../auto-continuation.js";
 import {
   abortChatRunById,
@@ -110,6 +111,7 @@ import { ensureAgentRunTracking, readAgentRunTerminalOutcome } from "./agent-job
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
+import { sendHarnessChatMessage } from "./chat-send-harness.js";
 import {
   appendAssistantTranscriptMessage,
   appendUserTranscriptMessage,
@@ -1178,6 +1180,34 @@ export const chatHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(ErrorCodes.INVALID_REQUEST, "system provenance fields are reserved for the ACP bridge"),
       );
+      return;
+    }
+    // A CODING HARNESS, calling through `/mcp` with its API key. Its words are
+    // never the operator's, so it never takes the direct run below: it goes
+    // through the attributed-peer door onto the durable queue, named as itself
+    // (`chat-send-harness.ts`). Before anything else here, because every
+    // branch below builds a turn as the operator.
+    const callerIdentity = resolveCallerIdentity(client);
+    if (callerIdentity.kind === "api-key") {
+      const outcome = await sendHarnessChatMessage(
+        {
+          caller: callerIdentity.caller,
+          sessionKey: p.sessionKey,
+          message: p.message,
+          idempotencyKey: p.idempotencyKey,
+          ...(p.attachments ? { attachments: p.attachments } : {}),
+        },
+        {
+          sanitize: sanitizeChatSendMessageInput,
+          isChatBusy: (key) => Boolean(findActiveChatRunId(context, key)) || resolveQueuedRunPending(key),
+          log: context.logGateway,
+        },
+      );
+      if (outcome.ok) {
+        respond(true, outcome.payload);
+      } else {
+        respond(false, undefined, outcome.error);
+      }
       return;
     }
     const rawSessionKey = p.sessionKey;

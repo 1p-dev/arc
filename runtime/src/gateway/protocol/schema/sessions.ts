@@ -82,6 +82,8 @@ export const SessionsCreateParamsSchema = Type.Object(
     failIfExists: Type.Optional(Type.Boolean()),
     task: Type.Optional(Type.String()),
     message: Type.Optional(Type.String()),
+    /** Files the new chat under this project before its first message. */
+    projectId: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

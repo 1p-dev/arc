@@ -32,6 +32,7 @@ import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { getResourceMonitorSnapshot, isResourceSnapshotStale } from "../../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getTurnBudgetSnapshot, setTurnBackgroundHold } from "../../process/turn-budget.js";
+import { getProject } from "../../projects/store.js";
 import {
   isAcpSessionKey,
   isValidAgentId,
@@ -47,6 +48,7 @@ import {
 import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { isWellFormedSessionKey } from "../../sessions/session-key-utils.js";
 import { projectSessionLineage } from "../../sessions/session-lineage-stamp.js";
+import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import { selectCompactedTranscriptLines } from "../../sessions/transcript-compact-window.js";
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
@@ -1276,6 +1278,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
     }
+    // The project the new chat is filed under before its first turn, so that
+    // turn already runs in the project's context. Checked before anything is
+    // created: an unknown project refuses the call rather than leaving a chat
+    // behind in the wrong place.
+    const projectId = typeof p.projectId === "string" && p.projectId.trim() ? p.projectId.trim() : undefined;
+    if (projectId && !getProject(projectId)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown project: ${projectId}`));
+      return;
+    }
     const parentSessionKey =
       typeof p.parentSessionKey === "string" && p.parentSessionKey.trim() ? p.parentSessionKey.trim() : undefined;
     let canonicalParentSessionKey: string | undefined;
@@ -1379,6 +1390,28 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         errorShape(ErrorCodes.UNAVAILABLE, `failed to prove created session identity: ${bound.error}`),
       );
       return;
+    }
+
+    if (projectId) {
+      // The one path a new chat is filed by (`assignInitialSessionProject`),
+      // after the chat exists and before its first message. A chat that could
+      // not be filed is not started, and the answer names it so a caller can
+      // file or remove it rather than make another.
+      try {
+        await assignInitialSessionProject(target.canonicalKey, projectId);
+      } catch (error) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.UNAVAILABLE,
+            `session created but not filed in project ${projectId}: ${error instanceof Error ? error.message : String(error)}`,
+            { details: { key: target.canonicalKey } },
+          ),
+        );
+        emitSessionsChanged(context, { sessionKey: target.canonicalKey, reason: "create" });
+        return;
+      }
     }
 
     const initialMessage = resolveOptionalInitialSessionMessage(p);

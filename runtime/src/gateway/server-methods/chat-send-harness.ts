@@ -1,0 +1,233 @@
+import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
+import { recordSessionParticipant } from "../../a2a/conversation/participants.js";
+import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
+import { resolveSessionAgentId } from "../../agents/agent-scope.js";
+import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
+import { loadConfig } from "../../config/config.js";
+import type { SessionParticipant } from "../../config/sessions/types.js";
+import { isEngramAgentId } from "../../engram/runtime-policy.js";
+import { findChannelContactRef } from "../../flowdown/runtime/contacts.js";
+import {
+  buildMcpHarnessRemoteAuthor,
+  MCP_HARNESS_CHANNEL,
+  MCP_HARNESS_SOURCE_TOOL,
+  mcpHarnessPeerId,
+} from "../../sessions/remote-author.js";
+import { resolveSendPolicy } from "../../sessions/send-policy.js";
+import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
+import { type ApiKeyCaller, callerHasScope } from "../api-key-caller.js";
+import {
+  buildInlineUserTurnRejectionDetails,
+  formatInlineUserTurnRejection,
+  getInlineUserTurnRejection,
+} from "../inline-user-turn-limit.js";
+import { ErrorCodes, type ErrorShape, errorShape } from "../protocol/index.js";
+import { deliverAttributedPeerSessionInput } from "../session-input-runtime.js";
+import { loadSessionEntry } from "../session-utils.js";
+import { readChatHistoryPage } from "./chat-history-page.js";
+
+/**
+ * `chat.send` for a coding harness calling through `/mcp` with its API key
+ * (planning/easy-mcp/README.md, "Harness messages").
+ *
+ * A HARNESS'S WORDS ARE NEVER THE OPERATOR'S. The operator's own send runs the
+ * turn directly, under the operator's authority and as the operator's words.
+ * A harness's goes through the attributed-peer door instead
+ * (`deliverAttributedPeerSessionInput`, principal `mcp`), so it lands in the
+ * durable queue as `remote_peer` with the harness named, and everything below
+ * the door treats it as it treats a connected instance's message: the `agent`
+ * method's attribution gate, the owner resolver, the model's tag and the
+ * chat's card. The author comes from the key the request arrived with, never
+ * from a parameter.
+ *
+ * NOT INTO A RUNNING OWNER TURN UNLESS THE OPERATOR SAID SO. A steered message
+ * joins a run whose tools were fixed when it started, so a harness steered
+ * into the operator's running turn would reach the owner's tools. A key
+ * without `mcp.owner` delivers `defer` (its own turn, after the running one);
+ * a key with it delivers `interrupt`.
+ *
+ * NO REDIRECTS AND NO COMMANDS. The chat must exist under the key given: an
+ * alias never resolves, and a missing chat is refused rather than falling
+ * back to main. A message that looks like a command is delivered as text,
+ * because nothing on this path parses one (`agent.ts` skips its directive and
+ * reset parsing for a harness turn).
+ *
+ * The answer carries the chat's cursor at acceptance (`latestSeq` as
+ * `chat.history.page` counts it), read before the delivery, so a read `after`
+ * it returns the harness's message and the reply that follows.
+ */
+
+export type HarnessChatSendStatus = "started" | "queued" | "duplicate";
+
+export type HarnessChatSendPayload = {
+  status: HarnessChatSendStatus;
+  sessionKey: string;
+  /** `latestSeq` at acceptance: pass it as `chat.history.page`'s `after`. */
+  cursor: number;
+};
+
+export type HarnessChatSendOutcome = { ok: true; payload: HarnessChatSendPayload } | { ok: false; error: ErrorShape };
+
+export type HarnessChatSendParams = {
+  caller: ApiKeyCaller;
+  sessionKey: string;
+  message: string;
+  idempotencyKey: string;
+  attachments?: unknown[];
+};
+
+export type HarnessChatSendDeps = {
+  /** `chat.ts`'s own message sanitiser, so a harness's text is cleaned exactly as a person's. */
+  sanitize: (message: string) => { ok: true; message: string } | { ok: false; error: string };
+  /** A run is active or queued for the chat: the message waits (or joins) rather than starts. */
+  isChatBusy: (sessionKey: string) => boolean;
+  log?: { warn: (message: string) => void };
+};
+
+function refuse(message: string, reason: string): HarnessChatSendOutcome {
+  return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, message, { details: { reason } }) };
+}
+
+/** The idempotency key on the queue: scoped to the key, so two harnesses never collide. */
+export function harnessIdempotencyKey(keyId: string, clientKey: string): string {
+  return `mcp:${keyId}:${clientKey}`;
+}
+
+/**
+ * The harness as one of the chat's participants, so its contact tag, name and
+ * face resolve in this chat (`a2a/conversation/speaker-label.ts`,
+ * `session.participants.get`). `channelId` is the contact's `mcp` channel row,
+ * which is what the tag's ✓ reads; the directory is asked for it, and a
+ * directory that cannot answer costs the ✓, never the message.
+ */
+function harnessParticipant(caller: ApiKeyCaller): SessionParticipant {
+  const peerId = mcpHarnessPeerId(caller.keyId);
+  let contact: { contactId: string; channelId?: string; isAgent: boolean } = {
+    contactId: caller.contactId,
+    isAgent: true,
+  };
+  try {
+    const ref = findChannelContactRef({ channel: MCP_HARNESS_CHANNEL, address: caller.keyId });
+    if (ref) {
+      contact = { contactId: ref.contactId, channelId: ref.channelId, isAgent: ref.isAgent };
+    }
+  } catch {
+    // The contact id the key carries still names the harness.
+  }
+  return {
+    id: peerId,
+    speaker: peerId,
+    kind: "agent",
+    displayName: caller.displayName,
+    peerId,
+    contactId: contact.contactId,
+    ...(contact.channelId ? { channelId: contact.channelId } : {}),
+    isAgent: contact.isAgent,
+  };
+}
+
+function readCursor(sessionKey: string): number {
+  const page = readChatHistoryPage({ sessionKey, limit: 1, after: Number.MAX_SAFE_INTEGER });
+  return page.ok ? page.payload.latestSeq : 0;
+}
+
+export async function sendHarnessChatMessage(
+  params: HarnessChatSendParams,
+  deps: HarnessChatSendDeps,
+): Promise<HarnessChatSendOutcome> {
+  const { caller } = params;
+  const rawKey = params.sessionKey.trim();
+  // A chat is named by its own key. Anything else would be resolved through
+  // the alias rules, and those end at the default agent's main chat.
+  if (!parseAgentSessionKey(rawKey)) {
+    return refuse(`chat not found: ${rawKey}`, "not_found");
+  }
+  const { cfg, entry, canonicalKey: sessionKey } = loadSessionEntry(rawKey);
+  if (!entry?.sessionId) {
+    return refuse(`chat not found: ${rawKey}`, "not_found");
+  }
+  const authorityCfg = loadConfig();
+  const agentId = resolveSessionAgentId({ sessionKey, config: authorityCfg });
+  if (isEngramAgentId(agentId)) {
+    return refuse("engram_coordinator_admission_required", "not_allowed");
+  }
+  // An agent on another instance, or a chat another instance opened here: the
+  // queue has no turn to give a harness in either.
+  const a2aExecution = resolveA2aExecution(agentId);
+  if (a2aExecution.kind !== "local") {
+    const reason = a2aExecution.kind === "refused" ? a2aExecution.reason : ("direct_chat_only" as const);
+    return refuse(describeA2aExecutionRefusal(reason, agentId), reason);
+  }
+  if (isA2aHostedChat(sessionKey)) {
+    return refuse(describeA2aExecutionRefusal("no_return_channel", agentId), "no_return_channel");
+  }
+  if (!isAuthorizedSessionAgent({ cfg: authorityCfg, sessionKey: rawKey, entry })) {
+    return refuse(`chat.send unknown agent id "${agentId}"`, "not_found");
+  }
+  if (resolveSendPolicy({ cfg, entry, sessionKey, channel: entry.channel, chatType: entry.chatType }) === "deny") {
+    return refuse("send blocked by session policy", "not_allowed");
+  }
+  if (params.attachments && params.attachments.length > 0) {
+    return refuse("a harness sends text only; attachments are not accepted", "invalid_argument");
+  }
+  const rejection = getInlineUserTurnRejection(params.message);
+  if (rejection) {
+    return {
+      ok: false,
+      error: errorShape(ErrorCodes.INVALID_REQUEST, formatInlineUserTurnRejection(rejection), {
+        details: { reason: "invalid_argument", ...buildInlineUserTurnRejectionDetails(rejection) },
+      }),
+    };
+  }
+  const sanitized = deps.sanitize(params.message);
+  if (!sanitized.ok) {
+    return refuse(sanitized.error, "invalid_argument");
+  }
+  const text = sanitized.message.trim();
+  if (!text) {
+    return refuse("message is empty", "invalid_argument");
+  }
+
+  // Who spoke, kept on the chat before the delivery, so the turn this wakes
+  // already sees the harness's contact. A display fact: a store that cannot be
+  // written costs the tag its handle and never the message.
+  try {
+    await recordSessionParticipant(sessionKey, harnessParticipant(caller));
+  } catch (error) {
+    deps.log?.warn(`evt=mcp_participant_not_recorded session=${sessionKey} error=${JSON.stringify(String(error))}`);
+  }
+
+  const cursor = readCursor(sessionKey);
+  const busy = deps.isChatBusy(sessionKey);
+  const delivered = await deliverAttributedPeerSessionInput(
+    {
+      sessionKey,
+      idempotencyKey: harnessIdempotencyKey(caller.keyId, params.idempotencyKey),
+      input: {
+        kind: "user",
+        text,
+        inputProvenance: {
+          kind: "remote_peer",
+          sourceChannel: MCP_HARNESS_CHANNEL,
+          sourceTool: MCP_HARNESS_SOURCE_TOOL,
+          remoteAuthor: buildMcpHarnessRemoteAuthor({ keyId: caller.keyId, displayName: caller.displayName }),
+        },
+      },
+      steerMode: callerHasScope(caller, "mcp.owner") ? "interrupt" : "defer",
+    },
+    "mcp",
+  );
+  if (delivered.status === "dropped") {
+    return {
+      ok: false,
+      error: errorShape(
+        ErrorCodes.UNAVAILABLE,
+        "an earlier delivery with this id was dropped; send the message again with a new id",
+        { details: { reason: "unavailable" } },
+      ),
+    };
+  }
+  const status: HarnessChatSendStatus =
+    delivered.status === "duplicate" || delivered.status === "processed" ? "duplicate" : busy ? "queued" : "started";
+  return { ok: true, payload: { status, sessionKey, cursor } };
+}
