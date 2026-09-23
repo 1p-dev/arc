@@ -1,4 +1,4 @@
-# @easy/web-sdk
+# @so-very-easy/web-sdk
 
 Talk to an Easy agent through its public link, from a browser, Node 20+, Deno or a worker. It wraps the official [`@a2a-js/sdk`](https://github.com/a2aproject/a2a-js) JSON-RPC client (the same version the Easy runtime uses) and adds what an Easy link offers beyond plain A2A: a conversation that survives a reload, the caller declaration, who answered, and typed refusals.
 
@@ -7,13 +7,13 @@ It is the base SDK only. There is no user interface.
 ## Install
 
 ```sh
-npm install @easy/web-sdk
+npm install @so-very-easy/web-sdk
 ```
 
 ## Example
 
 ```ts
-import { connectAgent } from "@easy/web-sdk";
+import { connectAgent } from "@so-very-easy/web-sdk";
 
 const agent = await connectAgent("https://agents.example.com/__a2a__/open/<token>");
 for await (const event of agent.stream("Do you ship to Spain?")) {
