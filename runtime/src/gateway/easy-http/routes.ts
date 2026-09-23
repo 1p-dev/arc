@@ -42,6 +42,7 @@ import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { MCP_HTTP_PATH, mcpHttpHandler } from "../../mcp-server/http-route.js";
 import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { jobsHttpHandler } from "./handler.js";
@@ -205,6 +206,16 @@ export function installEasyHttpRoutes(): void {
     handler: a2aOpenHttpHandler,
     auth: "plugin",
     match: "prefix",
+  });
+  // A coding harness (Claude Code, Codex, Cursor) reaches Easy here with its
+  // API key (planning/easy-mcp/README.md). `auth: "plugin"` because the key,
+  // not an operator token, is the credential: the handler owns its whole
+  // denial path, and loads the MCP server itself only past it.
+  api.registerHttpRoute({
+    path: MCP_HTTP_PATH,
+    handler: mcpHttpHandler,
+    auth: "plugin",
+    match: "exact",
   });
   // The native side of the protocol, wired where the route is registered
   // because the two halves are one fact: an instance that answers A2A can also
