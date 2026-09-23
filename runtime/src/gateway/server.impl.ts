@@ -187,6 +187,7 @@ import { runStartupMatrixMigration } from "./server-startup-matrix-migration.js"
 import { startGatewaySidecars } from "./server-startup.js";
 import { startGatewayTailscaleExposure } from "./server-tailscale.js";
 import { createWizardSessionTracker } from "./server-wizard-sessions.js";
+import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Easy's HTTP surface as core routes (chunk 23, R1).
@@ -196,7 +197,6 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
-import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
 import {
   getHealthCache,
   getHealthVersion,
@@ -206,6 +206,7 @@ import {
 } from "./server/health-state.js";
 import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { createReadinessChecker } from "./server/readiness.js";
+import { wireSessionParticipantsEvents } from "./server/session-participants-events.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
@@ -1663,6 +1664,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         }
       });
 
+  // Who is in a chat changed: to that chat's own subscribers (see the module).
+  const participantsUnsub = minimalTestGateway
+    ? null
+    : wireSessionParticipantsEvents({
+        subscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
+        broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
+      });
+
   const lifecycleUnsub = minimalTestGateway
     ? null
     : onSessionLifecycleEvent((event) => {
@@ -2379,6 +2388,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         skillsRefreshTimer = null;
       }
       skillsChangeUnsub();
+      participantsUnsub?.();
       projectsChangeUnsub();
       uiPrefsChangeUnsub();
       authRateLimiter?.dispose();

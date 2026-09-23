@@ -8,8 +8,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sessionIndexGet, sessionIndexSetKind } from "../../chat-catalog/session-index.js";
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { onSessionParticipantsChanged } from "../../sessions/participant-events.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import { readA2aConversationAddressee, recordA2aConversationParticipant } from "./participants.js";
@@ -133,5 +135,76 @@ describe("the other side of a chat's conversation", () => {
       contactId: "contact_v",
       isAgent: true,
     });
+  });
+});
+
+describe("the chat's room marker and its subscribers", () => {
+  // The list row carries `room` and `participantCount`, and an open chat hears
+  // `session.participants.changed`; both come from the one participants write,
+  // never from a list call counting anything.
+  let heard: string[] = [];
+  let stop: () => void = () => {};
+
+  beforeEach(() => {
+    heard = [];
+    stop = onSessionParticipantsChanged(({ sessionKey }) => heard.push(sessionKey));
+  });
+
+  afterEach(() => {
+    stop();
+  });
+
+  async function seedListedChat(): Promise<void> {
+    await seedChat();
+    // The chat's catalogue row, made with the chat as it is in the product.
+    sessionIndexSetKind(CHAT, null);
+  }
+
+  it("is shared with one other side, a team with two, and is told once per change", async () => {
+    await seedListedChat();
+    const before = sessionIndexGet(CHAT);
+    expect(before).toMatchObject({ participantCount: 0, room: null });
+
+    await recordA2aConversationParticipant(CONVERSATION, RAE);
+    expect(sessionIndexGet(CHAT)).toMatchObject({ participantCount: 1, room: "shared" });
+    expect(heard).toEqual([CHAT]);
+
+    // Nothing changed about the speaker: no write, so nothing to tell.
+    await recordA2aConversationParticipant(CONVERSATION, { ...RAE });
+    expect(heard).toEqual([CHAT]);
+
+    // Somebody else, on another conversation, in the same chat: a team room.
+    const betsy: TeamChatRemoteAuthor = { kind: "human", displayName: "Betsy", peerId: "peer-beta" };
+    await recordA2aConversationParticipant({ ...CONVERSATION, contextKey: "grant-2:ctx-1" }, betsy);
+    expect(sessionIndexGet(CHAT)).toMatchObject({ participantCount: 2, room: "team" });
+    expect(heard).toEqual([CHAT, CHAT]);
+
+    // A new speaker on a conversation already counted changes who, not how many.
+    await recordA2aConversationParticipant(CONVERSATION, { ...RAE, displayName: "Rae Smith" });
+    expect(sessionIndexGet(CHAT)).toMatchObject({ participantCount: 2, room: "team" });
+    expect(heard).toEqual([CHAT, CHAT, CHAT]);
+
+    // A display mirror: the chat keeps its place in the list.
+    expect(sessionIndexGet(CHAT)?.updatedAt).toBe(before?.updatedAt);
+  });
+
+  it("keeps the participant and still tells the chat when the catalogue will not take the count", async () => {
+    await seedListedChat();
+    const wrote = await recordA2aConversationParticipant(CONVERSATION, RAE, undefined, {
+      setParticipantCount: async () => {
+        throw new Error("database is locked");
+      },
+    });
+    expect(wrote).toBe(true);
+    expect(loadSessionEntry(CHAT).entry?.participants).toHaveLength(1);
+    expect(sessionIndexGet(CHAT)).toMatchObject({ participantCount: 0, room: null });
+    expect(heard).toEqual([CHAT]);
+  });
+
+  it("tells nobody when nothing was written", async () => {
+    await seedListedChat();
+    await recordA2aConversationParticipant(CONVERSATION, { ...RAE, kind: "notice" });
+    await recordA2aConversationParticipant({ contextKey: "grant-1:ctx-9", localSessionKey: "agent:wanda:gone" }, RAE);
+    expect(heard).toEqual([]);
   });
 });

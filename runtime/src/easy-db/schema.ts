@@ -205,6 +205,16 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
     // column.
     db.exec("ALTER TABLE session_index ADD COLUMN depth INTEGER NOT NULL DEFAULT 0 CHECK (depth >= 0)");
   }
+  // How many other sides a chat another instance started holds (a team room
+  // has two or more). A disposable mirror of the session entry's participants,
+  // written only when they change (`a2a/conversation/participants.ts`); the
+  // list row's `room` marker is derived from it and never stored. Default 0:
+  // an existing hosted chat shows its marker from its next participant change.
+  if (!columns.some((column) => column.name === "participantCount")) {
+    db.exec(
+      "ALTER TABLE session_index ADD COLUMN participantCount INTEGER NOT NULL DEFAULT 0 CHECK (participantCount >= 0)",
+    );
+  }
   // Created here rather than in the CREATE TABLE block above, because they
   // index columns that block does not declare on an existing tenant until the
   // ALTERs above have run.
@@ -1648,6 +1658,9 @@ export function migrateEasyDb(db: DatabaseSync): void {
       -- entirely.
       chatKind      TEXT NOT NULL DEFAULT 'chat'
                     CHECK (chatKind IN ('chat', 'helper', 'scheduled', 'flow', 'api')),
+      -- Other sides of a chat other instances are in; the row's room marker
+      -- is derived from it (chat-catalog/session-index.ts sessionRoomOf).
+      participantCount INTEGER NOT NULL DEFAULT 0 CHECK (participantCount >= 0),
       currentPreview TEXT CHECK (currentPreview IS NULL OR json_valid(currentPreview)),
       titleSource TEXT CHECK (
         titleSource IS NULL OR titleSource IN ('user', 'auto', 'derived', 'system')

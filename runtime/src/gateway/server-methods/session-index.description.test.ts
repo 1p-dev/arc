@@ -146,3 +146,25 @@ describe("session_index.list and the chat's description", () => {
     expect(sessionStoreMocks.getMany).not.toHaveBeenCalled();
   });
 });
+
+describe("session_index.list and the room marker", () => {
+  // Beside the description because the same payload rules hold: the micro
+  // payload carries a field only when it says something.
+  it("carries room and participantCount for a chat other instances are in, and nothing for any other", async () => {
+    getChatCatalogDb().prepare("UPDATE session_index SET participantCount = 2 WHERE sessionKey = ?").run(COORDINATOR);
+
+    for (const micro of [true, false]) {
+      const response = await list({ sessionKeys: [COORDINATOR, WORKER], micro });
+      const byKey = new Map(
+        (response.payload.sessions as Record<string, unknown>[]).map((row) => [String(row.sessionKey), row]),
+      );
+      expect(byKey.get(COORDINATOR)).toMatchObject({ room: "team", participantCount: 2 });
+      if (micro) {
+        expect(byKey.get(WORKER)).not.toHaveProperty("room");
+        expect(byKey.get(WORKER)).not.toHaveProperty("participantCount");
+      } else {
+        expect(byKey.get(WORKER)).toMatchObject({ room: null, participantCount: 0 });
+      }
+    }
+  });
+});

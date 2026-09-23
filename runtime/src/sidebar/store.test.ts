@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { sessionIndexSetKind } from "../chat-catalog/session-index.js";
+import {
+  sessionIndexGet,
+  sessionIndexSetKind,
+  sessionIndexSetParticipantCount,
+} from "../chat-catalog/session-index.js";
 import { importChats } from "../chat-catalog/store.js";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
@@ -653,6 +657,35 @@ describe("sidebar chat pages", () => {
       ["agent:bot:aa:default-unread"],
       [],
     ]);
+  });
+});
+
+describe("the room marker on a sidebar row", () => {
+  // Read off the row's mirrored count, which the participants write keeps; the
+  // list itself counts nothing.
+  it("is null for a chat nobody outside is in, shared for one other side and team for two", () => {
+    chat("agent:bot:main", 3, { agentId: "bot" });
+    chat("agent:bot:a2a:0123456789abcdef", 2, { agentId: "bot" });
+    chat("agent:bot:a2a:fedcba9876543210", 1, { agentId: "bot" });
+    const before = sessionIndexGet("agent:bot:a2a:0123456789abcdef")?.updatedAt;
+    expect(sessionIndexSetParticipantCount("agent:bot:a2a:0123456789abcdef", 2)).toBe(true);
+    expect(sessionIndexSetParticipantCount("agent:bot:a2a:0123456789abcdef", 2)).toBe(false);
+    expect(sessionIndexSetParticipantCount("agent:bot:a2a:fedcba9876543210", 1)).toBe(true);
+    // A mirror, never a reason to make a row.
+    expect(sessionIndexSetParticipantCount("agent:bot:a2a:nobody", 1)).toBe(false);
+    expect(sessionIndexGet("agent:bot:a2a:nobody")).toBeNull();
+
+    const page = listSidebarChats({ projectId: PROJECT_ID, folder: null });
+    const marker = Object.fromEntries(
+      page.sessions.map((row) => [row.sessionKey, { room: row.room, participantCount: row.participantCount }]),
+    );
+    expect(marker).toEqual({
+      "agent:bot:main": { room: null, participantCount: 0 },
+      "agent:bot:a2a:0123456789abcdef": { room: "team", participantCount: 2 },
+      "agent:bot:a2a:fedcba9876543210": { room: "shared", participantCount: 1 },
+    });
+    // The chat keeps its place: the mirror moves no timestamp.
+    expect(sessionIndexGet("agent:bot:a2a:0123456789abcdef")?.updatedAt).toBe(before);
   });
 });
 

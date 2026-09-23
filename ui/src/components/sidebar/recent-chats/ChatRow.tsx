@@ -1,4 +1,4 @@
-import { Loader2, MessageSquare, MoreHorizontal, Pin } from "lucide-react";
+import { Loader2, MessageSquare, MoreHorizontal, Pin, Users } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, MutableRefObject, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { sessionTitle } from "@/components/session-helpers";
@@ -212,6 +212,7 @@ export function renderChatRow(
             <div className="flex items-center gap-1.5 min-w-0">
               {isPinned && projectOrganisation && <Pin className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
               <span className="min-w-0 flex-1 truncate">{title}</span>
+              {s.room === "team" && <Users data-sidebar-chat-team-room role="img" aria-label="Team room" className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
               {hasLiveCall && <LiveCallBadge className={isActive ? "text-sidebar-primary-foreground" : undefined} />}
               {foldHelpers && !foldHelpers.expanded ? <HiddenHelpersBadge count={foldHelpers.hiddenCount} /> : null}
               <UnreadCountBadge count={isUnread ? unreadCount : 0} />

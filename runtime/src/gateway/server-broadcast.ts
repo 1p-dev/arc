@@ -12,6 +12,9 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   "node.pair.resolved": [PAIRING_SCOPE],
   "sessions.changed": [READ_SCOPE],
   "session.message": [READ_SCOPE],
+  // The key only, to a chat's own subscribers; what changed is
+  // `session.participants.get`, which asks the write scope on its own.
+  "session.participants.changed": [READ_SCOPE],
   "session.tool": [READ_SCOPE],
   "system.resources.pressure": [READ_SCOPE],
   "system.resources.posture": [READ_SCOPE],
