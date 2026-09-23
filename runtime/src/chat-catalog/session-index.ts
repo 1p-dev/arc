@@ -1280,7 +1280,7 @@ export function sessionIndexSetKind(sessionKey: string, kind: string | null): vo
  * `updatedAt` nor `deletedAt` moves, so the chat keeps its place in the list
  * and a chat in the trash stays there. Answers whether the row changed.
  */
-export function sessionIndexSetParticipantCount(sessionKey: string, participantCount: number): boolean {
+function setParticipantCountNow(sessionKey: string, participantCount: number): boolean {
   const count = Math.max(0, Math.trunc(Number(participantCount) || 0));
   const result = getDb()
     .prepare("UPDATE session_index SET participantCount = ? WHERE sessionKey = ? AND participantCount <> ?")
@@ -1290,7 +1290,7 @@ export function sessionIndexSetParticipantCount(sessionKey: string, participantC
 
 /** The same write through the write slot, for a caller already on an await (the A2A ingress). */
 export function sessionIndexSetParticipantCountAsync(sessionKey: string, participantCount: number): Promise<boolean> {
-  return runEasyDbWrite(() => sessionIndexSetParticipantCount(sessionKey, participantCount));
+  return runEasyDbWrite(() => setParticipantCountNow(sessionKey, participantCount));
 }
 
 /**

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   sessionIndexGet,
   sessionIndexSetKind,
-  sessionIndexSetParticipantCount,
+  sessionIndexSetParticipantCountAsync,
 } from "../chat-catalog/session-index.js";
 import { importChats } from "../chat-catalog/store.js";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
@@ -663,16 +663,16 @@ describe("sidebar chat pages", () => {
 describe("the room marker on a sidebar row", () => {
   // Read off the row's mirrored count, which the participants write keeps; the
   // list itself counts nothing.
-  it("is null for a chat nobody outside is in, shared for one other side and team for two", () => {
+  it("is null for a chat nobody outside is in, shared for one other side and team for two", async () => {
     chat("agent:bot:main", 3, { agentId: "bot" });
     chat("agent:bot:a2a:0123456789abcdef", 2, { agentId: "bot" });
     chat("agent:bot:a2a:fedcba9876543210", 1, { agentId: "bot" });
     const before = sessionIndexGet("agent:bot:a2a:0123456789abcdef")?.updatedAt;
-    expect(sessionIndexSetParticipantCount("agent:bot:a2a:0123456789abcdef", 2)).toBe(true);
-    expect(sessionIndexSetParticipantCount("agent:bot:a2a:0123456789abcdef", 2)).toBe(false);
-    expect(sessionIndexSetParticipantCount("agent:bot:a2a:fedcba9876543210", 1)).toBe(true);
+    expect(await sessionIndexSetParticipantCountAsync("agent:bot:a2a:0123456789abcdef", 2)).toBe(true);
+    expect(await sessionIndexSetParticipantCountAsync("agent:bot:a2a:0123456789abcdef", 2)).toBe(false);
+    expect(await sessionIndexSetParticipantCountAsync("agent:bot:a2a:fedcba9876543210", 1)).toBe(true);
     // A mirror, never a reason to make a row.
-    expect(sessionIndexSetParticipantCount("agent:bot:a2a:nobody", 1)).toBe(false);
+    expect(await sessionIndexSetParticipantCountAsync("agent:bot:a2a:nobody", 1)).toBe(false);
     expect(sessionIndexGet("agent:bot:a2a:nobody")).toBeNull();
 
     const page = listSidebarChats({ projectId: PROJECT_ID, folder: null });
