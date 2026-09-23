@@ -101,7 +101,7 @@ export type A2aSpeaker =
     };
 
 /** The contact a speaker resolved to, for the chat's participant row. */
-export type A2aSpeakerContact = { contactId: string; isAgent: boolean };
+export type A2aSpeakerContact = { contactId: string; channelId: string; isAgent: boolean };
 
 /** The address of a speaker on a connected instance who sent a subject id. */
 export function a2aSubjectContactAddress(peerKeyId: string, subjectId: string): string {
@@ -148,7 +148,7 @@ function connectionName(grant: A2aGrant, peer: { peerId: string; label?: string;
 }
 
 function toSpeakerContact(ref: ChannelContactRef): A2aSpeakerContact {
-  return { contactId: ref.contactId, isAgent: ref.isAgent };
+  return { contactId: ref.contactId, channelId: ref.channelId, isAgent: ref.isAgent };
 }
 
 async function resolveConnectedSpeaker(

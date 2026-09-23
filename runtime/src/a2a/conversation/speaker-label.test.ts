@@ -1,0 +1,128 @@
+/**
+ * A remote speaker's tag names their contact as it is NOW, read once per turn.
+ *
+ * Over the real session store and the real contacts store: the participant row
+ * says which contact a speaker is, the contact says what they are called, and a
+ * rename made between two turns shows on the next one.
+ */
+
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { annotateIncomingTeamChatMessagesForModel } from "../../agents/pi-embedded-runner/team-chat-model-context.js";
+import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
+import { closeOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { addChannel, createContact, updateChannel, updateContact } from "../../flowdown/runtime/contacts.js";
+import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import type { TeamChatRemoteAuthor } from "../../sessions/remote-author.js";
+import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
+import { recordA2aConversationParticipant } from "./participants.js";
+import { createRemoteSpeakerResolver, readSessionParticipantsWithContacts } from "./speaker-label.js";
+
+const CHAT = "agent:wanda:a2a:0123456789abcdef";
+const CONVERSATION = { contextKey: "grant-1:ctx-1", localSessionKey: CHAT };
+const RAE: TeamChatRemoteAuthor = { kind: "agent", displayName: "Rae", peerId: "peer-acme" };
+const DANA: TeamChatRemoteAuthor = { kind: "human", displayName: "Dana", peerId: "peer-acme" };
+
+let env: A2aTestEnvironment;
+
+async function seedChat(): Promise<void> {
+  const loaded = loadSessionEntry(CHAT);
+  await upsertSessionStoreEntry({
+    storePath: loaded.storePath,
+    sessionKey: loaded.canonicalKey,
+    entry: { sessionId: "session-1", updatedAt: 1_000 },
+  });
+}
+
+/** Rae as the ingress files her: a contact, a verified channel, and the chat's participant row. */
+async function seedRae() {
+  await seedChat();
+  const contact = createContact({ displayName: "Rae (of acme)", kind: "external", isAgent: true });
+  const channel = addChannel({
+    contactId: contact.id,
+    channel: "a2a",
+    address: "key-1/subject",
+    verified: true,
+    verifiedBy: "platform",
+  });
+  await recordA2aConversationParticipant(CONVERSATION, RAE, {
+    contactId: contact.id,
+    channelId: channel.id,
+    isAgent: true,
+  });
+  return { contact, channel };
+}
+
+function peerTurn(text: string, remoteAuthor: TeamChatRemoteAuthor): AgentMessage {
+  return {
+    role: "user",
+    content: [{ type: "text", text }],
+    provenance: { kind: "remote_peer", sourceChannel: "a2a", remoteAuthor },
+  } as unknown as AgentMessage;
+}
+
+function tagOf(message: AgentMessage | undefined): string {
+  const block = (message as unknown as { content: Array<{ text: string }> }).content[0];
+  return block.text.split("\n\n")[0] ?? "";
+}
+
+beforeEach(() => {
+  env = createA2aTestEnvironment("a2a-speaker-label-");
+  env.writeAgentsConfig([{ id: "wanda" }]);
+});
+
+afterEach(() => {
+  closeOrchestrationDb();
+  env.dispose();
+});
+
+describe("a remote speaker's tag", () => {
+  it("names the contact with its handle and ✓, and a rename between turns shows on the next", async () => {
+    const { contact, channel } = await seedRae();
+
+    const firstTurn = createRemoteSpeakerResolver(CHAT);
+    const turnOne = annotateIncomingTeamChatMessagesForModel([peerTurn("hello", RAE)], firstTurn);
+    expect(tagOf(turnOne[0])).toBe(`[remote agent "Rae (of acme)" ✓ ${contact.handle}]`);
+
+    // Renamed, and the channel's check withdrawn, while the turn is running:
+    // the turn keeps the tag it started with, byte for byte.
+    updateContact(contact.id, { displayName: "Rae from Acme support" });
+    updateChannel(channel.id, { verified: false, verifiedBy: "operator" });
+    const sameTurn = annotateIncomingTeamChatMessagesForModel([peerTurn("hello", RAE)], firstTurn);
+    expect(tagOf(sameTurn[0])).toBe(`[remote agent "Rae (of acme)" ✓ ${contact.handle}]`);
+
+    // The next turn reads again.
+    const nextTurn = annotateIncomingTeamChatMessagesForModel(
+      [peerTurn("hello", RAE)],
+      createRemoteSpeakerResolver(CHAT),
+    );
+    expect(tagOf(nextTurn[0])).toBe(`[remote agent "Rae from Acme support" ${contact.handle}]`);
+  });
+
+  it("falls back to the stored name with no handle for a speaker with no contact", async () => {
+    await seedRae();
+    // Dana spoke on a row written before contacts, or while the directory
+    // could not answer: no contact id for her anywhere.
+    const other = { ...CONVERSATION, contextKey: "grant-1:ctx-2" };
+    await recordA2aConversationParticipant(other, DANA);
+    const resolve = createRemoteSpeakerResolver(CHAT);
+    expect(resolve(DANA)).toBeUndefined();
+    const annotated = annotateIncomingTeamChatMessagesForModel([peerTurn("hi", DANA)], resolve);
+    expect(tagOf(annotated[0])).toBe('[remote person "Dana"]');
+    // And nobody at all for a chat with no entry.
+    expect(createRemoteSpeakerResolver("agent:wanda:a2a:ffffffffffffffff")(RAE)).toBeUndefined();
+    expect(createRemoteSpeakerResolver(undefined)(RAE)).toBeUndefined();
+  });
+
+  it("gives the chat's participants their contact's handle, name and trust bit at read time", async () => {
+    const { contact } = await seedRae();
+    updateContact(contact.id, { displayName: "Rae (renamed)" });
+    const [participant] = readSessionParticipantsWithContacts(CHAT);
+    expect(participant?.contact).toEqual({
+      handle: contact.handle,
+      displayName: "Rae (renamed)",
+      isAgent: true,
+      verified: true,
+    });
+  });
+});

@@ -213,10 +213,7 @@ describe("a person on one instance talks to an agent on another", () => {
       // is handed. Asserted on the CAPTURE rather than on the transcript,
       // because the capture is what the model actually read.
       const served = JSON.stringify(captures.map((capture) => capture.body));
-      expect(served, "the host's model was not told the sender is on another instance").toContain(
-        "not the operator here",
-      );
-      expect(served).toContain("Connected instance: message from");
+      expect(served, "the host's model was not told the sender is on another instance").toContain("[remote ");
 
       // And the hosted chat records the same fact durably, as the fourth
       // provenance kind rather than as a human at a surface on this instance.

@@ -5,6 +5,8 @@ import {
   buildRemoteAuthorModelMarker,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
   REMOTE_AUTHOR_MARKER_LINE,
+  type RemoteSpeakerContact,
+  type TeamChatRemoteAuthor,
 } from "../../sessions/remote-author.js";
 import {
   buildTeamChatModelMarker,
@@ -58,6 +60,12 @@ import {
  * same array, so a session that has never had a teammate turn sends the bytes
  * it always sent.
  *
+ * A REMOTE SPEAKER'S TAG NAMES THEIR CONTACT when the caller hands in a
+ * resolver (`a2a/conversation/speaker-label.ts`): the contact's current name,
+ * agent or person, ✓ for a verified channel, and the handle. The resolver reads
+ * once per turn and remembers, so this loop still costs field reads for every
+ * message that is not a peer's; without one, the tag is the stored name alone.
+ *
  * THE AGENT'S OWN SENDS ARE MARKED TOO, though they are not incoming. An
  * outgoing row is a user-role row carrying a record, because the card is drawn
  * from it, and unmarked it read to the model as its operator speaking
@@ -82,11 +90,20 @@ function hasLeadingTeamChatMarker(text: string): boolean {
   });
 }
 
+/** Who a remote author is in the directory, or undefined for the stored name alone. */
+export type RemoteSpeakerLookup = (author: TeamChatRemoteAuthor) => RemoteSpeakerContact | undefined;
+
 /** The line a message's own persisted record calls for, when it calls for one. */
-function ownTeamChatRecordMarker(message: Record<string, unknown>): string | undefined {
+function ownTeamChatRecordMarker(
+  message: Record<string, unknown>,
+  resolveSpeaker: RemoteSpeakerLookup | undefined,
+): string | undefined {
   const record: TeamChatRecord | undefined = normalizeTeamChatRecord(message.teamChat);
   if (record?.direction === "incoming") {
-    return buildTeamChatModelMarker(record);
+    return buildTeamChatModelMarker(
+      record,
+      record.remoteAuthor && resolveSpeaker ? resolveSpeaker(record.remoteAuthor) : undefined,
+    );
   }
   if (record?.direction === "outgoing") {
     return buildTeamChatOutgoingModelMarker({ toAgentId: record.toAgentId, toOtherSide: isA2aPeerSendRecord(record) });
@@ -128,7 +145,10 @@ function readAnnotatableText(message: Record<string, unknown>): MessageText | un
 }
 
 /** Add teammate attribution to the provider copy without changing session state. */
-export function annotateIncomingTeamChatMessagesForModel(messages: AgentMessage[]): AgentMessage[] {
+export function annotateIncomingTeamChatMessagesForModel(
+  messages: AgentMessage[],
+  resolveSpeaker?: RemoteSpeakerLookup,
+): AgentMessage[] {
   let annotated: AgentMessage[] | undefined;
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index] as unknown as Record<string, unknown>;
@@ -150,13 +170,13 @@ export function annotateIncomingTeamChatMessagesForModel(messages: AgentMessage[
     // stronger claim about who actually spoke, and a record beside it names
     // this instance's handle for the conversation rather than the speaker.
     const remoteAuthor = readRemotePeerAuthor(provenance);
-    const recordMarker = remoteAuthor ? undefined : ownTeamChatRecordMarker(message);
+    const recordMarker = remoteAuthor ? undefined : ownTeamChatRecordMarker(message, resolveSpeaker);
     // And the one voice in such a chat that IS the operator here: the owner,
     // writing privately in a chat another instance opened. Without a line of
     // its own it reaches the model bare, between two messages that each say
     // "not the operator here", and was read as the other person's.
     const marker = remoteAuthor
-      ? buildRemoteAuthorModelMarker(remoteAuthor)
+      ? buildRemoteAuthorModelMarker(remoteAuthor, resolveSpeaker?.(remoteAuthor))
       : (recordMarker ?? (isHostedOwnerInputProvenance(provenance) ? OWNER_PRIVATE_AUTHOR_MODEL_MARKER : undefined));
     if (!marker) {
       continue;
@@ -175,15 +195,17 @@ export function annotateIncomingTeamChatMessagesForModel(messages: AgentMessage[
  * Apply teammate attribution at the provider boundary, never to session state.
  *
  * Takes no record: what is attributed is decided per message, from the records
- * the payload carries, on every run of every session.
+ * the payload carries, on every run of every session. `resolveSpeaker` is the
+ * run's own (made once per turn), so every request of the turn tags a remote
+ * speaker the same way.
  */
-export function wrapStreamFnAnnotateIncomingTeamChat(baseFn: StreamFn): StreamFn {
+export function wrapStreamFnAnnotateIncomingTeamChat(baseFn: StreamFn, resolveSpeaker?: RemoteSpeakerLookup): StreamFn {
   return (model, context, options) => {
     const messages = (context as unknown as { messages?: unknown })?.messages;
     if (!Array.isArray(messages)) {
       return baseFn(model, context, options);
     }
-    const annotated = annotateIncomingTeamChatMessagesForModel(messages as AgentMessage[]);
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages as AgentMessage[], resolveSpeaker);
     if (annotated === messages) {
       return baseFn(model, context, options);
     }

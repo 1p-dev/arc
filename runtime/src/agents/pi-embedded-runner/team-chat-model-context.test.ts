@@ -21,9 +21,8 @@ const MARKER = '[Team chat: message from agent "main", not the operator]';
 const REMOTE_HUMAN = { kind: "human" as const, displayName: "Dana", peerId: "peer-1" };
 const REMOTE_AGENT = { kind: "agent" as const, displayName: "Rae", peerId: "peer-1" };
 
-const REMOTE_HUMAN_MARKER =
-  '[Connected instance: message from "Dana", a person on another instance, not the operator here]';
-const REMOTE_AGENT_MARKER = '[Connected instance: message from agent "Rae" on another instance, not the operator here]';
+const REMOTE_HUMAN_MARKER = '[remote person "Dana"]';
+const REMOTE_AGENT_MARKER = '[remote agent "Rae"]';
 
 /** A peer's message as an idle turn persists it: text clean, author on the provenance. */
 function peerTurn(text: string, remoteAuthor: typeof REMOTE_HUMAN | typeof REMOTE_AGENT): AgentMessage {
@@ -398,6 +397,22 @@ describe("attributing a remote peer's turn", () => {
     expect(annotateIncomingTeamChatMessagesForModel(messages)).toBe(messages);
   });
 
+  it("names the speaker's contact when the run's resolver knows it, asking once per speaker", () => {
+    const resolve = vi.fn((author: { displayName: string }) =>
+      author.displayName === "Rae"
+        ? { handle: "c-7kq2", displayName: "Rae (of acme)", isAgent: true, verified: true }
+        : undefined,
+    );
+    const messages = [peerTurn("one", REMOTE_AGENT), peerTurn("two", REMOTE_HUMAN), peerTurn("three", REMOTE_AGENT)];
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages, resolve);
+    expect(firstText(annotated[0])).toBe('[remote agent "Rae (of acme)" ✓ c-7kq2]\n\none');
+    // No contact for Dana: the stored name, no handle, no ✓.
+    expect(firstText(annotated[1])).toBe(`${REMOTE_HUMAN_MARKER}\n\ntwo`);
+    expect(firstText(annotated[2])).toBe('[remote agent "Rae (of acme)" ✓ c-7kq2]\n\nthree');
+    // A tagged message is not tagged again on the next request of the run.
+    expect(annotateIncomingTeamChatMessagesForModel(annotated, resolve)).toBe(annotated);
+  });
+
   it("leaves a peer turn with no readable author alone rather than inventing one", () => {
     const messages = [
       {
@@ -417,8 +432,7 @@ describe("attributing a remote peer's turn", () => {
  * person's. The block on the row is what is read, never the session.
  */
 describe("the owner's private message in a hosted chat", () => {
-  const OWNER_MARKER =
-    "[Private: message from the owner of this instance, the operator here. The other side of this conversation does not see this message or your reply to it.]";
+  const OWNER_MARKER = "[owner, private]";
 
   function ownerTurn(text: string): AgentMessage {
     return {
@@ -463,8 +477,8 @@ describe("the owner's private message in a hosted chat", () => {
  */
 describe("the agent's own teammate send", () => {
   const outgoing: TeamChatRecord = { ...incoming, direction: "outgoing" };
-  const OUTGOING_MARKER = '[Sent by you with teammate to agent "general"; already delivered]';
-  const PEER_SEND_MARKER = "[Sent by you with teammate to the other side of this conversation; already delivered]";
+  const OUTGOING_MARKER = '[you → sent to agent "general"]';
+  const PEER_SEND_MARKER = "[you → sent]";
   const HOSTED_KEY = "agent:main:a2a:hosted-1";
   const peerSend: TeamChatRecord = {
     threadId: HOSTED_KEY,

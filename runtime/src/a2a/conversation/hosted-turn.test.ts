@@ -232,10 +232,11 @@ describe("what the model is given in a hosted chat", () => {
     // THE ROUTE, in the tool's own words, so a model can make the call from the
     // line alone. It ships on every turn; team chat never rations a route.
     expect(line).toContain(`teammate(action="send", sessionKey=${JSON.stringify(chat)}, message="...")`);
-    // True whoever started the turn: on the operator's own turn the ordinary
-    // reply still stays here, and a send still crosses.
-    expect(line).toContain("your ordinary reply stays here with your operator");
-    expect(line).toContain(`the ${A2A_HOSTED_TURN_SKILL} rules in your prompt apply to what you send`);
+    // ONE short sentence (operator, 2026-09-23): what the tags mean, and that
+    // the ordinary reply stays here, is the skill's key.
+    expect(line).toBe(
+      `[Shared chat: only what you send with teammate(action="send", sessionKey=${JSON.stringify(chat)}, message="...") reaches the other side]`,
+    );
     expect(buildA2aHostedTurnContext(`agent:${ADVISOR}:main`)).toBeUndefined();
   });
 
@@ -260,7 +261,9 @@ describe("what the model is given in a hosted chat", () => {
     expect(line).toBe(buildA2aSharedChatReminder(paired));
     expect(line).toContain(`${A2A_REMOTE_SEND_TOOL}(message="...")`);
     expect(line).not.toContain("teammate(");
-    expect(line).toContain("your ordinary reply stays here with your operator");
+    expect(line).toBe(
+      `[Shared chat: only what you send with ${A2A_REMOTE_SEND_TOOL}(message="...") reaches the other side]`,
+    );
 
     // THE CONTROLS. The ordinary agent's connection chat names `teammate` and
     // offers no `remote_send`; the jailed agent's own chat offers none either.

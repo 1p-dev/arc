@@ -120,6 +120,12 @@ export type SessionParticipant = {
    */
   contactId?: string;
   /**
+   * The contact's channel they spoke on, so the model's tag can say whether
+   * that channel is verified. Absent wherever `contactId` is, and on rows
+   * written before it was kept.
+   */
+  channelId?: string;
+  /**
    * That contact's agent-or-person column. For a connected instance it agrees
    * with `kind`; for a public-link caller (`kind: "visitor"`) it is what the
    * caller declared, a person when it declared nothing.

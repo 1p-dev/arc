@@ -1,14 +1,15 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
-// The runtime's own prompt hooks register onto the hook runner from here (plugin-migration
-// chunk 22): this is the module that asks the runner for `before_prompt_build`, and no
-// plugin-sdk seam reaches it, so the builder's cone stays out of every plugin's graph.
-import "../../prompt/register-core-hooks.js";
 import {
   resolveTelegramInlineButtonsScope,
   resolveTelegramReactionLevel,
 } from "../../../../extensions/telegram/api.js";
+// The runtime's own prompt hooks register onto the hook runner from here (plugin-migration
+// chunk 22): this is the module that asks the runner for `before_prompt_build`, and no
+// plugin-sdk seam reaches it, so the builder's cone stays out of every plugin's graph.
+import "../../prompt/register-core-hooks.js";
+import { createRemoteSpeakerResolver } from "../../../a2a/conversation/speaker-label.js";
 import { resolveSentryPrompt } from "../../../auto-reply/sentry.js";
 import { consultDispatchFault } from "../../../canon/provider-result.js";
 import { recordEngramSessionContextChat } from "../../../chat-catalog/store.js";
@@ -3098,7 +3099,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // replay it. A payload with no incoming record is returned unchanged, so a
       // session that has never had a teammate turn sends the bytes it always
       // sent.
-      activeSession.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(activeSession.agent.streamFunction);
+      // One speaker resolver for the turn: a remote speaker's tag names their
+      // contact as it is now, read once and the same on every request.
+      activeSession.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(
+        activeSession.agent.streamFunction,
+        createRemoteSpeakerResolver(params.sessionKey),
+      );
       activeSession.agent.streamFunction = wrapStreamFnTrimToolCallNames(
         activeSession.agent.streamFunction,
         allowedToolNames,

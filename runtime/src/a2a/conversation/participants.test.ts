@@ -88,12 +88,12 @@ describe("the other side of a chat's conversation", () => {
 
   it("carries the speaker's contact, written once, and kept through a directory that could not answer", async () => {
     await seedChat();
-    const contact = { contactId: "contact_rae", isAgent: true };
+    const contact = { contactId: "contact_rae", channelId: "cch_rae", isAgent: true };
 
     expect(await recordA2aConversationParticipant(CONVERSATION, RAE, contact)).toBe(true);
     expect(await recordA2aConversationParticipant(CONVERSATION, RAE, contact)).toBe(false);
     expect(loadSessionEntry(CHAT).entry?.participants).toEqual([
-      { id: CONVERSATION.contextKey, ...RAE, contactId: "contact_rae", isAgent: true },
+      { id: CONVERSATION.contextKey, ...RAE, contactId: "contact_rae", channelId: "cch_rae", isAgent: true },
     ]);
 
     // The same speaker, and the directory failed this time: no write, and the
@@ -107,7 +107,11 @@ describe("the other side of a chat's conversation", () => {
     expect(await recordA2aConversationParticipant(CONVERSATION, dana)).toBe(true);
     expect(loadSessionEntry(CHAT).entry?.participants?.[0]?.contactId).toBeUndefined();
     expect(
-      await recordA2aConversationParticipant(CONVERSATION, dana, { contactId: "contact_dana", isAgent: false }),
+      await recordA2aConversationParticipant(CONVERSATION, dana, {
+        contactId: "contact_dana",
+        channelId: "cch_dana",
+        isAgent: false,
+      }),
     ).toBe(true);
     expect(loadSessionEntry(CHAT).entry?.participants?.[0]).toMatchObject({
       kind: "human",
@@ -119,7 +123,11 @@ describe("the other side of a chat's conversation", () => {
   it("keeps a public-link caller a visitor and files what it declared beside it", async () => {
     await seedChat();
     const visitor: TeamChatRemoteAuthor = { kind: "visitor", displayName: "Visitor", peerId: "@open" };
-    await recordA2aConversationParticipant(CONVERSATION, visitor, { contactId: "contact_v", isAgent: true });
+    await recordA2aConversationParticipant(CONVERSATION, visitor, {
+      contactId: "contact_v",
+      channelId: "cch_v",
+      isAgent: true,
+    });
     expect(loadSessionEntry(CHAT).entry?.participants?.[0]).toMatchObject({
       kind: "visitor",
       contactId: "contact_v",

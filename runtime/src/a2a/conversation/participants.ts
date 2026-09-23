@@ -54,7 +54,7 @@ function participantFor(
     displayName: author.displayName,
     peerId: author.peerId,
     ...(author.avatarRef ? { avatarRef: author.avatarRef } : {}),
-    ...(contact ? { contactId: contact.contactId, isAgent: contact.isAgent } : {}),
+    ...(contact ? { contactId: contact.contactId, channelId: contact.channelId, isAgent: contact.isAgent } : {}),
   };
 }
 
@@ -67,6 +67,7 @@ function sameParticipant(a: SessionParticipant | undefined, b: SessionParticipan
     sameSpeaker(a, b) &&
     (a.avatarRef ?? "") === (b.avatarRef ?? "") &&
     a.contactId === b.contactId &&
+    a.channelId === b.channelId &&
     a.isAgent === b.isAgent
   );
 }
@@ -81,6 +82,7 @@ function withParticipant(entry: SessionEntry, incoming: SessionParticipant): Ses
       ? {
           ...incoming,
           contactId: existing.contactId,
+          ...(existing.channelId === undefined ? {} : { channelId: existing.channelId }),
           ...(existing.isAgent === undefined ? {} : { isAgent: existing.isAgent }),
         }
       : incoming;

@@ -2,10 +2,12 @@ import { generateSecureUuid } from "../infra/secure-random.js";
 import { getQueueSize } from "../process/command-queue.js";
 import { isHostedOwnerInputProvenance, type InputProvenance } from "../sessions/input-provenance.js";
 import {
-  buildMidTurnRemoteAuthorHeader,
   buildRemoteAuthorModelMarker,
+  MID_TURN_REMOTE_AUTHOR_HEADER,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
+  type RemoteSpeakerContact,
   type TeamChatRemoteAuthor,
+  UNNAMED_REMOTE_AUTHOR_MODEL_MARKER,
 } from "../sessions/remote-author.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
@@ -87,6 +89,8 @@ export function formatMidTurnSteerText(
   remoteAuthor?: TeamChatRemoteAuthor,
   /** The owner of this instance, writing privately in a chat another instance opened. */
   hostedOwner = false,
+  /** Who the remote speaker is in the directory, resolved by the caller when it could. */
+  remoteSpeaker?: RemoteSpeakerContact,
 ): string {
   const header =
     source === "runtime"
@@ -94,7 +98,7 @@ export function formatMidTurnSteerText(
       : source === "inter_session"
         ? buildMidTurnInterSessionHeader(senderAgentId)
         : source === "remote_peer"
-          ? buildMidTurnRemoteAuthorHeader(remoteAuthor)
+          ? MID_TURN_REMOTE_AUTHOR_HEADER
           : MID_TURN_USER_HEADER;
   // The marker goes in the steered text, not only in the header, for the same
   // reason the teammate marker does: replaying the text replays the marker, so
@@ -103,8 +107,8 @@ export function formatMidTurnSteerText(
   const attribution =
     source === "inter_session"
       ? `${buildTeamChatModelMarker({ fromAgentId: senderAgentId })}\n\n`
-      : source === "remote_peer" && remoteAuthor
-        ? `${buildRemoteAuthorModelMarker(remoteAuthor)}\n\n`
+      : source === "remote_peer"
+        ? `${remoteAuthor ? buildRemoteAuthorModelMarker(remoteAuthor, remoteSpeaker) : UNNAMED_REMOTE_AUTHOR_MODEL_MARKER}\n\n`
         : // The one voice in such a chat that IS the operator here. It joins the
           // other side's running turn like any message, so without its line it
           // would sit between two messages that each say "not the operator
@@ -299,6 +303,12 @@ export function steerIntoActiveRun(
     displayText?: string;
     inputProvenance?: InputProvenance;
     teamChat?: TeamChatRecord;
+    /**
+     * Who a remote peer's speaker is in the directory, for the tag. The caller
+     * resolves it (`a2a/conversation/speaker-label.ts`); without it the tag is
+     * the stored name alone.
+     */
+    remoteSpeaker?: RemoteSpeakerContact;
     /** Hold the steer for the next run rather than refusing it between turns. */
     nextRun?: SteerNextRunOptions;
   },
@@ -313,7 +323,7 @@ export function steerIntoActiveRun(
   const hostedOwner = source === "user" && isHostedOwnerInputProvenance(opts?.inputProvenance);
   const midTurnMessage = {
     customType: MID_TURN_CUSTOM_TYPE,
-    content: formatMidTurnSteerText(text, source, senderAgentId, remoteAuthor, hostedOwner),
+    content: formatMidTurnSteerText(text, source, senderAgentId, remoteAuthor, hostedOwner, opts?.remoteSpeaker),
     // Keep the raw custom record hidden from pi's own TUI/export surfaces;
     // Easy's transcript readers project details.displayText instead.
     display: false,

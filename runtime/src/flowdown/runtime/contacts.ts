@@ -314,6 +314,39 @@ export function adoptRestoredContactHandle(value: unknown): string | null {
   return value;
 }
 
+/** What a shared chat's tag says about one speaker, read by primary key. */
+export type ContactModelLabel = {
+  handle: string;
+  displayName: string;
+  isAgent: boolean;
+  /** The named channel is verified; false when no channel was named or it is gone. */
+  verified: boolean;
+};
+
+/**
+ * One contact's handle, name, agent-or-person and one channel's trust bit, in
+ * one point read. For the per-turn tag resolver, which asks once per speaker.
+ */
+export function readContactModelLabel(contactId: string, channelId?: string): ContactModelLabel | null {
+  const row = getDb()
+    .prepare(
+      `SELECT c.id AS id, c.handle AS handle, c.displayName AS displayName, c.isAgent AS isAgent,
+              ch.verified AS verified
+         FROM contacts c LEFT JOIN contact_channels ch ON ch.id = ? AND ch.contactId = c.id
+        WHERE c.id = ?`,
+    )
+    .get(...sqlParams(channelId ?? null, contactId)) as Row | undefined;
+  if (!row) {
+    return null;
+  }
+  return {
+    handle: handleOf(row),
+    displayName: String(row.displayName),
+    isAgent: Number(row.isAgent) === 1,
+    verified: Number(row.verified) === 1,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Contacts: read
 // ---------------------------------------------------------------------------
