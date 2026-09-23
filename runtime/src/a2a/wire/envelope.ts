@@ -74,8 +74,9 @@ export type A2aWireAuthor = {
   /** What to show. Never an identity and never a local principal. */
   displayName: string;
   /**
-   * Where the SENDING instance serves this agent's picture, as a bare path on
-   * its own public origin. Agents only, and only when the agent has one.
+   * Where the SENDING instance serves this speaker's picture, as a bare path on
+   * its own public origin: an agent's, or for a person the operator's own card
+   * picture (`profile/own-picture.ts`). Only when there is one.
    *
    * A PATH, NEVER A URL. The receiver joins it to the origin it stored when the
    * pairing was approved, so a peer can say which of its own pictures is meant
@@ -250,8 +251,9 @@ function readAuthor(value: unknown): A2aWireAuthor | null {
     return null;
   }
   // A picture that cannot be read leaves an author without one, never an
-  // unreadable author: who spoke matters more than what they look like.
-  const avatarPath = row.kind === "agent" ? readA2aWireAvatarPath(row.avatarPath) : undefined;
+  // unreadable author: who spoke matters more than what they look like. A
+  // person's picture travels too since 2026-09-23 (the operator's card).
+  const avatarPath = readA2aWireAvatarPath(row.avatarPath);
   // The same for a subject id: without one the speaker is keyed by name, which
   // is how an older peer is keyed anyway.
   const subjectId = readA2aWireSubjectId(row.subjectId);

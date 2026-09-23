@@ -1,5 +1,6 @@
 /**
- * Which of this instance's own agents have a picture another instance may see.
+ * Which of this instance's own agents have a picture another instance may see,
+ * and where the operator's own picture is served for one.
  *
  * ONE ANSWER FOR TWO DOORS. The share card says whether it has a picture
  * (`http/share-route.ts`), and an agent speaking to a peer says where its
@@ -16,7 +17,8 @@
 
 import { resolveAgentAvatarFile } from "../../agents/identity-avatar.js";
 import { loadConfig } from "../../config/config.js";
-import { A2A_SHARED_AVATAR_TYPES } from "./avatar-store.js";
+import { readA2aWireAvatarPath } from "../wire/envelope.js";
+import { A2A_SHARED_AVATAR_TYPES, A2A_SHARED_AVATAR_URL_PREFIX } from "./avatar-store.js";
 
 /** The file behind an agent's picture, or null when it has none another instance may see. */
 export function a2aShareablePictureFile(agentId: string): string | null {
@@ -45,4 +47,27 @@ export function a2aShareablePictureFile(agentId: string): string | null {
  */
 export function a2aOwnAgentPicturePath(agentId: string): string | undefined {
   return a2aShareablePictureFile(agentId) ? `/__avatars__/${encodeURIComponent(agentId)}` : undefined;
+}
+
+/**
+ * Where this instance serves the OPERATOR's picture publicly, as a bare path,
+ * or undefined when their card has none.
+ *
+ * The card's picture is kept in the shared store under a key derived from the
+ * card's generated id (`contactAvatarKey`), and served by the same public
+ * `/__avatars__/shared/<key>` route every shared picture is. That is the same
+ * exposure as an agent picture the operator chose to show: a peer is told the
+ * path only when the operator speaks to it, and the path is not guessable,
+ * because the key is a digest of a random id. Without the `?v=` stamp, for the
+ * reason `a2aOwnAgentPicturePath` gives, and only for a path of that route:
+ * anything else on the card (a peer's picture, which the card never holds) is
+ * not the operator's to hand on.
+ */
+export function a2aOperatorPicturePath(avatarRef: string | undefined): string | undefined {
+  const path = avatarRef?.split("?")[0];
+  // path-comparison-allow: a URL route prefix on a served path, not a filesystem path
+  if (!path?.startsWith(`${A2A_SHARED_AVATAR_URL_PREFIX}/contact-`)) {
+    return undefined;
+  }
+  return readA2aWireAvatarPath(path);
 }

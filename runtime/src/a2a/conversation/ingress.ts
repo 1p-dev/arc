@@ -133,8 +133,10 @@ export type A2aIngressDeps = {
  * back into a local agent's chat after a teammate consult wears that face
  * instead of a generated stand-in. No stored picture, no face.
  *
- * Only for an agent either way, because a person's face does not travel this
- * round. An envelope this instance cannot read degrades to the published agent
+ * On a connection this instance hosts, a PERSON's picture is imported the same
+ * way: the asking side's operator, whose card picture its instance names
+ * (operator ruling, 2026-09-23). On one it imported, only the shared agent
+ * speaks. An envelope this instance cannot read degrades to the published agent
  * (`resolveA2aWireAuthor`), so on the importing side it is that agent's face.
  */
 async function peerAuthorAvatarRef(
@@ -155,7 +157,7 @@ async function peerAuthorAvatarRef(
     return undefined;
   }
   const author = envelope.envelope.author;
-  if (author.kind !== "agent" || !author.avatarPath) {
+  if (!author.avatarPath) {
     return undefined;
   }
   return await resolveA2aPeerAuthorAvatar(

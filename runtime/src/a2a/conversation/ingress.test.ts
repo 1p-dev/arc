@@ -652,6 +652,51 @@ describe("receiving a peer's message", () => {
   });
 
   /**
+   * THE ASKING SIDE'S OPERATOR BRINGS THEIR FACE TOO (operator ruling,
+   * 2026-09-23). A person's author block now names where their instance serves
+   * their card's picture; the host imports it through the same pipeline, once,
+   * and files it on that person's contact.
+   */
+  it("imports a speaking person's picture once and files it on their contact", async () => {
+    resetA2aPeerPictureMemory();
+    const { grant } = await setUpPublished({ returnOrigin: "https://asker.example" });
+    const path = "/__avatars__/shared/contact-0123456789abcdef0123456789abcdef01234567";
+    const fromPerson = readEasyWireEnvelope({
+      [A2A_EASY_METADATA_KEY]: {
+        v: A2A_EASY_WIRE_VERSION,
+        author: { kind: "human", displayName: "Ada Example", avatarPath: path },
+      },
+    });
+    const urls: string[] = [];
+    const peerPicture = {
+      fetchPicture: async (params: { url: string }) => {
+        urls.push(params.url);
+        return { ok: true as const, picture: { bytes: ONE_PIXEL_PNG, type: A2A_SHARED_AVATAR_TYPES[0] } };
+      },
+    };
+    for (const peerMessageId of ["msg-person-1", "msg-person-2"]) {
+      await receiveA2aPeerMessage(
+        {
+          grantId: grant.grantId,
+          event: peerMessage({ peerMessageId, envelope: fromPerson }),
+          publishedAgentName: "Rae",
+        },
+        { deliverSessionInput: fakeDeliver(), peerPicture },
+      );
+    }
+    expect(urls).toEqual([`https://asker.example${path}`]);
+    const authors = delivered.map((params) =>
+      params.input.kind === "user" ? params.input.inputProvenance?.remoteAuthor : undefined,
+    );
+    expect(authors[0]).toMatchObject({ kind: "human", displayName: "Ada Example" });
+    expect(authors[0]?.avatarRef).toMatch(/^\/__avatars__\/shared\/peer-[0-9a-f]{40}\?v=/);
+    const contacts = listContacts({ listId: CONNECTIONS_LIST_ID });
+    expect(contacts).toHaveLength(1);
+    expect(contacts[0]).toMatchObject({ isAgent: false, avatarRef: authors[0]?.avatarRef });
+    resetA2aPeerPictureMemory();
+  });
+
+  /**
    * THE IMPORTING SIDE WEARS THE FACE IT ALREADY KEEPS. A local agent asked
    * an imported one with `teammate`, and the reply comes back into the LOCAL
    * agent's chat as a remote author. The imported agent's picture was stored
