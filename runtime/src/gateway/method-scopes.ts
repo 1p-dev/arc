@@ -234,6 +234,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "context_connections.preview",
     "fold_sources.list",
     "memory_systems.global_access_get",
+    // A file under a Memory Space's indexed root, through the jail boundary.
+    // New in core rather than moved, so it is classified for what it does: it
+    // reads and writes nothing. `mcp.memory` keys reach it through
+    // `memory_read` (planning/easy-mcp/README.md).
+    "memory_systems.read_file",
     // Operator diagnostics (plugin-registered). These only measure or read, so
     // they belong with the other reads rather than falling through to the
     // WRITE_SCOPE default, which had them demanding write to answer a question

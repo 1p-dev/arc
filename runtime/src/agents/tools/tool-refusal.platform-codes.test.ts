@@ -216,11 +216,13 @@ describe("guard B: the producers are found by reading the tree", () => {
     // `tool-refusal.ts`.
     "result.error": "flowdown/runtime/contacts.ts",
     // The jailed agent's search tool, visible to the census only since its
-    // `err` stopped hiding behind its own comment. All three are descriptors
-    // built in the same module and forwarded to `err` at the tool boundary.
+    // `err` stopped hiding behind its own comment. Both are descriptors built
+    // in the same module and forwarded to `err` at the tool boundary: the
+    // listing's, and `readFileUnderRoot`'s, which carries the path boundary's
+    // and the byte window's codes as well as its own (Easy MCP lane 3 lifted
+    // the read out of the tool so `memory_systems.read_file` shares it).
     "listing.error": "knowledge/sandbox-memory-search.ts",
-    "resolved.error": "knowledge/sandbox-memory-search.ts",
-    "window.error": "knowledge/sandbox-memory-search.ts",
+    "read.error": "knowledge/sandbox-memory-search.ts",
   };
 
   it("resolves every code a producer passes indirectly", () => {

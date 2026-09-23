@@ -91,6 +91,9 @@ const ALL_METHODS = [
   "memory_systems.global_access_get",
   "memory_systems.global_access_set",
   "memory_systems.list",
+  // New in core with the Easy MCP work (planning/easy-mcp/README.md), not
+  // moved: it reads a file under a Memory Space's indexed root.
+  "memory_systems.read_file",
   "memory_systems.register",
   "memory_systems.scan",
   "memory_systems.set_fold_project",
@@ -141,10 +144,11 @@ beforeEach(() => {
 afterEach(() => { vi.clearAllMocks(); });
 
 describe("the memory_systems RPC registration", () => {
-  it("registers exactly these twenty-two methods", () => {
+  it("registers exactly these twenty-three methods", () => {
     // The census the cutover is checked against: every one of these becomes a
     // `coreGatewayHandlers` key, joins `method-scopes.ts`, and appears in the
-    // advertised list. A name lost in the move fails here first.
+    // advertised list. A name lost in the move fails here first. Twenty-two
+    // moved from the plugin; `read_file` joined later.
     expect([...handlers().keys()].sort()).toEqual([...ALL_METHODS].sort());
   });
 });

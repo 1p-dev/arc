@@ -418,6 +418,129 @@ export async function byteRangeForLines(absPath: string, lineStart: number, line
   };
 }
 
+// ── One read under a granted root (get_file and memory_systems.read_file) ──
+
+/**
+ * What a read asks for: a line range (`lines: "120-160"`, a search hit's value,
+ * or `line_start`/`line_end`) or a byte window (`offset`/`length`), never both.
+ * Loose on purpose: callers pass their own params through and this validates.
+ */
+export type FileUnderRootRequest = {
+  lines?: unknown;
+  line_start?: unknown;
+  line_end?: unknown;
+  offset?: unknown;
+  length?: unknown;
+  allow_large?: unknown;
+};
+
+type LineFacts = { path: string; line_start?: number; line_end?: number };
+
+export type FileUnderRootRead =
+  | {
+      ok: true;
+      file: (LineFacts & FileWindow) | (LineFacts & { total_size: number; content: ""; note: string });
+      /** A line range was asked for and the byte window cut it short. Each
+       *  caller words this for its own parameters. */
+      spanCut: boolean;
+    }
+  | { ok: false; error: string; message: string };
+
+/**
+ * Read one file under a root through the jail boundary (`resolveFileUnderRoot`),
+ * by line range or byte window, under the `readFileWindow` contract.
+ *
+ * The one read path for a file under a Memory Space's indexed root: the jailed
+ * `sandbox_search_get_file` calls it after its own grant check, and
+ * `memory_systems.read_file` calls it for the operator and a harness key
+ * (planning/easy-mcp/README.md, "Reuse map"). Access is the caller's job; this
+ * only decides which bytes of which file under `root` come back.
+ */
+export async function readFileUnderRoot(
+  root: string,
+  relPath: string,
+  request: FileUnderRootRequest,
+): Promise<FileUnderRootRead> {
+  const resolved = await resolveFileUnderRoot(root, relPath);
+  if (!resolved.ok) {
+    return resolved;
+  }
+
+  // Line-range mode: `lines: "120-160"` (a search hit's value) or
+  // line_start/line_end. Resolved to a byte span, then served through
+  // the same windowed read so the caps/trimming contract is identical.
+  let lineStart: number | undefined;
+  let lineEnd: number | undefined;
+  const linesParam = typeof request.lines === "string" ? request.lines.trim() : "";
+  if (linesParam) {
+    const m = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(linesParam);
+    if (!m) {
+      return { ok: false, error: "bad_lines", message: `lines must look like "120-160" or "120" (got: ${linesParam})` };
+    }
+    lineStart = Number(m[1]);
+    lineEnd = m[2] != null ? Number(m[2]) : undefined;
+  } else if (typeof request.line_start === "number") {
+    lineStart = Math.floor(request.line_start);
+    lineEnd = typeof request.line_end === "number" ? Math.floor(request.line_end) : undefined;
+  } else if (typeof request.line_end === "number") {
+    return { ok: false, error: "bad_lines", message: 'line_end requires line_start (or pass lines: "start-end")' };
+  }
+
+  let byteOpts: { offset?: number; length?: number };
+  let lineFacts: { line_start?: number; line_end?: number } = {};
+  let requestedSpanBytes: number | null = null;
+  if (lineStart != null) {
+    if (lineStart < 1 || (lineEnd != null && lineEnd < lineStart)) {
+      return { ok: false, error: "bad_lines", message: "line range must be 1-indexed with line_end >= line_start" };
+    }
+    if (typeof request.offset === "number" || typeof request.length === "number") {
+      return {
+        ok: false,
+        error: "bad_params",
+        message: "pass either a line range (lines / line_start) or a byte window (offset / length), not both",
+      };
+    }
+    const span = await byteRangeForLines(resolved.absPath, lineStart, lineEnd);
+    if (span.startBeyondEof) {
+      return {
+        ok: true,
+        file: {
+          path: relPath,
+          line_start: lineStart,
+          ...(lineEnd != null ? { line_end: lineEnd } : {}),
+          total_size: resolved.size,
+          content: "",
+          note: `line_start ${lineStart} is beyond the end of the file (~${span.linesSeen} lines)`,
+        },
+        spanCut: false,
+      };
+    }
+    byteOpts = { offset: span.offset, length: span.length ?? undefined };
+    requestedSpanBytes = span.length;
+    lineFacts = {
+      line_start: lineStart,
+      ...(lineEnd != null ? { line_end: lineEnd } : {}),
+    };
+  } else {
+    byteOpts = {
+      offset: typeof request.offset === "number" ? request.offset : undefined,
+      length: typeof request.length === "number" ? request.length : undefined,
+    };
+  }
+
+  const window = await readFileWindow(resolved.absPath, resolved.size, {
+    ...byteOpts,
+    allowLarge: request.allow_large === true,
+  });
+  if ("error" in window) {
+    return { ok: false, error: window.error, message: window.message };
+  }
+  // Line mode: whether the requested span itself was cut by the byte caps
+  // (trimmed alone only says the FILE continues past the window).
+  const spanCut = requestedSpanBytes != null && window.bytes_returned < requestedSpanBytes;
+  return { ok: true, file: { path: relPath, ...lineFacts, ...window }, spanCut };
+}
+
 // ── Bounded listing (get_file without `path`) ────────────────────────
 
 /** Walk a granted root: regular files only, dot-entries and symlinks skipped
@@ -879,85 +1002,16 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
           });
         }
 
-        const resolved = await resolveFileUnderRoot(root, relPath);
-        if (!resolved.ok) {
-          return err(resolved.error, resolved.message);
+        const read = await readFileUnderRoot(root, relPath, params);
+        if (!read.ok) {
+          return err(read.error, read.message);
         }
-
-        // Line-range mode: `lines: "120-160"` (a search hit's value) or
-        // line_start/line_end. Resolved to a byte span, then served through
-        // the same windowed read so the caps/trimming contract is identical.
-        let lineStart: number | undefined;
-        let lineEnd: number | undefined;
-        const linesParam = typeof params.lines === "string" ? params.lines.trim() : "";
-        if (linesParam) {
-          const m = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(linesParam);
-          if (!m) {
-            return err("bad_lines", `lines must look like "120-160" or "120" (got: ${linesParam})`);
-          }
-          lineStart = Number(m[1]);
-          lineEnd = m[2] != null ? Number(m[2]) : undefined;
-        } else if (typeof params.line_start === "number") {
-          lineStart = Math.floor(params.line_start);
-          lineEnd = typeof params.line_end === "number" ? Math.floor(params.line_end) : undefined;
-        } else if (typeof params.line_end === "number") {
-          return err("bad_lines", 'line_end requires line_start (or pass lines: "start-end")');
-        }
-
-        let byteOpts: { offset?: number; length?: number };
-        let lineFacts: Record<string, unknown> = {};
-        let requestedSpanBytes: number | null = null;
-        if (lineStart != null) {
-          if (lineStart < 1 || (lineEnd != null && lineEnd < lineStart)) {
-            return err("bad_lines", "line range must be 1-indexed with line_end >= line_start");
-          }
-          if (typeof params.offset === "number" || typeof params.length === "number") {
-            return err(
-              "bad_params",
-              "pass either a line range (lines / line_start) or a byte window (offset / length), not both",
-            );
-          }
-          const span = await byteRangeForLines(resolved.absPath, lineStart, lineEnd);
-          if (span.startBeyondEof) {
-            return ok({
-              ...sourceLabel,
-              path: relPath,
-              line_start: lineStart,
-              ...(lineEnd != null ? { line_end: lineEnd } : {}),
-              total_size: resolved.size,
-              content: "",
-              note: `line_start ${lineStart} is beyond the end of the file (~${span.linesSeen} lines)`,
-            });
-          }
-          byteOpts = { offset: span.offset, length: span.length ?? undefined };
-          requestedSpanBytes = span.length;
-          lineFacts = {
-            line_start: lineStart,
-            ...(lineEnd != null ? { line_end: lineEnd } : {}),
-          };
-        } else {
-          byteOpts = {
-            offset: typeof params.offset === "number" ? params.offset : undefined,
-            length: typeof params.length === "number" ? params.length : undefined,
-          };
-        }
-
-        const window = await readFileWindow(resolved.absPath, resolved.size, {
-          ...byteOpts,
-          allowLarge: params.allow_large === true,
-        });
-        if ("error" in window) {
-          return err(window.error, window.message);
-        }
-        // Line mode: flag when the requested span itself was cut by the byte
-        // caps (trimmed alone only says the FILE continues past the window).
-        if (requestedSpanBytes != null && window.bytes_returned < requestedSpanBytes) {
+        if (read.spanCut) {
           const cut =
             "line range larger than the returned window; continue from next_offset (bytes) or pass allow_large";
-          window.note = window.note ? `${window.note} -- ${cut}` : cut;
+          read.file.note = read.file.note ? `${read.file.note} -- ${cut}` : cut;
         }
-
-        return ok({ ...sourceLabel, path: relPath, ...lineFacts, ...window });
+        return ok({ ...sourceLabel, ...read.file });
       } catch (e) {
         return err("get_file_failed", e instanceof Error ? e.message : String(e));
       }

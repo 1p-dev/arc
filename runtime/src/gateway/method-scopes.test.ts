@@ -138,6 +138,12 @@ describe("method scope resolution", () => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
   });
 
+  it("classifies memory_systems.read_file as the read it is", () => {
+    // New in core, not moved from the plugin, so it takes its honest class
+    // rather than the WRITE its memory_systems.* neighbours inherited.
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("memory_systems.read_file")).toEqual(["operator.read"]);
+  });
+
   it.each(WEBHOOK_WRITE_METHODS)("classifies webhook method %s as operator.write", (method) => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.write"]);
   });

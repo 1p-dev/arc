@@ -391,14 +391,20 @@ export async function handleSearch(
 }
 
 /** handleSearch plus the structured hits behind the text -- for RPC consumers
- *  that build links (Memories SearchTab). Same policy, same output text. */
+ *  that build links (Memories SearchTab). Same policy, same output text.
+ *
+ *  `unsearchedSourceIds` names every Fold source the call was to search that
+ *  gave no answer: never asked (refused, not a Fold source, past the source
+ *  ceiling, no natural-language query) or failed in every query bucket. The
+ *  text says the same in prose; this is for a caller that keeps only the hits
+ *  and must still tell "matched nothing" from "did not answer" (#676). */
 export async function handleSearchWithHits(
   agentId: string,
   params: ContextSearchParams,
   workspaceDir?: string,
   projectId?: string,
   callerPolicy: ContextSearchCallerPolicy = { kind: "agent" },
-): Promise<{ text: string; hits: ContextSearchHit[] }> {
+): Promise<{ text: string; hits: ContextSearchHit[]; unsearchedSourceIds: string[] }> {
   const startTime = performance.now();
   if (params.sources && params.sources.length > MAX_SEARCH_SOURCES) {
     return {
@@ -406,6 +412,7 @@ export async function handleSearchWithHits(
         `too many sources: ${params.sources.length} pinned, max ${MAX_SEARCH_SOURCES} -- split into two searches or trim the list`,
       ),
       hits: [],
+      unsearchedSourceIds: [...params.sources],
     };
   }
   const registeredSources = listSources();
@@ -476,10 +483,18 @@ export async function handleSearchWithHits(
   if (callerPolicy.kind === "operator_memory") {
     const pinned = params.sources ?? [];
     if (pinned.length !== 1 || pinned[0] !== callerPolicy.sourceId) {
-      return { text: formatError("operator memory search must pin its resolved Memory Space source"), hits: [] };
+      return {
+        text: formatError("operator memory search must pin its resolved Memory Space source"),
+        hits: [],
+        unsearchedSourceIds: [callerPolicy.sourceId],
+      };
     }
     if (!getSource(callerPolicy.sourceId)) {
-      return { text: formatError(`unknown source: ${callerPolicy.sourceId}`), hits: [] };
+      return {
+        text: formatError(`unknown source: ${callerPolicy.sourceId}`),
+        hits: [],
+        unsearchedSourceIds: [callerPolicy.sourceId],
+      };
     }
     dynamicSourceIds = [callerPolicy.sourceId];
   } else {
@@ -499,6 +514,7 @@ export async function handleSearchWithHits(
           snapshot: resourceSnapshot,
         }),
         hits: [],
+        unsearchedSourceIds: [...params.sources],
       };
     }
     dynamicSourceIds = resolution.allowedSourceIds;
@@ -890,5 +906,15 @@ export async function handleSearchWithHits(
     memoryProvenanceByFoldSlug: resourceSnapshot.memoryProvenanceByFoldSlug,
     detail: params.detail === true,
   });
-  return { text, hits: collectHits(results, hasQuery2) };
+  const foldSourceIds = new Set(foldSources.map((source) => source.id));
+  const failedFoldSourceIds = searches
+    .filter(({ label }, index) => foldSourceIds.has(label) && settled[index]?.status === "rejected")
+    .map(({ label }) => label)
+    .filter((label) => !strandRan.has(label));
+  // Keywords-only: the Fold strands were skipped above for want of a query.
+  const unasked = !params.query && limits.fold > 0 ? [...foldSourceIds] : [];
+  const unsearchedSourceIds = [
+    ...new Set([...unusableSourceIds, ...trimmedSources, ...unasked, ...failedFoldSourceIds]),
+  ];
+  return { text, hits: collectHits(results, hasQuery2), unsearchedSourceIds };
 }

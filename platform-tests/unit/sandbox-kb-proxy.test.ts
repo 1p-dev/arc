@@ -26,6 +26,7 @@ import {
   indexedRootForSystem,
   jailReadAccess,
   listFilesUnderRoot,
+  readFileUnderRoot,
   readFileWindow,
   resolveFileUnderRoot,
 } from "../../runtime/src/knowledge/sandbox-memory-search.js";
@@ -434,6 +435,73 @@ describe("byteRangeForLines", () => {
     // up here as a shifted offset rather than as a wrong-looking string.
     expect(span.offset).toBe(999 * 100);
     expect(span.length).toBe(100);
+  });
+});
+
+// ── readFileUnderRoot: the one read both KB readers share ──────────────
+//
+// `sandbox_search_get_file` (after its jail grant check) and
+// `memory_systems.read_file` (for the operator and a harness key) both read
+// through this, so the boundary and the window contract cannot drift apart.
+
+describe("readFileUnderRoot", () => {
+  let spanFile: string;
+
+  beforeAll(() => {
+    spanFile = path.join(root, "span.md");
+    // 400 lines of 50 bytes: lines 1-400 are 20,000 bytes, past the 10KB window.
+    fs.writeFileSync(spanFile, Array.from({ length: 400 }, (_, i) => `${String(i + 1).padStart(49, ".")}\n`).join(""));
+  });
+
+  it("reads a line range with its line facts and the window contract", async () => {
+    const read = await readFileUnderRoot(root, "span.md", { lines: "2-3" });
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(read.file).toMatchObject({ path: "span.md", line_start: 2, line_end: 3, offset: 50, bytes_returned: 100 });
+    expect(read.file.content).toBe(`${"2".padStart(49, ".")}\n${"3".padStart(49, ".")}\n`);
+    expect(read.spanCut).toBe(false);
+  });
+
+  it("flags a span the window cut, and reads it whole when a large read is allowed", async () => {
+    const cut = await readFileUnderRoot(root, "span.md", { lines: "1-400" });
+    expect(cut.ok && cut.spanCut).toBe(true);
+    if (cut.ok) expect(cut.file.content.length).toBe(DEFAULT_WINDOW_BYTES);
+
+    const whole = await readFileUnderRoot(root, "span.md", { lines: "1-400", allow_large: true });
+    expect(whole.ok && whole.spanCut).toBe(false);
+    if (whole.ok) expect(whole.file.content.length).toBe(20_000);
+  });
+
+  it("answers a start line past the end without reading", async () => {
+    const read = await readFileUnderRoot(root, "span.md", { lines: "900-910" });
+    expect(read).toEqual({
+      ok: true,
+      file: {
+        path: "span.md",
+        line_start: 900,
+        line_end: 910,
+        total_size: 20_000,
+        content: "",
+        note: "line_start 900 is beyond the end of the file (~401 lines)",
+      },
+      spanCut: false,
+    });
+  });
+
+  it("refuses malformed lines, and lines mixed with a byte window", async () => {
+    expect(await readFileUnderRoot(root, "span.md", { lines: "two-three" })).toMatchObject({ ok: false, error: "bad_lines" });
+    expect(await readFileUnderRoot(root, "span.md", { lines: "3-2" })).toMatchObject({ ok: false, error: "bad_lines" });
+    expect(await readFileUnderRoot(root, "span.md", { lines: "1-2", offset: 0 })).toMatchObject({
+      ok: false,
+      error: "bad_params",
+    });
+  });
+
+  it("keeps the jail boundary: escapes and symlinks out answer before any read", async () => {
+    expect(await readFileUnderRoot(root, "../outside/secret.txt", {})).toMatchObject({ ok: false, error: "bad_path" });
+    const leak = await readFileUnderRoot(root, "leak-file.md", { lines: "1-1" });
+    expect(leak).toMatchObject({ ok: false, error: "not_found" });
+    expect(JSON.stringify(leak)).not.toContain("HOST SECRET");
   });
 });
 

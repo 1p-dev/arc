@@ -522,7 +522,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | Method | Scope | Role | Registered by | Description |
 |---|---|---|---|---|
 | `memory_systems.attach_fold` | `operator.write` |  | `gateway/server-methods/memory-systems.ts` | Repair/attach the Fold binding (the UI "Repair binding" button). |
-| `memory_systems.context_search` | `operator.write` |  | `gateway/server-methods/memory-systems.ts` | UI-facing context search (wraps the agent-side tool's handleSearch and returns the same markdown the LLM would see). |
+| `memory_systems.context_search` | `operator.write` |  | `gateway/server-methods/memory-systems.ts` | Fold search over one Memory Space (`slug`) or every Memory Space with a Fold binding (no `slug`, one search per space merged by score); `format: "hits"` answers the hits alone, each with its `space`. Also `memory_search` on `/mcp`. |
 | `memory_systems.delete` | `operator.write` |  | `gateway/server-methods/memory-systems.ts` | Delete (operator-initiated; default unregisters only, `trash: true` also moves &lt;root&gt;/ to &lt;workspace&gt;/.trash/memory-systems/&lt;slug&gt;-&lt;ts&gt;/). |
 | `memory_systems.fold_pause` | `operator.write` |  | `gateway/server-methods/memory-systems.ts` |  |
 | `memory_systems.fold_reindex` | `operator.write` |  | `gateway/server-methods/memory-systems.ts` |  |
@@ -533,6 +533,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | `memory_systems.global_access_get` | `operator.read` |  | `gateway/server-methods/memory-systems.ts` | Explicit global shared-Memory scope. |
 | `memory_systems.global_access_set` | `operator.write` |  | `gateway/server-methods/memory-systems.ts` |  |
 | `memory_systems.list` | `operator.write` |  | `gateway/server-methods/memory-systems.ts` |  |
+| `memory_systems.read_file` | `operator.read` |  | `gateway/server-methods/memory-systems.ts` | One file under a Memory Space's indexed root by `path` and optional `lines`, through the jail boundary; the text is clipped for a model. Also `memory_read` on `/mcp`. |
 | `memory_systems.register` | `operator.write` |  | `gateway/server-methods/memory-systems.ts` | Register (called by v0.2.2 update + the create-skill once it ships). |
 | `memory_systems.scan` | `operator.write` |  | `gateway/server-methods/memory-systems.ts` | Scan (operator-triggered reconciliation; also runs on a schedule). |
 | `memory_systems.set_fold_project` | `operator.write` |  | `gateway/server-methods/memory-systems.ts` | Set the Fold attachment on an existing memory system. |

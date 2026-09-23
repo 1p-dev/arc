@@ -214,6 +214,9 @@ describe("context_search accounts for every source it was asked for", () => {
     expect(requests[0].project).toBe(FOLD_PROJECT_ID);
     expect(result.text).toContain("[fold:easy-docs memory-space:easy-docs]");
     expect(result.text).toContain("library/docs/technical/reference/configuration.md:12-40");
+    // The structured twin of the text's accounting: a source that answered is
+    // not in it, so a caller keeping only the hits can trust an empty list.
+    expect(result.unsearchedSourceIds).toEqual([]);
   });
 
   it("says the pinned source was searched and matched nothing", async () => {
@@ -235,6 +238,8 @@ describe("context_search accounts for every source it was asked for", () => {
     expect(result.text).toMatch(/^No matches: .*fold:easy-docs/m);
     expect(result.text).toContain(FOLD_PROJECT_ID);
     expect(result.text).not.toMatch(/^Skipped: .*fold:easy-docs/m);
+    // Matched nothing is an answer, so the source is not "unsearched".
+    expect(result.unsearchedSourceIds).toEqual([]);
   });
 
   it("distinguishes never-queried from queried-and-empty for the same pinned source", async () => {
@@ -253,6 +258,7 @@ describe("context_search accounts for every source it was asked for", () => {
     expect(result.text).toMatch(/fold:easy-docs \([^)]*query[^)]*\)/);
     // The two classes never collapse into one another.
     expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
+    expect(result.unsearchedSourceIds).toEqual([SOURCE_ID]);
   });
 
   it("surfaces a source with no resolvable client instead of returning nothing", async () => {
@@ -270,6 +276,7 @@ describe("context_search accounts for every source it was asked for", () => {
     expect(result.text).toContain("[fold:easy-docs]");
     expect(result.text).toMatch(/\[fold:easy-docs\] not searched: .*client/);
     expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
+    expect(result.unsearchedSourceIds).toEqual([SOURCE_ID]);
   });
 
   it("surfaces a source with no Fold project reference instead of returning nothing", async () => {
@@ -304,6 +311,10 @@ describe("context_search accounts for every source it was asked for", () => {
     expect(result.text).toMatch(/\[fold:easy-docs\] error: /);
     expect(result.text).toContain("embedding provider unavailable");
     expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
+    // A failure empties the Fold hits exactly as "no matches" does; this is
+    // the field that tells the two apart once the text is dropped.
+    expect(result.hits.filter((hit) => hit.provider.startsWith("fold:"))).toEqual([]);
+    expect(result.unsearchedSourceIds).toEqual([SOURCE_ID]);
   });
 
   it("names an embedding outage as its own condition, not as an HTTP failure", async () => {

@@ -235,6 +235,7 @@ const ADVERTISED = [
   "memory_systems.global_access_get",
   "memory_systems.global_access_set",
   "memory_systems.list",
+  "memory_systems.read_file",
   "memory_systems.register",
   "memory_systems.scan",
   "memory_systems.set_fold_project",
