@@ -1,5 +1,7 @@
+import type { PromptOptions } from "@earendil-works/pi-coding-agent/core/agent-session";
 import type { EngramPromptBuildResolution } from "../../../engram/prompt-boundary.js";
 import { isEngramAgentId } from "../../../engram/runtime-policy.js";
+import { inputProvenanceAllowsCommands, type InputProvenance } from "../../../sessions/input-provenance.js";
 import { INBOUND_CONTEXT_CUSTOM_TYPE } from "../../../sessions/transcript-records.js";
 import { prependBootstrapPromptWarning } from "../../bootstrap-budget.js";
 import type { AttemptContextEngine } from "./attempt.context-engine-helpers.js";
@@ -45,6 +47,31 @@ export function resolveAttemptUserPrompt(params: {
   return prependBootstrapPromptWarning(params.prompt, params.bootstrapWarningLines, {
     preserveExactPrompt: params.preserveExactPrompt,
   });
+}
+
+/**
+ * What the turn's prompt is handed to the agent library with.
+ *
+ * pi reads a prompt that STARTS with `/` as its own command before any model
+ * sees it: an extension command, a `/skill:<name>` whose file it inlines from
+ * the skill directories it discovers (`<workspace>/.agents/skills` and
+ * `~/.agents/skills` among them), or a prompt template. A remote peer's text is
+ * words (`inputProvenanceAllowsCommands`, #773), so for their turn that layer is
+ * off and the model reads exactly what they sent. Undefined, as before, for
+ * every other turn without images.
+ */
+export function resolveAttemptPromptOptions(params: {
+  inputProvenance: InputProvenance | undefined;
+  images: NonNullable<PromptOptions["images"]>;
+}): PromptOptions | undefined {
+  const literal = !inputProvenanceAllowsCommands(params.inputProvenance);
+  if (!literal && params.images.length === 0) {
+    return undefined;
+  }
+  return {
+    ...(params.images.length > 0 ? { images: params.images } : {}),
+    ...(literal ? { expandPromptTemplates: false } : {}),
+  };
 }
 
 export function resolveAttemptContextEngine(params: {
