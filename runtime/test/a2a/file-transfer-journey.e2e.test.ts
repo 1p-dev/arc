@@ -477,7 +477,8 @@ describe("files between two paired instances", () => {
           row.provenance?.kind === "remote_peer" &&
           row.provenance.remoteAuthor?.kind !== "notice",
       );
-      expect(fromThePerson).toHaveLength(1);
+      // The rows' own words in the failure: a count alone cannot say whose the extra row is.
+      expect(fromThePerson, JSON.stringify(fromThePerson.map((row) => textOf([row]).slice(0, 80)))).toHaveLength(1);
       expect(textOf(fromThePerson)).toBe(words);
 
       // THE ENTRY IS ITS OWN SYSTEM LINE: count and size, never a name, on the receiving side not even in `data`.
