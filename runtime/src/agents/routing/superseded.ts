@@ -93,7 +93,7 @@ let tableMigration: Promise<number> | null = null;
 /**
  * Rewrite the routing table's chains (default, rules, lists) to their
  * successors. Concurrent triggers in this process share one run; the store
- * does the read and writes inside one BEGIN IMMEDIATE, so a trigger from
+ * does the read and writes inside one immediate transaction, so a trigger from
  * another process waits and then finds nothing to change. Resolves how many
  * chains changed.
  */
