@@ -812,3 +812,62 @@ export const A2aOpenCloseResultSchema = Type.Object(
   { publicationId: NonEmptyString, revokedGrant: Type.Boolean() },
   { additionalProperties: false },
 );
+
+// ---------------------------------------------------------------------------
+// Chat invites: the team room's door
+// ---------------------------------------------------------------------------
+
+/**
+ * One invite, as a page sees it. NO TOKEN AND NO DIGEST: the link exists in
+ * exactly one response, the create, and a lost one is replaced by a new invite.
+ */
+export const A2aChatInviteRowSchema = Type.Object(
+  {
+    inviteId: NonEmptyString,
+    sessionKey: NonEmptyString,
+    publicationId: NonEmptyString,
+    hostAgentId: Type.Optional(NonEmptyString),
+    state: Type.String({ enum: ["live", "revoked", "expired", "used_up"] }),
+    uses: Type.Integer({ minimum: 0 }),
+    maxUses: Type.Optional(Type.Integer({ minimum: 1 })),
+    expiresAtMs: Timestamp,
+    revokedAtMs: Type.Optional(Timestamp),
+    createdAtMs: Timestamp,
+  },
+  { additionalProperties: false },
+);
+
+/** Invite another connection into one hosted chat. A week and unlimited uses unless asked otherwise. */
+export const A2aChatInviteCreateParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+    expiresInDays: Type.Optional(Type.Integer({ minimum: 1 })),
+    maxUses: Type.Optional(Type.Integer({ minimum: 1 })),
+  },
+  { additionalProperties: false },
+);
+
+export const A2aChatInviteCreateResultSchema = Type.Object(
+  { invite: A2aChatInviteRowSchema, url: NonEmptyString },
+  { additionalProperties: false },
+);
+
+export const A2aChatInviteListParamsSchema = Type.Object(
+  { sessionKey: Type.Optional(NonEmptyString) },
+  { additionalProperties: false },
+);
+
+export const A2aChatInviteListResultSchema = Type.Object(
+  { invites: Type.Array(A2aChatInviteRowSchema) },
+  { additionalProperties: false },
+);
+
+export const A2aChatInviteRevokeParamsSchema = Type.Object(
+  { inviteId: NonEmptyString },
+  { additionalProperties: false },
+);
+
+export const A2aChatInviteRevokeResultSchema = Type.Object(
+  { invite: A2aChatInviteRowSchema },
+  { additionalProperties: false },
+);

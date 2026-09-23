@@ -105,6 +105,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "a2a.open.resume",
     "a2a.open.rotate",
     "a2a.open.close",
+    // Chat invites: the same page family and the same authority as publishing.
+    "a2a.chat.invite.create",
+    "a2a.chat.invite.list",
+    "a2a.chat.invite.revoke",
   ],
   [READ_SCOPE]: [
     "health",

@@ -1,6 +1,6 @@
 /**
  * A value the `a2a_connections` tool hands the person to copy: a share link, a
- * pairing code, a public address.
+ * pairing code, a public address, an invite to a chat.
  *
  * The runtime puts one TYPED line per value in the tool's answer
  * (`runtime/src/a2a/contract.ts`, `A2A_TOOL_COPY_MARKER`): the marker, then a
@@ -19,7 +19,7 @@ export const A2A_TOOL_NAME = "a2a_connections";
 
 export const A2A_TOOL_COPY_MARKER = "[[oc:a2a-copy]]";
 
-export const A2A_TOOL_COPY_KINDS = ["share_link", "pairing_code", "open_address"] as const;
+export const A2A_TOOL_COPY_KINDS = ["share_link", "pairing_code", "open_address", "chat_invite"] as const;
 
 export type A2aToolCopyKind = (typeof A2A_TOOL_COPY_KINDS)[number];
 

@@ -178,6 +178,9 @@ describe("the management tool", () => {
       "code",
       "forget",
       "inspect",
+      // MAKES a link for another connection to join the hosted chat the agent
+      // is in. It grants no access: only a live grant for the agent can use it.
+      "invite",
       "list",
       // OPENS an open publication, in one step and with no approval (operator
       // ruling, 2026-09-20).

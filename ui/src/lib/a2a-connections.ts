@@ -46,6 +46,9 @@ export const A2A_RPC = {
   openResume: "a2a.open.resume",
   openRotate: "a2a.open.rotate",
   openClose: "a2a.open.close",
+  chatInviteCreate: "a2a.chat.invite.create",
+  chatInviteList: "a2a.chat.invite.list",
+  chatInviteRevoke: "a2a.chat.invite.revoke",
 } as const;
 
 /**

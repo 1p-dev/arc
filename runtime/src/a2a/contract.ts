@@ -124,6 +124,21 @@ export const A2A_RPC_METHODS = {
   openResume: "a2a.open.resume",
   openRotate: "a2a.open.rotate",
   openClose: "a2a.open.close",
+
+  /**
+   * THE TEAM ROOM'S DOOR. An invitation for another connection to join one
+   * hosted chat, so one chat holds several conversations.
+   *
+   * `create` answers the link ONCE: the row keeps the token's digest and never
+   * the token, so a lost link is replaced by a new invite. `list` carries no
+   * token. `revoke` is terminal. An invite grants nothing by itself: a join is
+   * admitted only on a live grant of the same publication
+   * (`invites/invites.ts`), so it places an already granted conversation in
+   * this chat and never gives anybody the agent.
+   */
+  chatInviteCreate: "a2a.chat.invite.create",
+  chatInviteList: "a2a.chat.invite.list",
+  chatInviteRevoke: "a2a.chat.invite.revoke",
 } as const;
 
 export type A2aRpcMethod = (typeof A2A_RPC_METHODS)[keyof typeof A2A_RPC_METHODS];
@@ -208,7 +223,7 @@ export function isHumanOnlyA2aRpcMethod(method: string): boolean {
  * action that does not exist cannot be called by a model that has been argued
  * into trying.
  *
- * THE FIVE `open_` ACTIONS ARE PREFIXED AND THE OTHER TEN ARE NOT. An open
+ * THE FIVE `open_` ACTIONS ARE PREFIXED AND THE OTHERS ARE NOT. An open
  * link and a paired grant are two different things that end in similar words --
  * `close` a link, `revoke` a grant, `unpublish` a publication -- and a model
  * choosing the wrong one ends the wrong access. The prefix is the cheapest way
@@ -277,6 +292,14 @@ export const A2A_MANAGEMENT_TOOL_ACTIONS = [
   "open_rotate",
   /** End it for good: the grant is revoked and the row is taken away. */
   "open_close",
+  /**
+   * Invite another connection into THIS hosted chat, and get the link back once.
+   *
+   * Only in a chat another installation or a visitor started with an agent
+   * published here. The link opens nothing by itself: whoever uses it must
+   * already hold a live grant for this agent.
+   */
+  "invite",
 ] as const;
 
 export type A2aManagementToolAction = (typeof A2A_MANAGEMENT_TOOL_ACTIONS)[number];
@@ -330,6 +353,10 @@ export type A2aManagementToolArgs = {
   originAllowlist?: string[];
   /** `open`, `open_update`: one line the operator's visitors see when a guard refuses them. */
   visitorNotice?: string;
+  /** `invite`: days the link works, a week when left out. */
+  expiresInDays?: number;
+  /** `invite`: how many joins it admits, unlimited when left out. */
+  maxUses?: number;
 };
 
 /**
@@ -411,7 +438,7 @@ export function a2aConnectionsTabPhrase(tab: A2aConnectionsTab): string {
  */
 export const A2A_TOOL_COPY_MARKER = "[[oc:a2a-copy]]";
 
-export const A2A_TOOL_COPY_KINDS = ["share_link", "pairing_code", "open_address"] as const;
+export const A2A_TOOL_COPY_KINDS = ["share_link", "pairing_code", "open_address", "chat_invite"] as const;
 
 export type A2aToolCopyKind = (typeof A2A_TOOL_COPY_KINDS)[number];
 
@@ -643,6 +670,12 @@ export const A2A_OPERATOR_REFUSAL_REASONS = [
   "not_open",
   /** A cap, an origin or the visitor notice was not something a person could type. */
   "invalid_settings",
+  /** An invite was asked for in a chat no other installation or visitor started with an agent published here. */
+  "not_hosted_chat",
+  /** An invite's expiry or use limit is not a whole number in range. */
+  "invalid_invite",
+  /** No such invite here. */
+  "unknown_invite",
 ] as const;
 
 export type A2aOperatorRefusalReason = (typeof A2A_OPERATOR_REFUSAL_REASONS)[number];

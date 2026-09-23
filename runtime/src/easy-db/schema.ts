@@ -916,6 +916,43 @@ function ensureA2aContextReplyPokeColumn(db: DatabaseSync): void {
   }
 }
 
+/**
+ * An invitation to join one hosted chat, the team room's door.
+ *
+ * `token_digest` is the SHA-256 hex of the token and the token is NEVER stored,
+ * for the reason `a2a/open/visitor-ids.ts` gives for a visitor's conversation
+ * id: the token is a bearer value, so a backup, a support dump or easy.db on the
+ * PVC holding it in the clear would be a way into every room it opens. The
+ * digest is what a join is looked up by, so it is UNIQUE.
+ *
+ * It opens nothing by itself. A join is admitted only on a live grant of the
+ * SAME publication (`a2a/invites/join-host.ts`), so an invite places an already
+ * granted conversation in this chat and never grants access to the agent.
+ *
+ * `max_uses` NULL is unlimited within the expiry; `uses` counts the joins it
+ * admitted and is raised by one conditional UPDATE, so two joins racing for the
+ * last use cannot both have it. `revoked_at` is terminal.
+ */
+function ensureA2aChatInviteTable(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS a2a_chat_invites (
+      invite_id         TEXT PRIMARY KEY,
+      token_digest      TEXT NOT NULL UNIQUE,
+      local_session_key TEXT NOT NULL,
+      publication_id    TEXT NOT NULL,
+      max_uses          INTEGER CHECK (max_uses IS NULL OR max_uses > 0),
+      uses              INTEGER NOT NULL DEFAULT 0 CHECK (uses >= 0),
+      revoked_at        INTEGER,
+      expires_at        INTEGER NOT NULL,
+      created_at        INTEGER NOT NULL,
+      updated_at        INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_a2a_chat_invites_session
+      ON a2a_chat_invites(local_session_key, created_at);
+  `);
+}
+
 function ensureProjectPinnedColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "is_pinned")) {
@@ -2368,6 +2405,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureA2aGrantReturnOriginColumn(db);
   ensureA2aShareProfileColumns(db);
   ensureA2aOpenPublications(db);
+  ensureA2aChatInviteTable(db);
   ensureA2aTaskDeliveryColumns(db);
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);

@@ -28,6 +28,7 @@ describe("easy.db schema", () => {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'a2a_%' ORDER BY name")
       .all();
     expect(tables).toEqual([
+      { name: "a2a_chat_invites" },
       { name: "a2a_content_grants" },
       { name: "a2a_contexts" },
       { name: "a2a_file_transfers" },
