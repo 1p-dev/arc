@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * plugin door, a dedicated turn (`defer`), and no provenance of this module's
  * making.
  *
- * Which chat is hosted is `findA2aHostedConversation`'s answer, doubled here
+ * Which chat is hosted is `isA2aHostedChat`'s answer, doubled here
  * because a unit test has no A2A store; the two doors are doubled because what
  * is pinned is WHICH one the handler picks and WHAT it hands it. The doors
  * themselves are pinned in `gateway/session-input-runtime.test.ts`.
@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   ensureAppendableSession: vi.fn(),
-  findA2aHostedConversation: vi.fn(),
+  isA2aHostedChat: vi.fn(),
   ownerDoor: vi.fn(),
   pluginDoor: vi.fn(),
   jailed: false,
@@ -55,7 +55,7 @@ vi.mock("../../sessions/chat-attachment-manifest.js", async (importOriginal) => 
 
 vi.mock("../../a2a/conversation/admission.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  findA2aHostedConversation: mocks.findA2aHostedConversation,
+  isA2aHostedChat: mocks.isA2aHostedChat,
 }));
 
 vi.mock("../session-input-runtime.js", async (importOriginal) => ({
@@ -114,7 +114,7 @@ afterEach(() => {
 
 describe("a person's message into a chat another instance opened", () => {
   it("goes through the owner's door, with the owner's block, in the mode that joins a running turn", async () => {
-    mocks.findA2aHostedConversation.mockReturnValue({ contextKey: "grant:ctx", role: "server", state: "active" });
+    mocks.isA2aHostedChat.mockReturnValue(true);
 
     const response = await append({
       sessionKey: HOSTED_SESSION,
@@ -138,7 +138,7 @@ describe("a person's message into a chat another instance opened", () => {
 
   it("goes through the owner's door in a JAILED agent's connection chat, where only its remote_send crosses", async () => {
     mocks.jailed = true;
-    mocks.findA2aHostedConversation.mockReturnValue({ contextKey: "grant:ctx", role: "server", state: "active" });
+    mocks.isA2aHostedChat.mockReturnValue(true);
 
     const response = await append({
       sessionKey: HOSTED_SESSION,
@@ -160,7 +160,7 @@ describe("a person's message into a chat another instance opened", () => {
   it("is refused in words, and nothing is queued, on a jailed agent's public link, where its reply still crosses", async () => {
     mocks.jailed = true;
     mocks.granteePeerId = A2A_OPEN_GRANTEE_PEER_ID;
-    mocks.findA2aHostedConversation.mockReturnValue({ contextKey: "grant:ctx", role: "server", state: "active" });
+    mocks.isA2aHostedChat.mockReturnValue(true);
 
     const response = await append({
       sessionKey: HOSTED_SESSION,
@@ -180,7 +180,7 @@ describe("a person's message into a chat another instance opened", () => {
   });
 
   it("leaves an ordinary chat on the plugin door, with no provenance of this module's making", async () => {
-    mocks.findA2aHostedConversation.mockReturnValue(null);
+    mocks.isA2aHostedChat.mockReturnValue(false);
 
     const response = await append({
       sessionKey: "agent:ada:main",

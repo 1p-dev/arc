@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { findA2aHostedConversation } from "../../a2a/conversation/admission.js";
+import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
 import { a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
@@ -824,7 +824,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     // dispatch, never a connection declaring the record. In a `capture` chat
     // the agent's reply to the teammate would itself cross, so there it is
     // still refused.
-    if (requestedSessionKeyRaw && findA2aHostedConversation(requestedSessionKeyRaw)) {
+    if (requestedSessionKeyRaw && isA2aHostedChat(requestedSessionKeyRaw)) {
       const fromQueue = resolveAllowRemoteAuthorFromClient(client);
       const fromPeer = declaredInputProvenance?.kind === "remote_peer" && fromQueue;
       const fromOwner = declaredInputProvenance?.localAuthor?.kind === "owner" && fromQueue;

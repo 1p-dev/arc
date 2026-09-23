@@ -23,7 +23,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { findA2aHostedConversation } from "../conversation/admission.js";
+import { listA2aHostedConversations } from "../conversation/admission.js";
 import { mintA2aOpenServerSecret } from "../open/server-secret.js";
 import { isA2aOpenGranteePeerId } from "../open/types.js";
 import { authorizeA2aPairingManagement, type A2aPairingCaller } from "../pairing/authz.js";
@@ -102,14 +102,23 @@ function authorize(caller: A2aPairingCaller): Failure | null {
 /**
  * The publication behind a hosted chat, or null when the chat is not one.
  *
- * Through the chat's live server-role conversation and its grant, never the
- * key's spelling alone: a key of the hosted shape with no conversation behind
- * it is a chat nobody on the other side is in.
+ * Through the chat's live server-role conversations and their grants, never
+ * the key's spelling alone: a key of the hosted shape with no conversation
+ * behind it is a chat nobody on the other side is in.
+ *
+ * EVERY CONVERSATION, NOT THE FIRST. It is a fact about the room, and a room's
+ * conversations all came in on one publication: the opener's, and each join is
+ * admitted only on a grant of the invite's (`join-host.ts`). So all of them
+ * must name the same one, and a room where they do not, or where one grant is
+ * gone, answers null: an invite is refused rather than made for whichever
+ * conversation happened to be oldest.
  */
 export function resolveA2aHostedChatPublication(sessionKey: string): A2aPublishedAgent | null {
-  const conversation = findA2aHostedConversation(sessionKey);
-  const grant = conversation ? getA2aGrant(conversation.grantId) : null;
-  const publication = grant ? getA2aPublishedAgent(grant.publicationId) : null;
+  const publicationIds = new Set(
+    listA2aHostedConversations(sessionKey).map((conversation) => getA2aGrant(conversation.grantId)?.publicationId),
+  );
+  const [publicationId] = publicationIds;
+  const publication = publicationIds.size === 1 && publicationId ? getA2aPublishedAgent(publicationId) : null;
   const self = getSelfA2aPeer();
   // Ours, or nothing: a hosted chat is for an agent this instance publishes.
   if (!publication || !self || publication.hostPeerId !== self.peerId) {

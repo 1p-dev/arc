@@ -63,7 +63,16 @@ export type A2aAdmissionDeps = {
 export { a2aHostedSessionKey };
 
 /**
- * The live conversation a PEER started in this chat, if this chat is one.
+ * Is somebody on another instance in this chat now: does it hold a live
+ * conversation a PEER started?
+ *
+ * A FACT ABOUT THE CHAT, AND ONLY THAT. A chat can hold several conversations
+ * (a team room), so this answers yes or no and hands out none of them: there
+ * is no "the conversation" of a room, and a caller that wanted one for a
+ * message (whom a send goes to, which task a reply rides) must pick that
+ * message's own from `listA2aHostedConversations`. It returned the first one
+ * until the team room's audit (`lanes/tr3.md`), and every caller only asked
+ * whether there was one.
  *
  * `chat.send` asks this of every message, so the key's shape is tested before
  * the store is: only this module mints a hosted key, so any other shape is
@@ -75,16 +84,15 @@ export { a2aHostedSessionKey };
  * importer's direct chat -- those are `client` and live under the imported
  * agent's own id.
  */
-export function findA2aHostedConversation(sessionKey: string): A2aContext | null {
-  return listA2aHostedConversations(sessionKey)[0] ?? null;
+export function isA2aHostedChat(sessionKey: string): boolean {
+  return listA2aHostedConversations(sessionKey).length > 0;
 }
 
 /**
  * EVERY live conversation peers started in this chat, oldest first. A chat can
- * hold several (a team room), so "is this chat hosted" may take any of them
- * (`findA2aHostedConversation`), and anything about ONE message (whom a send
- * goes to, which task a reply rides) must pick its own from here, never the
- * first.
+ * hold several (a team room), so "is this chat hosted" asks whether there is
+ * any (`isA2aHostedChat`), and anything about ONE message (whom a send goes to,
+ * which task a reply rides) must pick its own from here, never the first.
  */
 export function listA2aHostedConversations(sessionKey: string): A2aContext[] {
   if (!isA2aHostedSessionKeyShape(sessionKey)) {

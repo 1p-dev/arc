@@ -22,7 +22,7 @@
  * predicate below and used only to skip the query, never to decide anything:
  * `open/turn.test.ts` pins that a key that function mints passes it. The STORE
  * half stays each reader's own, and differs from the door's
- * (`findA2aHostedConversation`) on purpose: the door wants an ACTIVE
+ * (`isA2aHostedChat`) on purpose: the door wants an ACTIVE
  * conversation and refuses when in doubt, this one answers "hosted" when in
  * doubt, and merging the two would make one of them wrong.
  */
