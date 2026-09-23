@@ -48,7 +48,7 @@ The orchestration that used to live in a separate plugin under `plugin/` now com
 Three conversations do not start in the browser:
 
 - **Voice.** The runtime opens one outbound WebSocket to the voice bot and holds it (`runtime/src/voice/tunnel.ts`). The voice bot drives a call over that socket and proxies its model requests back to the runtime's own OpenAI-compatible endpoint, so a call reaches the same agent, memory and tools as a chat.
-- **External apps.** `POST /v1/chat/completions`, `POST /v1/responses` and `GET /v1/models` expose agents as an OpenAI-compatible endpoint, authenticated with keys created on Admin > API keys (`/admin/api-keys`) and listed call by call on Usage > API calls (`/admin/usage/calls`).
+- **External apps.** `POST /v1/chat/completions`, `POST /v1/responses` and `GET /v1/models` expose agents as an OpenAI-compatible endpoint, authenticated with the installation's own gateway token (a telephony provider presents its line key on `/v1/chat/completions` instead). What an app sends reaches the chat and the agent as the app's words, never as the operator typing, except in a chat where the operator's own voice call is live, whose words the voice bot carries through this endpoint (`runtime/src/gateway/http-api-provenance.ts`). Raw model access with keys created on Admin > API keys (`/admin/api-keys`), listed call by call on Usage > API calls (`/admin/usage/calls`), is the separate LLM endpoint at `/proxy/openai/v1`.
 - **Channels.** The messaging and email extensions connect outward to their own providers and deliver inbound messages into the same session machinery the web UI uses.
 
 ## Where state lives

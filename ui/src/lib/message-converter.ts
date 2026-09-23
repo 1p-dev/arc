@@ -6,6 +6,7 @@
 
 import { parseAssistantTaggedText } from "./sanitize-text";
 import { parseCallerSenderLabel, type CallerSender } from "@/lib/telephony-calls";
+import { localSourceKey, readLocalSource, type UiLocalSource } from "@/lib/localSources";
 import { extractAttachmentManifest } from "./chat-attachment-store";
 import { isForgeBootstrapMessage } from "./forgeBootstrap";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
@@ -249,6 +250,12 @@ export type RawChatMessage = {
     sourceChannel?: string;
     sourceTool?: string;
   };
+  /**
+   * Set when this user-role message came from a local source that is not a
+   * person (`lib/localSources`): never the operator's bubble, named by the
+   * row's stored provenance.
+   */
+  localSource?: UiLocalSource;
   /** First-class agent-to-agent transcript metadata. Present on both incoming
    *  and outgoing records, regardless of stored message role. */
   teamChat?: UiTeamChatRecord;
@@ -971,6 +978,9 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
           sourceChannel: typeof prov.sourceChannel === "string" ? prov.sourceChannel : undefined,
           sourceTool: typeof prov.sourceTool === "string" ? prov.sourceTool : undefined,
         };
+      } else {
+        const localSource = readLocalSource(prov);
+        if (localSource) entry.localSource = localSource;
       }
     }
 
@@ -1736,6 +1746,7 @@ function convertMessage(
     if (msg.caller) userCustom.caller = msg.caller;
     if (msg.teamChat) userCustom.teamChat = msg.teamChat;
     if (msg.remotePeer) userCustom.remotePeer = msg.remotePeer;
+    if (msg.localSource) userCustom.localSource = msg.localSource;
     if (msg.replyToMessage) userCustom.replyToMessage = true;
     if (msg.voiceTranscriptionPending) userCustom.voiceTranscriptionPending = true;
     if (convertedTimeline?.length) userCustom.timelineAfter = convertedTimeline;
@@ -1912,7 +1923,7 @@ function fingerprint(
           // does re-converts when the richer one lands, rather than keeping the
           // first render's generic name.
           `team:remote:${msg.remotePeer.author?.peerId ?? ""}:${msg.remotePeer.author?.displayName ?? ""}:`
-        : "";
+        : localSourceKey(msg.localSource);
   const reply = msg.replyToMessage ? "reply:" : "";
   // The live-tail flag participates so the card re-converts the moment the
   // durable rows take over from the overlay.

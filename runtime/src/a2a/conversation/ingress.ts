@@ -584,6 +584,11 @@ export async function receiveA2aPeerMessage(
     );
   }
   const { remoteAuthor, contact, speakerKey } = identified;
+  // The row says which contact wrote it, so two people on one connection who
+  // arrive with the same kind and name are still told apart per message
+  // (`speaker-label.ts`). The participant record below takes the same block and
+  // keeps the contact in its own field.
+  const rowAuthor: TeamChatRemoteAuthor = contact ? { ...remoteAuthor, contactId: contact.contactId } : remoteAuthor;
   // Who spoke, kept on the chat's entry as this speaker of this conversation
   // when they are new or changed, so their tag, their name on the page and a
   // send back to them all find them (`participants.ts`). Before the delivery,
@@ -592,7 +597,7 @@ export async function receiveA2aPeerMessage(
   try {
     await (deps.recordParticipant ?? recordA2aConversationParticipant)(
       context,
-      remoteAuthor,
+      rowAuthor,
       contact,
       speakerKey ? { speakerKey } : undefined,
     );
@@ -617,7 +622,7 @@ export async function receiveA2aPeerMessage(
           // turn reaches both as the local operator's own words, which is the
           // impersonation `docs/access.md` forbids. The peer is derived from
           // the grant, so a peer cannot name itself under another connection.
-          remoteAuthor,
+          remoteAuthor: rowAuthor,
         },
       },
       // The frozen destination, so an idle queued turn answers where the

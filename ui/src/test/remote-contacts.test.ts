@@ -15,6 +15,8 @@ import {
   publicLinkConnectionFilter,
   readContactConnection,
   remoteChannelLabel,
+  contactSpeakerKey,
+  lookupSpeakerContact,
   remoteSpeakerKey,
   speakerContactIndex,
 } from "@/lib/remoteContacts";
@@ -133,11 +135,11 @@ describe("a shared chat's participants, indexed by speaker", () => {
     expect([...index.keys].sort()).toEqual(
       [remoteSpeakerKey(betsy), remoteSpeakerKey(old), remoteSpeakerKey({ ...betsy, peerId: "peer_2" })].sort(),
     );
+    const betsySmith = { id: "c1", listId: "list_connections", displayName: "Betsy Smith", isAgent: false, verified: true };
     expect([...index.contacts.entries()]).toEqual([
-      [
-        remoteSpeakerKey(betsy),
-        { id: "c1", listId: "list_connections", displayName: "Betsy Smith", isAgent: false, verified: true },
-      ],
+      [remoteSpeakerKey(betsy), betsySmith],
+      // And by the contact itself, for a row that names the contact that wrote it.
+      [contactSpeakerKey("c1"), betsySmith],
     ]);
   });
 
@@ -163,6 +165,36 @@ describe("a shared chat's participants, indexed by speaker", () => {
     ]);
     expect(two.otherSides).toBe(2);
     expect(two.contacts.get(remoteSpeakerKey(betsy))?.id).toBe("c_betsy");
+  });
+
+  // Two people on one connection who arrive with the same kind and name share
+  // an author key, which is why that key draws neither. A row that names the
+  // contact that wrote it is drawn by that contact, so each keeps their own
+  // name, handle and tick; a row from before rows carried one keeps the stored name.
+  it("tells two same-named people on one connection apart by the contact each row names", () => {
+    const sam = { kind: "human", displayName: "Sam", peerId: "peer_1", conversation: "conv-a" };
+    const ortiz = { id: "c_ortiz", listId: "list_connections", displayName: "Sam Ortiz", handle: "c-0a1b", verified: true };
+    const lee = { id: "c_lee", listId: "list_connections", displayName: "Sam Lee", handle: "c-9z8y", verified: true };
+    const index = speakerContactIndex([
+      { ...sam, contact: ortiz },
+      { ...sam, contact: lee },
+    ]);
+    const author = { kind: "human", displayName: "Sam", peerId: "peer_1" };
+
+    expect(lookupSpeakerContact(index.contacts, { ...author, contactId: "c_ortiz" })).toMatchObject({
+      displayName: "Sam Ortiz",
+      handle: "c-0a1b",
+      verified: true,
+    });
+    expect(lookupSpeakerContact(index.contacts, { ...author, contactId: "c_lee" })).toMatchObject({
+      displayName: "Sam Lee",
+      handle: "c-9z8y",
+      verified: true,
+    });
+    // An old row, with no contact of its own: the shared key draws nobody.
+    expect(lookupSpeakerContact(index.contacts, author)).toBeUndefined();
+    // A contact the chat has no participant for falls back to the author key.
+    expect(lookupSpeakerContact(index.contacts, { ...author, contactId: "c_elsewhere" })).toBeUndefined();
   });
 
   it("draws the stored name for a key two different contacts share, never one of them", () => {

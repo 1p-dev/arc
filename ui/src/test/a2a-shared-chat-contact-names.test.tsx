@@ -230,6 +230,32 @@ describe("a remote speaker filed as a contact", () => {
     expect(screen.queryByRole("img", { name: "Verified" })).toBeNull();
   });
 
+  it("names two same-named people on one connection each by the contact their row names, with each tick", () => {
+    // Two Betsys on one connection: one author key, two contacts, so the key
+    // alone draws neither. Each row names the contact that wrote it.
+    const other = { ...BETSY, id: "contact_betsy_lee", displayName: "Betsy Lee", handle: "c-3m4n", verified: true };
+    const { contacts } = speakerContactIndex([
+      { ...BETSY_AUTHOR, conversation: "conv-a", contact: { ...BETSY, verified: true } },
+      { ...BETSY_AUTHOR, conversation: "conv-a", contact: other },
+    ]);
+    const hosted: HostedChatView = { ...hostedWith([]), speakerContacts: contacts };
+
+    renderRow(fromPeer({ ...BETSY_AUTHOR, contactId: "contact_betsy" }), hosted);
+    expect(screen.getByRole("button", { name: "Open Betsy Smith's contact (c-7kq2)" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Verified" })).toBeInTheDocument();
+    cleanup();
+
+    renderRow(fromPeer({ ...BETSY_AUTHOR, contactId: "contact_betsy_lee" }), hosted);
+    expect(screen.getByRole("button", { name: "Open Betsy Lee's contact (c-3m4n)" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Verified" })).toBeInTheDocument();
+    cleanup();
+
+    // A row from before rows carried a contact keeps the stored name.
+    renderRow(fromPeer(BETSY_AUTHOR), hosted);
+    expect(screen.getByText("Betsy")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /contact/ })).toBeNull();
+  });
+
   it("names a remote agent by its contact rather than the name it arrived with", () => {
     const agent = { kind: "agent", displayName: "Helper", peerId: "peer-1" };
     renderRow(

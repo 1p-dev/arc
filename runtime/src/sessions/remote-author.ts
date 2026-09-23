@@ -74,6 +74,17 @@ export type TeamChatRemoteAuthor = {
   peerId: string;
   /** Resolved through the existing avatar handling, never a remote URL. */
   avatarRef?: string;
+  /**
+   * WHICH CONTACT WROTE IT, written by this instance at ingress from the
+   * speaker's resolved contact (`a2a/conversation/ingress.ts`): a soft
+   * reference into the contacts directory, never something a peer sends. Two
+   * people on one connection can arrive with the same kind and name, and the
+   * block's other fields cannot tell them apart; this can, so the tag and the
+   * chat's card resolve a row by it first (`a2a/conversation/speaker-label.ts`)
+   * and fall back to matching kind, name and connection for a row written
+   * before it existed, or while the directory could not answer.
+   */
+  contactId?: string;
 };
 
 /**
@@ -247,6 +258,67 @@ export function buildMcpHarnessRemoteAuthor(input: { keyId: string; displayName:
   return { kind: "agent", displayName: input.displayName, peerId: mcpHarnessPeerId(input.keyId) };
 }
 
+/**
+ * A LOCAL SOURCE THAT IS NOT A PERSON, and so not the operator typing: an app
+ * on the OpenAI-compatible endpoints (#772).
+ *
+ * It is not remote and has no contact, so it rides neither the peer door nor
+ * the author block above: it is a fact about THIS instance, carried on the
+ * provenance the turn already has (`sessions/input-provenance.ts`), with a tag
+ * here so the model reads whose words they are, as it does a peer's.
+ * Every turn the installation's shared token writes
+ * through `/v1/chat/completions` or `/v1/responses` names the surface as its
+ * `sourceChannel`, whichever chat the session-key header chose, except a chat
+ * with the operator's own live voice call, whose words the voice tunnel carries
+ * and which stay the operator's (`gateway/http-api-provenance.ts`). The token is
+ * the operator's credential, so this is attribution and never authority: the
+ * turn's owner authority is what it was. Nothing the caller sent is quoted.
+ */
+export const OPENAI_HTTP_SOURCE_CHANNEL = "openai-http";
+export const OPENRESPONSES_HTTP_SOURCE_CHANNEL = "openresponses-http";
+export type HttpApiSourceChannel = typeof OPENAI_HTTP_SOURCE_CHANNEL | typeof OPENRESPONSES_HTTP_SOURCE_CHANNEL;
+
+export function isHttpApiSourceChannel(value: unknown): value is HttpApiSourceChannel {
+  return value === OPENAI_HTTP_SOURCE_CHANNEL || value === OPENRESPONSES_HTTP_SOURCE_CHANNEL;
+}
+
+/** The tag for an app's message on the API. Constant: nothing a caller wrote reaches it. */
+export const HTTP_API_MODEL_MARKER = "[an app via the API, not typed by the operator]";
+
+/**
+ * A SECOND LOCAL SOURCE, A FLOW (#770): a message a flow put into a chat,
+ * through `flow.runtime.injectIntoSession` or an `ask_human` step delivered
+ * into a driver's session. Platform input, so its provenance kind is
+ * `internal_system`, the kind the `agent` method keeps for a platform turn:
+ * the turn's authority is the session's own, exactly as it was when the row
+ * defaulted to the operator's (`agents/session-owner-authority.ts`). `name` is
+ * the flow's own name, which this instance holds, and `runId` the run that
+ * sent it; nothing a flow's input said reaches the tag but the flow's name.
+ */
+export const FLOW_SOURCE_CHANNEL = "flow";
+
+export type FlowInputSource = { name: string; runId: string };
+
+/** A stored or received flow block, or undefined. */
+export function normalizeFlowInputSource(value: unknown): FlowInputSource | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const row = value as Record<string, unknown>;
+  const name = readString(row.name);
+  const runId = readString(row.runId);
+  return name && runId ? { name, runId } : undefined;
+}
+
+/** The tag for a flow's message: `[flow "Daily digest", not the operator]`. The name is quoted, like every name here. */
+export function buildFlowModelMarker(flow: FlowInputSource): string {
+  return `[flow ${JSON.stringify(flow.name)}, not the operator]`;
+}
+
+/** The mid-turn header for a flow's message; its tag follows it and says which flow. */
+export const MID_TURN_FLOW_HEADER =
+  "[Mid-turn message from a flow: it arrived while you were working and was injected into your current run, not a new turn. Address it as you continue.]";
+
 function readString(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
@@ -276,11 +348,13 @@ export function normalizeTeamChatRemoteAuthor(value: unknown): TeamChatRemoteAut
   if (!displayName || !peerId) {
     return undefined;
   }
+  const contactId = readString(row.contactId);
   return {
     kind: row.kind,
     displayName,
     peerId,
     avatarRef: readString(row.avatarRef),
+    ...(contactId ? { contactId } : {}),
   };
 }
 
@@ -387,12 +461,14 @@ const NOTICE_MARKER_SHAPE =
 const MCP_HARNESS_MARKER_SHAPE =
   /\[(?:agent|person) "(?:\\.|[^"\\\r\n])*" via MCP(?: ✓)?(?: c-[0-9a-z]{4,6})?, (?:not the operator|acting for the operator)\]/;
 
+const FLOW_MARKER_SHAPE = /\[flow "(?:\\.|[^"\\\r\n])*", not the operator\]/;
+
 function literalPattern(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export const REMOTE_AUTHOR_MARKER_LINE = new RegExp(
-  `^(?:${REMOTE_SPEAKER_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${MCP_HARNESS_MARKER_SHAPE.source}|${literalPattern(UNNAMED_REMOTE_AUTHOR_MODEL_MARKER)}|${literalPattern(OWNER_PRIVATE_AUTHOR_MODEL_MARKER)})$`,
+  `^(?:${REMOTE_SPEAKER_MARKER_SHAPE.source}|${NOTICE_MARKER_SHAPE.source}|${MCP_HARNESS_MARKER_SHAPE.source}|${literalPattern(UNNAMED_REMOTE_AUTHOR_MODEL_MARKER)}|${literalPattern(OWNER_PRIVATE_AUTHOR_MODEL_MARKER)}|${literalPattern(HTTP_API_MODEL_MARKER)}|${FLOW_MARKER_SHAPE.source})$`,
 );
 
 /**

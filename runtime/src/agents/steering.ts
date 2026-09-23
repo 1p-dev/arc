@@ -1,8 +1,15 @@
 import { generateSecureUuid } from "../infra/secure-random.js";
 import { getQueueSize } from "../process/command-queue.js";
-import { isHostedOwnerInputProvenance, type InputProvenance } from "../sessions/input-provenance.js";
 import {
+  isHostedOwnerInputProvenance,
+  type InputProvenance,
+  readFlowInputSource,
+} from "../sessions/input-provenance.js";
+import {
+  buildFlowModelMarker,
   buildRemoteAuthorModelMarker,
+  type FlowInputSource,
+  MID_TURN_FLOW_HEADER,
   midTurnRemoteAuthorHeader,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
   type RemoteSpeakerContact,
@@ -54,6 +61,8 @@ import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./stee
  *   "the user sent this while you were working" and a peer is not this
  *   instance's user; `docs/access.md` forbids remote identity metadata
  *   impersonating a local operator.
+ * - a "user" steer whose provenance names a flow (#770) says a flow sent it,
+ *   under the flow's tag, and never "the user".
  * - source "runtime": internal events (e.g. subagent completion announces);
  *   no drain tracking needed.
  */
@@ -91,7 +100,15 @@ export function formatMidTurnSteerText(
   hostedOwner = false,
   /** Who the remote speaker is in the directory, resolved by the caller when it could. */
   remoteSpeaker?: RemoteSpeakerContact,
+  /**
+   * The flow that wrote a "user"-sourced steer (#770), read from its provenance:
+   * the header and the tag then say a flow sent it, never the user.
+   */
+  flow?: FlowInputSource,
 ): string {
+  if (flow && source === "user") {
+    return `${MID_TURN_FLOW_HEADER}\n\n${buildFlowModelMarker(flow)}\n\n${text}`;
+  }
   const header =
     source === "runtime"
       ? MID_TURN_RUNTIME_HEADER
@@ -321,9 +338,10 @@ export function steerIntoActiveRun(
   // transcript records or with what a later request is annotated from.
   const remoteAuthor = source === "remote_peer" ? opts?.inputProvenance?.remoteAuthor : undefined;
   const hostedOwner = source === "user" && isHostedOwnerInputProvenance(opts?.inputProvenance);
+  const flow = source === "user" ? readFlowInputSource(opts?.inputProvenance) : undefined;
   const midTurnMessage = {
     customType: MID_TURN_CUSTOM_TYPE,
-    content: formatMidTurnSteerText(text, source, senderAgentId, remoteAuthor, hostedOwner, opts?.remoteSpeaker),
+    content: formatMidTurnSteerText(text, source, senderAgentId, remoteAuthor, hostedOwner, opts?.remoteSpeaker, flow),
     // Keep the raw custom record hidden from pi's own TUI/export surfaces;
     // Easy's transcript readers project details.displayText instead.
     display: false,

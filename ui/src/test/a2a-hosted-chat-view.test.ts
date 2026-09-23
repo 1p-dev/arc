@@ -191,7 +191,10 @@ describe("who each remote speaker is, as a contact", () => {
       { ...stranger, conversation: "conv-a", contact: contact("c_helper") },
     ];
     act(() => sendGatewayEvent("session.participants.changed", { sessionKey: SESSION }));
-    await waitFor(() => expect(result.current?.speakerContacts.size).toBe(2));
+    await waitFor(() => {
+      expect(result.current?.speakerContacts.get(remoteSpeakerKey(betsy))?.id).toBe("c_betsy");
+      expect(result.current?.speakerContacts.get(remoteSpeakerKey(stranger))?.id).toBe("c_helper");
+    });
     // Two voices of one conversation are one other side.
     expect(result.current?.otherSideCount).toBe(1);
 

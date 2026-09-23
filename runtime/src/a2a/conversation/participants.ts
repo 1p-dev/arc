@@ -311,12 +311,13 @@ export async function recordSessionParticipant(
   return true;
 }
 
-/** A speaker's entry as the author block a send's row names its addressee by. */
+/** A speaker's entry as the author block a send's row names its addressee by, with the contact the entry names. */
 export function participantAuthor(participant: SessionParticipant): TeamChatRemoteAuthor {
   return {
     kind: participant.kind,
     displayName: participant.displayName,
     peerId: participant.peerId,
     ...(participant.avatarRef ? { avatarRef: participant.avatarRef } : {}),
+    ...(participant.contactId ? { contactId: participant.contactId } : {}),
   };
 }

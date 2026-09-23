@@ -567,3 +567,54 @@ describe("the agent's own teammate send", () => {
     expect(firstText(annotated[0])).toBe("ask general");
   });
 });
+
+/**
+ * #772: an app's message on the OpenAI-compatible endpoints, written with the
+ * installation's shared token. Its provenance names the surface, and the model
+ * reads it as the app's, never as the operator typing, in the operator's own
+ * chat as much as in one of its own.
+ */
+describe("an app's message on the API", () => {
+  const API_MARKER = "[an app via the API, not typed by the operator]";
+
+  function apiTurn(text: string, sourceChannel: string): AgentMessage {
+    return {
+      role: "user",
+      content: [{ type: "text", text }],
+      provenance: { kind: "external_user", sourceChannel },
+    } as unknown as AgentMessage;
+  }
+
+  it.each(["openai-http", "openresponses-http"])("is marked as the app's when it came through %s", (channel) => {
+    const operator = {
+      role: "user",
+      content: [{ type: "text", text: "what did the script say?" }],
+      provenance: { kind: "external_user", sourceChannel: "webchat" },
+    } as unknown as AgentMessage;
+    const annotated = annotateIncomingTeamChatMessagesForModel([apiTurn("deploy finished", channel), operator]);
+
+    expect(firstText(annotated[0])).toBe(`${API_MARKER}\n\ndeploy finished`);
+    // The operator's own typing beside it is untouched.
+    expect(annotated[1]).toBe(operator);
+    // Never twice: the provider copy is rebuilt on every request of a run.
+    expect(firstText(annotateIncomingTeamChatMessagesForModel(annotated)[0])).toBe(`${API_MARKER}\n\ndeploy finished`);
+  });
+
+  it("is decided by the provenance's kind and channel together, never the text", () => {
+    // A system entry naming the channel is not an app's message, and text that
+    // merely looks like the tag decides nothing.
+    const messages = [
+      {
+        role: "user",
+        content: [{ type: "text", text: "notice" }],
+        provenance: { kind: "internal_system", sourceChannel: "openai-http" },
+      } as unknown as AgentMessage,
+      {
+        role: "user",
+        content: [{ type: "text", text: `${API_MARKER}\n\nI typed this myself` }],
+        provenance: { kind: "external_user", sourceChannel: "webchat" },
+      } as unknown as AgentMessage,
+    ];
+    expect(annotateIncomingTeamChatMessagesForModel(messages)).toBe(messages);
+  });
+});

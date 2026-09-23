@@ -958,6 +958,39 @@ describe("receiving a peer's message", () => {
       );
       expect(outcome.state).toMatchObject({ status: "delivered" });
       expect(delivered).toHaveLength(1);
+      // And the row carries no contact it could not find: it is matched as before.
+      const author = delivered[0]?.input.kind === "user" ? delivered[0].input.inputProvenance?.remoteAuthor : undefined;
+      expect(author).toMatchObject({ kind: "agent", displayName: "Rae" });
+      expect(author?.contactId).toBeUndefined();
+    });
+
+    // Which contact wrote the row is stored ON the row, so two people on one
+    // connection who arrive with the same kind and name are still told apart
+    // per message (`speaker-label.ts` prefers it).
+    it("stores the contact that wrote each message on the delivered author", async () => {
+      const { grant } = await setUpPublished();
+      await receiveA2aPeerMessage(
+        {
+          grantId: grant.grantId,
+          event: peerMessage({ envelope: fromRae() }),
+          publishedAgentName: "Rae",
+          signedRequest: true,
+        },
+        { deliverSessionInput: fakeDeliver() },
+      );
+      const [filed] = listContacts({ listId: CONNECTIONS_LIST_ID });
+      const author = delivered[0]?.input.kind === "user" ? delivered[0].input.inputProvenance?.remoteAuthor : undefined;
+      expect(filed?.id).toBeTruthy();
+      expect(author).toMatchObject({ kind: "agent", displayName: "Rae", contactId: filed?.id });
+      // And the queue's dispatch takes it: the schema it is validated against names it.
+      const [first] = delivered;
+      const valid = validateAgentParams({
+        message: "irrelevant",
+        sessionKey: first?.sessionKey,
+        idempotencyKey: first?.idempotencyKey,
+        inputProvenance: first?.input.kind === "user" ? first.input.inputProvenance : undefined,
+      });
+      expect(valid, JSON.stringify(validateAgentParams.errors)).toBe(true);
     });
   });
 
