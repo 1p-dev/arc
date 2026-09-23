@@ -254,8 +254,11 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
       const streamedTask = payloadOf(streamed[0]).value as Task;
       expect(streamedTask.contextId).toBe(firstTask.contextId);
       expect(textOf(streamed)).toContain(reply2);
-      // NO EASY ENVELOPE LEAVES BY THIS DOOR, on any frame.
-      expect(textOf(streamed)).not.toContain("easy.a2a");
+      // NO EASY ENVELOPE LEAVES BY THIS DOOR, on any frame: who answered does,
+      // the author alone, and nothing of the chain or the subject digest.
+      expect(textOf(streamed)).toContain("easy.a2a");
+      expect(textOf(streamed)).not.toContain("chain");
+      expect(textOf(streamed)).not.toContain("subjectId");
 
       // ---- GET and RESUBSCRIBE, on the id the visitor was given ------------
       const read = await client.getTask(get(streamedTask.id));

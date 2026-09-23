@@ -361,8 +361,11 @@ describe("a plain SendMessage waits for the answer inside the request, up to a c
     expect(answer.role).toBe("ROLE_AGENT");
     expect(answer.parts.map((part) => part.text)).toEqual(["Yes, within five days."]);
     expect(answer.taskId.startsWith(`${answer.contextId}.`)).toBe(true);
-    // The same strip the stream gets: no Easy envelope leaves by this door either.
-    expect(JSON.stringify(answer)).not.toContain(A2A_EASY_METADATA_KEY);
+    // The same strip the stream gets: no Easy envelope leaves by this door
+    // either, and who answered does, the author alone.
+    expect(answer.metadata).toEqual({
+      [A2A_EASY_METADATA_KEY]: { v: 1, author: { kind: "agent", displayName: "Shop assistant" } },
+    });
     // SETTLED BY THE SAME GENERATOR A STREAM USES, so a later GetTask says so.
     expect(db().prepare("SELECT state FROM a2a_tasks").all()).toEqual([{ state: "completed" }]);
     const read = await handler().getTask({ id: answer.taskId } as never, contextFor(callFor(link.grantId)));
@@ -494,17 +497,20 @@ describe("the stream carries the visitor's ids and the store never does", () => 
     expect(read.status?.state).toBe(sdk.TaskState.TASK_STATE_COMPLETED);
   });
 
-  it("sends a stranger NO Easy envelope, though the shared generator writes one on every reply", async () => {
+  it("sends a stranger NO Easy envelope, though the shared generator writes one on every reply: only who answered", async () => {
     script = replyThenSettle();
     const frames = await drain(handler().sendMessageStream(send({}), contextFor(callFor(link.grantId))));
     const first = fieldOf<{ id: string; contextId: string }>(frames, 0, "task");
 
-    // The reply crossed, whole, and nothing of Easy's rode with it.
+    // The reply crossed, whole, with its author (kind and the published name,
+    // so a client can say who answered) and nothing else of Easy's.
     const reply = fieldOf<{ status: { message: { parts: unknown[]; metadata?: unknown } } }>(frames, 1, "statusUpdate")
       .status.message;
     expect(reply.parts).toHaveLength(1);
-    expect(reply.metadata).toBeUndefined();
-    expect(JSON.stringify(frames)).not.toContain(A2A_EASY_METADATA_KEY);
+    expect(reply.metadata).toEqual({
+      [A2A_EASY_METADATA_KEY]: { v: 1, author: { kind: "agent", displayName: "Shop assistant" } },
+    });
+    expect(JSON.stringify(frames)).not.toMatch(/chain|subjectId/);
 
     // THE POSITIVE CONTROL: the SAME generator, the same script and the same
     // conversation, asked directly. It DOES write the envelope, so the absence
@@ -527,6 +533,7 @@ describe("the stream carries the visitor's ids and the store never does", () => 
       }),
     );
     expect(JSON.stringify(raw)).toContain(A2A_EASY_METADATA_KEY);
+    expect(JSON.stringify(raw)).toContain("chain");
   });
 
   it("resubscribes on the presented id, settles the same ONE row, and answers a finished task with one frame", async () => {

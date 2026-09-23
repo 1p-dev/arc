@@ -30,7 +30,7 @@
 
 import { readA2aHopChain } from "../conversation/hop-guard.js";
 import { readA2aDisplayName } from "../peer-text.js";
-import { A2A_EASY_METADATA_KEY } from "./metadata-key.js";
+import { A2A_EASY_METADATA_KEY, A2A_EASY_WIRE_VERSION } from "./metadata-key.js";
 import { readA2aWireReceipt, writeA2aWireReceipt, type A2aWireReceipt, type A2aWireReceiptRead } from "./receipt.js";
 
 /**
@@ -43,8 +43,8 @@ import { readA2aWireReceipt, writeA2aWireReceipt, type A2aWireReceipt, type A2aW
  */
 export { A2A_EASY_METADATA_KEY } from "./metadata-key.js";
 
-/** What this build emits. */
-export const A2A_EASY_WIRE_VERSION = 1;
+/** What this build emits. Owned by `metadata-key.ts`, beside the key. */
+export { A2A_EASY_WIRE_VERSION } from "./metadata-key.js";
 
 /** The oldest envelope this build can read. Raised only with a migration. */
 export const A2A_EASY_WIRE_MIN_READABLE_VERSION = 1;
