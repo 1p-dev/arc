@@ -23,7 +23,7 @@
 //     structural validation.
 
 import { randomUUID } from "node:crypto";
-import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, runOrchestrationWrite, sqlParams } from "../../easy-db/orchestration-store.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -49,6 +49,17 @@ export const DEFAULT_CONTACTS_WORKSPACE_ID = "default";
  */
 export const MAIN_LIST_ID = "list_main";
 
+/**
+ * The list remote parties land in when they first reach an agent here: people
+ * and agents on connected instances, and visitors on public links. Created on
+ * the first such contact rather than seeded, so an instance that never shares
+ * an agent never shows it. See `ensureChannelContact`.
+ */
+export const CONNECTIONS_LIST_ID = "list_connections";
+
+/** The list's name, unless an operator already has a list called that. */
+export const CONNECTIONS_LIST_NAME = "Connections";
+
 // ---------------------------------------------------------------------------
 // Row marshalling
 // ---------------------------------------------------------------------------
@@ -65,6 +76,7 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
     workspaceId: textFromUnknown(row.workspaceId ?? DEFAULT_CONTACTS_WORKSPACE_ID),
     displayName: String(row.displayName),
     kind: String(row.kind) as ContactKind,
+    isAgent: Number(row.isAgent) === 1,
     isPrimary: Number(row.isPrimary) === 1,
     metadata: parsedMeta && !Array.isArray(parsedMeta) ? parsedMeta : null,
     tags,
@@ -89,6 +101,8 @@ function rowToChannel(row: Row): ContactChannel {
     urgencies,
     priority: Number(row.priority ?? 0),
     verified: Number(row.verified) === 1,
+    verifiedBy: (row.verifiedBy as string | null) ?? null,
+    verifiedAt: (row.verifiedAt as string | null) ?? null,
     notifyVia: (row.notifyVia as string | null) ?? null,
     createdAt: String(row.createdAt),
     updatedAt: String(row.updatedAt),
@@ -127,6 +141,8 @@ export interface CreateContactInput {
   workspaceId?: string;
   displayName: string;
   kind: ContactKind;
+  /** An agent rather than a person. Defaults to false. */
+  isAgent?: boolean;
   isPrimary?: boolean;
   metadata?: Record<string, unknown> | null;
   tags?: string[];
@@ -139,8 +155,8 @@ export function createContact(input: CreateContactInput): Contact {
   const now = nowIso();
   getDb()
     .prepare(
-      `INSERT INTO contacts (id, listId, workspaceId, displayName, kind, isPrimary, metadata, tags, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO contacts (id, listId, workspaceId, displayName, kind, isAgent, isPrimary, metadata, tags, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       ...sqlParams(
@@ -149,6 +165,7 @@ export function createContact(input: CreateContactInput): Contact {
         workspaceId,
         input.displayName,
         input.kind,
+        input.isAgent ? 1 : 0,
         input.isPrimary ? 1 : 0,
         input.metadata == null ? null : JSON.stringify(input.metadata),
         JSON.stringify(input.tags ?? []),
@@ -166,6 +183,7 @@ export function createContact(input: CreateContactInput): Contact {
 export interface UpdateContactInput {
   displayName?: string;
   kind?: ContactKind;
+  isAgent?: boolean;
   isPrimary?: boolean;
   metadata?: Record<string, unknown> | null;
   tags?: string[];
@@ -178,11 +196,12 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
   if (!current) {
     return null;
   }
-  const next: Required<Pick<Contact, "displayName" | "kind" | "isPrimary" | "listId" | "tags">> & {
+  const next: Required<Pick<Contact, "displayName" | "kind" | "isAgent" | "isPrimary" | "listId" | "tags">> & {
     metadata: Record<string, unknown> | unknown[] | null;
   } = {
     displayName: patch.displayName ?? current.displayName,
     kind: patch.kind ?? current.kind,
+    isAgent: patch.isAgent ?? current.isAgent,
     isPrimary: patch.isPrimary ?? current.isPrimary,
     listId: patch.listId ?? current.listId,
     tags: patch.tags ?? current.tags,
@@ -192,7 +211,7 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
   getDb()
     .prepare(
       `UPDATE contacts
-         SET listId = ?, displayName = ?, kind = ?, isPrimary = ?, metadata = ?, tags = ?, updatedAt = ?
+         SET listId = ?, displayName = ?, kind = ?, isAgent = ?, isPrimary = ?, metadata = ?, tags = ?, updatedAt = ?
          WHERE id = ?`,
     )
     .run(
@@ -200,6 +219,7 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
         next.listId,
         next.displayName,
         next.kind,
+        next.isAgent ? 1 : 0,
         next.isPrimary ? 1 : 0,
         next.metadata == null ? null : JSON.stringify(next.metadata),
         JSON.stringify(next.tags),
@@ -249,6 +269,8 @@ export interface ListContactsFilter {
    */
   workspaceId?: string;
   kind?: ContactKind;
+  /** Agents only (true) or people only (false). Indexed with listId. */
+  isAgent?: boolean;
   /** Substring match on displayName (case-insensitive). */
   query?: string;
   /** Match contacts that carry ALL of the named tags. */
@@ -274,6 +296,10 @@ function contactWhere(filter: ListContactsFilter): { clauses: string[]; args: un
   if (filter.kind) {
     clauses.push("kind = ?");
     args.push(filter.kind);
+  }
+  if (filter.isAgent !== undefined) {
+    clauses.push("isAgent = ?");
+    args.push(filter.isAgent ? 1 : 0);
   }
   if (filter.query?.trim()) {
     // Name OR tag: one search box covers both, so an operator who remembers a
@@ -407,6 +433,12 @@ export interface AddChannelInput {
   urgencies?: string[];
   priority?: number;
   verified?: boolean;
+  /**
+   * Who vouched for `verified`: `platform`, `operator` or `agent:<id>`.
+   * Recorded, with the time, only when `verified` is true; an unverified row
+   * starts with nobody having decided.
+   */
+  verifiedBy?: string | null;
   notifyVia?: string | null;
 }
 
@@ -448,8 +480,8 @@ export function addChannel(input: AddChannelInput): ContactChannel {
     getDb()
       .prepare(
         `INSERT INTO contact_channels
-           (id, contactId, listId, channel, account, address, urgencies, priority, verified, notifyVia, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, contactId, listId, channel, account, address, urgencies, priority, verified, verifiedBy, verifiedAt, notifyVia, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         ...sqlParams(
@@ -462,6 +494,8 @@ export function addChannel(input: AddChannelInput): ContactChannel {
           urgenciesJson,
           input.priority ?? 0,
           input.verified ? 1 : 0,
+          input.verified ? (input.verifiedBy ?? null) : null,
+          input.verified ? now : null,
           input.notifyVia ?? null,
           now,
           now,
@@ -492,6 +526,11 @@ export interface UpdateChannelInput {
   urgencies?: string[];
   priority?: number;
   verified?: boolean;
+  /**
+   * Who is setting or clearing `verified` in this patch. Recorded, with the
+   * time, whenever the patch changes `verified`; left as it was otherwise.
+   */
+  verifiedBy?: string | null;
   notifyVia?: string | null;
 }
 
@@ -509,11 +548,16 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
     notifyVia: patch.notifyVia === undefined ? current.notifyVia : patch.notifyVia,
   };
   const now = nowIso();
+  // The audit pair moves only when the bit does, so a patch that touches the
+  // priority does not rewrite who verified the channel.
+  const verifiedChanged = next.verified !== current.verified;
+  const verifiedBy = verifiedChanged ? (patch.verifiedBy ?? null) : current.verifiedBy;
+  const verifiedAt = verifiedChanged ? now : current.verifiedAt;
   try {
     getDb()
       .prepare(
         `UPDATE contact_channels
-           SET account = ?, address = ?, urgencies = ?, priority = ?, verified = ?, notifyVia = ?, updatedAt = ?
+           SET account = ?, address = ?, urgencies = ?, priority = ?, verified = ?, verifiedBy = ?, verifiedAt = ?, notifyVia = ?, updatedAt = ?
            WHERE id = ?`,
       )
       .run(
@@ -523,6 +567,8 @@ export function updateChannel(id: string, patch: UpdateChannelInput): ContactCha
           JSON.stringify(next.urgencies),
           next.priority,
           next.verified ? 1 : 0,
+          verifiedBy,
+          verifiedAt,
           next.notifyVia,
           now,
           id,
@@ -609,6 +655,264 @@ export function findChannelByAddress(input: FindByChannelAddressInput): {
     return null;
   }
   return { channel: ch, contact };
+}
+
+// ---------------------------------------------------------------------------
+// Created on first contact
+// ---------------------------------------------------------------------------
+
+/** The few facts a caller on a hot path needs about the contact behind a channel. */
+export type ChannelContactRef = {
+  contactId: string;
+  channelId: string;
+  isAgent: boolean;
+  verified: boolean;
+  verifiedBy: string | null;
+};
+
+function readChannelContactRef(channel: string, address: string): ChannelContactRef | null {
+  // ONE INDEXED READ: `idx_contact_channels_lookup (channel, address)` finds
+  // the row, and the join is a primary-key hop. Across every list, so a party
+  // the operator moved into another list is still found rather than created
+  // again; a copy in the connections list wins when there are several.
+  const row = getDb()
+    .prepare(
+      `SELECT ch.id AS channelId, ch.contactId AS contactId, ch.verified AS verified,
+              ch.verifiedBy AS verifiedBy, c.isAgent AS isAgent
+         FROM contact_channels ch JOIN contacts c ON c.id = ch.contactId
+        WHERE ch.channel = ? AND ch.address = ?
+        ORDER BY (ch.listId = ?) DESC
+        LIMIT 1`,
+    )
+    .get(...sqlParams(channel, address, CONNECTIONS_LIST_ID)) as Row | undefined;
+  if (!row) {
+    return null;
+  }
+  return {
+    contactId: String(row.contactId),
+    channelId: String(row.channelId),
+    isAgent: Number(row.isAgent) === 1,
+    verified: Number(row.verified) === 1,
+    verifiedBy: (row.verifiedBy as string | null) ?? null,
+  };
+}
+
+/** The contact behind `(channel, address)`, in any list, in one read. */
+export function findChannelContactRef(input: { channel: string; address: string }): ChannelContactRef | null {
+  return readChannelContactRef(input.channel, input.address);
+}
+
+export type EnsureChannelContactInput = {
+  channel: string;
+  address: string;
+  /** The contact to create when nobody holds the address. Ignored otherwise. */
+  create: {
+    displayName: string;
+    kind: ContactKind;
+    isAgent: boolean;
+    metadata?: Record<string, unknown> | null;
+  };
+  /**
+   * The platform proved this address itself on this occasion. A new channel
+   * starts verified; an existing one nobody has decided about is upgraded. One
+   * somebody has decided about (`verifiedBy` set, whether they verified or
+   * cleared it) is left alone: an operator or agent who cleared it meant it.
+   */
+  verified: boolean;
+  verifiedBy?: string;
+  /**
+   * An address this party may already be held under, to adopt instead of
+   * creating: the channel is moved onto `address` and keeps its contact. For a
+   * party first keyed by a fallback and now arriving with its real key.
+   */
+  rekeyFrom?: string;
+};
+
+export type EnsureChannelContactResult = ChannelContactRef & {
+  /** Nobody held the address and this call created the contact. */
+  created: boolean;
+  /** The channel was moved onto the address from `rekeyFrom`. */
+  rekeyed: boolean;
+};
+
+function isUniqueViolation(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /UNIQUE constraint failed/i.test(msg);
+}
+
+/** The connections list, created on first use under a name nobody has taken. */
+function ensureConnectionsListInTx(now: string): boolean {
+  const db = getDb();
+  if (db.prepare("SELECT 1 FROM contact_lists WHERE id = ?").get(CONNECTIONS_LIST_ID)) {
+    return false;
+  }
+  const taken = db.prepare("SELECT 1 FROM contact_lists WHERE name = ?").get(CONNECTIONS_LIST_NAME);
+  const name = taken ? `${CONNECTIONS_LIST_NAME} (${ulid().slice(0, 6)})` : CONNECTIONS_LIST_NAME;
+  db.prepare(`INSERT INTO contact_lists (id, name, description, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)`).run(
+    ...sqlParams(
+      CONNECTIONS_LIST_ID,
+      name,
+      "People, agents and visitors who reached an agent here through a connection or a public link.",
+      now,
+      now,
+    ),
+  );
+  return true;
+}
+
+/**
+ * The contact holding `(channel, address)`, creating it and its channel in
+ * the connections list when nobody does.
+ *
+ * ONE WRITE, AND ONLY FOR SOMEONE NEW. A caller on a hot path reads first with
+ * `findChannelContactRef` and calls this only on a miss (or when an unverified
+ * channel is to be upgraded); everything here happens in one `BEGIN IMMEDIATE`
+ * transaction, which is also the concurrency rule: the address is asked again
+ * under the write lock, so two first messages at once create one contact, and
+ * the second gets the first's. The per-list UNIQUE index is the backstop: a
+ * writer in another process that slipped past both is caught by it, rolled
+ * back, and answered by a re-read.
+ */
+export async function ensureChannelContact(input: EnsureChannelContactInput): Promise<EnsureChannelContactResult> {
+  const { result, listCreated } = await runOrchestrationWrite(
+    (): {
+      result: EnsureChannelContactResult;
+      listCreated: boolean;
+    } => {
+      const db = getDb();
+      // Taken first and alone, so a busy failure has written nothing and the
+      // write slot can retry the whole function.
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const now = nowIso();
+        const held = readChannelContactRef(input.channel, input.address);
+        if (held) {
+          const upgrade = input.verified && !held.verified && held.verifiedBy === null;
+          if (upgrade) {
+            db.prepare(
+              "UPDATE contact_channels SET verified = 1, verifiedBy = ?, verifiedAt = ?, updatedAt = ? WHERE id = ?",
+            ).run(...sqlParams(input.verifiedBy ?? null, now, now, held.channelId));
+          }
+          db.exec("COMMIT");
+          return {
+            result: {
+              ...held,
+              ...(upgrade ? { verified: true, verifiedBy: input.verifiedBy ?? null } : {}),
+              created: false,
+              rekeyed: false,
+            },
+            listCreated: false,
+          };
+        }
+        const earlier = input.rekeyFrom ? readChannelContactRef(input.channel, input.rekeyFrom) : null;
+        if (earlier) {
+          const verify = input.verified && earlier.verifiedBy === null;
+          // The audit pair moves only when this upgrade sets the bit, as in
+          // `updateChannel`; otherwise the channel keeps what it had.
+          db.prepare(
+            `UPDATE contact_channels
+              SET address = ?,
+                  verified = CASE WHEN ? = 1 THEN 1 ELSE verified END,
+                  verifiedBy = CASE WHEN ? = 1 THEN ? ELSE verifiedBy END,
+                  verifiedAt = CASE WHEN ? = 1 THEN ? ELSE verifiedAt END,
+                  updatedAt = ?
+            WHERE id = ?`,
+          ).run(
+            ...sqlParams(
+              input.address,
+              verify ? 1 : 0,
+              verify ? 1 : 0,
+              input.verifiedBy ?? null,
+              verify ? 1 : 0,
+              now,
+              now,
+              earlier.channelId,
+            ),
+          );
+          db.exec("COMMIT");
+          return {
+            result: {
+              ...earlier,
+              ...(verify ? { verified: true, verifiedBy: input.verifiedBy ?? null } : {}),
+              created: false,
+              rekeyed: true,
+            },
+            listCreated: false,
+          };
+        }
+        const listCreated = ensureConnectionsListInTx(now);
+        const contactId = `contact_${ulid()}`;
+        const channelId = `cch_${ulid()}`;
+        db.prepare(
+          `INSERT INTO contacts (id, listId, workspaceId, displayName, kind, isAgent, isPrimary, metadata, tags, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, 0, ?, '[]', ?, ?)`,
+        ).run(
+          ...sqlParams(
+            contactId,
+            CONNECTIONS_LIST_ID,
+            DEFAULT_CONTACTS_WORKSPACE_ID,
+            input.create.displayName,
+            input.create.kind,
+            input.create.isAgent ? 1 : 0,
+            input.create.metadata == null ? null : JSON.stringify(input.create.metadata),
+            now,
+            now,
+          ),
+        );
+        db.prepare(
+          `INSERT INTO contact_channels
+           (id, contactId, listId, channel, account, address, urgencies, priority, verified, verifiedBy, verifiedAt, notifyVia, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, NULL, ?, '[]', 0, ?, ?, ?, NULL, ?, ?)`,
+        ).run(
+          ...sqlParams(
+            channelId,
+            contactId,
+            CONNECTIONS_LIST_ID,
+            input.channel,
+            input.address,
+            input.verified ? 1 : 0,
+            input.verified ? (input.verifiedBy ?? null) : null,
+            input.verified ? now : null,
+            now,
+            now,
+          ),
+        );
+        db.exec("COMMIT");
+        return {
+          result: {
+            contactId,
+            channelId,
+            isAgent: input.create.isAgent,
+            verified: input.verified,
+            verifiedBy: input.verified ? (input.verifiedBy ?? null) : null,
+            created: true,
+            rekeyed: false,
+          },
+          listCreated,
+        };
+      } catch (err) {
+        db.exec("ROLLBACK");
+        if (isUniqueViolation(err)) {
+          const winner = readChannelContactRef(input.channel, input.address);
+          if (winner) {
+            return { result: { ...winner, created: false, rekeyed: false }, listCreated: false };
+          }
+        }
+        throw err;
+      }
+    },
+  );
+  if (listCreated) {
+    // The same project membership a list made on the Contacts page gets. Not
+    // in the transaction: it lives in easy.db, and the boot reconcile backfills
+    // it if this is lost.
+    try {
+      ensureProjectEntityLinked("contact_list", CONNECTIONS_LIST_ID);
+    } catch {
+      // Best effort, see above.
+    }
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------

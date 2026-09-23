@@ -18,6 +18,15 @@
  * so the peer id is the authenticated connection's and the picture is a local
  * path. Nothing reads it for authority or routing, and it is not projected into
  * any list.
+ *
+ * AND WHO THEY ARE IN THE DIRECTORY. `contactId` is the contact the ingress
+ * found or created for the speaker (`speaker-contact.ts`), so a surface can
+ * draw the name the operator gave them rather than the one they arrived with,
+ * and `isAgent` is that contact's agent-or-person column. `kind` is left as the
+ * presentation kind: a public-link caller stays `visitor` whatever it declared,
+ * because the model's marker and the page's badge rest on it (a `visitor` is
+ * never drawn as an imported agent or looked up in the roster), and the
+ * declaration only files the contact.
  */
 
 import { mutateSessionStoreEntry } from "../../config/sessions/store.js";
@@ -25,10 +34,15 @@ import type { SessionEntry, SessionParticipant } from "../../config/sessions/typ
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import type { A2aContext } from "../store/types.js";
+import type { A2aSpeakerContact } from "./speaker-contact.js";
 
 type Conversation = Pick<A2aContext, "contextKey" | "localSessionKey">;
 
-function participantFor(contextKey: string, author: TeamChatRemoteAuthor): SessionParticipant | null {
+function participantFor(
+  contextKey: string,
+  author: TeamChatRemoteAuthor,
+  contact: A2aSpeakerContact | undefined,
+): SessionParticipant | null {
   // A notice is this instance's own runtime speaking about a connection, not
   // somebody on the other side, so it is never who a send goes to.
   if (author.kind === "notice") {
@@ -40,27 +54,37 @@ function participantFor(contextKey: string, author: TeamChatRemoteAuthor): Sessi
     displayName: author.displayName,
     peerId: author.peerId,
     ...(author.avatarRef ? { avatarRef: author.avatarRef } : {}),
+    ...(contact ? { contactId: contact.contactId, isAgent: contact.isAgent } : {}),
   };
+}
+
+function sameSpeaker(a: SessionParticipant | undefined, b: SessionParticipant): a is SessionParticipant {
+  return a !== undefined && a.kind === b.kind && a.displayName === b.displayName && a.peerId === b.peerId;
 }
 
 function sameParticipant(a: SessionParticipant | undefined, b: SessionParticipant): boolean {
   return (
-    a !== undefined &&
-    a.kind === b.kind &&
-    a.displayName === b.displayName &&
-    a.peerId === b.peerId &&
-    (a.avatarRef ?? "") === (b.avatarRef ?? "")
+    sameSpeaker(a, b) &&
+    (a.avatarRef ?? "") === (b.avatarRef ?? "") &&
+    a.contactId === b.contactId &&
+    a.isAgent === b.isAgent
   );
 }
 
-function withParticipant(entry: SessionEntry, next: SessionParticipant): SessionEntry | undefined {
+function withParticipant(entry: SessionEntry, incoming: SessionParticipant): SessionEntry | undefined {
   const current = entry.participants ?? [];
-  if (
-    sameParticipant(
-      current.find((participant) => participant.id === next.id),
-      next,
-    )
-  ) {
+  const existing = current.find((participant) => participant.id === incoming.id);
+  // A contacts store that failed this once does not take the contact off the
+  // same speaker: the speaker is unchanged, so the contact is too.
+  const next =
+    incoming.contactId === undefined && sameSpeaker(existing, incoming) && existing.contactId !== undefined
+      ? {
+          ...incoming,
+          contactId: existing.contactId,
+          ...(existing.isAgent === undefined ? {} : { isAgent: existing.isAgent }),
+        }
+      : incoming;
+  if (sameParticipant(existing, next)) {
     return undefined;
   }
   return { ...entry, participants: [...current.filter((participant) => participant.id !== next.id), next] };
@@ -76,8 +100,9 @@ function withParticipant(entry: SessionEntry, next: SessionParticipant): Session
 export async function recordA2aConversationParticipant(
   conversation: Conversation,
   author: TeamChatRemoteAuthor,
+  contact?: A2aSpeakerContact,
 ): Promise<boolean> {
-  const next = participantFor(conversation.contextKey, author);
+  const next = participantFor(conversation.contextKey, author, contact);
   if (!next) {
     return false;
   }

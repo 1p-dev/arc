@@ -1,0 +1,280 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resolveOrchestrationDbPath } from "../../easy-db/orchestration-store-path.js";
+import { closeOrchestrationDb, getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import {
+  CONNECTIONS_LIST_ID,
+  CONNECTIONS_LIST_NAME,
+  createContactList,
+  findChannelContactRef,
+  getContact,
+  getContactList,
+  listContacts,
+  updateChannel,
+} from "../../flowdown/runtime/contacts.js";
+import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
+import { ensureSelfA2aPeer } from "../service.js";
+import { createA2aGrant } from "../store/grants.js";
+import { upsertA2aPeer } from "../store/peers.js";
+import { upsertA2aPublishedAgent } from "../store/publications.js";
+import type { A2aGrant, A2aPeer } from "../store/types.js";
+import {
+  A2A_CONTACT_CHANNEL,
+  type A2aSpeaker,
+  a2aFallbackContactAddress,
+  a2aSubjectContactAddress,
+  isA2aFallbackContactAddress,
+  OPEN_LINK_CONTACT_CHANNEL,
+  openLinkContactAddress,
+  resolveA2aSpeakerContact,
+} from "./speaker-contact.js";
+
+/**
+ * Everybody who talks to an agent here becomes a contact, once.
+ *
+ * Over the REAL contacts store and the REAL A2A store. The cases that bite are
+ * the two that make a directory wrong for ever: two first messages at once
+ * creating two contacts for one person, and a claim (a name, a declaration, a
+ * reply we asked for) being filed as something the platform proved.
+ */
+
+const REMOTE = createA2aTestKeys();
+const SUBJECT = "Rae_subject-id_0123456789abcdefABCDEFxyz";
+const OTHER_SUBJECT = "Dana_subject-id_0123456789abcdefABCDEFxy";
+
+let env: A2aTestEnvironment;
+let peer: A2aPeer;
+let grant: A2aGrant;
+
+async function setUp(label?: string): Promise<void> {
+  const self = await ensureSelfA2aPeer();
+  if (!self.ok) {
+    throw new Error("self peer unavailable");
+  }
+  peer = await upsertA2aPeer({ publicKey: REMOTE.publicKey, ...(label ? { label } : {}) });
+  const publication = await upsertA2aPublishedAgent({
+    hostPeerId: self.peer.peerId,
+    hostAgentId: "wanda",
+    displayName: "Shop assistant",
+  });
+  grant = await createA2aGrant({
+    direction: "export",
+    granteePeerId: peer.peerId,
+    publicationId: publication.publicationId,
+    state: "active",
+    returnOrigin: "https://acme.example",
+  });
+}
+
+function connected(overrides: Partial<Extract<A2aSpeaker, { channel: "a2a" }>> = {}): A2aSpeaker {
+  return {
+    channel: A2A_CONTACT_CHANNEL,
+    peerId: peer.peerId,
+    grant,
+    kind: "agent",
+    claimedName: "Rae",
+    subjectId: SUBJECT,
+    signedRequest: true,
+    ...overrides,
+  };
+}
+
+function visitor(visitorId: string, declared?: "agent" | "person"): A2aSpeaker {
+  return { channel: OPEN_LINK_CONTACT_CHANNEL, grant, visitorId, ...(declared ? { declared } : {}) };
+}
+
+function connections() {
+  return listContacts({ listId: CONNECTIONS_LIST_ID });
+}
+
+beforeEach(() => {
+  env = createA2aTestEnvironment("a2a-speaker-contact-");
+});
+
+afterEach(() => {
+  closeOrchestrationDb();
+  env.dispose();
+});
+
+describe("a connected instance's speaker", () => {
+  it("becomes one verified agent contact on the first message and is found, not made, after", async () => {
+    await setUp("acme");
+    const first = await resolveA2aSpeakerContact(connected());
+    expect(first).toEqual({ contactId: expect.any(String), isAgent: true });
+
+    const contact = getContact(first!.contactId)!;
+    expect(contact).toMatchObject({
+      listId: CONNECTIONS_LIST_ID,
+      displayName: "Rae (of acme)",
+      kind: "external",
+      isAgent: true,
+      metadata: {
+        claimedName: "Rae",
+        connection: { channel: "a2a", peerId: peer.peerId, peerKeyId: peer.keyId, name: "acme" },
+      },
+    });
+    expect(contact.channels).toEqual([
+      expect.objectContaining({
+        channel: "a2a",
+        address: a2aSubjectContactAddress(peer.keyId, SUBJECT),
+        verified: true,
+        verifiedBy: "platform",
+        verifiedAt: expect.any(String),
+      }),
+    ]);
+    expect(getContactList(CONNECTIONS_LIST_ID)?.name).toBe(CONNECTIONS_LIST_NAME);
+
+    // The same speaker under another name is the same contact: the key is
+    // the subject id, not the name.
+    expect(await resolveA2aSpeakerContact(connected({ claimedName: "Rae (renamed)" }))).toEqual(first);
+    expect(connections()).toHaveLength(1);
+  });
+
+  // THE ONE THAT BITES.
+  it("creates one contact when two first messages arrive at once", async () => {
+    await setUp("acme");
+    // Both messages must MISS before either writes, or this is two messages
+    // in a row. Another writer holding the store's write lock (as a second
+    // process would) makes both look the address up, find nothing, and queue
+    // for the lock; only then is it released.
+    getOrchestrationDb();
+    const { DatabaseSync } = requireNodeSqlite();
+    const blocker = new DatabaseSync(resolveOrchestrationDbPath());
+    blocker.exec("BEGIN IMMEDIATE");
+    const racing = [
+      resolveA2aSpeakerContact(connected()),
+      resolveA2aSpeakerContact(connected()),
+      resolveA2aSpeakerContact(connected()),
+    ];
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(findChannelContactRef({ channel: "a2a", address: a2aSubjectContactAddress(peer.keyId, SUBJECT) })).toBe(
+      null,
+    );
+    blocker.exec("COMMIT");
+    blocker.close();
+
+    const results = await Promise.all(racing);
+    expect(results[0]).toBeDefined();
+    expect(new Set(results.map((row) => row?.contactId)).size).toBe(1);
+    expect(connections()).toHaveLength(1);
+  });
+
+  it("files a person as a person, and names the connection by its host when nobody labelled it", async () => {
+    await setUp();
+    const dana = await resolveA2aSpeakerContact(
+      connected({ kind: "human", claimedName: "Dana", subjectId: OTHER_SUBJECT }),
+    );
+    expect(dana?.isAgent).toBe(false);
+    expect(getContact(dana!.contactId)).toMatchObject({ displayName: "Dana (of acme.example)", isAgent: false });
+  });
+
+  it("does not verify a subject id it read back on its own request, and upgrades it on a signed one", async () => {
+    await setUp("acme");
+    const unsigned = await resolveA2aSpeakerContact(connected({ signedRequest: false }));
+    const channel = () => getContact(unsigned!.contactId)!.channels[0];
+    expect(channel()).toMatchObject({ verified: false, verifiedBy: null, verifiedAt: null });
+
+    expect(await resolveA2aSpeakerContact(connected())).toEqual(unsigned);
+    expect(channel()).toMatchObject({ verified: true, verifiedBy: "platform" });
+  });
+
+  it("leaves a channel alone that somebody has decided about", async () => {
+    await setUp("acme");
+    const unsigned = await resolveA2aSpeakerContact(connected({ signedRequest: false }));
+    const channelId = getContact(unsigned!.contactId)!.channels[0].id;
+    updateChannel(channelId, { verified: true, verifiedBy: "operator" });
+    updateChannel(channelId, { verified: false, verifiedBy: "operator" });
+
+    await resolveA2aSpeakerContact(connected());
+    expect(getContact(unsigned!.contactId)!.channels[0]).toMatchObject({ verified: false, verifiedBy: "operator" });
+  });
+
+  it("keys an older peer's speaker by name, unverified, and re-keys it when a subject id arrives", async () => {
+    await setUp("acme");
+    const legacy = await resolveA2aSpeakerContact(connected({ subjectId: undefined }));
+    const address = () => getContact(legacy!.contactId)!.channels[0];
+    expect(address()).toMatchObject({
+      address: a2aFallbackContactAddress(peer.keyId, "agent", "Rae"),
+      verified: false,
+      verifiedBy: null,
+    });
+    expect(isA2aFallbackContactAddress(address().address)).toBe(true);
+    // Stable while the name is.
+    expect(await resolveA2aSpeakerContact(connected({ subjectId: undefined }))).toEqual(legacy);
+    // A person of the same name is somebody else.
+    const person = await resolveA2aSpeakerContact(connected({ subjectId: undefined, kind: "human" }));
+    expect(person?.contactId).not.toBe(legacy?.contactId);
+
+    // The peer upgraded: the same contact, moved onto the real key.
+    expect(await resolveA2aSpeakerContact(connected())).toEqual(legacy);
+    expect(address()).toMatchObject({
+      address: a2aSubjectContactAddress(peer.keyId, SUBJECT),
+      verified: true,
+      verifiedBy: "platform",
+    });
+    expect(isA2aFallbackContactAddress(address().address)).toBe(false);
+    expect(connections()).toHaveLength(2);
+  });
+
+  it("files the list under another name when an operator already has one called Connections", async () => {
+    await setUp("acme");
+    createContactList({ name: CONNECTIONS_LIST_NAME });
+    await resolveA2aSpeakerContact(connected());
+    const list = getContactList(CONNECTIONS_LIST_ID);
+    expect(list?.name).not.toBe(CONNECTIONS_LIST_NAME);
+    expect(list?.name.startsWith(CONNECTIONS_LIST_NAME)).toBe(true);
+    expect(connections()).toHaveLength(1);
+  });
+});
+
+describe("a public link's caller", () => {
+  const VISITOR = "3f9a2c".padEnd(64, "0");
+
+  it("becomes an unverified person in the connections list when it declares nothing", async () => {
+    await setUp("acme");
+    const caller = await resolveA2aSpeakerContact(visitor(VISITOR));
+    expect(caller?.isAgent).toBe(false);
+    const contact = getContact(caller!.contactId)!;
+    expect(contact).toMatchObject({
+      listId: CONNECTIONS_LIST_ID,
+      displayName: "Visitor 3f9a2c",
+      kind: "external",
+      isAgent: false,
+      metadata: {
+        claimedName: "Visitor",
+        declared: null,
+        connection: { channel: "open-link", publicationId: grant.publicationId, name: "Shop assistant" },
+      },
+    });
+    expect(contact.channels).toEqual([
+      expect.objectContaining({
+        channel: "open-link",
+        address: openLinkContactAddress(grant.publicationId, VISITOR),
+        verified: false,
+        verifiedBy: null,
+      }),
+    ]);
+    expect(await resolveA2aSpeakerContact(visitor(VISITOR))).toEqual(caller);
+  });
+
+  it("becomes an agent when it declares one, and stays unverified", async () => {
+    await setUp("acme");
+    const bot = await resolveA2aSpeakerContact(visitor("b".repeat(64), "agent"));
+    expect(bot?.isAgent).toBe(true);
+    expect(getContact(bot!.contactId)).toMatchObject({ isAgent: true, metadata: { declared: "agent" } });
+    expect(getContact(bot!.contactId)!.channels[0]?.verified).toBe(false);
+
+    const person = await resolveA2aSpeakerContact(visitor("c".repeat(64), "person"));
+    expect(person?.isAgent).toBe(false);
+    expect(listContacts({ listId: CONNECTIONS_LIST_ID, isAgent: true }).map((row) => row.id)).toEqual([bot!.contactId]);
+  });
+});
+
+describe("a directory that cannot answer", () => {
+  it("answers undefined rather than throwing", async () => {
+    await setUp("acme");
+    getOrchestrationDb().exec("DROP TABLE contact_channels");
+    await expect(resolveA2aSpeakerContact(connected())).resolves.toBeUndefined();
+    await expect(resolveA2aSpeakerContact(visitor("d".repeat(64)))).resolves.toBeUndefined();
+  });
+});

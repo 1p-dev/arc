@@ -5,6 +5,9 @@ import {
   A2A_EASY_METADATA_KEY,
   A2A_EASY_WIRE_MIN_READABLE_VERSION,
   A2A_EASY_WIRE_VERSION,
+  A2A_SUBJECT_ID_MAX_CHARS,
+  A2A_SUBJECT_ID_MIN_CHARS,
+  readA2aWireSubjectId,
   readEasyWireEnvelope,
   requireReadableEasyWireEnvelope,
   resolveA2aWireAuthor,
@@ -179,5 +182,50 @@ describe("the Easy A2A wire envelope", () => {
       writeEasyWireEnvelope({ author: { kind: "agent", displayName: "Rae", avatarPath: "/__avatars__/rae" } }),
     );
     expect(written.ok && written.envelope.author.avatarPath).toBe("/__avatars__/rae");
+  });
+
+  /**
+   * The sender's opaque id for a speaker, which the receiver keys the
+   * speaker's contact by. A bad one is dropped and the author stands without
+   * it, because who spoke matters more than how they are filed.
+   */
+  it("carries a speaker's subject id for a person or an agent and drops one that is not a key", () => {
+    const subjectId = "a".repeat(10) + "B_c-9".repeat(4) + "z".repeat(13);
+    const withSubject = (value: unknown, kind = "agent") =>
+      readEasyWireEnvelope({
+        [A2A_EASY_METADATA_KEY]: { v: A2A_EASY_WIRE_VERSION, author: { kind, displayName: "Rae", subjectId: value } },
+      });
+
+    expect(withSubject(subjectId)).toMatchObject({ ok: true, envelope: { author: { subjectId } } });
+    expect(withSubject(subjectId, "human")).toMatchObject({
+      ok: true,
+      envelope: { author: { kind: "human", subjectId } },
+    });
+
+    const refused = [
+      "short",
+      "a".repeat(A2A_SUBJECT_ID_MIN_CHARS - 1),
+      "a".repeat(A2A_SUBJECT_ID_MAX_CHARS + 1),
+      `${"a".repeat(20)}/../x`,
+      `${"a".repeat(20)} spaced`,
+      `~agent.${"a".repeat(20)}`,
+      42,
+      null,
+    ];
+    for (const value of refused) {
+      const read = withSubject(value);
+      expect(read, `a subject id that is not a key was kept: ${String(value)}`).toMatchObject({
+        ok: true,
+        envelope: { author: { kind: "agent", displayName: "Rae" } },
+      });
+      expect(read.ok && "subjectId" in read.envelope.author).toBe(false);
+      expect(readA2aWireSubjectId(value)).toBeUndefined();
+    }
+
+    // What this build writes, it reads back.
+    const written = readEasyWireEnvelope(
+      writeEasyWireEnvelope({ author: { kind: "human", displayName: "Dana", subjectId } }),
+    );
+    expect(written.ok && written.envelope.author.subjectId).toBe(subjectId);
   });
 });

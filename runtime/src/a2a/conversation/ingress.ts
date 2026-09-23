@@ -80,6 +80,13 @@ import {
 import { type A2aExchangeState, notifyA2aExchangeState } from "./native-state.js";
 import { recordA2aConversationParticipant } from "./participants.js";
 import { appendA2aProjectedReply } from "./projection-append.js";
+import {
+  A2A_CONTACT_CHANNEL,
+  type A2aSpeaker,
+  type A2aSpeakerContact,
+  OPEN_LINK_CONTACT_CHANNEL,
+  resolveA2aSpeakerContact,
+} from "./speaker-contact.js";
 
 /** The tool name stamped on every remote turn's provenance. */
 export const A2A_INGRESS_SOURCE_TOOL = "a2a-adapter";
@@ -108,6 +115,8 @@ export type A2aIngressDeps = {
   peerPicture: A2aPeerPictureDeps;
   /** Where the other side's latest speaker is kept for a send back to them. */
   recordParticipant: typeof recordA2aConversationParticipant;
+  /** The contact behind the speaker, created on first contact (`speaker-contact.ts`). */
+  resolveSpeakerContact: typeof resolveA2aSpeakerContact;
 };
 
 /**
@@ -188,7 +197,59 @@ export type A2aIngressMessage = {
    * own instance vouched for the name in it.
    */
   author?: TeamChatRemoteAuthor;
+  /**
+   * The message arrived on a request whose signature this instance checked
+   * (the paired route's server side). A reply read back on a request this
+   * instance made is not, so a subject id in it keys a contact without
+   * verifying it (`speaker-contact.ts`).
+   */
+  signedRequest?: boolean;
+  /**
+   * What a public-link caller declared itself (`open/caller-declaration.ts`).
+   * Files the contact it becomes as an agent or a person; nothing else reads it.
+   */
+  callerDeclaration?: "agent" | "person";
 };
+
+/**
+ * The speaker as the contacts directory keys them, or undefined for a voice
+ * that is nobody on the other side (a notice).
+ *
+ * A visitor is a public-link caller, keyed by its conversation; anyone else is
+ * on a connected instance, keyed by the signing installation and the subject
+ * id its envelope carried. The subject id is read only from an envelope that
+ * was read whole, so a degraded author (the published agent, standing in for
+ * an envelope this build could not read) is keyed by name like an older peer.
+ */
+function a2aSpeakerFor(
+  message: A2aIngressMessage,
+  grant: A2aGrant,
+  context: A2aContext,
+  author: TeamChatRemoteAuthor,
+): A2aSpeaker | undefined {
+  if (author.kind === "visitor") {
+    return {
+      channel: OPEN_LINK_CONTACT_CHANNEL,
+      grant,
+      visitorId: context.peerContextId,
+      ...(message.callerDeclaration ? { declared: message.callerDeclaration } : {}),
+    };
+  }
+  if (author.kind === "notice") {
+    return undefined;
+  }
+  const envelope = message.event.envelope;
+  const subjectId = !message.author && envelope.ok ? envelope.envelope.author.subjectId : undefined;
+  return {
+    channel: A2A_CONTACT_CHANNEL,
+    peerId: author.peerId,
+    grant,
+    kind: author.kind,
+    claimedName: author.displayName,
+    ...(subjectId ? { subjectId } : {}),
+    signedRequest: message.signedRequest === true,
+  };
+}
 
 export type A2aIngressOutcome = {
   state: A2aExchangeState;
@@ -471,12 +532,25 @@ export async function receiveA2aPeerMessage(
       disposition,
     );
   }
+  // Who they are in the contacts directory, found in one read and created the
+  // first time they speak. A record of who spoke, never a condition of being
+  // heard: the resolver logs and answers undefined on any failure, and this
+  // guards a resolver that throws anyway.
+  let contact: A2aSpeakerContact | undefined;
+  const speaker = a2aSpeakerFor(message, grant, context, remoteAuthor);
+  if (speaker) {
+    try {
+      contact = await (deps.resolveSpeakerContact ?? resolveA2aSpeakerContact)(speaker);
+    } catch (error) {
+      log.warn(`evt=a2a_speaker_contact_failed context=${context.contextKey} error=${JSON.stringify(String(error))}`);
+    }
+  }
   // Who the other side is, kept on the chat's entry when it changed, so a send
   // back to them names its addressee (`participants.ts`). Before the delivery,
   // so the turn this wakes already sees it. A display fact: a store that cannot
   // be written costs the card its name and never the message.
   try {
-    await (deps.recordParticipant ?? recordA2aConversationParticipant)(context, remoteAuthor);
+    await (deps.recordParticipant ?? recordA2aConversationParticipant)(context, remoteAuthor, contact);
   } catch (error) {
     log.warn(`evt=a2a_participant_not_recorded context=${context.contextKey} error=${JSON.stringify(String(error))}`);
   }

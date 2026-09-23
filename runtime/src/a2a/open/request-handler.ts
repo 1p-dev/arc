@@ -103,6 +103,7 @@ import { streamA2aConversationReplies, type A2aReplyWatcher } from "../transport
 import type { A2aSdk } from "../transport/sdk-load.js";
 import { A2A_SDK_TASK_STATE_UNSPECIFIED, a2aSdkPartsText, a2aSdkTaskStateName } from "../transport/sdk-mapping.js";
 import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
+import { readA2aOpenCallerDeclaration } from "./caller-declaration.js";
 import { resolveA2aOpenEligibility } from "./eligibility.js";
 import type { A2aOpenFloodGuard } from "./flood-guard.js";
 import {
@@ -509,6 +510,8 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       throw refuseUnknown("admit", exchange.contextStoredId);
     }
 
+    const callerDeclaration = readA2aOpenCallerDeclaration(message.metadata);
+
     // The mark comes BEFORE the delivery, so everything the agent writes in
     // answer is new and this instance's own earlier history is never walked.
     const mark = (deps.markLeaf ?? markA2aConversationLeaf)(conversation.localSessionKey);
@@ -521,6 +524,9 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
         // defences, the first being that the route already deleted the envelope
         // from the body.
         author: call.author,
+        // Agent or person, as the caller says, for the contact it becomes and
+        // nothing else (`caller-declaration.ts`).
+        ...(callerDeclaration ? { callerDeclaration } : {}),
         event: {
           kind: "message",
           peerMessageId: message.messageId,

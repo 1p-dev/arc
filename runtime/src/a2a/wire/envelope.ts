@@ -84,7 +84,50 @@ export type A2aWireAuthor = {
    * guard exists to refuse.
    */
   avatarPath?: string;
+  /**
+   * Who this speaker is on the SENDING instance, as an opaque id that stays
+   * the same for them across messages and conversations.
+   *
+   * The sender's keyed digest of its own agent id or of its operator, never
+   * the id itself (`a2a/subject-id.ts`), so it says nothing about the other
+   * instance except that two messages came from the same speaker. The
+   * receiver joins it to the key id of the installation that signed the
+   * request, so a peer can only ever name speakers of its own; that pair is
+   * the address of the speaker's contact
+   * (`conversation/speaker-contact.ts`). Optional: an older peer sends none
+   * and the receiver falls back to a key built from the name.
+   */
+  subjectId?: string;
 };
+
+/**
+ * The bound on a subject id, and its alphabet.
+ *
+ * base64url, which is what the sender's digest is written in (43 characters
+ * for SHA-256). Generous enough for a future digest, short enough that an
+ * address built from it stays a small index key.
+ */
+export const A2A_SUBJECT_ID_MIN_CHARS = 16;
+export const A2A_SUBJECT_ID_MAX_CHARS = 128;
+const SUBJECT_ID_SHAPE = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * A usable subject id, or nothing.
+ *
+ * Refused rather than repaired, like the avatar path: a subject id is a key,
+ * and a repaired key names somebody else.
+ */
+export function readA2aWireSubjectId(value: unknown): string | undefined {
+  if (
+    typeof value !== "string" ||
+    value.length < A2A_SUBJECT_ID_MIN_CHARS ||
+    value.length > A2A_SUBJECT_ID_MAX_CHARS ||
+    !SUBJECT_ID_SHAPE.test(value)
+  ) {
+    return undefined;
+  }
+  return value;
+}
 
 /** Longer than any agent picture path the sender builds, short of a payload. */
 export const A2A_AVATAR_PATH_MAX_CHARS = 256;
@@ -180,7 +223,10 @@ function readAuthor(value: unknown): A2aWireAuthor | null {
   // A picture that cannot be read leaves an author without one, never an
   // unreadable author: who spoke matters more than what they look like.
   const avatarPath = row.kind === "agent" ? readA2aWireAvatarPath(row.avatarPath) : undefined;
-  return { kind: row.kind, displayName, ...(avatarPath ? { avatarPath } : {}) };
+  // The same for a subject id: without one the speaker is keyed by name, which
+  // is how an older peer is keyed anyway.
+  const subjectId = readA2aWireSubjectId(row.subjectId);
+  return { kind: row.kind, displayName, ...(avatarPath ? { avatarPath } : {}), ...(subjectId ? { subjectId } : {}) };
 }
 
 /**

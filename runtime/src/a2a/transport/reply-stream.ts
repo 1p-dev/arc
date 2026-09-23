@@ -47,6 +47,7 @@ import type { A2aPublicPart, A2aProjectable } from "../projection/public.js";
 import { advanceA2aContextChain } from "../store/contexts.js";
 import { recordA2aTaskState } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
+import { deriveA2aSubjectId } from "../subject-id.js";
 import { writeEasyWireEnvelope } from "../wire/envelope.js";
 import { logA2aRefusal } from "./refusals.js";
 import type { A2aSdk } from "./sdk-load.js";
@@ -271,6 +272,10 @@ export async function* streamA2aConversationReplies(params: {
     }
   };
 
+  // Who is answering, as the other side keys them (`subject-id.ts`): the
+  // conversation's own agent. Once per stream, not per frame.
+  const authorSubjectId = deriveA2aSubjectId({ kind: "agent", agentId: params.conversation.localAgentId });
+
   for await (const output of watch({
     localSessionKey: params.conversation.localSessionKey,
     ...(params.sinceEntryId ? { sinceEntryId: params.sinceEntryId } : {}),
@@ -358,7 +363,11 @@ export async function* streamA2aConversationReplies(params: {
       role: "ROLE_AGENT",
       parts: sdkParts(parts),
       metadata: writeEasyWireEnvelope({
-        author: { kind: "agent", displayName: params.publishedAgentName },
+        author: {
+          kind: "agent",
+          displayName: params.publishedAgentName,
+          ...(authorSubjectId ? { subjectId: authorSubjectId } : {}),
+        },
         contextId: params.conversation.peerContextId,
         chain: turnChain,
       }),
