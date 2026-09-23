@@ -16,6 +16,7 @@
 #   ui              npm --prefix ui ci
 #   platform_tests  npm --prefix platform-tests ci
 #   search_indexer  npm --prefix services/search-indexer ci
+#   web_sdk         npm --prefix packages/web-sdk ci
 #   artefacts       scripts/ci/battery-artefacts.sh build && ... verify
 #   identity        scripts/ci/install-runtime-principal.sh
 #   a2a_peer        npm --prefix planning/a2a-agent-sharing/sdk-proof ci
@@ -36,6 +37,7 @@ runtime_build=0
 ui=0
 platform_tests=0
 search_indexer=0
+web_sdk=0
 artefacts=0
 identity=0
 a2a_peer=0
@@ -82,6 +84,10 @@ case "$LANE" in
     runtime=1
     search_indexer=1
     ;;
+  web-sdk | tc-web-sdk)
+    # Self-contained: its own vitest and typescript, nothing from the runtime.
+    web_sdk=1
+    ;;
   *)
     echo "battery-plan: no setup rule for lane '$LANE'." >&2
     echo "  scripts/test-all.sh declares it, so add its install/build rule to the case in" >&2
@@ -109,6 +115,13 @@ esac
 # tests in two files). Only runtime-e2e collects those files.
 case "$LANE" in
   runtime-e2e) a2a_peer=1 ;;
+esac
+
+# THE WEB SDK, the same kind of axis. test/a2a/web-sdk-journey.e2e.test.ts
+# imports packages/web-sdk from source, which resolves @a2a-js/sdk from the
+# package's own node_modules; the runtime install does not reach it.
+case "$LANE" in
+  runtime-e2e) web_sdk=1 ;;
 esac
 
 # THE NATIVE TYPECHECK'S MEMORY, a third axis and a fact about hosted runners
@@ -144,6 +157,7 @@ echo "runtime_build=$runtime_build"
 echo "ui=$ui"
 echo "platform_tests=$platform_tests"
 echo "search_indexer=$search_indexer"
+echo "web_sdk=$web_sdk"
 echo "artefacts=$artefacts"
 echo "identity=$identity"
 echo "a2a_peer=$a2a_peer"

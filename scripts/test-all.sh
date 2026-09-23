@@ -313,6 +313,10 @@ add_lane ui-dev-boot         ui                   "node ../scripts/dev-server-bo
 add_lane ui                  ui                   "npm test"
 add_lane tests-unit          platform-tests       "npm run test:unit" tests npm-vitest
 add_lane search-indexer      services/search-indexer "npm test"
+# The public-link web SDK: its own package and lockfile, unit tests with an
+# injected fetch. The journey against a real instance is an e2e file in
+# runtime/test/a2a, collected by runtime-e2e.
+add_lane web-sdk             packages/web-sdk     "npm test"
 # Every *.e2e.test.ts EXCEPT the two files that own lanes above. runtime-turn-path
 # and runtime-concurrency are timing measurements, each given a lane of its own
 # so nothing else runs beside it; collected here as well they ran a second time
@@ -338,6 +342,9 @@ lane_note() {
     runtime-e2e)
       if [ ! -d "$ROOT/planning/a2a-agent-sharing/sdk-proof/node_modules/@a2a-js/sdk" ]; then
         echo "NOTE: the A2A peer fixture is not installed, so the test/a2a files that start a peer will fail. Install it with: npm --prefix planning/a2a-agent-sharing/sdk-proof ci --ignore-scripts --no-audit --no-fund"
+      fi
+      if [ ! -d "$ROOT/packages/web-sdk/node_modules/@a2a-js/sdk" ]; then
+        echo "NOTE: the web SDK is not installed, so test/a2a/web-sdk-journey.e2e.test.ts will fail to import it. Install it with: npm --prefix packages/web-sdk ci --no-audit --no-fund"
       fi
       ;;
   esac
@@ -418,6 +425,9 @@ add_tc tc-runtime     runtime             'pnpm tsgo ${EASY_TSGO_CHECKERS:+--che
 add_tc tc-ui           ui                   "npm run typecheck"
 add_tc tc-tests        platform-tests       "npm run typecheck"
 add_tc tc-searchidx    services/search-indexer "npm run typecheck"
+# Its own TypeScript, not the borrowed native compiler: the package installs
+# alone, and its core is checked without Node types (packages/web-sdk/tsconfig.json).
+add_tc tc-web-sdk      packages/web-sdk     "npm run typecheck"
 
 # Some packages are red before anyone arrives. Failing the whole run on a
 # pre-existing error teaches people to ignore the run, so each package carries

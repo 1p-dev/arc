@@ -811,12 +811,13 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
         "search_indexer",
         "tsgo_checkers",
         "ui",
+        "web_sdk",
       ]);
       // A lane that installs nothing would run its command against an empty
       // node_modules and report "cannot find module" as though it were a code
       // failure. Every lane needs at least one tree.
       expect(
-        ["runtime", "ui", "platform_tests", "search_indexer"].some((key) => needs[key] === "1"),
+        ["runtime", "ui", "platform_tests", "search_indexer", "web_sdk"].some((key) => needs[key] === "1"),
         `${lane} installs nothing`,
       ).toBe(true);
     }
@@ -860,6 +861,19 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     expect(yaml).toContain("steps.plan.outputs.a2a_peer == '1' }}");
     expect(yaml).toContain("'planning/a2a-agent-sharing/sdk-proof/package-lock.json'");
     expect(existsSync(join(ROOT, "planning/a2a-agent-sharing/sdk-proof/package-lock.json"))).toBe(true);
+  });
+
+  it("installs the web SDK for its own two lanes and the e2e lane, and for nothing else", () => {
+    // packages/web-sdk keeps its own lockfile, and the e2e journey imports it
+    // from source, so without the install that file cannot resolve @a2a-js/sdk.
+    const withWebSdk = declaredLanes().filter((lane) => plan(lane).web_sdk === "1");
+    expect(withWebSdk.sort()).toEqual(["tc-web-sdk", "web-sdk"]);
+    expect(plan("runtime-e2e").web_sdk).toBe("1");
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml).toMatch(/if: steps\.plan\.outputs\.web_sdk == '1'\s*\n\s+run: npm --prefix packages\/web-sdk ci /);
+    expect(yaml).toContain("steps.plan.outputs.web_sdk == '1' ||");
+    expect(yaml).toContain("'packages/web-sdk/package-lock.json'");
+    expect(existsSync(join(ROOT, "packages/web-sdk/package-lock.json"))).toBe(true);
   });
 
   it("gives tc-runtime, and only tc-runtime, its memory dials on a runner", () => {
