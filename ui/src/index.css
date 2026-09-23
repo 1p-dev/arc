@@ -106,7 +106,7 @@
     /* Between gray-100 and gray-200, nudged toward the card surface
        (#F9FAFB) so default panel borders read softer; inputs keep the
        full gray-200 for form-field affordance. */
-    --border: 220 13% 93%;                     /* ~#EBEDF1                 */
+    --border: 220 13% 95%;                     /* ~#F1F2F4                 */
     --input: var(--gray-200);
     --ring: var(--brand-950);
 
