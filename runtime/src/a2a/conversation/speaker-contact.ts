@@ -53,7 +53,7 @@ import {
   findChannelContactRef,
   PLATFORM_VERIFIER,
 } from "../../flowdown/runtime/contacts.js";
-import type { ContactKind } from "../../flowdown/runtime/types.js";
+import type { Contact, ContactKind } from "../../flowdown/runtime/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { a2aGranteeLabel } from "../open/types.js";
 import { getA2aPeer } from "../store/peers.js";
@@ -130,6 +130,47 @@ export function openLinkContactAddress(publicationId: string, visitorId: string)
   return `${publicationId}/${visitorId}`;
 }
 
+/** What a speaker on a connection is called when first filed: the claimed name and the connection. */
+function a2aAutoContactName(claimedName: string, connection: string): string {
+  return `${claimedName} (of ${connection})`;
+}
+
+/**
+ * What a public-link caller is called when first filed. A short, stable suffix
+ * so two visitors are two names in a list; the first hex of a digest is what
+ * the logs already call a conversation by (`open/visitor-ids.ts`), so it
+ * reveals nothing the journal does not.
+ */
+function openLinkAutoContactName(visitorId: string): string {
+  return `${OPEN_LINK_CONTACT_NAME} ${visitorId.slice(0, 6)}`;
+}
+
+/**
+ * The name this module gave a contact it created, worked out again from what
+ * it filed with it (the claimed name and the connection's name in its
+ * metadata, or the visitor id in its channel address). Null for a contact this
+ * module did not create. The cleanup compares it with the contact's current
+ * name to tell a contact nobody renamed.
+ */
+export function autoContactDisplayName(contact: Contact): string | null {
+  const metadata = contact.metadata;
+  const connection = metadata?.connection;
+  if (!connection || typeof connection !== "object" || Array.isArray(connection)) {
+    return null;
+  }
+  const { channel, name } = connection as { channel?: unknown; name?: unknown };
+  if (channel === A2A_CONTACT_CHANNEL) {
+    const claimed = metadata?.claimedName;
+    return typeof claimed === "string" && typeof name === "string" ? a2aAutoContactName(claimed, name) : null;
+  }
+  if (channel === OPEN_LINK_CONTACT_CHANNEL) {
+    const address = contact.channels.find((row) => row.channel === OPEN_LINK_CONTACT_CHANNEL)?.address;
+    const visitorId = address?.slice(address.indexOf("/") + 1);
+    return visitorId ? openLinkAutoContactName(visitorId) : null;
+  }
+  return null;
+}
+
 /**
  * What this instance calls the connection, for a new contact's name.
  *
@@ -172,7 +213,7 @@ async function resolveConnectedSpeaker(
     channel: A2A_CONTACT_CHANNEL,
     address,
     create: {
-      displayName: `${speaker.claimedName} (of ${name})`,
+      displayName: a2aAutoContactName(speaker.claimedName, name),
       kind: REMOTE_PARTY_CONTACT_KIND,
       isAgent: speaker.kind === "agent",
       metadata: {
@@ -201,10 +242,7 @@ async function resolveOpenLinkSpeaker(
     channel: OPEN_LINK_CONTACT_CHANNEL,
     address,
     create: {
-      // A short, stable suffix so two visitors are two names in a list. The
-      // first hex of a digest is what the logs already call a conversation
-      // by (`open/visitor-ids.ts`), so it reveals nothing the journal does not.
-      displayName: `${OPEN_LINK_CONTACT_NAME} ${speaker.visitorId.slice(0, 6)}`,
+      displayName: openLinkAutoContactName(speaker.visitorId),
       kind: REMOTE_PARTY_CONTACT_KIND,
       isAgent: speaker.declared === "agent",
       metadata: {

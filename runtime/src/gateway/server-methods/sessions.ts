@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import { releaseA2aConversationContacts } from "../../a2a/conversation/contact-cleanup.js";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import {
@@ -2684,6 +2685,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       // Model Router: the chat's per-session route + any activation die with
       // the session.
       await deleteSessionRoutingRows(target.canonicalKey ?? key);
+    }
+    if (deleted && entry?.participants?.length) {
+      // A remote party's contact, filed for this chat and never touched, goes
+      // with its last conversation. Read from the entry as it was before the
+      // delete; best effort, and never in the way of the delete.
+      await releaseA2aConversationContacts({
+        sessionKey: target.canonicalKey ?? key,
+        participants: entry.participants,
+      });
     }
 
     let purged: string[] = [];
