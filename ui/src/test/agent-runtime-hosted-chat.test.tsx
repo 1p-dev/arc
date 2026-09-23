@@ -210,11 +210,11 @@ describe("a shared chat, as the provider knows it", () => {
     expect(state.converted).toEqual(state.messages);
     expect(state.converted?.every((row, index) => row === state.messages[index])).toBe(true);
     // The other side is the peer the chat's rows came from, by what this
-    // instance calls it. Then each connection: a given label, else the start
-    // of its key. Never this instance itself.
+    // instance calls it. Then each connection: a given label, else its host,
+    // else "Another installation", never a key. Never this instance itself.
     await waitFor(() =>
       expect(screen.getByTestId("hosted-view")).toHaveTextContent(
-        "Wanda|Acme Ltd|peer-1,Acme Ltd;peer-2,Installation 1a2b3c4d|not sandboxed|no refusal",
+        "Wanda|Acme Ltd|peer-1,Acme Ltd;peer-2,Another installation|not sandboxed|no refusal",
       ),
     );
     expect(state.gateway.request.mock.calls.filter(([method]) => method === "a2a.peer.list")).toHaveLength(1);
