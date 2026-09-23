@@ -165,6 +165,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
 }));
 
 import { Composer } from "@/components/assistant-ui/thread/composer";
+import { HostedChatContext } from "@/components/chat/hosted-chat-context";
 import { externalAudienceNotice } from "@/lib/a2a-connections";
 
 const notice = () => document.querySelector("[data-external-audience-notice]");
@@ -242,6 +243,34 @@ describe("the composer of a chat with a shared agent", () => {
     expect(notice()).toBeNull();
     const hint = screen.getByRole("button", { name: "LLM only" });
     expect(hint.closest("[data-below-composer-row]")).not.toBeNull();
+  });
+
+  it("draws a shared chat's line in the same row below the composer, not in the frame", () => {
+    state.roster = [
+      { id: "planner", name: "planner", identity: { name: "Planner" }, executionKind: "embedded" },
+    ];
+
+    render(
+      <HostedChatContext.Provider
+        value={{
+          agentName: "Planner",
+          otherSideName: "Acme Ltd",
+          connectionLabels: new Map(),
+          speakerContacts: new Map(),
+          agentSandboxed: false,
+          ownerRefusal: null,
+        }}
+      >
+        <Composer started={false} keyboardOpen={false} />
+      </HostedChatContext.Provider>,
+    );
+
+    const line = document.querySelector("[data-shared-chat-composer-notice]");
+    const form = document.querySelector("form");
+    expect(line).not.toBeNull();
+    expect(form?.contains(line)).toBe(false);
+    expect(line!.closest("[data-below-composer-row]")?.firstElementChild).toBe(line);
+    expect(notice()).toBeNull();
   });
 
   it("draws no row at all with nothing to put in it", () => {

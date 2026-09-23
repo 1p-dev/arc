@@ -10,7 +10,6 @@ import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
 import { isAcpHarnessSession, isRemoteAgent } from "@/lib/agent-detail-policy";
 import { BelowComposerRow } from "@/components/chat/BelowComposerRow";
-import { SharedChatComposerNotice } from "@/components/chat/SharedChatComposerNotice";
 import { Progress } from "@/components/ui/progress";
 import {
   DropdownMenu,
@@ -1556,10 +1555,6 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                 )}
               >
                 <SlashCommandPalette />
-                {/* The opposite chat, the opposite sentence: in a chat another
-                    instance started, what is typed here stays with this agent.
-                    Draws nothing anywhere else. */}
-                <SharedChatComposerNotice className={cn("pt-1", compact ? "px-3.5" : "px-5")} />
                 {uploadProgress.active && (
                   <div className="px-4 pt-1 pb-2">
                     <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
@@ -1812,7 +1807,8 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
         </ComposerPrimitive.Root>
       </div>
       {/* Under the frame, not in it: who else reads a chat with an imported
-          agent, beside the page's own footnote to the composer. */}
+          agent, or who the owner talks to in a chat another instance started,
+          beside the page's own footnote to the composer. */}
       <BelowComposerRow
         externalAudienceAgentName={externalAudienceAgentName}
         footnote={footnote}

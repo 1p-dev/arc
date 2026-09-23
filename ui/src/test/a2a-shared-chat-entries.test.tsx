@@ -12,8 +12,8 @@
 // `folder`), except when the runtime's destination rule had no answer, and the
 // page never guesses one.
 //
-// The line above the composer says who the owner is talking to and what the
-// other side sees of it. It is not drawn where it would be false (a sandboxed
+// The line under the composer (`BelowComposerRow`, on the left) says who the
+// owner is talking to and what the other side sees of it. It is not drawn where it would be false (a sandboxed
 // agent's chat), and the runtime's refusal stands in its place, as written,
 // once the runtime has refused the owner's message there.
 
@@ -34,6 +34,7 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 import { MessageCallbacksContext } from "@/components/assistant-ui/thread/contexts";
 import { HostedChatContext, type HostedChatView } from "@/components/chat/hosted-chat-context";
+import { BelowComposerRow } from "@/components/chat/BelowComposerRow";
 import { SharedChatComposerNotice } from "@/components/chat/SharedChatComposerNotice";
 import { a2aTransferCardNotice, a2aTransferFolderHref } from "@/lib/a2a-connections";
 
@@ -225,7 +226,7 @@ describe("somebody joining the chat with an invite", () => {
 const SANDBOXED_SENTENCE =
   "This conversation's agent is sandboxed, so everything it says in this chat goes to the other side. Your message was not sent.";
 
-describe("the line above the composer", () => {
+describe("the line under the composer", () => {
   it("says who the owner is talking to, and that the other side sees only what the agent sends them", () => {
     render(
       <Frame>
@@ -270,6 +271,46 @@ describe("the line above the composer", () => {
       expect(document.querySelector("[data-shared-chat-composer-notice]")).toBeNull();
       cleanup();
     }
+  });
+
+  /**
+   * Where it sits (operator, 2026-09-23): in the row below the composer, on the
+   * left, with the page's footnote on the right. The same row, and the same
+   * left-hand slot, as the imported agent's line.
+   */
+  it("sits on the left of the row below the composer, before the page's footnote", () => {
+    render(
+      <Frame>
+        <BelowComposerRow externalAudienceAgentName={null} footnote={<button type="button">LLM only</button>} inBand />
+      </Frame>,
+    );
+    const line = document.querySelector("[data-shared-chat-composer-notice]");
+    const row = line?.closest("[data-below-composer-row]");
+    expect(row).not.toBeNull();
+    expect(row!.firstElementChild).toBe(line);
+    expect(line!.className).toContain("flex-1");
+    const hint = screen.getByRole("button", { name: "LLM only" });
+    expect(row!.contains(hint)).toBe(true);
+    expect(hint.parentElement?.className).toContain("ml-auto");
+  });
+
+  it("puts the runtime's refusal in the same place, and leaves the row empty and hidden in a sandboxed agent's chat", () => {
+    render(
+      <Frame hosted={{ ...HOSTED, ownerRefusal: SANDBOXED_SENTENCE }}>
+        <BelowComposerRow externalAudienceAgentName={null} inBand={false} />
+      </Frame>,
+    );
+    expect(screen.getByRole("alert").closest("[data-below-composer-row]")).not.toBeNull();
+    cleanup();
+
+    render(
+      <Frame hosted={{ ...HOSTED, agentSandboxed: true }}>
+        <BelowComposerRow externalAudienceAgentName={null} inBand={false} />
+      </Frame>,
+    );
+    const row = document.querySelector("[data-below-composer-row]");
+    expect(row).toBeEmptyDOMElement();
+    expect(row!.className).toContain("empty:hidden");
   });
 
   it("CONTROL: draws nothing in a chat that is not shared", () => {
