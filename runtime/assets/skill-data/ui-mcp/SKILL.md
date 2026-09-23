@@ -1,8 +1,8 @@
 ---
 name: ui-mcp
 parent: ui-admin
-description: "The MCP page (/admin/mcp): connecting a coding harness such as Claude Code, Codex, Cursor or VS Code to Easy over MCP. Load when the operator asks how to connect a harness, what to paste where, what the setup prompt does, or what a harness can do here."
-tags: [mcp, harness, coding-harness, claude-code, codex, cursor, vs-code, vscode, claude-desktop, mcp-remote, stdio, local-only, any-mcp-client, server-address, add-the-server, setup-prompt, setup, easy-skill, skill-md, download, copy, key-placeholder, bearer, easy-token, act-as-you, owner, inbox, connect-and-watch, what-can-a-harness-do, tools, scopes, read, chat, decide, notify, memory]
+description: "The MCP page (/admin/mcp): connecting a coding harness such as Claude Code, Codex, Cursor or VS Code to Easy over MCP, in three steps with a key picker. Load when the operator asks how to connect a harness, which key to use, what a lost key means, what the prompts do, or what a harness can do here."
+tags: [mcp, harness, coding-harness, claude-code, codex, cursor, vs-code, vscode, claude-desktop, mcp-remote, stdio, local-only, other, server-address, key, key-picker, create-new-key, existing-key, paste, reissue, lost-key, owner, permissions, show, copy, your-key, agent-prompt, let-the-agent-do-it, do-it-myself, setup, setup-prompt, easy-skill, skill-md, download, watch, inbox, connect-and-watch, what-can-a-harness-do, tools, scopes, read, chat, decide, notify, memory]
 metadata:
   easy:
     emoji: "\U0001F9F0"
@@ -11,26 +11,36 @@ disable-model-invocation: true
 
 # MCP (/admin/mcp)
 
-In the sidebar: Admin → Communications → MCP. The one place that says how a coding harness connects to this installation and what it can do. Everything on it is safe to show: every line has `<key>` where the key goes. Keys themselves are made on API keys → MCP (`/admin/api-keys/mcp`), and the dialog that shows a new key once repeats the two steps below with the key and its name already filled in.
+In the sidebar: Admin → Communications → MCP. The page where a coding harness is connected to this installation, in three steps, with the detail in closed panels below. At the top is the **Server** address, the installation's own address followed by `/mcp`, with a copy button; **Manage keys** goes to API keys → MCP.
 
-- **Server address**: the installation's own address followed by `/mcp`. Every harness uses the same one, with a key of its own.
-- **1. Add the server**: one line per client. Claude Code is a terminal command; Codex is a terminal command that reads the key from `EASY_TOKEN`, which must also be set wherever Codex is started; Cursor and VS Code are an entry in their `mcp.json`; **Any MCP client** is the common JSON shape for a client that connects over HTTP; **Local-only clients** (Claude Desktop and others that only run local servers) run `npx mcp-remote`, which needs Node on that computer.
-- **2. Paste this prompt into your harness**: the harness then sets itself up. It calls the `setup` MCP tool, saves the Easy skill where its own harness keeps skills, and says what it can do. The prompt holds no key. The same words keep the skill current: when Easy names a newer skill version on connect, the harness fetches it again. Checking is optional and nothing breaks with an older copy.
-- **What a harness can do**: the MCP tools grouped by the tick that opens each (Read, Chat, Decide, Notify, Memory), with `setup` open to every key. **Act as you** is off unless ticked: with it on, agents treat the harness's messages with the operator's authority, owner-only tools included.
-- **Work Easy leaves for a harness**: agents can message a harness like any contact. The operator starts the harness and tells it to connect to Easy and watch; it reads its inbox and answers in the same chat. Easy never starts or reaches into a harness.
-- **The Easy skill**: the same file `setup` hands over, to download or copy, with where each harness keeps it, for doing by hand what the prompt does.
+1. **Key**: one dropdown. **Create new key** asks for a name, what the key may do as toggles (Read, Chat, Decide, Notify and Memory on, **Owner** off, with a one-line warning), and an expiry. Or choose one of the existing MCP keys, shown with its permissions and last use. Easy keeps only a fingerprint of a key, so an existing key's secret can never be shown again, and the page offers two ways on:
+   - **Paste the key** the operator saved. The page checks it starts with that key's stored prefix and keeps it in its own memory only.
+   - **Reissue key**, behind a confirm: the same key (same id, contact, permissions and history) gets a new secret, and the old one stops working at once, wherever it is used.
+   Once the page holds a key it shows it masked, with **Show** and **Copy**, fills it into everything below, and forgets it when the operator leaves the page.
+2. **Harness**: tabs for **Claude Code** (the default), **Codex**, **Cursor**, **VS Code** and **Other**. Each has two tabs:
+   - **Let the agent do it** (the default): one prompt to paste into the harness. The harness adds Easy's server to its own user settings with the key, tells the operator what to do for the new server to load (a restart, or checking `/mcp`), then calls the `setup` MCP tool, saves the Easy skill where it says, and says what it can do.
+   - **Do it myself**: the command or config for that harness (Claude Code a terminal command; Codex a table in `~/.codex/config.toml`; Cursor `~/.cursor/mcp.json`; VS Code the user `mcp.json`; Other the common HTTP JSON and an `npx mcp-remote` line), then a short setup prompt that holds no key.
+   With no key held, everything says `<your key>`, the agent prompt has the harness ask for the key first, and a **Choose a key** button goes back to step 1.
+3. **Watch** (optional): the line to paste when the harness should take up work Easy's agents leave for it: "Connect to Easy and watch your inbox; take up what arrives and answer in the same chat."
+
+Closed panels:
+
+- **What a harness can do**: the MCP tools grouped by the permission that opens each, with `setup` open to every key. With **Owner** on, agents treat the harness's messages with the operator's authority, owner-only tools included; it needs Chat.
+- **The Easy skill**: the file `setup` hands over, with its version, to download or copy, and where each harness keeps it.
+- **Stdio-only clients**: the config for a client that runs only local servers, such as Claude Desktop, which bridges to Easy through `mcp-remote` and needs Node.js.
 
 ## Your half
 
-- No agent tool makes, shows or revokes a key. Send the operator to API keys → MCP for that, and never ask them to paste a key into the chat.
-- Help them pick their client's line, say where it goes, and choose ticks for what the harness should do. Recommend Act as you only for a harness they trust as themselves.
-- A harness that is refused every call has a revoked, expired or mistyped key; one that sees fewer tools than expected has fewer ticks. Both are fixed on API keys → MCP with a new key.
+- No agent tool creates, pastes, reissues or revokes a key, and you never see one. The operator does all of it on this page; never ask them to paste a key into the chat.
+- Help them pick their harness and the tab that suits them, and choose permissions. Recommend Owner only for a harness they trust as themselves.
+- A lost key is not a new key: reissuing keeps the harness's contact and history. Warn that every place still using the old secret stops working until it gets the new one, so the harness must be given the new prompt or config.
+- A harness refused every call has a revoked, expired, mistyped or reissued-since key; one that sees fewer tools than expected has fewer permissions. Reissue it, or create a key with the right permissions, here.
 
 ## Related places
 
 Common destinations from here, with the routes to build links from. The route is the link target, shown to the operator only as a readable label. Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Harness keys (API keys → MCP) -- `/admin/api-keys/mcp`
+- Harness keys (API keys → MCP), to see and revoke them -- `/admin/api-keys/mcp`
 - Contacts, where each harness appears as an agent -- `/manage/contacts`
 - Agent Sharing, for another Easy installation rather than a harness -- `/admin/agent-sharing`
 

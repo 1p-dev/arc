@@ -1,7 +1,7 @@
 ---
 name: ui-endpoints
-description: "Three Admin pages for external apps: LLM Endpoints (/admin/endpoints), API keys (/admin/api-keys, harness keys on /admin/api-keys/mcp), and the API call log (/admin/usage/calls). Load when the operator asks to call Easy from another app, create or revoke a key, or see what an app called."
-tags: [endpoints, llm-endpoint, mcp, harness, harness-keys, mcp-tab, llm-endpoints-tab, coding-harness, claude-code, codex, cursor, openai-compatible, anthropic-compatible, base-url, raw-paths, model-names, quickstart, copy, api, api-key, keys, authenticate, one-time, expiry, revocation, call-log, calls, usage, prompt, tokens, cost, outcome, external-app, security, informational, harness-key, new-harness-key, act-as-you, connect-a-harness, vs-code, vscode, mcp-json, easy-token, never-used]
+description: "Three Admin pages for external apps: LLM Endpoints (/admin/endpoints), API keys (/admin/api-keys, harness keys on /admin/api-keys/mcp), and the API call log (/admin/usage/calls). Load when the operator asks to call Easy from another app, create, reissue or revoke a key, or see what an app called."
+tags: [endpoints, llm-endpoint, mcp, harness, harness-keys, mcp-tab, llm-endpoints-tab, coding-harness, claude-code, codex, cursor, openai-compatible, anthropic-compatible, base-url, raw-paths, model-names, quickstart, copy, api, api-key, keys, authenticate, one-time, expiry, revocation, reissue, lost-key, call-log, calls, usage, prompt, tokens, cost, outcome, external-app, security, informational, harness-key, new-harness-key, owner, connect-a-harness, vs-code, vscode, key-picker, never-used]
 parent: ui-admin
 metadata:
   easy:
@@ -44,13 +44,14 @@ Keys authorise external apps to use the endpoint. The operator creates and revok
 
 ## Harness access (MCP), the MCP tab (`/admin/api-keys/mcp`)
 
-The API keys page has two tabs, each its own route: **LLM endpoints** (the bare path) for the keys above, and **MCP**, whose **Harness access (MCP)** section holds harness keys: the key a coding harness (Claude Code, Codex, Cursor, VS Code) uses to connect to Easy over MCP at `<this instance>/mcp`. It is not a model key and opens no LLM endpoint, and harness keys are listed only on this tab, not among the model keys. **New harness key** opens the create dialog. Each row shows the key's prefix, its ticks, when it was made and expires, when it was last used ("never used" until the harness first connects), and **Revoke**.
+The API keys page has two tabs, each its own route: **LLM endpoints** (the bare path) for the keys above, and **MCP**, whose **Harness access (MCP)** section holds harness keys: the key a coding harness (Claude Code, Codex, Cursor, VS Code) uses to connect to Easy over MCP at `<this instance>/mcp`. It is not a model key and opens no LLM endpoint, and harness keys are listed only on this tab, not among the model keys. Each row shows the key's prefix, its permissions, when it was made and expires, when it was last used ("never used" until the harness first connects), and **Revoke**.
 
-- **What it may do** is ticked per key: Read (agents, chats and the decisions waiting for the operator), Chat (start chats and add messages), Decide (answer those decisions), Notify (send the operator a notification), Memory (search and read what Easy knows). Read is on by default. The harness sees only the tools its ticks allow.
-- **Act as you** is the owner switch, offered only with Chat; without it the box is greyed and reads "Needs Chat." Agents then treat the harness's messages with the operator's authority, owner-only tools included. Recommend it only for a harness the operator trusts as themselves.
+- **New harness key** opens the same key picker as the MCP page: create a key, or choose an existing one and paste the key the operator saved or reissue it. Once the dialog holds a key it shows it masked with Show and Copy, and below it how to connect a harness with it filled in (Claude Code first; **Let the agent do it** or **Do it myself**). Closing the dialog forgets the key.
+- **What it may do** is set per key as toggles: Read (agents, chats and the decisions waiting for the operator), Chat (start chats and add messages), Decide (answer those decisions), Notify (send the operator a notification), Memory (search and read what Easy knows). All five start on. The harness sees only the tools its permissions allow.
+- **Owner** starts off and needs Chat. With it on, agents treat the harness's messages with the operator's authority, owner-only tools included. Recommend it only for a harness the operator trusts as themselves.
+- A lost harness key is reissued rather than replaced: the same key, contact and history get a new secret, and the old one stops working at once, so every place still using it needs the new one.
 - Each harness key is a contact of its own, an agent on channel `mcp`, so what the harness says is attributed to it and never shown as the operator's words. Revoking the key leaves the contact, so its history stays attributed.
-- The dialog that shows the key once also has the two setup steps with the key already in: **1. Add the server**, one line of setup per harness with its own copy button, and **2. Paste this prompt into your harness**, the setup prompt naming the key. For Claude Code the line is `claude mcp add --transport http easy <origin>/mcp --header "Authorization: Bearer <key>"`, run in a terminal. Codex takes the key only from an `EASY_TOKEN` environment variable, so the line sets it and the page says to keep it set wherever Codex is started.
-- How to connect a harness, every client's line, the setup prompt and what a harness can do live on the MCP page, and the `ui-mcp` skill covers it; the tab and the dialog link there.
+- How to connect a harness and what it can do live on the MCP page, which the `ui-mcp` skill covers; the tab and the dialog link there.
 
 ## Call log (Admin > Usage > API calls, `/admin/usage/calls`)
 
