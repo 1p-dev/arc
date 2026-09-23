@@ -15,7 +15,9 @@ import {
   createContactList,
   deleteContact,
   getContact,
+  mergeContacts,
   setContactAvatarRef,
+  setOperatorContactAvatarRef,
   updateContact,
 } from "../../../flowdown/runtime/contacts.js";
 
@@ -142,6 +144,39 @@ describe("session.participants.get", () => {
     // Nothing of the conversation's own key crosses to the page.
     expect(JSON.stringify(result.data)).not.toContain("ctx1");
     expect(JSON.stringify(result.data)).not.toContain("subject-b");
+  });
+
+  it("draws a participant filed under a contact since merged as the contact it went into, with no chat rewrite", async () => {
+    createContact({ id: "c_betsy", listId: "list_connections", displayName: "Betsy (of Max)", kind: "external" });
+    addChannel({
+      contactId: "c_betsy",
+      channel: "a2a",
+      address: "key1/subject-b",
+      verified: true,
+      verifiedBy: "platform",
+    });
+    createContact({ id: "c_kept", displayName: "Betsy Smith", kind: "customer" });
+    setOperatorContactAvatarRef("c_kept", "/__avatars__/shared/contact-kept.webp?v=1");
+    session.participants = [
+      { id: "g1:ctx1", kind: "human", displayName: "Betsy", peerId: "peer_1", contactId: "c_betsy", isAgent: false },
+    ];
+    expect((await mergeContacts({ from: "c_betsy", into: "c_kept", by: "operator" })).ok).toBe(true);
+
+    const participants = (await call({ sessionKey: KEY })).data.participants as Array<{
+      contact?: Record<string, unknown>;
+    }>;
+
+    expect(participants).toHaveLength(1);
+    expect(participants[0]?.contact).toMatchObject({
+      id: "c_kept",
+      listId: "list_main",
+      displayName: "Betsy Smith",
+      verified: true,
+      avatarRef: "/__avatars__/shared/contact-kept.webp?v=1",
+      handle: getContact("c_kept")?.handle,
+    });
+    // The entry was read, never written.
+    expect(session.participants?.[0]?.contactId).toBe("c_betsy");
   });
 
   it("carries the contact's picture, and nothing in its place when it has none", async () => {

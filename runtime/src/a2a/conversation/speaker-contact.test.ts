@@ -4,6 +4,7 @@ import { closeOrchestrationDb, getOrchestrationDb } from "../../easy-db/orchestr
 import {
   CONNECTIONS_LIST_ID,
   CONNECTIONS_LIST_NAME,
+  createContact,
   createContactList,
   findChannelContactRef,
   getContact,
@@ -11,6 +12,7 @@ import {
   clearOperatorContactAvatarRef,
   listContacts,
   localContactAvatarRef,
+  mergeContacts,
   setContactAvatarRef,
   setOperatorContactAvatarRef,
   updateChannel,
@@ -245,6 +247,20 @@ describe("a connected instance's speaker", () => {
     });
     expect(isA2aFallbackContactAddress(address().address)).toBe(false);
     expect(connections()).toHaveLength(2);
+  });
+
+  it("files the next message after a merge under the contact it was merged into, creating nobody", async () => {
+    await setUp("acme");
+    const first = await resolveA2aSpeakerContact(connected());
+    const kept = createContact({ displayName: "Rae Example", kind: "customer", isAgent: true });
+    expect((await mergeContacts({ from: first!.contactId, into: kept.id, by: "operator" })).ok).toBe(true);
+
+    const next = await resolveA2aSpeakerContact(connected());
+
+    // The channel moved with the merge, so the one indexed read finds the kept contact.
+    expect(next).toEqual({ contactId: kept.id, channelId: first!.channelId, isAgent: true });
+    expect(connections()).toHaveLength(0);
+    expect(getContact(kept.id)?.channels.map((row) => row.verified)).toEqual([true]);
   });
 
   it("files the list under another name when an operator already has one called Connections", async () => {
