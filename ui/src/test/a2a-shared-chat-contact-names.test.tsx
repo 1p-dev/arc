@@ -253,7 +253,9 @@ describe("a filed speaker's face", () => {
 
   it("is a generated face for an agent nobody has a picture of, and the anonymous person for a person", () => {
     renderRow(fromPeer(HELPER_AUTHOR), hostedWith([[HELPER_AUTHOR, HELPER]]));
-    const generated = getAgentAvatarUrl({ id: remoteAuthorAvatarSubject(HELPER_AUTHOR).id });
+    // Seeded on the contact, as the People & agents tab seeds it: one agent, one face.
+    const generated = getAgentAvatarUrl({ id: `contact:${HELPER.id}` });
+    expect(generated).not.toBe(getAgentAvatarUrl({ id: remoteAuthorAvatarSubject(HELPER_AUTHOR).id }));
     for (const src of faces("Helper (of Max)")) {
       expect(src).toBe(generated);
       expect(src).not.toBe(PERSON_AVATAR_URL);

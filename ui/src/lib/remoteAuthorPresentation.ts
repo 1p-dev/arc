@@ -164,17 +164,20 @@ export function remoteAuthorPresentation(
     author.displayName.toLowerCase() === A2A_OLD_LOCAL_HUMAN_FALLBACK_NAME.toLowerCase();
   const filed = author.kind === "notice" ? undefined : contact;
   const displayName = filed ? filed.displayName : unnamedPerson ? REMOTE_OPERATOR_NAME : author.displayName;
-  // The face keeps its seed (the peer and what it sent), so it does not change
-  // under a person when the name shown for them does. The NAME the card reads
-  // off the subject is the one shown.
+  // The NAME the card reads off the subject is the one shown; the face's seed
+  // does not follow it, so a rename never changes a face.
   //
   // A FILED SPEAKER WEARS THEIR CONTACT'S FACE, the one the People & agents tab
-  // draws: the contact's picture, else the row's own, and a person or an agent
-  // as the contact is filed. A row with no contact keeps what it carries.
+  // draws: the contact's picture, else the row's own, a person or an agent as
+  // the contact is filed, and a generated face seeded on the contact
+  // (`contact:<id>`, the tab's seed), so one party has one face. A row with no
+  // contact keeps what it carries, seeded on the peer and what it sent.
   const subject = remoteAuthorAvatarSubject(author);
   const avatarUrl = (filed?.avatarRef && isLocalAvatarRef(filed.avatarRef) ? filed.avatarRef : undefined) ??
     subject.identity.avatarUrl;
-  const face: RemoteAuthorAvatarSubject = filed ? { ...subject, person: !filed.isAgent } : subject;
+  const face: RemoteAuthorAvatarSubject = filed
+    ? { ...subject, id: `contact:${filed.id}`, person: !filed.isAgent }
+    : subject;
   return {
     displayName,
     avatarSubject: {

@@ -171,16 +171,19 @@ describe("remoteAuthorPresentation with the speaker's contact", () => {
     verified: true,
   };
 
-  it("shows the contact's current name and carries the contact, keeping the face's seed", () => {
+  it("shows the contact's current name and carries the contact, seeding the face on the contact", () => {
     const plain = remoteAuthorPresentation(human);
     const filed = remoteAuthorPresentation(human, contact);
     expect(filed.displayName).toBe("Robin Hale");
     expect(filed.avatarSubject.name).toBe("Robin Hale");
     expect(filed.avatarSubject.identity.name).toBe("Robin Hale");
     expect(filed.contact).toEqual(contact);
-    // A rename must not change the face under a person.
-    expect(filed.avatarSubject.id).toBe(plain.avatarSubject.id);
+    // The People & agents tab's seed, so a party has one face on both; and a
+    // person is the anonymous person whatever the seed.
+    expect(filed.avatarSubject.id).toBe("contact:c_robin");
     expect(getAgentAvatarUrl(filed.avatarSubject)).toBe(getAgentAvatarUrl(plain.avatarSubject));
+    // A rename does not move the seed.
+    expect(remoteAuthorPresentation(human, { ...contact, displayName: "Rob" }).avatarSubject.id).toBe("contact:c_robin");
     expect(plain.contact).toBeUndefined();
   });
 
@@ -190,8 +193,11 @@ describe("remoteAuthorPresentation with the speaker's contact", () => {
     expect(remoteAuthorPresentation(unnamed, contact).displayName).toBe("Robin Hale");
   });
 
-  it("draws a filed agent as its contact, not the roster row", () => {
+  it("draws a filed agent as its contact, not the roster row, with the People tab's face", () => {
     const filed = remoteAuthorPresentation(agent, { ...contact, displayName: "Planner (of Acme)", isAgent: true });
+    expect(getAgentAvatarUrl(filed.avatarSubject)).toBe(
+      getAgentAvatarUrl({ id: "contact:c_robin", name: "Planner (of Acme)" }),
+    );
     expect(filed.displayName).toBe("Planner (of Acme)");
     expect(filed.remoteAgent).toBe(true);
     expect(filed.preferLocalAgentIdentity).toBe(false);
