@@ -38,7 +38,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Agent Sharing (`/admin/agent-sharing`) | the `ui-agent-sharing` skill | sharing an agent with another Easy installation, and public links, in five tabs: Shared by you, Requests (`/admin/agent-sharing/requests`), Shared with you (`/admin/agent-sharing/shared-with-you`), Public links (`/admin/agent-sharing/public-links`) and People & agents (`/admin/agent-sharing/people`, everybody who talked to an agent here, as contacts) |
 | Alerts (`/admin/alerts`) | the `communication` skill | operator alert rules (how the platform reaches the operator) |
 | Vault (`/admin/vault`) | the `ui-vault` skill | searchable encrypted credentials and secure notes, safe metadata, access, rotation, deletion, lock status and migration controls |
-| API keys (`/admin/api-keys`) | -- (info) | the keys external apps use to reach this installation through its LLM endpoints: create with an optional expiry, revoke, and see last use |
+| API keys (`/admin/api-keys`) | -- (info) | the keys external apps use to reach this installation through its LLM endpoints, and harness keys for a coding harness connecting over MCP: create with an optional expiry, revoke, and see last use |
 | Devices (`/admin/devices`) | the `ui-devices` skill | every paired browser and Easy Rider computer: pairing requests to approve, Rename, Forget against Revoke, stale housekeeping |
 | Skills (`/admin/skills`) | the `ui-skills` skill | the skill catalogue: browse, search, enable, configure credentials. Sits under **Memory** |
 | Engram (`/admin/engram`) | the `ui-engram` skill | global Memory Space sleep queue, run history, scheduling, health checks and safety recovery |

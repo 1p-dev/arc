@@ -1,7 +1,7 @@
 ---
 name: ui-endpoints
-description: "Three Admin pages for external apps: LLM Endpoints (/admin/endpoints) with the OpenAI- and Anthropic-compatible base URLs, API keys (/admin/api-keys), and the API call log (/admin/usage/calls). Load when the operator wants to call Easy from another app, create or revoke a key, or see what an app called."
-tags: [endpoints, llm-endpoint, openai-compatible, anthropic-compatible, base-url, raw-paths, model-names, quickstart, copy, api, api-key, keys, authenticate, one-time, expiry, revocation, call-log, calls, usage, prompt, tokens, cost, outcome, external-app, security, informational]
+description: "Three Admin pages for external apps: LLM Endpoints (/admin/endpoints) with the OpenAI- and Anthropic-compatible base URLs, API keys (/admin/api-keys) including harness keys for Claude Code, Codex or Cursor over MCP, and the API call log (/admin/usage/calls). Load when the operator wants to call Easy from another app, connect a coding harness, create or revoke a key, or see what an app called."
+tags: [endpoints, llm-endpoint, mcp, harness, coding-harness, claude-code, codex, cursor, openai-compatible, anthropic-compatible, base-url, raw-paths, model-names, quickstart, copy, api, api-key, keys, authenticate, one-time, expiry, revocation, call-log, calls, usage, prompt, tokens, cost, outcome, external-app, security, informational]
 parent: ui-admin
 metadata:
   easy:
@@ -41,6 +41,15 @@ Keys authorise external apps to use the endpoint. The operator creates and revok
 - Prefer the shortest useful expiry. An expired or revoked key stops authenticating immediately.
 - The full key is shown once after creation. The operator must copy it into the app's secure credential store before closing the dialog. Easy retains only safe metadata and cannot reveal the full key again.
 - Revocation cannot be undone. Create and distribute a replacement before revoking when uninterrupted access matters.
+
+## Harness access (MCP), on the same page
+
+The second section of the API keys page holds harness keys: the key a coding harness (Claude Code, Codex, Cursor, VS Code) uses to connect to Easy over MCP at `<this instance>/mcp`. It is not a model key and opens no LLM endpoint.
+
+- **What it may do** is ticked per key: Read (agents, chats and the decisions waiting for the operator), Chat (start chats and add messages), Decide (answer those decisions), Notify (send the operator a notification), Memory (search and read what Easy knows). Read is on by default. The harness sees only the tools its ticks allow.
+- **Act as you** is the owner switch, offered only with Chat. Agents then treat the harness's messages with the operator's authority, owner-only tools included. Recommend it only for a harness the operator trusts as themselves.
+- Each harness key is a contact of its own, an agent on channel `mcp`, so what the harness says is attributed to it and never shown as the operator's words. Revoking the key leaves the contact, so its history stays attributed.
+- The dialog that shows the key once also shows one line of setup per harness with the key already in it. For Claude Code it is `claude mcp add --transport http easy <origin>/mcp --header "Authorization: Bearer <key>"`; Codex reads the key from an `EASY_TOKEN` environment variable, and Cursor and VS Code take a line of `mcp.json`.
 
 ## Call log (Admin > Usage > API calls, `/admin/usage/calls`)
 

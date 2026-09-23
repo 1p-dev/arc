@@ -78,7 +78,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **API keys** | `/admin/api-keys` | The keys external apps use to reach this installation's LLM endpoints. Create with an optional expiry, revoke, and see last use; the full key is shown once, at creation. |
+| **API keys** | `/admin/api-keys` | The keys external apps use to reach this installation's LLM endpoints, and the harness keys a coding harness (Claude Code, Codex, Cursor) uses to connect over MCP. Create with an optional expiry, revoke, and see last use; the full key is shown once, at creation, with one line of setup per harness for a harness key. |
 | **Vault** | `/admin/vault` | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Shows safe metadata, created/updated dates, access, status and deletion controls, never stored values. |
 | **Devices** | `/admin/devices` | Paired devices — pair a new one or revoke access. |
 
