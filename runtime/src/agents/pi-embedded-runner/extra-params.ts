@@ -1,6 +1,7 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
+import { normalizeFastMode } from "../../auto-reply/thinking.shared.js";
 import { curatedModelParams } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import {
@@ -13,15 +14,14 @@ import {
   createAnthropicBetaHeadersWrapper,
   createBedrockNoCacheWrapper,
   createAnthropicEffortWrapper,
-  createAnthropicFastModeWrapper,
   createAnthropicOAuthPreambleWrapper,
   createAnthropicSystemRoleMessagesWrapper,
   createAnthropicToolPayloadCompatibilityWrapper,
   isAnthropicBedrockModel,
-  resolveAnthropicFastMode,
   resolveAnthropicBetas,
   resolveCacheRetention,
 } from "./anthropic-stream-wrappers.js";
+import { createCatalogueFastModeWrapper } from "./catalogue-fast-mode.js";
 import { createGoogleThinkingPayloadWrapper } from "./google-stream-wrappers.js";
 import { log } from "./logger.js";
 import { createMinimaxFastModeWrapper } from "./minimax-stream-wrappers.js";
@@ -35,20 +35,14 @@ import {
 import {
   createOpenAIAttributionHeadersWrapper,
   createOpenAIDefaultTransportWrapper,
-  createOpenAIFastModeWrapper,
   createOpenAIResponsesContextManagementWrapper,
   createOpenAIServiceTierWrapper,
-  resolveOpenAIFastMode,
   resolveOpenAIServiceTier,
   createOpenAICodexEffortWrapper,
 } from "./openai-stream-wrappers.js";
 import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
 import type { RunToolPlan } from "./run-tool-plan.js";
-import {
-  createXaiEffortWrapper,
-  createXaiFastModeWrapper,
-  createXaiPromptCacheAffinityWrapper,
-} from "./xai-stream-wrappers.js";
+import { createXaiEffortWrapper, createXaiPromptCacheAffinityWrapper } from "./xai-stream-wrappers.js";
 import { createZaiEffortWrapper } from "./zai-stream-wrappers.js";
 
 const defaultProviderRuntimeDeps = {
@@ -359,23 +353,18 @@ export function applyExtraParamsToAgent(
   // enable_thinking compat; binary GLMs pass through untouched.
   agent.streamFn = createZaiEffortWrapper(agent.streamFn, thinkingLevel);
 
-  const anthropicFastMode = resolveAnthropicFastMode(effectiveExtraParams);
-  if (anthropicFastMode !== undefined) {
-    log.debug(`applying Anthropic fast mode=${anthropicFastMode} for ${provider}/${modelId}`);
-    agent.streamFn = createAnthropicFastModeWrapper(agent.streamFn, anthropicFastMode);
+  // Fast mode: the curated row declares the mechanism (CuratedModel.fast) and
+  // the one catalogue wrapper applies it. MiniMax is not curated, so it keeps
+  // its own highspeed-id wrapper.
+  const fastMode = normalizeFastMode(
+    (effectiveExtraParams?.fastMode ?? effectiveExtraParams?.fast_mode) as string | boolean | null | undefined,
+  );
+  if (fastMode) {
+    log.debug(`applying catalogue fast mode for ${provider}/${modelId}`);
+    agent.streamFn = createCatalogueFastModeWrapper(agent.streamFn, true);
   }
-
-  if (typeof effectiveExtraParams?.fastMode === "boolean") {
-    log.debug(`applying MiniMax fast mode=${effectiveExtraParams.fastMode} for ${provider}/${modelId}`);
-    agent.streamFn = createMinimaxFastModeWrapper(agent.streamFn, effectiveExtraParams.fastMode);
-    log.debug(`applying xAI fast mode=${effectiveExtraParams.fastMode} for ${provider}/${modelId}`);
-    agent.streamFn = createXaiFastModeWrapper(agent.streamFn, effectiveExtraParams.fastMode);
-  }
-
-  const openAIFastMode = resolveOpenAIFastMode(effectiveExtraParams);
-  if (openAIFastMode) {
-    log.debug(`applying OpenAI fast mode for ${provider}/${modelId}`);
-    agent.streamFn = createOpenAIFastModeWrapper(agent.streamFn);
+  if (typeof fastMode === "boolean") {
+    agent.streamFn = createMinimaxFastModeWrapper(agent.streamFn, fastMode);
   }
 
   const openAIServiceTier = resolveOpenAIServiceTier(effectiveExtraParams);

@@ -187,7 +187,13 @@ export interface EffortSpec {
   adaptive?: boolean;
   /** True when the control is a plain on/off pair — pickers render Off/On. */
   binary?: boolean;
-  /** Extra per-model toggles (only where a real, dispatchable knob exists). */
+  /**
+   * Extra per-model toggles (only where a real, dispatchable knob exists).
+   * `fast` is DERIVED from the row's own `fast` field (CuratedFastMode) by
+   * effectiveEffortSpec and must never be authored here: a toggle with no
+   * declared mechanism is a switch that does nothing, which is how fast mode
+   * came to show on models it could not reach.
+   */
   toggles?: { fast?: boolean; verbosity?: boolean };
   /** One-line operator-facing caveat for the picker. */
   note?: string;
@@ -277,6 +283,16 @@ export function capabilitiesDeclareNoToolUse(capabilities: Partial<Record<string
 }
 
 /** Display metadata shared by every curated row. */
+/**
+ * A model's fast-mode mechanism.
+ *
+ * - `service-tier`: the Responses API's `service_tier` (OpenAI API and the
+ *   ChatGPT subscription both call it Fast; "priority" is the tier).
+ * - `model-id`: a faster sibling id on the same provider, sent in place of the
+ *   row's own id.
+ */
+export type CuratedFastMode = { kind: "service-tier"; tier: "priority" } | { kind: "model-id"; id: string };
+
 export interface CuratedModelMeta {
   /** Public release date, ISO YYYY-MM-DD. Drives picker sort + the date chip. */
   releasedAt?: string;
@@ -353,6 +369,15 @@ export interface CuratedModel extends CuratedModelMeta {
    * exists because exactly that drifted before.
    */
   forcedToolChoice?: boolean;
+  /**
+   * How this model goes faster when a chat turns fast mode on. Declared per
+   * row, read by the one dispatch wrapper (createCatalogueFastModeWrapper),
+   * and the only thing that shows the fast toggle in the effort menu. Absent
+   * means the model has no fast mode, so the toggle is hidden. Adding fast
+   * mode to a model is this one field; a provider with a new mechanism adds a
+   * kind here and a case in the wrapper.
+   */
+  fast?: CuratedFastMode;
   /**
    * Tokenizer identity. Two models share a family if and only if a
    * prompt-token measurement taken on one is exact for the other. Thread size
@@ -464,7 +489,12 @@ function derivedEffortSpec(reasoning: boolean | undefined): EffortSpec {
 }
 
 function effectiveEffortSpec(m: CuratedModel): EffortSpec {
-  return m.effort ?? derivedEffortSpec(m.reasoning);
+  const spec = m.effort ?? derivedEffortSpec(m.reasoning);
+  // The fast toggle follows the row's declared mechanism, never an authored flag.
+  const { fast: _authored, ...otherToggles } = spec.toggles ?? {};
+  const toggles = m.fast ? { ...otherToggles, fast: true } : otherToggles;
+  const { toggles: _toggles, ...rest } = spec;
+  return Object.keys(toggles).length > 0 ? { ...rest, toggles } : rest;
 }
 
 /**
@@ -582,8 +612,10 @@ const ANTHROPIC: CuratedModel[] = [
     params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
     input: ["text", "image", "document"],
-    // $4/$20 in/out; cache reads $0.20 (0.05x); one-hour writes $8 (2x). Fast
-    // mode ($8/$40, Claude API only, gated preview) is not expressible here.
+    // $4/$20 in/out; cache reads $0.20 (0.05x); one-hour writes $8 (2x).
+    // No `fast`: Anthropic's fast mode is a research preview, Claude API only
+    // and by access request, and never over a subscription (OAuth) login, so
+    // no instance can reach it (operator ruling, 2026-09-23).
     cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 },
     contextWindow: 1_000_000,
     maxTokens: 128_000,
@@ -599,13 +631,12 @@ const ANTHROPIC: CuratedModel[] = [
       "Claude Opus 5.5 (22 Sep 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
     capabilities: { coding: "native", reasoning: "native" },
     // Always-on adaptive thinking: depth via output_config.effort only; "low"
-    // minimises, never disables. Fast mode is speed:"fast" on the Claude API.
+    // minimises, never disables.
     effort: {
       levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
       native: "adaptive",
       default: "high",
       adaptive: true,
-      toggles: { fast: true },
       note: "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium.",
     },
     systemRoleMessages: true,
@@ -767,6 +798,13 @@ const OPENAI_API_COSTS = {
   "gpt-5.4-nano": { input: 0.2, output: 1.25, cacheRead: 0.02, cacheWrite: 0 },
 } as const satisfies Record<string, NonNullable<CuratedModel["cost"]>>;
 
+// Fast mode on the OpenAI API and the ChatGPT subscription alike: the
+// Responses `service_tier: "priority"` (2x the applicable rate on the API; on
+// the subscription 1.5x speed for GPT-6 Sol and Luna, 2x for Astra, at higher
+// usage). Declared per row, never in a builder default, because not every
+// model offers it.
+const PRIORITY_TIER: CuratedFastMode = { kind: "service-tier", tier: "priority" };
+
 const openaiRow = (id: string, name: string, large: boolean, meta: CuratedModelMeta): CuratedModel => ({
   tokenizerFamily: OPENAI_TOKENIZER_O200K,
   id,
@@ -805,6 +843,7 @@ const OPENAI: CuratedModel[] = [
         "GPT-6 Astra (3 Sep 2026): OpenAI's first GPT-6 model and a generational step above the GPT-5.6 line for the hardest reasoning, coding and agentic work. 1.05M-token context (922k of it input), 128k-token output cap, and reasoning effort from low through max that cannot be switched off. At $10/$50 per 1M tokens it is five times GPT-6 Sol, so route it at work that earns it. Rollout is phased and began with OpenAI's cybersecurity access programme, so an account outside it may not resolve the id yet.",
     }),
     capabilities: { coding: "native" },
+    fast: PRIORITY_TIER,
     // TOKENISER UNVERIFIED. This row inherits o200k from openaiRow because the
     // repo's position is that OpenAI ships one tokeniser, but GPT-6 is a new
     // generation and neither the model page nor the pricing page names an
@@ -830,7 +869,6 @@ const OPENAI: CuratedModel[] = [
       levels: ["low", "medium", "high", "xhigh", "max"],
       native: "medium",
       default: "high",
-      toggles: { fast: true },
     },
   },
   // GPT-6 Sol and Luna (22 Sep 2026) bring Astra's advances to cheaper tiers
@@ -851,11 +889,12 @@ const OPENAI: CuratedModel[] = [
     // GPT-5.6 Terra: cheaper than Terra and the successor to the whole 5.6 line.
     recommended: true,
     capabilities: { coding: "native" },
+    fast: PRIORITY_TIER,
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "max"],
       native: "medium",
       default: "high",
-      toggles: { fast: true, verbosity: true },
+      toggles: { verbosity: true },
     },
   },
   {
@@ -867,11 +906,12 @@ const OPENAI: CuratedModel[] = [
         "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens.",
     }),
     capabilities: { coding: "native" },
+    fast: PRIORITY_TIER,
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "max"],
       native: "medium",
       default: "high",
-      toggles: { fast: true, verbosity: true },
+      toggles: { verbosity: true },
     },
   },
   {
@@ -948,19 +988,21 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
   // here first. Mechanism detail: CuratedModelCompat.supportsToolSearch.
   compat: { supportsToolSearch: true },
   ...meta,
+  // Every current Codex row serves the priority tier as Fast (live
+  // /backend-api/codex/models, 2026-09-23); a row without it overrides this.
+  fast: PRIORITY_TIER,
   // Codex models are strong coders, so they feed the `coding` capability route.
   // This is not a coding-only restriction: effectiveCapabilities also projects
   // `agentic: "native"`, the general autonomous-work signal, unless overridden.
   capabilities: { coding: "native" },
   // Floor ladder from GPT-5.5 on this surface: low..xhigh, no "none"
   // (per-account truth: GET /backend-api/codex/models supported_reasoning_levels).
-  // Every current row overrides it with low..max. "fast" = service_tier
-  // "priority" (1.5x speed at 2-2.5x credit burn, Plus/Pro).
+  // Every current row overrides it with low..max.
   effort: {
     levels: ["low", "medium", "high", "xhigh"],
     native: "medium",
     default: "high",
-    toggles: { fast: true, verbosity: true },
+    toggles: { verbosity: true },
   },
 });
 
@@ -1025,7 +1067,6 @@ const CODEX: CuratedModel[] = [
       levels: ["low", "medium", "high", "xhigh", "max"],
       native: "medium",
       default: "high",
-      toggles: { fast: true },
     },
   },
   // GPT-6 Sol and Luna on the ChatGPT subscription (22 Sep 2026). Evidence is
@@ -1049,7 +1090,7 @@ const CODEX: CuratedModel[] = [
       levels: ["low", "medium", "high", "xhigh", "max"],
       native: "medium",
       default: "high",
-      toggles: { fast: true, verbosity: true },
+      toggles: { verbosity: true },
     },
   },
   {
@@ -1065,7 +1106,7 @@ const CODEX: CuratedModel[] = [
       levels: ["low", "medium", "high", "xhigh", "max"],
       native: "medium",
       default: "high",
-      toggles: { fast: true, verbosity: true },
+      toggles: { verbosity: true },
     },
   },
   // Image-generation specialist on the ChatGPT subscription. Display-only in the
@@ -1142,7 +1183,6 @@ const XAI: CuratedModel[] = [
       levels: ["low", "medium", "high"],
       native: "high",
       default: "high",
-      toggles: { fast: true },
     },
   },
   {
@@ -1172,7 +1212,6 @@ const XAI: CuratedModel[] = [
       levels: ["low", "medium", "high"],
       native: "high",
       default: "high",
-      toggles: { fast: true },
     },
   },
   {
@@ -3148,6 +3187,11 @@ export function curatedSystemRoleMessages(provider: string, id: string): boolean
  */
 export function curatedSupportsForcedToolChoice(provider: string, id: string): boolean {
   return findCuratedRowFuzzy(provider, id)?.forcedToolChoice !== false;
+}
+
+/** The model's declared fast-mode mechanism (dated snapshots resolve to their row), or undefined when it has none. */
+export function curatedFastMode(provider: string, id: string): CuratedFastMode | undefined {
+  return findCuratedRowFuzzy(provider, id)?.fast;
 }
 
 /**

@@ -27,7 +27,7 @@ const resolveProviderCapabilitiesWithPluginMock = vi.fn(
   },
 );
 
-import { CURATED } from "../catalog/curated-models.js";
+import { CURATED, recommendedModelForProvider } from "../catalog/curated-models.js";
 import { applyExtraParamsToAgent, resolveExtraParams } from "./pi-embedded-runner.js";
 import { log } from "./pi-embedded-runner/logger.js";
 
@@ -1856,15 +1856,16 @@ describe("applyExtraParamsToAgent", () => {
     expect(payload.service_tier).toBe("default");
   });
 
-  it("injects fast-mode payload defaults for direct OpenAI Responses", () => {
+  it("sends the priority tier for fast mode on the direct OpenAI API", () => {
+    const apiSol = recommendedModelForProvider("openai")!;
     const payload = runResponsesPayloadMutationCase({
       applyProvider: "openai",
-      applyModelId: "gpt-5.4",
+      applyModelId: apiSol,
       cfg: {
         agents: {
           defaults: {
             models: {
-              "openai/gpt-5.4": {
+              [`openai/${apiSol}`]: {
                 params: {
                   fastMode: true,
                 },
@@ -1876,16 +1877,15 @@ describe("applyExtraParamsToAgent", () => {
       model: {
         api: "openai-responses",
         provider: "openai",
-        id: "gpt-5.4",
+        id: apiSol,
         baseUrl: "https://api.openai.com/v1",
       } as unknown as Model<"openai-responses">,
       payload: {
         store: false,
       },
     });
-    expect(payload.reasoning).toEqual({ effort: "low" });
-    expect(payload.text).toEqual({ verbosity: "low" });
     expect(payload.service_tier).toBe("priority");
+    expect(payload.reasoning).not.toEqual({ effort: "low" });
   });
 
   it("preserves caller-provided OpenAI payload fields when fast mode is enabled", () => {
@@ -1958,20 +1958,22 @@ describe("applyExtraParamsToAgent", () => {
     expect(resolvedModelId).toBe("MiniMax-M2.7-highspeed");
   });
 
-  it("maps xAI /fast to the current Grok fast model", () => {
+  // xAI publishes no fast variant or speed tier for any current Grok.
+  it("leaves an xAI model's id alone for fast mode", () => {
+    const grok = recommendedModelForProvider("xai")!;
     const resolvedModelId = runResolvedModelIdCase({
       applyProvider: "xai",
-      applyModelId: "grok-4",
+      applyModelId: grok,
       extraParamsOverride: { fastMode: true },
       model: {
         api: "openai-completions",
         provider: "xai",
-        id: "grok-4",
+        id: grok,
         baseUrl: "https://api.x.ai/v1",
       } as unknown as Model<"openai-completions">,
     });
 
-    expect(resolvedModelId).toBe("grok-4-fast");
+    expect(resolvedModelId).toBe(grok);
   });
 
   it("adds xAI cache affinity from the stable session ID", () => {
@@ -2013,36 +2015,26 @@ describe("applyExtraParamsToAgent", () => {
     expect(resolvedModelId).toBe("grok-4-1-fast");
   });
 
-  it("injects service_tier=auto for Anthropic fast mode on direct API-key models", () => {
+  // Anthropic rows declare no fast mechanism (its fast mode is a research
+  // preview, Claude API only, never over a subscription), so fast mode sends
+  // nothing. Before 2026-09-23 this sent `service_tier`, which is not
+  // Anthropic's fast-mode control at all.
+  it("sends no fast-mode field to an Anthropic model", () => {
+    const opus = recommendedModelForProvider("anthropic")!;
     const payload = runResponsesPayloadMutationCase({
       applyProvider: "anthropic",
-      applyModelId: "claude-sonnet-4-5",
+      applyModelId: opus,
       extraParamsOverride: { fastMode: true },
       model: {
         api: "anthropic-messages",
         provider: "anthropic",
-        id: "claude-sonnet-4-5",
+        id: opus,
         baseUrl: "https://api.anthropic.com",
       } as unknown as Model<"anthropic-messages">,
       payload: {},
     });
-    expect(payload.service_tier).toBe("auto");
-  });
-
-  it("injects service_tier=standard_only for Anthropic fast mode off", () => {
-    const payload = runResponsesPayloadMutationCase({
-      applyProvider: "anthropic",
-      applyModelId: "claude-sonnet-4-5",
-      extraParamsOverride: { fastMode: false },
-      model: {
-        api: "anthropic-messages",
-        provider: "anthropic",
-        id: "claude-sonnet-4-5",
-        baseUrl: "https://api.anthropic.com",
-      } as unknown as Model<"anthropic-messages">,
-      payload: {},
-    });
-    expect(payload.service_tier).toBe("standard_only");
+    expect(payload.service_tier).toBeUndefined();
+    expect(payload.speed).toBeUndefined();
   });
 
   it("preserves caller-provided Anthropic service_tier values", () => {
@@ -2098,24 +2090,26 @@ describe("applyExtraParamsToAgent", () => {
     expect(payload).not.toHaveProperty("service_tier");
   });
 
-  it("applies fast-mode defaults for openai-codex responses without service_tier", () => {
+  it("sends the priority tier for fast mode on the ChatGPT subscription, leaving effort alone", () => {
+    const codexSol = recommendedModelForProvider("codex")!;
     const payload = runResponsesPayloadMutationCase({
       applyProvider: "openai-codex",
-      applyModelId: "gpt-5.4",
+      applyModelId: codexSol,
       extraParamsOverride: { fastMode: true },
       model: {
         api: "openai-codex-responses",
         provider: "openai-codex",
-        id: "gpt-5.4",
+        id: codexSol,
         baseUrl: "https://chatgpt.com/backend-api",
       } as unknown as Model<"openai-codex-responses">,
       payload: {
         store: false,
       },
     });
-    expect(payload.reasoning).toEqual({ effort: "low" });
-    expect(payload.text).toEqual({ verbosity: "low" });
-    expect(payload).not.toHaveProperty("service_tier");
+    expect(payload.service_tier).toBe("priority");
+    // Fast mode is the tier and nothing else: it no longer drops effort or verbosity.
+    expect(payload.reasoning).not.toEqual({ effort: "low" });
+    expect(payload.text).not.toEqual({ verbosity: "low" });
   });
 
   it("does not inject service_tier for non-openai providers", () => {

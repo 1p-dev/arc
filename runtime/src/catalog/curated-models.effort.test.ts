@@ -71,7 +71,10 @@ describe("EffortSpec catalogue invariants", () => {
     const entry = toModelEntry(opus!);
     expect(entry.effort?.levels).toEqual(["low", "medium", "high", "xhigh", "max", "adaptive"]);
     expect(entry.effort?.native).toBe("adaptive");
-    expect(entry.effort?.toggles?.fast).toBe(true);
+    // No declared fast mechanism, so no toggle on the wire (catalogue-fast-mode.test.ts owns the rule).
+    expect(entry.effort?.toggles?.fast).toBeUndefined();
+    const codexSol = CURATED.codex.find((m) => m.recommended);
+    expect(toModelEntry(codexSol!).effort?.toggles).toEqual({ verbosity: true, fast: true });
   });
 
   // STRUCTURAL, deliberately not a value. Which level a family starts at is a
