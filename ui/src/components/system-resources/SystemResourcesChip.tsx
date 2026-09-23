@@ -4,6 +4,7 @@ import { useSystemResources } from "@/monitors/hooks";
 import { isStale, pressureTone } from "@/monitors/system-resources";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HEADER_POPOVER_MARKER, HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
+import { HeaderSelectedCaret } from "@/components/HeaderSelectedCaret";
 import { useAlertAttention } from "@/hooks/use-alert-attention";
 import { RollingNumber } from "./RollingNumber";
 import { SystemResourcesPanel } from "./SystemResourcesPanel";
@@ -127,10 +128,7 @@ export function SystemResourcesChip({
               value={stale ? "·" : memPctStr}
               className={`text-[10px] font-bold tabular-nums tracking-tight ${percentClass} group-data-[state=open]:text-[hsl(var(--card))]`}
             />
-            <span
-              aria-hidden
-              className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-[hsl(var(--card-foreground))] origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
-            />
+            <HeaderSelectedCaret />
           </button>
         </PopoverTrigger>
         <PopoverContent
@@ -152,11 +150,14 @@ export function SystemResourcesChip({
           />
         </PopoverContent>
       </Popover>
+      {/* The 32px hit area overhangs the chip; its 20px pill sits 6px inside
+          it. -top-2.5 keeps that pill 1.5px below the 52px bar's top edge,
+          where the shell's overflow-hidden would otherwise clip it. */}
       {activeJobs > 0 ? (
         <button
           type="button"
           onClick={openActiveJobs}
-          className="absolute -right-3.5 -top-3.5 z-[2] flex h-8 w-8 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+          className="absolute -right-3.5 -top-2.5 z-[2] flex h-8 w-8 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
           aria-label={`Open ${activeJobs} active job${activeJobs === 1 ? "" : "s"}`}
           title="Open active jobs"
         >

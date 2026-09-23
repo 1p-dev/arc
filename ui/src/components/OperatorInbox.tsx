@@ -34,6 +34,7 @@ import {
 import { createChatKickoffSessionKey, navigateToChatKickoff } from "@/lib/chatKickoff";
 import { cn } from "@/lib/utils";
 import { HEADER_POPOVER_MARKER, HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
+import { HeaderSelectedCaret } from "@/components/HeaderSelectedCaret";
 import { groupNotificationsByProject } from "@/lib/notification-groups";
 import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
 import {
@@ -765,11 +766,13 @@ export default function OperatorInbox() {
            *   red   -> count of negative unread (incl. pending requests)
            *   green -> count of positive unread
            * No badge when nothing's unread.
+           * -top-1 keeps the badge inside the 52px bar: the shell clips
+           * anything above its top edge.
           */}
           {showFailed ? (
             <span
               className={cn(
-                "absolute -right-2 -top-2 z-10 min-w-[1.2rem] h-5 px-1 rounded-full text-[11px] font-bold flex items-center justify-center ring-2",
+                "absolute -right-2 -top-1 z-10 min-w-[1.2rem] h-5 px-1 rounded-full text-[11px] font-bold flex items-center justify-center ring-2",
                 highlightFailed
                   ? "bg-destructive-foreground text-destructive ring-destructive"
                   : "bg-white text-muted-foreground ring-white",
@@ -780,7 +783,7 @@ export default function OperatorInbox() {
           ) : showDone ? (
             <span
               className={cn(
-                "absolute -right-2 -top-2 z-10 min-w-[1.2rem] h-5 px-1 rounded-full bg-white text-[11px] font-bold flex items-center justify-center ring-2 ring-white",
+                "absolute -right-2 -top-1 z-10 min-w-[1.2rem] h-5 px-1 rounded-full bg-white text-[11px] font-bold flex items-center justify-center ring-2 ring-white",
                 highlightDone ? "text-[hsl(var(--status-done))]" : "text-muted-foreground",
               )}
             >
@@ -789,10 +792,7 @@ export default function OperatorInbox() {
           ) : null}
           {/* White caret shown while the alerts panel is open, bridging the
               gutter between the icon and the panel squared up below. */}
-          <span
-            aria-hidden
-            className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-[hsl(var(--card-foreground))] origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
-          />
+          <HeaderSelectedCaret />
         </button>
       </PopoverTrigger>
       {/* 24rem is 384px, wider than the content box of a 390px phone: the

@@ -38,10 +38,16 @@ import {
   shouldOpenProjectDashboardAfterSwitch,
 } from "@/lib/project-routes";
 import { ALL_PROJECTS_TRIGGER_CLASS } from "@/lib/all-projects-tone";
-import { HEADER_POPOVER_MARKER } from "@/lib/header-popover";
+import {
+  HEADER_ICON_BUTTON_PX,
+  HEADER_POPOVER_MARKER,
+  headerNubPopoverSideOffset,
+} from "@/lib/header-popover";
 import { cn } from "@/lib/utils";
 
 const PROJECT_PAGE_SIZE = 20;
+/** The phone trigger is `h-11`; the desktop one matches the 40px icon buttons. */
+const PHONE_TRIGGER_PX = 44;
 const NO_PROJECT_HIGHLIGHT = "__no_project_highlight__";
 const PROJECT_HEADER_DARK_CLASS =
   "bg-[hsl(var(--brand-950)/0.9)] text-[hsl(var(--base-white))] shadow-sm ring-1 ring-[hsl(var(--base-white)/0.1)]";
@@ -493,12 +499,12 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
         <PopoverContent
           side="bottom"
           align="start"
-          // Flush with the bar's bottom edge rather than four pixels up inside
-          // it. The other header dropdowns hang off 40px icon buttons and need
-          // 12 to reach the same line; this trigger is a taller pill that ends
-          // 4px short of it, so it needs 4. The marker squares the top, where
-          // the panel meets the bar.
-          sideOffset={4}
+          // Flush with the bar's bottom edge, for the 40px desktop pill and
+          // the 44px phone one alike (measured at the 52px bar). The marker
+          // squares the top, where the panel meets the bar.
+          sideOffset={headerNubPopoverSideOffset(
+            showDashboardButton ? HEADER_ICON_BUTTON_PX : PHONE_TRIGGER_PX,
+          )}
           {...HEADER_POPOVER_MARKER}
           arrow
           collisionPadding={8}

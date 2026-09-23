@@ -187,7 +187,9 @@ describe("SystemResourcesChip", () => {
 
     const activeJobsButton = getByLabelText("Open 3 active jobs");
     expect(activeJobsButton.className).toContain("-right-3.5");
-    expect(activeJobsButton.className).toContain("-top-3.5");
+    // -top-2.5, not deeper: the shell clips at the 52px bar's top edge, and
+    // the visible pill must stay inside it.
+    expect(activeJobsButton.className).toContain("-top-2.5");
     // The badge's glow is the compositor-only ring, never the page-repainting
     // automation-glow: this badge is lit on every page whenever a job runs.
     const activeJobsRing = activeJobsButton.querySelector<HTMLElement>(".spin-glow-ring");
