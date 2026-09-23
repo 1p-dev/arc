@@ -214,6 +214,13 @@ describe("subagent registry lifecycle error grace", () => {
       },
     );
     mod = await import("./subagent-registry.js");
+    // The announce path loads this lazily (`loadSubagentRegistryRuntime` in
+    // subagent-announce.ts). Loaded here, the first announce finds it in the
+    // module cache. Left cold, the first test's announce waits on a real
+    // import while `waitForAgentCallCount` spends its bounded fake-time steps
+    // in a few seconds of real time, which a CI runner lost twice in a row
+    // (battery 35903497467, shard 1: 0 agent calls at 2.8 s).
+    await import("./subagent-registry-runtime.js");
   });
 
   afterEach(() => {
