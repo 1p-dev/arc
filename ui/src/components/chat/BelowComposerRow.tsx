@@ -53,7 +53,7 @@ export function BelowComposerRow({
         "flex flex-wrap items-start gap-x-4 gap-y-1 empty:hidden",
         // pr-6 lands the footnote where it sat when the page positioned it
         // itself: 36px in from the edge of the centred column.
-        inBand ? "absolute inset-x-0 top-full mt-1.5 pl-5 pr-6" : "px-5 py-1.5",
+        inBand ? "absolute inset-x-0 top-full mt-2.5 pl-5 pr-6" : "px-5 pb-1.5 pt-2.5",
       )}
       data-below-composer-row="true"
     >
