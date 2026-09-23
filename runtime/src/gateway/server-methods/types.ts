@@ -4,6 +4,7 @@ import type { HealthSummary } from "../../commands/health.js";
 import type { CronService } from "../../cron/service.js";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { WizardSession } from "../../wizard/session.js";
+import type { ApiKeyCaller } from "../api-key-caller.js";
 import type { ChatAbortControllerEntry } from "../chat-abort.js";
 import type { ExecApprovalManager } from "../exec-approval-manager.js";
 import type { LocalRuntimeGatewayCapabilityMetadata } from "../local-runtime-capability.js";
@@ -46,6 +47,8 @@ export type GatewayClient = {
     /** Internal-only authority delegated to one typed system-entry turn. */
     trustedRunAuthority?: "owner";
     localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
+    /** In-process only. A coding harness calling through `/mcp` with its API key (`gateway/api-key-caller.ts`). */
+    apiKeyCaller?: ApiKeyCaller;
     /** In-process only. Opaque coordinator authority for an Engram run. */
     engramAdmission?: object;
   };

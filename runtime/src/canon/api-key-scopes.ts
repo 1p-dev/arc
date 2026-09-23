@@ -1,0 +1,39 @@
+/**
+ * The API-key scope vocabulary: every scope an `ek_` key can carry, in one place.
+ *
+ * API-key scopes gate plain-HTTP routes. They are not the gateway's operator
+ * scopes (`gateway/method-scopes.ts`), which gate WebSocket RPCs: a key never
+ * opens a WebSocket.
+ *
+ * Two families. The service scopes each open one existing HTTP surface
+ * (`completions` the protocol proxies, `history.read` the search indexer's
+ * history reader, `phone-line` one telephony line). The MCP scopes open
+ * `/mcp` for a coding harness (planning/easy-mcp/README.md, "Scopes"): a key
+ * with any MCP scope carries only MCP scopes, so one key never opens two
+ * surfaces.
+ */
+
+export const API_KEY_SERVICE_SCOPES = ["completions", "history.read", "phone-line"] as const;
+
+/**
+ * `mcp.owner` opens no tool of its own: it lets the harness's chat turns carry
+ * owner authority, and requires `mcp.chat`.
+ */
+export const MCP_SCOPES = ["mcp.read", "mcp.chat", "mcp.decide", "mcp.notify", "mcp.memory", "mcp.owner"] as const;
+
+export type ApiKeyServiceScope = (typeof API_KEY_SERVICE_SCOPES)[number];
+export type McpScope = (typeof MCP_SCOPES)[number];
+export type ApiKeyScope = ApiKeyServiceScope | McpScope;
+
+export const API_KEY_SCOPES: readonly ApiKeyScope[] = [...API_KEY_SERVICE_SCOPES, ...MCP_SCOPES];
+
+const API_KEY_SCOPE_SET: ReadonlySet<string> = new Set(API_KEY_SCOPES);
+const MCP_SCOPE_SET: ReadonlySet<string> = new Set(MCP_SCOPES);
+
+export function isApiKeyScope(value: unknown): value is ApiKeyScope {
+  return typeof value === "string" && API_KEY_SCOPE_SET.has(value);
+}
+
+export function isMcpScope(value: unknown): value is McpScope {
+  return typeof value === "string" && MCP_SCOPE_SET.has(value);
+}
