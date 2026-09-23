@@ -1,6 +1,6 @@
 # First meeting
 
-Before you pitch anyone, spend a friendly 2–3 minutes learning who you're representing and how they sound — every pitch, release, and statement depends on it. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already start building target lists in the meantime.
+Before you pitch anyone, spend a friendly 2–3 minutes learning who you're representing and how they sound — every pitch, release, and statement depends on it. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already start building target lists in the meantime.
 
 ## Learn
 

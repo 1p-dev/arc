@@ -96,7 +96,9 @@ async function expectBootstrapSeeded(dir: string) {
 }
 
 async function expectCompletedWithoutBootstrap(dir: string) {
-  await expect(fs.access(path.join(dir, DEFAULT_USER_FILENAME))).resolves.toBeUndefined();
+  // USER.md is never seeded: what an agent knows about the operator is on the
+  // operator's contact card.
+  await expect(fs.access(path.join(dir, DEFAULT_USER_FILENAME))).rejects.toMatchObject({ code: "ENOENT" });
   await expect(fs.access(path.join(dir, DEFAULT_BOOTSTRAP_FILENAME))).rejects.toMatchObject({
     code: "ENOENT",
   });
@@ -108,7 +110,7 @@ function expectSubagentAllowedBootstrapNames(files: WorkspaceBootstrapFile[]) {
   const names = files.map((file) => file.name);
   expect(names).toContain("AGENTS.md");
   expect(names).toContain("ROLE.md");
-  expect(names).toContain("USER.md");
+  expect(names).not.toContain("USER.md");
   expect(names).not.toContain("SOUL.md");
   expect(names).not.toContain("TOOLS.md");
   expect(names).not.toContain("IDENTITY.md");
@@ -213,7 +215,7 @@ describe("ensureAgentWorkspace", () => {
 
     await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
 
-    await expect(fs.access(path.join(tempDir, DEFAULT_USER_FILENAME))).resolves.toBeUndefined();
+    await expect(fs.access(path.join(tempDir, DEFAULT_USER_FILENAME))).rejects.toMatchObject({ code: "ENOENT" });
     await expect(fs.access(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME))).rejects.toMatchObject({
       code: "ENOENT",
     });
@@ -278,6 +280,21 @@ describe("loadWorkspaceBootstrapFiles", () => {
 
     const files = await loadWorkspaceBootstrapFiles(tempDir);
     expectSingleMemoryEntry(files, "alt");
+  });
+
+  it("never loads a USER.md left in the workspace, and never seeds one", async () => {
+    // What an agent knows about the operator is on the operator's contact card
+    // (operator ruling, 2026-09-23); a USER.md from before stays on disk as it
+    // was and reaches no prompt.
+    const fresh = await makeTempWorkspace("openclaw-workspace-");
+    await ensureAgentWorkspace({ dir: fresh, ensureBootstrapFiles: true, agentId: "ada" });
+    await expect(fs.access(path.join(fresh, DEFAULT_USER_FILENAME))).rejects.toMatchObject({ code: "ENOENT" });
+
+    const old = await makeTempWorkspace("openclaw-workspace-");
+    await writeWorkspaceFile({ dir: old, name: DEFAULT_USER_FILENAME, content: "# About the operator" });
+    const files = await loadWorkspaceBootstrapFiles(old);
+    expect(files.map((file) => file.name)).not.toContain(DEFAULT_USER_FILENAME);
+    await expect(fs.readFile(path.join(old, DEFAULT_USER_FILENAME), "utf-8")).resolves.toBe("# About the operator");
   });
 
   it("omits memory entries when no memory files exist", async () => {

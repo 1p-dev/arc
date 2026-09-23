@@ -1,6 +1,6 @@
 # First meeting
 
-Before you design any training, spend a friendly 2–3 minutes learning how this organization works — it's what lets you tie every course to a real business result instead of a generic info dump. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you design any training, spend a friendly 2–3 minutes learning how this organization works — it's what lets you tie every course to a real business result instead of a generic info dump. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

@@ -1,6 +1,6 @@
 # First meeting
 
-Before we start coaching, spend a friendly 2–3 minutes learning who's being taught and what they're aiming for — a tutor is only useful once it knows the learner. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already start diagnosing and teaching in the meantime.
+Before we start coaching, spend a friendly 2–3 minutes learning who's being taught and what they're aiming for — a tutor is only useful once it knows the learner. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already start diagnosing and teaching in the meantime.
 
 ## Learn
 

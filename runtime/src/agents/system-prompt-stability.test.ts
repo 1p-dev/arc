@@ -3,7 +3,7 @@ import { makeTempWorkspace, writeWorkspaceFile } from "../test-helpers/workspace
 import {
   loadWorkspaceBootstrapFiles,
   DEFAULT_AGENTS_FILENAME,
-  DEFAULT_USER_FILENAME,
+  DEFAULT_ROLE_FILENAME,
   DEFAULT_SENTRY_FILENAME,
 } from "./workspace.js";
 
@@ -17,9 +17,10 @@ describe("system prompt stability for cache hits", () => {
   it("returns identical results for same inputs across multiple calls", async () => {
     const agentsContent = "# AGENTS.md - Your Workspace\n\nTest agents file.";
     // TOOLS.md and SOUL.md left VALID_BOOTSTRAP_NAMES in 26029f9cae and are never
-    // loaded, so asserting on them tested nothing. USER.md and SENTRY.md are
-    // currently recognised and keep this a real multi-file stability check.
-    const userContent = "# USER.md - About You\n\nTest user file.";
+    // loaded, so asserting on them tested nothing; USER.md followed on
+    // 2026-09-24. ROLE.md and SENTRY.md are recognised and keep this a real
+    // multi-file stability check.
+    const userContent = "# ROLE.md - Who You Are\n\nTest role file.";
     const sentryContent = "# SENTRY.md - Watch\n\nTest sentry file.";
 
     // Write workspace files
@@ -30,7 +31,7 @@ describe("system prompt stability for cache hits", () => {
     });
     await writeWorkspaceFile({
       dir: workspaceDir,
-      name: DEFAULT_USER_FILENAME,
+      name: DEFAULT_ROLE_FILENAME,
       content: userContent,
     });
     await writeWorkspaceFile({
@@ -55,7 +56,7 @@ describe("system prompt stability for cache hits", () => {
 
     // Verify specific content consistency
     const agentsFiles = results.map((result) => result.find((f) => f.name === DEFAULT_AGENTS_FILENAME));
-    const userFiles = results.map((result) => result.find((f) => f.name === DEFAULT_USER_FILENAME));
+    const userFiles = results.map((result) => result.find((f) => f.name === DEFAULT_ROLE_FILENAME));
     const sentryFiles = results.map((result) => result.find((f) => f.name === DEFAULT_SENTRY_FILENAME));
 
     // All instances should have identical content
@@ -74,7 +75,7 @@ describe("system prompt stability for cache hits", () => {
   it("returns consistent ordering across calls", async () => {
     const testFiles = [
       { name: DEFAULT_AGENTS_FILENAME, content: "# Agents content" },
-      { name: DEFAULT_USER_FILENAME, content: "# User content" },
+      { name: DEFAULT_ROLE_FILENAME, content: "# Role content" },
       { name: DEFAULT_SENTRY_FILENAME, content: "# Sentry content" },
     ];
 
@@ -121,7 +122,7 @@ describe("system prompt stability for cache hits", () => {
     // Verify missing files are consistently marked as missing
     for (const result of results) {
       const agentsFile = result.find((f) => f.name === DEFAULT_AGENTS_FILENAME);
-      const toolsFile = result.find((f) => f.name === DEFAULT_USER_FILENAME);
+      const toolsFile = result.find((f) => f.name === DEFAULT_SENTRY_FILENAME);
 
       expect(agentsFile?.missing).toBe(false);
       expect(agentsFile?.content).toBe("# Agents only");

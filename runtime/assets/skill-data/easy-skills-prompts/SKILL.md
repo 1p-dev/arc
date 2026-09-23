@@ -65,7 +65,7 @@ In practice: a user teaches you a non-obvious rule, you try it, it works, you up
 Every agent has a `prompt-config.json` in its workspace root. The operator edits it through the **Prompt** tab in the agent's settings. It controls:
 
 - **Base prompt mode** — `full`, `minimal`, `none`, or a custom string.
-- **Bootstrap files** — toggle which standard files (AGENTS.md, ROLE.md, USER.md, ENGRAM.md, etc.) are injected; add custom files.
+- **Bootstrap files** — toggle which standard files (AGENTS.md, ROLE.md, ENGRAM.md, etc.) are injected; add custom files.
 - **Plugin injection** — toggle job context, update delivery, skill preloading, custom prepend / append text.
 - **Force-loaded and hinted skill lists** — override the role defaults for this agent.
 
@@ -77,12 +77,13 @@ Files at the root of an agent's workspace that get injected into the system prom
 
 - **AGENTS.md** — agent instructions, the first thing the model reads.
 - **ROLE.md** — who this agent is (replaces legacy SOUL.md / IDENTITY.md / TOOLS.md).
-- **USER.md** — what the operator wants from this agent.
 - **HEARTBEAT.md** — long-lived background notes.
 - **ENGRAM.md / memory.md** — memory index.
 - **BOOTSTRAP.md** — one-off initialisation content, only injected for new workspaces.
 
-Sub-agent sessions spawned by a coordinator see a **minimal** set (AGENTS.md, ROLE.md, USER.md) so their context stays focused.
+Sub-agent sessions spawned by a coordinator see a **minimal** set (AGENTS.md, ROLE.md) so their context stays focused.
+
+What an agent knows about the operator is not a workspace file: it is the notes on the operator's own contact card, given to every non-sandboxed agent after ROLE.md under `About the operator` (`operator-notes`).
 
 ## Update delivery
 

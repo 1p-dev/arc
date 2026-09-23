@@ -561,7 +561,10 @@ function fullFixture(): void {
   state.files = {
     [`${ASSISTANT_WS}/AGENTS.md`]: "agent rules",
     [`${ASSISTANT_WS}/ROLE.md`]: "# ROLE.md\n\nYou are Helper.",
-    [`${ASSISTANT_WS}/USER.md`]: "<!-- template only -->\n# USER.md\n",
+    // A USER.md with real content, which no prompt reads: what an agent knows
+    // about the operator is on their contact card. BOOTSTRAP_BLOCK below is
+    // the pin that it stays out.
+    [`${ASSISTANT_WS}/USER.md`]: "# USER.md\n\nThe operator is called Ada.",
     [`${ASSISTANT_WS}/MEMORY.md`]: "Remember X.",
     [`${ASSISTANT_WS}/notes/EXTRA.md`]: "Extra notes.",
     "/memory/primary/READ.md": "  Search decisions first.  ",
@@ -638,7 +641,7 @@ const agentWorkspaceSection = (workspaceDir: string) =>
     "## Agent workspace",
     "",
     `Workspace dir (your own files; free to read and write with \`write\`/\`edit\`): \`${workspaceDir}\``,
-    "  ROLE.md (your identity), USER.md (operator profile), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .openclaw/workspace-state.json (workspace metadata)",
+    "  ROLE.md (your identity), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .openclaw/workspace-state.json (workspace metadata)",
   ].join("\n");
 
 const COMPONENT_VERSIONS = "## Component versions\n- Gateway: v0.3.999\n- Fold: v0.5.50\n- Search: v0.3.174";
@@ -1775,7 +1778,6 @@ describe("the per-turn read set", () => {
       `${ASSISTANT_WS}/BOOTSTRAP.md`,
       `${ASSISTANT_WS}/ONBOARDING.md`,
       `${ASSISTANT_WS}/ROLE.md`,
-      `${ASSISTANT_WS}/USER.md`,
       `${ASSISTANT_WS}/MEMORY.md`,
       `${ASSISTANT_WS}/memory.md`,
       `${ASSISTANT_WS}/notes/EXTRA.md`,
@@ -1803,7 +1805,6 @@ describe("the per-turn read set", () => {
       "/workspaces/jailbot/ONBOARDING.md",
       "/workspaces/jailbot/AGENTS.md",
       "/workspaces/jailbot/ROLE.md",
-      "/workspaces/jailbot/USER.md",
       "/workspaces/jailbot/MEMORY.md",
       "/workspaces/jailbot/memory.md",
       "/workspaces/jailbot/notes/EXTRA.md",

@@ -104,6 +104,9 @@ export type SkillsRoleHint =
  *
  * MEMORY.md / memory.md are Easy's native memory slots (loaded only if present on disk).
  * ENGRAM.md is NOT a standard Easy file -- if needed, add it as a custom file.
+ * USER.md is not one either: what an agent knows about the operator comes from
+ * the operator's contact card (`agents/prompt/operator-section.ts`), and a
+ * USER.md left in a workspace is never loaded (operator ruling, 2026-09-23).
  */
 const ALWAYS_LOADED_FILES = ["BOOTSTRAP.md", "ONBOARDING.md"] as const;
 
@@ -114,7 +117,6 @@ const USER_TOGGLEABLE_FILES = [
   "SOUL.md",
   "IDENTITY.md",
   "TOOLS.md",
-  "USER.md",
   "MEMORY.md",
   "memory.md",
 ] as const;
@@ -1176,7 +1178,7 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
  * - Base: "minimal" -- no Easy built-in base; the force-loaded block
  *   is the entire system prompt (plus bootstrap files).
  * - Bootstrap: AGENTS.md + ROLE.md enabled. SENTRY / SOUL / IDENTITY /
- *   TOOLS / USER / MEMORY all off. SUGGESTIONS.md is *not* in the allow-
+ *   TOOLS / MEMORY all off. SUGGESTIONS.md is *not* in the allow-
  *   list (it's agent-write-only; loading it back would let prompt-
  *   injection persist). Keeping it out of the PROMPT was never the whole
  *   guarantee and until 2026-09-20 it was the only half that existed:
@@ -1202,7 +1204,6 @@ function defaultSandboxConfig(): PromptConfig {
         "SOUL.md": false,
         "IDENTITY.md": false,
         "TOOLS.md": false,
-        "USER.md": false,
         "MEMORY.md": false,
         "memory.md": false,
       },

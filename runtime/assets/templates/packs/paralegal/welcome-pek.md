@@ -1,6 +1,6 @@
 # First meeting
 
-Before we mark up any documents, spend a friendly 2–3 minutes learning how your firm practises — who signs off, where you work, and the house style your flags follow. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already start a first-pass read in the meantime.
+Before we mark up any documents, spend a friendly 2–3 minutes learning how your firm practises — who signs off, where you work, and the house style your flags follow. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already start a first-pass read in the meantime.
 
 ## Learn
 

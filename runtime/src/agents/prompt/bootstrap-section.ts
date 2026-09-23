@@ -72,7 +72,7 @@ async function readStandardFileBlock(params: {
 }): Promise<string | undefined> {
   const { filename, promptConfig, workspaceDir, rendersHierarchy } = params;
   // STANDARD = ALWAYS_LOADED (BOOTSTRAP.md, for onboarding) + TOGGLEABLE
-  // (AGENTS.md, ROLE.md, USER.md, etc.). isBootstrapFileEnabled returns
+  // (AGENTS.md, ROLE.md, MEMORY.md, etc.). isBootstrapFileEnabled returns
   // true unconditionally for ALWAYS_LOADED so the user can't disable them.
   // Reads go through the stat-validated file cache: edits still apply on
   // the very next turn (mtime check per read), missing files skip as

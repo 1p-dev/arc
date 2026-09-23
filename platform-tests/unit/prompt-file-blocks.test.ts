@@ -100,11 +100,13 @@ describe("bootstrap block: one named file per workspace file", () => {
   }
 
   it("names every enabled file as a header and separates each from the next", async () => {
-    const files = ["BOOTSTRAP.md", "AGENTS.md", "USER.md", "MEMORY.md"];
+    const files = ["BOOTSTRAP.md", "AGENTS.md", "ROLE.md", "MEMORY.md"];
     write("BOOTSTRAP.md", "# BOOTSTRAP\n\nYou are a new agent.");
     write("AGENTS.md", "Operator rule: answer in British English.");
-    write("USER.md", "The user is called Iris.");
+    write("ROLE.md", "You are Iris's assistant.");
     write("MEMORY.md", "Iris prefers short replies.");
+    // Never rendered: what an agent knows about the operator is on their card.
+    write("USER.md", "The user is called Iris.");
 
     const rendered = await buildBootstrapBlock({
       promptConfig: getDefaultConfig("worker"),
@@ -118,6 +120,7 @@ describe("bootstrap block: one named file per workspace file", () => {
       expect(rendered).toContain(`## ${name}`);
       expect(rendered.split(`## ${name}`).length - 1).toBe(1);
     }
+    expect(rendered).not.toContain("## USER.md");
     expect(countSeparators(rendered)).toBe(files.length - 1);
   });
 
@@ -125,7 +128,7 @@ describe("bootstrap block: one named file per workspace file", () => {
     write("BOOTSTRAP.md", "# BOOTSTRAP\n\nYou are a new agent.");
     write("AGENTS.md", "Operator rule: answer in British English.");
     // Only a comment and its own title: no content, so no block and no rule.
-    write("USER.md", "# USER\n\n<!-- fill this in -->");
+    write("ROLE.md", "# ROLE\n\n<!-- fill this in -->");
     // Force-disabled whatever the config says.
     write("SOUL.md", "I am the soul of the machine.");
 
@@ -137,14 +140,14 @@ describe("bootstrap block: one named file per workspace file", () => {
 
     expect(rendered).toContain("## BOOTSTRAP.md");
     expect(rendered).not.toContain("## AGENTS.md");
-    expect(rendered).not.toContain("## USER.md");
+    expect(rendered).not.toContain("## ROLE.md");
     expect(rendered).not.toContain("## SOUL.md");
     expect(countSeparators(rendered)).toBe(0);
   });
 
   it("uses the same header and rule shape as the force-loaded block", async () => {
     write("BOOTSTRAP.md", "# BOOTSTRAP\n\nYou are a new agent.");
-    write("USER.md", "The user is called Iris.");
+    write("ROLE.md", "You are Iris's assistant.");
 
     const bootstrap = await buildBootstrapBlock({
       promptConfig: getDefaultConfig("worker"),

@@ -56,26 +56,6 @@ export interface AgentSpec {
    */
   source?: PackSourceHandle;
   /**
-   * Owner facts to seed into the new agent's USER.md at creation, so an internal
-   * worker knows who the platform owner is from birth -- and the first-meeting
-   * pre-fill walks in already configured (it reads USER.md). Contributed by the
-   * create-flow driver: main passes what it already knows (from its own USER.md +
-   * memory) as DATA in the spec. Seeded server-side at create time -- NOT via the
-   * agent's runtime file tools, which can't touch the protected USER.md.
-   *
-   * NEVER seeded into sandboxed customer-facing agents -- they serve external
-   * customers, not the owner, so the owner's profile must not leak to them. All
-   * fields optional; an all-empty object is a no-op.
-   */
-  ownerProfile?: {
-    name?: string;
-    callThem?: string;
-    pronouns?: string;
-    timezone?: string;
-    commPrefs?: string;
-    notes?: string;
-  };
-  /**
    * Chat-home starter prompts (the rotating suggestions under the composer),
    * 5-10 short first-person prompts a user would actually type to THIS agent.
    * Written to `<workspace>/example-prompts.md` at creation (one per blank-line

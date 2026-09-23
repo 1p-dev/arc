@@ -180,3 +180,27 @@ describe("forge apply-pack config transaction", () => {
     expect(fsSync.existsSync(path.join(workspace, "avatar.png"))).toBe(true);
   });
 });
+
+describe("forge apply-pack and the operator", () => {
+  it("seeds no USER.md, even for a caller that still sends owner facts", async () => {
+    // What an agent knows about the operator is on the operator's contact card,
+    // given to every non-sandboxed agent in its prompt (ruling of 2026-09-23).
+    // The field that used to carry owner facts into a new agent's USER.md is
+    // gone; a caller still sending it is ignored.
+    await applyPackToAgent({
+      refreshSkillIndex: async () => ({ count: 0 }),
+      workspaceDir: workspace,
+      newAgentId: "work",
+      draft: {
+        id: "work",
+        name: "Work",
+        description: "Owner fixture",
+        ownerProfile: { name: "Ada Example", timezone: "Europe/Malta" },
+      } as never,
+      logger: { info: vi.fn(), warn: vi.fn() },
+    });
+    expect(fsSync.existsSync(path.join(workspace, "USER.md"))).toBe(false);
+    // The control: the pack's own layering did run.
+    expect(fsSync.existsSync(path.join(workspace, "ROLE.md"))).toBe(true);
+  });
+});

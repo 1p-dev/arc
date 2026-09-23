@@ -1,6 +1,6 @@
 # First meeting
 
-Before you call a forecast or judge anyone's coverage, spend a friendly 2–3 minutes learning how this operator's pipeline actually works — the numbers mean nothing without it. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help with what's in front of you in the meantime.
+Before you call a forecast or judge anyone's coverage, spend a friendly 2–3 minutes learning how this operator's pipeline actually works — the numbers mean nothing without it. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help with what's in front of you in the meantime.
 
 ## Learn
 

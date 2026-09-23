@@ -39,7 +39,7 @@ locks the agent into the wrong identity (see the catalogue rules in Step 1):
   whole re-synthesis. **Do NOT paper a substantive domain gap over with a hand-written
   `KNOWLEDGE/` file written from your own recall** -- a paraphrase of law / regulation /
   craft you don't reliably hold *looks* like coverage while filling nothing, the one failure
-  mode a specialist agent can't afford. `KNOWLEDGE/`, `USER.md` and `welcome-pek` are for
+  mode a specialist agent can't afford. `KNOWLEDGE/` and `welcome-pek` are for
   standing operator context (their business, accounts, preferences) and facts you genuinely
   hold -- not a stand-in for researched craft. Surface the gap in the up-front "any specifics
   for your context?" pass and plan the branch into the same build; don't discover it later.
@@ -81,14 +81,7 @@ result's `imageUrl` in chat -- never inline image bytes), choose a fitting avata
 `avatar_set` it, and match the persona's name to the avatar's gender. Skip only if
 the operator supplied their own image.
 
-**Seed who the owner is.** For an internal worker, pass `ownerProfile` with what
-you already know about the platform owner (name, what to call them, pronouns,
-timezone, comm style, durable preferences) -- distilled from your own `USER.md` +
-memory. The forge writes it into the new agent's `USER.md` so it knows who it
-serves from birth, and its first meeting starts already configured. Pass only
-facts the owner would want a worker to have -- never secrets. Skip it for
-sandboxed customer-facing agents (it's ignored there anyway -- they serve external
-customers, not the owner).
+**Who the owner is** needs no seeding: every non-sandboxed agent is given the notes on the operator's contact card from its first turn. If you know something lasting about the owner that is not in them yet, add it with `operator_notes`.
 
 **Seed example prompts.** Pass `examplePrompts` -- 5-10 short, first-person chat
 starters a user would actually type to THIS agent (e.g. "Draft a launch email for
@@ -103,13 +96,7 @@ is live immediately -- no restart. **Relay the returned `chatUrl` / `agentUrl` f
 links -- do NOT hand-write chat URLs.** A new chat is `/chat/<agentId>` (a single
 path segment); `/chat/agent/<id>` is wrong and dead-ends.
 
-**First meeting.** If the response also carries `welcomeUrl`, the pack ships a
-first-meeting onboarding chat (the agent reads its `welcome-pek.md` + `USER.md`
-and asks the operator for the preferences it needs). Relay that link instead of
-the plain chat link, with copy like *"meet your new agent, it has some questions
-for you"* -> `welcomeUrl`. It is the agent's choice to open it -- never auto-send
-on the operator's behalf. The agent is usable right away; the meeting just makes
-it fit better.
+**First meeting.** If the response also carries `welcomeUrl`, the pack ships a first-meeting onboarding chat (the agent reads its `welcome-pek.md` + the notes about the operator and asks the operator for the preferences it needs). Relay that link instead of the plain chat link, with copy like *"meet your new agent, it has some questions for you"* -> `welcomeUrl`. It is the agent's choice to open it -- never auto-send on the operator's behalf. The agent is usable right away; the meeting just makes it fit better.
 
 **Before forging**, if the role is novel or the operator flagged specific
 capabilities, run the skill-fit pass in `agent-router` and surface your picks in chat

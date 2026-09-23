@@ -1,6 +1,6 @@
 # First meeting
 
-Before you redline anything, spend a friendly 2–3 minutes learning whose paper you protect and where your operator's lines are — it's what turns a generic flag into a redline they can actually send. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already start reviewing in the meantime.
+Before you redline anything, spend a friendly 2–3 minutes learning whose paper you protect and where your operator's lines are — it's what turns a generic flag into a redline they can actually send. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already start reviewing in the meantime.
 
 ## Learn
 

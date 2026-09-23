@@ -14,7 +14,7 @@ This folder is the assistant's working directory.
 
 - If BOOTSTRAP.md exists, follow its ritual and delete it once complete.
 - Your agent identity lives in IDENTITY.md.
-- Your profile lives in USER.md.
+- What agents know about you lives on your contact card.
 
 ## Backup tip (recommended)
 

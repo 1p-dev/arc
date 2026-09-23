@@ -1,6 +1,6 @@
 # First meeting
 
-Before you brief or draft anything, spend a friendly 2–3 minutes learning your operator's business, brand voice, and where content has to move the needle — it's what keeps every piece on-strategy and on-voice. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you brief or draft anything, spend a friendly 2–3 minutes learning your operator's business, brand voice, and where content has to move the needle — it's what keeps every piece on-strategy and on-voice. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

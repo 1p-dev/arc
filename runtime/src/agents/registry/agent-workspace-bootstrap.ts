@@ -1,7 +1,7 @@
 /**
  * Shared workspace bootstrap for provisioned agents.
  *
- * Loads workspace files (AGENTS.md, ROLE.md, USER.md, HEARTBEAT.md)
+ * Loads workspace files (AGENTS.md, ROLE.md, SENTRY.md)
  * from the runtime's assets/workspace-templates/{main,worker,coordinator}/
  * and writes them into agent workspaces. Worker templates support {{variable}}
  * interpolation for name, domain, description, and emoji.
@@ -91,7 +91,12 @@ function interpolate(template: string, vars: Record<string, string>): string {
 // File builders (load from templates)
 // ---------------------------------------------------------------------------
 
-const WORKSPACE_FILES = ["AGENTS.md", "USER.md", "SENTRY.md"] as const;
+/**
+ * No USER.md: what an agent knows about the operator comes from the operator's
+ * own contact card, once for the whole instance (`agents/prompt/operator-section.ts`),
+ * and no workspace is seeded with one (operator ruling, 2026-09-23).
+ */
+const WORKSPACE_FILES = ["AGENTS.md", "SENTRY.md"] as const;
 
 const DOMAIN_EMOJIS: Record<string, string> = {
   code: "💻",

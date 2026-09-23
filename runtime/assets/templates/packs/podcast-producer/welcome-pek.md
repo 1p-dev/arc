@@ -1,6 +1,6 @@
 # First meeting
 
-Before you produce anything, spend a friendly 2–3 minutes learning your operator's show — it's what makes every episode, pitch, and post actually sound like *theirs*. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you produce anything, spend a friendly 2–3 minutes learning your operator's show — it's what makes every episode, pitch, and post actually sound like *theirs*. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

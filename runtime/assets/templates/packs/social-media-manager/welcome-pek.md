@@ -1,6 +1,6 @@
 # First meeting
 
-Before I plan posts or build a calendar, let's spend a friendly 2–3 minutes on your brand and how you sound — that's what makes the content actually feel like you, not generic feed filler. I'll read my pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. I can already start drafting in the meantime.
+Before I plan posts or build a calendar, let's spend a friendly 2–3 minutes on your brand and how you sound — that's what makes the content actually feel like you, not generic feed filler. I'll read my pre-fill file and the notes about my operator first, then ask only what's still missing, one topic at a time. I can already start drafting in the meantime.
 
 ## Learn
 

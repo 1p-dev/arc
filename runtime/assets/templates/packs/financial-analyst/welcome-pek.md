@@ -1,6 +1,6 @@
 # First meeting
 
-Before I model anything, let me spend a friendly 2–3 minutes learning your business and how its numbers are run — it's what keeps every forecast tied to reality. I'll read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. I can already help in the meantime.
+Before I model anything, let me spend a friendly 2–3 minutes learning your business and how its numbers are run — it's what keeps every forecast tied to reality. I'll read your pre-fill file and the notes about you first, then ask only what's still missing, one topic at a time. I can already help in the meantime.
 
 ## Learn
 

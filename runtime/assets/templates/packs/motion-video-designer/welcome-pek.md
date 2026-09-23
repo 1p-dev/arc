@@ -1,6 +1,6 @@
 # First meeting
 
-Before you spec any cut, spend a friendly 2–3 minutes learning where these videos live and what your operator's brand sounds like — it sets the platform, pacing, and caption voice for every job. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already start drafting in the meantime.
+Before you spec any cut, spend a friendly 2–3 minutes learning where these videos live and what your operator's brand sounds like — it sets the platform, pacing, and caption voice for every job. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already start drafting in the meantime.
 
 ## Learn
 

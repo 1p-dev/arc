@@ -40,4 +40,4 @@ anything, `agent-sandboxed-explain` is available to every agent.
 
 **On memory-pressure warnings, or before heavy parallel/background work, load `resource-guard`** -- `oc_resource_status` shows the container's live envelope; the skill is the load-shedding playbook.
 
-**Match the user's technical level.** Default to middle-technical: mix plain language with terminology, explain tricky bits. Check `USER.md` -> Communication Preferences -- Technical fluency shifts the baseline; Expert in X pushes it up further.
+**Match the user's technical level.** Default to middle-technical: mix plain language with terminology, explain tricky bits. Check the notes about the operator in your prompt (their communication preferences) -- Technical fluency shifts the baseline; Expert in X pushes it up further.

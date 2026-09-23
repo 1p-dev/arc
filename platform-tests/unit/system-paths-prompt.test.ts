@@ -86,7 +86,7 @@ describe("the exact bytes", () => {
         "## Agent workspace",
         "",
         "Workspace dir (your own files; free to read and write with `write`/`edit`): `/workspaces/assistant`",
-        "  ROLE.md (your identity), USER.md (operator profile), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .openclaw/workspace-state.json (workspace metadata)",
+        "  ROLE.md (your identity), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .openclaw/workspace-state.json (workspace metadata)",
       ].join("\n"),
     );
   });

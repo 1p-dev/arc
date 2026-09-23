@@ -23,13 +23,7 @@ Creating an agent is **one round of questions, then one build.** Don't drip-feed
 machine gate either way -- agents are born operational -- but the
 onboarding conversation has a right owner:
 
-- **Internal worker** -- the agent onboards *personally*: its own
-  first-meeting chat with the operator (the `welcomeUrl` first meeting,
-  or just its chat link for craft builds with no pack). Your job is to
-  seed what you already know (ownerProfile, memory hydration -- Step
-  5.5) so that meeting starts ahead, then **point the operator to the
-  agent to have that conversation** -- don't interview the operator on
-  the worker's behalf.
+- **Internal worker** -- the agent onboards *personally*: its own first-meeting chat with the operator (the `welcomeUrl` first meeting, or just its chat link for craft builds with no pack). Your job is to seed what you already know (memory hydration -- Step 5.5) so that meeting starts ahead, then **point the operator to the agent to have that conversation** -- don't interview the operator on the worker's behalf.
 - **Sandboxed / customer-facing** -- the agent NEVER onboards itself:
   the first person to message it can be a customer. YOU conduct the
   onboarding remotely -- gather the essentials from the operator up

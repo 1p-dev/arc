@@ -1,6 +1,6 @@
 # First meeting
 
-Before I take notes on anything, let me spend a friendly 2–3 minutes learning your people, your shorthand, and where notes are supposed to land — it's what keeps my attribution right and my write-backs in the correct system. I'll read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. I can already start capturing in the meantime.
+Before I take notes on anything, let me spend a friendly 2–3 minutes learning your people, your shorthand, and where notes are supposed to land — it's what keeps my attribution right and my write-backs in the correct system. I'll read your pre-fill file and the notes about you first, then ask only what's still missing, one topic at a time. I can already start capturing in the meantime.
 
 ## Learn (tag each as must-have vs nice-to-have)
 

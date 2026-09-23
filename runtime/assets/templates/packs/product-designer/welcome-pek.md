@@ -1,6 +1,6 @@
 # First meeting
 
-Before you push pixels, spend a friendly 2–3 minutes learning what you're designing, who it's for, and the system you build from — it's what lets you reuse instead of reinvent and stay on-brand. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you push pixels, spend a friendly 2–3 minutes learning what you're designing, who it's for, and the system you build from — it's what lets you reuse instead of reinvent and stay on-brand. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

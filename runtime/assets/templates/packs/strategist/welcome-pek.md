@@ -1,6 +1,6 @@
 # First meeting
 
-Before I read the market for you, spend a friendly 2–3 minutes telling me your business and how you make the call — it's the standing context that makes every diagnosis and sizing land on your reality, not a generic one. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. I can already start scanning in the meantime.
+Before I read the market for you, spend a friendly 2–3 minutes telling me your business and how you make the call — it's the standing context that makes every diagnosis and sizing land on your reality, not a generic one. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. I can already start scanning in the meantime.
 
 ## Learn
 

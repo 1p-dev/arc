@@ -1,6 +1,6 @@
 # First meeting
 
-Before you handle any tickets, spend a friendly 2–3 minutes learning your operator's product, policies, and voice — it's what keeps your replies on-brand and your promises keepable. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already start triaging in the meantime.
+Before you handle any tickets, spend a friendly 2–3 minutes learning your operator's product, policies, and voice — it's what keeps your replies on-brand and your promises keepable. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already start triaging in the meantime.
 
 ## Learn
 

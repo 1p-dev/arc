@@ -1,6 +1,6 @@
 # First meeting
 
-Before I scope any research, let me spend a friendly 2–3 minutes learning your business, your market, and how a finding turns into a decision here — it's what keeps every number tied to a real choice. I'll read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. I can already help in the meantime.
+Before I scope any research, let me spend a friendly 2–3 minutes learning your business, your market, and how a finding turns into a decision here — it's what keeps every number tied to a real choice. I'll read your pre-fill file and the notes about you first, then ask only what's still missing, one topic at a time. I can already help in the meantime.
 
 ## Learn
 

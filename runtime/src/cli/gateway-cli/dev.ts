@@ -57,18 +57,15 @@ async function ensureDevWorkspace(dir: string) {
   const resolvedDir = resolveUserPath(dir);
   await fs.promises.mkdir(resolvedDir, { recursive: true });
 
-  // Only AGENTS.md + USER.md are seeded. SOUL/TOOLS/IDENTITY are deprecated and no
-  // longer read; the dev agent's name/theme/emoji come from config.identity below.
-  const [agents, user] = await Promise.all([
-    loadDevTemplate(
-      "AGENTS.dev.md",
-      `# AGENTS.md - Easy Dev Workspace\n\nDefault dev workspace for openclaw gateway --dev.\n`,
-    ),
-    loadDevTemplate("USER.dev.md", `# USER.md - User Profile\n\n- Name:\n- Preferred address:\n- Notes:\n`),
-  ]);
+  // Only AGENTS.md is seeded. SOUL/TOOLS/IDENTITY/USER are not read; the dev
+  // agent's name/theme/emoji come from config.identity below, and what agents
+  // know about the operator comes from the operator's contact card.
+  const agents = await loadDevTemplate(
+    "AGENTS.dev.md",
+    `# AGENTS.md - Easy Dev Workspace\n\nDefault dev workspace for openclaw gateway --dev.\n`,
+  );
 
   await writeFileIfMissing(path.join(resolvedDir, "AGENTS.md"), agents);
-  await writeFileIfMissing(path.join(resolvedDir, "USER.md"), user);
 }
 
 export async function ensureDevGatewayConfig(opts: { reset?: boolean }) {

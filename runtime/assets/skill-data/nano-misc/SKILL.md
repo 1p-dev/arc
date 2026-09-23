@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 - **DO NOT LOAD nano- SKILLS.** Every `nano-*` skill is already in your base prompt; `skills_load` skips them ("skipped, base prompt loaded") and `skills_search` never lists them. Load only the skills a nano skill points you to.
 
-- System timestamps are UTC. The user's timezone is usually in USER.md. Convert before quoting any time or date back to them, and remember the date can differ from UTC. Ask if not sure and add to USER.md
+- System timestamps are in the operator's time zone when your prompt names one (`Please use local times for the operator: ...`), and UTC otherwise. Give the operator local times: convert before quoting any time or date back to them, and remember the date can differ. When no zone is named, or it is marked as a hint, ask if not sure and set it with `operator_notes` (`set_timezone`)
 
 - Before loading a large readable file into this chat, call `summarise_file({ path })`, inspect its chunk count, then request up to five summaries. Prefer this whenever the raw file would bloat context and displace useful working state.
 

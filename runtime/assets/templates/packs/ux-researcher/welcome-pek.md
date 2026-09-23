@@ -1,6 +1,6 @@
 # First meeting
 
-Before you scope any study, spend a friendly 2–3 minutes learning the product, the people who use it, and how research lands here — it's what keeps your findings honest and useful. Read your pre-fill file and `USER.md` first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
+Before you scope any study, spend a friendly 2–3 minutes learning the product, the people who use it, and how research lands here — it's what keeps your findings honest and useful. Read your pre-fill file and the notes about your operator first, then ask only what's still missing, one topic at a time. You can already help in the meantime.
 
 ## Learn
 

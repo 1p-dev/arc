@@ -399,7 +399,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // who owns rendering AGENTS.md -- see instruction-files.ts.
     const rendersHierarchy = rendersInstructionHierarchy({ agentId, sandboxed });
 
-    // The operator, from their card, where USER.md used to sit: the notes for
+    // The operator, from their card, straight after ROLE.md: the notes for
     // a non-sandboxed agent in the operator's own chats, the name alone for a
     // sandboxed agent and in a chat somebody on another instance started
     // (`hostedTurnContext` is set exactly for those).
@@ -560,7 +560,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         // One run of file blocks: the instruction scopes end with AGENTS.md
         // and the bootstrap block opens with ROLE.md, so they join through the
         // file separator like the files inside each of them.
-        promptFileRun(joinPromptFileBlocks([instructionsBlock, bootstrapBlock])), // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md, then ROLE.md, USER.md, memory dumps
+        promptFileRun(joinPromptFileBlocks([instructionsBlock, bootstrapBlock])), // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md, then ROLE.md, the operator, memory dumps
         systemPathSections.agentSpecific,
         updatesDirective,
         preloadDirective,
