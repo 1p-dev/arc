@@ -2,7 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The operator's own card on the Contacts page: pinned above the lists in
@@ -131,6 +131,11 @@ function row(id: string): HTMLElement {
 
 afterEach(cleanup);
 
+beforeAll(() => {
+  // The timezone picker's list scrolls its highlighted row into view; jsdom has no layout.
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+});
+
 describe("the operator's card on the Contacts page", () => {
   it("shows the description and reads as You on its row", async () => {
     render(<Tree request={gateway()} />);
@@ -186,5 +191,182 @@ describe("the operator's card on the Contacts page", () => {
     fireEvent.click(await screen.findByText("Bo Example"));
     const editor = await screen.findByRole("dialog");
     expect(within(editor).getByRole("button", { name: /Delete contact/ })).toBeInTheDocument();
+  });
+});
+
+/**
+ * The card's fields for agents, which replaced every agent's USER.md
+ * (operator, 2026-09-23): the timezone agents give times in, chosen with the
+ * common picker, and the Markdown notes every agent reads, with their size
+ * limit. The runtime checks both strictly; a refusal is shown beside the field
+ * and the editor stays open with the drafts.
+ */
+describe("the operator card's timezone and notes for agents", () => {
+  const CARD_WITH_NOTES = {
+    ...CARD,
+    timezone: "Europe/Malta",
+    agentNotes: "# About Ada\n- she/her\n",
+    agentNotesRevision: "rev-1",
+  };
+
+  function cardGateway(update: (params: Record<string, unknown>) => unknown) {
+    return vi.fn((method: string, params?: Record<string, unknown>) => {
+      if (method === "contacts.lists.list") {
+        return Promise.resolve({
+          ok: true,
+          payload: { lists: [{ id: "list_main", name: "Main", description: null, createdAt: "", updatedAt: "" }] },
+        });
+      }
+      // A list row never carries the notes: the editor must use the card's own read.
+      if (method === "contacts.list") return Promise.resolve({ ok: true, payload: { contacts: [CARD, OTHER] } });
+      if (method === "contacts.operator.get") {
+        return Promise.resolve({
+          ok: true,
+          payload: { contact: CARD_WITH_NOTES, timezoneHint: "Europe/Malta", agentNotesMaxBytes: 32 * 1024 },
+        });
+      }
+      if (method === "contacts.update") return Promise.resolve(update(params ?? {}));
+      throw new Error(`Unexpected request ${method}`);
+    });
+  }
+
+  async function openCard() {
+    const strip = await waitFor(() => {
+      const found = document.querySelector('[data-operator-card="contact_card"]');
+      if (!found) throw new Error("no pinned card yet");
+      return found as HTMLElement;
+    });
+    fireEvent.click(strip);
+    return screen.findByRole("dialog");
+  }
+
+  function chooseZone(editor: HTMLElement, search: string) {
+    fireEvent.click(within(editor).getByRole("button", { name: /^Timezone/ }));
+    const box = screen.getByRole("combobox", { name: "Search timezones" });
+    fireEvent.change(box, { target: { value: search } });
+    const root = box.closest("[cmdk-root]")!;
+    fireEvent.keyDown(root, { key: "Enter" });
+  }
+
+  it("shows the card's timezone and notes, with the notes' size limit", async () => {
+    render(<Tree request={cardGateway(() => ({ ok: true, payload: {} }))} />);
+    const editor = await openCard();
+    expect(within(editor).getByRole("button", { name: /^Timezone Malta, Europe/ })).toBeInTheDocument();
+    const notes = within(editor).getByLabelText("Notes for agents");
+    expect(notes).toHaveValue("# About Ada\n- she/her\n");
+    // The limit comes from the runtime, and the field is described by it.
+    const size = editor.querySelector("#operator-agent-notes-size")!;
+    expect(size).toHaveTextContent("of 32.0 KB");
+    expect(notes.getAttribute("aria-describedby")).toContain("operator-agent-notes-size");
+    // Not offered on any other contact.
+    fireEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByText("Bo Example"));
+    const other = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(other).getByLabelText("Display name")).toHaveValue("Bo Example"));
+    expect(within(other).queryByLabelText("Notes for agents")).not.toBeInTheDocument();
+  });
+
+  it("saves the notes with the revision they were read at, and the chosen timezone", async () => {
+    const request = cardGateway((params) => ({ ok: true, payload: { contact: { ...CARD_WITH_NOTES, ...params } } }));
+    render(<Tree request={request} />);
+    const editor = await openCard();
+    fireEvent.change(within(editor).getByLabelText("Notes for agents"), {
+      target: { value: "# About Ada\n- she/her\n- Mornings are for deep work\n" },
+    });
+    chooseZone(editor, "lisbon");
+    expect(within(editor).getByRole("button", { name: /^Timezone Lisbon, Europe/ })).toBeInTheDocument();
+    fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(request).toHaveBeenCalledWith("contacts.update", expect.objectContaining({
+      id: "contact_card",
+      timezone: "Europe/Lisbon",
+      agentNotes: "# About Ada\n- she/her\n- Mornings are for deep work\n",
+      agentNotesRevision: "rev-1",
+    })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("sends neither field when only the name changed", async () => {
+    const request = cardGateway((params) => ({ ok: true, payload: { contact: { ...CARD_WITH_NOTES, ...params } } }));
+    render(<Tree request={request} />);
+    const editor = await openCard();
+    fireEvent.change(within(editor).getByLabelText("Display name"), { target: { value: "Ada Lovelace" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith("contacts.update", expect.objectContaining({ displayName: "Ada Lovelace" })));
+    const params = request.mock.calls.find(([method]) => method === "contacts.update")![1]!;
+    expect(params).not.toHaveProperty("timezone");
+    expect(params).not.toHaveProperty("agentNotes");
+  });
+
+  it("shows a refused timezone beside the field, keeps the editor open, and offers the suggestions", async () => {
+    const request = cardGateway((params) =>
+      params.timezone === "Europe/Lisbon"
+        ? {
+            ok: false,
+            payload: {
+              error: "invalid_timezone",
+              message: "\"Europe/Lisbon\" is not a time zone name this instance accepts.",
+              expected: "a canonical IANA time zone name",
+              suggestions: ["Europe/London", "Atlantic/Madeira"],
+            },
+          }
+        : { ok: true, payload: { contact: { ...CARD_WITH_NOTES, ...params } } },
+    );
+    render(<Tree request={request} />);
+    const editor = await openCard();
+    chooseZone(editor, "lisbon");
+    fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
+
+    const refusal = await waitFor(() => {
+      const found = editor.querySelector("[data-timezone-refusal]");
+      if (!found) throw new Error("no refusal yet");
+      return found as HTMLElement;
+    });
+    // The property first: the editor stayed open and the field says it was refused.
+    expect(screen.getByRole("dialog")).toBe(editor);
+    const trigger = within(editor).getByRole("button", { name: /^Timezone Lisbon/ });
+    expect(trigger).toHaveAttribute("aria-invalid", "true");
+    expect(trigger.getAttribute("aria-describedby")).toContain("operator-timezone-error");
+    expect(refusal).toHaveTextContent("\u201cEurope/Lisbon\u201d is not a timezone your agents can use");
+
+    // A suggestion is one click away, and choosing it clears the refusal.
+    fireEvent.click(within(refusal).getByRole("button", { name: "Europe/London" }));
+    expect(editor.querySelector("[data-timezone-refusal]")).toBeNull();
+    fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith("contacts.update", expect.objectContaining({ timezone: "Europe/London" })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("says when the notes changed underneath, and loads the latest on request", async () => {
+    const request = cardGateway(() => ({
+      ok: false,
+      payload: { error: "revision_conflict", message: "The notes for agents changed since they were read.", agentNotesRevision: "rev-2" },
+    }));
+    render(<Tree request={request} />);
+    const editor = await openCard();
+    fireEvent.change(within(editor).getByLabelText("Notes for agents"), { target: { value: "mine" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
+
+    const refusal = await waitFor(() => {
+      const found = editor.querySelector("[data-notes-refusal]");
+      if (!found) throw new Error("no refusal yet");
+      return found as HTMLElement;
+    });
+    expect(within(editor).getByLabelText("Notes for agents")).toHaveValue("mine");
+    expect(refusal).toHaveTextContent("changed after you opened them");
+    const reads = request.mock.calls.filter(([method]) => method === "contacts.operator.get").length;
+    fireEvent.click(within(refusal).getByRole("button", { name: "Load the latest notes" }));
+    await waitFor(() => expect(request.mock.calls.filter(([method]) => method === "contacts.operator.get").length).toBe(reads + 1));
+    expect(within(editor).getByLabelText("Notes for agents")).toHaveValue("# About Ada\n- she/her\n");
+  });
+
+  it("will not save notes over the limit, and says why", async () => {
+    const request = cardGateway(() => ({ ok: true, payload: {} }));
+    render(<Tree request={request} />);
+    const editor = await openCard();
+    fireEvent.change(within(editor).getByLabelText("Notes for agents"), { target: { value: "x".repeat(32 * 1024 + 1) } });
+    expect(within(editor).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(editor).toHaveTextContent("Too long to save");
+    expect(within(editor).getByLabelText("Notes for agents")).toHaveAttribute("aria-invalid", "true");
   });
 });

@@ -1,7 +1,7 @@
 ---
 name: ui-contacts
-description: "The Contacts page (/manage/contacts): the address book of people and agents your agents can reach, in lists. Load when the operator asks who is in their contacts, wants to add, edit, merge or find someone, change a contact's picture, or change their own name or picture."
-tags: [contact, address-book, people, agents, lists, add-contact, merge, merge-into, picture, avatar, face, remove-picture, your-card, own-name, handle, verified, verify, unverify, channels, connected-instance, public-link, they-call-themselves]
+description: "The Contacts page (/manage/contacts): the address book of people and agents your agents can reach, in lists. Load when the operator asks who is in their contacts, wants to add, edit, merge or find someone, change a contact's picture, or change their own name, picture, timezone or notes for agents."
+tags: [contact, address-book, people, agents, lists, add-contact, merge, merge-into, picture, avatar, face, remove-picture, your-card, own-name, timezone, notes-for-agents, handle, verified, verify, unverify, channels, connected-instance, public-link, they-call-themselves]
 parent: ui-manage
 metadata:
   easy:
@@ -16,6 +16,8 @@ The directory of people and agents the assistant can reach: names, channels (pho
 Each contact wears a face: the picture it has, else a plain person icon for a person and a generated face for an agent. The operator sets or removes a contact's picture by hand in the contact's editor (click the face). You cannot set a picture; if asked, point them to the face in the editor. A picture the operator chose is kept even when the connection later sends a different one. **Remove picture** appears only for a picture the operator chose; one a connection sent can be replaced by an upload but not removed.
 
 The operator's own card (their name, description line and picture, as they appear in chats and to connections) is pinned above the lists in every project, marked **Your card**, and has no Delete (its Kind and Primary are fixed too); it is also how they appear in the sidebar, and Admin → User links to it. Point them there when they want to change their name or picture.
+
+The card's editor also has **For your agents**: the **Timezone** agents give times in, chosen from a searchable list of places (by city, region or UTC offset, the browser's own zone first and marked **Detected**; until one is chosen, agents go by the browser's zone), and **Notes for agents**, the Markdown every agent reads about the operator, with its size and limit beside it. The agent page links here for them. A zone the runtime does not take is refused beside the field with the nearest valid zones as buttons, and notes an agent changed while the editor was open are refused as out of date, with **Load the latest notes**. You change the notes with the `operator_notes` tool rather than sending them here.
 
 **Merge into…** in a contact's editor folds it into another contact the operator picks (searched by name, tag or handle, list by list): its channels, tags, notes and description move over, and chats and agents that named it reach the other contact instead. It cannot be undone, and the dialog says to merge only when you know they are the same, "never because the names match". The operator's card has no merge.
 

@@ -6,3 +6,8 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
+
+/** How many bytes `text` takes as UTF-8, the way the runtime measures a text limit. */
+export function utf8ByteLength(text: string): number {
+  return new TextEncoder().encode(text).length;
+}

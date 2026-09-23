@@ -14,9 +14,9 @@ export function OperatorCardLink() {
   return (
     <p className="text-sm text-muted-foreground" data-operator-card-link="true">
       <Link to={operator.cardPath} className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
-        Your name and picture are on your contact card
+        Your name, picture and timezone are on your contact card
       </Link>
-      {" "}in Contacts: they are how you appear in chats, in the sidebar and to your connections.
+      {" "}in Contacts, with the notes your agents read about you. Your name and picture are how you appear in chats, in the sidebar and to your connections.
     </p>
   );
 }
