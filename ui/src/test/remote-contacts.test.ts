@@ -99,4 +99,20 @@ describe("a shared chat's participants, indexed by speaker", () => {
       ],
     ]);
   });
+
+  it("draws the stored name for a key two different contacts share, never one of them", () => {
+    const rae = { kind: "agent", displayName: "Rae", peerId: "peer_1" };
+    const index = speakerContactIndex([
+      { ...rae, conversation: "conv-a", contact: { id: "c_rae", listId: "list_connections", displayName: "Rae" } },
+      { ...rae, conversation: "conv-b", contact: { id: "c_other", listId: "list_connections", displayName: "Other" } },
+    ]);
+    expect(index.keys.has(remoteSpeakerKey(rae))).toBe(true);
+    expect(index.contacts.has(remoteSpeakerKey(rae))).toBe(false);
+    // The same contact on two conversations is still them.
+    const twice = speakerContactIndex([
+      { ...rae, conversation: "conv-a", contact: { id: "c_rae", listId: "list_connections", displayName: "Rae" } },
+      { ...rae, conversation: "conv-b", contact: { id: "c_rae", listId: "list_connections", displayName: "Rae" } },
+    ]);
+    expect(twice.contacts.get(remoteSpeakerKey(rae))?.id).toBe("c_rae");
+  });
 });

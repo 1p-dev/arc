@@ -9,26 +9,35 @@
  * never by a session key, a context key or a peer id.
  *
  * THE CHAIN, each link owned elsewhere: the handle names a contact
- * (`resolveContactRef`, the one resolver); the chat's session entry says which
- * conversation that contact speaks in (`participants`, one row per
- * conversation, `id` = its key, `participants.ts`); and that conversation is
- * one of the chat's live ones (`listA2aHostedConversations`). The send then
- * goes through that conversation alone: its row, its poke, its undelivered
- * line (`agents/team-chat/hosted-peer-send.ts`).
+ * (`resolveContactRef`, the one resolver, which also follows a contact merged
+ * into another); the chat's session entry says which speaker that contact is
+ * and which conversation they speak in (`participants`, one entry per speaker
+ * per conversation, `id` = the conversation's key, `participants.ts`); and that
+ * conversation is one of the chat's live ones (`listA2aHostedConversations`).
+ * The send then goes through that conversation alone: its row, its poke, its
+ * undelivered line (`agents/team-chat/hosted-peer-send.ts`), and the row names
+ * that speaker as its addressee.
  *
- * ONE OTHER SIDE AND NO `to` IS TODAY'S SEND, unchanged. Several and no `to`,
- * or a `to` naming nobody here, is refused with the handles the agent can use,
- * because a guess would put words meant for one party in front of another.
+ * SEVERAL SPEAKERS ON ONE CONVERSATION SHARE ITS ROUTE, which is correct: they
+ * read the same conversation. A handle picks WHO the send is addressed to; the
+ * conversation it rides is theirs.
  *
- * A participant row keeps a conversation's LATEST speaker, so a party that has
- * not spoken since somebody else on the same connection did is reached through
- * the other's handle. Two conversations with the same contact (one party
- * joined twice) go to the one they spoke in last.
+ * ONE OTHER SIDE AND NO `to` IS TODAY'S SEND, unchanged: the conversation's
+ * one speaker is named, and a conversation with several (their operator and
+ * their agent) is named as the other side, with no speaker picked for it.
+ * Several other sides and no `to`, or a `to` naming nobody here, is refused
+ * with the handles the agent can use, because a guess would put words meant
+ * for one party in front of another.
+ *
+ * One contact on two conversations (a party that joined twice) goes to the
+ * conversation their entry was last written in.
  */
 
 import { resolveContactRef } from "../../flowdown/runtime/contacts.js";
+import type { TeamChatRemoteAuthor } from "../../sessions/remote-author.js";
 import type { A2aContext } from "../store/types.js";
 import { listA2aHostedConversations } from "./admission.js";
+import { participantAuthor } from "./participants.js";
 import { readSessionParticipantsWithContacts, type SessionParticipantWithContact } from "./speaker-label.js";
 
 /** One party a send can go to, as the model may be told of them: never an internal id. */
@@ -38,6 +47,12 @@ export type A2aHostedRecipient = {
   handle?: string;
   /** Their contact's current name, else the name they arrived with. */
   name: string;
+  /**
+   * The speaker the send's row names as its addressee, as their entry stores
+   * them. Absent when the send is to a conversation rather than one speaker of
+   * it: nobody has spoken yet, or several have and none was named.
+   */
+  addressee?: TeamChatRemoteAuthor;
 };
 
 export type A2aHostedRecipientChoice =
@@ -50,33 +65,41 @@ export type A2aHostedRecipientDeps = {
   resolveContact?: typeof resolveContactRef;
 };
 
-/** What the model is told when the other side has not spoken yet, so has no name. */
+/** What the model is told when the send names no one speaker, so has no name. */
 const UNNAMED_OTHER_SIDE = "the other side";
 
-function recipientsOf(
-  conversations: A2aContext[],
-  participants: SessionParticipantWithContact[],
-): Array<A2aHostedRecipient & { contactId?: string; order: number }> {
-  return conversations.map((conversation) => {
-    // The entry keeps a changed speaker at the end, so the index is how
-    // recently each conversation's speaker last changed.
-    const order = participants.findIndex((row) => row.id === conversation.contextKey);
-    const participant = order >= 0 ? participants[order] : undefined;
-    return {
-      conversation,
-      ...(participant?.contact?.handle ? { handle: participant.contact.handle } : {}),
-      ...(participant?.contactId ? { contactId: participant.contactId } : {}),
-      name: participant?.contact?.displayName ?? participant?.displayName ?? UNNAMED_OTHER_SIDE,
-      order,
-    };
+/** One speaker on one of the chat's live conversations, with how recently their entry was written. */
+type Speaker = { conversation: A2aContext; participant: SessionParticipantWithContact; order: number };
+
+function speakersOf(conversations: A2aContext[], participants: SessionParticipantWithContact[]): Speaker[] {
+  const live = new Map(conversations.map((conversation) => [conversation.contextKey, conversation]));
+  const speakers: Speaker[] = [];
+  // The entry keeps a new or changed speaker at the end, so the index is how
+  // recently each speaker's entry was written.
+  participants.forEach((participant, order) => {
+    const conversation = live.get(participant.id);
+    if (conversation) {
+      speakers.push({ conversation, participant, order });
+    }
   });
+  return speakers;
+}
+
+function recipientOf(speaker: Speaker): A2aHostedRecipient {
+  const { participant } = speaker;
+  return {
+    conversation: speaker.conversation,
+    ...(participant.contact?.handle ? { handle: participant.contact.handle } : {}),
+    name: participant.contact?.displayName ?? participant.displayName,
+    addressee: participantAuthor(participant),
+  };
 }
 
 /** `c-7kq2 "Easy (acme)", c-9a01 "Betsy (max.example)"`: every handle in the chat, once. */
-function listHandles(recipients: A2aHostedRecipient[]): string {
+function listHandles(speakers: Speaker[]): string {
   const seen = new Set<string>();
   const named: string[] = [];
-  for (const recipient of recipients) {
+  for (const recipient of speakers.map(recipientOf)) {
     if (recipient.handle && !seen.has(recipient.handle)) {
       seen.add(recipient.handle);
       named.push(`${recipient.handle} ${JSON.stringify(recipient.name)}`);
@@ -104,9 +127,15 @@ function resolveSafely(to: string, resolve: typeof resolveContactRef): string | 
   }
 }
 
+/** The send to the chat's one conversation when no speaker was named. */
+function onlyConversation(conversation: A2aContext, speakers: Speaker[]): A2aHostedRecipient {
+  const [only, ...more] = speakers.filter((speaker) => speaker.conversation === conversation);
+  return only && more.length === 0 ? recipientOf(only) : { conversation, name: UNNAMED_OTHER_SIDE };
+}
+
 /**
- * Pick the conversation a send from `sessionKey` goes to, by the handle in
- * `to` or, with one other side, by nothing.
+ * Pick the conversation a send from `sessionKey` goes to, and the speaker it
+ * is addressed to, by the handle in `to` or, with one other side, by nothing.
  */
 export function chooseA2aHostedRecipient(params: {
   sessionKey: string;
@@ -118,38 +147,38 @@ export function chooseA2aHostedRecipient(params: {
     return { kind: "none" };
   }
   const to = params.to?.trim() ?? "";
-  // One entry read and one point read per party, and only when it matters:
+  // One entry read and one point read per speaker, and only when it matters:
   // one other side and no `to` still reads it, for the name the result gives.
-  const recipients = recipientsOf(
+  const speakers = speakersOf(
     conversations,
     readParticipantsSafely(params.sessionKey, params.deps?.readParticipants ?? readSessionParticipantsWithContacts),
   );
   if (!to) {
-    const [only] = recipients;
-    if (recipients.length === 1 && only) {
-      return { kind: "chosen", recipient: withoutInternals(only) };
+    const [only] = conversations;
+    if (conversations.length === 1 && only) {
+      return { kind: "chosen", recipient: onlyConversation(only, speakers) };
     }
     return {
       kind: "refused",
-      error: `This chat has more than one other side, so name who with to: ${listHandles(recipients)}.`,
+      error: `This chat has more than one other side, so name who with to: ${listHandles(speakers)}.`,
     };
   }
-  const contactId = resolveSafely(to, params.deps?.resolveContact ?? resolveContactRef);
-  const matching = contactId ? recipients.filter((recipient) => recipient.contactId === contactId) : [];
+  const resolve = params.deps?.resolveContact ?? resolveContactRef;
+  const contactId = resolveSafely(to, resolve);
+  // A speaker's entry may name a contact since merged into the one the handle
+  // resolves to, so an entry that does not match directly is resolved too.
+  const matching = contactId
+    ? speakers.filter(({ participant }) => {
+        const own = participant.contactId;
+        return own !== undefined && (own === contactId || resolveSafely(own, resolve) === contactId);
+      })
+    : [];
   const chosen = matching.toSorted((a, b) => b.order - a.order)[0];
   if (!chosen) {
     return {
       kind: "refused",
-      error: `Nobody in this chat is ${JSON.stringify(to)}. Name who with to: ${listHandles(recipients)}.`,
+      error: `Nobody in this chat is ${JSON.stringify(to)}. Name who with to: ${listHandles(speakers)}.`,
     };
   }
-  return { kind: "chosen", recipient: withoutInternals(chosen) };
-}
-
-function withoutInternals(recipient: A2aHostedRecipient & { contactId?: string; order: number }): A2aHostedRecipient {
-  return {
-    conversation: recipient.conversation,
-    ...(recipient.handle ? { handle: recipient.handle } : {}),
-    name: recipient.name,
-  };
+  return { kind: "chosen", recipient: recipientOf(chosen) };
 }

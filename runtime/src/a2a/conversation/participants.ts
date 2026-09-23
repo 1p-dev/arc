@@ -285,14 +285,3 @@ export function participantAuthor(participant: SessionParticipant): TeamChatRemo
     ...(participant.avatarRef ? { avatarRef: participant.avatarRef } : {}),
   };
 }
-
-/**
- * The speaker of this conversation whose entry was written last, as the
- * addressee of a send back to them, or undefined before anybody has spoken.
- */
-export function readA2aConversationAddressee(conversation: Conversation): TeamChatRemoteAuthor | undefined {
-  const participant = (loadSessionEntry(conversation.localSessionKey).entry?.participants ?? []).findLast(
-    (row) => row.id === conversation.contextKey,
-  );
-  return participant ? participantAuthor(participant) : undefined;
-}

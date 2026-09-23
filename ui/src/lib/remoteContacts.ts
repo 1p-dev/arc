@@ -245,12 +245,19 @@ function readSpeakerContact(value: unknown): RemoteSpeakerContact | undefined {
  * The speakers a shared chat can name by contact, by `remoteSpeakerKey`, and
  * every key the chat has a participant for (with a contact or without one).
  * Rows that will not read are dropped, never guessed at.
+ *
+ * ONE ENTRY PER SPEAKER PER CONVERSATION arrives (the runtime's
+ * `a2a/conversation/participants.ts`), so each voice in a conversation is named
+ * by its own contact. Two entries with one key and DIFFERENT contacts (two
+ * people on one connection who arrived with the same kind and name) are not
+ * guessed between: the key draws the stored name, as the model's tag does.
  */
 export function speakerContactIndex(participants: readonly unknown[]): {
   contacts: Map<string, RemoteSpeakerContact>;
   keys: Set<string>;
 } {
   const contacts = new Map<string, RemoteSpeakerContact>();
+  const conflicted = new Set<string>();
   const keys = new Set<string>();
   for (const value of participants) {
     if (!value || typeof value !== "object" || Array.isArray(value)) continue;
@@ -262,7 +269,11 @@ export function speakerContactIndex(participants: readonly unknown[]): {
     const key = remoteSpeakerKey({ peerId, kind, displayName });
     keys.add(key);
     const contact = readSpeakerContact(row.contact);
-    if (contact) contacts.set(key, contact);
+    if (!contact) continue;
+    const held = contacts.get(key);
+    if (held && held.id !== contact.id) conflicted.add(key);
+    contacts.set(key, contact);
   }
+  for (const key of conflicted) contacts.delete(key);
   return { contacts, keys };
 }

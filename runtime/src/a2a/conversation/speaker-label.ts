@@ -16,12 +16,17 @@
  * so every provider request of the turn shows the same tags, and the next turn
  * makes a new one and sees a rename made in between.
  *
- * A MESSAGE IS MATCHED TO ITS SPEAKER by the author block it was stored with
- * (kind, name, connection), against the participant row that says which
- * contact that speaker is. The entry keeps each conversation's LATEST speaker,
- * so a message from an earlier speaker in a conversation somebody else has
- * since spoken in, or from a row written before contacts, has no match and its
- * tag falls back to the stored name with no handle. Never wrong, only plainer.
+ * A MESSAGE IS MATCHED TO ITS OWN SPEAKER by the author block it was stored
+ * with (kind, name, connection), against the participant entries that say
+ * which contact each speaker is. The entry keeps every speaker of every
+ * conversation (`participants.ts`), so an earlier speaker in a conversation
+ * somebody else has since spoken in keeps their handle and ✓. When the row
+ * names the conversation it went to (the agent's own send, below), only that
+ * conversation's entries count. Two entries that match one author block and
+ * name DIFFERENT contacts (two people on one connection who arrived with the
+ * same kind and name) are not guessed between: the tag falls back to the
+ * stored name with no handle, as it does for a row written before contacts.
+ * Never wrong, only plainer.
  *
  * Never throws: a directory or store that cannot answer is the fallback tag.
  */
@@ -80,13 +85,14 @@ export function createRemoteSpeakerResolver(sessionKey: string | undefined): Rem
     }
     try {
       participants ??= readParticipants(sessionKey);
-      const participant = participants.find(
+      const matching = participants.filter(
         (row) =>
           row.contactId !== undefined &&
           speaks(row, author) &&
           (conversationRef === undefined || a2aConversationRef(row.id) === conversationRef),
       );
-      if (!participant?.contactId) {
+      const participant = matching[0];
+      if (!participant?.contactId || matching.some((row) => row.contactId !== participant.contactId)) {
         return undefined;
       }
       const key = `${participant.contactId}/${participant.channelId ?? ""}`;

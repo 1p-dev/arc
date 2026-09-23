@@ -100,6 +100,64 @@ describe("a remote speaker's tag", () => {
     expect(tagOf(nextTurn[0])).toBe(`[remote agent "Rae from Acme support" ${contact.handle}]`);
   });
 
+  it("gives each voice on one conversation its own tag, handle and ✓, whoever spoke last", async () => {
+    const { contact: rae } = await seedRae();
+    // Their operator speaks in the SAME conversation after Rae: a contact of
+    // her own, on a channel nobody verified.
+    const dana = createContact({ displayName: "Dana (of acme)", kind: "external", isAgent: false });
+    const danaChannel = addChannel({ contactId: dana.id, channel: "a2a", address: "key-1/dana" });
+    await recordA2aConversationParticipant(CONVERSATION, DANA, {
+      contactId: dana.id,
+      channelId: danaChannel.id,
+      isAgent: false,
+    });
+
+    const annotated = annotateIncomingTeamChatMessagesForModel(
+      [peerTurn("first", RAE), peerTurn("second", DANA), peerTurn("third", RAE)],
+      createRemoteSpeakerResolver(CHAT),
+    );
+    expect(annotated.map(tagOf)).toEqual([
+      `[remote agent "Rae (of acme)" ✓ ${rae.handle}]`,
+      `[remote person "Dana (of acme)" ${dana.handle}]`,
+      `[remote agent "Rae (of acme)" ✓ ${rae.handle}]`,
+    ]);
+    // And the page's read carries both.
+    expect(readSessionParticipantsWithContacts(CHAT).map((row) => row.contact?.handle)).toEqual([
+      rae.handle,
+      dana.handle,
+    ]);
+  });
+
+  it("names nobody when one author block matches two different contacts, and reads an old entry as its speaker", async () => {
+    // As written when a conversation kept one speaker: no speaker key.
+    const rae = createContact({ displayName: "Rae (of acme)", kind: "external", isAgent: true });
+    const loaded = loadSessionEntry(CHAT);
+    await upsertSessionStoreEntry({
+      storePath: loaded.storePath,
+      sessionKey: loaded.canonicalKey,
+      entry: {
+        sessionId: "session-1",
+        updatedAt: 1_000,
+        participants: [{ id: CONVERSATION.contextKey, ...RAE, contactId: rae.id, isAgent: true }],
+      },
+    });
+    expect(createRemoteSpeakerResolver(CHAT)(RAE)?.handle).toBe(rae.handle);
+
+    // A second speaker on the same connection arrived with the same kind and
+    // name and is somebody else: the row cannot say which, so no handle.
+    const namesake = createContact({ displayName: "Another Rae", kind: "external", isAgent: true });
+    await recordA2aConversationParticipant(
+      { ...CONVERSATION, contextKey: "grant-1:ctx-2" },
+      RAE,
+      { contactId: namesake.id, channelId: "cch_other", isAgent: true },
+      { speakerKey: "s:00000000000000ff" },
+    );
+    const resolve = createRemoteSpeakerResolver(CHAT);
+    expect(resolve(RAE)).toBeUndefined();
+    // A row that says its conversation still finds its own.
+    expect(resolve(RAE, a2aConversationRef("grant-1:ctx-2"))?.handle).toBe(namesake.handle);
+  });
+
   it("falls back to the stored name with no handle for a speaker with no contact", async () => {
     await seedRae();
     // Dana spoke on a row written before contacts, or while the directory
