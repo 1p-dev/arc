@@ -233,7 +233,11 @@ describe("a join with a valid invite", () => {
       expect(outcome.state.status, text).toBe("delivered");
     }
     expect(delivered.map((params) => params.sessionKey)).toEqual([room.sessionKey, room.sessionKey]);
-    expect(delivered.map((params) => params.input.inputProvenance?.remoteAuthor?.displayName)).toEqual(["Rae", "Dana"]);
+    expect(
+      delivered.map((params) =>
+        params.input.kind === "user" ? params.input.inputProvenance?.remoteAuthor?.displayName : undefined,
+      ),
+    ).toEqual(["Rae", "Dana"]);
     const participants = loadSessionEntry(room.sessionKey).entry?.participants ?? [];
     expect(participants.map((row) => row.displayName).toSorted()).toEqual(["Dana", "Rae"]);
     const contacts = new Set(participants.map((row) => row.contactId));
