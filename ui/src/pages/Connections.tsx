@@ -29,7 +29,7 @@ import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
  * Agent Sharing (`CONNECTIONS_PAGE_LABEL`; the code keeps the old word
  * "connections"): the page where a person pairs this installation with another.
  *
- * It sits in Admin > Communications, after Webhooks, with the other ways
+ * It sits first in Admin > Communications, with the other ways
  * somebody outside reaches an agent here (operator, 2026-09-23; it was under
  * Security before). It is also the page the runtime already names: the refusal
  * an agent gets for touching a code, and all three pairing cards, tell the

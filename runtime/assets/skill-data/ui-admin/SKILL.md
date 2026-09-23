@@ -32,10 +32,10 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Image Models (`/admin/images`) | the `ui-images` skill | the default image-generation model the image tool uses |
 | Voice (`/admin/voice`) | the `ui-voice` skill | voice defaults + health; real per-agent voice lives on the agent page |
 | LLM Endpoints (`/admin/endpoints`) | the `ui-endpoints` skill | the OpenAI- and Anthropic-compatible base URLs for external apps, with quickstarts |
+| Agent Sharing (`/admin/agent-sharing`) | the `ui-agent-sharing` skill | sharing an agent with another Easy installation, and public links, in five tabs: Shared by you, Requests (`/admin/agent-sharing/requests`), Shared with you (`/admin/agent-sharing/shared-with-you`), Public links (`/admin/agent-sharing/public-links`) and People & agents (`/admin/agent-sharing/people`, everybody who talked to an agent here, as contacts) |
 | Messaging (`/admin/channels`) | the `ui-messaging` skill | registered messaging and email connections; status, connect and test |
 | Phone lines (`/admin/phone-lines`) | the `ui-phone-lines` skill | the telephone lines agents answer and call from: numbers, the URLs for the provider, test, edit, remove, and the recent calls with a link into each call's chat |
 | Webhooks (`/admin/webhooks`) | the `webhooks` skill | inbound webhook endpoints that trigger flows/agents |
-| Agent Sharing (`/admin/agent-sharing`) | the `ui-agent-sharing` skill | sharing an agent with another Easy installation, and public links, in five tabs: Shared by you, Requests (`/admin/agent-sharing/requests`), Shared with you (`/admin/agent-sharing/shared-with-you`), Public links (`/admin/agent-sharing/public-links`) and People & agents (`/admin/agent-sharing/people`, everybody who talked to an agent here, as contacts) |
 | Alerts (`/admin/alerts`) | the `communication` skill | operator alert rules (how the platform reaches the operator) |
 | Vault (`/admin/vault`) | the `ui-vault` skill | searchable encrypted credentials and secure notes, safe metadata, access, rotation, deletion, lock status and migration controls |
 | API keys (`/admin/api-keys`) | the `ui-endpoints` skill | the keys external apps use to reach this installation through its LLM endpoints, and harness keys for a coding harness connecting over MCP: create with an optional expiry, revoke, and see last use |

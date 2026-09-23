@@ -303,14 +303,14 @@ afterEach(() => {
 });
 
 describe("Connections page", () => {
-  it("is reachable from the Admin menu as Agent Sharing, under Communications after Webhooks", () => {
+  it("is reachable from the Admin menu as Agent Sharing, first under Communications", () => {
     // Operator, 2026-09-23: renamed from Connections (and its address from
-    // /admin/connections) and moved out of Security.
+    // /admin/connections), moved out of Security, and put first in its group.
     const communications = ADMIN_NAV.find((node) => node.label === "Communications");
     const rows = communications?.children?.map((child) => child.to) ?? [];
     const row = communications?.children?.find((child) => child.to === "/admin/agent-sharing");
     expect(row?.label).toBe("Agent Sharing");
-    expect(rows.indexOf("/admin/agent-sharing")).toBe(rows.indexOf("/admin/webhooks") + 1);
+    expect(rows[0]).toBe("/admin/agent-sharing");
     const security = ADMIN_NAV.find((node) => node.key === "admin-security");
     expect(security?.children?.some((child) => child.to === "/admin/agent-sharing")).toBe(false);
   });
