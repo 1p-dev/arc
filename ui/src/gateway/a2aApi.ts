@@ -86,6 +86,8 @@ export function a2aPublish(
     description?: string;
     /** Mint a new link, so the one already given out stops working. */
     newLink?: boolean;
+    /** Where new chats with it land. Null puts them back in the default project; absent leaves it. */
+    projectId?: string | null;
   },
 ): Promise<A2aPublishResult> {
   return call<A2aPublishResult>(gateway, A2A_RPC.publish, params);
