@@ -139,7 +139,7 @@ describe("orchestration schema: a fresh store", () => {
     expect(schemaObjects(reopen())).toEqual(before);
   });
 
-  it("gives contacts every column added after the first schema, the picture, who filed it, and the description line last", () => {
+  it("gives contacts every column added after the first schema, the picture, who filed it, the description line, and the merge pointer last", () => {
     expect(columns(getOrchestrationDb(), "contacts")).toEqual([
       "id",
       "listId",
@@ -156,7 +156,10 @@ describe("orchestration schema: a fresh store", () => {
       "avatarRef",
       "avatarSource",
       "description",
+      "mergedInto",
     ]);
+    // Merges re-point by the pointer and a deletion takes its tombstones by it.
+    expect(hasIndex(getOrchestrationDb(), "idx_contacts_merged_into")).toBe(true);
   });
 
   it("stamps the flowdown schema version and seeds the main contact list", () => {

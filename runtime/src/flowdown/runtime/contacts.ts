@@ -350,6 +350,8 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
   if (current.operatorCard && !isOperatorCardShape(next)) {
     throw new OperatorCardProtectedError("change");
   }
+  // The live row: `id` may name a contact merged into this one.
+  const liveId = current.id;
   const description =
     patch.description === undefined ? (current.description ?? null) : readContactDescription(patch.description);
   const now = nowIso();
@@ -370,26 +372,36 @@ export function updateContact(id: string, patch: UpdateContactInput): Contact | 
         next.metadata == null ? null : JSON.stringify(next.metadata),
         JSON.stringify(next.tags),
         now,
-        id,
+        liveId,
       ),
     );
   // If the contact's list changed, sync child channel rows so the
   // UNIQUE(listId, channel, address) constraint applies in the new
-  // partition.
+  // partition, and take the contacts merged into it along: a tombstone lives
+  // in its target's list, so a list is never kept from deletion by a row
+  // nobody can see.
   if (next.listId !== current.listId) {
     getDb()
       .prepare(`UPDATE contact_channels SET listId = ?, updatedAt = ? WHERE contactId = ?`)
-      .run(...sqlParams(next.listId, now, id));
+      .run(...sqlParams(next.listId, now, liveId));
+    getDb()
+      .prepare(`UPDATE contacts SET listId = ? WHERE mergedInto = ?`)
+      .run(...sqlParams(next.listId, liveId));
   }
-  return getContact(id);
+  return getContact(liveId);
 }
 
+/**
+ * Delete a contact: the live one `id` names (a merged contact's id names the
+ * contact it went into), with its channels and the contacts merged into it,
+ * whose only purpose was to resolve to it.
+ */
 export function deleteContact(id: string): boolean {
-  const held = getDb().prepare("SELECT avatarSource, listId, kind, isPrimary FROM contacts WHERE id = ?").get(id) as
-    | Row
-    | undefined;
+  const held = readLiveContactRow(id);
+  if (!held) {
+    return false;
+  }
   if (
-    held &&
     isOperatorCardShape({
       listId: (held.listId as string | null) ?? MAIN_LIST_ID,
       kind: String(held.kind),
@@ -398,13 +410,25 @@ export function deleteContact(id: string): boolean {
   ) {
     throw new OperatorCardProtectedError("delete");
   }
-  // Channel rows cascade via ON DELETE CASCADE.
-  const result = getDb().prepare("DELETE FROM contacts WHERE id = ?").run(id);
+  const liveId = String(held.id);
+  const db = getDb();
+  const tombstones = db.prepare("SELECT id, avatarSource FROM contacts WHERE mergedInto = ?").all(liveId) as Row[];
+  // Channel rows cascade via ON DELETE CASCADE. The tombstones go after the
+  // contact: one left behind by a failure between the two points at nothing
+  // and resolves to nothing, which is what a deleted contact does.
+  const result = db.prepare("DELETE FROM contacts WHERE id = ?").run(liveId);
   const removed = Number(result.changes) > 0;
-  if (removed && held?.avatarSource === "operator") {
-    // The operator's upload is this contact's alone, so it goes with the row.
+  if (removed && tombstones.length > 0) {
+    db.prepare("DELETE FROM contacts WHERE mergedInto = ?").run(liveId);
+  }
+  if (removed) {
+    // The operator's upload is this contact's alone, so it goes with the row,
+    // as does one a merged contact brought (kept under that contact's key).
     // After the delete and never in its way: a file left behind is only disk.
-    void removeA2aSharedAvatar(contactAvatarKey(id)).catch(() => undefined);
+    const uploaded = [held, ...tombstones].filter((row) => row.avatarSource === "operator");
+    for (const row of uploaded) {
+      void removeA2aSharedAvatar(contactAvatarKey(String(row.id))).catch(() => undefined);
+    }
   }
   return removed;
 }
@@ -423,9 +447,16 @@ export function resolveContactRef(value: string): string | null {
   if (!trimmed) {
     return null;
   }
-  const row = CONTACT_HANDLE_PATTERN.test(trimmed)
-    ? (getDb().prepare("SELECT id FROM contacts WHERE handle = ?").get(trimmed) as Row | undefined)
-    : (getDb().prepare("SELECT id FROM contacts WHERE id = ?").get(trimmed) as Row | undefined);
+  // A merged contact's id or handle names the contact it went into: one hop,
+  // because merges collapse chains, and nothing when that contact is gone.
+  const column = CONTACT_HANDLE_PATTERN.test(trimmed) ? "handle" : "id";
+  const row = getDb()
+    .prepare(
+      `SELECT CASE WHEN c.mergedInto IS NULL THEN c.id ELSE t.id END AS id
+         FROM contacts c LEFT JOIN contacts t ON t.id = c.mergedInto AND t.mergedInto IS NULL
+        WHERE c.${column} = ?`,
+    )
+    .get(trimmed) as Row | undefined;
   return typeof row?.id === "string" ? row.id : null;
 }
 
@@ -460,14 +491,18 @@ export type ContactModelLabel = {
 /**
  * One contact's handle, name, agent-or-person and one channel's trust bit, in
  * one point read. For the per-turn tag resolver, which asks once per speaker.
+ * A merged contact's id reads the contact it went into, so a chat's old
+ * participant rows show the merged name with no rewrite.
  */
 export function readContactModelLabel(contactId: string, channelId?: string): ContactModelLabel | null {
   const row = getDb()
     .prepare(
       `SELECT c.id AS id, c.handle AS handle, c.displayName AS displayName, c.isAgent AS isAgent,
               ch.verified AS verified
-         FROM contacts c LEFT JOIN contact_channels ch ON ch.id = ? AND ch.contactId = c.id
-        WHERE c.id = ?`,
+         FROM contacts s
+         JOIN contacts c ON c.id = COALESCE(s.mergedInto, s.id) AND c.mergedInto IS NULL
+         LEFT JOIN contact_channels ch ON ch.id = ? AND ch.contactId = c.id
+        WHERE s.id = ?`,
     )
     .get(...sqlParams(channelId ?? null, contactId)) as Row | undefined;
   if (!row) {
@@ -485,8 +520,25 @@ export function readContactModelLabel(contactId: string, channelId?: string): Co
 // Contacts: read
 // ---------------------------------------------------------------------------
 
-export function getContact(id: string): Contact | null {
+/**
+ * The live row `id` names. A contact merged into another is a tombstone whose
+ * `mergedInto` names the contact it went into; merges collapse chains, so one
+ * hop always reaches a live row, and a pointer at nothing (its target deleted)
+ * reads as nothing. One point read for a live id, two for a merged one.
+ */
+function readLiveContactRow(id: string): Row | undefined {
   const row = getDb().prepare("SELECT * FROM contacts WHERE id = ?").get(id) as Row | undefined;
+  if (!row || row.mergedInto == null) {
+    return row;
+  }
+  return getDb()
+    .prepare("SELECT * FROM contacts WHERE id = ? AND mergedInto IS NULL")
+    .get(textFromUnknown(row.mergedInto)) as Row | undefined;
+}
+
+/** The contact `id` names; a merged contact's id answers the contact it went into. */
+export function getContact(id: string): Contact | null {
+  const row = readLiveContactRow(id);
   if (!row) {
     return null;
   }
@@ -548,6 +600,8 @@ function contactWhere(filter: ListContactsFilter): { clauses: string[]; args: un
   // pass it (e.g. flowdown CLI, older skill recipes).
   clauses.push("listId = ?");
   args.push(filter.listId || MAIN_LIST_ID);
+  // A merged contact is a tombstone kept only so its id and handle resolve.
+  clauses.push("mergedInto IS NULL");
   if (filter.kind) {
     clauses.push("kind = ?");
     args.push(filter.kind);
@@ -563,9 +617,12 @@ function contactWhere(filter: ListContactsFilter): { clauses: string[]; args: un
     // substring match over the serialised form -- deliberately loose, the same
     // way the name match is. An exact, all-of-these-tags filter is still the
     // `tags` parameter, which is unchanged.
-    const needle = `%${filter.query.toLowerCase().trim()}%`;
-    clauses.push("(LOWER(displayName) LIKE ? OR LOWER(tags) LIKE ?)");
-    args.push(needle, needle);
+    // A handle (`c-7kq2`) finds its contact exactly, so a picker can be given
+    // the id a chat label shows.
+    const lowered = filter.query.toLowerCase().trim();
+    const needle = `%${lowered}%`;
+    clauses.push("(LOWER(displayName) LIKE ? OR LOWER(tags) LIKE ? OR handle = ?)");
+    args.push(needle, needle, lowered);
   }
   if (filter.channel) {
     // A prefix compared with substr rather than LIKE, so an address carrying
@@ -675,7 +732,7 @@ export function getPrimaryContact(scope: { listId?: string; workspaceId?: string
   const row = getDb()
     .prepare(
       `SELECT * FROM contacts
-         WHERE listId = ? AND kind = ? AND isPrimary = 1
+         WHERE listId = ? AND kind = ? AND isPrimary = 1 AND mergedInto IS NULL
          LIMIT 1`,
     )
     .get(...sqlParams(listId, kind)) as Row | undefined;
@@ -744,13 +801,14 @@ export function addChannel(input: AddChannelInput): ContactChannel {
   // Look up the parent contact's listId so we can denormalise it onto
   // the channel row (UNIQUE(listId, channel, address) lives on the
   // channels table).
-  const parentRow = getDb().prepare("SELECT listId FROM contacts WHERE id = ?").get(input.contactId) as
-    | { listId?: string }
-    | undefined;
+  // A merged contact's id names the contact it went into, so the channel lands
+  // on the live one.
+  const parentRow = readLiveContactRow(input.contactId);
   if (!parentRow) {
     throw new Error(`addChannel: parent contact '${input.contactId}' not found`);
   }
-  const listId = parentRow.listId ?? MAIN_LIST_ID;
+  const contactId = String(parentRow.id);
+  const listId = (parentRow.listId as string | null) ?? MAIN_LIST_ID;
   try {
     getDb()
       .prepare(
@@ -761,7 +819,7 @@ export function addChannel(input: AddChannelInput): ContactChannel {
       .run(
         ...sqlParams(
           id,
-          input.contactId,
+          contactId,
           listId,
           input.channel,
           input.account ?? null,
@@ -1277,6 +1335,308 @@ export function clearOperatorContactAvatarRef(contactId: string): Contact | null
 }
 
 // ---------------------------------------------------------------------------
+// Merging two contacts into one
+// ---------------------------------------------------------------------------
+
+/**
+ * The most a contact's notes (`metadata.notes`) may hold after a merge appends
+ * the merged contact's. A merge that would pass it is refused, never
+ * truncated: the operator trims the notes and merges again.
+ */
+export const CONTACT_NOTES_MAX_LENGTH = 8000;
+
+/** Why a merge was refused, as the RPC and the tool report it. */
+export type ContactMergeRefusal =
+  | "not_found"
+  | "same_contact"
+  | "already_merged"
+  | "operator_card_protected"
+  | "address_in_use"
+  | "notes_too_long";
+
+/** One contact merged into another, as the target's `metadata.mergedFrom` records it. */
+export type ContactMergedFrom = { id: string; handle: string; displayName: string };
+
+export type MergeContactsResult =
+  | {
+      ok: true;
+      /** The target as it now is. */
+      contact: Contact;
+      /** Channels moved onto the target. */
+      movedChannels: number;
+      /** Channels dropped because the target already had the same address (the verified copy kept). */
+      droppedChannels: number;
+    }
+  | { ok: false; error: ContactMergeRefusal; message: string };
+
+type MergeRefusedSignal = { refused: ContactMergeRefusal; message: string };
+
+function readContactRowByRef(ref: string): Row | undefined {
+  const trimmed = ref.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const column = CONTACT_HANDLE_PATTERN.test(trimmed) ? "handle" : "id";
+  return getDb().prepare(`SELECT * FROM contacts WHERE ${column} = ?`).get(trimmed) as Row | undefined;
+}
+
+function rowIsOperatorCard(row: Row): boolean {
+  return isOperatorCardShape({
+    listId: (row.listId as string | null) ?? MAIN_LIST_ID,
+    kind: String(row.kind),
+    isPrimary: Number(row.isPrimary) === 1,
+  });
+}
+
+function readMergedFrom(value: unknown): ContactMergedFrom[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") {
+      return [];
+    }
+    const { id, handle, displayName } = entry as Record<string, unknown>;
+    return typeof id === "string"
+      ? [{ id, handle: typeof handle === "string" ? handle : "", displayName: textFromUnknown(displayName ?? "") }]
+      : [];
+  });
+}
+
+function metadataObject(row: Row): Record<string, unknown> {
+  const parsed = row.metadata == null ? null : safeJson(row.metadata);
+  return parsed && !Array.isArray(parsed) ? { ...parsed } : {};
+}
+
+function tagsOf(row: Row): string[] {
+  const parsed = safeJson(row.tags);
+  return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+}
+
+/**
+ * Merge `from` into `into`: the same person or agent seen through two
+ * channels, linked by the operator or an agent after a real check, never by a
+ * name match (`planning/a2a-agent-sharing/contacts-for-remote-parties.md`
+ * item 5).
+ *
+ * ONE TRANSACTION. `from`'s channels move onto `into` and into its list; where
+ * `into` already holds the same (channel, address), one copy is kept (the
+ * verified one, else `into`'s). Tags are united. `from`'s description and notes
+ * are appended to `into`'s notes under a "Merged from <name> (<handle>)" line,
+ * or the merge is refused when that would pass `CONTACT_NOTES_MAX_LENGTH`.
+ * `into` keeps its picture, taking `from`'s (and who filed it) only when it has
+ * none, and the connection `from` arrived over when it has none, so a moved
+ * remote channel still names its connection. `into`'s metadata records
+ * `mergedFrom`, `mergedAt` and `mergedBy`.
+ *
+ * NO CHAT IS REWRITTEN. `from` stays as a tombstone (`mergedInto`), in `into`'s
+ * list, so its id and handle keep resolving: every reader follows the pointer
+ * one hop, so a chat's participant rows holding `from`'s id show `into`'s name
+ * and face. Chains collapse here: contacts already merged into `from` are
+ * re-pointed at `into`, and a merged contact can be neither side.
+ *
+ * Refused: the same contact on both sides, either side already merged, either
+ * side the operator's card, a moved address another contact in `into`'s list
+ * already holds, notes over the cap. `by` is `operator` or `agent:<id>`, from
+ * the trusted context.
+ */
+export async function mergeContacts(params: { from: string; into: string; by: string }): Promise<MergeContactsResult> {
+  const outcome = await runOrchestrationWrite(
+    ():
+      | { ok: true; intoId: string; movedChannels: number; droppedChannels: number; orphanedUpload: string | null }
+      | MergeRefusedSignal => {
+      const db = getDb();
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const result = mergeInTx(db, params);
+        if ("refused" in result) {
+          db.exec("ROLLBACK");
+          return result;
+        }
+        db.exec("COMMIT");
+        return result;
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  );
+  if ("refused" in outcome) {
+    return { ok: false, error: outcome.refused, message: outcome.message };
+  }
+  if (outcome.orphanedUpload) {
+    // The operator's upload of `from` that `into` did not take is nobody's now.
+    void removeA2aSharedAvatar(contactAvatarKey(outcome.orphanedUpload)).catch(() => undefined);
+  }
+  const contact = getContact(outcome.intoId);
+  if (!contact) {
+    throw new Error(`mergeContacts: ${outcome.intoId} not visible after merge`);
+  }
+  return {
+    ok: true,
+    contact,
+    movedChannels: outcome.movedChannels,
+    droppedChannels: outcome.droppedChannels,
+  };
+}
+
+function mergeInTx(
+  db: ReturnType<typeof getDb>,
+  params: { from: string; into: string; by: string },
+):
+  | { ok: true; intoId: string; movedChannels: number; droppedChannels: number; orphanedUpload: string | null }
+  | MergeRefusedSignal {
+  const from = readContactRowByRef(params.from);
+  const into = readContactRowByRef(params.into);
+  if (!from || !into) {
+    return {
+      refused: "not_found",
+      message: `Contact ${JSON.stringify(from ? params.into : params.from)} not found.`,
+    };
+  }
+  const fromId = String(from.id);
+  const intoId = String(into.id);
+  if (fromId === intoId) {
+    return { refused: "same_contact", message: "A contact cannot be merged into itself." };
+  }
+  if (from.mergedInto != null || into.mergedInto != null) {
+    const merged = from.mergedInto != null ? from : into;
+    return {
+      refused: "already_merged",
+      message: `${String(merged.displayName)} was already merged into another contact; merge with that contact instead.`,
+    };
+  }
+  if (rowIsOperatorCard(from) || rowIsOperatorCard(into)) {
+    return {
+      refused: "operator_card_protected",
+      message: "The operator's own contact card cannot be merged, in either direction.",
+    };
+  }
+  const now = nowIso();
+  const intoListId = (into.listId as string | null) ?? MAIN_LIST_ID;
+  const fromHandle = handleOf(from);
+  const fromName = String(from.displayName);
+
+  // Notes first: a refusal must come before anything is written.
+  const intoMeta = metadataObject(into);
+  const fromMeta = metadataObject(from);
+  const appended = [readContactDescription(from.description), textFromUnknown(fromMeta.notes ?? "").trim()].filter(
+    Boolean,
+  );
+  const existingNotes = textFromUnknown(intoMeta.notes ?? "").trim();
+  const notes = appended.length
+    ? [existingNotes, [`Merged from ${fromName} (${fromHandle})`, ...appended].join("\n")].filter(Boolean).join("\n\n")
+    : existingNotes;
+  if (notes.length > CONTACT_NOTES_MAX_LENGTH) {
+    return {
+      refused: "notes_too_long",
+      message:
+        `The merged notes would be ${notes.length} characters, over the ${CONTACT_NOTES_MAX_LENGTH} a contact holds. ` +
+        `Shorten the notes of either contact, then merge again.`,
+    };
+  }
+
+  // Channels. Where `into` already has the address, one copy stays: the
+  // verified one, else `into`'s. Another contact in `into`'s list holding it
+  // refuses the merge, since the per-list uniqueness would otherwise fail.
+  const fromChannels = db.prepare("SELECT * FROM contact_channels WHERE contactId = ?").all(fromId) as Row[];
+  let movedChannels = 0;
+  let droppedChannels = 0;
+  for (const channel of fromChannels) {
+    const channelId = String(channel.id);
+    const twin = db
+      .prepare("SELECT id, verified FROM contact_channels WHERE contactId = ? AND channel = ? AND address = ?")
+      .get(...sqlParams(intoId, channel.channel, channel.address)) as Row | undefined;
+    if (twin) {
+      const keepFrom = Number(channel.verified) === 1 && Number(twin.verified) !== 1;
+      const [kept, dropped] = keepFrom ? [channelId, String(twin.id)] : [String(twin.id), channelId];
+      db.prepare("UPDATE contact_channels SET notifyVia = ? WHERE notifyVia = ? AND contactId IN (?, ?)").run(
+        ...sqlParams(kept, dropped, fromId, intoId),
+      );
+      db.prepare("DELETE FROM contact_channels WHERE id = ?").run(dropped);
+      droppedChannels += 1;
+      if (!keepFrom) {
+        continue;
+      }
+    }
+    const holder = db
+      .prepare(
+        "SELECT c.displayName AS displayName FROM contact_channels ch JOIN contacts c ON c.id = ch.contactId WHERE ch.listId = ? AND ch.channel = ? AND ch.address = ? AND ch.contactId NOT IN (?, ?) LIMIT 1",
+      )
+      .get(...sqlParams(intoListId, channel.channel, channel.address, fromId, intoId)) as Row | undefined;
+    if (holder) {
+      return {
+        refused: "address_in_use",
+        message: `${String(holder.displayName)} already holds ${String(channel.channel)} address ${JSON.stringify(String(channel.address))} in the target's list; resolve that first.`,
+      };
+    }
+    db.prepare("UPDATE contact_channels SET contactId = ?, listId = ?, updatedAt = ? WHERE id = ?").run(
+      ...sqlParams(intoId, intoListId, now, channelId),
+    );
+    movedChannels += 1;
+  }
+
+  // Tags, united in `into`'s order then `from`'s new ones.
+  const tags = [...new Set([...tagsOf(into), ...tagsOf(from)])];
+
+  // History: `from`, and whatever had been merged into `from` (re-pointed below).
+  const mergedFrom = [
+    ...readMergedFrom(intoMeta.mergedFrom),
+    { id: fromId, handle: fromHandle, displayName: fromName },
+    ...readMergedFrom(fromMeta.mergedFrom),
+  ];
+  const nextMeta: Record<string, unknown> = {
+    ...intoMeta,
+    ...(notes ? { notes } : {}),
+    mergedFrom,
+    mergedAt: now,
+    mergedBy: params.by,
+  };
+  if (nextMeta.connection === undefined && fromMeta.connection !== undefined) {
+    nextMeta.connection = fromMeta.connection;
+    if (nextMeta.claimedName === undefined && fromMeta.claimedName !== undefined) {
+      nextMeta.claimedName = fromMeta.claimedName;
+    }
+  }
+
+  // The picture: `into`'s, else `from`'s with who filed it.
+  const intoAvatar = localContactAvatarRef(into.avatarRef);
+  const fromAvatar = localContactAvatarRef(from.avatarRef);
+  const takeAvatar = !intoAvatar && fromAvatar !== null;
+  const orphanedUpload = !takeAvatar && fromAvatar && from.avatarSource === "operator" ? fromId : null;
+  db.prepare(
+    `UPDATE contacts
+        SET tags = ?, metadata = ?,
+            avatarRef = CASE WHEN ? = 1 THEN ? ELSE avatarRef END,
+            avatarSource = CASE WHEN ? = 1 THEN ? ELSE avatarSource END,
+            updatedAt = ?
+      WHERE id = ?`,
+  ).run(
+    ...sqlParams(
+      JSON.stringify(tags),
+      JSON.stringify(nextMeta),
+      takeAvatar ? 1 : 0,
+      fromAvatar,
+      takeAvatar ? 1 : 0,
+      takeAvatar ? readAvatarSource(from.avatarSource) : null,
+      now,
+      intoId,
+    ),
+  );
+
+  // `from` becomes a tombstone in `into`'s list (never a primary there), and
+  // anything merged into it points at `into` instead, so a pointer is always
+  // one hop from a live contact.
+  db.prepare("UPDATE contacts SET mergedInto = ?, listId = ?, isPrimary = 0, updatedAt = ? WHERE id = ?").run(
+    ...sqlParams(intoId, intoListId, now, fromId),
+  );
+  db.prepare("UPDATE contacts SET mergedInto = ?, listId = ? WHERE mergedInto = ?").run(
+    ...sqlParams(intoId, intoListId, fromId),
+  );
+  return { ok: true, intoId, movedChannels, droppedChannels, orphanedUpload };
+}
+
+// ---------------------------------------------------------------------------
 // Contact lists: CRUD
 // ---------------------------------------------------------------------------
 
@@ -1345,9 +1705,11 @@ export function deleteContactList(id: string): boolean {
   }
   // Refuse to drop a list that still has contacts in it. The caller
   // should move the contacts to another list first (or delete them).
-  const occupants = getDb().prepare("SELECT COUNT(*) as n FROM contacts WHERE listId = ?").get(id) as
-    | { n: number }
-    | undefined;
+  // Live contacts only: a merged contact lives in its target's list and goes
+  // with it, so one left here points at a contact already gone.
+  const occupants = getDb()
+    .prepare("SELECT COUNT(*) as n FROM contacts WHERE listId = ? AND mergedInto IS NULL")
+    .get(id) as { n: number } | undefined;
   if (occupants && occupants.n > 0) {
     throw new Error(
       `Cannot delete contact list '${id}': ${occupants.n} contact(s) still belong to it. Move or delete them first.`,
@@ -1356,6 +1718,7 @@ export function deleteContactList(id: string): boolean {
   const result = getDb().prepare("DELETE FROM contact_lists WHERE id = ?").run(id);
   const deleted = Number(result.changes) > 0;
   if (deleted) {
+    getDb().prepare("DELETE FROM contacts WHERE listId = ? AND mergedInto IS NOT NULL").run(id);
     deleteLinksForEntity("contact_list", id);
   }
   return deleted;
