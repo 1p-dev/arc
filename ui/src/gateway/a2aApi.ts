@@ -86,6 +86,8 @@ export function a2aPublish(
     description?: string;
     /** Mint a new link, so the one already given out stops working. */
     newLink?: boolean;
+    /** Where new chats with it land. Null puts them back in the default project; absent leaves it. */
+    projectId?: string | null;
   },
 ): Promise<A2aPublishResult> {
   return call<A2aPublishResult>(gateway, A2A_RPC.publish, params);
@@ -149,8 +151,13 @@ export function a2aPairPoll(gateway: GatewayClient, requestId: string): Promise<
  * and `a2aPairApprove`. The runtime asks the other installation again itself;
  * nothing this call says about the state is believed.
  */
-export function a2aPairClaim(gateway: GatewayClient, requestId: string): Promise<A2aPairClaimResult> {
-  return call<A2aPairClaimResult>(gateway, A2A_RPC.pairClaim, { requestId });
+export function a2aPairClaim(
+  gateway: GatewayClient,
+  requestId: string,
+  /** The project the person is in, where the imported agent is filed. Absent means the default project. */
+  projectId?: string | null,
+): Promise<A2aPairClaimResult> {
+  return call<A2aPairClaimResult>(gateway, A2A_RPC.pairClaim, projectId ? { requestId, projectId } : { requestId });
 }
 
 export function a2aPairList(

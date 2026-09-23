@@ -22,6 +22,7 @@
  */
 
 import { PAIRING_SCOPE } from "../../gateway/method-scopes.js";
+import { getProject, listProjectsForEntity } from "../../projects/store.js";
 import { roleScopesAllow } from "../../shared/operator-scope-compat.js";
 
 /**
@@ -83,4 +84,35 @@ export function authorizeA2aPairingConfirmation(caller: A2aPairingCaller): A2aPa
     return { ok: false, reason: "human_confirmation_required" };
   }
   return authorizeA2aPairingManagement(caller);
+}
+
+/**
+ * Whether this caller may file something of this instance's into a project: a
+ * publication's conversations (`publish.ts`) or an imported agent
+ * (`outgoing.ts`).
+ *
+ * THE PROJECT HAS TO EXIST, and a project this instance does not have is
+ * refused rather than stored: filed into nothing, the thing would surface with
+ * no home and the error would arrive a section later.
+ *
+ * AND AN AGENT HAS TO BELONG TO IT. Management authority is granted to an agent
+ * unconditionally, so without this an agent could file into ANY project on the
+ * instance. The check is the one the rest of the runtime uses for an agent's
+ * projects, `listProjectsForEntity("agent", id)`, rather than a second rule
+ * invented here, and an agent caller this instance cannot name is refused: it
+ * has no memberships to check. A person holding the pairing scope may use any
+ * project, because membership is a rule about what an AGENT may reach on its
+ * operator's behalf, not a rule about the operator.
+ */
+export function mayFileIntoA2aProject(caller: A2aPairingCaller, projectId: string): boolean {
+  if (!getProject(projectId)) {
+    return false;
+  }
+  if (caller.kind !== "agent") {
+    return true;
+  }
+  return (
+    caller.agentId !== undefined &&
+    listProjectsForEntity("agent", caller.agentId).some((project) => project.id === projectId)
+  );
 }

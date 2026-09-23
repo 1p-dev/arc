@@ -18,6 +18,10 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { listAgentEntries } from "../../commands/agents.config.js";
+import { loadConfig } from "../../config/config.js";
+import { createProject, linkEntity, listLinksForProject, listProjectsForEntity } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { A2A_PAIRING_WIRE_VERSION } from "../contract.js";
 import {
@@ -27,8 +31,13 @@ import {
   normalizeA2aPairingSecret,
 } from "../pairing-code.js";
 import { ensureSelfA2aPeer } from "../service.js";
-import { listA2aGrants, listA2aImportedAgents } from "../store/grants.js";
-import { createA2aPairingRequest, getA2aPairingRequest, listA2aPairingRequests } from "../store/pairing-requests.js";
+import { createA2aGrant, listA2aGrants, listA2aImportedAgents } from "../store/grants.js";
+import {
+  createA2aPairingRequest,
+  deleteA2aPairingRequest,
+  getA2aPairingRequest,
+  listA2aPairingRequests,
+} from "../store/pairing-requests.js";
 import { listA2aPeers, upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
@@ -41,6 +50,7 @@ import {
 import { honestA2aOwner as honestOwnerWithKeys } from "./pairing.test-helpers.js";
 import type { A2aPeerPairingTransport } from "./peer-client.js";
 import { a2aPairingProof } from "./proof.js";
+import { registerImportedAgent } from "./register-imported.js";
 
 const OWNER = createA2aTestKeys();
 const HUMAN: A2aPairingCaller = { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] };
@@ -542,6 +552,122 @@ describe("a genuine pairing", () => {
       state: "approved",
     });
     expect(listA2aImportedAgents()).toHaveLength(1);
+  });
+});
+
+describe("the project an import is filed in", () => {
+  /** A pairing the other side has approved, ready for this side to claim. */
+  async function approvedRequest(caller: A2aPairingCaller = HUMAN) {
+    const owner = honestOwner();
+    const started = await start(owner.transport, caller);
+    const requestId = started.request.requestId;
+    expect(owner.enter(shownCode(requestId, caller))).toBe(true);
+    return { requestId, transport: owner.transport };
+  }
+
+  /** Roster entries that stand for an import, by id. */
+  function importedRosterEntries(): string[] {
+    return listAgentEntries(loadConfig())
+      .filter((entry) => (entry as { runtime?: { type?: string } }).runtime?.type === "a2a")
+      .map((entry) => entry.id);
+  }
+
+  function projectsOf(localAgentId: string): string[] {
+    return listProjectsForEntity("agent", localAgentId).map((project) => project.id);
+  }
+
+  it("files the agent in the project the claim names, and the project's own agent list shows it", async () => {
+    // The operator's report of 2026-09-23: imported from a chat in their own
+    // project, the agent turned up in the default one.
+    const project = createProject({ name: "Acme" });
+    const { requestId, transport } = await approvedRequest();
+    const claimed = await claimOutgoingPairingRequest({ requestId, caller: HUMAN, transport, projectId: project.id });
+    expect(claimed).toMatchObject({ ok: true, state: "approved" });
+    const localAgentId = claimed.ok && claimed.state === "approved" ? claimed.imported.localAgentId : "";
+    expect(projectsOf(localAgentId)).toEqual([project.id]);
+    expect(listLinksForProject(project.id, "agent").map((link) => link.entityId)).toContain(localAgentId);
+    expect(listLinksForProject(DEFAULT_PROJECT_ID, "agent").map((link) => link.entityId)).not.toContain(localAgentId);
+  });
+
+  it("lets an agent file it in a project it belongs to", async () => {
+    const project = createProject({ name: "Acme" });
+    linkEntity("agent", "helper", project.id);
+    const agent: A2aPairingCaller = { kind: "agent", agentId: "helper" };
+    const { requestId, transport } = await approvedRequest(agent);
+    const claimed = await claimOutgoingPairingRequest({ requestId, caller: agent, transport, projectId: project.id });
+    expect(claimed).toMatchObject({ ok: true, state: "approved" });
+    expect(claimed.ok && claimed.state === "approved" && projectsOf(claimed.imported.localAgentId)).toEqual([
+      project.id,
+    ]);
+  });
+
+  it("refuses a project that does not exist, or one an agent caller is not in, and imports nothing", async () => {
+    const foreign = createProject({ name: "Finance" });
+    const refusals: Array<{ caller: A2aPairingCaller; projectId: string }> = [
+      { caller: HUMAN, projectId: "no-such-project" },
+      { caller: { kind: "agent", agentId: "helper" }, projectId: foreign.id },
+      // An agent the runner could not name belongs to nothing.
+      { caller: AGENT, projectId: foreign.id },
+    ];
+    for (const { caller, projectId } of refusals) {
+      const { requestId, transport } = await approvedRequest(caller);
+      expect(await claimOutgoingPairingRequest({ requestId, caller, transport, projectId })).toEqual({
+        ok: false,
+        reason: "unknown_project",
+      });
+      // Refused before anything was asked or written: the request is still
+      // there to claim from the right project, and nothing is on the roster.
+      expect(getA2aPairingRequest(requestId)).not.toBeNull();
+      await deleteA2aPairingRequest(requestId);
+    }
+    expect(listA2aImportedAgents()).toHaveLength(0);
+    expect(listA2aGrants()).toHaveLength(0);
+    expect(importedRosterEntries()).toEqual([]);
+  });
+
+  it("files it nowhere when no project is named, which the default project picks up as before", async () => {
+    const { requestId, transport } = await approvedRequest();
+    const claimed = await claimOutgoingPairingRequest({ requestId, caller: HUMAN, transport });
+    expect(claimed).toMatchObject({ ok: true, state: "approved" });
+    expect(claimed.ok && claimed.state === "approved" && projectsOf(claimed.imported.localAgentId)).toEqual([]);
+  });
+
+  it("does not move an agent that is already imported when it is claimed again from another project", async () => {
+    const first = createProject({ name: "Acme" });
+    const second = createProject({ name: "Finance" });
+    const keys = createA2aTestKeys();
+    const peer = await upsertA2aPeer({ publicKey: keys.publicKey, label: "acme" });
+    const publication = await upsertA2aPublishedAgent({ hostPeerId: peer.peerId, hostAgentId: "researcher" });
+    const grant = await createA2aGrant({
+      direction: "import",
+      granteePeerId: "peer_self",
+      publicationId: publication.publicationId,
+      state: "active",
+    });
+    const made = await registerImportedAgent({ grantId: grant.grantId, peer, publication, projectId: first.id });
+    const again = await registerImportedAgent({ grantId: grant.grantId, peer, publication, projectId: second.id });
+    expect(again).toEqual({ registration: made.registration, created: false });
+    expect(projectsOf(made.registration.localAgentId)).toEqual([first.id]);
+  });
+
+  it("leaves no agent behind when filing it fails, rather than one in the default project", async () => {
+    // The claim checks the project first, so this is the project going away
+    // between that check and the write. The mapping and the membership are one
+    // transaction, and the roster entry written before them is taken back.
+    const keys = createA2aTestKeys();
+    const peer = await upsertA2aPeer({ publicKey: keys.publicKey, label: "acme" });
+    const publication = await upsertA2aPublishedAgent({ hostPeerId: peer.peerId, hostAgentId: "researcher" });
+    const grant = await createA2aGrant({
+      direction: "import",
+      granteePeerId: "peer_self",
+      publicationId: publication.publicationId,
+      state: "active",
+    });
+    await expect(
+      registerImportedAgent({ grantId: grant.grantId, peer, publication, projectId: "gone-project" }),
+    ).rejects.toThrow();
+    expect(listA2aImportedAgents()).toHaveLength(0);
+    expect(importedRosterEntries()).toEqual([]);
   });
 });
 

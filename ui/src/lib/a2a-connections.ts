@@ -136,9 +136,9 @@ export type A2aPublicationRow = {
   /** A local path for a peer's imported picture. Never an absolute URL. */
   avatarPath?: string;
   /**
-   * Which project this publication's conversations belong to, chosen by the
-   * PUBLISHER. Absent means the instance's default project. The page only has
-   * to tolerate it: the picker is section 04's.
+   * Which project this publication's new chats land in, chosen by the
+   * PUBLISHER. Absent means the instance's default project, and so does a
+   * project that has since been deleted.
    */
   projectId?: string;
   /**

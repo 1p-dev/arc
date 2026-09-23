@@ -42,8 +42,8 @@ export const CONNECTIONS_ASSIST_DEFS = [
     },
     summary:
       "The Shared by you tab of Connections: publish one of this installation's own agents with a short profile " +
-      "and get a link to send, mint a new link, stop sharing, and see or end the access of each installation that " +
-      "was approved.",
+      "and get a link to send, choose the project its new chats land in, mint a new link, stop sharing, and see or " +
+      "end the access of each installation that was approved.",
     context: NO_CODES,
     skills: ["ui-connections"],
     panel: PANEL,

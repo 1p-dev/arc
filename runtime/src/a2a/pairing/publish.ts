@@ -23,7 +23,6 @@ import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { loadConfig } from "../../config/config.js";
-import { getProject, listProjectsForEntity } from "../../projects/store.js";
 import { deleteA2aOpenPublication } from "../open/store.js";
 import { a2aGranteeLabel, isA2aOpenGranteePeerId } from "../open/types.js";
 import {
@@ -43,7 +42,7 @@ import {
   upsertA2aPublishedAgent,
 } from "../store/publications.js";
 import type { A2aPublishedAgent } from "../store/types.js";
-import { authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js";
+import { authorizeA2aPairingManagement, mayFileIntoA2aProject, type A2aPairingCaller } from "./authz.js";
 import { appendA2aPairingNotice } from "./notices.js";
 import { a2aShareUrl } from "./peer-client.js";
 
@@ -114,28 +113,12 @@ export async function publishLocalAgent(input: {
   if (!isRegisteredAgentId(loadConfig(), input.agentId)) {
     return { ok: false, reason: "unknown_agent" };
   }
-  // A project this instance does not have is refused rather than stored: a
-  // publication filed into nothing would surface as a conversation with no
-  // home, and the error would arrive a section later.
-  //
-  // AND ONE THIS CALLER MAY NOT USE, which is what the refusal has always been
-  // documented as ("the project named is not one this caller may publish
-  // into") and was not. `getProject` answers existence. Management authority
-  // is granted to an agent unconditionally, so an agent could file its own
-  // publication's conversations into ANY project on the instance -- and section
-  // 02 is what reads `projectId`, so it is worth settling before it does. The
-  // check is the one the rest of the runtime already uses for this question,
-  // `listProjectsForEntity("agent", id)`, and an agent caller this instance
-  // cannot name is refused rather than waved through: an unidentifiable caller
-  // has no memberships to check.
+  // A project this instance does not have, or one an agent caller does not
+  // belong to, is refused rather than stored (`mayFileIntoA2aProject`). Section
+  // 02 is what reads `projectId`: it is where this agent's conversations land.
   const named = typeof input.projectId === "string" ? input.projectId.trim() : "";
-  if (named) {
-    if (!getProject(named)) {
-      return { ok: false, reason: "unknown_project" };
-    }
-    if (input.caller.kind === "agent" && !agentBelongsToProject(input.caller.agentId, named)) {
-      return { ok: false, reason: "unknown_project" };
-    }
+  if (named && !mayFileIntoA2aProject(input.caller, named)) {
+    return { ok: false, reason: "unknown_project" };
   }
 
   // BOUNDED AND SANITISED ON THE WAY IN, through the same rule a peer's text
@@ -214,21 +197,6 @@ function readProfileInput(input: {
     }
   }
   return result;
-}
-
-/**
- * Whether an agent may file a publication into a project.
- *
- * Membership, which is what the rest of the runtime means by an agent's
- * projects (`context-connections/service.ts`, `knowledge/fold-sources`), rather
- * than a second rule invented here. No agent id is no membership: a caller this
- * instance cannot name cannot be a member of anything.
- */
-function agentBelongsToProject(agentId: string | undefined, projectId: string): boolean {
-  if (!agentId) {
-    return false;
-  }
-  return listProjectsForEntity("agent", agentId).some((project) => project.id === projectId);
 }
 
 export type A2aUnpublishResult =

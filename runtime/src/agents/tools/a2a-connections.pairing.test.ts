@@ -51,6 +51,7 @@ import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
 import { upsertA2aPublishedAgent } from "../../a2a/store/publications.js";
 import { db } from "../../a2a/store/rows.js";
 import { A2A_INCOMING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
+import { createProject, linkEntity, listProjectsForEntity, setSessionProjectId } from "../../projects/store.js";
 import { toToolDefinitions } from "../pi-tool-definition-adapter.js";
 import { createA2aConnectionsTool } from "./a2a-connections.js";
 
@@ -75,9 +76,14 @@ function theirPersonEntersTheCode(requestId: string): void {
 type AnyTool = Parameters<typeof toToolDefinitions>[0][number];
 
 /** As the runner calls it, and what the model reads back. */
-async function run(args: Record<string, unknown>, transport?: A2aPeerPairingTransport): Promise<string> {
+async function run(
+  args: Record<string, unknown>,
+  transport?: A2aPeerPairingTransport,
+  chat?: { sessionKey: string; agentId: string },
+): Promise<string> {
   const tool = createA2aConnectionsTool({
     pairingTransport: () => transport ?? owner.transport,
+    ...chat,
   }) as unknown as AnyTool;
   const [definition] = toToolDefinitions([tool]);
   if (!definition) {
@@ -337,6 +343,33 @@ describe("finishing the import", () => {
     expect(listA2aImportedAgents()).toHaveLength(1);
   }, 30_000);
 
+  it("files the agent in the project of the chat the claim was made in, not the default one", async () => {
+    // The operator's report of 2026-09-23: "i added a shared agent in a
+    // project ... but it appeared in the default project, not in mine".
+    const project = createProject({ name: "Acme" });
+    linkEntity("agent", "helper", project.id);
+    const chat = { sessionKey: "agent:helper:chat-in-acme", agentId: "helper" };
+    setSessionProjectId(chat.sessionKey, project.id);
+    const asked = await run({ action: "request", url: SHARE_URL }, undefined, chat);
+    theirPersonEntersTheCode(requestIdIn(asked));
+    const said = await run({ action: "claim", requestId: requestIdIn(asked) }, undefined, chat);
+    expect(said).toContain("Connected");
+    const localAgentId = listA2aImportedAgents()[0]?.localAgentId ?? "no roster row";
+    expect(listProjectsForEntity("agent", localAgentId).map((row) => row.id)).toEqual([project.id]);
+  }, 30_000);
+
+  it("imports nothing into a chat's project the calling agent is not a member of, and says what to do", async () => {
+    const project = createProject({ name: "Finance" });
+    const chat = { sessionKey: "agent:helper:chat-in-finance", agentId: "helper" };
+    setSessionProjectId(chat.sessionKey, project.id);
+    const asked = await run({ action: "request", url: SHARE_URL }, undefined, chat);
+    theirPersonEntersTheCode(requestIdIn(asked));
+    const said = await run({ action: "claim", requestId: requestIdIn(asked) }, undefined, chat);
+    expect(said).toContain("Nothing was imported");
+    expect(listA2aImportedAgents()).toHaveLength(0);
+    expect(listA2aPairingRequests()).toHaveLength(1);
+  }, 30_000);
+
   it("imports NOTHING from a link whose answerer says approved and cannot prove it, and says so in words", async () => {
     // THE FORGED LINK, through the runner's calling convention. Whatever
     // answers it takes the request and this side's proof exactly as an owner
@@ -416,6 +449,58 @@ describe("finishing the import", () => {
     expect(await run({ action: "claim", requestId: incoming.requestId })).toContain("no such pending request");
     expect(listA2aImportedAgents()).toHaveLength(0);
     expect(listA2aGrants()).toHaveLength(0);
+  });
+});
+
+describe("where a shared agent's new chats land", () => {
+  const helper = { sessionKey: "agent:helper:main", agentId: "helper" };
+
+  async function publishing<T>(body: () => Promise<T>): Promise<T> {
+    process.env.EASY_GATEWAY_PUBLIC_URL = "https://host.example";
+    env.writeAgentsConfig([
+      { id: "main", name: "Main" },
+      { id: "helper", name: "Helper" },
+    ]);
+    try {
+      return await body();
+    } finally {
+      delete process.env.EASY_GATEWAY_PUBLIC_URL;
+    }
+  }
+
+  it("files them in a project the agent belongs to, and says so on publish, list and inspect", async () => {
+    await publishing(async () => {
+      const project = createProject({ name: "Acme" });
+      linkEntity("agent", "helper", project.id);
+      const said = await run({ action: "publish", agentId: "helper", projectId: project.id }, undefined, helper);
+      expect(said).toContain(`New chats with it go to the project "Acme" (${project.id})`);
+      const publication = listA2aPublications()[0];
+      expect(publication?.projectId).toBe(project.id);
+      expect(await run({ action: "list" }, undefined, helper)).toContain(`helper (new chats go to the project "Acme"`);
+      expect(await run({ action: "inspect", publicationId: publication?.publicationId }, undefined, helper)).toContain(
+        `New chats with it go to the project "Acme"`,
+      );
+    });
+  });
+
+  it("refuses a project the agent is not a member of, and leaves the publication where it was", async () => {
+    await publishing(async () => {
+      const project = createProject({ name: "Finance" });
+      const said = await run({ action: "publish", agentId: "helper", projectId: project.id }, undefined, helper);
+      expect(said).toContain("you are not a member of it");
+      expect(listA2aPublications()).toHaveLength(0);
+    });
+  });
+
+  it("puts them back in the default project on null", async () => {
+    await publishing(async () => {
+      const project = createProject({ name: "Acme" });
+      linkEntity("agent", "helper", project.id);
+      await run({ action: "publish", agentId: "helper", projectId: project.id }, undefined, helper);
+      await run({ action: "publish", agentId: "helper", projectId: null }, undefined, helper);
+      expect(listA2aPublications()[0]?.projectId).toBeUndefined();
+      expect(await run({ action: "list" }, undefined, helper)).not.toContain('"Acme"');
+    });
   });
 });
 

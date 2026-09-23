@@ -7,6 +7,7 @@ import { AgentPicker } from "@/components/AgentPicker";
 import { ConnectionsEmpty, ConnectionsSection } from "@/components/connections/ConnectionsSection";
 import { RowAction } from "@/components/connections/RowAction";
 import { useConfirmDialog } from "@/components/connections/useConfirmDialog";
+import { useProjectOptional } from "@/contexts/ProjectContext";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -25,8 +26,60 @@ import {
 } from "@/lib/a2a-connections";
 import { agentRunsLocally } from "@/lib/agent-detail-policy";
 import { useAgentList } from "@/monitors/hooks";
+import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 
 import { ShareLink } from "./ShareLink";
+
+const SELECT_CLASS =
+  "h-11 min-w-0 max-w-full rounded-full border border-border bg-card px-3 text-xs focus:outline-none focus:ring-1 focus:ring-ring sm:h-8";
+
+/**
+ * "New chats go to: [project]", for one shared agent.
+ *
+ * The publisher's choice of where chats with this agent land on THIS side, a
+ * paired connection's and a public link visitor's alike. The runtime files a
+ * chat in the default project when the publication names none or names a
+ * project that has since gone, so that is what is shown for both.
+ */
+function NewChatsProjectSelect({
+  id,
+  projects,
+  value,
+  onChange,
+  disabled,
+}: {
+  id: string;
+  projects: Array<{ id: string; name: string }>;
+  value: string;
+  onChange: (projectId: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-2" data-a2a-new-chats-project={id}>
+      <label htmlFor={id} className="shrink-0">
+        New chats go to:
+      </label>
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={disabled}
+        className={SELECT_CLASS}
+      >
+        {projects.map((project) => (
+          <option key={project.id} value={project.id}>
+            {project.name}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
+/** The project a publication's new chats go to, as the runtime resolves it. */
+function newChatsProjectId(projectId: string | undefined, projects: Array<{ id: string }>): string {
+  return projectId && projects.some((project) => project.id === projectId) ? projectId : DEFAULT_PROJECT_ID;
+}
 
 /**
  * Publishing: offer one of this instance's own agents at a link.
@@ -69,6 +122,14 @@ export function PublishSection({
   const [publishing, setPublishing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [freshUrl, setFreshUrl] = useState<string | null>(null);
+  const projectContext = useProjectOptional();
+  // Only offered where projects are on. The list is the one the rest of the UI
+  // uses, default project included.
+  const projects = projectContext?.enabled ? projectContext.projects : [];
+  const newChatsFormId = useId();
+  /** The form's choice. Empty until touched, which means the project the person is in. */
+  const [formProjectId, setFormProjectId] = useState("");
+  const formProject = newChatsProjectId(formProjectId || projectContext?.requireProjectId() || undefined, projects);
 
   const ours = useMemo(() => publications.filter((row) => row.isLocal), [publications]);
   // Publishing offers an agent this instance HOSTS, so the test is the positive
@@ -118,7 +179,11 @@ export function PublishSection({
         agentId: target,
         ...(options?.row
           ? {}
-          : { displayName: displayName.trim(), description: description.trim() }),
+          : {
+              displayName: displayName.trim(),
+              description: description.trim(),
+              ...(projects.length > 0 && formProject !== DEFAULT_PROJECT_ID ? { projectId: formProject } : {}),
+            }),
         ...(options?.newLink ? { newLink: true } : {}),
       });
       setFreshUrl(result.shareUrl);
@@ -126,6 +191,7 @@ export function PublishSection({
         setAgentId("");
         setDisplayName("");
         setDescription("");
+        setFormProjectId("");
         toast.success("Published. Send the link to the other person.");
       } else {
         toast.success("New link. The old one no longer works.");
@@ -147,6 +213,27 @@ export function PublishSection({
       action: "New link",
     });
     if (go) await publish({ row, newLink: true });
+  };
+
+  /** Move where new chats with a shared agent land. Chats it already has stay where they are. */
+  const moveNewChats = async (row: A2aPublicationRow, projectId: string) => {
+    const name = publicationName(row, roster);
+    const target = projects.find((project) => project.id === projectId)?.name ?? "the default project";
+    setBusyId(row.publicationId);
+    try {
+      // Present-but-null is the reset: the default project is not stamped on
+      // the row, it is what a row with none resolves to.
+      await a2aPublish(gateway, {
+        agentId: row.hostAgentId,
+        projectId: projectId === DEFAULT_PROJECT_ID ? null : projectId,
+      });
+      toast.success(`New chats with ${name} go to ${target}.`);
+      await onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const unpublish = async (row: A2aPublicationRow) => {
@@ -229,6 +316,18 @@ export function PublishSection({
           />
         </div>
 
+        {projects.length > 0 ? (
+          <div className="text-xs text-muted-foreground">
+            <NewChatsProjectSelect
+              id={newChatsFormId}
+              projects={projects}
+              value={formProject}
+              onChange={setFormProjectId}
+              disabled={publishing}
+            />
+          </div>
+        ) : null}
+
         {agentId ? (
           <div className="space-y-1.5">
             {/* SAID IN PLAIN WORDS, AND SHOWN. Two sentences: what a holder of
@@ -295,6 +394,15 @@ export function PublishSection({
                         <span className="block" data-a2a-publication-shared-as={row.publicationId}>
                           {sharedAs}
                         </span>
+                      ) : null}
+                      {projects.length > 0 ? (
+                        <NewChatsProjectSelect
+                          id={`a2a-new-chats-${row.publicationId}`}
+                          projects={projects}
+                          value={newChatsProjectId(row.projectId, projects)}
+                          onChange={(projectId) => void moveNewChats(row, projectId)}
+                          disabled={busyId === row.publicationId}
+                        />
                       ) : null}
                       {row.shareUrl ? (
                         <ShareLink url={row.shareUrl} label="Link" />

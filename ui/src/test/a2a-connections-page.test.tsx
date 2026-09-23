@@ -30,8 +30,16 @@ const h = vi.hoisted(() => {
     toastError: vi.fn(),
     toastMessage: vi.fn(),
     scrollIntoView: vi.fn(),
+    // The project the person is in, as `ProjectContext` gives it. Null is the
+    // page outside a project provider, which is what every older case sees.
+    project: null as null | Record<string, unknown>,
   };
 });
+
+vi.mock("@/contexts/ProjectContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/contexts/ProjectContext")>()),
+  useProjectOptional: () => h.project,
+}));
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => h.gateway,
@@ -277,6 +285,7 @@ beforeEach(() => {
     { id: "undescribed", name: "Undescribed", isDefault: false, sessions: { count: 0 } },
   ];
   answers = {};
+  h.project = null;
   h.request.mockImplementation(async (method: string) => {
     if (answers[method]) return answers[method];
     if (LISTS[method]) return { ok: true, payload: LISTS[method] };
@@ -489,6 +498,40 @@ describe("Connections page", () => {
     await waitFor(() => expect(h.toastSuccess).toHaveBeenCalledWith("Done. The agent is in your list now."));
   });
 
+  it("files what it imports in the project the person is in", async () => {
+    // The operator's report of 2026-09-23: imported from inside their own
+    // project, the agent turned up in the default one.
+    h.project = { enabled: true, requireProjectId: () => "proj_acme" };
+    answers["a2a.pair.poll"] = { ok: true, payload: { state: "approved" } };
+    answers["a2a.pair.claim"] = {
+      ok: true,
+      payload: { state: "approved", imported: { ...IMPORTED, localAgentId: "a2a:peer_1:planner" } },
+    };
+    renderPage(TAB.sharedWithYou);
+    await settled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Check if they approved" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.pair.claim"));
+    expect(paramsFor("a2a.pair.claim")).toEqual({ requestId: "req_out", projectId: "proj_acme" });
+  });
+
+  it("names no project when the person is looking at all of them, so the default project takes it", async () => {
+    h.project = { enabled: true, requireProjectId: () => null };
+    answers["a2a.pair.poll"] = { ok: true, payload: { state: "approved" } };
+    answers["a2a.pair.claim"] = {
+      ok: true,
+      payload: { state: "approved", imported: { ...IMPORTED, localAgentId: "a2a:peer_1:planner" } },
+    };
+    renderPage(TAB.sharedWithYou);
+    await settled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Check if they approved" }));
+
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.pair.claim"));
+    expect(paramsFor("a2a.pair.claim")).toEqual({ requestId: "req_out" });
+  });
+
   it("imports nothing while they have not entered it, and claims nothing either", async () => {
     answers["a2a.pair.poll"] = { ok: true, payload: { state: "pending" } };
     renderPage(TAB.sharedWithYou);
@@ -588,6 +631,103 @@ describe("Connections page", () => {
     // description an operator had just deleted.
     expect(paramsFor("a2a.publish")).toEqual({ agentId: "researcher", displayName: "", description: "" });
     expect(await screen.findByText("Send this link to the other person")).toBeVisible();
+  });
+
+  describe("where a shared agent's new chats go", () => {
+    const DEFAULT = "00000000-0000-0000-0000-000000000000";
+    const inProjects = (current: string | null = null) => ({
+      enabled: true,
+      requireProjectId: () => current,
+      projects: [
+        { id: DEFAULT, name: "Default Project" },
+        { id: "proj_acme", name: "Acme" },
+      ],
+    });
+    const ourCard = () =>
+      document.querySelector(`[data-a2a-publication="${OUR_PUBLICATION.publicationId}"]`) as HTMLElement;
+
+    it("shows the default project on a card whose publication names none, and moves it on a pick", async () => {
+      h.project = inProjects();
+      answers["a2a.publish"] = { ok: true, payload: { publication: OUR_PUBLICATION, shareUrl: OUR_PUBLICATION.shareUrl } };
+      renderPage(TAB.sharedByYou);
+      await settled();
+
+      const select = within(ourCard()).getByLabelText("New chats go to:") as HTMLSelectElement;
+      expect(select.value).toBe(DEFAULT);
+      expect(within(select).getByRole("option", { name: "Default Project" })).toBeTruthy();
+
+      fireEvent.change(select, { target: { value: "proj_acme" } });
+      await waitFor(() => expect(methodsCalled()).toContain("a2a.publish"));
+      // The existing update, and nothing else on the row: not the profile, not a new link.
+      expect(paramsFor("a2a.publish")).toEqual({ agentId: "researcher", projectId: "proj_acme" });
+      await waitFor(() => expect(h.toastSuccess).toHaveBeenCalledWith("New chats with Researcher go to Acme."));
+    });
+
+    it("sends null to put them back in the default project", async () => {
+      h.project = inProjects();
+      const filed = { ...OUR_PUBLICATION, projectId: "proj_acme" };
+      answers["a2a.publication.list"] = { ok: true, payload: { publications: [filed, THEIR_PUBLICATION] } };
+      answers["a2a.publish"] = { ok: true, payload: { publication: OUR_PUBLICATION, shareUrl: OUR_PUBLICATION.shareUrl } };
+      renderPage(TAB.sharedByYou);
+      await settled();
+
+      const select = within(ourCard()).getByLabelText("New chats go to:") as HTMLSelectElement;
+      expect(select.value).toBe("proj_acme");
+      fireEvent.change(select, { target: { value: DEFAULT } });
+      await waitFor(() => expect(methodsCalled()).toContain("a2a.publish"));
+      expect(paramsFor("a2a.publish")).toEqual({ agentId: "researcher", projectId: null });
+    });
+
+    it("shows a project that no longer exists as the default, which is where the chats now go", async () => {
+      h.project = inProjects();
+      const filed = { ...OUR_PUBLICATION, projectId: "proj_deleted" };
+      answers["a2a.publication.list"] = { ok: true, payload: { publications: [filed, THEIR_PUBLICATION] } };
+      renderPage(TAB.sharedByYou);
+      await settled();
+
+      expect((within(ourCard()).getByLabelText("New chats go to:") as HTMLSelectElement).value).toBe(DEFAULT);
+    });
+
+    it("publishes into the project the person is in unless they pick another", async () => {
+      h.project = inProjects("proj_acme");
+      answers["a2a.publication.list"] = { ok: true, payload: { publications: [THEIR_PUBLICATION] } };
+      answers["a2a.publish"] = { ok: true, payload: { publication: OUR_PUBLICATION, shareUrl: OUR_PUBLICATION.shareUrl } };
+      renderPage(TAB.sharedByYou);
+      await settled();
+
+      fireEvent.click(screen.getByRole("button", { name: /^Researcher/ }));
+      expect((screen.getByLabelText("New chats go to:") as HTMLSelectElement).value).toBe("proj_acme");
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+
+      await waitFor(() => expect(methodsCalled()).toContain("a2a.publish"));
+      expect(paramsFor("a2a.publish")).toEqual({
+        agentId: "researcher",
+        displayName: "",
+        description: "",
+        projectId: "proj_acme",
+      });
+    });
+
+    it("sends no project for the default one, from the form", async () => {
+      h.project = inProjects("proj_acme");
+      answers["a2a.publication.list"] = { ok: true, payload: { publications: [THEIR_PUBLICATION] } };
+      answers["a2a.publish"] = { ok: true, payload: { publication: OUR_PUBLICATION, shareUrl: OUR_PUBLICATION.shareUrl } };
+      renderPage(TAB.sharedByYou);
+      await settled();
+
+      fireEvent.click(screen.getByRole("button", { name: /^Researcher/ }));
+      fireEvent.change(screen.getByLabelText("New chats go to:"), { target: { value: DEFAULT } });
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+
+      await waitFor(() => expect(methodsCalled()).toContain("a2a.publish"));
+      expect(paramsFor("a2a.publish")).toEqual({ agentId: "researcher", displayName: "", description: "" });
+    });
+
+    it("offers no choice where projects are off", async () => {
+      renderPage(TAB.sharedByYou);
+      await settled();
+      expect(screen.queryByLabelText("New chats go to:")).toBeNull();
+    });
   });
 
   it("says what a holder of the link will see, and shows it, before the link exists", async () => {
