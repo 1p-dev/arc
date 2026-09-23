@@ -16,6 +16,8 @@ Each contact wears a face: the picture it has, else a plain person icon for a pe
 
 The operator's own card (their name, description line and picture, as they appear in chats and to connections) is pinned above the lists in every project and has no Delete: point them there when they want to change their name or picture.
 
+**Merge into…** in a contact's editor folds it into another contact the operator picks (searched by name or handle, list by list): its channels, tags and notes move over, and it cannot be undone. The operator's card has no merge.
+
 The page has no search box of its own: the top bar's box filters the open list, and one query covers both names and tags, so searching `ui` finds someone tagged `ui` as well as someone called that. The pill row under the title chooses which list is shown; **Add contact** sits beside the page title.
 
 ## Acting on this page

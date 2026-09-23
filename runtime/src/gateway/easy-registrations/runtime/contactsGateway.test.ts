@@ -387,3 +387,41 @@ describe("the operator's picture of a contact", () => {
     await vi.waitFor(() => expect(findA2aSharedAvatar(contactAvatarKey("contact_01ABC"))).toBeNull());
   });
 });
+
+describe("contacts.merge", () => {
+  it("merges one contact into another, recorded as the operator's, and answers the kept contact", async () => {
+    const handlers = registerAndCapture();
+    const from = createContact({ id: "from", displayName: "Betsy (acme)", kind: "external", tags: ["acme"] });
+    addChannel({ contactId: from.id, channel: "email", address: "betsy@acme.example" });
+    const into = createContact({ id: "into", displayName: "Betsy Example", kind: "customer" });
+
+    const result = await call(handlers, "contacts.merge", { from: from.handle, into: into.id, by: "agent:spoof" });
+
+    expect(result.ok).toBe(true);
+    expect(result.data).toMatchObject({
+      contact: { id: into.id, tags: ["acme"], metadata: { mergedBy: "operator" } },
+      movedChannels: 1,
+      droppedChannels: 0,
+    });
+    expect((await call(handlers, "contacts.get", { id: from.id })).data.contact).toMatchObject({ id: into.id });
+  });
+
+  it("passes a refusal on with its reason, and asks for both sides", async () => {
+    // Before the methods register, which ensure the operator's card: this is it.
+    const card = createContact({ id: "me", displayName: "Me", kind: "operator", isPrimary: true });
+    const handlers = registerAndCapture();
+    const other = createContact({ id: "other", displayName: "Other", kind: "customer" });
+    expect(await call(handlers, "contacts.merge", { from: other.id, into: card.id })).toMatchObject({
+      ok: false,
+      data: { error: "operator_card_protected" },
+    });
+    expect(await call(handlers, "contacts.merge", { from: other.id, into: other.id })).toMatchObject({
+      ok: false,
+      data: { error: "same_contact" },
+    });
+    expect(await call(handlers, "contacts.merge", { from: other.id })).toMatchObject({
+      ok: false,
+      data: { error: "missing_field" },
+    });
+  });
+});
