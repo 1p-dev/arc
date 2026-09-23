@@ -176,6 +176,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/prompt/bootstrap-hook.ts",
   "agents/prompt/builder-hook.ts",
   "agents/prompt/tools-phase.ts",
+  "agents/tools/a2a-connections.ts",
   "agents/registry/agent-workspace.ts",
   "agents/registry/provision-tool-policy.ts",
   "agents/sandbox/sandboxed-agents.ts",
