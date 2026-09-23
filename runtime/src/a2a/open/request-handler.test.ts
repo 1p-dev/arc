@@ -27,6 +27,7 @@ import type { SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
+import { CONNECTIONS_LIST_ID, listContacts } from "../../flowdown/runtime/contacts.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
 import type { A2aConversationOutput } from "../conversation/reply-source.js";
@@ -36,6 +37,7 @@ import { db } from "../store/rows.js";
 import { streamA2aConversationReplies } from "../transport/reply-stream.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
 import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
+import { A2A_OPEN_CALLER_METADATA_KEY, readA2aOpenCallerDeclaration } from "./caller-declaration.js";
 import { buildA2aOpenCard } from "./card.js";
 import { a2aOpenFloodGuardFor, resetA2aOpenFloodGuardForTests } from "./flood-guard.js";
 import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
@@ -586,5 +588,43 @@ describe("cancel", () => {
       expect(unknown.message).toBe(A2A_OPEN_UNKNOWN_MESSAGE);
     }
     expect(stopped).toHaveLength(0);
+  });
+});
+
+describe("the caller becomes a contact", () => {
+  // Agent or person, as the caller says under its own key, and a person when it
+  // says nothing or says it wrong. Always unverified: it is the caller's claim.
+  it("files an undeclared caller as a person and a declared agent as an agent", async () => {
+    const people = await sendAsTask(send({}));
+    const bot = await sendAsTask(send({ metadata: { [A2A_OPEN_CALLER_METADATA_KEY]: { kind: "agent" } } }));
+    const garbled = await sendAsTask(send({ metadata: { [A2A_OPEN_CALLER_METADATA_KEY]: { kind: "robot" } } }));
+
+    const filed = listContacts({ listId: CONNECTIONS_LIST_ID });
+    const byAddress = new Map(filed.map((row) => [row.channels[0]?.address, row]));
+    const contactOf = (task: Task) =>
+      byAddress.get(`${harness.publicationId}/${storedA2aOpenVisitorId(task.contextId)}`);
+    expect(filed).toHaveLength(3);
+    expect(contactOf(people)).toMatchObject({ isAgent: false });
+    expect(contactOf(bot)).toMatchObject({ isAgent: true });
+    expect(contactOf(garbled)).toMatchObject({ isAgent: false });
+    for (const row of filed) {
+      expect(row.channels[0]).toMatchObject({ channel: "open-link", verified: false });
+    }
+  });
+
+  it("reads the declaration and nothing else", () => {
+    expect(readA2aOpenCallerDeclaration({ [A2A_OPEN_CALLER_METADATA_KEY]: { kind: "person" } })).toBe("person");
+    expect(readA2aOpenCallerDeclaration({ [A2A_OPEN_CALLER_METADATA_KEY]: { kind: "agent" } })).toBe("agent");
+    for (const bag of [
+      undefined,
+      null,
+      [],
+      {},
+      { [A2A_OPEN_CALLER_METADATA_KEY]: "agent" },
+      { [A2A_OPEN_CALLER_METADATA_KEY]: { kind: "Agent" } },
+      { [A2A_OPEN_CALLER_METADATA_KEY]: [{ kind: "agent" }] },
+    ]) {
+      expect(readA2aOpenCallerDeclaration(bag)).toBeUndefined();
+    }
   });
 });

@@ -42,7 +42,10 @@ import {
 } from "../../agents/session-input/types.js";
 import { createSessionTranscriptHeader } from "../../config/sessions.js";
 import { getEasyDb } from "../../easy-db/database.js";
+import { closeOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { CONNECTIONS_LIST_ID, listContacts } from "../../flowdown/runtime/contacts.js";
 import { validateAgentParams } from "../../gateway/protocol/index.js";
+import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import {
   A2A_SHARED_AVATAR_TYPES,
@@ -212,6 +215,7 @@ beforeEach(() => {
 afterEach(() => {
   clearA2aConversationObservers();
   setA2aObserverFailureLogger(null);
+  closeOrchestrationDb();
   env.dispose();
 });
 
@@ -773,6 +777,133 @@ describe("receiving a peer's message", () => {
       },
     );
     expect(failing.state).toMatchObject({ status: "delivered" });
+  });
+
+  /**
+   * EVERYBODY WHO SPEAKS IS A CONTACT (`speaker-contact.ts`). What is pinned
+   * here is the ingress's half: the speaker is keyed by the subject id their
+   * signed envelope carried, found or made before the turn, handed to the
+   * participant record, and never allowed to cost the message anything.
+   */
+  describe("the speaker's contact", () => {
+    const SUBJECT = "Rae_subject-id_0123456789abcdefABCDEFxyz";
+    const fromRae = () =>
+      readEasyWireEnvelope({
+        [A2A_EASY_METADATA_KEY]: {
+          v: A2A_EASY_WIRE_VERSION,
+          author: { kind: "agent", displayName: "Rae", subjectId: SUBJECT },
+        },
+      });
+
+    it("creates one on the first message, reuses it after, and hands it to the participant record", async () => {
+      const { grant, peer } = await setUpPublished();
+      const contacts: unknown[] = [];
+      const recordParticipant = async (_conversation: unknown, _author: unknown, contact?: unknown) => {
+        contacts.push(contact);
+        return true;
+      };
+      for (const peerMessageId of ["msg-1", "msg-2"]) {
+        const outcome = await receiveA2aPeerMessage(
+          {
+            grantId: grant.grantId,
+            event: peerMessage({ peerMessageId, envelope: fromRae() }),
+            publishedAgentName: "Rae",
+            signedRequest: true,
+          },
+          { deliverSessionInput: fakeDeliver(), recordParticipant },
+        );
+        expect(outcome.state).toMatchObject({ status: "delivered" });
+      }
+
+      const filed = listContacts({ listId: CONNECTIONS_LIST_ID });
+      expect(filed).toHaveLength(1);
+      expect(filed[0]).toMatchObject({ displayName: "Rae (of acme)", kind: "external", isAgent: true });
+      expect(filed[0]?.channels[0]).toMatchObject({
+        channel: "a2a",
+        address: `${peer.keyId}/${SUBJECT}`,
+        verified: true,
+        verifiedBy: "platform",
+      });
+      expect(contacts).toEqual([
+        { contactId: filed[0]?.id, isAgent: true },
+        { contactId: filed[0]?.id, isAgent: true },
+      ]);
+    });
+
+    it("does not verify a subject id that did not arrive on a signed request", async () => {
+      const { grant } = await setUpPublished();
+      await receiveA2aPeerMessage(
+        { grantId: grant.grantId, event: peerMessage({ envelope: fromRae() }), publishedAgentName: "Rae" },
+        { deliverSessionInput: fakeDeliver() },
+      );
+      expect(listContacts({ listId: CONNECTIONS_LIST_ID })[0]?.channels[0]?.verified).toBe(false);
+    });
+
+    it("files a public-link caller as the person or agent it declared, a person when it declared nothing", async () => {
+      const { grant, context } = await setUpPublished();
+      const second = await openA2aContext({
+        grantId: grant.grantId,
+        role: "server",
+        peerContextId: "ctx-2",
+        localSessionKey: "agent:wanda:main",
+        localAgentId: "wanda",
+        returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+      });
+      const author = buildVisitorRemoteAuthor({ peerId: "@open" });
+      const absent = { ok: false as const, reason: "absent" as const };
+      const contacts: Array<{ contactId: string; isAgent: boolean } | undefined> = [];
+      const recordParticipant = async (
+        _conversation: unknown,
+        _author: unknown,
+        contact?: { contactId: string; isAgent: boolean },
+      ) => {
+        contacts.push(contact);
+        return true;
+      };
+      await receiveA2aPeerMessage(
+        { grantId: grant.grantId, author, event: peerMessage({ envelope: absent }), publishedAgentName: "Rae" },
+        { deliverSessionInput: fakeDeliver(), recordParticipant },
+      );
+      await receiveA2aPeerMessage(
+        {
+          grantId: grant.grantId,
+          author,
+          callerDeclaration: "agent",
+          event: peerMessage({ peerContextId: second.peerContextId, envelope: absent }),
+          publishedAgentName: "Rae",
+        },
+        { deliverSessionInput: fakeDeliver(), recordParticipant },
+      );
+
+      expect(contacts.map((row) => row?.isAgent)).toEqual([false, true]);
+      const byId = new Map(listContacts({ listId: CONNECTIONS_LIST_ID }).map((row) => [row.id, row]));
+      expect(byId.get(contacts[0]!.contactId)?.channels[0]).toMatchObject({
+        channel: "open-link",
+        address: `${grant.publicationId}/${context.peerContextId}`,
+        verified: false,
+      });
+      expect(byId.get(contacts[1]!.contactId)).toMatchObject({ isAgent: true });
+      // The model and the page still see a visitor, whatever it declared.
+      const inputs = delivered.map((row) =>
+        row.input.kind === "user" ? row.input.inputProvenance?.remoteAuthor : undefined,
+      );
+      expect(inputs.map((row) => row?.kind)).toEqual(["visitor", "visitor"]);
+    });
+
+    it("delivers the message when the contacts directory throws", async () => {
+      const { grant } = await setUpPublished();
+      const outcome = await receiveA2aPeerMessage(
+        { grantId: grant.grantId, event: peerMessage({ envelope: fromRae() }), publishedAgentName: "Rae" },
+        {
+          deliverSessionInput: fakeDeliver(),
+          resolveSpeakerContact: async () => {
+            throw new Error("the contacts store is not writable");
+          },
+        },
+      );
+      expect(outcome.state).toMatchObject({ status: "delivered" });
+      expect(delivered).toHaveLength(1);
+    });
   });
 
   it("attributes an envelope it cannot read to the published agent, never to a person", async () => {

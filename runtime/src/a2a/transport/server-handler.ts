@@ -494,6 +494,9 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
               envelope: readEasyWireEnvelope(message.metadata),
             },
             publishedAgentName: call.publishedAgentName,
+            // Authorised above by its signature, so a subject id in it is the
+            // signing installation's own (`conversation/speaker-contact.ts`).
+            signedRequest: true,
           },
           { now },
         );

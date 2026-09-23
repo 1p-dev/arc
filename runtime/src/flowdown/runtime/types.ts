@@ -183,6 +183,12 @@ export type Contact = {
   workspaceId: string;
   displayName: string;
   kind: ContactKind;
+  /**
+   * An agent rather than a person. Orthogonal to `kind`, which is the
+   * relationship: a remote agent created on first contact is `external` with
+   * `isAgent: true`.
+   */
+  isAgent: boolean;
   isPrimary: boolean;
   metadata: Record<string, unknown> | null;
   /** Free-form labels for ad-hoc filtering within a list. */
@@ -206,6 +212,14 @@ export type ContactChannel = {
   urgencies: string[];
   priority: number;
   verified: boolean;
+  /**
+   * Who last set or cleared `verified`: `platform`, `operator` or
+   * `agent:<id>`. Null when nobody has decided (how an unverified row starts)
+   * or when a caller changed the bit without saying who.
+   */
+  verifiedBy: string | null;
+  /** When `verified` last changed (ISO). Null while nobody has decided. */
+  verifiedAt: string | null;
   /** Required when address === "new"; points at another contact_channels.id. */
   notifyVia: string | null;
   createdAt: string;

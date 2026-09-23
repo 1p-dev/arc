@@ -430,7 +430,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "flowdown/compile-dispatch-registry.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/ingress/subscriptions.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/ingress/webhook-registry.ts": { store: "orchestration.db", route: "sync" },
-  "flowdown/runtime/contacts.ts": { store: "orchestration.db", route: "sync" },
+  "flowdown/runtime/contacts.ts": {
+    store: "orchestration.db",
+    route: "slot",
+    note: "the one write on a message's path, `ensureChannelContact` (a remote party created on first contact at A2A ingress), goes through the slot; the operator and agent CRUD beside it stays synchronous.",
+  },
   "flowdown/runtime/pending-asks.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/runtime/run-waits.ts": { store: "orchestration.db", route: "sync" },
   "flowdown/store/provider-registry.ts": { store: "orchestration.db", route: "sync" },

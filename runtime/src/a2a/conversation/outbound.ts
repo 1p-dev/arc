@@ -48,6 +48,7 @@ import { listA2aContextsForSession } from "../store/contexts.js";
 import { getSelfA2aPeer } from "../store/peers.js";
 import { stampA2aTaskOrigin, touchA2aTask } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
+import { deriveA2aSubjectId } from "../subject-id.js";
 import {
   a2aOutboundMessageIsEmpty,
   assertA2aTransportCarriesFiles,
@@ -160,16 +161,22 @@ export function resolveA2aOutboundAuthor(params: {
   if (resolveA2aLocalActor(params.provenance) === "local_human") {
     // A person's face does not travel this round: a person on this instance
     // has no picture route for the other side to fetch.
+    const subjectId = deriveA2aSubjectId({ kind: "human" });
     return {
       kind: "human",
       displayName: getSelfA2aPeer()?.label?.trim() || A2A_LOCAL_HUMAN_FALLBACK_NAME,
+      ...(subjectId ? { subjectId } : {}),
     };
   }
   const avatarPath = params.agentId ? a2aOwnAgentPicturePath(params.agentId) : undefined;
+  // Only for an agent this instance can name; without one the other side keys
+  // the speaker by name (`subject-id.ts`).
+  const subjectId = params.agentId ? deriveA2aSubjectId({ kind: "agent", agentId: params.agentId }) : undefined;
   return {
     kind: "agent",
     displayName: params.agentDisplayName?.trim() || A2A_LOCAL_HUMAN_FALLBACK_NAME,
     ...(avatarPath ? { avatarPath } : {}),
+    ...(subjectId ? { subjectId } : {}),
   };
 }
 

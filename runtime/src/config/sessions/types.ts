@@ -112,6 +112,19 @@ export type SessionParticipant = {
   peerId: string;
   /** A same-origin path to a picture this instance keeps, never a peer's URL. */
   avatarRef?: string;
+  /**
+   * Their contact in this instance's directory, found or created when they
+   * first spoke (`a2a/conversation/speaker-contact.ts`). Resolve the name from
+   * it when drawing, so a rename there reaches every chat. Absent on a row
+   * written before contacts existed, or while the directory could not answer.
+   */
+  contactId?: string;
+  /**
+   * That contact's agent-or-person column. For a connected instance it agrees
+   * with `kind`; for a public-link caller (`kind: "visitor"`) it is what the
+   * caller declared, a person when it declared nothing.
+   */
+  isAgent?: boolean;
 };
 
 export type SessionEntry = {

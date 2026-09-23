@@ -85,4 +85,45 @@ describe("the other side of a chat's conversation", () => {
     expect(await recordA2aConversationParticipant(missing, RAE)).toBe(false);
     expect(loadSessionEntry(missing.localSessionKey).entry).toBeUndefined();
   });
+
+  it("carries the speaker's contact, written once, and kept through a directory that could not answer", async () => {
+    await seedChat();
+    const contact = { contactId: "contact_rae", isAgent: true };
+
+    expect(await recordA2aConversationParticipant(CONVERSATION, RAE, contact)).toBe(true);
+    expect(await recordA2aConversationParticipant(CONVERSATION, RAE, contact)).toBe(false);
+    expect(loadSessionEntry(CHAT).entry?.participants).toEqual([
+      { id: CONVERSATION.contextKey, ...RAE, contactId: "contact_rae", isAgent: true },
+    ]);
+
+    // The same speaker, and the directory failed this time: no write, and the
+    // contact stays on the row.
+    expect(await recordA2aConversationParticipant(CONVERSATION, RAE)).toBe(false);
+    expect(loadSessionEntry(CHAT).entry?.participants?.[0]?.contactId).toBe("contact_rae");
+
+    // A different speaker on the same conversation brings their own, and a
+    // failed lookup for them does not inherit Rae's.
+    const dana: TeamChatRemoteAuthor = { kind: "human", displayName: "Dana", peerId: "peer-acme" };
+    expect(await recordA2aConversationParticipant(CONVERSATION, dana)).toBe(true);
+    expect(loadSessionEntry(CHAT).entry?.participants?.[0]?.contactId).toBeUndefined();
+    expect(
+      await recordA2aConversationParticipant(CONVERSATION, dana, { contactId: "contact_dana", isAgent: false }),
+    ).toBe(true);
+    expect(loadSessionEntry(CHAT).entry?.participants?.[0]).toMatchObject({
+      kind: "human",
+      contactId: "contact_dana",
+      isAgent: false,
+    });
+  });
+
+  it("keeps a public-link caller a visitor and files what it declared beside it", async () => {
+    await seedChat();
+    const visitor: TeamChatRemoteAuthor = { kind: "visitor", displayName: "Visitor", peerId: "@open" };
+    await recordA2aConversationParticipant(CONVERSATION, visitor, { contactId: "contact_v", isAgent: true });
+    expect(loadSessionEntry(CHAT).entry?.participants?.[0]).toMatchObject({
+      kind: "visitor",
+      contactId: "contact_v",
+      isAgent: true,
+    });
+  });
 });

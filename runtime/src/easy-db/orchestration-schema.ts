@@ -1510,6 +1510,19 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // membership: a contact in 'main' might be tagged ['VIP', 'beta']).
   migrateAddColumn(db, "contacts", "tags", "TEXT NOT NULL DEFAULT '[]'");
 
+  // Whether the contact is an agent rather than a person. A column rather than
+  // metadata because the Connections page filters agents and people apart at
+  // thousands of rows, and `kind` stays the relationship (operator, team,
+  // customer, external). See planning/a2a-agent-sharing/contacts-for-remote-parties.md.
+  migrateAddColumn(db, "contacts", "isAgent", "INTEGER NOT NULL DEFAULT 0");
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_contacts_list_agent ON contacts(listId, isAgent)`);
+
+  // Who last set or cleared `verified` on a channel, and when: 'platform',
+  // 'operator' or 'agent:<id>'. Both null means nobody has decided yet, which
+  // is how an unverified row starts.
+  migrateAddColumn(db, "contact_channels", "verifiedBy", "TEXT");
+  migrateAddColumn(db, "contact_channels", "verifiedAt", "TEXT");
+
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);
 }
