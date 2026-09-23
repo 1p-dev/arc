@@ -34,6 +34,7 @@
 // public chatbot cannot verify the visitor it is talking to.
 
 import { randomUUID } from "node:crypto";
+import { MCP_CHANNEL_ID } from "../../../canon/channel-ids.js";
 import {
   addChannel,
   agentVerifier,
@@ -98,7 +99,7 @@ const CAPABILITIES: Record<string, CapabilityFlags> = {
   // made: the address is the key's id, which is also what an agent names as
   // the `message` tool's target to leave the harness work. Not a remote party
   // below, because that id is the one handle an agent needs (and not a secret).
-  mcp: { persistentAddress: true, sessionPointer: false, autoMint: false },
+  [MCP_CHANNEL_ID]: { persistentAddress: true, sessionPointer: false, autoMint: false },
 };
 
 function validateAddressForChannel(channel: string, address: string): string | null {

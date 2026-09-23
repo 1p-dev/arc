@@ -437,6 +437,10 @@ export const channelsHandlers: GatewayRequestHandlers = {
       listChatChannels().map((meta) => [meta.id, { id: meta.id, meta }]),
     );
     for (const plugin of plugins) {
+      // A channel with nothing to set up is not offered as a card (`setupless`).
+      if (plugin.meta.setupless) {
+        continue;
+      }
       catalogSources.set(plugin.id, plugin);
     }
     for (const [channelId, record] of failedChannelPlugins) {

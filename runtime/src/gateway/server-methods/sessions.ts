@@ -46,6 +46,7 @@ import {
   readModelCopyCapture,
 } from "../../sessions/model-copy-capture.js";
 import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
+import { mcpHarnessPeerId } from "../../sessions/remote-author.js";
 import { isWellFormedSessionKey } from "../../sessions/session-key-utils.js";
 import { projectSessionLineage } from "../../sessions/session-lineage-stamp.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
@@ -54,6 +55,7 @@ import { selectCompactedTranscriptLines } from "../../sessions/transcript-compac
 import { countTrashItems, getTrashItem, listTrashItems } from "../../trash/store.js";
 import { CHAT_TRASH_TYPE, type TrashItem } from "../../trash/types.js";
 import { listActiveSessionRuns } from "../active-session-runs.js";
+import { resolveCallerIdentity } from "../api-key-caller.js";
 import { dropIndexBestEffort, prioritizeSessionLocator } from "../chat-history-index.js";
 import {
   preparePermanentChatDelete,
@@ -1321,6 +1323,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     ) {
       return;
     }
+    // A coding harness starting a chat (`chat_start`) is named on it, so what
+    // the agent says here reaches the harness's inbox (`inbox.read`). From the
+    // caller, never from a parameter.
+    const callerIdentity = resolveCallerIdentity(client);
+    const startedBy = callerIdentity.kind === "api-key" ? mcpHarnessPeerId(callerIdentity.caller.keyId) : undefined;
     // Bounded, not whole-map (#735). The patch applier's only whole-map need was
     // the label-uniqueness scan, and it answers that from `idx_sessions_label`
     // when it is told which store it is patching.
@@ -1340,7 +1347,8 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         // and no `spawnDepth` or `rootSessionKey`, and its catalogue row with
         // no lineage at all, so it listed as a lead of its own and the avatar
         // strip went blank (mai, 2026-09-15).
-        return await applySessionsPatchToStore({
+        const isNew = !store[target.canonicalKey];
+        const patched = await applySessionsPatchToStore({
           cfg,
           store,
           storePath: target.storePath,
@@ -1353,6 +1361,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
           ...(canonicalParentSessionKey ? { parentSessionKey: canonicalParentSessionKey } : {}),
           loadGatewayModelCatalog: context.loadGatewayModelCatalog,
         });
+        // Only on a chat this call makes: naming an existing chat does not
+        // make the harness its starter, however it asks.
+        if (!patched.ok || !startedBy || !isNew) {
+          return patched;
+        }
+        const entry = { ...patched.entry, startedBy };
+        store[target.canonicalKey] = entry;
+        return { ...patched, entry };
       },
     });
     if (!created.ok) {

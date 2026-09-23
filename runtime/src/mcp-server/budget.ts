@@ -45,6 +45,9 @@ export const MCP_BUDGET = {
   chatReadMaxBytes: 64 * 1024,
   /** Decisions one `decisions_list` page returns. */
   decisionsListRows: 50,
+  /** Messages one `inbox` read returns, and the bytes of text it may carry. */
+  inboxRows: 50,
+  inboxMaxBytes: 64 * 1024,
   /** Characters of any one text a harness reads (a message, a question, a description) before it is cut, and says so. */
   textChars: 4_000,
 } as const;

@@ -32,8 +32,8 @@ export const OPEN_LINK_CONTACT_CHANNEL = "open-link";
  * A coding harness the operator connected over MCP (Claude Code, Codex,
  * Cursor): an agent contact whose address is its API key's id. Its messages in
  * a chat carry the peer id `mcp:<key id>`. Both are the runtime's
- * (`MCP_HARNESS_CHANNEL` and `MCP_HARNESS_PEER_ID_PREFIX` in
- * `sessions/remote-author.ts`), pinned by the same test as the names above.
+ * (`MCP_CHANNEL_ID` in `canon/channel-ids.ts` and `MCP_HARNESS_PEER_ID_PREFIX`
+ * in `sessions/remote-author.ts`), pinned by the same test as the names above.
  */
 export const MCP_CONTACT_CHANNEL = "mcp";
 export const MCP_PEER_ID_PREFIX = "mcp:";

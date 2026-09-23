@@ -532,6 +532,8 @@ importers:
         specifier: workspace:*
         version: link:../..
 
+  extensions/mcp: {}
+
   extensions/memory-core:
     devDependencies:
       easy:

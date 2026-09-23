@@ -89,3 +89,17 @@ export const CHANNEL_ENV_PREFIXES = [
 export const KNOWN_STATIC_CHANNEL_IDS: readonly string[] = [
   ...new Set<string>([...CHANNEL_IDS, ...CHANNEL_ENV_PREFIXES.map(([, channelId]) => channelId)]),
 ];
+
+/**
+ * The coding-harness channel (planning/easy-mcp/README.md): one id for four
+ * readings of the same fact. It is the bundled `mcp` extension's channel, an
+ * agent's `message` tool sends to a harness on it, a harness is a contact on it
+ * (its address is its API key's id), and a harness's own turns carry it as
+ * their `sourceChannel`. An agent's chat with a harness is
+ * `agent:<agent>:mcp:default:direct:<key id>`.
+ *
+ * Deliberately NOT in the built-in list above: the channel is extension-served,
+ * outbound only, and has nothing to configure. The extension cannot import
+ * `src/` and spells it out; `mcp-channel.extension-parity.test.ts` pins that copy.
+ */
+export const MCP_CHANNEL_ID = "mcp";

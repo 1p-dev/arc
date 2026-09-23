@@ -25,6 +25,8 @@ describe("the /mcp budget", () => {
       chatReadRows: 100,
       chatReadMaxBytes: 65_536,
       decisionsListRows: 50,
+      inboxRows: 50,
+      inboxMaxBytes: 65_536,
       textChars: 4_000,
     });
   });

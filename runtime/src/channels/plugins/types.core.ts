@@ -128,6 +128,12 @@ export type ChannelMeta = {
   detailLabel?: string;
   systemImage?: string;
   showConfigured?: boolean;
+  /**
+   * The channel has nothing an operator sets up: it is served by the runtime
+   * itself (the coding-harness channel, `mcp`). The setup catalogue the
+   * Channels page draws its cards from leaves it out; it still sends.
+   */
+  setupless?: boolean;
   quickstartAllowFrom?: boolean;
   forceAccountBinding?: boolean;
   preferSessionLookupForAnnounceTarget?: boolean;

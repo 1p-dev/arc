@@ -275,6 +275,28 @@ describe("container config bootstrap", () => {
     expect(applied?.changes).toContain("completed bundled-safe plugin allowlist");
   });
 
+  it("allows the bundled coding-harness channel on a container, which nothing configures", () => {
+    // `mcp` has no `channels.mcp` entry and no retired root, so without its
+    // own list a container's allowlist never names it and agents there could
+    // not message a harness at all. Allowed, not seeded: the manifest's
+    // `enabledByDefault` enables it.
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "mcp"), "mcp");
+
+    const applied = applyContainerConfigBootstrap({}, env);
+
+    expect(applied?.config.plugins.allow).toEqual(["email", "mcp"]);
+    expect(applied?.config.plugins.entries.mcp).toBeUndefined();
+  });
+
+  it("does not name the coding-harness channel where the image does not carry it", () => {
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
+
+    const applied = applyContainerConfigBootstrap({}, env);
+
+    expect(applied?.config.plugins.allow).toEqual(["email"]);
+  });
+
   it("keeps an allowlist that already names email unchanged", () => {
     writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
 

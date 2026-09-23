@@ -144,6 +144,11 @@ describe("method scope resolution", () => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod("memory_systems.read_file")).toEqual(["operator.read"]);
   });
 
+  it("classifies inbox.read as the read it is", () => {
+    // A harness's inbox reads rows and writes nothing (planning/easy-mcp/README.md).
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("inbox.read")).toEqual(["operator.read"]);
+  });
+
   it.each(WEBHOOK_WRITE_METHODS)("classifies webhook method %s as operator.write", (method) => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.write"]);
   });

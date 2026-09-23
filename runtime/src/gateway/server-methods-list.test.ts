@@ -195,6 +195,7 @@ const ADVERTISED = [
   "gateway.restart",
   "health",
   "health.ready",
+  "inbox.read",
   "instance.overview",
   "instructions.get",
   "instructions.limits",

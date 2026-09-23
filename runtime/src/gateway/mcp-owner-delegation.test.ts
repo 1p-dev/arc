@@ -33,8 +33,8 @@ function harnessKey(scopes: Array<"mcp.chat" | "mcp.owner">, expiresAt?: number)
 
 describe("the harness's one channel name", () => {
   it("is the same word for the key's contact and for the harness's turns and peer ids", () => {
-    // Two spellings of one fact, because importing it would add a module to
-    // every graph the key store is in (`plugin-graph-budget.test.ts`).
+    // Both are the one `mcp` channel id now (`canon/channel-ids.ts`); this
+    // stays so a store that spells it out again cannot drift in silence.
     expect(MCP_KEY_CONTACT_CHANNEL).toBe(MCP_HARNESS_CHANNEL);
   });
 });

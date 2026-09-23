@@ -469,6 +469,50 @@ describe("resolveOutboundSessionRoute", () => {
     expect(getSessionEntry(storePath, sessionKey)?.chatType).toBe("direct");
   });
 
+  describe("a coding harness (channel mcp)", () => {
+    // The default agent is `main`, and a binding would send every mcp message
+    // to `main` if one existed: neither may take the chat from the sender.
+    const cfg = {
+      agents: { list: [{ id: "main", default: true }, { id: "ops" }] },
+      bindings: [{ agentId: "main", match: { channel: "mcp" } }],
+    } as unknown as EasyConfig;
+
+    it("keeps the chat with the agent that sent, as its direct chat with the key", async () => {
+      const route = await resolveOutboundSessionRoute({
+        cfg,
+        channel: "mcp",
+        agentId: "ops",
+        accountId: "default",
+        target: "ak_Laptop-9",
+      });
+
+      expect(route).toMatchObject({
+        agentId: "ops",
+        sessionKey: "agent:ops:mcp:default:direct:ak_laptop-9",
+        baseSessionKey: "agent:ops:mcp:default:direct:ak_laptop-9",
+        chatType: "direct",
+        from: "mcp:ak_Laptop-9",
+        to: "ak_Laptop-9",
+      });
+    });
+
+    it("gives the default agent nothing, whichever agent sends", async () => {
+      const fromOps = await resolveOutboundSessionRoute({ cfg, channel: "mcp", agentId: "ops", target: "mcp:ak_x" });
+      const fromMain = await resolveOutboundSessionRoute({ cfg, channel: "mcp", agentId: "main", target: "ak_x" });
+
+      expect(fromOps?.sessionKey).toBe("agent:ops:mcp:default:direct:ak_x");
+      expect(fromMain?.sessionKey).toBe("agent:main:mcp:default:direct:ak_x");
+      // The control: the same config routes an ordinary channel to the default agent.
+      const telegram = await resolveOutboundSessionRoute({
+        cfg,
+        channel: "telegram",
+        agentId: "ops",
+        target: "123456789",
+      });
+      expect(telegram?.agentId).toBe("main");
+    });
+  });
+
   it("rejects bare numeric Discord targets when the caller has no kind hint", async () => {
     await expect(
       resolveOutboundSessionRoute({

@@ -1,4 +1,10 @@
 import { redactSensitiveText } from "../../logging/redact.js";
+import { normalizeInputProvenance } from "../../sessions/input-provenance.js";
+import {
+  buildRemoteAuthorModelMarker,
+  OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
+  UNNAMED_REMOTE_AUTHOR_MODEL_MARKER,
+} from "../../sessions/remote-author.js";
 import { truncateUtf16Safe } from "../../utils.js";
 
 /**
@@ -121,6 +127,36 @@ export function historyMessageText(value: unknown, includeTools: boolean): strin
   return NON_TEXT_HISTORY_MESSAGE;
 }
 
+/**
+ * Who said a user-role message, in the words the model's own tag uses
+ * (`sessions/remote-author.ts`), without its brackets.
+ *
+ * A user row is not always the operator. A coding harness's message and a
+ * connected instance's both arrive as `remote_peer` with their author, and the
+ * owner's private message in a chat another instance opened carries its own
+ * block. Labelled `User`, a harness reading a chat through `chat_read` or its
+ * inbox, or an agent reading one through `sessions_history`, was told the
+ * operator said what somebody else did.
+ *
+ * Built without a contact, so it claims nothing only a live turn can resolve:
+ * no ✓, no handle, and a harness reads as `not the operator` even when its key
+ * carries the owner switch, which only the key as of a turn can say. That is
+ * the tag the model itself gets when the chat names no contact.
+ */
+function userSpeakerLabel(message: Record<string, unknown>): string {
+  const provenance = normalizeInputProvenance(message.provenance);
+  if (provenance?.kind === "remote_peer") {
+    const marker = provenance.remoteAuthor
+      ? buildRemoteAuthorModelMarker(provenance.remoteAuthor)
+      : UNNAMED_REMOTE_AUTHOR_MODEL_MARKER;
+    return marker.slice(1, -1);
+  }
+  if (provenance?.localAuthor?.kind === "owner") {
+    return OWNER_PRIVATE_AUTHOR_MODEL_MARKER.slice(1, -1);
+  }
+  return "User";
+}
+
 export function historyMessageLabel(value: unknown): string {
   const message = historyRecord(value);
   if (!message) {
@@ -132,7 +168,7 @@ export function historyMessageLabel(value: unknown): string {
     return type ? `System:${type}` : "System";
   }
   if (message.role === "user") {
-    return "User";
+    return userSpeakerLabel(message);
   }
   if (message.role === "assistant") {
     return "Agent";

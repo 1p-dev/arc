@@ -40,8 +40,10 @@ describe("the runtime's names, copied", () => {
   });
 
   it("names a coding harness's channel and peer ids the way the runtime writes them", () => {
+    const channels = readFileSync("../runtime/src/canon/channel-ids.ts", "utf8");
+    expect(channels).toContain(`export const MCP_CHANNEL_ID = "${MCP_CONTACT_CHANNEL}";`);
     const author = readFileSync("../runtime/src/sessions/remote-author.ts", "utf8");
-    expect(author).toContain(`export const MCP_HARNESS_CHANNEL = "${MCP_CONTACT_CHANNEL}";`);
+    expect(author).toContain("export const MCP_HARNESS_CHANNEL = MCP_CHANNEL_ID;");
     expect(author).toContain(`export const MCP_HARNESS_PEER_ID_PREFIX = "${MCP_PEER_ID_PREFIX}";`);
   });
 });

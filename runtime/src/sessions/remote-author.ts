@@ -40,6 +40,8 @@
  * boundary on every later request.
  */
 
+import { MCP_CHANNEL_ID } from "../canon/channel-ids.js";
+
 /**
  * Who actually said a shared message, when that is not a local agent.
  *
@@ -213,11 +215,12 @@ export function buildNoticeRemoteAuthor(input: { peerId: string; peerLabel: stri
  * namespace at the door, both ways: the harness door takes only this prefix
  * and the A2A door never takes it.
  *
- * `mcp` is also the harness contact's channel (its address is the key id) and
- * the `sourceChannel` of its turns. The UI copies these names
- * (`ui/src/lib/remoteContacts.ts`) and a test there pins the copy.
+ * `mcp` is also the harness contact's channel (its address is the key id), the
+ * `sourceChannel` of its turns and the channel an agent's `message` tool
+ * reaches it on: one id, owned by `canon/channel-ids.ts`. The UI copies these
+ * names (`ui/src/lib/remoteContacts.ts`) and a test there pins the copy.
  */
-export const MCP_HARNESS_CHANNEL = "mcp";
+export const MCP_HARNESS_CHANNEL = MCP_CHANNEL_ID;
 export const MCP_HARNESS_PEER_ID_PREFIX = "mcp:";
 /** The `sourceTool` on a harness turn's provenance. */
 export const MCP_HARNESS_SOURCE_TOOL = "easy-mcp";

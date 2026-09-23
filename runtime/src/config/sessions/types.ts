@@ -171,6 +171,14 @@ export type SessionEntry = {
   ownerAuthority?: boolean;
   /** Parent session key that spawned this session (used for sandbox session-tool scoping). */
   spawnedBy?: string;
+  /**
+   * The coding harness that started this chat through `chat_start`, as its
+   * peer id (`mcp:<key id>`). Written once, by `sessions.create` for a harness
+   * caller, and read by `inbox.read`: what an agent says in a chat the harness
+   * started is addressed to it, while a chat it only posted into is not. A
+   * display and routing fact; it confers no authority.
+   */
+  startedBy?: string;
   /** Workspace inherited by spawned sessions and reused on later turns for the same child session. */
   spawnedWorkspaceDir?: string;
   /** Explicit parent session linkage for dashboard-created child sessions. */

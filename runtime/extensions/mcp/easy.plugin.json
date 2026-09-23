@@ -1,0 +1,10 @@
+{
+  "id": "mcp",
+  "channels": ["mcp"],
+  "enabledByDefault": true,
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

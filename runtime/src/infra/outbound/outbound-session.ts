@@ -19,6 +19,7 @@ import {
   resolveTelegramTargetChatType,
 } from "../../../extensions/telegram/api.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
+import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
 import type { ChatType } from "../../channels/chat-type.js";
 import { normalizeIMessageHandle, parseIMessageTarget } from "../../channels/imessage/api.js";
 import { getChannelPlugin } from "../../channels/plugins/index.js";
@@ -32,7 +33,7 @@ import {
   type RoutePeer,
   resolveLinkedDirectSessionKey,
 } from "../../routing/resolve-route.js";
-import { resolveThreadSessionKeys } from "../../routing/session-key.js";
+import { normalizeAgentId, resolveThreadSessionKeys } from "../../routing/session-key.js";
 import type { ResolvedMessagingTarget } from "./target-resolver.js";
 
 export type OutboundSessionRoute = {
@@ -888,6 +889,37 @@ function resolveFallbackSession(params: ResolveOutboundSessionRouteParams): Outb
   };
 }
 
+/**
+ * A coding harness (planning/easy-mcp/README.md, "Easy to the harness"). The
+ * target is the harness's API key id, the address of its contact on channel
+ * `mcp`, and the chat is the sending agent's direct chat with that key:
+ * `agent:<sender>:mcp:default:direct:<key id>`. The key id keeps its case in
+ * `to`, because it is the contact's address; the session key lowercases it, as
+ * it does every direct peer.
+ */
+function resolveMcpSession(params: ResolveOutboundSessionRouteParams): OutboundSessionRoute | null {
+  const keyId = stripKindPrefix(stripProviderPrefix(params.target, MCP_CHANNEL_ID));
+  if (!keyId) {
+    return null;
+  }
+  const peer: RoutePeer = { kind: "direct", id: keyId };
+  const sessionKey = buildAgentSessionKey({
+    agentId: params.agentId,
+    channel: MCP_CHANNEL_ID,
+    accountId: params.accountId,
+    peer,
+  });
+  return {
+    agentId: normalizeAgentId(params.agentId),
+    sessionKey,
+    baseSessionKey: sessionKey,
+    peer,
+    chatType: "direct",
+    from: `${MCP_CHANNEL_ID}:${keyId}`,
+    to: keyId,
+  };
+}
+
 type OutboundSessionResolver = (
   params: ResolveOutboundSessionRouteParams,
 ) => OutboundSessionRoute | null | Promise<OutboundSessionRoute | null>;
@@ -909,7 +941,19 @@ const OUTBOUND_SESSION_RESOLVERS: Partial<Record<ChannelId, OutboundSessionResol
   nostr: resolveNostrSession,
   tlon: resolveTlonSession,
   feishu: resolveFeishuSession,
+  [MCP_CHANNEL_ID]: resolveMcpSession,
 };
+
+/**
+ * Channels whose chat belongs to the agent that sends, not to an inbound route.
+ *
+ * Nothing arrives on these as a channel message, so no binding routes them and
+ * `resolveAgentRoute` would answer with the default agent: a message the ops
+ * agent sent to a harness would land in the default agent's chat, and the
+ * harness's answer would wake the wrong agent. The harness answers through
+ * `chat_send` into the chat itself, so the sender keeps it.
+ */
+const SENDER_OWNED_OUTBOUND_CHANNELS: ReadonlySet<ChannelId> = new Set([MCP_CHANNEL_ID]);
 
 export async function resolveOutboundSessionRoute(
   params: ResolveOutboundSessionRouteParams,
@@ -923,6 +967,9 @@ export async function resolveOutboundSessionRoute(
   const route = resolver ? await resolver(nextParams) : resolveFallbackSession(nextParams);
   if (!route) {
     return null;
+  }
+  if (SENDER_OWNED_OUTBOUND_CHANNELS.has(params.channel)) {
+    return { ...route, agentId: normalizeAgentId(params.agentId) };
   }
 
   // Outbound messages belong to the same session that a future inbound from

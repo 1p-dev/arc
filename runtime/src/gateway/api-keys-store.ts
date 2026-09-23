@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { type ApiKeyScope, isApiKeyScope, isMcpScope } from "../canon/api-key-scopes.js";
+import { MCP_CHANNEL_ID } from "../canon/channel-ids.js";
 import { getEasyDb } from "../easy-db/database.js";
 
 // Scoped runtime API keys for service HTTP endpoints. Tokens are
@@ -42,15 +43,13 @@ export const HISTORY_READ_SERVICE_KEY_NAME = "search-indexer history reader";
 
 /**
  * The contact channel a harness key's contact is filed under. Its address is
- * the key id, which is also how an Easy agent addresses the harness. The same
- * word as the harness's `sourceChannel` and peer id namespace
- * (`sessions/remote-author.ts` `MCP_HARNESS_CHANNEL`), spelled here so the
- * store's import graph stays as it is; `mcp-owner-delegation.test.ts` pins the
- * two together.
+ * the key id, which is also how an Easy agent addresses the harness: the one
+ * `mcp` channel id (`canon/channel-ids.ts`).
  */
-export const MCP_KEY_CONTACT_CHANNEL = "mcp";
+export const MCP_KEY_CONTACT_CHANNEL = MCP_CHANNEL_ID;
 
-const API_KEY_ID_PREFIX = "ak_";
+/** Every key id starts with this; it is also how an agent tells a harness's address from a name. */
+export const API_KEY_ID_PREFIX = "ak_";
 const KEY_PREFIX_DISPLAY_LENGTH = 12;
 const LAST_USED_WRITE_THROTTLE_MS = 60_000;
 

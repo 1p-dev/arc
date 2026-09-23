@@ -36,6 +36,14 @@ const RETIRED_PLUGIN_IDS = ["team-orchestration"] as const;
 // whatsapp is deliberately NOT here, because its dist-tree root IS a canonical
 // load path. team-orchestration retired to RETIRED_PLUGIN_IDS above -- it has no dist-tree successor to gate on.
 const RETIRED_ROOT_BUNDLED_EXTENSION_IDS = ["email", "easy-models"] as const;
+// Bundled runtime extensions every instance runs and nobody configures: today
+// the coding-harness channel (`mcp`, planning/easy-mcp/README.md). A container's
+// allowlist is completed from what the image carries and from enabled channels,
+// and such an extension has no retired root and no `channels.<id>` entry, so it
+// would load on bare metal and on no container. Allowed whenever the image
+// carries it under `dist/extensions/<id>`; its manifest's `enabledByDefault`
+// does the rest, and an operator's `entries.<id>.enabled: false` still wins.
+const ALWAYS_ALLOWED_BUNDLED_EXTENSION_IDS = ["mcp"] as const;
 // The extensions themselves are named in one place, infra/rider-extension-ids.ts.
 const EASY_RIDER_ORIGIN = RIDER_EXTENSION_ORIGINS[0];
 
@@ -299,6 +307,9 @@ export function applyContainerConfigBootstrap(
   const managedWhatsappRoot = path.join(bundledRoot, "dist", "extensions", "whatsapp");
   const whatsappPresent = manifestId(managedWhatsappRoot) === "whatsapp";
   const presentBundledExtensionIds = RETIRED_ROOT_BUNDLED_EXTENSION_IDS.filter(
+    (id) => manifestId(path.join(bundledRoot, "dist", "extensions", id)) === id,
+  );
+  const presentAlwaysAllowedExtensionIds = ALWAYS_ALLOWED_BUNDLED_EXTENSION_IDS.filter(
     (id) => manifestId(path.join(bundledRoot, "dist", "extensions", id)) === id,
   );
   // A retired plugin id also qualifies the pass: an image or PVC copy still
@@ -719,6 +730,9 @@ export function applyContainerConfigBootstrap(
       }
     }
     for (const id of presentBundledExtensionIds) {
+      discovered.add(id);
+    }
+    for (const id of presentAlwaysAllowedExtensionIds) {
       discovered.add(id);
     }
     const currentAllow = Array.isArray(plugins.allow)

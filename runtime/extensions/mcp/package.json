@@ -1,0 +1,15 @@
+{
+  "name": "@openclaw/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The coding-harness channel: an Easy agent's message to a harness connected over MCP, which the harness reads from its inbox.",
+  "type": "module",
+  "openclaw": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "startup": {
+      "registerChannelBeforeConfigured": true
+    }
+  }
+}
