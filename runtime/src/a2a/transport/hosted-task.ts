@@ -17,7 +17,14 @@
  */
 
 import type { A2aHopAdvance } from "../conversation/hop-guard.js";
-import { getA2aContext, advanceA2aContextChain, listA2aContextsForGrant } from "../store/contexts.js";
+import { isTerminalA2aTaskState } from "../conversation/task-state.js";
+import {
+  getA2aContext,
+  advanceA2aContextChain,
+  listA2aContextsForGrant,
+  listA2aContextsForSession,
+} from "../store/contexts.js";
+import { listA2aTasksForContext } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 
 /** Conversations this grant still holds open, which is what the bound counts. */
@@ -73,6 +80,33 @@ export function findA2aConversationForTask(contextKey: string): A2aContext | nul
  */
 export function isA2aTaskOnHostedConversation(contextKey: string): boolean {
   return getA2aContext(contextKey)?.role === "server";
+}
+
+/**
+ * Is another party's request still open in this conversation's chat?
+ *
+ * A CHAT MAY HOLD SEVERAL CONVERSATIONS (a team room), and its agent has ONE
+ * turn at a time, which may be working on any of their messages. A peer's
+ * cancel is about ITS task, so it may stop that turn only when no other
+ * conversation in the chat is waiting on it: stopping it then would cancel a
+ * party who asked for nothing of the kind. Its own task is still recorded as
+ * cancel-requested, and the turn's end settles it. Asks the store; a store that
+ * will not read answers yes, which leaves the turn running.
+ */
+export function isAnotherA2aRequestOpenInChat(
+  conversation: Pick<A2aContext, "contextKey" | "localSessionKey">,
+): boolean {
+  try {
+    return listA2aContextsForSession(conversation.localSessionKey).some(
+      (context) =>
+        context.contextKey !== conversation.contextKey &&
+        context.role === "server" &&
+        context.state === "active" &&
+        listA2aTasksForContext(context.contextKey).some((task) => !isTerminalA2aTaskState(task.state)),
+    );
+  } catch {
+    return true;
+  }
 }
 
 /**

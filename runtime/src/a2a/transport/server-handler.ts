@@ -82,6 +82,7 @@ import { admitA2aGrantConversation, admitA2aGrantTurn, openA2aGrantStream } from
 import {
   countOpenA2aConversations,
   findA2aConversationForTask,
+  isAnotherA2aRequestOpenInChat,
   isA2aTaskOnHostedConversation,
   reattachA2aChain,
 } from "./hosted-task.js";
@@ -713,8 +714,10 @@ export function createEasyA2aRequestHandler(deps: A2aServerHandlerDeps): A2ARequ
       // one place that turn can be running, and the hosted-chat door keeps that
       // chat to this peer's own exchange, so stopping it cannot reach anybody
       // else's work.
+      // ONLY THIS PARTY'S WORK: in a chat several parties share, a turn some
+      // other party is waiting on is left to run (`hosted-task.ts`).
       const conversation = findA2aConversationForTask(row.contextKey);
-      if (conversation && deps.stopLocalTurn) {
+      if (conversation && deps.stopLocalTurn && !isAnotherA2aRequestOpenInChat(conversation)) {
         const stopped = deps.stopLocalTurn(conversation.localSessionKey);
         log.info(
           `evt=a2a_cancel_requested grant=${call.grantId} context=${row.contextKey}` +

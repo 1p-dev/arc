@@ -278,6 +278,8 @@ export async function* streamA2aConversationReplies(params: {
 
   for await (const output of watch({
     localSessionKey: params.conversation.localSessionKey,
+    // THIS conversation's sends only: a chat can hold several.
+    contextKey: params.conversation.contextKey,
     ...(params.sinceEntryId ? { sinceEntryId: params.sinceEntryId } : {}),
     ...(params.deps.project ? { project: params.deps.project } : {}),
     ...(params.deps.watchDeps ? { deps: params.deps.watchDeps } : {}),

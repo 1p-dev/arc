@@ -45,6 +45,7 @@ import {
   a2aHostedCrossing,
   buildA2aHostedTurnContext,
   buildA2aSharedChatReminder,
+  resolveA2aHostedAdmission,
   resolveA2aHostedTurn,
 } from "./hosted-turn.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
@@ -224,18 +225,20 @@ describe("what the model is given in a hosted chat", () => {
     expect(`${own.cachedShared}\n${own.rest}`).not.toContain(A2A_HOSTED_TURN_SKILL);
   });
 
-  it("an ordinary agent's hosted chat is a team chat: the line on every turn carries the reply route, and it is the chat's own key", async () => {
+  it("an ordinary agent's hosted chat is a team chat: the line on every turn names the send, by handle and with no session key", async () => {
     const chat = await hostedChat({ grantId: await pairedGrantId(), agentId: ADVISOR });
     expect(a2aHostedCrossing(chat)).toBe("send");
     const line = buildA2aHostedTurnContext(chat);
     expect(line).toBe(buildA2aSharedChatReminder(chat));
-    // THE ROUTE, in the tool's own words, so a model can make the call from the
-    // line alone. It ships on every turn; team chat never rations a route.
-    expect(line).toContain(`teammate(action="send", sessionKey=${JSON.stringify(chat)}, message="...")`);
+    // ONE id reaches the model for a remote party, the handle in their tag
+    // (operator, 2026-09-23): the call names `to`, and no key of this chat.
+    expect(line).toContain(`teammate(action="send", to="<handle>", message="...")`);
+    expect(line).not.toContain(chat);
+    expect(line).not.toContain("sessionKey");
     // ONE short sentence (operator, 2026-09-23): what the tags mean, and that
     // the ordinary reply stays here, is the skill's key.
     expect(line).toBe(
-      `[Shared chat: only what you send with teammate(action="send", sessionKey=${JSON.stringify(chat)}, message="...") reaches the other side]`,
+      `[Shared chat: only what you send with teammate(action="send", to="<handle>", message="...") reaches the other side]`,
     );
     expect(buildA2aHostedTurnContext(`agent:${ADVISOR}:main`)).toBeUndefined();
   });
@@ -259,10 +262,11 @@ describe("what the model is given in a hosted chat", () => {
     expect(a2aHostedChatOffersRemoteSend(paired)).toBe(true);
     const line = buildA2aHostedTurnContext(paired);
     expect(line).toBe(buildA2aSharedChatReminder(paired));
-    expect(line).toContain(`${A2A_REMOTE_SEND_TOOL}(message="...")`);
+    expect(line).toContain(`${A2A_REMOTE_SEND_TOOL}(to="<handle>", message="...")`);
     expect(line).not.toContain("teammate(");
+    expect(line).not.toContain(paired);
     expect(line).toBe(
-      `[Shared chat: only what you send with ${A2A_REMOTE_SEND_TOOL}(message="...") reaches the other side]`,
+      `[Shared chat: only what you send with ${A2A_REMOTE_SEND_TOOL}(to="<handle>", message="...") reaches the other side]`,
     );
 
     // THE CONTROLS. The ordinary agent's connection chat names `teammate` and
@@ -272,6 +276,26 @@ describe("what the model is given in a hosted chat", () => {
     expect(buildA2aHostedTurnContext(ordinary)).not.toContain(A2A_REMOTE_SEND_TOOL);
     expect(a2aHostedChatOffersRemoteSend(ordinary)).toBe(false);
     expect(a2aHostedChatOffersRemoteSend(`agent:${harness.agentId}:main`)).toBe(false);
+  });
+
+  it("a chat several parties share is a public link's if any of them came by the link: the narrow answer, not the first", async () => {
+    // A jailed agent's connection chat, which a visitor's conversation then
+    // joins (a team room). Asking only the first conversation would say
+    // `connection`, offer `remote_send` and let the owner's door open.
+    const shared = await hostedChat({ grantId: await jailedPairedGrantId(), agentId: harness.agentId });
+    expect(resolveA2aHostedAdmission(shared)?.kind).toBe("connection");
+    await openA2aContext({
+      grantId: link.grantId,
+      role: "server",
+      peerContextId: mintA2aOpenVisitorId().storedId,
+      localSessionKey: shared,
+      localAgentId: harness.agentId,
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+    });
+
+    expect(resolveA2aHostedAdmission(shared)?.kind).toBe("open");
+    expect(a2aHostedCrossing(shared)).toBe("capture");
+    expect(a2aHostedChatOffersRemoteSend(shared)).toBe(false);
   });
 
   it("a jailed agent whose grant the store will not name keeps capture, which keeps the owner's door shut", async () => {

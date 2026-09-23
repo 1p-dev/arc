@@ -97,18 +97,26 @@ export type A2aHostedAdmission =
 
 export function resolveA2aHostedAdmission(sessionKey: string | null | undefined): A2aHostedAdmission | null {
   const hosted = resolveA2aHostedTurn(sessionKey)?.context;
-  if (hosted === undefined) {
+  if (hosted === undefined || !sessionKey) {
     return null;
   }
   if (hosted === null) {
     return { kind: "unknown" };
   }
   try {
-    const grant = getA2aGrant(hosted.grantId);
-    if (!grant) {
+    // A FACT ABOUT THE CHAT, and a chat can hold several conversations (a team
+    // room), so it is asked of every one of them and never of the first: a
+    // public link's in it at all makes it a public link's, the narrow answer
+    // for the tool list and the crossing alike.
+    const grants = listA2aContextsForSession(sessionKey)
+      .filter((row) => row.role === "server")
+      .map((row) => getA2aGrant(row.grantId));
+    const [first] = grants;
+    if (!first || grants.some((grant) => !grant)) {
       return { kind: "unknown" };
     }
-    return { kind: isA2aOpenGranteePeerId(grant.granteePeerId) ? "open" : "connection", grant };
+    const open = grants.find((grant) => grant && isA2aOpenGranteePeerId(grant.granteePeerId));
+    return open ? { kind: "open", grant: open } : { kind: "connection", grant: first };
   } catch {
     return { kind: "unknown" };
   }
@@ -171,20 +179,25 @@ export const A2A_CAPTURE_CHAT_OWNER_REFUSAL =
   "This conversation's agent is sandboxed, so everything it says in this chat goes to the other side, and its answer to a private message from you would be read over there. Your message was not sent. Talk to this agent in a chat of your own.";
 
 /**
- * The line of a `send` chat, which carries the REPLY ROUTE. Team chat's rule is
- * that the route ships with every delivery and is never rationed
- * (`sessions/team-chat.ts`); this line rides every turn of the chat, the
- * owner's included, so it is where the route lives. The team-chat guidance
- * entry cannot carry it: that entry is built from a `TeamChatRecord`, and a
- * peer's message deliberately has none (`sessions/remote-author.ts`).
+ * The line of a `send` chat, which names the call that crosses. It rides every
+ * turn of the chat, the owner's included. The team-chat guidance entry cannot
+ * carry it: that entry is built from a `TeamChatRecord`, and a peer's message
+ * deliberately has none (`sessions/remote-author.ts`).
  *
- * It names the call the agent HAS: `teammate` with the chat's own key for an
- * ordinary agent, and `remote_send`, which needs no route, for a sandboxed one.
+ * NO SESSION KEY, AND NO ROUTE AT ALL (operator, 2026-09-23: one id reaches the
+ * model for a remote party, its contact handle). In a shared chat the send
+ * needs none: no address means this chat, and `to` names whom by the handle
+ * in their tag, which a chat with several other sides requires
+ * (`agents/team-chat/hosted-peer-send.ts`). So the line is the same bytes in
+ * every shared chat of an agent.
+ *
+ * It names the call the agent HAS: `teammate` for an ordinary agent, and
+ * `remote_send` for a sandboxed one.
  */
 export function buildA2aSharedChatReminder(hostedSessionKey: string): string {
   const send = isAgentJailed(hostedSessionKey.split(":")[1])
-    ? `${A2A_REMOTE_SEND_TOOL}(message="...")`
-    : `teammate(action="send", sessionKey=${JSON.stringify(hostedSessionKey)}, message="...")`;
+    ? `${A2A_REMOTE_SEND_TOOL}(to="<handle>", message="...")`
+    : `teammate(action="send", to="<handle>", message="...")`;
   // One short sentence (operator, 2026-09-23); what the tags mean is the
   // skill's key, and the skill is in the prompt already.
   return `[Shared chat: only what you send with ${send} reaches the other side]`;
