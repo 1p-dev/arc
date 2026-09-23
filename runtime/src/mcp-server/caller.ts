@@ -1,14 +1,17 @@
 import { isMcpScope, type McpScope } from "../canon/api-key-scopes.js";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 import type { ApiKeyRecord } from "../gateway/api-keys-store.js";
-import type { McpToolDefinition } from "./tool-definition.js";
+import { MCP_ANY_SCOPE, type McpToolDefinition } from "./tool-definition.js";
 
-/** The tools a key's scopes open, in the order `tools/list` shows them. */
+/**
+ * The tools a key's scopes open, in the order `tools/list` shows them. A tool
+ * of scope `any` is open to every key.
+ */
 export function toolsForScopes(
   tools: readonly McpToolDefinition[],
   scopes: readonly McpScope[],
 ): readonly McpToolDefinition[] {
-  return tools.filter((tool) => scopes.includes(tool.scope));
+  return tools.filter((tool) => tool.scope === MCP_ANY_SCOPE || scopes.includes(tool.scope));
 }
 
 /**

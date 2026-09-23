@@ -1,14 +1,15 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { harnessConnectLines } from "@/lib/harnessConnect";
+import { harnessConnectLines, harnessSetupPrompt, HARNESS_KEYS_PATH, MCP_PAGE_PATH } from "@/lib/harnessConnect";
 
 /**
- * Admin > API keys > Harness access (MCP): making a key a coding harness uses
- * to connect to Easy, and seeing and revoking the ones that exist
- * (planning/easy-mcp/README.md, "Keys and contacts").
+ * Admin > API keys > MCP (`/admin/api-keys/mcp`), the Harness access (MCP)
+ * tab: making a key a coding harness uses to connect to Easy, and seeing and
+ * revoking the ones that exist (planning/easy-mcp/README.md, "Keys and
+ * contacts"). The model keys are the other tab, at the bare path.
  *
  * Driven through the real page against the runtime's real payload shapes:
  * `apikeys.create` answers `{ record, token, contactId }` for a harness key.
@@ -78,10 +79,16 @@ vi.mock("sonner", () => ({
 
 import ApiKeys from "@/pages/ApiKeys";
 
-function renderPage() {
+/** Where the router is, so a tab click can be seen landing on its route. */
+function PathProbe() {
+  return <div data-testid="path">{useLocation().pathname}</div>;
+}
+
+function renderPage(path = HARNESS_KEYS_PATH) {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <ApiKeys />
+      <PathProbe />
     </MemoryRouter>,
   );
 }
@@ -118,14 +125,14 @@ afterEach(() => {
 });
 
 describe("Admin > API keys > Harness access (MCP)", () => {
-  it("lists harness keys in their own section, with what they may do and when they were last used, and keeps them out of the model keys", async () => {
+  it("lists harness keys on the MCP tab, with what they may do and when they were last used, and keeps the two kinds of key apart", async () => {
     state.keys = [
       record({ id: "ak_h1", name: "Claude Code (laptop)", scopes: ["mcp.read", "mcp.chat", "mcp.owner"], lastUsedAt: Date.now() - 120_000 }),
       record({ id: "ak_h2", name: "Codex (server)", scopes: ["mcp.memory"] }),
       record({ id: "ak_m1", name: "Partner app", scopes: ["completions"], contactId: null }),
     ];
     renderPage();
-    await screen.findByText("Partner app");
+    await screen.findByText("Claude Code (laptop)");
 
     const section = harnessSection();
     const laptop = section.querySelector('[data-harness-key-id="ak_h1"]') as HTMLElement;
@@ -133,10 +140,42 @@ describe("Admin > API keys > Harness access (MCP)", () => {
     expect(laptop.textContent).toContain("Read, Chat, Owner");
     expect(laptop.textContent).toContain("last used 2m ago");
     expect(section.querySelector('[data-harness-key-id="ak_h2"]')?.textContent).toContain("never used");
-    expect(within(section).queryByText("Partner app")).toBeNull();
-    // The model keys' list does not carry the harness keys.
-    expect(document.querySelector('[data-key-id="ak_h1"]')).toBeNull();
+    // The model key lives on the other tab.
+    expect(screen.queryByText("Partner app")).toBeNull();
+    expect(document.querySelector("[data-key-id]")).toBeNull();
+
+    cleanup();
+    renderPage("/admin/api-keys");
+    await screen.findByText("Partner app");
+    // And the LLM endpoints tab does not carry the harness keys.
     expect(document.querySelector('[data-key-id="ak_m1"]')).not.toBeNull();
+    expect(document.querySelector('[data-key-id="ak_h1"]')).toBeNull();
+    expect(screen.queryByText("Claude Code (laptop)")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Harness access (MCP)" })).toBeNull();
+  });
+
+  it("gives each tab its own route: LLM endpoints at the bare path, MCP at /admin/api-keys/mcp", async () => {
+    renderPage("/admin/api-keys");
+    expect(await screen.findByRole("heading", { name: "LLM endpoint keys" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /new api key/i })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /new harness key/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "LLM endpoints" }).getAttribute("aria-current")).toBe("page");
+
+    fireEvent.click(screen.getByRole("button", { name: "MCP" }));
+    expect(screen.getByTestId("path").textContent).toBe(HARNESS_KEYS_PATH);
+    expect(await screen.findByRole("heading", { name: "Harness access (MCP)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /new harness key/i })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /new api key/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "MCP" }).getAttribute("aria-current")).toBe("page");
+
+    fireEvent.click(screen.getByRole("button", { name: "LLM endpoints" }));
+    expect(screen.getByTestId("path").textContent).toBe("/admin/api-keys");
+  });
+
+  it("points the MCP tab at the MCP page for how to connect", async () => {
+    renderPage();
+    const link = within(harnessSection()).getByRole("link", { name: "MCP page" });
+    expect(link.getAttribute("href")).toBe(MCP_PAGE_PATH);
   });
 
   it("creates a harness key with Read ticked by default and the scopes the operator adds", async () => {
@@ -194,14 +233,20 @@ describe("Admin > API keys > Harness access (MCP)", () => {
     await screen.findByDisplayValue(TOKEN);
 
     const lines = harnessConnectLines(window.location.origin, TOKEN);
-    expect(lines.map((line) => line.harness)).toEqual(["Claude Code", "Codex", "Cursor", "VS Code"]);
+    expect(lines.map((line) => line.harness)).toEqual([
+      "Claude Code",
+      "Codex",
+      "Cursor",
+      "VS Code",
+      "Any MCP client",
+      "Local-only clients",
+    ]);
     for (const entry of lines) {
-      const field = screen.getByLabelText(`${entry.harness} setup`) as HTMLInputElement;
-      expect(field.value).toBe(entry.line);
-      expect(field.value).toContain(TOKEN);
+      const block = screen.getByLabelText(`${entry.harness} setup`);
+      expect(block.textContent).toBe(entry.line);
+      expect(block.textContent).toContain(TOKEN);
     }
-    expect(screen.getByLabelText("Claude Code setup")).toHaveProperty(
-      "value",
+    expect(screen.getByLabelText("Claude Code setup").textContent).toBe(
       `claude mcp add --transport http easy ${window.location.origin}/mcp --header "Authorization: Bearer ${TOKEN}"`,
     );
 
@@ -209,13 +254,31 @@ describe("Admin > API keys > Harness access (MCP)", () => {
     await waitFor(() => expect(mocks.writeText).toHaveBeenCalledWith(lines[2].line));
   });
 
+  it("gives the setup prompt with the key's name and never the key, and links to the MCP page", async () => {
+    await openHarnessDialog("Claude Code (laptop)");
+    fireEvent.click(screen.getByRole("button", { name: /^create key$/i }));
+    await screen.findByDisplayValue(TOKEN);
+
+    const prompt = screen.getByLabelText("Setup prompt").textContent ?? "";
+    expect(prompt).toBe(harnessSetupPrompt(window.location.origin, "Claude Code (laptop)"));
+    expect(prompt).toContain('with the key "Claude Code (laptop)"');
+    expect(prompt).not.toContain(TOKEN);
+
+    const link = screen.getByRole("link", { name: "MCP page" });
+    expect(link.getAttribute("href")).toBe(MCP_PAGE_PATH);
+    fireEvent.click(link);
+    // Following it closes the dialog, and the key with it.
+    await waitFor(() => expect(screen.queryByDisplayValue(TOKEN)).toBeNull());
+  });
+
   it("does not show harness setup for a model key", async () => {
-    renderPage();
+    renderPage("/admin/api-keys");
     fireEvent.click(await screen.findByRole("button", { name: /new api key/i }));
     fireEvent.change(await screen.findByPlaceholderText(/my cli tool/i), { target: { value: "Partner app" } });
     fireEvent.click(screen.getByRole("button", { name: /^create key$/i }));
     await screen.findByDisplayValue(TOKEN);
-    expect(screen.queryByText("Connect a harness")).toBeNull();
+    expect(screen.queryByText("1. Add the server")).toBeNull();
+    expect(screen.queryByLabelText("Setup prompt")).toBeNull();
     expect(createCalls()[0].params).toEqual({ name: "Partner app" });
   });
 
@@ -231,6 +294,18 @@ describe("Admin > API keys > Harness access (MCP)", () => {
 });
 
 describe("harnessConnectLines", () => {
+  it("bridges a local-only client with mcp-remote, and describes any other client in the common shape", () => {
+    const lines = harnessConnectLines("https://easy.example.test", "<key>");
+    expect(lines.find((line) => line.harness === "Local-only clients")?.line).toBe(
+      'npx mcp-remote https://easy.example.test/mcp --header "Authorization: Bearer <key>"',
+    );
+    expect(JSON.parse(lines.find((line) => line.harness === "Any MCP client")!.line)).toEqual({
+      mcpServers: {
+        easy: { type: "http", url: "https://easy.example.test/mcp", headers: { Authorization: "Bearer <key>" } },
+      },
+    });
+  });
+
   it("points every harness at /mcp on the origin, with the key as a bearer token", () => {
     const lines = harnessConnectLines("https://easy.example.test/", "ek_x");
     expect(lines.find((line) => line.harness === "Codex")?.line).toBe(

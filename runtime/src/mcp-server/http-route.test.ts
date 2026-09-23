@@ -12,8 +12,9 @@ import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 import { createApiKey, listApiKeys, mintApiKeyId, revokeApiKey } from "../gateway/api-keys-store.js";
 import { MCP_BUDGET } from "./budget.js";
 import { toolsForScopes } from "./caller.js";
-import { handleMcpHttpRequest, mcpHttpHandler, resetMcpRateLimitsForTests } from "./http-route.js";
-import { MCP_SERVER_INSTRUCTIONS } from "./instructions.js";
+import { readHarnessSkill } from "./harness-skill.js";
+import { handleMcpHttpRequest, mcpHttpHandler, mcpRequestOrigin, resetMcpRateLimitsForTests } from "./http-route.js";
+import { mcpServerInstructions } from "./instructions.js";
 import { MCP_TOOLS } from "./tools/index.js";
 
 /**
@@ -28,6 +29,11 @@ const dispatch = vi.hoisted(() =>
 );
 
 vi.mock("../gateway/server-plugins.js", () => ({ dispatchGatewayMethodAs: dispatch }));
+
+// The harness contact's handle, which `setup` reads from the contacts
+// directory; the directory itself is its own tests' business.
+const contacts = vi.hoisted(() => ({ getContact: vi.fn((id: string) => ({ id, handle: "c-7kq2" })) }));
+vi.mock("../flowdown/runtime/contacts.js", () => contacts);
 
 // The real tools, plus one on another scope, so scope filtering is shown on
 // tools of two scopes whichever lanes' tools have landed.
@@ -155,7 +161,8 @@ describe("who gets in", () => {
   it("lets a harness key in, meters it, and tells the harness what Easy is", async () => {
     const { record, token } = harnessKey(["mcp.read"]);
     const client = await connect(token);
-    expect(client.getInstructions()).toBe(MCP_SERVER_INSTRUCTIONS);
+    expect(client.getInstructions()).toBe(mcpServerInstructions(readHarnessSkill().version));
+    expect(client.getInstructions()).toContain(`The Easy skill is at version ${readHarnessSkill().version}.`);
     await client.close();
     const metered = listApiKeys().find((key) => key.id === record.id);
     expect(metered?.useCount).toBeGreaterThan(0);
@@ -304,5 +311,52 @@ describe("the endpoint's other refusals", () => {
     const refused = await post(call, { authorization: `Bearer ${token}` });
     expect(refused.status).toBe(429);
     expect(await refused.text()).toContain("chat_send");
+  });
+});
+
+describe("setup over the wire", () => {
+  it("is listed for every key and answers with the address the harness reached, its handle and no secret", async () => {
+    const { record, token } = harnessKey(["mcp.memory"], "memory only");
+    const client = await connect(token);
+    const listed = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(listed).toContain("setup");
+    const result = await client.callTool({ name: "setup", arguments: {} });
+    expect(result.isError).toBeFalsy();
+    const answer = result.structuredContent as {
+      you: { name: string; contact: string | null };
+      instance: { url: string | null; mcpUrl: string | null };
+      skill: { version: string; text: string };
+    };
+    expect(answer.instance).toMatchObject({ url: origin, mcpUrl: `${origin}/mcp` });
+    expect(answer.you).toMatchObject({ name: "memory only", contact: "c-7kq2" });
+    expect(contacts.getContact).toHaveBeenCalledWith(record.contactId);
+    expect(answer.skill.version).toBe(readHarnessSkill().version);
+    expect(JSON.stringify(result)).not.toContain(token);
+    // Setup reaches no gateway method.
+    expect(dispatch).not.toHaveBeenCalled();
+    await client.close();
+  });
+});
+
+describe("the origin a harness reached", () => {
+  const request = (headers: Record<string, string>, remoteAddress = "203.0.113.9", encrypted = false) =>
+    ({ headers, url: "/mcp", socket: { remoteAddress, encrypted } }) as unknown as IncomingMessage;
+
+  it("comes from the Host header, plain HTTP for a private or loopback host and HTTPS for a name", () => {
+    expect(mcpRequestOrigin(request({ host: "127.0.0.1:18789" }), [])).toBe("http://127.0.0.1:18789");
+    expect(mcpRequestOrigin(request({ host: "192.168.1.20:18789" }), [])).toBe("http://192.168.1.20:18789");
+    expect(mcpRequestOrigin(request({ host: "easy.example.test" }), [])).toBe("https://easy.example.test");
+    expect(mcpRequestOrigin(request({ host: "localhost:5173" }, "127.0.0.1", true), [])).toBe("https://localhost:5173");
+  });
+
+  it("believes forwarded headers only from a trusted proxy", () => {
+    const forwarded = { host: "10.0.0.7:18789", "x-forwarded-host": "easy.example.test", "x-forwarded-proto": "https" };
+    expect(mcpRequestOrigin(request(forwarded, "10.0.0.2"), ["10.0.0.0/24"])).toBe("https://easy.example.test");
+    expect(mcpRequestOrigin(request(forwarded, "198.51.100.4"), ["10.0.0.0/24"])).toBe("http://10.0.0.7:18789");
+    expect(mcpRequestOrigin(request(forwarded, "10.0.0.2"), [])).toBe("http://10.0.0.7:18789");
+  });
+
+  it("is null when the request names no host", () => {
+    expect(mcpRequestOrigin(request({}), [])).toBeNull();
   });
 });

@@ -13,14 +13,33 @@ import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 export type McpToolDefinition = {
   name: string;
   description: string;
-  scope: McpScope;
+  scope: McpToolScope;
   methods: readonly string[];
   inputSchema: z.ZodRawShape;
   run(ctx: McpToolContext, args: Record<string, unknown>): Promise<McpToolResult>;
 };
 
+/**
+ * `any` marks a tool every key may call whatever its scopes, because it only
+ * describes the caller (`setup`). Such a tool calls no gateway method, so it
+ * widens no key's allowlist.
+ */
+export const MCP_ANY_SCOPE = "any";
+
+export type McpToolScope = McpScope | typeof MCP_ANY_SCOPE;
+
+/** What the route knows about this request beyond the key. */
+export type McpConnection = {
+  /** The origin the harness reached this instance at (`https://easy.example.com`), or null when the request did not say. */
+  origin: string | null;
+  /** The harness contact's short handle (`c-7kq2`), read only when asked; null when the contact is gone. */
+  contactHandle(): Promise<string | null>;
+};
+
 export type McpToolContext = {
   caller: ApiKeyCaller;
+  /** Set by the route; absent where a tool is run without one, as in a unit test. */
+  connection?: McpConnection;
   /**
    * Calls one gateway method as the harness and resolves with its payload.
    * Rejects with `McpToolError` when the method refuses or is not in `methods`.
@@ -51,7 +70,7 @@ export class McpToolError extends Error {
 export function defineMcpTool<Shape extends z.ZodRawShape>(tool: {
   name: string;
   description: string;
-  scope: McpScope;
+  scope: McpToolScope;
   methods: readonly string[];
   inputSchema: Shape;
   run(ctx: McpToolContext, args: z.infer<z.ZodObject<Shape>>): Promise<McpToolResult>;

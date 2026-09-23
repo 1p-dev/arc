@@ -1,7 +1,13 @@
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 import { ErrorCodes } from "../gateway/protocol/schema/error-codes.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { type McpToolContext, type McpToolDefinition, McpToolError, type McpToolErrorCode } from "./tool-definition.js";
+import {
+  type McpConnection,
+  type McpToolContext,
+  type McpToolDefinition,
+  McpToolError,
+  type McpToolErrorCode,
+} from "./tool-definition.js";
 
 /**
  * Calls one gateway method as the harness. In the runtime this is
@@ -63,9 +69,11 @@ export function createMcpToolContext(
   tool: McpToolDefinition,
   caller: ApiKeyCaller,
   dispatch: McpGatewayDispatch,
+  connection?: McpConnection,
 ): McpToolContext {
   return {
     caller,
+    ...(connection ? { connection } : {}),
     call: async <T = unknown>(method: string, params: Record<string, unknown>): Promise<T> => {
       if (!tool.methods.includes(method)) {
         throw new McpToolError("unavailable", `${tool.name} does not call ${method}.`);
@@ -98,10 +106,12 @@ export async function runMcpTool(params: {
   caller: ApiKeyCaller;
   args: Record<string, unknown>;
   dispatch: McpGatewayDispatch;
+  /** What the route knows about the request; see `McpConnection`. */
+  connection?: McpConnection;
 }): Promise<McpCallToolResult> {
-  const { tool, caller, args, dispatch } = params;
+  const { tool, caller, args, dispatch, connection } = params;
   try {
-    const result = await tool.run(createMcpToolContext(tool, caller, dispatch), args);
+    const result = await tool.run(createMcpToolContext(tool, caller, dispatch, connection), args);
     return {
       content: [{ type: "text", text: result.text }],
       ...(result.structured ? { structuredContent: result.structured } : {}),

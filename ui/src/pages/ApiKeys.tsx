@@ -10,7 +10,17 @@ import { useGateway } from "@/gateway/hooks";
 import { useApiKeyUsage } from "@/gateway/jobsApi";
 import { formatCost, formatTokens } from "@/lib/format-usage";
 import { isMcpScope, MCP_SCOPE_CHOICES, type McpScope } from "@/lib/apiKeyScopes";
-import { harnessConnectLines } from "@/lib/harnessConnect";
+import { MCP_PAGE_PATH } from "@/lib/harnessConnect";
+import { useTabRoute } from "@/lib/tab-routes";
+import {
+  API_KEYS_BASE_PATH,
+  API_KEYS_DEFAULT_TAB,
+  API_KEYS_TAB_LABELS,
+  API_KEYS_TABS,
+  type ApiKeysTab,
+} from "@/lib/apiKeysTabs";
+import { HarnessConnectList, HarnessSetupPromptBox } from "@/components/mcp/HarnessSetup";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -51,7 +61,17 @@ import { Copy, KeyRound, Loader2, Plus, TerminalSquare, Trash2 } from "lucide-re
  * it is shown once, and revoking one cuts that app off. That belongs with the
  * other credentials under Security, beside the Vault and paired Devices, not
  * under the protocol it happens to open.
+ *
+ * Two tabs, one per kind of key, each its own route: LLM endpoints at the bare
+ * path, for apps that call models, and MCP at `/admin/api-keys/mcp`, for
+ * coding harnesses. How a harness connects is on the MCP page
+ * (`/admin/mcp`); this page only makes, lists and revokes keys.
  */
+
+const TAB_DESCRIPTIONS: Record<ApiKeysTab, string> = {
+  llm: "Keys for apps and scripts that call Easy's models through the LLM endpoints. Each is shown in full exactly once, when you create it.",
+  mcp: "Keys for coding harnesses such as Claude Code, Codex or Cursor, which connect to Easy over MCP. Each is shown in full exactly once, when you create it.",
+};
 
 type ApiKeyRecord = {
   id: string;
@@ -174,19 +194,17 @@ const NO_MODEL_ACCESS_HINT =
 
 const API_KEYS_ASSIST_DEF = defineAssist({
   id: "admin-api-keys",
-  title: "API keys",
+  title: "API keys: LLM endpoints",
   coverage: {
     level: "info",
     notes:
       "The assistant can explain what a key is for, how expiry and revocation work, and what to do about a leaked one. Creating and revoking keys is an operator-only security action; no agent tool is wired for it.",
   },
   summary:
-    "Admin > API keys: the credentials external apps use to reach this installation. The first section holds the " +
-    "keys for the LLM endpoints; each row shows the key's name, its safe prefix, when it was made, when it expires, " +
-    "when it was last used, and what it has spent over the last 30 days in tokens and cost. The second section, " +
-    "Harness access (MCP), holds the keys a coding harness such as Claude Code, Codex or Cursor uses to connect to " +
-    "Easy: each says what the harness may do and when it was last used, and each harness appears in Contacts as an " +
-    "agent of its own. The full key is shown exactly once, at creation. Revoking one cuts off every app using it " +
+    "Admin > API keys, LLM endpoints tab: the keys external apps and scripts use to call this installation's models. " +
+    "Each row shows the key's name, its safe prefix, when it was made, when it expires, when it was last used, and " +
+    "what it has spent over the last 30 days in tokens and cost. The MCP tab beside it holds the keys coding " +
+    "harnesses use. The full key is shown exactly once, at creation. Revoking one cuts off every app using it " +
     "immediately. The endpoints themselves are on Admin > LLM Endpoints.",
   context:
     "Requests and Spend deliberately count different things, and operators do ask why they disagree. Requests " +
@@ -206,6 +224,37 @@ const API_KEYS_ASSIST_DEF = defineAssist({
       label: "Explain API keys",
       prompt:
         "Explain how API keys work here: what one lets an app do, how expiry and revocation work, and what I should do if one leaks.",
+    },
+  ],
+});
+
+const HARNESS_KEYS_ASSIST_DEF = defineAssist({
+  id: "admin-api-keys-mcp",
+  title: "API keys: MCP",
+  coverage: {
+    level: "info",
+    notes:
+      "The assistant can explain what a harness key allows, what Act as you means, and what to do about a lost one. Creating and revoking keys is an operator-only security action; no agent tool is wired for it.",
+  },
+  summary:
+    "Admin > API keys, MCP tab: Harness access (MCP), the keys a coding harness such as Claude Code, Codex or Cursor " +
+    "uses to connect to Easy. Each row says what the harness may do (Read, Chat, Decide, Notify, Memory, and Owner " +
+    "when Act as you is on), when it was made and when it was last used, with Revoke. Each harness appears in " +
+    "Contacts as an agent of its own. The full key is shown exactly once, in the dialog that creates it, with the " +
+    "setup lines and the setup prompt already filled in. How to connect a harness, and what it can do, is on " +
+    "Admin > Communications > MCP.",
+  skills: ["ui-endpoints"],
+  panel: {
+    autoOpen: true,
+    title: "API keys",
+    placeholder: "Ask about harness keys…",
+  },
+  prompts: [
+    {
+      id: "explain-harness-keys",
+      label: "Explain harness keys",
+      prompt:
+        "Explain harness keys here: what each tick lets a coding harness do, what Act as you means, and what I should do if a laptop with one is lost.",
     },
   ],
 });
@@ -235,7 +284,9 @@ const KEY_CREATED_ASSIST_DEF = defineAssist({
   summary:
     "The new key is visible exactly once. Copy it into the external app's secure credential store before closing " +
     "this dialog; Easy keeps only the safe prefix and cannot show the full key again. For a harness key the dialog " +
-    "also shows one line of setup per harness (Claude Code, Codex, Cursor, VS Code), with the key already in it.",
+    "also shows the two setup steps with the key already in: one line of setup per harness (Claude Code, Codex, " +
+    "Cursor, VS Code, any MCP client, and mcp-remote for local-only clients), and the setup prompt to paste into the " +
+    "harness. The MCP page has the same steps and what a harness can do.",
   skills: ["ui-endpoints"],
 });
 
@@ -253,8 +304,16 @@ const KEY_REVOKE_ASSIST_DEF = defineAssist({
 });
 
 export default function ApiKeys() {
-  useAssistDefinition(API_KEYS_ASSIST_DEF, "page");
+  // Each tab is a route: LLM endpoints at the bare path, MCP at /admin/api-keys/mcp.
+  const { tab, setTab } = useTabRoute<ApiKeysTab>({
+    basePath: API_KEYS_BASE_PATH,
+    tabs: API_KEYS_TABS,
+    defaultTab: API_KEYS_DEFAULT_TAB,
+  });
+  useAssistDefinition(tab === "mcp" ? HARNESS_KEYS_ASSIST_DEF : API_KEYS_ASSIST_DEF, "page");
   const gw = useGateway();
+  // The origin the runtime answers on, as the MCP page and LLM Endpoints build their URLs.
+  const origin = gw.httpBaseUrl || window.location.origin;
 
   // What each key has actually spent. Kept beside the key it belongs to,
   // because "this key is live" and "this key is costing money" are the two
@@ -427,21 +486,42 @@ export default function ApiKeys() {
     }
   }, [gw, revokeTarget, refresh]);
 
+  const stickyHeader = (
+    <ResponsiveTabHeader role="navigation" aria-label="API keys sections">
+      {API_KEYS_TABS.map((value) => (
+        <ResponsiveTab key={value} active={tab === value} onClick={() => setTab(value)}>
+          {API_KEYS_TAB_LABELS[value]}
+        </ResponsiveTab>
+      ))}
+    </ResponsiveTabHeader>
+  );
+
   return (
-    <PageShell>
-      <div className="space-y-6" data-assist-surface="Admin › API keys">
+    <PageShell
+      stickyHeader={stickyHeader}
+      fullBleedHeader
+      pageHeader={(
         <PageHeader
           icon={KeyRound}
           title="API keys"
           titleAction={
-            <AssistExplainButton
-              prompt="Explain API keys here: what one lets an external app do, how expiry and revocation work, and what I should do if one leaks."
-              title="Help with API keys"
-            />
+            tab === "mcp" ? (
+              <AssistExplainButton
+                prompt="Explain harness keys here: what each tick lets a coding harness do, what Act as you means, and what I should do if a laptop with one is lost."
+                title="Help with harness keys"
+              />
+            ) : (
+              <AssistExplainButton
+                prompt="Explain API keys here: what one lets an external app do, how expiry and revocation work, and what I should do if one leaks."
+                title="Help with API keys"
+              />
+            )
           }
-          description="The credentials external apps use to reach this installation. Each is shown in full exactly once, when you create it."
+          description={TAB_DESCRIPTIONS[tab]}
         />
-
+      )}
+    >
+      <div className="space-y-6" data-assist-surface={`Admin › API keys › ${API_KEYS_TAB_LABELS[tab]}`}>
         {error ? (
           <div className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3">
             <div className="min-w-0 flex-1">
@@ -454,241 +534,253 @@ export default function ApiKeys() {
           </div>
         ) : null}
 
-        <section className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="min-w-0 flex-1">
-              <h2 className="text-base font-semibold">API keys</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Each key authenticates one external app. The full key is shown once, when you create
-                it.
-              </p>
-            </div>
-            <Button size="sm" onClick={() => openCreate("model")}>
-              <Plus className="mr-1" />
-              New API key
-            </Button>
-          </div>
+        {tab === "llm" ? (
+          <>
+            <section className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-base font-semibold">LLM endpoint keys</h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Each key authenticates one external app. The full key is shown once, when you create
+                    it.
+                  </p>
+                </div>
+                <Button size="sm" onClick={() => openCreate("model")}>
+                  <Plus className="mr-1" />
+                  New API key
+                </Button>
+              </div>
 
-          {keys !== null && modelKeys.length === 0 && !loading && (
-            <div className="rounded-lg border border-border bg-card shadow-sm">
-              <EmptyState
-                icon={KeyRound}
-                title="No API keys yet"
-                description="Create a key to call Easy models from an external app or script."
-              />
-            </div>
-          )}
+              {keys !== null && modelKeys.length === 0 && !loading && (
+                <div className="rounded-lg border border-border bg-card shadow-sm">
+                  <EmptyState
+                    icon={KeyRound}
+                    title="No API keys yet"
+                    description="Create a key to call Easy models from an external app or script."
+                  />
+                </div>
+              )}
 
-          {keys === null && loading && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
-              <Loader2 className="animate-spin" size={16} /> Loading keys…
-            </div>
-          )}
+              {keys === null && loading && (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
+                  <Loader2 className="animate-spin" size={16} /> Loading keys…
+                </div>
+              )}
 
-          {/* Flat rows with thin separators, two lines each: what the key is,
-              then how it is scoped and what it has done. The ten-column table
-              this replaced needed 980px and scrolled sideways on a laptop. */}
-          <div
-            className={`divide-y divide-border border-y border-border ${
-              modelKeys.length === 0 ? "hidden" : ""
-            }`}
-          >
-            {modelKeys.map((k) => {
-              const status = keyStatus(k);
-              const spend = spendByKey.get(k.id);
-              const canSpend = k.scopes.includes(MODEL_SCOPE);
-              return (
-                <div
-                  key={k.id}
-                  data-key-id={k.id}
-                  className={`flex items-start gap-4 py-2.5 ${
-                    status === "revoked" ? "opacity-60" : ""
-                  }`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-medium text-foreground">{k.name}</span>
-                      {status !== "active" && <StatusPill status={status} />}
-                    </div>
-                    <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                      <code className="font-mono">{k.keyPrefix}…</code>
-                      {" · "}
-                      {k.scopes.join(", ")}
-                      {" · "}
-                      <span title={new Date(k.createdAt).toLocaleString()}>
-                        created {relTime(k.createdAt)}
-                      </span>
-                      {k.expiresAt !== null && (
-                        <span title={new Date(k.expiresAt).toLocaleString()}>
+              {/* Flat rows with thin separators, two lines each: what the key is,
+                  then how it is scoped and what it has done. The ten-column table
+                  this replaced needed 980px and scrolled sideways on a laptop. */}
+              <div
+                className={`divide-y divide-border border-y border-border ${
+                  modelKeys.length === 0 ? "hidden" : ""
+                }`}
+              >
+                {modelKeys.map((k) => {
+                  const status = keyStatus(k);
+                  const spend = spendByKey.get(k.id);
+                  const canSpend = k.scopes.includes(MODEL_SCOPE);
+                  return (
+                    <div
+                      key={k.id}
+                      data-key-id={k.id}
+                      className={`flex items-start gap-4 py-2.5 ${
+                        status === "revoked" ? "opacity-60" : ""
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-sm font-medium text-foreground">{k.name}</span>
+                          {status !== "active" && <StatusPill status={status} />}
+                        </div>
+                        <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                          <code className="font-mono">{k.keyPrefix}…</code>
                           {" · "}
-                          {status === "expired" ? "expired" : "expires"} {formatDate(k.expiresAt)}
-                        </span>
-                      )}
-                      {" · "}
-                      <span title={REQUESTS_HINT}>
-                        {k.useCount} request{k.useCount === 1 ? "" : "s"}
-                      </span>
-                      {k.lastUsedAt !== null && (
-                        <span title={new Date(k.lastUsedAt).toLocaleString()}>
-                          {" · "}last used {relTime(k.lastUsedAt)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="shrink-0 text-right">
-                    {spend && spend.calls > 0 ? (
-                      <>
-                        <div className="text-sm font-medium tabular-nums text-foreground">
-                          {formatCost(spend.costUsd)}
+                          {k.scopes.join(", ")}
+                          {" · "}
+                          <span title={new Date(k.createdAt).toLocaleString()}>
+                            created {relTime(k.createdAt)}
+                          </span>
+                          {k.expiresAt !== null && (
+                            <span title={new Date(k.expiresAt).toLocaleString()}>
+                              {" · "}
+                              {status === "expired" ? "expired" : "expires"} {formatDate(k.expiresAt)}
+                            </span>
+                          )}
+                          {" · "}
+                          <span title={REQUESTS_HINT}>
+                            {k.useCount} request{k.useCount === 1 ? "" : "s"}
+                          </span>
+                          {k.lastUsedAt !== null && (
+                            <span title={new Date(k.lastUsedAt).toLocaleString()}>
+                              {" · "}last used {relTime(k.lastUsedAt)}
+                            </span>
+                          )}
                         </div>
-                        <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                          {formatTokens(spend.totalTokens)} tokens · {spend.calls} call
-                          {spend.calls === 1 ? "" : "s"}
-                        </div>
-                      </>
-                    ) : canSpend ? (
-                      // Could spend, has not yet.
-                      <>
-                        <div className="text-sm text-muted-foreground">—</div>
-                        <div className="mt-0.5 text-xs text-muted-foreground">
-                          nothing in {SPEND_WINDOW_DAYS} days
-                        </div>
-                      </>
-                    ) : (
-                      // Cannot spend at all: a history reader can rack up hundreds
-                      // of thousands of requests and still cost nothing, which
-                      // reads as a bug without this.
-                      <div className="text-xs text-muted-foreground" title={NO_MODEL_ACCESS_HINT}>
-                        No model access
                       </div>
-                    )}
-                  </div>
 
-                  <div className="w-6 shrink-0 pt-0.5 text-right">
-                    {status !== "revoked" && (
-                      <button
-                        type="button"
-                        onClick={() => setRevokeTarget(k)}
-                        className="text-muted-foreground hover:text-destructive"
-                        title={`Revoke ${k.name}`}
-                        aria-label={`Revoke ${k.name}`}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+                      <div className="shrink-0 text-right">
+                        {spend && spend.calls > 0 ? (
+                          <>
+                            <div className="text-sm font-medium tabular-nums text-foreground">
+                              {formatCost(spend.costUsd)}
+                            </div>
+                            <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                              {formatTokens(spend.totalTokens)} tokens · {spend.calls} call
+                              {spend.calls === 1 ? "" : "s"}
+                            </div>
+                          </>
+                        ) : canSpend ? (
+                          // Could spend, has not yet.
+                          <>
+                            <div className="text-sm text-muted-foreground">—</div>
+                            <div className="mt-0.5 text-xs text-muted-foreground">
+                              nothing in {SPEND_WINDOW_DAYS} days
+                            </div>
+                          </>
+                        ) : (
+                          // Cannot spend at all: a history reader can rack up hundreds
+                          // of thousands of requests and still cost nothing, which
+                          // reads as a bug without this.
+                          <div className="text-xs text-muted-foreground" title={NO_MODEL_ACCESS_HINT}>
+                            No model access
+                          </div>
+                        )}
+                      </div>
 
-        <section className="space-y-2" data-assist-surface="Admin › API keys › Harness access">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="min-w-0 flex-1">
-              <h2 className="text-base font-semibold">Harness access (MCP)</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Let a coding harness such as Claude Code, Codex or Cursor read your chats, talk to
-                agents and pick up work Easy leaves for it. Each key appears in Contacts as an agent of
-                its own, so what the harness says is never shown as yours.
-              </p>
-            </div>
-            <Button size="sm" onClick={() => openCreate("harness")}>
-              <Plus className="mr-1" />
-              New harness key
-            </Button>
-          </div>
-
-          {keys !== null && harnessKeys.length === 0 && !loading && (
-            <div className="rounded-lg border border-border bg-card shadow-sm">
-              <EmptyState
-                icon={TerminalSquare}
-                title="No harness keys yet"
-                description="Create one to connect Claude Code, Codex, Cursor or VS Code to Easy."
-              />
-            </div>
-          )}
-
-          <div
-            className={`divide-y divide-border border-y border-border ${
-              harnessKeys.length === 0 ? "hidden" : ""
-            }`}
-          >
-            {harnessKeys.map((k) => {
-              const status = keyStatus(k);
-              return (
-                <div
-                  key={k.id}
-                  data-harness-key-id={k.id}
-                  className={`flex items-start gap-4 py-2.5 ${status === "revoked" ? "opacity-60" : ""}`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-medium text-foreground">{k.name}</span>
-                      {status !== "active" && <StatusPill status={status} />}
+                      <div className="w-6 shrink-0 pt-0.5 text-right">
+                        {status !== "revoked" && (
+                          <button
+                            type="button"
+                            onClick={() => setRevokeTarget(k)}
+                            className="text-muted-foreground hover:text-destructive"
+                            title={`Revoke ${k.name}`}
+                            aria-label={`Revoke ${k.name}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                      <code className="font-mono">{k.keyPrefix}…</code>
-                      {" · "}
-                      {k.scopes.map(harnessScopeLabel).join(", ")}
-                      {" · "}
-                      <span title={new Date(k.createdAt).toLocaleString()}>
-                        created {relTime(k.createdAt)}
-                      </span>
-                      {k.expiresAt !== null && (
-                        <span title={new Date(k.expiresAt).toLocaleString()}>
-                          {" · "}
-                          {status === "expired" ? "expired" : "expires"} {formatDate(k.expiresAt)}
+                  );
+                })}
+              </div>
+            </section>
+
+            <p className="text-xs text-muted-foreground">
+              The endpoints these keys open are on{" "}
+              <Link
+                to="/admin/endpoints"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                LLM Endpoints
+              </Link>
+              . The spend figures here are {SPEND_WINDOW_DAYS}-day totals; to see the individual calls
+              behind them, open{" "}
+              <Link
+                to="/admin/usage/calls"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                Usage › API calls
+              </Link>
+              .
+            </p>
+          </>
+        ) : (
+          <section className="space-y-2" data-assist-surface="Admin › API keys › Harness access">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-base font-semibold">Harness access (MCP)</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Let a coding harness such as Claude Code, Codex or Cursor read your chats, talk to
+                  agents and pick up work Easy leaves for it. Each key appears in Contacts as an agent of
+                  its own, so what the harness says is never shown as yours. How to connect one, and what
+                  it can do, is on the{" "}
+                  <Link
+                    to={MCP_PAGE_PATH}
+                    className="underline underline-offset-2 hover:text-foreground"
+                  >
+                    MCP page
+                  </Link>
+                  .
+                </p>
+              </div>
+              <Button size="sm" onClick={() => openCreate("harness")}>
+                <Plus className="mr-1" />
+                New harness key
+              </Button>
+            </div>
+
+            {keys !== null && harnessKeys.length === 0 && !loading && (
+              <div className="rounded-lg border border-border bg-card shadow-sm">
+                <EmptyState
+                  icon={TerminalSquare}
+                  title="No harness keys yet"
+                  description="Create one to connect Claude Code, Codex, Cursor or VS Code to Easy."
+                />
+              </div>
+            )}
+
+            <div
+              className={`divide-y divide-border border-y border-border ${
+                harnessKeys.length === 0 ? "hidden" : ""
+              }`}
+            >
+              {harnessKeys.map((k) => {
+                const status = keyStatus(k);
+                return (
+                  <div
+                    key={k.id}
+                    data-harness-key-id={k.id}
+                    className={`flex items-start gap-4 py-2.5 ${status === "revoked" ? "opacity-60" : ""}`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-sm font-medium text-foreground">{k.name}</span>
+                        {status !== "active" && <StatusPill status={status} />}
+                      </div>
+                      <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                        <code className="font-mono">{k.keyPrefix}…</code>
+                        {" · "}
+                        {k.scopes.map(harnessScopeLabel).join(", ")}
+                        {" · "}
+                        <span title={new Date(k.createdAt).toLocaleString()}>
+                          created {relTime(k.createdAt)}
                         </span>
-                      )}
-                      {" · "}
-                      {k.lastUsedAt !== null ? (
-                        <span title={new Date(k.lastUsedAt).toLocaleString()}>
-                          last used {relTime(k.lastUsedAt)}
-                        </span>
-                      ) : (
-                        "never used"
+                        {k.expiresAt !== null && (
+                          <span title={new Date(k.expiresAt).toLocaleString()}>
+                            {" · "}
+                            {status === "expired" ? "expired" : "expires"} {formatDate(k.expiresAt)}
+                          </span>
+                        )}
+                        {" · "}
+                        {k.lastUsedAt !== null ? (
+                          <span title={new Date(k.lastUsedAt).toLocaleString()}>
+                            last used {relTime(k.lastUsedAt)}
+                          </span>
+                        ) : (
+                          "never used"
+                        )}
+                      </div>
+                    </div>
+                    <div className="shrink-0 pt-0.5">
+                      {status !== "revoked" && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+                          onClick={() => setRevokeTarget(k)}
+                          aria-label={`Revoke ${k.name}`}
+                        >
+                          Revoke
+                        </Button>
                       )}
                     </div>
                   </div>
-                  <div className="shrink-0 pt-0.5">
-                    {status !== "revoked" && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
-                        onClick={() => setRevokeTarget(k)}
-                        aria-label={`Revoke ${k.name}`}
-                      >
-                        Revoke
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        <p className="text-xs text-muted-foreground">
-          The endpoints these keys open are on{" "}
-          <Link
-            to="/admin/endpoints"
-            className="underline underline-offset-2 hover:text-foreground"
-          >
-            LLM Endpoints
-          </Link>
-          . The spend figures here are {SPEND_WINDOW_DAYS}-day totals; to see the individual calls
-          behind them, open{" "}
-          <Link
-            to="/admin/usage/calls"
-            className="underline underline-offset-2 hover:text-foreground"
-          >
-            Usage › API calls
-          </Link>
-          .
-        </p>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </div>
 
       {/* Create key */}
@@ -829,7 +921,7 @@ export default function ApiKeys() {
         }}
       >
         <DialogContent
-          className={createdKey?.kind === "harness" ? "sm:max-w-lg" : "sm:max-w-md"}
+          className={createdKey?.kind === "harness" ? "max-h-[90vh] overflow-y-auto sm:max-w-lg" : "sm:max-w-md"}
           data-assist-surface="Admin › API keys › Key created"
         >
           <DialogHeader>
@@ -858,33 +950,26 @@ export default function ApiKeys() {
           </div>
 
           {createdKey?.kind === "harness" && (
-            <div className="space-y-2" data-assist-surface="Admin › API keys › Key created › Connect a harness">
-              <div className="text-sm font-medium">Connect a harness</div>
-              {harnessConnectLines(window.location.origin, createdKey.token).map((entry) => (
-                <div key={entry.harness} className="space-y-1">
-                  <div className="text-xs text-muted-foreground">
-                    <span className="font-medium text-foreground">{entry.harness}</span> · {entry.where}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      readOnly
-                      value={entry.line}
-                      aria-label={`${entry.harness} setup`}
-                      className="h-8 font-mono text-xs"
-                      onFocus={(event) => event.currentTarget.select()}
-                    />
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="h-8 w-8 shrink-0"
-                      title={`Copy ${entry.harness} setup`}
-                      onClick={() => copy(entry.line, `${entry.harness} setup copied`)}
-                    >
-                      <Copy />
-                    </Button>
-                  </div>
-                </div>
-              ))}
+            <div className="space-y-4" data-assist-surface="Admin › API keys › Key created › Connect a harness">
+              <div className="space-y-2">
+                <div className="text-sm font-medium">1. Add the server</div>
+                <HarnessConnectList origin={origin} token={createdKey.token} />
+              </div>
+              <div className="space-y-2">
+                <div className="text-sm font-medium">2. Paste this prompt into your harness</div>
+                <HarnessSetupPromptBox origin={origin} keyLabel={createdKey.name} />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                These steps, and what a harness can do, are also on the{" "}
+                <Link
+                  to={MCP_PAGE_PATH}
+                  onClick={() => setCreatedKey(null)}
+                  className="underline underline-offset-2 hover:text-foreground"
+                >
+                  MCP page
+                </Link>
+                , with <code className="font-mono">&lt;key&gt;</code> in place of the key.
+              </p>
             </div>
           )}
 

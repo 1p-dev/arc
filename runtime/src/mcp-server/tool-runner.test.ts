@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 import { buildApiKeyCaller, isHarnessKey, toolsForScopes } from "./caller.js";
-import { defineMcpTool, McpToolError } from "./tool-definition.js";
+import { defineMcpTool, MCP_ANY_SCOPE, McpToolError } from "./tool-definition.js";
 import { createMcpToolContext, runMcpTool, toMcpToolError } from "./tool-runner.js";
 import { MCP_TOOLS } from "./tools/index.js";
 
@@ -109,6 +109,31 @@ describe("runMcpTool", () => {
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toMatchObject({ code: "unavailable" });
     expect(JSON.stringify(result)).not.toContain("/home/secret/path");
+  });
+
+  it("hands the tool what the route knows about the request", async () => {
+    const seen: unknown[] = [];
+    const describing = defineMcpTool({
+      ...echo,
+      name: "describe_test",
+      async run(ctx) {
+        seen.push(ctx.connection?.origin, await ctx.connection?.contactHandle());
+        return { text: "ok" };
+      },
+    });
+    const connection = { origin: "https://easy.example.test", contactHandle: async () => "c-7kq2" };
+    await runMcpTool({ tool: describing, caller: CALLER, args: {}, dispatch: async () => ({}), connection });
+    expect(seen).toEqual(["https://easy.example.test", "c-7kq2"]);
+  });
+});
+
+describe("a tool open to every key", () => {
+  it("is listed whatever the key's scopes, and adds nothing to what the key may reach", () => {
+    const anyTool = defineMcpTool({ ...echo, name: "any_test", scope: MCP_ANY_SCOPE, methods: [] });
+    const tools = [echo, anyTool];
+    expect(toolsForScopes(tools, ["mcp.memory"]).map((tool) => tool.name)).toEqual(["any_test"]);
+    expect(toolsForScopes(tools, ["mcp.read"]).map((tool) => tool.name)).toEqual(["echo_test", "any_test"]);
+    expect(toolsForScopes(tools, []).map((tool) => tool.name)).toEqual(["any_test"]);
   });
 });
 

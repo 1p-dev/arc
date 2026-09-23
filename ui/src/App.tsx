@@ -93,6 +93,7 @@ const LogViewer = lazyWithRetry(() => import("./pages/LogViewer"));
 const Backups = lazyWithRetry(() => import("./pages/Backups"));
 const Devices = lazyWithRetry(() => import("./pages/Devices"));
 const Connections = lazyWithRetry(() => import("./pages/Connections"));
+const Mcp = lazyWithRetry(() => import("./pages/Mcp"));
 const AutomationsHub = lazyWithRetry(() => import("./pages/AutomationsHub"));
 const Observe = lazyWithRetry(() => import("./pages/Observe"));
 // Carries recharts -- must stay lazy so the chart library never lands in the
@@ -288,6 +289,7 @@ const App = () => (
                     <Route path="/admin/voice" element={<AdminVoice />} />
                     <Route path="/admin/endpoints" element={<Endpoints />} />
                     <Route path="/admin/api-keys" element={<ApiKeys />} />
+                    <Route path="/admin/api-keys/mcp" element={<ApiKeys />} />
                     <Route path="/admin/channels" element={<Messaging />} />
                     <Route path="/admin/phone-lines" element={<AdminPhoneLines />} />
                     <Route path="/admin/webhooks" element={<Webhooks />} />
@@ -297,6 +299,7 @@ const App = () => (
                     <Route path="/admin/devices" element={<Devices />} />
                     <Route path="/admin/agent-sharing" element={<Connections />} />
                     <Route path="/admin/agent-sharing/:tab" element={<Connections />} />
+                    <Route path="/admin/mcp" element={<Mcp />} />
                     <Route path="/admin/engram" element={<EngramCoordinator />} />
                     <Route path="/admin/engram/history" element={<EngramCoordinator />} />
                     <Route path="/admin/engram/settings" element={<EngramCoordinator />} />

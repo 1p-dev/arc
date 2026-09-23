@@ -5,7 +5,9 @@ import { type AuthRateLimiter, createAuthRateLimiter, type RateLimitCheckResult 
 import { authorizeHttpGatewayConnect } from "../gateway/auth.js";
 import { sendGatewayAuthFailure, sendJson, sendMethodNotAllowed, sendUnauthorized } from "../gateway/http-common.js";
 import { getBearerToken } from "../gateway/http-utils.js";
+import { isPrivateOrLoopbackHost, isTrustedProxyAddress, resolveHostName } from "../gateway/net.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
+import { reconstructForwardedRequestUrl } from "../infra/net/forwarded-request-url.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { MCP_BUDGET } from "./budget.js";
 import { isHarnessKey } from "./caller.js";
@@ -124,6 +126,45 @@ function gatewayNetworkConfig(): { trustedProxies: string[]; allowRealIpFallback
   }
 }
 
+/**
+ * The origin the harness reached this instance at, which `setup` reports back
+ * so the harness can name the instance it saved the skill for.
+ *
+ * The reconstruction is the shared one the A2A routes and the telephony
+ * webhooks use. Forwarded headers count only when the request came from one of
+ * the gateway's configured trusted proxies (`gateway.trustedProxies`, matched
+ * as the gateway matches them); otherwise the `Host` header decides. Without a
+ * vouched-for scheme, a private or loopback host is taken as plain HTTP and
+ * any other name as HTTPS, which is how an instance on a real hostname is
+ * reached. The answer goes back only to the key that asked, so a harness that
+ * sends a wrong `Host` misleads nobody but itself.
+ */
+export function mcpRequestOrigin(req: IncomingMessage, trustedProxies: readonly string[]): string | null {
+  const remoteAddress = req.socket?.remoteAddress;
+  const viaTrustedProxy = isTrustedProxyAddress(remoteAddress, [...trustedProxies]);
+  const host = resolveHostName(typeof req.headers.host === "string" ? req.headers.host : undefined);
+  const encrypted = (req.socket as { encrypted?: boolean } | undefined)?.encrypted === true;
+  const url = reconstructForwardedRequestUrl(
+    { headers: req.headers, url: req.url ?? "/", ...(remoteAddress ? { remoteAddress } : {}) },
+    {
+      trustForwardingHeaders: viaTrustedProxy,
+      trustForwardedProto: viaTrustedProxy,
+      preservePort: true,
+      defaultScheme: encrypted || !host || !isPrivateOrLoopbackHost(host) ? "https" : "http",
+    },
+  );
+  // `<scheme>://<authority><path>`; an empty authority means no header named a host.
+  const authority = /^https?:\/\/([^/]+)/.exec(url);
+  if (!authority) {
+    return null;
+  }
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
 function declaredBodyBytes(req: IncomingMessage): number | null {
   const raw = req.headers["content-length"];
   const parsed = typeof raw === "string" ? Number.parseInt(raw, 10) : Number.NaN;
@@ -142,10 +183,11 @@ export async function handleMcpHttpRequest(
   }
 
   const token = getBearerToken(req); // secret-scan-ok: request reference only
+  const network = gatewayNetworkConfig();
   const auth = await authorizeHttpGatewayConnect({
     connectAuth: token ? { token, password: token } : null,
     req,
-    ...gatewayNetworkConfig(),
+    ...network,
     rateLimiter: mcpLimiters().failedAuth,
     requiredApiKeyScope: MCP_SCOPES,
     allowGatewayAuth: false,
@@ -214,7 +256,7 @@ export async function handleMcpHttpRequest(
   }
 
   const { serveMcpRequest } = await import("./server.runtime.js");
-  await serveMcpRequest({ req, res, body: body.value, key });
+  await serveMcpRequest({ req, res, body: body.value, key, origin: mcpRequestOrigin(req, network.trustedProxies) });
   return true;
 }
 
