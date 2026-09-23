@@ -87,6 +87,7 @@ function hostedWith(contacts: Array<[typeof BETSY_AUTHOR | Record<string, string
   return {
     agentName: "Wanda",
     otherSideName: "Acme Ltd",
+    otherSideCount: 1,
     connectionLabels: new Map([["peer-1", "Acme Ltd"]]),
     speakerContacts: new Map(
       contacts.map(([author, contact]) => [
@@ -206,6 +207,27 @@ describe("a remote speaker filed as a contact", () => {
     expect(recipient).toHaveTextContent("Betsy Smith");
     expect(recipient?.querySelector("[data-remote-contact='contact_betsy']")).not.toBeNull();
     expect(recipient?.querySelector("[data-remote-verified]")).not.toBeNull();
+  });
+
+  it("names two voices of ONE conversation each by their own contact, as the runtime now keeps both", () => {
+    const HELPER_AUTHOR = { kind: "agent", displayName: "Helper", peerId: "peer-1" };
+    const helper = { ...BETSY, id: "contact_helper", displayName: "Helper (of Max)", handle: "c-9a01", isAgent: true };
+    // What `session.participants.get` answers for one conversation both spoke in.
+    const { contacts } = speakerContactIndex([
+      { ...BETSY_AUTHOR, conversation: "conv-a", contact: { ...BETSY, verified: true } },
+      { ...HELPER_AUTHOR, conversation: "conv-a", contact: helper },
+    ]);
+    const hosted: HostedChatView = { ...hostedWith([]), speakerContacts: contacts };
+
+    renderRow(fromPeer(BETSY_AUTHOR), hosted);
+    expect(screen.getByRole("button", { name: "Open Betsy Smith's contact (c-7kq2)" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Verified" })).toBeInTheDocument();
+    cleanup();
+
+    renderRow(fromPeer(HELPER_AUTHOR), hosted);
+    expect(screen.getByRole("button", { name: "Open Helper (of Max)'s contact (c-9a01)" })).toBeInTheDocument();
+    expect(screen.queryByText("Betsy Smith")).toBeNull();
+    expect(screen.queryByRole("img", { name: "Verified" })).toBeNull();
   });
 
   it("names a remote agent by its contact rather than the name it arrived with", () => {

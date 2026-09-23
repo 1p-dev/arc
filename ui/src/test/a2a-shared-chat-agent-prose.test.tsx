@@ -90,6 +90,7 @@ afterEach(() => cleanup());
 const HOSTED: HostedChatView = {
   agentName: "Wanda",
   otherSideName: "Acme Ltd",
+  otherSideCount: 1,
   connectionLabels: new Map([["peer-1", "Acme Ltd"]]),
   speakerContacts: new Map(),
   agentSandboxed: false,

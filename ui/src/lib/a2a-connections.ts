@@ -875,9 +875,15 @@ export function a2aSharedChatPeerId(
   return null;
 }
 
-/** The quiet line above the composer of a shared chat. */
-export function sharedChatComposerNotice(agentDisplayName: string, otherSideName: string): string {
-  return `You are talking to ${agentDisplayName}. ${otherSideName} sees only what it sends them.`;
+/**
+ * The quiet line above the composer of a shared chat. ONE LINE, and no list of
+ * names (operator, 2026-09-23): with one other side it names that connection;
+ * in a team room, with more than one, it says "Multiple users" in the same
+ * sentence shape rather than naming or counting them.
+ */
+export function sharedChatComposerNotice(agentDisplayName: string, otherSideName: string, otherSideCount = 1): string {
+  const who = otherSideCount > 1 ? "Multiple users" : otherSideName;
+  return `You are talking to ${agentDisplayName}. ${who} ${otherSideCount > 1 ? "see" : "sees"} only what it sends them.`;
 }
 
 /**

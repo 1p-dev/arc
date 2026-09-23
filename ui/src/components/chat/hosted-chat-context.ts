@@ -25,6 +25,13 @@ export type HostedChatView = {
    */
   otherSideName: string;
   /**
+   * How many other sides the chat has: its conversations with somebody from
+   * outside, counted from `session.participants.get` (speakers who share a
+   * conversation are one side). A team room has two or more. One until the
+   * participants have been read, and for a chat nobody has spoken in yet.
+   */
+  otherSideCount: number;
+  /**
    * What THIS instance calls each connected installation, by peer id. Known
    * locally and never sent by the peer. Empty until the list has been read, and
    * a peer missing from it simply shows no label.

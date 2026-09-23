@@ -63,7 +63,6 @@
 import crypto from "node:crypto";
 import { type A2aHostedRecipientDeps, chooseA2aHostedRecipient } from "../../a2a/conversation/hosted-recipients.js";
 import { a2aHostedCrossing, isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
-import { readA2aConversationAddressee } from "../../a2a/conversation/participants.js";
 import { buildA2aPeerSendRecord } from "../../a2a/conversation/peer-send.js";
 import { isTerminalA2aTaskState } from "../../a2a/conversation/task-state.js";
 import { readA2aContextReplyPokeUrl } from "../../a2a/store/contexts.js";
@@ -85,7 +84,6 @@ export type HostedPeerSendAnswer =
 
 export type HostedPeerSendDeps = A2aHostedRecipientDeps & {
   listTasks?: typeof listA2aTasksForContext;
-  readAddressee?: typeof readA2aConversationAddressee;
 };
 
 /** The arguments that would name a second target beside the route. */
@@ -195,9 +193,11 @@ export function answerHostedPeerSend(params: {
 
   const replyTo = Array.isArray(params.args.replyTo) ? [...new Set(params.args.replyTo.map(text).filter(Boolean))] : [];
   const replyId = crypto.randomUUID();
-  // Who it goes to, point-read from the chat's own entry, so the card names
-  // them from the row rather than by reading the chat back.
-  const addressee = (params.deps?.readAddressee ?? readA2aConversationAddressee)(conversation);
+  // Who it goes to: the speaker the handle named, or the conversation's one
+  // speaker, as the chat's own entry keeps them, so the card names them from
+  // the row rather than by reading the chat back. None when the send names the
+  // conversation and not one speaker of it.
+  const { addressee } = choice.recipient;
   const recipient = {
     ...(choice.recipient.handle ? { handle: choice.recipient.handle } : {}),
     name: choice.recipient.name,

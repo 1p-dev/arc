@@ -43,6 +43,7 @@ afterEach(cleanup);
 const HOSTED: HostedChatView = {
   agentName: "Wanda",
   otherSideName: "Acme Ltd",
+  otherSideCount: 1,
   connectionLabels: new Map([["peer-1", "Acme Ltd"]]),
   speakerContacts: new Map(),
   agentSandboxed: false,
@@ -237,6 +238,21 @@ describe("the line under the composer", () => {
       "You are talking to Wanda. Acme Ltd sees only what it sends them.",
     );
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("in a team room says Multiple users, one line, with no names and no count", () => {
+    for (const otherSideCount of [2, 3, 7]) {
+      render(
+        <Frame hosted={{ ...HOSTED, otherSideCount }}>
+          <SharedChatComposerNotice />
+        </Frame>,
+      );
+      const line = document.querySelector("[data-shared-chat-composer-notice]");
+      expect(line).toHaveTextContent("You are talking to Wanda. Multiple users see only what it sends them.");
+      expect(line?.textContent).not.toContain("Acme Ltd");
+      expect(line?.textContent).not.toContain(String(otherSideCount));
+      cleanup();
+    }
   });
 
   it("names the other side generically when this instance has no label for it", () => {

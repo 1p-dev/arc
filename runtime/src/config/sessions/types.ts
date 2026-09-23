@@ -97,15 +97,27 @@ export type AcpSessionRuntimeOptions = {
  * Somebody on the other side of a conversation this chat holds with another
  * instance, as this instance last attributed them.
  *
- * One per conversation, keyed by the conversation's context key: the other
- * side's latest speaker there. Written by the A2A ingress only when the name,
- * the kind or the picture changed (`a2a/conversation/participants.ts`), and read
- * by a send back to them to name its addressee. A display fact: it confers no
- * authority and routes nothing.
+ * One per speaker per conversation, keyed by the conversation's context key
+ * and the speaker: a conversation can carry more than one voice from the other
+ * side. Written by the A2A ingress only when a speaker is new or changed, and
+ * bounded per conversation (`a2a/conversation/participants.ts`). Read for the
+ * model's tag, the chat page's names and faces, and the addressee of a send. A
+ * display fact: it confers no authority.
  */
 export type SessionParticipant = {
-  /** The conversation's context key (`<grantId>:<peerContextId>`). */
+  /**
+   * The conversation's context key (`<grantId>:<peerContextId>`). NOT unique:
+   * each speaker of a conversation has an entry of their own
+   * (`a2a/conversation/participants.ts`), and they share it.
+   */
   id: string;
+  /**
+   * Which speaker of that conversation this is: the key the contact lookup
+   * files them under, else their kind and name. Absent on an entry written
+   * when a conversation kept one speaker; read it through
+   * `participantSpeakerKey`.
+   */
+  speaker?: string;
   kind: "agent" | "human" | "visitor";
   displayName: string;
   /** This instance's id for the connection they spoke over. */

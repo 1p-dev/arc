@@ -196,6 +196,20 @@ describe("a send to the other side of a shared chat", () => {
     };
     expect(written.teamChat?.remoteRecipient).toEqual(rae);
     expect(written.teamChat?.remoteAuthor).toBeUndefined();
+
+    // Their operator speaks in the same conversation too: with no `to`, the
+    // send is to the conversation, and no one of them is named as if chosen.
+    await recordA2aConversationParticipant(
+      { contextKey, localSessionKey: hostedChat },
+      { kind: "human", displayName: "Dana", peerId: "peer-acme" },
+    );
+    const both = send({});
+    if (both.kind !== "answered") {
+      throw new Error(JSON.stringify(both));
+    }
+    expect(both.teamChatMessages[0]?.teamChat).not.toHaveProperty("remoteRecipient");
+    expect(both.teamChatMessages[0]?.teamChat.toConversation).toBe(a2aConversationRef(contextKey));
+    expect(both.recipient).toEqual({ name: "the other side" });
   });
 
   it("writes a row the conversation's reader knows, and a local send's row is not one", async () => {
@@ -513,6 +527,34 @@ describe("a chat with several other sides", () => {
       expect(record?.remoteRecipient?.displayName, name).toBe(name);
       expect(answer.recipient.handle).toBe(party.handle);
     }
+  });
+
+  it("reaches either voice of one conversation by its handle, through that conversation, named as themselves", async () => {
+    // Rae's operator speaks in Rae's conversation after her, with a contact of her own.
+    const danaContact = createContact({ displayName: "Dana (of acme)", kind: "external", isAgent: false });
+    await recordA2aConversationParticipant(
+      { contextKey, localSessionKey: hostedChat },
+      { kind: "human", displayName: "Dana", peerId: "peer-acme" },
+      { contactId: danaContact.id, channelId: "channel-dana", isAgent: false },
+    );
+
+    for (const [handle, name, key] of [
+      [rae.handle, "Rae", contextKey],
+      [danaContact.handle, "Dana", contextKey],
+      [betsy.handle, "Betsy", otherContextKey],
+    ] as const) {
+      const answer = send({ to: handle });
+      if (answer.kind !== "answered") {
+        throw new Error(JSON.stringify(answer));
+      }
+      const record = answer.teamChatMessages[0]?.teamChat;
+      expect(record?.toConversation, name).toBe(a2aConversationRef(key));
+      expect(record?.remoteRecipient?.displayName, name).toBe(name);
+      expect(answer.recipient.handle, name).toBe(handle);
+    }
+    // Every voice is offered when nobody is named.
+    const refused = send({});
+    expect(refused.kind === "refused" ? refused.error : "").toContain(`${danaContact.handle} "Dana (of acme)"`);
   });
 
   it("pokes only the addressed conversation once their requests have ended", async () => {
