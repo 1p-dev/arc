@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   INPUT_PROVENANCE_KIND_VALUES,
   hasInterSessionUserProvenance,
+  inputProvenanceAllowsCommands,
   isInterSessionInputProvenance,
   isRemotePeerInputProvenance,
   normalizeInputProvenance,
@@ -57,5 +58,24 @@ describe("input provenance", () => {
   it("still refuses a kind it does not know", () => {
     expect(normalizeInputProvenance({ kind: "remote-peer" })).toBeUndefined();
     expect(isRemotePeerInputProvenance({ kind: "external_user" })).toBe(false);
+  });
+});
+
+describe("whose text may be a command (#773)", () => {
+  it("is nobody's on the far side of an instance or a harness key", () => {
+    expect(inputProvenanceAllowsCommands(REMOTE)).toBe(false);
+    expect(inputProvenanceAllowsCommands({ ...REMOTE, sourceChannel: "mcp", sourceTool: "easy-mcp" })).toBe(false);
+  });
+
+  it("stays the operator's, including the owner writing privately in a hosted chat", () => {
+    expect(inputProvenanceAllowsCommands(undefined)).toBe(true);
+    expect(inputProvenanceAllowsCommands({ kind: "external_user", sourceChannel: "webchat" })).toBe(true);
+    expect(
+      inputProvenanceAllowsCommands({
+        kind: "external_user",
+        sourceChannel: "webchat",
+        localAuthor: { kind: "owner" },
+      }),
+    ).toBe(true);
   });
 });
